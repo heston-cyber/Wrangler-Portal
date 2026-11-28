@@ -99,10 +99,15 @@ describe("transcript start", () => {
   });
 });
 
-// Nov 21 (site watch: every review render since Oct 30 failed to transcribe): ElevenLabs couldn't download the original
-// from review storage, so a review render is transcribed from its small copy (the scrub library's MP4, with audio).
-describe("review renders are transcribed from their small copy", () => {
-  async function render(scrub: { scrubStatus?: "pending" | "ready" | "failed"; scrubGuid?: string; scrubHeights?: number[] }) {
+// Nov 28 (site watch: 15 transcripts failed, Heston approved the fix): ElevenLabs' own downloader is refused by Bunny, so a
+// review render is never sent as a link. The portal downloads the render's small copy (the scrub library's MP4, with audio)
+// and sends the file.
+//   T1 a render is sent as a file, never a link (ElevenLabs is never given a URL to fetch)
+//   T2 a brand-new render waits for its small copy (status pending, or not set yet and the render is new) and uses no try
+//   T3 with no small copy the full render is downloaded and sent, and the size limit applies; so does a copy that can't be read
+//   T4 retries and the key-error rule work as before
+describe("review renders are downloaded and sent as a file", () => {
+  async function render(scrub: { scrubStatus?: "pending" | "ready" | "failed"; scrubGuid?: string; scrubHeights?: number[] }, ago = 0) {
     process.env.BUNNY_SCRUB_CDN = "vz-scrub.b-cdn.net";
     const t = convexTest(schema, modules);
     const versionId = await t.run(async (ctx) => {
@@ -111,51 +116,114 @@ describe("review renders are transcribed from their small copy", () => {
       return await ctx.db.insert("versions", {
         videoId, number: 2, status: "ready", bunnyGuid: "", source: "file", fileUrl: "https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4",
         fileName: "00010_EA38_v2.mp4", startTimecode: "01:00:00:00", fpsNum: 24, fpsDen: 1, frameCount: 70421, frameCountFrom: "file" as const,
-        createdAt: Date.now(), readyAt: Date.now(), ...scrub,
+        createdAt: Date.now() - ago, readyAt: Date.now() - ago, ...scrub,
       } as never);
     });
     return { t, versionId };
   }
-  const sentUrls = (bodies: FormData[]) => bodies.map((f) => String(f.get("source_url") ?? f.get("cloud_storage_url")));
-  function eleven(bodies: FormData[]) {
+  const ORIGINAL = "https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4";
+  const COPY = "https://vz-scrub.b-cdn.net/scrub-1/play_360p.mp4";
+  const MIN = 60_000;
+  type Sent = { form: FormData }; type Got = { url: string; referer?: string };
+  /** Bunny answers the given status per URL (200 = the fixture); ElevenLabs answers `eleven`. */
+  function world(bunny: Record<string, number | { status: number; length?: number }>, eleven: (n: number) => Response = () => new Response(JSON.stringify({ language_code: "eng", words: [{ text: "Welcome", start: 0.5, end: 1, type: "word", speaker_id: "s0" }] }), { status: 200 })) {
+    const sent: Sent[] = []; const got: Got[] = [];
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith("https://api.elevenlabs.io/")) { bodies.push(init!.body as FormData); return new Response(JSON.stringify({ language_code: "eng", words: [{ text: "Welcome", start: 0.5, end: 1, type: "word", speaker_id: "s0" }] }), { status: 200 }); }
-      return new Response("not expected", { status: 500 });
+      if (url.startsWith("https://api.elevenlabs.io/")) { sent.push({ form: init!.body as FormData }); return eleven(sent.length); }
+      got.push({ url: url.split("?")[0], referer: (init?.headers as Record<string, string> | undefined)?.Referer });
+      const hit = bunny[url.split("?")[0]];
+      const status = typeof hit === "number" ? hit : hit?.status ?? 404;
+      const headers = typeof hit === "object" && hit.length ? { "content-length": String(hit.length) } : undefined;
+      return status === 200 ? new Response(fixture, { status, headers }) : new Response("no", { status });
     });
+    return { sent, got };
   }
+  const scheduled = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((s) => s.name.includes("transcribe")));
 
-  test("T1: small copy ready: ElevenLabs gets the copy's link (smallest size), never the original's", async () => {
+  test("T1: small copy ready: the copy (smallest size) is downloaded and sent as a file; ElevenLabs is never given a link", async () => {
     const { t, versionId } = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [720, 360] });
-    const bodies: FormData[] = [];
-    eleven(bodies);
-    const r = await t.action(internal.transcribe.run, { versionId, attempt: 0 });
-    expect(r.result).toBe("done: 1 words");
-    expect(sentUrls(bodies)).toEqual(["https://vz-scrub.b-cdn.net/scrub-1/play_360p.mp4"]);
+    const w = world({ [COPY]: 200 });
+    expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("done: 1 words");
+    expect(w.got.map((g) => g.url)).toEqual([COPY]); // the original isn't touched
+    expect(w.sent).toHaveLength(1);
+    const f = w.sent[0].form;
+    expect(f.get("source_url")).toBeNull();
+    expect(f.get("cloud_storage_url")).toBeNull();
+    const file = f.get("file") as File;
+    expect(file.size).toBe(fixture.length);
+    expect(file.name).toBe("copy.mp4");
+    expect(f.get("model_id")).toBe("scribe_v2");
+    expect(w.got[0].referer).toMatch(/^https?:\/\//); // asks as the site, like the Stream path
     expect((await transcriptRow(t, versionId)).status).toBe("done");
   });
 
-  test("T2: small copy still being made: waits 15 s without using a try, then fails clearly after 10 minutes", async () => {
-    const { t, versionId } = await render({ scrubStatus: "pending", scrubGuid: "scrub-1" });
-    const bodies: FormData[] = [];
-    eleven(bodies);
-    expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("waiting for the small copy");
-    expect(bodies).toHaveLength(0);
-    expect(await transcriptRow(t, versionId)).toMatchObject({ status: "pending", attempts: 0 });
-    const next = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
-    expect(next.filter((s) => s.name.includes("transcribe"))).toHaveLength(1);
-    expect((await t.action(internal.transcribe.run, { versionId, attempt: 40 })).result).toBe("no small copy");
-    expect(await transcriptRow(t, versionId)).toMatchObject({ status: "failed", error: expect.stringMatching(/small copy wasn't made in time/) });
-    expect(bodies).toHaveLength(0);
+  test("T2: small copy still being made, or a render so new it hasn't started one: waits 15 s, uses no try, sends nothing", async () => {
+    for (const scrub of [{ scrubStatus: "pending" as const, scrubGuid: "scrub-1" }, {}]) {
+      const { t, versionId } = await render(scrub);
+      const w = world({});
+      expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("waiting for the small copy");
+      expect(w.got).toHaveLength(0); expect(w.sent).toHaveLength(0);
+      expect(await transcriptRow(t, versionId)).toMatchObject({ status: "pending", attempts: 0 });
+      const next = await scheduled(t);
+      expect(next).toHaveLength(1);
+      expect(next[0].scheduledTime - Date.now()).toBeLessThanOrEqual(15_000);
+    }
   });
 
-  test("T3: no small copy at all (never made, or failed): tries the original, as before", async () => {
-    for (const scrub of [{}, { scrubStatus: "failed" as const }]) {
-      const { t, versionId } = await render(scrub);
-      const bodies: FormData[] = [];
-      eleven(bodies);
+  test("T2: an old render that never got a small copy doesn't wait; after 10 minutes of waiting the full render is used", async () => {
+    const old = await render({}, 20 * MIN);
+    const w1 = world({ [ORIGINAL]: 200 });
+    expect((await t0(old)).result).toBe("done: 1 words");
+    expect(w1.got.map((g) => g.url)).toEqual([ORIGINAL]);
+    const slow = await render({ scrubStatus: "pending", scrubGuid: "scrub-1" });
+    const w2 = world({ [ORIGINAL]: 200 });
+    expect((await slow.t.action(internal.transcribe.run, { versionId: slow.versionId, attempt: 40 })).result).toBe("done: 1 words");
+    expect(w2.got.map((g) => g.url)).toEqual([ORIGINAL]);
+    expect(w2.sent[0].form.get("file")).toBeTruthy();
+    expect(w2.sent[0].form.get("source_url")).toBeNull();
+    function t0(r: { t: ReturnType<typeof convexTest>; versionId: never }) { return r.t.action(internal.transcribe.run, { versionId: r.versionId, attempt: 0 }); }
+  });
+
+  test("T3: no small copy (never made, or failed): the full render is downloaded and sent as a file", async () => {
+    for (const scrub of [{ scrubStatus: "failed" as const }, {}]) {
+      const { t, versionId } = await render(scrub, 20 * MIN);
+      const w = world({ [ORIGINAL]: 200 });
       expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("done: 1 words");
-      expect(sentUrls(bodies)).toEqual(["https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4"]);
+      expect(w.got.map((g) => g.url)).toEqual([ORIGINAL]);
+      expect((w.sent[0].form.get("file") as File).name).toBe("render.mp4");
+      expect(w.sent[0].form.get("source_url")).toBeNull();
     }
+  });
+
+  test("T3: a small copy that can't be read falls back to the full render; a render over the size limit is refused before it is downloaded", async () => {
+    const a = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
+    const w = world({ [COPY]: 404, [ORIGINAL]: 200 });
+    expect((await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 0 })).result).toBe("done: 1 words");
+    expect(w.got.map((g) => g.url)).toEqual([COPY, ORIGINAL]);
+    const b = await render({ scrubStatus: "failed" });
+    const w2 = world({ [ORIGINAL]: { status: 200, length: 900_000_001 } });
+    expect((await b.t.action(internal.transcribe.run, { versionId: b.versionId, attempt: 0 })).result).toMatch(/failed: The cut is too big to transcribe in one go/);
+    expect(w2.sent).toHaveLength(0);
+    expect(await transcriptRow(b.t, b.versionId)).toMatchObject({ status: "failed", error: expect.stringMatching(/too big/) });
+  });
+
+  test("T4: a hiccup is tried again in 5 minutes (three tries in all); a key or permission problem isn't", async () => {
+    const a = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
+    world({ [COPY]: 200 }, () => new Response("busy", { status: 503 }));
+    expect((await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 503/);
+    const next = await scheduled(a.t);
+    expect(next).toHaveLength(1);
+    expect(next[0].scheduledTime - Date.now()).toBeGreaterThan(4 * MIN);
+    expect(await transcriptRow(a.t, a.versionId)).toMatchObject({ status: "failed", attempts: 1 });
+    await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 1 });
+    await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 2 });
+    expect(await transcriptRow(a.t, a.versionId)).toMatchObject({ attempts: 3 });
+    expect(await scheduled(a.t)).toHaveLength(2); // the third failure schedules nothing more
+
+    const k = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
+    world({ [COPY]: 200 }, () => new Response("invalid_api_key", { status: 401 }));
+    expect((await k.t.action(internal.transcribe.run, { versionId: k.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 401/);
+    expect(await scheduled(k.t)).toHaveLength(0);
   });
 });
