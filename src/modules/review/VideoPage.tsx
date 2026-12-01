@@ -35,6 +35,7 @@ import { revealInFinder } from "../../lib/finder";
 import { Button, ButtonLink, DialogHeader, EmptyState } from "../../ui/wp";
 import { FileName, copyText } from "./Register";
 import { shortTitleFrom } from "../../../convex/lib/register";
+import { RenameVideo } from "./RenameVideo";
 import { FinalBadge } from "./VideoRows";
 import { ApproveFinal } from "./ApproveFinal";
 import { useLibrarySettings } from "../../lib/details";
@@ -1097,38 +1098,6 @@ function AddToRegister({ videoId, title, onClose, onDone }: { videoId: Id<"video
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit"><ListOrdered size={15} />Add</button></div>
-      </form>
-    </Modal>
-  );
-}
-
-function RenameVideo({ videoId, title, shortTitle, onClose }: { videoId: Id<"videos">; title: string; shortTitle: string | null; onClose: () => void }) {
-  const rename = useMutation(api.library.renameVideo);
-  const setShort = useMutation(api.register.setShortTitle);
-  const [t, setT] = useState(title);
-  const [st, setSt] = useState(shortTitle ?? "");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <Modal onClose={onClose} label="Rename video">
-      <form style={{ display: "grid", gap: 18 }} onSubmit={async (e) => {
-        e.preventDefault();
-        if (!t.trim()) return;
-        try {
-          if (shortTitle !== null && st.trim() !== shortTitle) await setShort({ videoId, shortTitle: st.trim() });
-          await rename({ videoId, title: t });
-          onClose();
-        } catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
-      }}>
-        <div className="dhead"><h2 className="headline">Rename video.</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        <label className="field"><span className="label">Title</span><input className="input" value={t} onChange={(e) => setT(e.target.value)} autoFocus /></label>
-        {shortTitle !== null && (
-          <label className="field">
-            <span className="label">Short title (file names from the next render on)</span>
-            <input className="input mono" value={st} onChange={(e) => setSt(e.target.value)} spellCheck={false} />
-          </label>
-        )}
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit">Save</button></div>
       </form>
     </Modal>
   );

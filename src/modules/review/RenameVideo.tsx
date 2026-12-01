@@ -1,0 +1,40 @@
+// Nov 30 (Heston, approved): rename a video from its page, the library or the Register. The title and, for a numbered video,
+// the short title (the part of its file names) save together or not at all. Only future file names change.
+import { useState } from "react";
+import { useMutation } from "convex/react";
+import { X } from "lucide-react";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { Modal } from "../../ui/kit";
+
+export function RenameVideo({ videoId, title, shortTitle, onClose }: { videoId: Id<"videos">; title: string; shortTitle: string | null; onClose: () => void }) {
+  const rename = useMutation(api.library.renameVideo);
+  const [t, setT] = useState(title);
+  const [st, setSt] = useState(shortTitle ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal onClose={onClose} label="Rename video">
+      <form style={{ display: "grid", gap: 18 }} onSubmit={async (e) => {
+        e.preventDefault();
+        if (!t.trim() || busy) return;
+        setBusy(true);
+        try {
+          await rename({ videoId, title: t, ...(shortTitle !== null ? { shortTitle: st } : {}) });
+          onClose();
+        } catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); setBusy(false); }
+      }}>
+        <div className="dhead"><h2 className="headline">Rename video.</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <label className="field"><span className="label">Title</span><input className="input" value={t} onChange={(e) => setT(e.target.value)} autoFocus /></label>
+        {shortTitle !== null && (
+          <label className="field">
+            <span className="label">Short title (file names from the next render on)</span>
+            <input className="input mono" value={st} onChange={(e) => setSt(e.target.value)} spellCheck={false} />
+          </label>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit" disabled={busy}>Save</button></div>
+      </form>
+    </Modal>
+  );
+}

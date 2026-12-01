@@ -14,6 +14,7 @@ import { ago } from "../../lib/format";
 import { projectLabel } from "../../lib/format";
 import { FIELDS, fieldText, pad5, useLibrarySettings } from "../../lib/details";
 import { FinalBadge } from "./VideoRows";
+import { RenameVideo } from "./RenameVideo";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
 
@@ -38,6 +39,7 @@ export default function Register() {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [approving, setApproving] = useState<{ _id: Id<"videos">; title: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ _id: Id<"videos">; title: string; shortTitle: string | null } | null>(null);
   const [details, setDetails] = useState(false);
   const pmap = useMemo(() => new Map((overview?.projects ?? []).map((p) => [p._id as string, p])), [overview]);
   const numbered = useMemo(() => (overview?.videos ?? []).filter((x) => x.number).sort((a, b) => b.number! - a.number!), [overview]);
@@ -91,7 +93,7 @@ export default function Register() {
                       <tr key={x._id} onClick={() => navigate(`/v/${x._id}`)}>
                         <td className="num mono">{pad5(x.number!)}</td>
                         <td className="vid">
-                          <span className="vidline"><a {...linkProps(`/v/${x._id}`)} onClick={(e) => e.stopPropagation()}>{x.title}</a><FinalBadge final={x.final} /></span>
+                          <span className="vidline"><a {...linkProps(`/v/${x._id}`)} onClick={(e) => e.stopPropagation()}>{x.title}</a><FinalBadge final={x.final} /><button type="button" className="icon-btn bare sm" aria-label={`Rename ${x.title}`} title="Rename" onClick={(e) => { e.stopPropagation(); setRenaming({ _id: x._id, title: x.title, shortTitle: x.shortTitle ?? "" }); }}><Icon name="edit" size={14} /></button></span>
                           {next && <span className="mobile-only regnext"><FileName name={next} show={show} compact /></span>}
                         </td>
                         {cols.map((k) => <td key={k} className={`${k === "activity" || k === "firstUpload" || k === "source" ? "hide-sm " : ""}secondary`}>{fieldText(k, x, p) ?? ""}</td>)}
@@ -117,6 +119,7 @@ export default function Register() {
       {adding && <NewVideo onClose={() => setAdding(false)} show={show} />}
       {details && <ShowDetails fields={lib.fields} onChange={lib.setFields} onClose={() => setDetails(false)} />}
       {approving && <ApproveFinal videoId={approving._id} title={approving.title} onClose={() => setApproving(null)} onDone={show} />}
+      {renaming && <RenameVideo videoId={renaming._id} title={renaming.title} shortTitle={renaming.shortTitle} onClose={() => setRenaming(null)} />}
       {toast}
     </>
   );

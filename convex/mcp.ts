@@ -14,7 +14,7 @@ export const INSTRUCTIONS = `Wrangler Review is Heston's video review site (Wran
 Typical flow when Heston says he left notes or revisions: find_videos (if you don't have the video) → get_notes (open notes on the latest version) → get_note_images for notes with drawings or when you need to see the frame → do the work → reply_to_note to say what you changed → mark_notes done.
 get_transcript gives what's said in the cut, pinned to frames; use it to find a line by its words or to read around a note.
 To put notes into DaVinci Resolve as markers, use get_resolve_markers and follow its placement rules: confirm the timeline's frame rate, start timecode and length match the render before placing anything; if they don't, stop and tell Heston.
-The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LCArizona_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks Heston to confirm what changed in a version (it shows on share links). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
+The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LCArizona_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks Heston to confirm what changed in a version (it shows on share links). rename_video renames a video's title and/or short title (both together or neither; renders already made keep their file names). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
 
 
 const videoArgs = {
@@ -95,6 +95,16 @@ export const TOOLS: Tool[] = [
       short_title: { type: "string", minLength: 1, description: "The title part of its file names: letters, digits and hyphens, e.g. LCArizona." },
     }, required: ["short_title"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "rename_video", title: "Rename a video",
+    description: "Renames a video: its title, and/or (for a numbered video) the short title that makes its file names. Done directly (shows in Activity as Claude); nothing is sent, but share links show the new title, so only when Heston asks. Both change together or not at all. Renders already made keep their file names; only the next render's name changes (the result gives it). Find the video first with find_videos.",
+    inputSchema: { type: "object", properties: {
+      video_id: videoArgs.video_id, video: videoArgs.video,
+      title: { type: "string", minLength: 1, maxLength: 160, description: "The new title, e.g. \"LC Arizona\"." },
+      short_title: { type: "string", minLength: 1, description: "The new title part of its file names: letters, digits and hyphens, e.g. LCArizona. Only for a video that has a register number." },
+    }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "next_render_name", title: "Next render name",
@@ -270,6 +280,13 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       if (!st) return fail("Pass short_title.");
       // Phase 8a review (H2): no client here: filing a project under a client moves it, and that's Heston's to do.
       const res = await ctx.runMutation(internal.connector.addToRegisterFor, { videoId: str(args.video_id), video: str(args.video), number: int(args.number), shortTitle: st });
+      if ("error" in res) return fail(res.error as string, "candidates" in res && res.candidates ? { candidates: res.candidates } : undefined);
+      return ok(res as Json);
+    }
+    if (name === "rename_video") {
+      const title = typeof args.title === "string" ? args.title : undefined, st = typeof args.short_title === "string" ? args.short_title : undefined;
+      if (title === undefined && st === undefined) return fail("Pass title and/or short_title.");
+      const res = await ctx.runMutation(internal.connector.renameVideoFor, { videoId: str(args.video_id), video: str(args.video), title, shortTitle: st });
       if ("error" in res) return fail(res.error as string, "candidates" in res && res.candidates ? { candidates: res.candidates } : undefined);
       return ok(res as Json);
     }
