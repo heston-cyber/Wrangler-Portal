@@ -7,6 +7,7 @@ import { frameTc, fpsValue, type Fps } from "./lib/frames";
 import { markersEdl } from "./lib/edl";
 import { nextFileName, pad5, videoByNumber } from "./lib/register";
 import { numberVideo } from "./register";
+import { renameVideoCore } from "./library";
 
 import { sha256Hex } from "./lib/hash";
 import { signStillUrl } from "./lib/media";
@@ -374,5 +375,29 @@ export const addToRegisterFor = internalMutation({
     if ("error" in found) return found;
     const r = await numberVideo(ctx, { videoId: found.video._id, number: a.number, shortTitle: a.shortTitle, client: a.client });
     return { video_id: found.video._id, number: r.number, title: r.title, next_file_name: r.next ? r.next + ".mp4" : null, timeline_name: r.next };
+  },
+});
+
+// Nov 30 (Heston, approved): Claude renames a video directly (nothing is sent; share links show the new title). The title and
+// short title change together or not at all. The connector's Activity line is written by the tool call itself.
+export const renameVideoFor = internalMutation({
+  args: { videoId: v.optional(v.string()), video: v.optional(v.string()), title: v.optional(v.string()), shortTitle: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    if (a.title === undefined && a.shortTitle === undefined) return { error: "Pass title and/or short_title." };
+    const found = await findVideo(ctx, a.videoId, a.video);
+    if ("error" in found) return found;
+    try {
+      const r = await renameVideoCore(ctx, found.video._id, { title: a.title, shortTitle: a.shortTitle });
+      const vid = (await ctx.db.get(found.video._id))!;
+      const versions = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
+      const next = nextFileName(vid, versions.reduce((m, x) => Math.max(m, x.number), 0));
+      return {
+        video_id: vid._id, number: vid.number ? pad5(vid.number) : null, changed: r.changed, title: vid.title, was: r.was, short_title: vid.shortTitle ?? null,
+        next_file_name: next ? next + ".mp4" : null, link: `${site()}/v/${vid._id}`,
+        note: r.changed ? "Renders already made keep their file names; only the next render's name changes." : "Nothing changed: it already has that name.",
+      };
+    } catch (e) {
+      return { error: ((e as { data?: unknown }).data as string | undefined) ?? (e as Error).message };
+    }
   },
 });

@@ -8,7 +8,7 @@ import { api, internal } from "./_generated/api";
 import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
-import { insertVideo, nextFileName } from "./lib/register";
+import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
 import { downloadFileUrl, downloadInfo, downloadName, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
 import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
@@ -199,13 +199,46 @@ export const createVideo = mutation({
   },
 });
 
+// Nov 30 (Heston, approved): rename a video from the site (the video's page, the library, the Register) or the connector.
+// The title and, for a numbered video, the short title (the part of its file names) change together or not at all.
+// Only future file names change; versions already made keep theirs, and Dropbox still matches a render by its number.
+export async function renameVideoCore(ctx: MutationCtx, videoId: Id<"videos">, a: { title?: string; shortTitle?: string }) {
+  const vid = await ctx.db.get(videoId);
+  if (!vid) throw new ConvexError("No such video.");
+  const patch: { title?: string; shortTitle?: string } = {};
+  if (a.title !== undefined) {
+    const title = clean(a.title, 1000);
+    if (!title) throw new ConvexError("Give the video a title.");
+    if (title.length > 160) throw new ConvexError("Keep the title to 160 characters or fewer.");
+    if (title !== vid.title) patch.title = title;
+  }
+  if (a.shortTitle !== undefined) {
+    const s = a.shortTitle.trim();
+    const bad = shortTitleError(s);
+    if (bad) throw new ConvexError(bad);
+    if (!vid.number) throw new ConvexError("This video isn't in the register yet. Add it to the register first, then it can have a short title.");
+    if (s !== vid.shortTitle) patch.shortTitle = s;
+  }
+  if (!patch.title && !patch.shortTitle) return { changed: false as const, title: vid.title, shortTitle: vid.shortTitle ?? null, was: vid.title };
+  await ctx.db.patch(videoId, { ...patch, updatedAt: Date.now() });
+  return { changed: true as const, title: patch.title ?? vid.title, shortTitle: patch.shortTitle ?? vid.shortTitle ?? null, was: vid.title, shortWas: vid.shortTitle ?? null };
+}
+
 export const renameVideo = mutation({
-  args: { videoId: v.id("videos"), title: v.string() },
+  args: { videoId: v.id("videos"), title: v.string(), shortTitle: v.optional(v.string()) },
   handler: async (ctx, a) => {
     await requireFor(ctx, "review", a.videoId);
-    const title = clean(a.title, 160);
-    if (!title) throw new ConvexError("Give the video a title.");
-    await ctx.db.patch(a.videoId, { title, updatedAt: Date.now() });
+    const vid = await ctx.db.get(a.videoId);
+    if (!vid) throw new ConvexError("No such video.");
+    // Changing the file-name part was always for someone who sees every project (register.setShortTitle); that stays.
+    if (a.shortTitle !== undefined && a.shortTitle.trim() !== (vid.shortTitle ?? "")) await requireAll(ctx, "review");
+    const r = await renameVideoCore(ctx, a.videoId, { title: a.title, shortTitle: a.shortTitle });
+    if (r.changed) {
+      const bits = [r.title !== r.was ? `renamed the video ${r.was} to ${r.title}` : `changed the short title of ${r.title}`];
+      if (r.title !== r.was && r.shortTitle !== r.shortWas) bits.push(`(short title ${r.shortWas ?? "none"} → ${r.shortTitle})`);
+      await audit(ctx, { kind: "settings", text: bits.join(" "), where: "Review", link: `/v/${a.videoId}` });
+    }
+    return { changed: r.changed };
   },
 });
 
