@@ -30,6 +30,12 @@ const settle = async (t: T) => { vi.useFakeTimers({ toFake: ["setTimeout", "clea
 
 /** A link with its copy made, and a signed-in identity for each side. */
 async function link(t: T, name = "Sam Ortega") {
+  // The shared sample cut (the demo deploy uploads the real ones).
+  await t.run(async (ctx) => {
+    if (await ctx.db.query("demoAssets").first()) return;
+    const storageId = await ctx.storage.store(new Blob([new Uint8Array(64)], { type: "video/mp4" }));
+    await ctx.db.insert("demoAssets", { key: "a1", storageId, url: "https://demo-assets.example/a1.mp4", frames: 1440, fpsNum: 24, fpsDen: 1, width: 1280, height: 534, bytes: 64, createdAt: 0 });
+  });
   const row = await t.mutation(internal.demo.adminCreate, { name, email: "sam@example.com", note: "met at the expo" });
   await settle(t);
   const token = row.link.split("/d/")[1] as string;
@@ -248,4 +254,35 @@ describe("DM2 nothing leaves the demo", () => {
     }
     expect(hits).toEqual([]);
   }, 600_000);
+});
+
+describe("DM6 money in the demo, with no Stripe", () => {
+  test("the owner sends an invoice (a demo number, a notice, no Stripe); Maya pretends to pay hers; both sides see it paid", async () => {
+    const { t } = await setup();
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (u: string | URL | Request) => { sent.push(String(u instanceof Request ? u.url : u)); return new Response("{}", { status: 500 }); });
+    const one = await link(t);
+    const owner = await one.as("owner"), client = await one.as("client");
+    const biz = (await one.l()).businessId!;
+    const invs = await t.run(async (ctx) => (await ctx.db.query("invoices").collect()).filter((i) => i.businessId === biz));
+    expect(invs.map((i) => i.status).sort()).toEqual(["draft", "open", "open", "paid"]);
+    // Send the draft to Leo at Fern & Field.
+    const draft = invs.find((i) => i.status === "draft")!;
+    const r = await owner.action(api.invoices.send, { invoiceId: draft._id });
+    expect(r.number).toMatch(/^JNPRSH-\d{4}$/);
+    await settle(t);
+    const after = await t.run((ctx) => ctx.db.get(draft._id));
+    expect(after).toMatchObject({ status: "open", number: r.number });
+    const notes = await owner.query(api.demo.notices, { since: 0 });
+    expect(notes.map((n: { text: string }) => n.text).join(" | ")).toMatch(new RegExp(`email “.*${r.number}.*” to Leo Park`));
+    // Maya pays hers on her Pay page.
+    const mine = invs.find((i) => i.status === "open" && i.billTo.name === "Maya Brooks")!;
+    await client.action(api.demo.pretendPaid, { token: mine.payToken! });
+    await settle(t);
+    expect(await t.run((ctx) => ctx.db.get(mine._id))).toMatchObject({ status: "paid", amountRemainingCents: 0 });
+    expect((await owner.query(api.demo.notices, { since: 0 })).some((n: { text: string; see: string | null }) => /Maya Brooks/.test(n.text))).toBe(true); // her receipt
+    expect(sent.filter((u) => !/fonts\.(googleapis|gstatic)\.com/.test(u))).toEqual([]); // nothing reached Stripe, email or anyone
+    // Off a demo copy, Pretend she paid does nothing.
+    await expect(client.action(api.demo.pretendPaid, { token: "nosuchtokennosuchtoken" })).rejects.toThrow(/isn't here/);
+  });
 });

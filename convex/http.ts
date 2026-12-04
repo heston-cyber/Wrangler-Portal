@@ -18,6 +18,7 @@ import { agentHttp as siteWatchAgent } from "./siteWatch";
 import { pdfRoute as briefingPdf } from "./briefings";
 import { route as fileTicket, linkRoute as fileLinkRoute } from "./fileTickets";
 import { adminHttp as demoAdmin } from "./demo";
+import { upload as demoAsset } from "./demoAssets";
 
 const http = httpRouter();
 auth.addHttpRoutes(http);
@@ -79,5 +80,6 @@ http.route({ path: "/site-watch", method: "POST", handler: siteWatchAgent });
 
 // D212 (Dec 4): the live /admin › Demos talks to the demo deployment here (DEMO_MODE only; a shared secret).
 http.route({ path: "/demo-admin", method: "POST", handler: demoAdmin });
+http.route({ path: "/demo-asset", method: "POST", handler: demoAsset });
 
 export default http;

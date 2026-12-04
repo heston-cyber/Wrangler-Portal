@@ -15,7 +15,7 @@ import { DAY, DEMO_DAYS, DEMO_SIDES, VISIT_GAP, isDemoDeployment, newToken, secr
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { forBusiness, internalMutation as scopedInternalMutation } from "./lib/functions";
 import { businessInScope } from "./lib/business";
-import { demoPeople, seedSample, type SampleFiles } from "./lib/demoSeed";
+import { demoPeople, seedSample, type SampleCut, type SampleFiles } from "./lib/demoSeed";
 
 const PAGE = 200;
 const sideArg = v.union(v.literal("owner"), v.literal("client"), v.literal("vendor"));
@@ -161,15 +161,16 @@ export const makeCopy = internalAction({
       const blob = await ctx.storage.get(a.id);
       if (blob) files[a.key] = await ctx.storage.store(blob);
     }
-    const r: { businessId: Id<"businesses"> | null; unused: Id<"_storage">[] } = await ctx.runMutation(internal.demo.attachCopy, { linkId, files });
+    const cuts: SampleCut[] = await ctx.runQuery(internal.demoAssets.cuts, {});
+    const r: { businessId: Id<"businesses"> | null; unused: Id<"_storage">[] } = await ctx.runMutation(internal.demo.attachCopy, { linkId, files, cuts });
     for (const id of r.unused) await ctx.storage.delete(id); // a second, simultaneous copy: not needed
     return r.businessId;
   },
 });
 
 export const attachCopy = internalMutation({
-  args: { linkId: v.id("demoLinks"), files: v.record(v.string(), v.id("_storage")) },
-  handler: async (ctx, { linkId, files }) => {
+  args: { linkId: v.id("demoLinks"), files: v.record(v.string(), v.id("_storage")), cuts: v.optional(v.array(v.any())) },
+  handler: async (ctx, { linkId, files, cuts }) => {
     const l = await ctx.db.get(linkId);
     if (!l || !live(l) || l.businessId) return { businessId: l?.businessId ?? null, unused: Object.values(files) };
     const now = Date.now();
@@ -188,7 +189,7 @@ export const attachCopy = internalMutation({
     }
     for (const side of DEMO_SIDES) await ctx.db.insert("memberships", { businessId, email: people[side].email, userId: users[side], role: side, createdAt: now });
     for (const [, id] of Object.entries(files)) await ctx.db.insert("fileOwners", { storageId: id, businessId, purpose: "demo", at: now });
-    await seedSample(ctx, businessId, people, users, files, now);
+    await seedSample(ctx, businessId, people, users, files, now, (cuts ?? []) as SampleCut[]);
     await ctx.db.patch(linkId, { businessId, users });
     return { businessId, unused: [] as Id<"_storage">[] };
   },

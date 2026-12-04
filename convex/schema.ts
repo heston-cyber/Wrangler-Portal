@@ -782,6 +782,11 @@ export default defineSchema({
     startOvers: v.optional(v.number()),
     askedInviteAt: v.optional(v.number()), // D217
   }).index("by_token", ["token"]).index("by_business", ["businessId"]),
+  // D216 (Dec 4): the demo deployment's shared sample cuts (Tears of Steel, CC BY), uploaded once by the demo deploy.
+  demoAssets: defineTable({
+    key: v.string(), storageId: v.id("_storage"), url: v.string(),
+    frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), bytes: v.number(), createdAt: v.number(),
+  }).index("by_key", ["key"]),
   // D212: what a send would have done in a demo copy ("In your own portal, this would email …"). The demo bar shows the
   // newest one to whoever pressed it. A business table: it goes with the copy.
   demoNotices: defineTable({
