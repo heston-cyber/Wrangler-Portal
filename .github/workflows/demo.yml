@@ -53,6 +53,8 @@ jobs:
           [ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have:$bad. Remove them in its Convex dashboard."; exit 1; }
           npx convex env set DEMO_MODE 1 > /dev/null && echo "DEMO_MODE set"
           npx convex env set SITE_URL "https://demo.wranglerportal.com" > /dev/null && echo "SITE_URL set"
+          # Signing links open on the demo site (/x/<token>), under the demo bar, never on sign.wranglerportal.com.
+          npx convex env set SIGN_SITE_URL "https://demo.wranglerportal.com/x" > /dev/null && echo "SIGN_SITE_URL set"
           npx convex env set DEMO_ADMIN_SECRET -- "$DEMO_ADMIN_SECRET" > /dev/null && echo "DEMO_ADMIN_SECRET set"
           if [ -z "$(npx convex env get JWKS 2>/dev/null)" ]; then
             node -e '

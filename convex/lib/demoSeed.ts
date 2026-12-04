@@ -3,12 +3,21 @@
 // its logins' email addresses carry the link's tag, so two copies never share a login.
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
+import { eventHash, GENESIS, type EventInput } from "./wsAudit";
+import { sha256Hex } from "./hash";
+import { lockText, type LayoutBox } from "./wsLayout";
+import { CONSENT_ID, centralDate } from "./wsSigning";
+import { DEFAULT_STYLE, emptyFields, line, type Business, type Page } from "./wsBuilder";
+import { briefingFields } from "./wsBriefing";
+import { EDIT_BRIEF, type DemoBox } from "./demoDocs";
 
 export type Person = { email: string; name: string };
 export type DemoPeople = { owner: Person; client: Person; vendor: Person };
 /** Files made for this copy (its own contract PDFs) and the shared sample cuts (by address, never copied). */
 export type SampleFiles = Record<string, Id<"_storage">>;
 /** The shared sample cuts (Tears of Steel, CC BY, Blender Foundation): played by address, never copied or deleted. */
+/** What the copy's own files hold (lib/demoDocs.ts): hashes, sizes, pages and signature boxes, keyed like `files`. */
+export type SampleDocs = Record<string, { sha: string; bytes: number; pages: Array<{ width: number; height: number; rotate: number }>; boxes: DemoBox[] }>;
 export type SampleCut = { key: string; url: string; frames: number; fpsNum: number; fpsDen: number; width: number; height: number; bytes: number };
 
 export function demoPeople(tag: string): DemoPeople {
@@ -22,8 +31,8 @@ export function demoPeople(tag: string): DemoPeople {
 /** The sample itself, written straight into the new copy (every row carries the copy's businessId). */
 export async function seedSample(
   ctx: MutationCtx, businessId: Id<"businesses">, people: DemoPeople,
-  users: { owner: Id<"users">; client: Id<"users">; vendor: Id<"users"> }, files: SampleFiles, now: number, cuts: SampleCut[] = [],
-) {
+  users: { owner: Id<"users">; client: Id<"users">; vendor: Id<"users"> }, files: SampleFiles, now: number, cuts: SampleCut[] = [], docs: SampleDocs = {},
+): Promise<{ signedDocument: Id<"wsDocuments"> | null }> {
   const db = ctx.db;
   const day = 86_400_000;
   const B = { businessId };
@@ -118,5 +127,104 @@ export async function seedSample(
   // A note to Harbor Coffee in Maya's Inbox.
   const noteId = await db.insert("inboxNotes", { ...B, clientId: harbor, title: "v2 of the hero film is up", text: "Hi Maya, v2 is ready with your notes from last week. Have a look when you can.", status: "sent", draftedBy: "owner", sentAt: now - 2 * day, createdAt: now - 2 * day, updatedAt: now - 2 * day });
   await db.insert("inboxItems", { ...B, email: people.client.email, kind: "note", title: "v2 of the hero film is up", text: "Hi Maya, v2 is ready with your notes from last week.", source: { module: "inbox", id: String(noteId) }, key: `note:${noteId}:${people.client.email}`, createdAt: now - 2 * day });
-  void files;
+
+  // ---------- Sign: the business's own details and Casey's signature, a signed agreement, a change order for Maya ----------
+  const business: Business = { name: "Juniper & Ash Films", legalName: "Juniper & Ash Films LLC", contact: people.owner.name, title: "Founder", email: people.owner.email, phone: "", address: "Austin, TX" };
+  await db.insert("wsProfile", { ...B, business, updatedAt: now - 60 * day });
+  let signedDocument: Id<"wsDocuments"> | null = null;
+  const have = (...k: string[]) => k.every((x) => files[x] && docs[x]);
+  if (have("agreement", "changeOrder", "ownerSig", "ownerIni", "clientSig", "clientIni")) {
+    const ownerSig = await db.insert("wsOwnerSignatures", {
+      ...B, name: people.owner.name, title: "Founder", method: "drawn", signatureFileId: files.ownerSig, initialsFileId: files.ownerIni,
+      signatureSha256: docs.ownerSig.sha, initialsSha256: docs.ownerIni.sha, adoptedAt: now - 58 * day,
+    });
+    await db.insert("counters", { ...B, key: "wsNumber", value: 13 });
+    const ip = "203.0.113.24", ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    // The audit trail, written with each event's own time (Sign's appendEvent stamps "now").
+    const trail = async (documentId: Id<"wsDocuments">, evs: Array<EventInput & { at: number }>) => {
+      let prev = GENESIS, seq = 0;
+      for (const { at, ...e } of evs) {
+        seq++;
+        const hash = await eventHash(prev, { documentId, seq, at, ...e });
+        await db.insert("wsEvents", { documentId, seq, at, ...e, prevHash: prev, hash });
+        prev = hash;
+      }
+    };
+    const tokenOf = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62]).join("");
+    const caseySigner = { key: "heston", name: people.owner.name, email: people.owner.email, title: "Founder", order: 1 };
+    const mayaSigner = (order: number) => ({ key: "client", name: people.client.name, email: people.client.email, title: "Marketing lead", order });
+
+    // WS-00011: the Spring launch agreement, signed by both (its stamped copy is made by Sign's finish step).
+    {
+      const sent = now - 44 * day, signed = now - 42 * day, title = "Harbor Coffee · Spring launch production agreement";
+      const d = docs.agreement, signers = [caseySigner, mayaSigner(2)], boxes = d.boxes as LayoutBox[];
+      const documentId = await db.insert("wsDocuments", { ...B, number: 11, title, status: "completed", currentVersion: 1, sentAt: sent, sentVersion: 1, completedAt: signed, createdAt: sent - day, updatedAt: signed });
+      const lockHash = await sha256Hex(lockText({ documentNumber: 11, versionNumber: 1, title, fileSha256: d.sha, pages: d.pages, signers, boxes, signingOrder: "any", payment: null }));
+      await db.insert("wsVersions", {
+        ...B, documentId, number: 1, fileId: files.agreement, fileName: "Spring launch production agreement.pdf", fileSha256: d.sha, fileBytes: d.bytes, pages: d.pages, hasTextLayer: true,
+        signers, boxes, signingOrder: "any", approvedAt: sent - 600_000, lockHash, ownerSignedAt: sent - 300_000, ownerSignatureId: ownerSig, createdAt: sent - day, updatedAt: sent,
+      });
+      await db.insert("wsSignings", {
+        ...B, documentId, versionNumber: 1, signerKey: "client", name: people.client.name, email: people.client.email, title: "Marketing lead", order: 2, token: tokenOf(),
+        status: "signed", sentAt: sent, lastEmailAt: sent, openedAt: signed - 900_000, verifiedAt: signed - 840_000, consentAt: signed - 800_000, consentVersion: CONSENT_ID, viewedPages: d.pages.map((_, i) => i),
+        adopted: { name: people.client.name, title: "Marketing lead", method: "drawn", signatureFileId: files.clientSig, initialsFileId: files.clientIni, signatureSha256: docs.clientSig.sha, initialsSha256: docs.clientIni.sha, at: signed - 120_000 },
+        initialed: [], signedAt: signed, signedDate: centralDate(signed), signIp: ip, signUserAgent: ua,
+      });
+      await trail(documentId, [
+        { at: sent - day, kind: "created", actor: "heston", versionNumber: 1, detail: `Uploaded "Spring launch production agreement.pdf" (${d.pages.length} page${d.pages.length === 1 ? "" : "s"}), SHA-256 ${d.sha}` },
+        { at: sent - 600_000, kind: "approved", actor: "heston", versionNumber: 1, detail: `Version 1 approved and locked. Lock hash ${lockHash}. ${boxes.length} boxes, 2 signers.` },
+        { at: sent - 300_000, kind: "owner_signed", actor: "heston", versionNumber: 1, detail: `${people.owner.name} signed version 1 with their adopted signature.` },
+        { at: sent, kind: "sent", actor: "heston", versionNumber: 1, email: people.client.email, detail: `Signing link emailed to ${people.client.name} (${people.client.email}).` },
+        { at: signed - 900_000, kind: "opened", actor: "signer:client", versionNumber: 1, email: people.client.email, ip, userAgent: ua, detail: "Opened the signing link." },
+        { at: signed - 880_000, kind: "code_sent", actor: "signer:client", versionNumber: 1, email: people.client.email, ip, userAgent: ua, detail: "A code was emailed to the signer." },
+        { at: signed - 840_000, kind: "email_verified", actor: "signer:client", versionNumber: 1, email: people.client.email, ip, userAgent: ua, detail: "Entered the code sent to their email." },
+        { at: signed - 800_000, kind: "consent_given", actor: "signer:client", versionNumber: 1, email: people.client.email, ip, userAgent: ua, detail: `Agreed to sign electronically (${CONSENT_ID}).` },
+        { at: signed, kind: "signed", actor: "signer:client", versionNumber: 1, email: people.client.email, ip, userAgent: ua, detail: `Signed version 1 as "${people.client.name}" (drawn signature, 0 initials). Lock hash ${lockHash}. File SHA-256 ${d.sha}.` },
+        { at: signed, kind: "all_signed", actor: "system", versionNumber: 1, detail: "Every signer has signed version 1." },
+      ]);
+      signedDocument = documentId;
+    }
+
+    // WS-00012: a change order out for Maya to sign ($250; a draft invoice is made when she does).
+    {
+      const sent = now - day, title = "Harbor Coffee · Change order 1: 6-second bumper";
+      const d = docs.changeOrder, signers = [mayaSigner(1)], boxes = d.boxes as LayoutBox[], payment = { amountCents: 25_000, description: "Change order 1: 6-second bumper" };
+      const documentId = await db.insert("wsDocuments", { ...B, number: 12, title, status: "sent", currentVersion: 1, sentAt: sent, sentVersion: 1, expiresAt: sent + 30 * day, createdAt: sent - 3_600_000, updatedAt: sent });
+      const lockHash = await sha256Hex(lockText({ documentNumber: 12, versionNumber: 1, title, fileSha256: d.sha, pages: d.pages, signers, boxes, signingOrder: "any", payment }));
+      await db.insert("wsVersions", {
+        ...B, documentId, number: 1, fileId: files.changeOrder, fileName: "Change order 1.pdf", fileSha256: d.sha, fileBytes: d.bytes, pages: d.pages, hasTextLayer: true,
+        signers, boxes, signingOrder: "any", payment, approvedAt: sent - 600_000, lockHash, createdAt: sent - 3_600_000, updatedAt: sent,
+      });
+      await db.insert("wsSignings", { ...B, documentId, versionNumber: 1, signerKey: "client", name: people.client.name, email: people.client.email, title: "Marketing lead", order: 1, token: tokenOf(), status: "sent", sentAt: sent, lastEmailAt: sent });
+      await trail(documentId, [
+        { at: sent - 3_600_000, kind: "created", actor: "heston", versionNumber: 1, detail: `Uploaded "Change order 1.pdf" (1 page), SHA-256 ${d.sha}` },
+        { at: sent - 600_000, kind: "approved", actor: "heston", versionNumber: 1, detail: `Version 1 approved and locked. Lock hash ${lockHash}. ${boxes.length} boxes, 1 signer.` },
+        { at: sent, kind: "sent", actor: "heston", versionNumber: 1, email: people.client.email, detail: `Signing link emailed to ${people.client.name} (${people.client.email}).` },
+      ]);
+    }
+  }
+
+  // ---------- Vendors: Jordan's edit brief (sent, not read yet), and Riley's invoice waiting for approval ----------
+  const launchEdit = (await db.query("vendorBookings").withIndex("by_vendor", (q) => q.eq("vendorId", jordanId)).collect()).find((k) => k.projectId === launch);
+  if (launchEdit && have("brief")) {
+    const page: Page = { type: "doc", content: [line(EDIT_BRIEF.title, { size: "title" }), line(EDIT_BRIEF.subtitle, { size: "subtitle" }), ...EDIT_BRIEF.sections.flatMap(([h, t]) => [line(h, { size: "heading" }), line(t)])] };
+    const sent = now - 15 * day;
+    const fields = { ...emptyFields(business, new Date(sent)), ...briefingFields(undefined, { project: "Harbor Coffee · Spring launch", vendor: people.vendor.name, dates: `${launchEdit.start} to ${launchEdit.end}` }) };
+    const buildId = await db.insert("wsBuilds", { ...B, title: EDIT_BRIEF.title, blocks: page, fields, signers: [], style: DEFAULT_STYLE, kind: "briefing", renderedAt: sent, createdAt: sent - day, updatedAt: sent });
+    await db.insert("briefings", {
+      ...B, buildId, projectId: launch, bookingId: launchEdit._id, starter: "edit", status: "sent", pdfId: files.brief, sentAt: sent,
+      sentTo: { vendorId: jordanId, name: people.vendor.name, email: people.vendor.email }, shown: { title: EDIT_BRIEF.title, buildAt: sent },
+      history: [{ kind: "created", at: sent - day, by: people.owner.name, detail: "Edit brief" }, { kind: "sent", at: sent, by: people.owner.name, detail: people.vendor.email }], createdAt: sent - day, updatedAt: sent,
+    });
+  }
+  const rileyId = (await db.query("vendors").withIndex("by_email", (q) => q.eq("email", "riley@chenaerial.example")).collect()).find((x) => x.businessId === businessId)?._id;
+  if (rileyId) {
+    const shot = now - 18 * day;
+    const bookingId = await db.insert("vendorBookings", { ...B, vendorId: rileyId, projectId: launch, role: "Drone pilot", start: iso(shot), end: iso(shot), rate: { cents: 65_000, unit: "day" }, location: "Harbor Coffee, South Congress, Austin, TX", status: "accepted", offeredAt: shot - 10 * day, answeredAt: shot - 9 * day, createdAt: shot - 10 * day, updatedAt: shot - 9 * day });
+    await db.insert("vendorInvoices", {
+      ...B, vendorId: rileyId, bookingId, projectId: launch, number: "CA-1042", mode: "hours", hours: [{ label: iso(shot), qty: 1 }], lines: [], rate: { cents: 65_000, unit: "day" }, totalCents: 65_000,
+      note: "Thanks for having me out. Drone files are in the shared folder.", status: "sent", sentAt: now - 2 * day, history: [{ at: now - 2 * day, text: "Sent" }], createdAt: now - 2 * day, updatedAt: now - 2 * day,
+    });
+  }
+  return { signedDocument };
 }

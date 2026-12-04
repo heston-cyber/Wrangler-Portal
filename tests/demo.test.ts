@@ -21,8 +21,9 @@ beforeAll(() => {
   process.env.DEMO_MODE = "1";
   process.env.DEMO_ADMIN_SECRET = SECRET;
   process.env.SITE_URL = "https://demo.wranglerportal.com";
+  process.env.SIGN_SITE_URL = "https://demo.wranglerportal.com/x"; // as demo.yml sets it
 });
-afterAll(() => { delete process.env.DEMO_MODE; delete process.env.DEMO_ADMIN_SECRET; });
+afterAll(() => { delete process.env.DEMO_MODE; delete process.env.DEMO_ADMIN_SECRET; delete process.env.SIGN_SITE_URL; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 type T = Awaited<ReturnType<typeof setup>>["t"];
@@ -297,6 +298,7 @@ describe("DM8 the demo deployment never holds a key", () => {
     expect(wf).toContain('[ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have');
     expect(wf).toContain('case "$CONVEX_DEPLOY_KEY" in prod:*) ;; *) echo "Refused');
     expect(wf).toContain("npx convex env set DEMO_MODE 1");
+    expect(wf).toContain('npx convex env set SIGN_SITE_URL "https://demo.wranglerportal.com/x"'); // signing stays on the demo site
     expect(wf.indexOf("Refused: the demo deployment holds keys")).toBeLessThan(wf.indexOf("npx convex deploy")); // checked before anything deploys
     // Every key the backend reads that sends or reaches something outside is on the list.
     for (const k of ["RESEND_API_KEY", "STRIPE_PLATFORM_KEY", "BUNNY_STREAM_API_KEY", "DROPBOX_APP_SECRET", "ELEVENLABS_API_KEY", "ALLOWED_EMAILS"]) expect(DEMO_FORBIDDEN_ENV).toContain(k);
@@ -317,5 +319,84 @@ describe("DM8 the demo deployment never holds a key", () => {
       await fetch("https://fonts.googleapis.com/css2?family=Inter"); // a public font: read only
       expect(reached).toEqual(["https://fonts.googleapis.com/css2?family=Inter"]);
     } finally { g.fetch = before; delete g.__demoGuard; }
+  });
+});
+
+describe("DM9 the sample's contracts, brief and vendor invoice", () => {
+  test("a copy holds its own signed agreement (stamped copy made by Sign), a change order out to Maya, an unread brief and an invoice to approve", async () => {
+    const { t } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    const one = await link(t);
+    const biz = (await one.l()).businessId!;
+    const docs = await t.run(async (ctx) => (await ctx.db.query("wsDocuments").collect()).filter((d) => d.businessId === biz));
+    expect(docs.map((d) => [d.number, d.status]).sort()).toEqual([[11, "completed"], [12, "sent"]]);
+    const signed = docs.find((d) => d.number === 11)!;
+    expect(signed.final?.fileId).toBeTruthy(); // Sign's own finish step made the stamped copy
+    const { verifyChain } = await import("../convex/lib/wsAudit");
+    for (const d of docs) {
+      const evs = await t.run((ctx) => ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", d._id)).collect());
+      expect(await verifyChain(evs)).toMatchObject({ ok: true });
+    }
+    // Maya: one to sign (on the demo site, under the demo bar), one signed with its copy.
+    const maya = await one.as("client");
+    const mine = await maya.query(api.documents.mine, {});
+    expect(mine.toSign).toHaveLength(1);
+    expect(mine.toSign[0].signUrl).toMatch(/^https:\/\/demo\.wranglerportal\.com\/x\/[A-Za-z0-9]{24}$/);
+    expect(mine.signed.map((s: { hasCopy: boolean }) => s.hasCopy)).toEqual([true]);
+    // Jordan: the edit brief, unread; Riley's invoice waits for Casey.
+    const jordan = await one.as("vendor");
+    const briefs = await jordan.query(api.vendorPortal.briefings, { businessId: biz });
+    expect(JSON.stringify(briefs)).toContain("Edit brief");
+    expect(await t.run(async (ctx) => (await ctx.db.query("vendorInvoices").collect()).filter((x) => x.businessId === biz).map((x) => x.status))).toEqual(["sent"]);
+    // The builder and the owner's signature are Juniper & Ash's, never the real business's.
+    const casey = await one.as("owner");
+    expect(JSON.stringify(await casey.query(api.builder.getProfile, {}))).toContain("Juniper & Ash Films LLC");
+  });
+
+  test("Maya signs the change order through Sign's own steps; the code shows in the demo bar, and the draft invoice is the stand-in's", async () => {
+    const { t } = await setup();
+    const reached: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => { reached.push(String(u)); return new Response("{}", { status: 500 }); });
+    {
+      const one = await link(t);
+      const biz = (await one.l()).businessId!;
+      const maya = await one.as("client");
+      const token = (await maya.query(api.documents.mine, {})).toSign[0].signUrl.split("/x/")[1] as string;
+      const call = async (op: string, body: Record<string, unknown>) => {
+        const r = await t.fetch(`/ws/${op}`, { method: "POST", headers: { "content-type": "application/json", "user-agent": "demo test", origin: "https://demo.wranglerportal.com" }, body: JSON.stringify({ token, ...body }) });
+        return { status: r.status, cors: r.headers.get("access-control-allow-origin"), body: (await r.json()) as Record<string, any> };
+      };
+      expect((await call("open", {})).cors).toBe("https://demo.wranglerportal.com");
+      expect((await call("code", {})).body).toMatchObject({ sent: true });
+      const code = await t.run(async (ctx) => (await ctx.db.query("demoNotices").collect()).filter((n) => n.businessId === biz).map((n) => /the code (\d{6})/.exec(n.text)?.[1]).find(Boolean));
+      expect(code).toMatch(/^\d{6}$/);
+      const session = (await call("verify", { code })).body.session as string;
+      expect(session).toBeTruthy();
+      expect((await call("consent", { session, agreed: true })).body.ok).toBe(true);
+      await call("viewed", { session, page: 0 });
+      const png = (await import("../convex/lib/demoDocs")).scribblePng(5);
+      const b64 = Buffer.from(png).toString("base64");
+      expect((await call("adopt", { session, name: "Maya Brooks", method: "drawn", signature: b64, initials: b64 })).status).toBe(200);
+      expect((await call("sign", { session, agreed: true })).body).toMatchObject({ ok: true, complete: true });
+      await settle(t);
+      const d = await t.run(async (ctx) => (await ctx.db.query("wsDocuments").collect()).find((x) => x.businessId === biz && x.number === 12)!);
+      expect(d.status).toBe("completed");
+      expect(d.final?.fileId).toBeTruthy();
+      expect(d.invoice).toMatchObject({ status: "created", amountCents: 25_000 });
+      const inv = await t.run(async (ctx) => (await ctx.db.query("invoices").collect()).filter((x) => x.businessId === biz && x.totalCents === 25_000));
+      expect(inv).toHaveLength(1);
+      expect(inv[0].status).toBe("draft");
+      expect(reached.filter((u) => !/fonts\.(googleapis|gstatic)\.com/.test(u))).toEqual([]); // nothing left the demo
+    }
+  });
+
+  test("nothing in a copy names the real business or its owner", async () => {
+    const { t } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    const one = await link(t);
+    const biz = (await one.l()).businessId!;
+    // Sign's own key for "the owner signs" is the constant "heston" (OWNER_KEY): never shown, so it's left out here.
+    const json = (JSON.stringify(await rowsOf(t, biz)) + JSON.stringify(await t.run((ctx) => ctx.db.get(biz)))).replaceAll('"heston"', '"OWNER_KEY"');
+    for (const bad of [/Heston/i, /Wrangler Productions/i, /Hill Creative/i, /wranglerproductions\.com/i, /Oklahoma/i]) expect(json).not.toMatch(bad);
   });
 });
