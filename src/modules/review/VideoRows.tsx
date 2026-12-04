@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { useConvex, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Check, Share2, Trash2, Upload, X } from "lucide-react";
+import { Check, Pencil, Share2, Trash2, Upload, X } from "lucide-react";
 import { Icon } from "../../ui/Icon";
 import { linkProps, navigate } from "../../lib/router";
 import { Menu, MenuItem, MenuSep, Modal, Spinner, Thumb, useToast } from "../../ui/kit";
@@ -13,6 +13,7 @@ import { ago, transcriptChip } from "../../lib/format";
 import { isVideoFile } from "../../lib/uploads";
 import { useRoundGate } from "../projects/RoundGate";
 import { ShareDialog } from "./Share";
+import { RenameVideo } from "./RenameVideo";
 import { DEFAULT_FIELDS, fieldText, pad5, statusText, type FieldKey } from "../../lib/details";
 
 export type Overview = FunctionReturnType<typeof api.library.overview>;
@@ -98,13 +99,14 @@ export function VideoRow({ x, meta, projectName, project, fields = DEFAULT_FIELD
 export function useVideoOptions(x: VideoItem) {
   const del = useMutation(api.library.deleteVideo);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [dialog, setDialog] = useState<null | "share" | "delete">(null);
+  const [dialog, setDialog] = useState<null | "share" | "delete" | "rename">(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, show] = useToast();
   const [uploadVersion, roundGate] = useRoundGate();
   const actions: ItemAction[] = [
     { key: "share-video", label: "Share with the client…", icon: <Share2 size={16} />, run: () => setDialog("share") },
+    { key: "rename", label: x.number ? "Rename or change short title…" : "Rename video…", icon: <Pencil size={16} />, run: () => setDialog("rename") },
     { key: "upload", label: "Upload a new version", icon: <Upload size={16} />, run: () => fileRef.current?.click() },
     { key: "delete", label: "Delete video", icon: <Trash2 size={16} />, danger: true, run: () => setDialog("delete") },
   ];
@@ -114,6 +116,7 @@ export function useVideoOptions(x: VideoItem) {
       <input ref={fileRef} type="file" hidden accept="video/*,.mov,.mp4,.m4v,.mxf,.mkv"
         onChange={(e) => { const f = e.target.files?.[0]; if (f && isVideoFile(f)) { void uploadVersion(x._id, f, () => navigate(`/v/${x._id}`)); } e.target.value = ""; }} />
       {dialog === "share" && <ShareDialog target={{ kind: "video", videoId: x._id }} label={x.title} onClose={() => setDialog(null)} show={show} />}
+      {dialog === "rename" && <RenameVideo videoId={x._id} title={x.title} shortTitle={x.number ? x.shortTitle ?? "" : null} onClose={() => setDialog(null)} />}
       {dialog === "delete" && (
         <Modal onClose={() => setDialog(null)} label="Delete video" width={480}>
           <div style={{ display: "grid", gap: 18 }}>
