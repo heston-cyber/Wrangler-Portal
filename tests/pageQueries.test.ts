@@ -153,6 +153,11 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "clientOnboard.requests": { pages: [], args: () => ({}) }, // Phase 7 step 3: the company page's Asked to add card (clientOnboard.test.ts)
   "vendorOnboard.state": { pages: ["owner"], args: () => "skip" }, // Phase 7 step 4: the vendor side (vendors only; tests/vendorOnboard.test.ts fires it)
   "setup.state": { pages: ["owner"], args: () => ({}) }, // Phase 7 step 2: the Dashboard's setup checklist and /setup (null for Wrangler)
+  // D212/D218: the demo site's welcome page and demo bar, only on the demo deployment (tested as each demo side in demo.test.ts).
+  "demo.welcome": { pages: [], args: () => "skip" },
+  "demo.me": { pages: [], args: () => "skip" },
+  "demo.ready": { pages: [], args: () => "skip" },
+  "demo.notices": { pages: [], args: () => "skip" },
   "platform.me": { pages: ["owner"], args: () => ({}) }, // Phase 7: the account menu's Platform admin row (false for anyone else)
   "platform.overview": { pages: [], args: () => ({}) }, // Phase 7: the platform admin page, Heston only (tested in platform.test.ts)
   "platform.otherInvites": { pages: [], args: () => "skip" }, // Q4: the Invite a business dialog, Heston only (tested in platform.test.ts)
