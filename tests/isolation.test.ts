@@ -270,6 +270,7 @@ describe("two businesses", () => {
       ["get_transcript", { video_id: I.videoId }], ["reply_to_note", { note_id: I.noteId, text: "x" }],
       ["mark_notes", { note_ids: [I.noteId], status: "done" }], ["register_video", { title: "X", project: "P" }],
       ["add_to_register", { video_id: I.videoId, short_title: "X" }], ["next_render_name", { video_id: I.videoId }],
+      ["rename_video", { video_id: I.videoId, title: "Renamed by a stranger", short_title: "Stranger" }], ["rename_video", { video: "V", title: "Renamed by a stranger" }],
       ["set_version_description", { video_id: I.videoId, description: "x", heston_ok: ok }],
       ["get_client_inbox", { client: "Harbor" }], ["list_follow_ups", {}], ["draft_follow_up", { who: "A", about: "B", due: "2030-01-01", company: "Harbor" }],
       ["draft_ledger_entry", { project: "P", kind: "hours", hours: 1, date: "2030-01-01" }],
