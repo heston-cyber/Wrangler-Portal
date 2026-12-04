@@ -1,0 +1,214 @@
+// D212 (Heston, Dec 4): demo mode and demo links, on the demo deployment (DEMO_MODE=1, D218).
+//   DM1 isolation: each side of demo copy 1 calls every public function with a real business's records (the access
+//       matrix's business) and gets nothing of it, changes nothing of it, and sees nothing of copy 2; the real owner sees
+//       nothing of either copy
+//   DM3 links: make, welcome (first name only), sides and visits counted, Add 14 days, End now (signed out, copy cleared,
+//       "ended"), day 14, a made-up token goes nowhere; /demo-admin needs the secret; the live portal has no demo
+//   DM4 Start over: a fresh copy; the link and its logins keep working; the old copy is cleared; other copies untouched
+//   DM5 a demo login is never the platform admin and reaches nothing once its link ends
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { anyApi } from "convex/server";
+import type { Id } from "../convex/_generated/dataModel";
+import { argsFor, call, publicFunctions, setup } from "./matrix";
+import { BUSINESS_TABLES } from "../convex/lib/tenancy";
+import { DAY } from "../convex/lib/demo";
+
+const api = anyApi;
+const internal = anyApi;
+const SECRET = "s".repeat(40);
+vi.setConfig({ testTimeout: 60_000 });
+beforeAll(() => {
+  process.env.DEMO_MODE = "1";
+  process.env.DEMO_ADMIN_SECRET = SECRET;
+  process.env.SITE_URL = "https://demo.wranglerportal.com";
+});
+afterAll(() => { delete process.env.DEMO_MODE; delete process.env.DEMO_ADMIN_SECRET; });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+type T = Awaited<ReturnType<typeof setup>>["t"];
+const settle = async (t: T) => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
+
+/** A link with its copy made, and a signed-in identity for each side. */
+async function link(t: T, name = "Sam Ortega") {
+  const row = await t.mutation(internal.demo.adminCreate, { name, email: "sam@example.com", note: "met at the expo" });
+  await settle(t);
+  const token = row.link.split("/d/")[1] as string;
+  const as = async (side: "owner" | "client" | "vendor") => {
+    const r = await t.mutation(internal.demo.signInAs, { token, side });
+    expect(r).toHaveProperty("userId");
+    const sub = await t.run(async (ctx) => `${r.userId}|${await ctx.db.insert("authSessions", { userId: r.userId, expirationTime: Date.now() + 3_600_000 })}`);
+    return t.withIdentity({ subject: sub });
+  };
+  const l = () => t.run(async (ctx) => (await ctx.db.query("demoLinks").collect()).find((x) => x.token === token)!);
+  return { row, token, as, l };
+}
+const rowsOf = (t: T, biz: Id<"businesses"> | undefined, isDefault = false) => t.run(async (ctx) => {
+  const out: Record<string, unknown[]> = {};
+  for (const table of BUSINESS_TABLES) {
+    const rows = (await ctx.db.query(table as never).collect()) as Array<{ businessId?: string }>;
+    out[table] = rows.filter((r) => r.businessId === biz || (isDefault && r.businessId === undefined));
+  }
+  return out;
+});
+const count = (snap: Record<string, unknown[]>) => Object.values(snap).reduce((n, r) => n + r.length, 0);
+
+describe("DM1 a demo copy reaches nothing else", () => {
+  test("each side of copy 1 gets nothing of the real business or of copy 2, and changes nothing of either", async () => {
+    const { t, ids } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 })); // nothing external may be reached
+    const real = await t.run(async (ctx) => (await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", "wrangler")).unique())?._id);
+    const one = await link(t, "Sam Ortega"), two = await link(t, "Priya Shah");
+    const twoBiz = (await two.l()).businessId!;
+    const realBefore = await rowsOf(t, real, true), twoBefore = await rowsOf(t, twoBiz);
+    expect(count(twoBefore)).toBeGreaterThan(5); // copy 2 has its sample
+    const twoIds = Object.values(twoBefore).flat().map((r) => String((r as { _id: string })._id));
+    const realIds = Object.entries(ids).filter(([k]) => !/Sub$/.test(k) && k !== "storageId").map(([, v]) => String(v));
+    const table = argsFor(ids);
+    const leaks: string[] = [];
+    for (const side of ["owner", "client", "vendor"] as const) {
+      const who = await one.as(side);
+      for (const f of publicFunctions()) {
+        if (f.key === "demo.startOver") continue; // DM4 (it replaces copy 1 itself, by design)
+        let out: unknown;
+        try { out = await call(who, f.ref, table[f.key], ""); } catch { continue; }
+        const json = JSON.stringify(out ?? null);
+        const hit = realIds.find((id) => json.includes(id)) ?? twoIds.find((id) => json.includes(id));
+        if (hit) leaks.push(`${side}: ${f.key} returned ${hit}`);
+      }
+    }
+    expect(leaks).toEqual([]);
+    const changed = (a: Record<string, unknown[]>, b: Record<string, unknown[]>) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    expect(changed(realBefore, await rowsOf(t, real, true))).toEqual([]);
+    expect(changed(twoBefore, await rowsOf(t, twoBiz))).toEqual([]);
+    // The real owner sees nothing of either copy.
+    const owner = t.withIdentity({ subject: ids.ownerSub });
+    const oneIds = Object.values(await rowsOf(t, (await one.l()).businessId)).flat().map((r) => String((r as { _id: string })._id));
+    for (const f of publicFunctions()) {
+      let out: unknown;
+      try { out = await call(owner, f.ref, table[f.key], ""); } catch { continue; }
+      const json = JSON.stringify(out ?? null);
+      const hit = [...oneIds, ...twoIds].find((id) => json.includes(id));
+      if (hit) leaks.push(`real owner: ${f.key} returned ${hit}`);
+    }
+    expect(leaks).toEqual([]);
+  }, 240_000);
+});
+
+describe("DM3 demo links", () => {
+  test("make, welcome, sides and visits, Add 14 days, End now, a made-up token", async () => {
+    const { t } = await setup();
+    const one = await link(t);
+    expect(one.row).toMatchObject({ name: "Sam Ortega", email: "sam@example.com", note: "met at the expo", ended: false, visits: 0, sides: [] });
+    expect(one.row.link).toMatch(/^https:\/\/demo\.wranglerportal\.com\/d\/[A-Za-z0-9]{24}$/);
+    expect(one.row.endsAt - one.row.createdAt).toBe(14 * DAY);
+    expect(await t.query(api.demo.welcome, { token: one.token })).toEqual({ state: "open", name: "Sam" }); // first name only
+    expect(await t.query(api.demo.welcome, { token: "madeupmadeupmadeupmadeup" })).toEqual({ state: "missing" });
+    const owner = await one.as("owner");
+    await one.as("client"); // same sitting: one visit
+    expect(await owner.query(api.demo.me, {})).toMatchObject({ side: "owner", business: "Juniper & Ash Films", names: { owner: "Casey Morgan", client: "Maya Brooks", vendor: "Jordan Ellis" }, ended: false });
+    let rows = await t.query(internal.demo.adminList, {});
+    expect(rows[0]).toMatchObject({ visits: 1, sides: ["owner", "client"] });
+    expect(rows[0].firstOpenedAt).toBeTruthy();
+    // Add 14 days
+    const ext = await t.mutation(internal.demo.adminExtend, { id: rows[0].id });
+    expect(ext.endsAt - one.row.endsAt).toBeGreaterThanOrEqual(14 * DAY);
+    // End now: signed out, the copy cleared, the logins gone; the link says it has ended
+    const biz = (await one.l()).businessId!;
+    const users = (await one.l()).users!;
+    const ended = await t.mutation(internal.demo.adminEnd, { id: rows[0].id });
+    expect(ended).toMatchObject({ ended: true });
+    await settle(t);
+    expect(await t.query(api.demo.welcome, { token: one.token })).toEqual({ state: "ended" });
+    expect(count(await rowsOf(t, biz))).toBe(0);
+    expect(await t.run((ctx) => ctx.db.get(biz))).toBeNull();
+    for (const u of Object.values(users)) expect(await t.run((ctx) => ctx.db.get(u as Id<"users">))).toBeNull();
+    expect(await owner.query(api.users.me, {})).toBeNull();
+    expect(await t.mutation(internal.demo.signInAs, { token: one.token, side: "owner" })).toEqual({ error: "This demo has ended." });
+    await expect(t.mutation(internal.demo.adminExtend, { id: rows[0].id })).rejects.toThrow(/has ended/);
+    rows = await t.query(internal.demo.adminList, {});
+    expect(rows[0]).toMatchObject({ ended: true, visits: 1, sides: ["owner", "client"] }); // the list keeps what happened
+  });
+
+  test("day 14: the daily job ends links that ran out, and only those", async () => {
+    const { t } = await setup();
+    const a = await link(t, "Sam"), b = await link(t, "Priya");
+    const aId = (await a.l())._id;
+    await t.run(async (ctx) => { await ctx.db.patch(aId, { endsAt: Date.now() - 1 }); });
+    expect(await t.query(api.demo.welcome, { token: a.token })).toEqual({ state: "ended" }); // ended at once, before the job
+    expect(await t.mutation(internal.demo.expire, {})).toBe(1);
+    await settle(t);
+    expect((await a.l()).endedAt).toBeTruthy();
+    expect((await b.l()).endedAt).toBeUndefined();
+    expect(await t.query(api.demo.welcome, { token: b.token })).toMatchObject({ state: "open" });
+  });
+
+  test("/demo-admin needs the secret; with it, it lists and makes links", async () => {
+    const { t } = await setup();
+    const post = (body: unknown, auth?: string) => t.fetch("/demo-admin", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) });
+    expect((await post({ op: "list" })).status).toBe(401);
+    expect((await post({ op: "list" }, "s".repeat(39) + "t")).status).toBe(401);
+    const made = await (await post({ op: "create", name: "Leo Park" }, SECRET)).json();
+    expect(made.link).toMatchObject({ name: "Leo Park", ended: false });
+    expect((await (await post({ op: "list" }, SECRET)).json()).links).toHaveLength(1);
+    expect(await (await post({ op: "create", name: "  " }, SECRET)).json()).toEqual({ error: "Say who it's for." });
+  });
+
+  test("the live portal has no demo: without DEMO_MODE nothing answers", async () => {
+    const { t } = await setup();
+    const one = await link(t);
+    delete process.env.DEMO_MODE;
+    try {
+      expect(await t.query(api.demo.welcome, { token: one.token })).toEqual({ state: "missing" });
+      expect(await t.query(internal.demo.checkLink, { token: one.token })).toEqual({ error: "This link doesn't go anywhere." });
+      expect(await t.mutation(internal.demo.signInAs, { token: one.token, side: "owner" })).toEqual({ error: "This link doesn't go anywhere." });
+      expect((await t.fetch("/demo-admin", { method: "POST", headers: { authorization: `Bearer ${SECRET}` }, body: "{}" })).status).toBe(404);
+      expect(await t.mutation(internal.demo.expire, {})).toBe(0);
+    } finally { process.env.DEMO_MODE = "1"; }
+  });
+});
+
+describe("DM4 Start over", () => {
+  test("a fresh copy; the link and its logins keep working; the old copy is cleared; other copies untouched", async () => {
+    const { t } = await setup();
+    const one = await link(t, "Sam"), two = await link(t, "Priya");
+    const client = await one.as("client");
+    const owner = await one.as("owner");
+    const oldBiz = (await one.l()).businessId!;
+    const projects = await owner.query(api.library.overview, {});
+    const p = projects.projects[0];
+    await owner.mutation(api.library.renameProject, { projectId: p._id, name: "Changed by Sam" });
+    const twoBefore = await rowsOf(t, (await two.l()).businessId);
+    await client.mutation(api.demo.startOver, {});
+    await settle(t);
+    const now = await one.l();
+    expect(now.businessId).toBeTruthy();
+    expect(now.businessId).not.toBe(oldBiz);
+    expect(now.startOvers).toBe(1);
+    expect(await t.run((ctx) => ctx.db.get(oldBiz))).toBeNull(); // cleared
+    const fresh = await owner.query(api.library.overview, {});
+    expect(fresh.projects.map((x: { name: string }) => x.name)).not.toContain("Changed by Sam");
+    expect(fresh.projects.map((x: { name: string }) => x.name)).toContain(p.name);
+    expect(await client.query(api.demo.me, {})).toMatchObject({ side: "client", ended: false });
+    expect(JSON.stringify(await rowsOf(t, (await two.l()).businessId))).toBe(JSON.stringify(twoBefore));
+  });
+});
+
+describe("DM5 a demo login", () => {
+  test("is never the platform admin, asks for an invite without emailing, and reaches nothing once the link ends", async () => {
+    const { t } = await setup();
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (u: string | URL | Request) => { sent.push(String(u instanceof Request ? u.url : u)); return new Response("{}", { status: 500 }); });
+    const one = await link(t);
+    const owner = await one.as("owner");
+    expect(await owner.query(api.platform.me, {})).toEqual({ admin: false });
+    await expect(owner.action(api.demoAdmin.list, {})).rejects.toThrow(/Not allowed/);
+    await owner.mutation(api.demo.askInvite, {});
+    expect((await t.query(internal.demo.adminList, {}))[0].askedInviteAt).toBeTruthy();
+    expect(sent).toEqual([]);
+    await t.mutation(internal.demo.adminEnd, { id: (await one.l())._id });
+    await settle(t);
+    expect(await owner.query(api.demo.me, {})).toBeNull();
+    await expect(owner.mutation(api.demo.startOver, {})).rejects.toThrow(/Not allowed/);
+    await expect(owner.query(api.library.overview, {})).rejects.toThrow(/Not allowed|Sign in/);
+  });
+});

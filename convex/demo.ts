@@ -219,17 +219,22 @@ export const clearStep = internalMutation({
   handler: async (ctx, { businessId, table, cursor }) => {
     const b = await ctx.db.get(businessId);
     if (!b?.demo?.retiredAt) return; // only ever a retired demo copy
-    const name = BUSINESS_TABLES[table];
-    if (name) {
-      const r = await ctx.db.query(name as "projects").paginate({ cursor: cursor ?? null, numItems: PAGE });
-      for (const row of r.page) {
-        if (row.businessId !== businessId) continue;
+    // Several tables a run (most are empty in a copy), up to PAGE rows deleted; then the next run carries on from the
+    // same table (what it deleted is gone, so it picks up the rest). The demo deployment only holds demo copies, so a
+    // table scan stays small.
+    void cursor;
+    let i = table, done = 0;
+    while (BUSINESS_TABLES[i] && done < PAGE) {
+      const name = BUSINESS_TABLES[i];
+      const rows = await ctx.db.query(name as "projects").filter((q) => q.eq(q.field("businessId"), businessId)).take(PAGE - done);
+      for (const row of rows) {
         if (name === "wsDocuments") for (const e of await ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", row._id as unknown as Id<"wsDocuments">)).collect()) await ctx.db.delete(e._id);
         await ctx.db.delete(row._id);
       }
-      await ctx.scheduler.runAfter(0, internal.demo.clearStep, r.isDone ? { businessId, table: table + 1, cursor: null } : { businessId, table, cursor: r.continueCursor });
-      return;
+      done += rows.length;
+      if (done < PAGE) i++;
     }
+    if (BUSINESS_TABLES[i]) { await ctx.scheduler.runAfter(0, internal.demo.clearStep, { businessId, table: i }); return; }
     // The copy's own files, then the copy itself.
     const owned = await ctx.db.query("fileOwners").withIndex("by_business", (q) => q.eq("businessId", businessId)).take(PAGE);
     for (const o of owned) { await ctx.storage.delete(o.storageId).catch(() => {}); await ctx.db.delete(o._id); }

@@ -38,12 +38,12 @@ export async function seedSample(
   await db.insert("vendors", {
     ...B, name: people.vendor.name, email: people.vendor.email, roles: ["Shooter", "Editor"],
     rates: [{ role: "Shooter", unit: "day", cents: 85_000 }, { role: "Editor", unit: "hour", cents: 7_500 }], basedIn: "Austin, TX",
-    invitedAt: now - 30 * day, joinedAt: now - 29 * day, createdAt: now - 30 * day,
-  } as never);
+    invitedAt: now - 30 * day, joinedAt: now - 29 * day, createdAt: now - 30 * day, updatedAt: now - 29 * day,
+  });
   await db.insert("vendors", {
     ...B, name: "Riley Chen", email: "riley@chenaerial.example", roles: ["Drone pilot"], rates: [{ role: "Drone pilot", unit: "day", cents: 65_000 }],
-    basedIn: "San Antonio, TX", createdAt: now - 25 * day,
-  } as never);
+    basedIn: "San Antonio, TX", createdAt: now - 25 * day, updatedAt: now - 25 * day,
+  });
   // Projects at different stages.
   await db.insert("projects", { ...B, name: "Harbor Coffee · Spring launch", jobNumber: "26014", client: "Harbor Coffee", clientId: harbor, stage: "polish", createdAt: now - 45 * day, updatedAt: now - 2 * day });
   await db.insert("projects", { ...B, name: "Northline · Trail series", jobNumber: "26019", client: "Northline Outfitters", clientId: northline, stage: "production", createdAt: now - 30 * day, updatedAt: now - 5 * day });
