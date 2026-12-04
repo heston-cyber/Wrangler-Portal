@@ -1,0 +1,97 @@
+name: Demo site
+
+# D212/D218 (Dec 4): demo.wranglerportal.com, a made-up sample business people try before an invite. Its own Convex
+# project (CONVEX_DEMO_DEPLOY_KEY, a production key of that project) that must never hold email, Stripe, Bunny, Dropbox,
+# ElevenLabs or other keys: this workflow refuses to deploy if any is there (DM8). It sets DEMO_MODE=1, the site address
+# and the shared secret the live /admin › Demos uses (DEMO_ADMIN_SECRET), uploads the sample cuts once (Blender's Tears
+# of Steel, CC BY 3.0), deploys the backend and builds the site with VITE_DEMO=1. The repo is public: nothing printed.
+# Needs: CONVEX_DEMO_DEPLOY_KEY, DEMO_ADMIN_SECRET, CLOUDFLARE_API_TOKEN (secrets); CLOUDFLARE_ACCOUNT_ID (variable).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  demo:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEMO_DEPLOY_KEY }}
+      DEMO_ADMIN_SECRET: ${{ secrets.DEMO_ADMIN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Skip until the demo project is set up
+        id: ready
+        run: |
+          if [ -z "$CONVEX_DEPLOY_KEY" ] || [ -z "$DEMO_ADMIN_SECRET" ]; then echo "CONVEX_DEMO_DEPLOY_KEY or DEMO_ADMIN_SECRET isn't set yet: nothing deployed."; echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Refuse a demo deployment that holds any key (DM8), then set it up
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          case "$CONVEX_DEPLOY_KEY" in prod:*) ;; *) echo "Refused: CONVEX_DEMO_DEPLOY_KEY must be the demo project's production key"; exit 1;; esac
+          [ ${#DEMO_ADMIN_SECRET} -ge 24 ] || { echo "Refused: DEMO_ADMIN_SECRET must be at least 24 characters"; exit 1; }
+          names="$(npx convex env list 2>/dev/null | cut -d= -f1)"
+          # lib/demo.ts DEMO_FORBIDDEN_ENV (tests/demo.test.ts DM8 checks the two lists match)
+          FORBIDDEN="RESEND_API_KEY STRIPE_SIGN_KEY STRIPE_PLATFORM_KEY STRIPE_PAYOUTS_KEY STRIPE_CONNECT_WEBHOOK_SECRET BUNNY_STREAM_API_KEY BUNNY_SCRUB_API_KEY BUNNY_STORAGE_PASSWORD BUNNY_STREAM_TOKEN_KEY BUNNY_SCRUB_TOKEN_KEY BUNNY_REVIEW_TOKEN_KEY BUNNY_STILLS_TOKEN_KEY BUNNY_SIGN_TEST_KEY DROPBOX_APP_KEY DROPBOX_APP_SECRET WS_DROPBOX_APP_KEY WS_DROPBOX_APP_SECRET ELEVENLABS_API_KEY SLACK_WEBHOOK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET WEBFLOW_WEBHOOK_SECRET SITE_WATCH_KEY ALLOWED_EMAILS"
+          bad=""; for n in $FORBIDDEN; do if printf '%s\n' "$names" | grep -qx "$n"; then bad="$bad $n"; fi; done
+          [ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have:$bad. Remove them in its Convex dashboard."; exit 1; }
+          npx convex env set DEMO_MODE 1 > /dev/null && echo "DEMO_MODE set"
+          npx convex env set SITE_URL "https://demo.wranglerportal.com" > /dev/null && echo "SITE_URL set"
+          npx convex env set DEMO_ADMIN_SECRET -- "$DEMO_ADMIN_SECRET" > /dev/null && echo "DEMO_ADMIN_SECRET set"
+          if [ -z "$(npx convex env get JWKS 2>/dev/null)" ]; then
+            node -e '
+              const { generateKeyPairSync } = require("crypto");
+              const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+              require("fs").writeFileSync(process.env.RUNNER_TEMP + "/k", privateKey.export({ type: "pkcs8", format: "pem" }).trimEnd().replace(/\n/g, " "));
+              require("fs").writeFileSync(process.env.RUNNER_TEMP + "/j", JSON.stringify({ keys: [{ use: "sig", alg: "RS256", ...publicKey.export({ format: "jwk" }) }] }));'
+            npx convex env set JWT_PRIVATE_KEY -- "$(cat "$RUNNER_TEMP/k")" > /dev/null && npx convex env set JWKS -- "$(cat "$RUNNER_TEMP/j")" > /dev/null && echo "sign-in keys made"
+            rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/j"
+          else echo "sign-in keys: present"; fi
+      - name: Deploy the demo backend and build the demo site
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          VITE_DEMO=1 npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL
+          echo "built: $(ls dist | wc -l) files"
+      - name: Upload the sample cuts once (Tears of Steel, CC BY 3.0, Blender Foundation)
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          name="${CONVEX_DEPLOY_KEY#prod:}"; name="${name%%|*}"; site="https://${name}.convex.site"
+          have=$(curl -s -X POST "$site/demo-admin" -H "authorization: Bearer $DEMO_ADMIN_SECRET" -H "content-type: application/json" -d '{"op":"assets"}' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log((JSON.parse(s).assets||[]).length)}catch{console.log(0)}})')
+          if [ "$have" -ge 1 ]; then echo "sample cuts: $have present"; exit 0; fi
+          sudo apt-get -qq update > /dev/null && sudo apt-get -qq install -y ffmpeg > /dev/null
+          curl -sfL -o "$RUNNER_TEMP/tos.mov" https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov
+          ffmpeg -loglevel error -ss 00:01:45 -t 60 -i "$RUNNER_TEMP/tos.mov" -vf "scale=1280:-2,fps=24" -c:v libx264 -preset veryfast -crf 26 -c:a aac -b:a 128k -movflags +faststart "$RUNNER_TEMP/a1.mp4"
+          w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$RUNNER_TEMP/a1.mp4"); h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$RUNNER_TEMP/a1.mp4")
+          frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$RUNNER_TEMP/a1.mp4")
+          curl -sf -X POST "$site/demo-asset?key=a1&frames=$frames&fps=24/1&w=$w&h=$h" -H "authorization: Bearer $DEMO_ADMIN_SECRET" -H "content-type: video/mp4" --data-binary @"$RUNNER_TEMP/a1.mp4" > /dev/null && echo "sample cut uploaded (${w}x${h}, $frames frames)"
+      - name: Deploy the demo Worker
+        if: steps.ready.outputs.go == 'yes'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: infra/cloudflare-demo
+        run: npx --yes wrangler@4 deploy
+      - name: Check it answers
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          sleep 15
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://demo.wranglerportal.com/)
+          echo "demo.wranglerportal.com answered $code"; [ "$code" = "200" ]

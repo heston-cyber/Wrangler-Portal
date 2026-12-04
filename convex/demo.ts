@@ -335,6 +335,7 @@ export const adminHttp = httpAction(async (ctx, req) => {
   try { b = await req.json(); } catch { return json({ error: "Bad request." }, 400); }
   try {
     if (b.op === "list") return json({ links: await ctx.runQuery(internal.demo.adminList, {}) });
+    if (b.op === "assets") return json({ assets: (await ctx.runQuery(internal.demoAssets.cuts, {})).map((c) => c.key) });
     if (b.op === "create") return json({ link: await ctx.runMutation(internal.demo.adminCreate, { name: String(b.name ?? ""), ...(b.email ? { email: String(b.email) } : {}), ...(b.note ? { note: String(b.note) } : {}) }) });
     const id = String(b.id ?? "") as Id<"demoLinks">;
     if (b.op === "extend") return json({ link: await ctx.runMutation(internal.demo.adminExtend, { id }) });

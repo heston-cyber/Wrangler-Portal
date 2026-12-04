@@ -1,0 +1,17 @@
+# D212/D218 (Dec 4): demo.wranglerportal.com, the demo site (the same app built with VITE_DEMO=1) against the DEMO
+# backend (its own Convex project: no keys, no real business). Deployed by .github/workflows/demo.yml. No password page:
+# a visitor needs a personal link from /admin › Demos to get anywhere.
+name = "wrangler-demo"
+main = "demo-worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+routes = [
+  { pattern = "demo.wranglerportal.com", custom_domain = true },
+]
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"

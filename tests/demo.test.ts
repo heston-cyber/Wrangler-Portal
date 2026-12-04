@@ -286,3 +286,36 @@ describe("DM6 money in the demo, with no Stripe", () => {
     await expect(client.action(api.demo.pretendPaid, { token: "nosuchtokennosuchtoken" })).rejects.toThrow(/isn't here/);
   });
 });
+
+describe("DM8 the demo deployment never holds a key", () => {
+  test("the demo deploy refuses a deployment holding any key on the list, and the list matches the code's", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { DEMO_FORBIDDEN_ENV } = await import("../convex/lib/demo");
+    const wf = readFileSync(".github/workflows/demo.yml", "utf8");
+    const listed = (/FORBIDDEN="([^"]+)"/.exec(wf)?.[1] ?? "").split(/\s+/).filter(Boolean);
+    expect([...listed].sort()).toEqual([...DEMO_FORBIDDEN_ENV].sort());
+    expect(wf).toContain('[ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have');
+    expect(wf).toContain('case "$CONVEX_DEPLOY_KEY" in prod:*) ;; *) echo "Refused');
+    expect(wf).toContain("npx convex env set DEMO_MODE 1");
+    expect(wf.indexOf("Refused: the demo deployment holds keys")).toBeLessThan(wf.indexOf("npx convex deploy")); // checked before anything deploys
+    // Every key the backend reads that sends or reaches something outside is on the list.
+    for (const k of ["RESEND_API_KEY", "STRIPE_PLATFORM_KEY", "BUNNY_STREAM_API_KEY", "DROPBOX_APP_SECRET", "ELEVENLABS_API_KEY", "ALLOWED_EMAILS"]) expect(DEMO_FORBIDDEN_ENV).toContain(k);
+  });
+
+  test("on the demo deployment, any outside call is refused before it leaves, with the visitor's line", async () => {
+    const { installDemoFetchGuard } = await import("../convex/lib/demo");
+    const reached: string[] = [];
+    const g = globalThis as unknown as { fetch: typeof fetch; __demoGuard?: boolean };
+    const before = g.fetch;
+    g.fetch = (async (u: string) => { reached.push(String(u)); return new Response("{}"); }) as unknown as typeof fetch;
+    delete g.__demoGuard;
+    try {
+      installDemoFetchGuard();
+      await expect(fetch("https://api.stripe.com/v1/customers")).rejects.toThrow(/In your own portal, this would go to Stripe/);
+      await expect(fetch("https://api.resend.com/emails")).rejects.toThrow(/go to email/);
+      await expect(fetch("https://video.bunnycdn.com/library/1/videos")).rejects.toThrow(/video host/);
+      await fetch("https://fonts.googleapis.com/css2?family=Inter"); // a public font: read only
+      expect(reached).toEqual(["https://fonts.googleapis.com/css2?family=Inter"]);
+    } finally { g.fetch = before; delete g.__demoGuard; }
+  });
+});

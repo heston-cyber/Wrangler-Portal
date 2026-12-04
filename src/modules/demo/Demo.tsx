@@ -59,6 +59,7 @@ export function DemoWelcome({ token }: { token: string }) {
       </div>
       {err && <p className="error" role="alert">{err}</p>}
       <p className="wp-small secondary">You can switch sides any time from the bar at the top. Your copy stays as you leave it until the link ends; Start over puts it back.</p>
+      <p className="wp-small secondary">Sample film: <i>Tears of Steel</i>, © Blender Foundation, mango.blender.org, CC BY 3.0. Every person and business here is made up.</p>
     </Page>
   );
 }
