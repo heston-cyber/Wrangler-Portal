@@ -75,6 +75,7 @@ export const me = query({
   },
 });
 
+const START_OVERS_PER_HOUR = 5;
 /** Start over (D213): a fresh copy of the sample; the link keeps working and the old copy is cleared behind it. */
 export const startOver = mutation({
   args: {},
@@ -83,8 +84,13 @@ export const startOver = mutation({
     const r = await myLink(ctx);
     if (!r) throw new ConvexError("Not allowed.");
     if (!live(r.link)) throw new ConvexError("This demo has ended.");
+    // Review L7: each Start over makes a whole new copy, so a few an hour at most.
+    const now = Date.now();
+    const recent = (r.link.recentStartOvers ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= START_OVERS_PER_HOUR) throw new ConvexError("You've started over a few times in the last hour. Try again a little later.");
+    if (!r.link.businessId) throw new ConvexError("A fresh copy is still being set up. Try again in a moment.");
     await retireCopy(ctx, r.link, false);
-    await ctx.db.patch(r.link._id, { businessId: undefined, startOvers: (r.link.startOvers ?? 0) + 1 });
+    await ctx.db.patch(r.link._id, { businessId: undefined, startOvers: (r.link.startOvers ?? 0) + 1, recentStartOvers: [...recent, now] });
     await ctx.scheduler.runAfter(0, internal.demo.makeCopy, { linkId: r.link._id });
     return { ok: true };
   },
@@ -236,6 +242,7 @@ async function retireCopy(ctx: MutationCtx, l: Doc<"demoLinks">, end: boolean) {
 export const clearStep = internalMutation({
   args: { businessId: v.id("businesses"), table: v.number(), cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, { businessId, table, cursor }) => {
+    if (!isDemoDeployment()) return; // review L8: never on live, whatever the row says
     const b = await ctx.db.get(businessId);
     if (!b?.demo?.retiredAt) return; // only ever a retired demo copy
     // Several tables a run (most are empty in a copy), up to PAGE rows deleted; then the next run carries on from the
@@ -271,22 +278,25 @@ async function endLink(ctx: MutationCtx, l: Doc<"demoLinks">) {
     for (const t of ["sessionDevices", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "emailChanges"] as const)
       for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
-    await ctx.db.delete(u);
+    if (await ctx.db.get(u)) await ctx.db.delete(u); // review L6: a login already gone doesn't stop the link ending
   }
   await ctx.db.patch(l._id, { endedAt: now, endsAt: Math.min(l.endsAt, now), businessId: undefined, users: undefined });
 }
 
-/** Daily: links past their 14 days end. */
+/** Hourly: links past their 14 days end, a few per run (review L6: by index, and one bad link can't stop the rest:
+ *  each run carries on with the next ones). */
 export const expire = internalMutation({
   args: {},
   handler: async (ctx) => {
     if (!isDemoDeployment()) return 0;
     const now = Date.now();
-    let n = 0;
-    for (const l of await ctx.db.query("demoLinks").collect()) if (!l.endedAt && l.endsAt <= now) { await endLink(ctx, l); n++; }
-    return n;
+    const due = await ctx.db.query("demoLinks").withIndex("by_open_ends", (q) => q.eq("endedAt", undefined).lte("endsAt", now)).take(EXPIRE_BATCH + 1);
+    for (const l of due.slice(0, EXPIRE_BATCH)) await endLink(ctx, l);
+    if (due.length > EXPIRE_BATCH) await ctx.scheduler.runAfter(0, internal.demo.expire, {});
+    return Math.min(due.length, EXPIRE_BATCH);
   },
 });
+const EXPIRE_BATCH = 5;
 
 // ---------- /admin › Demos (from the live deployment, through /demo-admin) ----------
 
@@ -303,6 +313,16 @@ export const adminList = internalQuery({
   handler: async (ctx) => (await ctx.db.query("demoLinks").order("desc").take(500)).map(row),
 });
 
+/** Review L5: a tag no other link has (it's in the copy's login emails, so two links must never share one). */
+async function freshTag(ctx: MutationCtx) {
+  for (let i = 0; i < 20; i++) {
+    const b = crypto.getRandomValues(new Uint8Array(10));
+    const tag = Array.from(b, (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x & 31]).join("");
+    if (!(await ctx.db.query("demoLinks").withIndex("by_tag", (q) => q.eq("tag", tag)).first())) return tag;
+  }
+  throw new ConvexError("Couldn't make a link just now. Try again.");
+}
+
 export const adminCreate = internalMutation({
   args: { name: v.string(), email: v.optional(v.string()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
@@ -312,7 +332,7 @@ export const adminCreate = internalMutation({
     if (email && !/^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/.test(email)) throw new ConvexError("That email doesn't look right.");
     const now = Date.now();
     const id = await ctx.db.insert("demoLinks", {
-      token: newToken(), tag: newToken(6).toLowerCase(), name, ...(email ? { email } : {}), ...(a.note && clean(a.note, 300) ? { note: clean(a.note, 300) } : {}),
+      token: newToken(), tag: await freshTag(ctx), name, ...(email ? { email } : {}), ...(a.note && clean(a.note, 300) ? { note: clean(a.note, 300) } : {}),
       createdAt: now, endsAt: now + DEMO_DAYS * DAY, visits: 0, sides: [],
     });
     await ctx.scheduler.runAfter(0, internal.demo.makeCopy, { linkId: id }); // ready before they open it

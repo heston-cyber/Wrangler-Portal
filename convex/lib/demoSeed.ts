@@ -89,8 +89,8 @@ export async function seedSample(
 
   // Money: Stripe "connected" (the demo answers for it, lib/demoStripe.ts); a paid deposit, an open final invoice for
   // Maya to pay, one overdue at Northline, a draft for Fern & Field; a quote waiting to be sent.
-  await db.patch(businessId, { stripe: { accountId: "acct_demo", status: "connected", chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true, displayName: "Juniper & Ash Films", bankLast4: "6789", livemode: false, methods: ["card", "us_bank_account", "link"], startedAt: now - 60 * day, connectedAt: now - 60 * day, checkedAt: now } });
-  const tok = () => Math.random().toString(36).slice(2, 14) + Math.random().toString(36).slice(2, 14);
+  await db.patch(businessId, { stripe: { accountId: `acct_demo_${String(businessId).slice(-12)}`, status: "connected", chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true, displayName: "Juniper & Ash Films", bankLast4: "6789", livemode: false, methods: ["card", "us_bank_account", "link"], startedAt: now - 60 * day, connectedAt: now - 60 * day, checkedAt: now } });
+  const tok = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join(""); // review: crypto, not Math.random
   const inv = async (o: { clientId: Id<"clients">; projectId?: Id<"projects">; kind: "deposit" | "final" | "other"; title: string; n?: number; bill: Person & { company: string }; lines: Array<[string, number, number]>; due: number; status: "draft" | "open" | "paid"; sent?: number }) => {
     const total = o.lines.reduce((t, [, q, c]) => t + q * c, 0);
     const paid = o.status === "paid" ? total : 0;
@@ -101,7 +101,7 @@ export async function seedSample(
       billTo: { name: o.bill.name, email: o.bill.email, company: o.bill.company },
       lines: o.lines.map(([description, qty, unitCents], i) => ({ id: `l${i}`, description, qty, unitCents })), dueDate: iso(o.due), status: o.status,
       totalCents: total, amountPaidCents: paid, amountRemainingCents: total - paid,
-      ...(o.status !== "draft" ? { payToken: tok(), issuedAt: o.sent, sentAt: o.sent, stripe: { accountId: "acct_demo", invoiceId: `in_demo_${tok()}`, customerId: `cus_demo_${tok()}`, number, livemode: false } } : {}),
+      ...(o.status !== "draft" ? { payToken: tok(), issuedAt: o.sent, sentAt: o.sent, stripe: { accountId: `acct_demo_${String(businessId).slice(-12)}`, invoiceId: `in_demo_${tok()}`, customerId: `cus_demo_${tok()}`, number, livemode: false } } : {}),
       ...(o.status === "paid" ? { paidAt: o.sent! + 3 * day, payments: [{ id: `pi_demo_${tok()}`, at: o.sent! + 3 * day, method: "Visa •••• 4242", cents: total, status: "paid" }] } : {}),
       history, createdAt: (o.sent ?? now) - day, updatedAt: o.sent ?? now,
     });

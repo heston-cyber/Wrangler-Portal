@@ -2,12 +2,14 @@
 // (and the only trigger until the webhook address is added in the Dropbox app).
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
+import { isDemoDeployment } from "./lib/demo";
 
 const crons = cronJobs();
 // D218 (Dec 4): the demo deployment (DEMO_MODE) runs none of the live jobs (nothing there may reach Dropbox, Bunny,
 // Stripe, email or anyone else); it only ends demo links that ran out.
-if (process.env.DEMO_MODE === "1") {
-  crons.daily("demo links past their 14 days", { hourUTC: 8, minuteUTC: 17 }, internal.demo.expire, {});
+if (isDemoDeployment()) {
+  // Review L6: hourly, so an ended link's open sessions lose the copy within the hour (the bar covers it at once).
+  crons.interval("demo links past their 14 days", { hours: 1 }, internal.demo.expire, {});
 } else {
   crons.interval("dropbox drop folder", { minutes: 1 }, internal.dropbox.sync, {});
   // Bunny storage per version, for the "Storage" detail and Approve final (R2b).

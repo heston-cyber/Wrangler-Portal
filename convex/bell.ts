@@ -10,6 +10,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { allowedEmails } from "./lib/owners";
+import { demoFlag } from "./lib/demo";
 import { defaultBusiness } from "./lib/business";
 import { assignedOnly, cleanPerms, isTeamRole } from "./lib/perms";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
@@ -166,6 +167,7 @@ const ENDPOINT = /^https:\/\/[^\s]{10,500}$/;
 export const subscribe = mutation({
   args: { endpoint: v.string(), p256dh: v.string(), auth: v.string(), label: v.string() },
   handler: async (ctx, a) => {
+    if (demoFlag()) throw new ConvexError("Phone alerts are off in the demo. In your own portal, they go to the phones you turn on."); // review M3
     const m = await me(ctx);
     if (!ENDPOINT.test(a.endpoint) || a.p256dh.length > 200 || a.auth.length > 100) throw new ConvexError("That phone's alert address isn't valid.");
     const label = a.label.replace(/\s+/g, " ").trim().slice(0, 60) || "A phone";

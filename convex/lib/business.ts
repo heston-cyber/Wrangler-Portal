@@ -7,9 +7,13 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { allowedEmails } from "./owners";
 import { rolePerms } from "./perms";
 import { clientLive, vendorLive } from "./inviteLive";
+import { isDemoDeployment } from "./demo";
 
 export const DEFAULT_SLUG = "wrangler";
-const DEFAULT = { slug: DEFAULT_SLUG, name: "Wrangler Productions", legalName: "Wrangler Productions, a DBA of Hill Creative LLC" };
+const LIVE_DEFAULT = { slug: DEFAULT_SLUG, name: "Wrangler Productions", legalName: "Wrangler Productions, a DBA of Hill Creative LLC" };
+// D218 review L9: the demo deployment's catch-all business carries no real name (nothing in a demo should name Heston's).
+const DEMO_DEFAULT = { slug: DEFAULT_SLUG, name: "WranglerPortal demo", legalName: "WranglerPortal demo" };
+const DEFAULT_OF = () => (isDemoDeployment() ? DEMO_DEFAULT : LIVE_DEFAULT);
 
 export async function defaultBusiness(ctx: QueryCtx | MutationCtx): Promise<Doc<"businesses"> | null> {
   return await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG)).unique();
@@ -20,7 +24,7 @@ export async function ensureDefaultBusiness(ctx: MutationCtx): Promise<{ busines
   let biz = await defaultBusiness(ctx);
   let made = false;
   if (!biz) {
-    const id = await ctx.db.insert("businesses", { ...DEFAULT, createdAt: Date.now() });
+    const id = await ctx.db.insert("businesses", { ...DEFAULT_OF(), createdAt: Date.now() });
     biz = (await ctx.db.get(id))!;
     made = true;
   }
@@ -62,12 +66,12 @@ export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: 
   const biz = businessId ? await ctx.db.get(businessId) : def;
   const isDefault = !biz || (def && biz._id === def._id);
   const owners = biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner").sort((a, b) => a.createdAt - b.createdAt) : [];
-  const ownerEmail = (isDefault ? allowedEmails()[0] : undefined) ?? owners[0]?.email ?? allowedEmails()[0] ?? "heston@wranglerproductions.com";
+  const ownerEmail = (isDefault ? allowedEmails()[0] : undefined) ?? owners[0]?.email ?? allowedEmails()[0] ?? (isDemoDeployment() ? "demo@wranglerportal.invalid" : "heston@wranglerproductions.com");
   return {
     businessId: biz?._id ?? null,
     isDefault: !!isDefault,
-    name: biz?.name ?? DEFAULT.name,
-    legalName: biz?.legalName ?? biz?.name ?? DEFAULT.legalName,
+    name: biz?.name ?? DEFAULT_OF().name,
+    legalName: biz?.legalName ?? biz?.name ?? DEFAULT_OF().legalName,
     ownerEmail,
   };
 }

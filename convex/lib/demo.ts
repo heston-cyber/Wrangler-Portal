@@ -8,8 +8,6 @@ export const DAY = 86_400_000;
 /** A visit counts once per half hour (several page loads in one sitting are one visit). */
 export const VISIT_GAP = 30 * 60_000;
 
-export const isDemoDeployment = () => process.env.DEMO_MODE === "1";
-
 /** The settings the demo deployment must never hold (DM8: the demo deploy refuses if any is set). */
 export const DEMO_FORBIDDEN_ENV = [
   "RESEND_API_KEY", "STRIPE_SIGN_KEY", "STRIPE_PLATFORM_KEY", "STRIPE_PAYOUTS_KEY", "STRIPE_CONNECT_WEBHOOK_SECRET",
@@ -18,6 +16,18 @@ export const DEMO_FORBIDDEN_ENV = [
   "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "WS_DROPBOX_APP_KEY", "WS_DROPBOX_APP_SECRET", "ELEVENLABS_API_KEY",
   "SLACK_WEBHOOK_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "WEBFLOW_WEBHOOK_SECRET", "SITE_WATCH_KEY", "ALLOWED_EMAILS",
 ];
+
+// Review H1 (Dec 4): DEMO_MODE alone never turns demo behaviour on. It counts only on a deployment that holds none of
+// the live keys; DEMO_MODE beside any live key (set on the live portal by mistake, or a key put on the demo deployment)
+// is a conflict, and anything that would send then fails loudly instead of pretending (assertNoDemoConflict).
+/** DEMO_MODE is set (the demo deployment, or a conflict): anything that would reach outside refuses. */
+export const demoFlag = () => process.env.DEMO_MODE === "1";
+export const liveKeysPresent = () => DEMO_FORBIDDEN_ENV.filter((k) => !!process.env[k]);
+export const isDemoDeployment = () => demoFlag() && liveKeysPresent().length === 0;
+export const demoConflict = () => demoFlag() && liveKeysPresent().length > 0;
+export function assertNoDemoConflict() {
+  if (demoConflict()) throw new Error("Refused: DEMO_MODE is set on a deployment that holds live keys. Remove DEMO_MODE (live) or the keys (demo).");
+}
 
 export type DemoSide = "owner" | "client" | "vendor";
 export const DEMO_SIDES: readonly DemoSide[] = ["owner", "client", "vendor"];
@@ -62,14 +72,15 @@ export function serviceOf(host: string) {
  *  loads on the demo deployment (lib/functions.ts); the deployment also holds no keys (DM8), so a path it can't cover
  *  fails rather than sends. */
 export function installDemoFetchGuard() {
-  // Only ever on the demo deployment: the live portal's fetch is never wrapped (not even a pass-through).
-  if (process.env.DEMO_MODE !== "1") return;
+  // Only where DEMO_MODE is set (the demo deployment, or a conflict, which must fail rather than send): the live
+  // portal's fetch is never wrapped (not even a pass-through).
+  if (!demoFlag()) return;
   const g = globalThis as unknown as { fetch: typeof fetch; __demoGuard?: boolean };
   if (g.__demoGuard || typeof g.fetch !== "function") return;
   const original = g.fetch.bind(globalThis);
   g.__demoGuard = true;
   g.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (process.env.DEMO_MODE === "1") {
+    if (demoFlag()) {
       let host = "";
       try { host = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).host; } catch { host = "?"; }
       const own = [process.env.CONVEX_SITE_URL, process.env.CONVEX_CLOUD_URL].map((u) => { try { return u ? new URL(u).host : ""; } catch { return ""; } });

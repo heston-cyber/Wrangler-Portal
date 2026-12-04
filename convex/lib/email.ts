@@ -1,3 +1,4 @@
+import { assertNoDemoConflict, isDemoDeployment } from "./demo";
 import { internal } from "../_generated/api";
 // Outgoing email through Resend (client side, Oct 23). From review@wranglerportal.com (verified domain).
 // RESEND_API_KEY is in the Convex dashboard. Returns the Resend id or throws.
@@ -25,7 +26,8 @@ type Runner = { runMutation: (ref: any, args: any) => Promise<any> };
 export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }> }, ctx?: Runner): Promise<string> {
   // D212/D218 (Dec 4): the demo deployment never sends email. The send "finishes", and the demo bar says what it would
   // have done ("In your own portal, this would email … to Maya Brooks"); the code in a code email shows there too.
-  if (process.env.DEMO_MODE === "1") {
+  assertNoDemoConflict(); // review H1: DEMO_MODE beside live keys sends nothing and says so
+  if (isDemoDeployment()) {
     if (ctx) await ctx.runMutation(internal.demo.notice, { to: msg.to, subject: msg.subject, tag: msg.tag ?? "email", ...(/\b\d{6}\b/.test(msg.subject) || /code/i.test(msg.tag ?? "") ? { code: (msg.text.match(/\b\d{6}\b/) ?? [])[0] } : {}) }).catch(() => {});
     return "demo";
   }

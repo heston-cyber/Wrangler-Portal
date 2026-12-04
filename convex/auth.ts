@@ -13,6 +13,7 @@ import { SUPPORT, sendEmail, sixDigits } from "./lib/email";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { SITE_HOST } from "./lib/site";
 import { allowedEmails } from "./lib/owners";
+import { isDemoDeployment } from "./lib/demo";
 import { ensureDefaultBusiness, ensureMembership, syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
 
 // Owners: the emails in ALLOWED_EMAILS (comma-separated Convex env var). Everyone else needs an invite (C1, Oct 23).
@@ -78,7 +79,7 @@ const GuestCode = ConvexCredentials({
 const DemoLink = ConvexCredentials({
   id: "demo",
   authorize: async (credentials, ctx) => {
-    if (process.env.DEMO_MODE !== "1") throw new ConvexError("This link doesn't go anywhere.");
+    if (!isDemoDeployment()) throw new ConvexError("This link doesn't go anywhere.");
     const token = typeof credentials.token === "string" ? credentials.token : "";
     const side = credentials.side === "client" || credentials.side === "vendor" ? credentials.side : "owner";
     const c: { linkId: Id<"demoLinks">; hasCopy: boolean } | { error: string } = await ctx.runQuery(internal.demo.checkLink, { token });

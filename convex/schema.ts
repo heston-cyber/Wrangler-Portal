@@ -780,8 +780,9 @@ export default defineSchema({
     lastOpenedAt: v.optional(v.number()),
     lastVisitAt: v.optional(v.number()), // a visit counts once per 30 minutes
     startOvers: v.optional(v.number()),
+    recentStartOvers: v.optional(v.array(v.number())), // review L7: when the last few happened (a few an hour at most)
     askedInviteAt: v.optional(v.number()), // D217
-  }).index("by_token", ["token"]).index("by_business", ["businessId"]),
+  }).index("by_token", ["token"]).index("by_business", ["businessId"]).index("by_tag", ["tag"]).index("by_open_ends", ["endedAt", "endsAt"]),
   // D216 (Dec 4): the demo deployment's shared sample cuts (Tears of Steel, CC BY), uploaded once by the demo deploy.
   demoAssets: defineTable({
     key: v.string(), storageId: v.id("_storage"), url: v.string(),

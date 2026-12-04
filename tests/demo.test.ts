@@ -400,3 +400,87 @@ describe("DM9 the sample's contracts, brief and vendor invoice", () => {
     for (const bad of [/Heston/i, /Wrangler Productions/i, /Hill Creative/i, /wranglerproductions\.com/i, /Oklahoma/i]) expect(json).not.toMatch(bad);
   });
 });
+
+describe("DM10 the independent review's fixes", () => {
+  test("H1: DEMO_MODE beside any live key is not the demo: sending and Stripe refuse loudly, the demo sign-in and admin stay shut", async () => {
+    const { isDemoDeployment, demoConflict } = await import("../convex/lib/demo");
+    const { sendEmail } = await import("../convex/lib/email");
+    const { stripeCall } = await import("../convex/lib/stripeApi");
+    expect(isDemoDeployment()).toBe(true);
+    for (const key of ["RESEND_API_KEY", "ALLOWED_EMAILS", "STRIPE_PLATFORM_KEY"]) {
+      process.env[key] = "live-value";
+      try {
+        expect(isDemoDeployment()).toBe(false);
+        expect(demoConflict()).toBe(true);
+        await expect(sendEmail({ to: "someone@example.com", subject: "Hi", text: "Hi" })).rejects.toThrow(/Refused: DEMO_MODE is set on a deployment that holds live keys/);
+        await expect(stripeCall("POST", "customers", {})).rejects.toThrow(/Refused: DEMO_MODE/);
+        const { t } = await setup();
+        expect(await t.query(api.demo.welcome, { token: "madeupmadeupmadeupmadeup" })).toEqual({ state: "missing" });
+        const r = await t.fetch("/demo-admin", { method: "POST", headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" }, body: JSON.stringify({ op: "list" }) });
+        expect(r.status).toBe(404);
+      } finally { delete process.env[key]; }
+    }
+    expect(isDemoDeployment()).toBe(true);
+  });
+
+  test("M2: the demo deploy only runs against the pinned demo deployment, stops on an unreadable settings list, allows only its own settings; live refuses DEMO_MODE", async () => {
+    const { readFileSync } = await import("node:fs");
+    const wf = readFileSync(".github/workflows/demo.yml", "utf8");
+    expect(wf).toContain("set -euo pipefail");
+    expect(wf).toContain("DEMO_DEPLOYMENT: ${{ vars.DEMO_CONVEX_DEPLOYMENT }}");
+    expect(wf).toContain('[ "$name" = "$DEMO_DEPLOYMENT" ] || { echo "Refused');
+    expect(wf).toContain('list="$(npx convex env list)" || { echo "Refused');
+    expect(wf).not.toContain("env list 2>/dev/null");
+    expect(/ALLOWED="([^"]+)"/.exec(wf)?.[1].split(" ").sort()).toEqual(["DEMO_ADMIN_SECRET", "DEMO_MODE", "JWKS", "JWT_PRIVATE_KEY", "SIGN_SITE_URL", "SITE_URL"]);
+    expect(wf.indexOf("Refused: the demo deployment holds settings it shouldn't")).toBeLessThan(wf.indexOf("npx convex env set DEMO_MODE 1"));
+    const live = readFileSync(".github/workflows/deploy.yml", "utf8");
+    expect(live).toContain('case " $before " in *" DEMO_MODE "*)');
+    expect(live.indexOf('*" DEMO_MODE "*')).toBeLessThan(live.indexOf("npx convex deploy"));
+  });
+
+  test("M3 and M4: no phone alerts, W-9s or tax numbers in a demo copy", async () => {
+    const { t } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    const one = await link(t);
+    const biz = (await one.l()).businessId!;
+    const owner = await one.as("owner"), vendor = await one.as("vendor");
+    await expect(owner.mutation(api.bell.subscribe, { endpoint: "https://attacker.example/push/abcdef", p256dh: "x".repeat(80), auth: "y".repeat(20), label: "My phone" })).rejects.toThrow(/Phone alerts are off in the demo/);
+    await expect(owner.action(api.push.ensureKey, {})).rejects.toThrow(/Phone alerts are off in the demo/);
+    expect(await t.action(internal.push.send, { userId: (await one.l()).users!.owner, head: "h", body: "b", url: "/", tag: "x" })).toBe(0);
+    await expect(vendor.mutation(api.vendorPortal.w9UploadUrl, { businessId: biz })).rejects.toThrow(/doesn't take W-9s/);
+    const sid = await t.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(10)], { type: "application/pdf" })));
+    await expect(vendor.mutation(api.vendorPortal.setW9, { businessId: biz, storageId: sid, name: "W-9.pdf" })).rejects.toThrow(/doesn't take W-9s/);
+    await expect(owner.action(api.taxId.set, { ein: "12-3456789" })).rejects.toThrow(/doesn't keep tax numbers/);
+    expect(await t.run(async (ctx) => (await ctx.db.query("pushSubs").collect()).length)).toBe(0);
+  });
+
+  test("L5, L6, L7: tags are unique and long; Start over is limited; ended links end in batches by the hour", async () => {
+    const { t } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    const a = await link(t, "A"), b = await link(t, "B");
+    const [la, lb] = [await a.l(), await b.l()];
+    expect(la.tag).toMatch(/^[a-z2-9]{10}$/);
+    expect(la.tag).not.toBe(lb.tag);
+    // Start over: five in an hour, then "try again later"
+    const client = await a.as("client");
+    for (let i = 0; i < 5; i++) { await client.mutation(api.demo.startOver, {}); await settle(t); }
+    await expect(client.mutation(api.demo.startOver, {})).rejects.toThrow(/started over a few times in the last hour/);
+    // Seven links past their days: the hourly job ends them all, a few per run
+    const more = [];
+    for (let i = 0; i < 7; i++) more.push(await link(t, `P${i}`));
+    await t.run(async (ctx) => { for (const l of await ctx.db.query("demoLinks").collect()) await ctx.db.patch(l._id, { endsAt: Date.now() - 1000 }); });
+    await t.mutation(internal.demo.expire, {});
+    await settle(t);
+    const links = await t.run((ctx) => ctx.db.query("demoLinks").collect());
+    expect(links.every((l) => l.endedAt && !l.businessId && !l.users)).toBe(true);
+  });
+
+  test("L9: the demo deployment's catch-all business has no real name", async () => {
+    const { ensureDefaultBusiness } = await import("../convex/lib/business");
+    const { convexTest } = await import("convex-test");
+    const schema = (await import("../convex/schema")).default;
+    const t = convexTest(schema, import.meta.glob("../convex/**/*.ts"));
+    const b = await t.run(async (ctx) => ctx.db.get((await ensureDefaultBusiness(ctx)).businessId));
+    expect(b).toMatchObject({ name: "WranglerPortal demo", legalName: "WranglerPortal demo" });
+  });
+});

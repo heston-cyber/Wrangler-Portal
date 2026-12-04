@@ -5,7 +5,8 @@ name: Demo site
 # ElevenLabs or other keys: this workflow refuses to deploy if any is there (DM8). It sets DEMO_MODE=1, the site address
 # and the shared secret the live /admin › Demos uses (DEMO_ADMIN_SECRET), uploads the sample cuts once (Blender's Tears
 # of Steel, CC BY 3.0), deploys the backend and builds the site with VITE_DEMO=1. The repo is public: nothing printed.
-# Needs: CONVEX_DEMO_DEPLOY_KEY, DEMO_ADMIN_SECRET, CLOUDFLARE_API_TOKEN (secrets); CLOUDFLARE_ACCOUNT_ID (variable).
+# Needs: CONVEX_DEMO_DEPLOY_KEY, DEMO_ADMIN_SECRET, CLOUDFLARE_API_TOKEN (secrets); CLOUDFLARE_ACCOUNT_ID and
+# DEMO_CONVEX_DEPLOYMENT (the demo deployment's name, e.g. "happy-otter-123": the key must be for exactly that one).
 on:
   push:
     branches: [main]
@@ -42,21 +43,35 @@ jobs:
           if [ -z "$CONVEX_DEPLOY_KEY" ] || [ -z "$DEMO_ADMIN_SECRET" ]; then echo "CONVEX_DEMO_DEPLOY_KEY or DEMO_ADMIN_SECRET isn't set yet: nothing deployed."; echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Refuse a demo deployment that holds any key (DM8), then set it up
         if: steps.ready.outputs.go == 'yes'
+        shell: bash
+        env:
+          DEMO_DEPLOYMENT: ${{ vars.DEMO_CONVEX_DEPLOYMENT }}
         run: |
+          set -euo pipefail
           export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
           case "$CONVEX_DEPLOY_KEY" in prod:*) ;; *) echo "Refused: CONVEX_DEMO_DEPLOY_KEY must be the demo project's production key"; exit 1;; esac
+          # Review M2: the key must be for the pinned demo deployment, never live (both are production keys).
+          [ -n "$DEMO_DEPLOYMENT" ] || { echo "Refused: set the repository variable DEMO_CONVEX_DEPLOYMENT to the demo deployment's name"; exit 1; }
+          name="${CONVEX_DEPLOY_KEY#prod:}"; name="${name%%|*}"
+          [ "$name" = "$DEMO_DEPLOYMENT" ] || { echo "Refused: CONVEX_DEMO_DEPLOY_KEY is not for the demo deployment named in DEMO_CONVEX_DEPLOYMENT"; exit 1; }
           [ ${#DEMO_ADMIN_SECRET} -ge 24 ] || { echo "Refused: DEMO_ADMIN_SECRET must be at least 24 characters"; exit 1; }
-          names="$(npx convex env list 2>/dev/null | cut -d= -f1)"
+          # An unreadable settings list stops here (pipefail), never passes as "no keys".
+          list="$(npx convex env list)" || { echo "Refused: couldn't read the demo deployment's settings"; exit 1; }
+          names="$(printf '%s\n' "$list" | cut -d= -f1 | sed '/^$/d')"
+          # Review M2: only these settings may be on the demo deployment; anything else (a key added later) stops it.
+          ALLOWED="DEMO_MODE SITE_URL SIGN_SITE_URL DEMO_ADMIN_SECRET JWT_PRIVATE_KEY JWKS"
+          extra=""; for n in $names; do case " $ALLOWED " in *" $n "*) ;; *) extra="$extra $n";; esac; done
+          [ -z "$extra" ] || { echo "Refused: the demo deployment holds settings it shouldn't:$extra. Remove them in its Convex dashboard."; exit 1; }
           # lib/demo.ts DEMO_FORBIDDEN_ENV (tests/demo.test.ts DM8 checks the two lists match)
           FORBIDDEN="RESEND_API_KEY STRIPE_SIGN_KEY STRIPE_PLATFORM_KEY STRIPE_PAYOUTS_KEY STRIPE_CONNECT_WEBHOOK_SECRET BUNNY_STREAM_API_KEY BUNNY_SCRUB_API_KEY BUNNY_STORAGE_PASSWORD BUNNY_STREAM_TOKEN_KEY BUNNY_SCRUB_TOKEN_KEY BUNNY_REVIEW_TOKEN_KEY BUNNY_STILLS_TOKEN_KEY BUNNY_SIGN_TEST_KEY DROPBOX_APP_KEY DROPBOX_APP_SECRET WS_DROPBOX_APP_KEY WS_DROPBOX_APP_SECRET ELEVENLABS_API_KEY SLACK_WEBHOOK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET WEBFLOW_WEBHOOK_SECRET SITE_WATCH_KEY ALLOWED_EMAILS"
-          bad=""; for n in $FORBIDDEN; do if printf '%s\n' "$names" | grep -qx "$n"; then bad="$bad $n"; fi; done
+          bad=""; for n in $FORBIDDEN; do if grep -qx "$n" <<< "$names"; then bad="$bad $n"; fi; done
           [ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have:$bad. Remove them in its Convex dashboard."; exit 1; }
           npx convex env set DEMO_MODE 1 > /dev/null && echo "DEMO_MODE set"
           npx convex env set SITE_URL "https://demo.wranglerportal.com" > /dev/null && echo "SITE_URL set"
           # Signing links open on the demo site (/x/<token>), under the demo bar, never on sign.wranglerportal.com.
           npx convex env set SIGN_SITE_URL "https://demo.wranglerportal.com/x" > /dev/null && echo "SIGN_SITE_URL set"
           npx convex env set DEMO_ADMIN_SECRET -- "$DEMO_ADMIN_SECRET" > /dev/null && echo "DEMO_ADMIN_SECRET set"
-          if [ -z "$(npx convex env get JWKS 2>/dev/null)" ]; then
+          if [ -z "$(npx convex env get JWKS 2>/dev/null || true)" ]; then
             node -e '
               const { generateKeyPairSync } = require("crypto");
               const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
