@@ -212,3 +212,40 @@ describe("DM5 a demo login", () => {
     await expect(owner.query(api.library.overview, {})).rejects.toThrow(/Not allowed|Sign in/);
   });
 });
+
+describe("DM2 nothing leaves the demo", () => {
+  test("every function as each side of a demo copy (with every record kind), then every job: no outside call is made", async () => {
+    const { t, ids } = await setup();
+    // The access matrix's business, made a demo copy: its owner, its client and its vendor are the copy's three logins.
+    const user = (sub: string) => sub.split("|")[0] as Id<"users">;
+    await t.run(async (ctx) => {
+      const biz = (await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", "wrangler")).unique())!._id;
+      const linkId = await ctx.db.insert("demoLinks", { token: "matrixmatrixmatrixmatrix", tag: "mtx", name: "Matrix", createdAt: Date.now(), endsAt: Date.now() + 14 * DAY, visits: 1, sides: [], businessId: biz,
+        users: { owner: user(ids.ownerSub), client: user(ids.clientSub), vendor: user(ids.vendorSub) } });
+      await ctx.db.patch(biz, { demo: { linkId } });
+      // Its owner by membership (the demo deployment has no ALLOWED_EMAILS).
+      const owner = (await ctx.db.get(user(ids.ownerSub)))!;
+      await ctx.db.insert("memberships", { businessId: biz, email: owner.email!, userId: owner._id, role: "owner", createdAt: 0 });
+    });
+    const asOwner = t.withIdentity({ subject: ids.ownerSub });
+    expect((await asOwner.query(api.users.me, {}))?.role).toBe("owner"); // the sweep really runs as the owner
+    expect((await asOwner.query(api.library.overview, {})).projects.length).toBeGreaterThan(0);
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (u: string | URL | Request) => { calls.push(String(u instanceof Request ? u.url : u)); return new Response("{}", { status: 500 }); });
+    const table = argsFor(ids);
+    const hits: string[] = [];
+    for (const [side, sub] of [["owner", ids.ownerSub], ["client", ids.clientSub], ["vendor", ids.vendorSub]] as const) {
+      const who = t.withIdentity({ subject: sub });
+      for (const f of publicFunctions()) {
+        if (f.key === "demo.startOver") continue;
+        const before = calls.length;
+        try { await call(who, f.ref, table[f.key], ""); } catch { /* refused or failed: fine */ }
+        try { await settle(t); } catch { /* a job that failed: fine, as long as it reached nothing */ }
+        // Reading a public font for the doc builder sends nothing and is allowed (lib/demo.ts); everything else counts.
+        const out = calls.slice(before).filter((u) => !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u));
+        if (out.length) hits.push(`${side}: ${f.key} → ${[...new Set(out.map((u) => { try { return new URL(u).host; } catch { return u; } }))].join(", ")}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  }, 600_000);
+});

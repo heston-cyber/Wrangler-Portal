@@ -91,6 +91,7 @@ const OPEN: Record<string, string> = {
   "demo.welcome": "D212: a demo link's welcome (whose link, or ended); off the demo deployment always \"missing\" (demo.test.ts)",
   "demo.me": "D212: the demo bar's side and names for a demo login; null for anyone else (demo.test.ts)",
   "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",
+  "demo.notices": "D212: a demo copy's \"would have\" notices, for its own logins; [] for anyone else (demo.test.ts)",
   "platform.me": "Phase 7: only whether the caller is the platform admin (ALLOWED_EMAILS, Heston); nothing else, tested in platform.test.ts",
   "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",

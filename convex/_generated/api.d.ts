@@ -103,6 +103,7 @@ import type * as mcp from "../mcp.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_demo from "../lib/demo.js";
 import type * as lib_demoSeed from "../lib/demoSeed.js";
+import type * as lib_demoStripe from "../lib/demoStripe.js";
 import type * as lib_dropboxPath from "../lib/dropboxPath.js";
 import type * as lib_edl from "../lib/edl.js";
 import type * as lib_frames from "../lib/frames.js";
@@ -283,6 +284,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/demo": typeof lib_demo;
   "lib/demoSeed": typeof lib_demoSeed;
+  "lib/demoStripe": typeof lib_demoStripe;
   "lib/dropboxPath": typeof lib_dropboxPath;
   "lib/edl": typeof lib_edl;
   "lib/frames": typeof lib_frames;

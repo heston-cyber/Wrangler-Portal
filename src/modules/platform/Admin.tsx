@@ -4,7 +4,8 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Button, EmptyState, ListRow, SkeletonRows, StatusChip, TextArea, TextField } from "../../ui/wp";
+import { Button, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
+import { DemosTab } from "./Demos";
 import { Modal, useToast } from "../../ui/kit";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
@@ -21,6 +22,10 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const resend = useMutation(api.platform.resend);
   const revoke = useMutation(api.platform.revoke);
   const [inviting, setInviting] = useState(false);
+  // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). Remembered in the address (?tab=demos).
+  const [tab, setTab] = useState<"businesses" | "demos">(() => new URLSearchParams(location.search).get("tab") === "demos" ? "demos" : "businesses");
+  const [making, setMaking] = useState(false);
+  const pick = (k: "businesses" | "demos") => { setTab(k); try { history.replaceState(null, "", k === "demos" ? "?tab=demos" : location.pathname); } catch { /* ignore */ } };
   const [toast, show] = useToast();
   if (admin && !admin.admin) return (
     <Frame inShell={false} bar={null}><EmptyState icon="lock" title="Not available." body="This page is for the platform's admin." actions={<Button onClick={() => navigate("/")}>Back to the portal</Button>} /></Frame>
@@ -30,10 +35,13 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
     <Frame inShell={false} bar={null}>
       <div className="pa-top"><span className="pa-brand"><b>WranglerPortal</b><StatusChip tone="accent">Admin</StatusChip></span><span className="wp-small secondary">{me.name || me.email} · only you see this page</span></div>
       <header className="wp-pagehead">
-        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">Businesses.</h1>
-          <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p></div>
-        <div className="actions"><Button variant="ghost" onClick={() => navigate("/")}>Back to the portal</Button><Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button></div>
+        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">{tab === "demos" ? "Demos." : "Businesses."}</h1>
+          {tab === "businesses" && <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p>}</div>
+        <div className="actions"><Button variant="ghost" onClick={() => navigate("/")}>Back to the portal</Button>
+          {tab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button>}</div>
       </header>
+      <Tabs label="Platform" value={tab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }]} />
+      {tab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} /> : <>
       <div className="pov-stats prod-tiles pa-stats">
         <div className="pov-stat prod-tile"><span className="lbl">Businesses</span><b>{t ? t.businesses : "…"}</b><span className="sub">{t ? `${t.active} active${t.settingUp ? ` · ${t.settingUp} setting up` : ""}${t.invited ? ` · ${t.invited} invited` : ""}` : ""}</span></div>
         <div className="pov-stat prod-tile"><span className="lbl">Clients (total)</span><b>{t ? t.clients : "…"}</b><span className="sub">counts only</span></div>
@@ -53,6 +61,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
             chip={<StatusChip tone={r.status === "active" ? "success" : r.status === "setting_up" ? "warning" : "neutral"}>{r.status === "active" ? "Active" : r.status === "setting_up" ? "Setting up" : r.status === "invited" ? "Invited" : "Expired"}</StatusChip>} />
         ))}
       </section>
+      </>}
       {inviting && <InviteBusiness onClose={() => setInviting(false)} show={show} />}
       {toast}
     </Frame>

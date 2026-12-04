@@ -7,12 +7,14 @@
 // as a whole, never as a signed-in business. Each public function decides who may call it.
 import { ConvexError, v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { httpAction, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { action, httpAction, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { DAY, DEMO_DAYS, DEMO_SIDES, VISIT_GAP, isDemoDeployment, newToken, secretOk, type DemoSide } from "./lib/demo";
 import { BUSINESS_TABLES } from "./lib/tenancy";
+import { forBusiness, internalMutation as scopedInternalMutation } from "./lib/functions";
+import { businessInScope } from "./lib/business";
 import { demoPeople, seedSample, type SampleFiles } from "./lib/demoSeed";
 
 const PAGE = 200;
@@ -341,4 +343,73 @@ export const adminHttp = httpAction(async (ctx, req) => {
     const data = (e as { data?: unknown }).data;
     return json({ error: typeof data === "string" ? data : "That didn't work." }, 400);
   }
+});
+
+// ---------- "In your own portal, this would …" (Part 2) ----------
+
+/** Called by the email sender on the demo deployment instead of sending: one notice for the copy's demo bar. */
+export const notice = scopedInternalMutation({
+  args: { to: v.string(), subject: v.string(), tag: v.string(), code: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    if (!isDemoDeployment()) return;
+    const biz = businessInScope(ctx);
+    const b = biz ? await ctx.db.get(biz) : null;
+    if (!b?.demo) return;
+    const link = await ctx.db.get(b.demo.linkId);
+    const to = a.to.trim().toLowerCase();
+    const people = link ? demoPeople(link.tag) : null;
+    const name = (await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", to)).collect()).find((p) => p.businessId === biz)?.name
+      ?? (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", to)).collect()).find((p) => p.businessId === biz)?.name
+      ?? (people && to === people.owner.email ? people.owner.name : null) ?? to;
+    const see = people && to === people.client.email ? "client" as const : people && to === people.vendor.email ? "vendor" as const : undefined;
+    const subject = clean(a.subject, 140);
+    const text = a.code ? `email ${name} the code ${a.code}` : `email “${subject}” to ${name}`;
+    await ctx.db.insert("demoNotices", { businessId: biz!, text, ...(see ? { see, seeName: name.split(" ")[0] } : {}), at: Date.now() });
+  },
+});
+
+/** The demo bar's notices: the copy's newest, after `since` (when the page opened). Nothing for anyone else. */
+export const notices = query({
+  args: { since: v.number() },
+  handler: async (ctx, { since }) => {
+    if (!isDemoDeployment()) return [];
+    const r = await myLink(ctx);
+    if (!r) return [];
+    const rows = await ctx.db.query("demoNotices").withIndex("by_business_at", (q) => q.eq("businessId", r.business._id).gt("at", since)).order("desc").take(5);
+    return rows.map((n) => ({ id: n._id, text: n.text, see: n.see ?? null, seeName: n.seeName ?? null, at: n.at }));
+  },
+});
+
+/** The client's Pay page in a demo (D212): Stripe's form can't load, so "Pretend she paid" marks the invoice paid the
+ *  way Stripe telling the portal would (receipt "email" as a notice, Payment received, the pipeline and final files). */
+export const pretendPaid = action({
+  args: { token: v.string() },
+  handler: async (ctx, { token }): Promise<{ ok: true }> => {
+    needDemo();
+    const t = await ctx.runQuery(internal.invoicePay.payTarget, { token });
+    if (!t || !t.businessId) throw new ConvexError("This invoice isn't here.");
+    if (!t.open) throw new ConvexError("There's nothing to pay on this invoice.");
+    const inv: { total: number; remaining: number; number: string | null } | null = await ctx.runQuery(internal.demo.payAmounts, { token });
+    if (!inv) throw new ConvexError("This invoice isn't here.");
+    const run = forBusiness(ctx, t.businessId);
+    await run.runMutation(internal.invoicePay.applyPayments, {
+      accountId: t.accountId, stripeId: t.stripeId, processing: false, failure: null,
+      payments: [{ id: `pi_demo_${Date.now().toString(36)}`, at: Date.now(), method: "Visa •••• 4242", cents: inv.remaining, status: "paid" }],
+    });
+    await run.runMutation(internal.invoices.applyStripeInvoice, {
+      accountId: t.accountId, invoice: { id: t.stripeId, status: "paid", total: inv.total, amount_paid: inv.total, amount_remaining: 0, number: inv.number },
+    });
+    return { ok: true };
+  },
+});
+
+export const payAmounts = internalQuery({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const i = (await ctx.db.query("invoices").withIndex("by_pay_token", (q) => q.eq("payToken", token)).collect())[0];
+    if (!i) return null;
+    const b = i.businessId ? await ctx.db.get(i.businessId) : null;
+    if (!b?.demo || b.demo.retiredAt) return null; // only ever a demo copy's invoice
+    return { total: i.totalCents, remaining: i.amountRemainingCents, number: i.number ?? null };
+  },
 });

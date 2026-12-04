@@ -16,6 +16,7 @@ import { linkProps } from "../../lib/router";
 import { InvoiceChip, InvoicePaper, dateLong, dateShort, money, type InvoiceStatus } from "./common";
 import lightClient from "../../assets/portal/light-elbow.jpg";
 import { downloadPdf, pdfData } from "./pdfDownload";
+import { isDemoSite } from "../demo/Demo";
 
 const pdfOf = (inv: Inv, kind: "invoice" | "receipt") => pdfData(kind, {
   business: inv.business, number: inv.number, sentAt: inv.sentAt, dueDate: inv.dueDate, billTo: inv.billTo, project: inv.project, lines: inv.lines,
@@ -162,7 +163,7 @@ function PayCard({ inv, token }: { inv: Inv; token: string }) {
         <small>{partly ? `${money(inv.amountPaidCents)} of ${money(inv.totalCents)} paid · due ${dateLong(inv.dueDate)}` : s === "overdue" ? `Was due ${dateLong(inv.dueDate)}` : `Due ${dateLong(inv.dueDate)}`}</small>
         {partly && <span className="bar"><i style={{ width: `${Math.min(100, Math.round((inv.amountPaidCents / Math.max(1, inv.totalCents)) * 100))}%` }} /></span>}
       </div>
-      {inv.canPay ? <PayForm inv={inv} token={token} /> : <p className="secondary" style={{ margin: 0 }}>This invoice can't be paid here right now. Reply to the email it came with.</p>}
+      {inv.canPay ? (isDemoSite() ? <DemoPay inv={inv} token={token} /> : <PayForm inv={inv} token={token} />) : <p className="secondary" style={{ margin: 0 }}>This invoice can't be paid here right now. Reply to the email it came with.</p>}
       {inv.hostedUrl && <a className="inv-alt" href={inv.hostedUrl} target="_blank" rel="noopener noreferrer">Pay on Stripe instead<Icon name="external" size={14} /></a>}
       <p className="inv-secure"><Icon name="lock" size={14} />Payments are processed securely by Stripe.</p>
     </section>
@@ -171,6 +172,20 @@ function PayCard({ inv, token }: { inv: Inv; token: string }) {
 
 export function Banner({ tone, icon, title, text }: { tone: "success" | "danger" | "neutral"; icon: "check-circle" | "alert" | "info" | "clock"; title: string; text?: string }) {
   return <div className={`inv-banner ${tone}`} role={tone === "danger" ? "alert" : undefined}><Icon name={icon} size={20} /><span><b>{title}</b>{text && <small>{text}</small>}</span></div>;
+}
+
+/** D212 (Dec 4): in the demo there's no Stripe, so the form is described, and "Pretend she paid" pays it. */
+function DemoPay({ inv, token }: { inv: Inv; token: string }) {
+  const pay = useAction(api.demo.pretendPaid);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const first = inv.billTo.name.split(" ")[0] || "They";
+  return (
+    <div className="inv-demo-pay">
+      <p className="secondary" style={{ margin: 0 }}>In your own portal, {first} would pay here by card, Apple Pay, Google Pay or bank, and the money would go straight to your Stripe account. The demo doesn't connect to Stripe.</p>
+      {err && <p className="error" role="alert">{err}</p>}
+      <Button variant="primary" loading={busy} onClick={() => { setBusy(true); setErr(null); void pay({ token }).catch((e) => setErr(errText(e))).finally(() => setBusy(false)); }}>Pretend {first === "They" ? "they" : first} paid {money(inv.amountRemainingCents)}</Button>
+    </div>
+  );
 }
 
 /** Pay: loads the Payment Element for this invoice's payment, then confirms it with Stripe. */

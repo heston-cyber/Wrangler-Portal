@@ -120,7 +120,7 @@ export const unsubUrl = (key: string, kind: Kind) => `${process.env.CONVEX_SITE_
 async function deliver(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: Mail, unsubscribe?: string, replyTo?: string | null): Promise<boolean> {
   if (!(await ctx.runMutation(internal.emails.claim, { key, kind, to }))) return false;
   try {
-    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, unsubscribe, replyTo });
+    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, unsubscribe, replyTo }, ctx);
     await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
     return true;
   } catch (e) {

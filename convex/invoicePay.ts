@@ -399,7 +399,7 @@ export const sendInvoiceEmail = internalAction({
     if (!(await ctx.runMutation(internal.invoicePay.claimEmail, { key, to: d.to }))) return { sent: false };
     const m = invoiceMail(d.brand, d);
     try {
-      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "invoice", replyTo: d.brand.replyTo });
+      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "invoice", replyTo: d.brand.replyTo }, ctx);
       await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
       const held = id === "held"; // the preview only emails the addresses it's allowed to
       if (!held) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `invoice:${invoiceId}`, email: d.to });

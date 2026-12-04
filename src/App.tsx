@@ -38,6 +38,7 @@ import { MorePage, Shell } from "./shell/Shell";
 import type { ShootTab } from "./modules/production/ShootPage";
 import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
+import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -199,6 +200,15 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  // D212/D218 (Dec 4): the demo site. A link's welcome page needs no sign-in; signed out, it asks for the link again
+  // (an ended link signs its visitor out); signed in, the demo bar sits over every page.
+  if (isDemoSite()) {
+    const d = /^\/d\/([A-Za-z0-9]{16,64})\/?$/.exec(path);
+    if (d) return <DemoWelcome token={d[1]} />;
+    if (isLoading) return <Loading />;
+    if (!isAuthenticated) return <DemoSignedOut />;
+    return <><DemoBar /><SignedIn /></>;
+  }
   const kit = kitSide();
   if (KitApp && kit) {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);

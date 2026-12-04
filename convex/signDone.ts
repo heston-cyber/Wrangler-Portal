@@ -284,7 +284,7 @@ async function sendCopies(ctx: ActionCtx, d: Data) {
         : doc.invoice?.status === "failed" ? { kind: "failed", error: doc.invoice.error ?? "unknown error" } : null,
     });
     try {
-      await sendEmail({ from: m.from, to: p.email, replyTo: p.owner ? null : brand.replyTo, subject: m.subject, text: m.text, html: m.html, tag: p.owner ? "ws-copy-owner" : "ws-copy", attachments: attachment });
+      await sendEmail({ from: m.from, to: p.email, replyTo: p.owner ? null : brand.replyTo, subject: m.subject, text: m.text, html: m.html, tag: p.owner ? "ws-copy-owner" : "ws-copy", attachments: attachment }, ctx);
       sent.push(p.email);
       if (!p.owner && !p.cc) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `sign:${doc._id}:signed`, email: p.email });
     } catch (e) { failed.push(`${p.email}: ${errText(e).slice(0, 100)}`); }

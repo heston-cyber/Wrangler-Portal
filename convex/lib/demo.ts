@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 // D212 (Heston, Dec 4): demo mode. The demo runs on its own deployment (D218): DEMO_MODE=1 there, and that deployment
 // holds no email, Stripe, Bunny, Dropbox or ElevenLabs keys, so nothing can leave it even if a path is missed. The live
 // deployment never has DEMO_MODE; every demo function refuses to run without it.
@@ -40,4 +41,47 @@ export async function secretOk(given: string | null, expected: string | undefine
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
+}
+
+/** What a blocked call would have reached, in plain words. */
+export function serviceOf(host: string) {
+  if (/stripe\.com$/.test(host)) return "Stripe";
+  if (/b-cdn\.net$|bunny\.net$|bunnycdn\.com$/.test(host)) return "the video host";
+  if (/dropbox(api)?\.com$/.test(host)) return "Dropbox";
+  if (/resend\.com$/.test(host)) return "email";
+  if (/elevenlabs\.io$/.test(host)) return "transcription";
+  if (/google(apis)?\.com$/.test(host)) return "Google Calendar";
+  if (/slack\.com$/.test(host)) return "Slack";
+  if (/todoist\.com$/.test(host)) return "Todoist";
+  if (/webflow\.com$/.test(host)) return "Webflow";
+  return host;
+}
+
+/** D218 backstop: on the demo deployment, every outside call is refused before it leaves (whatever code makes it),
+ *  with the line the visitor sees. The deployment's own addresses are the only ones allowed. Installed when a module
+ *  loads on the demo deployment (lib/functions.ts); the deployment also holds no keys (DM8), so a path it can't cover
+ *  fails rather than sends. */
+export function installDemoFetchGuard() {
+  // Only ever on the demo deployment: the live portal's fetch is never wrapped (not even a pass-through).
+  if (process.env.DEMO_MODE !== "1") return;
+  const g = globalThis as unknown as { fetch: typeof fetch; __demoGuard?: boolean };
+  if (g.__demoGuard || typeof g.fetch !== "function") return;
+  const original = g.fetch.bind(globalThis);
+  g.__demoGuard = true;
+  g.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (process.env.DEMO_MODE === "1") {
+      let host = "";
+      try { host = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).host; } catch { host = "?"; }
+      const own = [process.env.CONVEX_SITE_URL, process.env.CONVEX_CLOUD_URL].map((u) => { try { return u ? new URL(u).host : ""; } catch { return ""; } });
+      // Public fonts for the doc builder are only read, never sent anything: allowed.
+      if (!own.includes(host) && host !== "fonts.googleapis.com" && host !== "fonts.gstatic.com") throw new DemoBlocked(serviceOf(host));
+    }
+    return original(input as RequestInfo, init);
+  }) as typeof fetch;
+}
+
+export class DemoBlocked extends ConvexError<string> {
+  constructor(service: string) {
+    super(`In your own portal, this would go to ${service}. The demo doesn't connect to anything outside, so nothing was sent.`);
+  }
 }

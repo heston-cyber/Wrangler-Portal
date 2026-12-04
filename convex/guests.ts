@@ -75,7 +75,7 @@ export const sendCode = action({
     const r: { error: string } | { email: string; code: string; masked: string; brand: MailBrand } = await ctx.runMutation(internal.guests.issueCode, { token });
     if ("error" in r) throw new ConvexError(r.error);
     const m = signInCodeMail(r.brand, { code: r.code, minutes: CODE_MINUTES });
-    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null }); }
+    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null }, ctx); }
     catch { await ctx.runMutation(internal.guests.dropCode, { token }); throw new ConvexError("The code email couldn't be sent. Try again in a minute."); }
     return { to: r.masked, minutes: CODE_MINUTES };
   },

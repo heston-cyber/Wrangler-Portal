@@ -93,7 +93,7 @@ export const email = internalAction({
       ? copiedCancelledMail(b, { name: c.name ?? null, title: doc.title, label, reason: doc.voidReason ?? null })
       : copiedMail(b, { name: c.name ?? null, title: doc.title, label, signers: d.signers, link: copyLink(c.token) });
     try {
-      await sendEmail({ from: m.from, to: c.email, replyTo: b.replyTo, subject: m.subject, text: m.text, html: m.html, tag: `ws-cc-${kind}` });
+      await sendEmail({ from: m.from, to: c.email, replyTo: b.replyTo, subject: m.subject, text: m.text, html: m.html, tag: `ws-cc-${kind}` }, ctx);
       await ctx.runMutation(internal.signCopies.markEmailed, { copyId, kind, ok: true });
     } catch (e) {
       await ctx.runMutation(internal.signCopies.markEmailed, { copyId, kind, ok: false, error: String((e as Error).message).slice(0, 200) });
