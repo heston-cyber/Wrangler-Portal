@@ -56,8 +56,10 @@ jobs:
           [ "$name" = "$DEMO_DEPLOYMENT" ] || { echo "Refused: CONVEX_DEMO_DEPLOY_KEY is not for the demo deployment named in DEMO_CONVEX_DEPLOYMENT"; exit 1; }
           [ ${#DEMO_ADMIN_SECRET} -ge 24 ] || { echo "Refused: DEMO_ADMIN_SECRET must be at least 24 characters"; exit 1; }
           # An unreadable settings list stops here (pipefail), never passes as "no keys".
-          list="$(npx convex env list)" || { echo "Refused: couldn't read the demo deployment's settings"; exit 1; }
-          names="$(printf '%s\n' "$list" | cut -d= -f1 | sed '/^$/d')"
+          # Names only (re-review L1: never the values, which a multi-line key would spill into the public log).
+          list="$(npx convex env list --names-only)" || { echo "Refused: couldn't read the demo deployment's settings"; exit 1; }
+          names="$(printf '%s\n' "$list" | grep -E '^[A-Za-z_][A-Za-z0-9_]*$' || true)"
+          [ "$(printf '%s\n' "$list" | sed '/^$/d' | wc -l)" = "$(printf '%s\n' "$names" | sed '/^$/d' | wc -l)" ] || { echo "Refused: the settings list had a line that isn't a setting name"; exit 1; }
           # Review M2: only these settings may be on the demo deployment; anything else (a key added later) stops it.
           ALLOWED="DEMO_MODE SITE_URL SIGN_SITE_URL DEMO_ADMIN_SECRET JWT_PRIVATE_KEY JWKS"
           extra=""; for n in $names; do case " $ALLOWED " in *" $n "*) ;; *) extra="$extra $n";; esac; done
@@ -66,18 +68,20 @@ jobs:
           FORBIDDEN="RESEND_API_KEY STRIPE_SIGN_KEY STRIPE_PLATFORM_KEY STRIPE_PAYOUTS_KEY STRIPE_CONNECT_WEBHOOK_SECRET BUNNY_STREAM_API_KEY BUNNY_SCRUB_API_KEY BUNNY_STORAGE_PASSWORD BUNNY_STREAM_TOKEN_KEY BUNNY_SCRUB_TOKEN_KEY BUNNY_REVIEW_TOKEN_KEY BUNNY_STILLS_TOKEN_KEY BUNNY_SIGN_TEST_KEY DROPBOX_APP_KEY DROPBOX_APP_SECRET WS_DROPBOX_APP_KEY WS_DROPBOX_APP_SECRET ELEVENLABS_API_KEY SLACK_WEBHOOK_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET WEBFLOW_WEBHOOK_SECRET SITE_WATCH_KEY ALLOWED_EMAILS"
           bad=""; for n in $FORBIDDEN; do if grep -qx "$n" <<< "$names"; then bad="$bad $n"; fi; done
           [ -z "$bad" ] || { echo "Refused: the demo deployment holds keys it must never have:$bad. Remove them in its Convex dashboard."; exit 1; }
-          npx convex env set DEMO_MODE 1 > /dev/null && echo "DEMO_MODE set"
-          npx convex env set SITE_URL "https://demo.wranglerportal.com" > /dev/null && echo "SITE_URL set"
+          npx convex env set DEMO_MODE 1 > /dev/null; echo "DEMO_MODE set"
+          npx convex env set SITE_URL "https://demo.wranglerportal.com" > /dev/null; echo "SITE_URL set"
           # Signing links open on the demo site (/x/<token>), under the demo bar, never on sign.wranglerportal.com.
-          npx convex env set SIGN_SITE_URL "https://demo.wranglerportal.com/x" > /dev/null && echo "SIGN_SITE_URL set"
-          npx convex env set DEMO_ADMIN_SECRET -- "$DEMO_ADMIN_SECRET" > /dev/null && echo "DEMO_ADMIN_SECRET set"
+          npx convex env set SIGN_SITE_URL "https://demo.wranglerportal.com/x" > /dev/null; echo "SIGN_SITE_URL set"
+          npx convex env set DEMO_ADMIN_SECRET -- "$DEMO_ADMIN_SECRET" > /dev/null; echo "DEMO_ADMIN_SECRET set"
           if [ -z "$(npx convex env get JWKS 2>/dev/null || true)" ]; then
             node -e '
               const { generateKeyPairSync } = require("crypto");
               const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
               require("fs").writeFileSync(process.env.RUNNER_TEMP + "/k", privateKey.export({ type: "pkcs8", format: "pem" }).trimEnd().replace(/\n/g, " "));
               require("fs").writeFileSync(process.env.RUNNER_TEMP + "/j", JSON.stringify({ keys: [{ use: "sig", alg: "RS256", ...publicKey.export({ format: "jwk" }) }] }));'
-            npx convex env set JWT_PRIVATE_KEY -- "$(cat "$RUNNER_TEMP/k")" > /dev/null && npx convex env set JWKS -- "$(cat "$RUNNER_TEMP/j")" > /dev/null && echo "sign-in keys made"
+            npx convex env set JWT_PRIVATE_KEY -- "$(cat "$RUNNER_TEMP/k")" > /dev/null
+            npx convex env set JWKS -- "$(cat "$RUNNER_TEMP/j")" > /dev/null
+            echo "sign-in keys made"
             rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/j"
           else echo "sign-in keys: present"; fi
       - name: Deploy the demo backend and build the demo site

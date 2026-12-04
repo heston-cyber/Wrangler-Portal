@@ -429,7 +429,7 @@ describe("DM10 the independent review's fixes", () => {
     expect(wf).toContain("set -euo pipefail");
     expect(wf).toContain("DEMO_DEPLOYMENT: ${{ vars.DEMO_CONVEX_DEPLOYMENT }}");
     expect(wf).toContain('[ "$name" = "$DEMO_DEPLOYMENT" ] || { echo "Refused');
-    expect(wf).toContain('list="$(npx convex env list)" || { echo "Refused');
+    expect(wf).toContain('list="$(npx convex env list --names-only)" || { echo "Refused');
     expect(wf).not.toContain("env list 2>/dev/null");
     expect(/ALLOWED="([^"]+)"/.exec(wf)?.[1].split(" ").sort()).toEqual(["DEMO_ADMIN_SECRET", "DEMO_MODE", "JWKS", "JWT_PRIVATE_KEY", "SIGN_SITE_URL", "SITE_URL"]);
     expect(wf.indexOf("Refused: the demo deployment holds settings it shouldn't")).toBeLessThan(wf.indexOf("npx convex env set DEMO_MODE 1"));
@@ -482,5 +482,25 @@ describe("DM10 the independent review's fixes", () => {
     const t = convexTest(schema, import.meta.glob("../convex/**/*.ts"));
     const b = await t.run(async (ctx) => ctx.db.get((await ensureDefaultBusiness(ctx)).businessId));
     expect(b).toMatchObject({ name: "WranglerPortal demo", legalName: "WranglerPortal demo" });
+  });
+});
+
+describe("DM11 the re-review's fixes", () => {
+  test("a login keeps only its newest sessions, so ending a link stays small", async () => {
+    const { t } = await setup();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    const one = await link(t);
+    for (let i = 0; i < 25; i++) await one.as("owner");
+    const owner = (await one.l()).users!.owner;
+    const n = await t.run(async (ctx) => (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", owner)).collect()).length);
+    expect(n).toBeLessThanOrEqual(11); // ten kept, plus the one the last sign-in made
+  });
+
+  test("the workflows read setting names only, and a failing setting stops the demo deploy", async () => {
+    const { readFileSync } = await import("node:fs");
+    const wf = readFileSync(".github/workflows/demo.yml", "utf8"), live = readFileSync(".github/workflows/deploy.yml", "utf8");
+    for (const f of [wf, live]) expect(f.match(/npx convex env list(?! --names-only)/g) ?? []).toEqual([]);
+    expect(wf).not.toMatch(/convex env set [^\n]*&& /);
+    expect(live).toContain('before="$(npx convex env list --names-only)" || {');
   });
 });

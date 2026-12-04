@@ -135,6 +135,7 @@ export const checkLink = internalQuery({
 });
 
 /** The sign-in itself: the login for that side of this link's copy. Counts the visit and the side. */
+const SESSIONS_KEPT = 10;
 export const signInAs = internalMutation({
   args: { token: v.string(), side: sideArg },
   handler: async (ctx, { token, side }): Promise<{ userId: Id<"users"> } | { error: string }> => {
@@ -151,6 +152,13 @@ export const signInAs = internalMutation({
     });
     const userId = l.users[side];
     await ctx.db.patch(userId, { lastSignInAt: now });
+    // Re-review L4: each sign-in adds a session, so a login keeps only its newest few (ending a link then stays small
+    // enough for one run, however many times someone signs in).
+    const sessions = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).collect()).sort((a, b) => b._creationTime - a._creationTime);
+    for (const sess of sessions.slice(SESSIONS_KEPT - 1)) {
+      for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", sess._id)).collect()) await ctx.db.delete(t._id);
+      await ctx.db.delete(sess._id);
+    }
     return { userId };
   },
 });
@@ -283,8 +291,8 @@ async function endLink(ctx: MutationCtx, l: Doc<"demoLinks">) {
   await ctx.db.patch(l._id, { endedAt: now, endsAt: Math.min(l.endsAt, now), businessId: undefined, users: undefined });
 }
 
-/** Hourly: links past their 14 days end, a few per run (review L6: by index, and one bad link can't stop the rest:
- *  each run carries on with the next ones). */
+/** Hourly: links past their 14 days end, a few per run, by index (review L6). Each login keeps at most a few sessions
+ *  (signInAs), so ending a link always fits in one run. */
 export const expire = internalMutation({
   args: {},
   handler: async (ctx) => {
