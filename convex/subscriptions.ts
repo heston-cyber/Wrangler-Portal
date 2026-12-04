@@ -207,7 +207,7 @@ export const sendStartedEmail = internalAction({
     if (!(await ctx.runMutation(internal.invoicePay.claimEmail, { key, to: d.to }))) return null;
     const m = subscriptionStartedMail(d.brand, d);
     try {
-      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "subscription", replyTo: d.brand.replyTo });
+      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "subscription", replyTo: d.brand.replyTo }, ctx);
       await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
       if (id !== "held") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `subscription:${subscriptionId}`, email: d.to });
       await ctx.runMutation(internal.subscriptions.note, { subscriptionId, kind: id === "held" ? "email_held" : "emailed", detail: d.to });

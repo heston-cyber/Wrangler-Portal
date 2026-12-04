@@ -165,7 +165,7 @@ export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => P
   if (c === "off") return "off";
   if (!c) return "already";
   try {
-    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, replyTo });
+    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, replyTo }, ctx);
     await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
     return id === "held" ? "held" : "sent";
   } catch (e) {

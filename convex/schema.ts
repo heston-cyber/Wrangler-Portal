@@ -760,6 +760,43 @@ export default defineSchema({
   // Phase 7 step 1 (D106, D110, D134; Nov 18): Heston invites a business from the platform admin page. The person who
   // accepts (signs up with this email within 14 days) becomes the owner of a new business with this name. Platform-level
   // (no businessId): only the platform admin reads it.
+  // D212 (Dec 4): demo links (only ever on the demo deployment, DEMO_MODE; D218). One per person Heston sends it to;
+  // each has its own copy of the sample business (businesses.demo). Made, listed, extended and ended from the live
+  // /admin › Demos through the demo deployment's /demo-admin endpoint (a shared secret).
+  demoLinks: defineTable({
+    token: v.string(),                 // the link's secret part (demo data only; Heston copies the link again later)
+    tag: v.string(),                   // short, in the copy's made-up email addresses so copies never share a login
+    name: v.string(),                  // who it's for ("Sam")
+    email: v.optional(v.string()),     // for Heston's list only; never emailed (D214)
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+    endsAt: v.number(),                // 14 days, or later with Add 14 days
+    endedAt: v.optional(v.number()),   // End now, or the day it ran out
+    businessId: v.optional(v.id("businesses")), // the copy now (Start over makes a new one)
+    users: v.optional(v.object({ owner: v.id("users"), client: v.id("users"), vendor: v.id("users") })),
+    visits: v.number(),
+    sides: v.array(v.string()),        // the sides they tried: owner, client, vendor
+    firstOpenedAt: v.optional(v.number()),
+    lastOpenedAt: v.optional(v.number()),
+    lastVisitAt: v.optional(v.number()), // a visit counts once per 30 minutes
+    startOvers: v.optional(v.number()),
+    recentStartOvers: v.optional(v.array(v.number())), // review L7: when the last few happened (a few an hour at most)
+    askedInviteAt: v.optional(v.number()), // D217
+  }).index("by_token", ["token"]).index("by_business", ["businessId"]).index("by_tag", ["tag"]).index("by_open_ends", ["endedAt", "endsAt"]),
+  // D216 (Dec 4): the demo deployment's shared sample cuts (Tears of Steel, CC BY), uploaded once by the demo deploy.
+  demoAssets: defineTable({
+    key: v.string(), storageId: v.id("_storage"), url: v.string(),
+    frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), bytes: v.number(), createdAt: v.number(),
+  }).index("by_key", ["key"]),
+  // D212: what a send would have done in a demo copy ("In your own portal, this would email …"). The demo bar shows the
+  // newest one to whoever pressed it. A business table: it goes with the copy.
+  demoNotices: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    text: v.string(),                  // "email Invoice INV-0019 to Maya Brooks"
+    see: v.optional(v.union(v.literal("client"), v.literal("vendor"))), // "See what Maya sees ›"
+    seeName: v.optional(v.string()),
+    at: v.number(),
+  }).index("by_business_at", ["businessId", "at"]),
   businessInvites: defineTable({
     email: v.string(),                 // lower-case: the owner's
     business: v.string(),              // the business's name, as Heston typed it
@@ -773,6 +810,9 @@ export default defineSchema({
   }).index("by_email", ["email"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
+    // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
+    // replaced it; it's being cleared in the background and nobody can sign in to it.
+    demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)

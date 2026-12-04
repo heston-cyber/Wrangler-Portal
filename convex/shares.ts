@@ -414,7 +414,7 @@ export const sendInviteEmail = internalAction({
     const d = await ctx.runQuery(internal.shares.inviteEmailData, { shareId, email });
     if (!d) return { sent: false };
     const m = inviteEmail(d);
-    await sendEmail({ from: m.from, to: email, subject: m.subject, text: m.text, html: m.html, replyTo: d.brand.replyTo, tag: "share-invite" });
+    await sendEmail({ from: m.from, to: email, subject: m.subject, text: m.text, html: m.html, replyTo: d.brand.replyTo, tag: "share-invite" }, ctx);
     await ctx.runMutation(internal.shares.markEmailed, { memberId: d.memberId });
     return { sent: true };
   },

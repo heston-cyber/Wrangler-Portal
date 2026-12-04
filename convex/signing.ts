@@ -79,7 +79,7 @@ export const api = httpAction(async (ctx, req) => {
         try {
           const b = await ctx.runQuery(internal.business.mailBrand, {});
           const m = signerCodeMail(b, { code: r.code, title: r.title, label: r.label });
-          await sendEmail({ from: m.from, to: r.email, replyTo: b.replyTo, tag: "ws-code", subject: m.subject, text: m.text, html: m.html });
+          await sendEmail({ from: m.from, to: r.email, replyTo: b.replyTo, tag: "ws-code", subject: m.subject, text: m.text, html: m.html }, ctx);
         } catch (e) {
           await ctx.runMutation(internal.signing.logEvent, { signingId: r.signingId, kind: "code_email_failed", detail: String((e as Error).message).slice(0, 200), ...who });
           return json(req, { error: "The code email couldn't be sent. Try again in a minute." }, 502);
@@ -459,7 +459,7 @@ export const emailInvite = internalAction({
       ? cancelledMail(b, { name: s.name, title: doc.title, label, reason: doc.voidReason ?? null })
       : pleaseSignMail(b, { name: s.name, title: doc.title, label, link: signLink(s.token), until, reminder: kind === "reminder", copied: d.copied }); // D160
     try {
-      await sendEmail({ from: m.from, to: s.email, replyTo: b.replyTo, subject: m.subject, text: m.text, html: m.html, tag: `ws-${kind}` });
+      await sendEmail({ from: m.from, to: s.email, replyTo: b.replyTo, subject: m.subject, text: m.text, html: m.html, tag: `ws-${kind}` }, ctx);
       await ctx.runMutation(internal.signing.markEmailed, { signingId, kind, ok: true });
       if (kind !== "reminder") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `sign:${signingId}:${kind === "voided" ? "cancelled" : "to_sign"}`, email: s.email });
     } catch (e) {
@@ -497,7 +497,7 @@ export const notifyOwner = internalAction({
     // 5e review (Nov 6): the bell hears it too, even with the email off (D146). A notice only; signing is unchanged.
     try { if (d.doc.businessId) await ctx.runMutation(internal.bell.post, { businessId: d.doc.businessId, kind: "contracts", title: m.subject, key: `ws-owner-${kind}:${signingId}`, link: `/sign/d/${d.doc._id}` }); } catch { /* the bell never stops the email (second 5e review) */ }
     if (await ctx.runQuery(internal.emails.isOff, { email: to, kind: `ws-owner-${kind}`, ...(d.doc.businessId ? { businessId: d.doc.businessId } : {}) })) return null; // Settings › Notifications
-    try { await sendEmail({ from: m.from, to, replyTo: null, subject: m.subject, text: m.text, html: m.html, tag: `ws-owner-${kind}` }); } catch (e) { console.error("notifyOwner", String((e as Error).message).slice(0, 120)); }
+    try { await sendEmail({ from: m.from, to, replyTo: null, subject: m.subject, text: m.text, html: m.html, tag: `ws-owner-${kind}` }, ctx); } catch (e) { console.error("notifyOwner", String((e as Error).message).slice(0, 120)); }
     return null;
   },
 });

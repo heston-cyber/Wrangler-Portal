@@ -214,6 +214,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "testimonials.projectsFor": { clientId: ids.clientRecId }, "testimonials.ask": { noteId: "nope" }, "testimonials.send": { noteId: ids.inboxNoteId, working: "x", film: "", permission: false },
     "production.overview": {}, "production.shoots": {}, "production.projectsForShoot": {},
     "overviews.clients": {}, "overviews.review": {}, "overviews.docs": {}, "overviews.proposals": {}, "overviews.vendors": {}, "home.dashboard": {}, // Phase 5b step 2
+    // D212 (Dec 4): demo mode. Off the demo deployment the visitor's functions answer nothing (welcome: "missing"; me,
+    // ready: null) or refuse; the admin's remote control is the platform admin's only.
+    "demo.welcome": { token: "abcdefghijklmnopqrstuvwx" }, "demo.me": {}, "demo.ready": {}, "demo.startOver": {}, "demo.askInvite": {}, "demo.notices": { since: 0 }, "demo.pretendPaid": { token: "abcdefghijklmnopqrstuvwx" },
+    "demoAdmin.list": {}, "demoAdmin.create": { name: "Sam" }, "demoAdmin.extend": { id: "x" }, "demoAdmin.end": { id: "x" },
     "platform.me": {}, "platform.overview": {}, "platform.invite": { business: "Northline Creative", email: "sam@northline.example" }, // Phase 7 (Nov 18)
     "clientOnboard.state": {}, "clientOnboard.step": { at: 1 }, "clientOnboard.tour": { skipped: true }, "clientOnboard.about": { name: "Pat Client" }, "clientOnboard.company": { billingName: "Pat Client" },
     "clientOnboard.logoUploadUrl": {}, "clientOnboard.setLogo": { storageId: ids.storageId }, "clientOnboard.askColleague": { email: "colleague@company.example" },

@@ -17,6 +17,8 @@ import { webflow as webflowLeads } from "./leads";
 import { agentHttp as siteWatchAgent } from "./siteWatch";
 import { pdfRoute as briefingPdf } from "./briefings";
 import { route as fileTicket, linkRoute as fileLinkRoute } from "./fileTickets";
+import { adminHttp as demoAdmin } from "./demo";
+import { upload as demoAsset } from "./demoAssets";
 
 const http = httpRouter();
 auth.addHttpRoutes(http);
@@ -75,5 +77,9 @@ http.route({ path: "/email/stop", method: "GET", handler: emailStop });
 http.route({ path: "/email/stop", method: "POST", handler: emailStop });
 // Phase 5c (Nov 3): the site-watch agent's door (key-locked; Site watch's own list only).
 http.route({ path: "/site-watch", method: "POST", handler: siteWatchAgent });
+
+// D212 (Dec 4): the live /admin › Demos talks to the demo deployment here (DEMO_MODE only; a shared secret).
+http.route({ path: "/demo-admin", method: "POST", handler: demoAdmin });
+http.route({ path: "/demo-asset", method: "POST", handler: demoAsset });
 
 export default http;

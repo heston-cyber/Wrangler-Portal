@@ -2,6 +2,9 @@
 // for every business; each business's calls carry its connected account (the Stripe-Account header), so money goes
 // straight to the business, never through the platform. Plain fetch, as Wrangler Sign's Stripe drafts do.
 
+import { assertNoDemoConflict, isDemoDeployment } from "./demo";
+import { demoStripe } from "./demoStripe";
+
 export type StripeResult = Record<string, any>;
 
 export function platformKey(): string | null {
@@ -32,6 +35,9 @@ export class StripeError extends Error {
 const UNREADABLE = Object.freeze({}) as StripeResult;
 
 export async function stripeCall(method: "GET" | "POST" | "DELETE", path: string, opts: { form?: Record<string, unknown>; account?: string; idem?: string; key?: string } = {}): Promise<StripeResult> {
+  // D212/D218: the demo deployment answers the calls a send makes itself and refuses the rest (lib/demoStripe.ts).
+  assertNoDemoConflict(); // review H1
+  if (isDemoDeployment()) return demoStripe(method, path, opts.form);
   const key = opts.key ?? platformKey();
   if (!key) throw new StripeError("Payments aren't set up on the portal yet (no platform Stripe key).", 0, "no_key");
   const params = opts.form ? new URLSearchParams(formOf(opts.form)).toString() : undefined;
