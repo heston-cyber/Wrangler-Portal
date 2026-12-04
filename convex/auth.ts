@@ -72,6 +72,24 @@ const GuestCode = ConvexCredentials({
   },
 });
 
+// D212 (Dec 4): a demo link's sign-in, only on the demo deployment (DEMO_MODE): the link's token and a side (owner,
+// client or vendor) give that side's login of the link's own copy of the sample business. No password: the copy is
+// made up, and nothing in it can reach a real business or anyone outside (demo.ts). Refused everywhere else.
+const DemoLink = ConvexCredentials({
+  id: "demo",
+  authorize: async (credentials, ctx) => {
+    if (process.env.DEMO_MODE !== "1") throw new ConvexError("This link doesn't go anywhere.");
+    const token = typeof credentials.token === "string" ? credentials.token : "";
+    const side = credentials.side === "client" || credentials.side === "vendor" ? credentials.side : "owner";
+    const c: { linkId: Id<"demoLinks">; hasCopy: boolean } | { error: string } = await ctx.runQuery(internal.demo.checkLink, { token });
+    if ("error" in c) throw new ConvexError(c.error);
+    if (!c.hasCopy) await ctx.runAction(internal.demo.makeCopy, { linkId: c.linkId });
+    const r: { userId: Id<"users"> } | { error: string } = await ctx.runMutation(internal.demo.signInAs, { token, side });
+    if ("error" in r) throw new ConvexError(r.error);
+    return { userId: r.userId };
+  },
+});
+
 /** Every session of a login (a guest login becoming a full account starts again from its password). */
 async function endSessions(ctx: MutationCtx, userId: Id<"users">) {
   for (const sess of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).collect()) {
@@ -86,7 +104,7 @@ export const SIGN_IN_TRIES = 5;
 /** Phase 7 (D134): the sign-up page shows "Invite expired" for this. */
 export const EXPIRED_INVITE = "This invite has expired. Ask whoever invited you to send it again.";
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [WranglerPassword, GuestCode],
+  providers: [WranglerPassword, GuestCode, DemoLink],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
     // Who may have an account: owners (the allow list) and invited clients. Decided here, on the server, for every
