@@ -21,7 +21,7 @@ import { OWNER_KEY, docLabel, type LayoutBox } from "./lib/wsLayout";
 import { sha256Bytes, stamp } from "./lib/wsPdf";
 import { auditExport, b64, certificate, finalStamps, safeFileName, type FinalEvent, type FinalInput, type FinalSigner } from "./lib/wsFinal";
 import { signedCopyMail } from "./lib/mails";
-import { SIGN_FROM, SIGN_SITE, centralDate } from "./lib/wsSigning";
+import { SIGN_SITE, centralDate } from "./lib/wsSigning";
 import { sendEmail, SITE } from "./lib/email";
 import { businessContact } from "./lib/business";
 import { SIGN_STATEMENT, corsHeaders } from "./signing";

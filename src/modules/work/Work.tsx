@@ -92,6 +92,7 @@ export function MyTasks() {
         <form className="wk-quick glass" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <Icon name="plus" size={18} /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Add a task for yourself, then press Enter" aria-label="Quick add" />
         </form>
+        {groups.length > 0 && <div className="wk-thead pc-only" aria-hidden><span className="c1">Task</span><span className="c2">For</span><span className="c3">Status</span></div>}
         {d === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : groups.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="work" title="Nothing on your list." body="Tasks given to you show up here." /></div>
           : groups.map((g) => (
             <Card key={g.k} label={g.k} head={<SectionHead label={g.k} count={g.ts.length} />}>
@@ -101,8 +102,8 @@ export function MyTasks() {
                     <div className={`wk-row${t.status === "done" ? " done" : ""}`} role="button" tabIndex={0} onClick={() => setOpen(t._id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(t._id); }}>
                       <Tick done={t.status === "done"} label={`Done: ${t.title}`} onToggle={() => void done({ taskId: t._id, done: t.status !== "done" }).catch((e) => show(errLine(e)))} />
                       <span className="t"><span className="ttl">{t.title}<Flag p={t.priority} /></span><Meta t={t} today={today} /></span>
-                      <span className="hide-sm"><HomeTag home={t.home} /></span>
-                      {t.status !== "todo" && t.status !== "done" && <StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip>}
+                      <span className="hide-sm wk-for"><HomeTag home={t.home} /></span>
+                      <span className="wk-st">{t.status !== "todo" && t.status !== "done" && <StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip>}</span>
                     </div>
                   </SwipeRow>
                 </div>

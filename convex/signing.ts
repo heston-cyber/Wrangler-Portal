@@ -28,7 +28,7 @@ import { sendEmail, SITE, sixDigits } from "./lib/email";
 import { cancelledMail, ownerAllSignedMail, ownerLockedMail, ownerSignedMail, pleaseSignMail, signerCodeMail } from "./lib/mails";
 import {
   CODE_GAP, CODE_PER_HOUR, CODE_TRIES, CODE_TTL, CONSENT_ID, FAILS_BEFORE_LOCK, LOCK_FOR, OPEN_EVENT_GAP, SESSION_TTL,
-  SIGN_FROM, SIGN_SITE, callerIp, centralDate, consentText, linkState, maskEmail, signLink,
+  SIGN_SITE, callerIp, centralDate, consentText, linkState, maskEmail, signLink,
   FAILS_LIFETIME, SIGNER_ACTIONS_PER_HOUR, cleanLine, hasLink,
 } from "./lib/wsSigning";
 import { pngProblem } from "./lib/pngCheck";

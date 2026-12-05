@@ -524,6 +524,11 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
   const [signOut, signOutDialog] = useSignOutAsk();
   const sideSwitch = useSideSwitch();
   const recentPages = useRecentPages(items, path, side === "owner");
+  // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
+  useEffect(() => {
+    const t = window.setTimeout(() => { document.querySelector<HTMLElement>(".wp-side .scroll [aria-current='page']")?.scrollIntoView({ block: "nearest" }); }, 60);
+    return () => window.clearTimeout(t);
+  }, [path]);
   // A layer opens by itself on its own pages; the chevron opens or closes it anywhere. Nov 18 (Heston): one menu open at a time:
   // opening a layer closes the others, opening a stage (Proposals, Contracts, Payments) closes the other stages of its layer, and
   // moving to another page starts again from the page's own layer.

@@ -134,7 +134,7 @@ body { font-family: var(--font-body); font-size: 14.5px; letter-spacing: -.003em
 /* ---------- the frame ---------- */
 .sidebar .navitem { font-family: var(--font-serif); font-size: 19px; letter-spacing: -.02em; height: 36px; color: var(--text-muted); border-radius: 10px; }
 .sidebar .navitem svg { width: 15px; height: 15px; }
-.sidebar .navitem[aria-current="page"] { background: transparent; color: var(--accent); text-shadow: var(--glow-text); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 10px 10px 0; }
+.sidebar .navitem[aria-current="page"] { background: transparent; color: var(--text-accent); text-shadow: var(--glow-text); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 10px 10px 0; }
 .sidebar .navitem[aria-current="page"] svg { filter: drop-shadow(0 0 4px rgba(255, 0, 0, .55)); }
 .sidebar .navitem.acct { font-family: var(--font-body); font-size: 13.5px; }
 .sidebar a.navitem .t { font-family: var(--font-body); font-size: 13px; letter-spacing: -.005em; }
