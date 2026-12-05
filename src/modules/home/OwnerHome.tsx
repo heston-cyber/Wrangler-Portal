@@ -9,7 +9,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { SwRow } from "../settings/SiteWatch";
-import { CreateMenu } from "./CreateMenu";
+import { Icon } from "../../ui/Icon";
 import { Button, ButtonLink, Card, Divider, EmptyState, InboxItem, ListRow, PageHeader, SectionHead, SkeletonRows, StatusChip } from "../../ui/wp";
 import type { IconName } from "../../ui/Icon";
 import { useToast } from "../../ui/kit";
@@ -369,10 +369,22 @@ export default function OwnerHome() {
     <>
     <TopBar><span className="here">Dashboard</span></TopBar>
     <div className="wp-page wp-home pov">
-      <PageHeader title="Dashboard." sub="What needs you today." actions={<><ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink><CreateMenu /></>} />
+      <PageHeader title="Dashboard." sub="What needs you today." actions={<ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink>} />
       <ClaudeWaiting /> {/* Phase 8a: connector requests waiting for the owner's Confirm; nothing when there are none */}
       <SetupChecklist /> {/* Phase 7: a new business only; null for Wrangler and for a team member (setup.state) */}
       {watch && watch.open > 0 && <SiteWatchRow w={watch} />}
+      {dash && dash.coming[0] && (() => { // Phase 9 (D232): the What's next card: the next shoot, with its sheet one press away
+        const c = dash.coming[0]; const b = sheetBits(c, dash.today, true);
+        return (
+          <div className="wp-next" role="region" aria-label="What's next">
+            <span className="bar" aria-hidden />
+            <Icon name="video" size={22} />
+            <div className="tx"><span className="eyebrow">{c.date === dash.today ? "UP NEXT · TODAY" : "UP NEXT"}</span>
+              <strong>{c.client ? `${c.project} · ${c.client}` : c.label}{c.date === dash.today ? " is today" : ""}</strong>
+              <span className="meta">{[c.date === dash.today ? null : shootDay(c.date), `Call ${clock(c.call)}`].filter(Boolean).join(" · ")}</span></div>
+            <ButtonLink variant="primary" to={b.sent ? b.href : `/projects/${c.projectId}`}>{b.sent ? "Open sheet" : "Open shoot"}</ButtonLink>
+          </div>);
+      })()}
       <div className="pov-stats ov-tiles">
         <Tile label="Today" n={dash ? dash.tiles.today : "–"} sub={dash?.tiles.todayFirst ? `${dash.tiles.today === 1 ? "shoot" : "shoots"} · ${dash.tiles.todayFirst.client ?? dash.tiles.todayFirst.project}` : "no shoots"}
           to={dash?.tiles.todayFirst ? `/projects/${dash.tiles.todayFirst.projectId}` : "/production/shoots"} link={dash?.tiles.todayFirst ? "Open shoot" : "See shoots"} />

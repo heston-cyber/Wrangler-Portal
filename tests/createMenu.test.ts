@@ -12,10 +12,11 @@ const css = readFileSync("src/portal.css", "utf8");
 const dashboard = home.slice(home.indexOf("<PageHeader"), home.indexOf("<PageHeader") + 1200);
 
 describe("D174 Create menu", () => {
-  it("174.1 the Dashboard's red button is Create, not New call sheet", () => {
-    expect(home).toContain("<CreateMenu />");
+  it("174.1 the red button is the same menu, now labelled New and in the top bar (Phase 9); the Dashboard has no second one", () => {
+    expect(home).not.toContain("<CreateMenu");
+    expect(readFileSync("src/shell/Shell.tsx", "utf8")).toContain('<CreateMenu label="New" />');
     expect(dashboard).not.toContain("New call sheet");
-    expect(menu).toMatch(/Create <ChevronDown/);
+    expect(menu).toMatch(/\{label\} <ChevronDown|Create <ChevronDown/);
     expect(menu).toContain('variant="primary"');
   });
 

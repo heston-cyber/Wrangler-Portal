@@ -556,7 +556,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
       if (!was) { void pill.offsetWidth; pill.style.transition = ""; }
     });
     if (!root.hasAttribute("data-ready")) requestAnimationFrame(() => root.setAttribute("data-ready", ""));
-  }, [path, open, items.length, recent.length, uploads.length, deskMenu?.state, sized]);
+  }, [path, open, items.length, recent.length, recentPages.length, uploads.length, deskMenu?.state, sized]);
   return (
     <nav className={`wp-side${drawer ? " drawer" : ""}`} aria-label="Main" onTransitionEnd={onWidth} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
       onTouchStart={drawer ? (e) => { touchX.current = e.touches[0].clientX; } : undefined}
