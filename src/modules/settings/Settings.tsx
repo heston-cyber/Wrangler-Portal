@@ -195,7 +195,7 @@ function AccountSection({ me, show }: { me: { name: string | null; email: string
         <div className="prow">
           <span className="pl">Name</span>
           <span className="pr">
-            <input className="input" value={name} onChange={(e) => setN(e.target.value)} placeholder="Heston" aria-label="Name" />
+            <input className="input" value={name} onChange={(e) => setN(e.target.value)} placeholder="Your name" aria-label="Name" />
             <Button size="sm" disabled={!changed} onClick={async () => { await setName({ name }); show("Name saved"); }}>Save</Button>
           </span>
         </div>
