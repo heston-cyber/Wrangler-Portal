@@ -6,21 +6,30 @@
 // become Creative planning, Production and Post. Every old address keeps working.
 // Nov 17 (Heston, approved 09:00): Production is the hub of the pipeline: Creative planning and Post live inside it
 // (Creative planning, Pre-pro, Prin-pro, Post-pro, Delivery), so they leave the menu's own list.
-export const TOOLS = ["dashboard", "messages", "work", "calendar", "projects", "production", "clients", "money"] as const;
+// Dec 5 (Phase 9, D240): the new sidebar. Fourteen tools in three groups; Marketing is last. Tasks is Work, renamed (D238).
+// Production is gone as a tool: its stages are tools of their own (Creative planning, Pre pro, Shoots, Review, Delivery),
+// and Sales and money is Sales and Finances. Menus saved before keep their order and what was hidden.
+export const TOOLS = ["dashboard", "messages", "work", "calendar", "projects", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"] as const;
 export type ToolKey = (typeof TOOLS)[number];
 export const TOOL_LABEL: Record<ToolKey, string> = {
-  dashboard: "Dashboard", messages: "Messages", work: "Work", calendar: "Calendar", projects: "Projects",
-  production: "Production", clients: "Clients", money: "Sales and money",
+  dashboard: "Dashboard", messages: "Messages", work: "Tasks", calendar: "Calendar", projects: "Projects",
+  creative: "Creative planning", prepro: "Pre pro", shoots: "Shoots", review: "Review", delivery: "Delivery",
+  clients: "Clients", sales: "Sales", finances: "Finances", marketing: "Marketing",
 };
 export const TOOL_GROUPS = [
   { label: "Every day", tools: ["dashboard", "messages", "work", "calendar"] },
-  { label: "Making the work", tools: ["projects", "production"] },
-  { label: "Running the business", tools: ["clients", "money"] },
+  { label: "Making the work", tools: ["projects", "creative", "prepro", "shoots", "review", "delivery"] },
+  { label: "Running the business", tools: ["clients", "sales", "finances", "marketing"] },
 ] as const satisfies ReadonlyArray<{ label: string; tools: readonly ToolKey[] }>;
 export const groupOf = (k: ToolKey) => TOOL_GROUPS.findIndex((g) => (g.tools as readonly string[]).includes(k));
 export const REQUIRED_TOOLS: ToolKey[] = ["dashboard"]; // always on the menu
-// Tools from earlier menus, and where they are now.
-const FOLDED: Record<string, ToolKey> = { creative: "production", post: "production", review: "production", clients: "clients", vendors: "production", proposals: "money", people: "clients", docs: "money", payments: "money", sent: "messages" };
+// Tools from earlier menus, and where they are now (the first of them in a saved menu keeps the place).
+const FOLDED: Record<string, ToolKey> = { post: "review", vendors: "prepro", proposals: "sales", people: "clients", docs: "sales", payments: "finances", sent: "messages", production: "prepro", money: "sales" };
+// What an old tool being off the menu turns off now.
+const HIDES: Record<string, ToolKey[]> = { production: ["creative", "prepro", "shoots", "review", "delivery"], money: ["sales", "finances"] }; // only the two tools of the Nov 17 menu; older hiding is dropped
+// "creative" and "review" were tools in menus before Nov 17 (then folded into Production) and are tools again now. A saved menu
+// that has none of the Phase 9 tools is an old one: its creative and review entries are the old ones, so they start at their default place.
+const PHASE9 = new Set(["prepro", "shoots", "delivery", "sales", "finances", "marketing"]);
 
 export const WIDGETS = ["coming_up", "needs", "followups", "clients", "live_edits", "money", "activity", "recurring", "revenue_year", "outstanding"] as const; // Phase 5b: Coming up, Live edits, Money this month; Phase 5e step 5: the Reports widgets
 export type WidgetKey = (typeof WIDGETS)[number];
@@ -45,14 +54,17 @@ export function toolsOf(x: unknown): Tools {
   const t = (x && typeof x === "object" ? x : {}) as Partial<Tools>;
   const known = new Set<string>(TOOLS);
   // Tools folded into others keep their place: the first of them in a saved menu becomes the tool that holds it now.
-  const saved = (Array.isArray(t.order) ? t.order : []) as string[];
+  const savedAll = (Array.isArray(t.order) ? t.order : []) as string[];
+  const legacy = !savedAll.some((k) => PHASE9.has(k)) && !(Array.isArray(t.hidden) && (t.hidden as string[]).some((k) => PHASE9.has(k)));
+  const saved = legacy ? savedAll.filter((k) => k !== "creative" && k !== "review") : savedAll;
   const order = [...new Set(saved.map((k) => (known.has(k) ? k : FOLDED[k])).filter((k): k is ToolKey => !!k && known.has(k)))];
   // A missing tool goes right after the nearest tool that comes before it by default (or first, if none does).
   for (const k of TOOLS) if (!order.includes(k)) { const prev = TOOLS.slice(0, TOOLS.indexOf(k)).reverse().find((n) => order.includes(n)); order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, k); }
   // The groups are fixed (Nov 16): the saved order counts inside each group.
   order.sort((a, b) => groupOf(a) - groupOf(b));
   // Only tools of this menu can be off it (a tool from an older menu that was off doesn't hide what it folded into).
-  const hidden = [...new Set((Array.isArray(t.hidden) ? t.hidden : []).filter((k): k is ToolKey => known.has(k as string) && !REQUIRED_TOOLS.includes(k as ToolKey)))];
+  const hiddenIn = ((Array.isArray(t.hidden) ? t.hidden : []) as string[]).filter((k) => !(legacy && (k === "creative" || k === "review")));
+  const hidden = [...new Set(hiddenIn.flatMap((k) => (known.has(k) ? [k] : HIDES[k] ?? [])).filter((k): k is ToolKey => known.has(k) && !REQUIRED_TOOLS.includes(k as ToolKey)))];
   const kw = new Set<string>(WIDGETS);
   const seen = new Set<string>();
   const widgets = (Array.isArray(t.widgets) ? t.widgets : []).filter((w) => w && kw.has(w.id) && !seen.has(w.id) && seen.add(w.id)).map((w) => ({ id: w.id as WidgetKey, on: !!w.on }));

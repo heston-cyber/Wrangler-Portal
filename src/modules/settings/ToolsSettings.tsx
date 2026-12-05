@@ -10,11 +10,13 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "./Frame";
 
-const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mail", work: "work", calendar: "calendar", projects: "folder", production: "camera", clients: "building", money: "wallet" };
+const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mail", work: "work", calendar: "calendar", projects: "folder", creative: "creative", prepro: "clipboard", shoots: "clapper", review: "review", delivery: "package", clients: "building", sales: "presentation", finances: "wallet", marketing: "send" };
 const TOOL_SUB: Record<ToolKey, string> = {
   dashboard: "Today, clients and activity", messages: "Conversations, Inbox notes and what you sent", work: "Tasks, boards and to-do lists", calendar: "Shoots, edits and calls",
-  projects: "Every project, under its client or on its own", production: "Creative planning, pre-pro, prin-pro, post-pro and delivery",
-  clients: "Companies, pipeline, follow-ups", money: "Proposals, contracts, payments, vendor payouts",
+  projects: "Every project, under its client or on its own", creative: "Canvas, docs, brand kits and locations", prepro: "Docs, shot lists, call sheets, crew, bookings, briefings and gear",
+  shoots: "Every shoot", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
+  clients: "Companies and testimonials", sales: "Pipeline, follow-ups, proposals, quotes and contracts", finances: "Payments, vendor payments, reports and budget",
+  marketing: "Planner, calendar, flow and more (coming soon)",
 };
 
 /** A list you can drag to reorder (mouse), or move with the arrow buttons (keyboard, phones). */
@@ -66,12 +68,12 @@ export function ToolsSettings({ show }: { show: (m: string) => void }) {
           const tab = visible.indexOf(k);
           return <>
             <Icon name={TOOL_ICON[k]} size={20} />
-            <span className="tl-txt"><b>{TOOL_LABEL[k]}</b><span className="secondary">{TOOL_SUB[k]}{on && ["dashboard", "projects", "production", "messages"].includes(k) ? " · on the phone tab bar" : ""}</span></span>
+            <span className="tl-txt"><b>{TOOL_LABEL[k]}</b><span className="secondary">{TOOL_SUB[k]}{on && ["dashboard", "work", "messages", "calendar"].includes(k) ? " · on the phone tab bar" : ""}</span></span>
             <Toggle label={`${TOOL_LABEL[k]} on the menu`} checked={on} disabled={REQUIRED_TOOLS.includes(k)}
               onChange={(v) => put({ ...t, hidden: v ? t.hidden.filter((x) => x !== k) : [...t.hidden, k] })} />
           </>;
         }} />
-        <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each. On phones Dashboard, Projects, Production and Messages are in the tab bar; the rest are under More.</p>
+        <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each. On phones Dashboard, Messages, Tasks and Calendar are in the bottom bar; the rest are in the side menu.</p>
       </div>
       <div className="panel pay-card tl-card">
         <span className="wp-eyebrow">Dashboard widgets</span>

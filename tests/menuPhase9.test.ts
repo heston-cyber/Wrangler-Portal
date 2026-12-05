@@ -1,0 +1,65 @@
+// Phase 9 step 3 (Dec 5, D240–D243): the new sidebar, its Coming soon pages, old addresses and who can open what.
+import { describe, expect, it } from "vitest";
+import { ownerItems, MARKETING_PAGES } from "../src/shell/Shell";
+import { canOpen, pathNeeds } from "../src/lib/teamAccess";
+import { PERMS, type Perms } from "../convex/lib/perms";
+import { readFileSync } from "node:fs";
+
+const owner = ownerItems(true);
+const all = Object.fromEntries(PERMS.map((p) => [p, true])) as Perms;
+const none = Object.fromEntries(PERMS.map((p) => [p, false])) as Perms;
+const app = readFileSync("src/App.tsx", "utf8");
+
+describe("Phase 9 step 3: the new menu", () => {
+  it("T2 the owner menu is Heston's list, in order, with Marketing last", () => {
+    expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Tasks", "Calendar", "Projects", "Creative planning", "Pre pro", "Shoots", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
+    const sub = (l: string) => owner.main.find((i) => i.label === l)!.layer!.map((s) => s.label);
+    expect(sub("Creative planning")).toEqual(["Canvas", "Docs", "Brand kits", "Locations"]);
+    expect(sub("Pre pro")).toEqual(["Docs", "Shot lists", "Call sheets", "Crew", "Bookings", "Briefings", "Gear"]);
+    expect(sub("Sales")).toEqual(["Pipeline", "Follow-ups", "Proposals", "Quotes", "Contracts"]);
+    expect(sub("Finances")).toEqual(["Payments", "Invoices", "Subscriptions", "Plans", "Products", "Vendor payments", "Reports", "Budget"]);
+    expect(sub("Marketing")).toEqual(["Planner", "Calendar", "Flow", "Ideas", "Creative kit", "Threads", "Journal", "Packets"]);
+    expect(owner.main.find((i) => i.label === "Marketing")!.layer!.every((s) => s.soon)).toBe(true);
+    // Pre pro › Docs is its own address (the same doc maker as Creative planning › Docs)
+    expect(owner.main.find((i) => i.label === "Pre pro")!.layer![0].to).toBe("/pre-pro/docs");
+  });
+  it("T2b the phone's bottom bar is Dashboard, Messages, Tasks, Calendar", () => {
+    expect(owner.tabs.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Tasks", "Calendar"]);
+  });
+  it("T3 every old address still lands inside some menu item", () => {
+    const old = ["/", "/messages", "/sent", "/work", "/work/all", "/work/lists", "/work/templates", "/production/calendar", "/projects", "/projects/not-attached", "/production", "/production/shoots", "/production/shot-lists", "/production/call-sheets",
+      "/production/gear", "/production/pre-pro", "/production/prin-pro", "/production/post-pro", "/production/delivery", "/creative", "/creative/docs", "/creative/canvas", "/creative/kits", "/creative/locations", "/vendors", "/vendors/bookings", "/vendors/briefings", "/vendors/payments",
+      "/review", "/review/overview", "/review/library", "/activity", "/register", "/delivery", "/clients", "/clients/overview", "/clients/pipeline", "/clients/follow-ups", "/clients/testimonials", "/proposals", "/proposals/new", "/proposals/templates",
+      "/payments", "/payments/invoices", "/payments/quotes", "/payments/subscriptions", "/payments/plans", "/payments/products", "/payments/reports", "/sign/docs", "/sign/new", "/sign/templates", "/sign/signature"];
+    for (const p of old) {
+      const hit = owner.main.some((it) => it.match(p) || it.tab?.(p) || it.layer?.some((s) => s.match(p)));
+      expect(hit, p).toBe(true);
+    }
+    // and each is still routed in App.tsx (its page didn't go anywhere)
+    for (const frag of ["/production\\/shoots", "/sign\\/docs", "/payments\\/products", "/creative\\/kits", "/vendors\\/bookings", "/review\\/library", "/clients\\/pipeline"]) expect(app).toContain(frag);
+  });
+  it("T3b the new addresses are routed", () => {
+    for (const frag of ["pre-pro", "sales", "finances", "budget", "marketing"]) expect(app).toContain(`\\/${frag}`);
+  });
+  it("T6 Marketing and Budget are owner only; the landing pages open for whoever can open a page inside", () => {
+    for (const p of ["/marketing", ...MARKETING_PAGES.map((m) => `/marketing/${m[0]}`), "/budget"]) {
+      expect(pathNeeds(p), p).toBe("owner");
+      expect(canOpen(p, all, true, "producer"), p).toBe(false); // a team member with every switch on still can't
+      expect(canOpen(p, none, false), p).toBe(true); // the owner
+    }
+    expect(canOpen("/sales", none, true, "producer")).toBe(false);
+    expect(canOpen("/sales", { ...none, docs: true }, true, "producer")).toBe(true);
+    expect(canOpen("/finances", { ...none, reports: true }, true, "producer")).toBe(true);
+    expect(canOpen("/pre-pro", { ...none, shoots: true }, true, "producer")).toBe(true);
+    expect(canOpen("/pre-pro", none, true, "producer")).toBe(false);
+    // an Editor sees Dashboard and Review only
+    for (const p of ["/sales", "/finances", "/pre-pro", "/marketing", "/budget"]) expect(canOpen(p, all, true, "editor"), p).toBe(false);
+  });
+  it("T4 old addresses keep their old rules", () => {
+    expect(pathNeeds("/payments/reports")).toEqual(["reports"]);
+    expect(pathNeeds("/vendors/payments")).toEqual(["vendorPayments"]);
+    expect(pathNeeds("/production/shoots")).toEqual(["shoots"]);
+    expect(pathNeeds("/sign/signature")).toBe("owner");
+    expect(pathNeeds("/work")).toBe("any");
+  });
+});
