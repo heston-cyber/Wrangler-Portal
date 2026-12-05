@@ -374,3 +374,19 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
   .wp-shell .ov-tiles .pov-stat { background: var(--surface-block); box-shadow: none; border: 0; }
   .wp-ptop .wp-logo, .wp-ptop .wp-brandl { display: none; }
 }
+
+/* Phase 9 step 4A: selected menu row, tab strips, Messages and Calendar layouts */
+.wp-nav[aria-current="page"], .wp-sub[aria-current="page"] { background: var(--accent-tint); color: var(--text-accent); }
+.wp-hl { background: var(--accent-tint) !important; }
+.wp-tabstrip { display: flex; gap: 4px; border-bottom: 1px solid var(--border-hairline); margin-top: -4px; }
+.wp-tabstrip a { padding: 8px 12px; font: 400 14px/20px var(--font-body); color: var(--text-secondary); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.wp-tabstrip a:hover { color: var(--text-primary); }
+.wp-tabstrip a[aria-current="page"] { color: var(--text-accent); border-bottom-color: var(--accent); font-weight: 600; }
+@media (min-width: 821px) { .cal-cols { grid-template-columns: minmax(0, 1fr) 280px; } .cal-rail { order: 2; } .cal-main { order: 1; } }
+@media (min-width: 821px) {
+  .msg-cols { gap: 0; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--border-hairline); overflow: hidden; background: var(--surface-card); }
+  .msg-cols > * { box-shadow: none !important; background: none !important; border-radius: 0 !important; }
+  .msg-cols > .msg-thread, .msg-cols > section { border-left: 1px solid var(--border-hairline); }
+  .msg-cols > :first-child .wp-sechead { display: none; }
+}
+.msg-pick > *, .msg-pick .wp-empty, .msg-pick .empty { background: none !important; box-shadow: none !important; }

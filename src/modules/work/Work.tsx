@@ -33,6 +33,13 @@ const plusDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`
 const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const crumbs = (here: string) => <TopBar><a {...linkProps("/work")}>Tasks</a><Sep /><span className="here">{here}</span></TopBar>;
 
+
+// Phase 9: the four Tasks pages share one tab strip, as in the frame
+function TaskTabs({ here }: { here: string }) {
+  const T: [string, string][] = [["My tasks", "/work"], ["All tasks", "/work/all"], ["To-do lists", "/work/lists"], ["Templates", "/work/templates"]];
+  return <nav className="wp-tabstrip" aria-label="Tasks">{T.map(([l, to]) => <a key={to} {...linkProps(to)} aria-current={l === here ? "page" : undefined}>{l}</a>)}</nav>;
+}
+
 function Flag({ p }: { p: Prio }) { return p === "normal" ? null : <span className={`wk-flag ${p}`} title={`${PRIO[p]} priority`}><Icon name="flag" size={14} /></span>; }
 function Tick({ done, onToggle, label }: { done: boolean; onToggle: () => void; label: string }) {
   return <button type="button" className={`wk-tick${done ? " on" : ""}`} aria-pressed={done} aria-label={label} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{done && <Icon name="check" size={14} plain />}</button>;
@@ -78,9 +85,10 @@ export function MyTasks() {
   const add = async () => { if (!q.trim()) return; try { await create({ title: q, mine: true }); setQ(""); } catch (e) { show(errLine(e)); } };
   return (
     <>
-      {crumbs("My tasks")}
+      <TopBar><span className="here">Tasks</span></TopBar>
       <div className="wp-page">
-        <PageHeader title="My tasks" sub="Everything given to you, from every project, shoot and client. Tasks for clients and vendors are in All tasks." />
+        <PageHeader title="Tasks" sub="Everything given to you, from every project, shoot and client. Tasks for clients and vendors are in All tasks." />
+        <TaskTabs here="My tasks" />
         <form className="wk-quick glass" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <Icon name="plus" size={18} /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Add a task for yourself, then press Enter" aria-label="Quick add" />
         </form>
@@ -155,7 +163,8 @@ export function AllTasks() {
     <>
       {crumbs("All tasks")}
       <div className="wp-page wk-page">
-        <PageHeader eyebrow="Tasks" title="All tasks" sub="Every task in the business. Group, sort and filter; click a row to open it." actions={<><Button onClick={() => setImporting(true)}>Import from Todoist</Button><Button variant="primary" icon="plus" onClick={() => void create({ title: "New task" }).then((id) => setOpen(id), (e) => show(errLine(e)))}>New task</Button></>} />
+        <PageHeader title="All tasks" sub="Every task in the business. Group, sort and filter; click a row to open it." actions={<><Button onClick={() => setImporting(true)}>Import from Todoist</Button><Button variant="primary" icon="plus" onClick={() => void create({ title: "New task" }).then((id) => setOpen(id), (e) => show(errLine(e)))}>New task</Button></>} />
+        <TaskTabs here="All tasks" />
         <div className="wk-bar">
           <PillTabs label="View" value={view} onChange={setView} items={[{ key: "table", label: "Table" }, { key: "list", label: "List" }, { key: "status", label: "Board" }, { key: "stage", label: "By stage" }, { key: "calendar", label: "Calendar" }]} />
           <select className="input sm" value={f} onChange={(e) => setF(e.target.value as typeof f)} aria-label="Filter">
@@ -398,7 +407,8 @@ export function TodoLists() {
     <>
       {crumbs("To-do lists")}
       <div className="wp-page">
-        <PageHeader eyebrow="Tasks" title="To-do lists" sub="Quick lists of things to tick off. No dates or owners; turn an item into a task when it needs them." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
+        <PageHeader title="To-do lists" sub="Quick lists of things to tick off. No dates or owners; turn an item into a task when it needs them." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
+        <TaskTabs here="To-do lists" />
         {lists === undefined ? <Card label="Loading"><SkeletonRows n={3} /></Card> : lists.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="check-circle" title="No lists yet." actions={<Button variant="primary" onClick={() => setMaking(true)}>New list</Button>} /></div> : (
           <div className="wk-two">
             <div className="wp-tablecard glass">{lists.map((l) => <ListRow key={l._id} lead={{ icon: "check-circle" }} title={l.name} meta={`${l.items.filter((i) => !i.done).length} to do · ${l.items.filter((i) => i.done).length} done`} trailing={<HomeTag home={l.home} />} selected={open?._id === l._id} onClick={() => setOpenId(l._id)} />)}</div>
@@ -469,7 +479,8 @@ export function Templates() {
     <>
       {crumbs("Templates")}
       <div className="wp-page">
-        <PageHeader eyebrow="Tasks" title="Templates" sub="“When” counts from the project’s shoot day or delivery day. “Who” is a role; you pick the person when you use the template." actions={<Button variant="primary" icon="plus" onClick={() => setEdit({ name: "", items: [] })}>New template</Button>} />
+        <PageHeader title="Templates" sub="“When” counts from the project’s shoot day or delivery day. “Who” is a role; you pick the person when you use the template." actions={<Button variant="primary" icon="plus" onClick={() => setEdit({ name: "", items: [] })}>New template</Button>} />
+        <TaskTabs here="Templates" />
         {edit ? <TemplateEditor tpl={edit} onCancel={() => setEdit(null)} onSave={async (t) => { try { await save({ ...(t._id ? { templateId: t._id } : {}), name: t.name, items: t.items }); setEdit(null); show("Template saved."); } catch (e) { show(errLine(e)); } }} />
           : list === undefined ? <Card label="Loading"><SkeletonRows n={3} /></Card> : list.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="template" title="No templates yet." body="A template is a kind of job's usual tasks, dated from the shoot or delivery day." actions={<Button variant="primary" onClick={() => setEdit({ name: "", items: [] })}>New template</Button>} /></div>
           : <div className="wp-tablecard glass">{list.map((t) => <ListRow key={t._id} lead={{ icon: "template" }} title={t.name} meta={`${t.items.length} task${t.items.length === 1 ? "" : "s"} · ${[...new Set(t.items.map((i) => i.role))].join(", ") || "no roles"}`}
