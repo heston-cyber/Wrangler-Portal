@@ -14,7 +14,7 @@ export const INSTRUCTIONS = `Wrangler Review is the portal's video review site. 
 Typical flow when the owner says they left notes or revisions: find_videos (if you don't have the video) → get_notes (open notes on the latest version) → get_note_images for notes with drawings or when you need to see the frame → do the work → reply_to_note to say what you changed → mark_notes done.
 get_transcript gives what's said in the cut, pinned to frames; use it to find a line by its words or to read around a note.
 To put notes into DaVinci Resolve as markers, use get_resolve_markers and follow its placement rules: confirm the timeline's frame rate, start timecode and length match the render before placing anything; if they don't, stop and tell the owner.
-The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LCArizona_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks the owner to confirm what changed in a version (it shows on share links). rename_video renames a video's title and/or short title (both together or neither; renders already made keep their file names). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
+The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LaunchFilm_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks the owner to confirm what changed in a version (it shows on share links). rename_video renames a video's title and/or short title (both together or neither; renders already made keep their file names). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
 
 
 const videoArgs = {
@@ -28,7 +28,7 @@ export const TOOLS: Tool[] = [
   {
     name: "find_videos", title: "Find videos",
     description: "Lists projects and videos on Wrangler Review with their versions and open/total note counts, newest activity first. Pass query to filter by words from the title, project name, job number or client.",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "Words to match, e.g. \"spirit intro\" or \"26122\"." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Words to match, e.g. \"harbor intro\" or \"26127\"." } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -76,13 +76,13 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "register_video", title: "Register a new video",
-    description: "Adds a new video to the register: gives it the next five-digit number and returns its first file name (NNNNN_ShortTitle_v1.mp4), which is also the Resolve timeline name. Uses an existing project when the name matches (\"Spirit Days\", \"26122 Spirit Days\" or the job number), otherwise makes it. Check find_videos first so you don't register the same video twice.",
+    description: "Adds a new video to the register: gives it the next five-digit number and returns its first file name (NNNNN_ShortTitle_v1.mp4), which is also the Resolve timeline name. Uses an existing project when the name matches (\"Harbor Launch\", \"26127 Harbor Launch\" or the job number), otherwise makes it. Check find_videos first so you don't register the same video twice.",
     inputSchema: { type: "object", properties: {
-      title: { type: "string", minLength: 1, description: "The video's title, e.g. \"LC Arizona\"." },
-      short_title: { type: "string", description: "The title part of its file names: letters, digits and hyphens, e.g. LCArizona. Made from the title when left out." },
-      project: { type: "string", minLength: 1, description: "Project name, e.g. \"26122 Spirit Days\" or \"Spirit Days\"." },
+      title: { type: "string", minLength: 1, description: "The video's title, e.g. \"Launch Film\"." },
+      short_title: { type: "string", description: "The title part of its file names: letters, digits and hyphens, e.g. LaunchFilm. Made from the title when left out." },
+      project: { type: "string", minLength: 1, description: "Project name, e.g. \"26127 Harbor Launch\" or \"Harbor Launch\"." },
       job_number: { type: "string", description: "Job number for a new project, e.g. 26127." },
-      client: { type: "string", description: "Client for a NEW project, e.g. \"All 4 One\". An existing project isn't moved to a client here (The owner does that on the site)." },
+      client: { type: "string", description: "Client for a NEW project, e.g. \"Harbor Coffee\". An existing project isn't moved to a client here (the owner does that on the site)." },
     }, required: ["title", "project"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -92,7 +92,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {
       video_id: videoArgs.video_id, video: videoArgs.video,
       number: { type: "integer", minimum: 1, maximum: 99999, description: "A specific free number, e.g. 1 for 00001." },
-      short_title: { type: "string", minLength: 1, description: "The title part of its file names: letters, digits and hyphens, e.g. LCArizona." },
+      short_title: { type: "string", minLength: 1, description: "The title part of its file names: letters, digits and hyphens, e.g. LaunchFilm." },
     }, required: ["short_title"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -101,8 +101,8 @@ export const TOOLS: Tool[] = [
     description: "Renames a video: its title, and/or (for a numbered video) the short title that makes its file names. Done directly (shows in Activity as Claude); nothing is sent, but share links show the new title, so only when the owner asks. Both change together or not at all. Renders already made keep their file names; only the next render's name changes (the result gives it). Find the video first with find_videos.",
     inputSchema: { type: "object", properties: {
       video_id: videoArgs.video_id, video: videoArgs.video,
-      title: { type: "string", minLength: 1, maxLength: 160, description: "The new title, e.g. \"LC Arizona\"." },
-      short_title: { type: "string", minLength: 1, description: "The new title part of its file names: letters, digits and hyphens, e.g. LCArizona. Only for a video that has a register number." },
+      title: { type: "string", minLength: 1, maxLength: 160, description: "The new title, e.g. \"Launch Film\"." },
+      short_title: { type: "string", minLength: 1, description: "The new title part of its file names: letters, digits and hyphens, e.g. LaunchFilm. Only for a video that has a register number." },
     }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -144,7 +144,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {
       project: { type: "string", description: "The project's job number or name." }, kind: { type: "string", enum: ["hours", "cost"] },
       work: { type: "string", description: "For hours: the kind of work (e.g. Shooting, Editing)." }, hours: { type: "number" }, cost: { type: "number", description: "For a cost: dollars." },
-      who: { type: "string", description: "Optional: who did it (The owner, a subcontractor)." }, note: { type: "string" }, date: { type: "string", description: "yyyy-mm-dd" },
+      who: { type: "string", description: "Optional: who did it (the owner, a subcontractor)." }, note: { type: "string" }, date: { type: "string", description: "yyyy-mm-dd" },
     }, required: ["project", "kind", "date"] },
   },
   {

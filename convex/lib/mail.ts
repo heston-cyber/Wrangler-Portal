@@ -178,5 +178,5 @@ export async function mailBrandOf(ctx: QueryCtx, businessId: Id<"businesses"> | 
   const c = await businessContact(ctx, businessId ?? null);
   const b = c.gone ? null : c.businessId ? await ctx.db.get(c.businessId) : await defaultBusiness(ctx); // a deleted business never borrows Wrangler's brand (6b review)
   const logoUrl = b?.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null;
-  return brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.ownerEmail, logoUrl, isDefault: c.isDefault });
+  return brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.gone ? SUPPORT() : c.ownerEmail, logoUrl, isDefault: c.isDefault });
 }

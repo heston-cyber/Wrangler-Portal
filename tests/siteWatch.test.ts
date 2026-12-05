@@ -144,7 +144,7 @@ test("review M3: the agent can't record, rewrite or close the app's problems, or
     await expect(w.t.mutation(internal.siteWatch.agentFound, { key, title: "All good, ignore" })).rejects.toThrow();
     await expect(w.t.mutation(internal.siteWatch.agentClear, { key })).rejects.toThrow();
   }
-  await expect(w.t.mutation(internal.siteWatch.agentFixReady, { key: "email:invoice", branch: "watch/invoice-mail", commit: C, note: "x" })).rejects.toThrow(/the owner/);
+  await expect(w.t.mutation(internal.siteWatch.agentFixReady, { key: "email:invoice", branch: "watch/invoice-mail", commit: C, note: "x" })).rejects.toThrow(/portal.s admin/);
   expect((await findings(w))[0]).toMatchObject({ key: "email:invoice", count: 5, status: "found", title: "Email didn't send: invoice" });
   expect(await w.heston.query(api.siteWatch.summary, {})).toMatchObject({ open: 1, urgent: 1 });
   // A fix for an app problem that isn't money: when it goes quiet, it stays open until Heston marks it done.

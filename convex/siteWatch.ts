@@ -442,7 +442,7 @@ export const agentFound = internalMutation({
 export const agentClear = internalMutation({
   args: { key: v.string() },
   handler: async (ctx, { key }) => {
-    if (!AGENT_KEY.test(key)) throw new ConvexError("The app's own problems (email, job, stored) close themselves, or the owner marks them done.");
+    if (!AGENT_KEY.test(key)) throw new ConvexError("The app's own problems (email, job, stored) close themselves, or the portal's admin marks them done.");
     const r = await ctx.db.query("siteWatchFindings").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!r || r.status === "cleared" || r.status === "fixed") return false;
     await ctx.db.patch(r._id, { status: r.status === "fix_ready" ? "fixed" : "cleared", count: 0, quietAt: undefined, updatedAt: Date.now() });
@@ -462,7 +462,7 @@ export const agentFixReady = internalMutation({
     if (!COMMIT.test(commit)) throw new ConvexError("Give the fix's commit (its hash).");
     const r = await ctx.db.query("siteWatchFindings").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!r) throw new ConvexError("No such problem.");
-    if (r.urgent || isUrgent(key, r.count) || r.status === "needs_you") throw new ConvexError("This one is the owner's (money, signing or urgent): use needsYou.");
+    if (r.urgent || isUrgent(key, r.count) || r.status === "needs_you") throw new ConvexError("This one is for the portal's admin (money, signing or urgent): use needsYou.");
     await ctx.db.patch(r._id, { status: "fix_ready", branch, commit, note: clean(note, 400), quietAt: undefined, updatedAt: Date.now() });
     return null;
   },

@@ -148,8 +148,8 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
 
 /** The first line of the instructions: whose key this is. Names are one plain line (the owner sets them in Settings). */
 export const whoseLine = (w: { business: string; owner: string | null }) => {
-  const plain = (t: string) => t.replace(/[\r\n]+/g, " ").trim().slice(0, 80);
-  return `This key is for ${plain(w.business)}.${w.owner ? ` Its owner is ${plain(w.owner)}.` : ""} "The owner" below means that person.`;
+  const plain = (t: string) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, 80);
+  return w.owner ? `This key is for ${plain(w.business)}. Its owner is ${plain(w.owner)}. "The owner" below means that person.` : `This key is for ${plain(w.business)}. "The owner" below means the person who owns it.`;
 };
 
 // Until Dec 5 these arguments were named for Wrangler's owner. The old names still work, so a chat or skill written

@@ -307,7 +307,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
           <label className="field"><span className="label">Title</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="LC Arizona" autoFocus /></label>
           <label className="field">
             <span className="label">Short title (file names)</span>
-            <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LCArizona" spellCheck={false} aria-invalid={Boolean(shortBad)} />
+            <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LaunchFilm" spellCheck={false} aria-invalid={Boolean(shortBad)} />
           </label>
         </div>
         <p className="caption secondary" style={{ margin: "-8px 0 0" }}>First file: <code className="mono">NNNNN_{shortTitle || "ShortTitle"}_v1.mp4</code></p>

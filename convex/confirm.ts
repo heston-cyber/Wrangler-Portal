@@ -268,7 +268,7 @@ export const request = internalMutation({
     else {
       // Re-review M-1: different content is a new request with its own link; the old one stops working.
       if (same) await ctx.db.patch(same._id, { status: "replaced", doneAt: now });
-      if (waiting.length >= MAX_WAITING) throw new ConvexError(`The owner already has ${MAX_WAITING} requests waiting. Ask them to go through them first (they're on their Dashboard).`);
+      if (waiting.length >= MAX_WAITING) throw new ConvexError(`The owner already has ${MAX_WAITING} requests waiting. Ask them to go through those requests first (they're on their Dashboard).`);
       id = await ctx.db.insert("pendingActions", { kind: a.kind, targetId: a.targetId, summary: p.title, said, payload, hash, status: "waiting", requestedAt: now, expiresAt: now + CONFIRM_MS });
     }
     await audit(ctx, { kind: "claude", text: `asked the owner to confirm: ${p.title}`, where: "Claude connector", link: `/confirm/${id}`, by: { name: "Claude", role: "Connector" } });

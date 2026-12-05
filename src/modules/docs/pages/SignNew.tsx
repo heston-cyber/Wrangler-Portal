@@ -66,7 +66,7 @@ export default function SignNew() {
           {startCard("import", "note", "Import a PDF to edit", "Its text becomes an editable draft: titles, headings, paragraphs, lists and sections.", () => importInput.current?.click())}
         </div>
         <div className="wp-listhead"><span className="wp-eyebrow">From a template</span><ButtonLink variant="ghost" size="sm" to="/sign/templates">Manage templates</ButtonLink></div>
-        {templates === undefined ? <div className="wp-tablecard glass"><SkeletonRows n={1} /></div> : templates.length === 0 ? <p className="wp-small ws-foot">No templates yet. <a className="wp-link" {...linkProps("/sign/templates")}>Open Templates</a> to add the Service Agreement starter.</p> : (
+        {templates === undefined ? <div className="wp-tablecard glass"><SkeletonRows n={1} /></div> : templates.length === 0 ? <p className="wp-small ws-foot">No templates yet. <a className="wp-link" {...linkProps("/sign/templates")}>Open Templates</a> to save one of your contracts as a template.</p> : (
           <div className="wp-hub">{templates.map((t) => (
             <button key={t._id} className="wp-tplcard glass" onClick={() => void start(t._id)} disabled={!!busy} aria-busy={busy === t._id || undefined}>
               {busy === t._id ? <Spinner /> : <Icon name="folder" size={20} />}
