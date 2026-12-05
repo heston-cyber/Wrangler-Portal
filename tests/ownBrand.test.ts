@@ -11,7 +11,6 @@ import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import type { Id } from "../convex/_generated/dataModel";
 import { PDFDocument, StandardFonts } from "@cantoo/pdf-lib";
-import { inVoice, schemaInVoice } from "../convex/lib/connectorVoice";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const OWNER = "heston@wranglerproductions.com";
@@ -90,6 +89,22 @@ describe("T-6b.1 a signing link names the business that sent it", () => {
     expect(open).toMatchObject({ state: "ready", from: "Storyline Creative", legal: "Storyline Creative LLC", logo: null, verified: false });
     expect(Object.keys(open).sort()).toEqual(["email", "expiresAt", "from", "label", "legal", "logo", "signer", "state", "title", "verified"]);
     expect(JSON.stringify(open)).not.toMatch(WRANGLER);
+    // the owner's side of the audit trail (which is printed on the signed copy's certificate) names no one else either
+    expect(JSON.stringify((await x.maya.query(api.sign.get, { documentId: s.documentId }))!.events)).not.toMatch(WRANGLER);
+  });
+
+  test("a business that uploaded its own logos: the signing page gets those, for dark and for light", async () => {
+    const x = await setup();
+    const store = () => x.t.run((ctx) => ctx.storage.store(new Blob([PNG], { type: "image/png" })));
+    const dark = await store(), light = await store();
+    await x.t.run((ctx) => ctx.db.patch(x.b, { logoFileId: dark, logoLightFileId: light }));
+    const s = await x.sendContract(x.maya, "Maya Ortiz", "jordan@example.com");
+    const open = await x.call("open", { token: s.token });
+    expect(open.logo.dark).toMatch(/^https?:\/\//);
+    expect(open.logo.light).toMatch(/^https?:\/\//);
+    // Wrangler, with none uploaded, gets the portal's mark (no logo sent)
+    const w = await x.sendContract(x.heston, "Heston Hill", "jordan@example.com");
+    expect((await x.call("open", { token: w.token })).logo).toBeNull();
   });
 
   test("expired, cancelled and locked for good: each message names the sender", async () => {
@@ -165,6 +180,9 @@ describe("T-6b.3 share links name the business that shared", () => {
     expect(await x.t.query(api.shares.open, { token: link.token })).toMatchObject({ state: "off", from: "Storyline Creative" });
     expect(await x.t.query(api.shares.open, { token: "nope" })).toEqual({ state: "missing", label: null, from: null, logo: null });
     expect(JSON.stringify([open, og])).not.toMatch(WRANGLER);
+    // a passcode link names no one until the passcode is right
+    const gated = await x.maya.mutation(api.shares.create, { target: { kind: "video", videoId }, ...base, access: "comment", who: "link", passcode: "coffeecup" });
+    expect(await x.t.query(api.shares.open, { token: gated.token })).toEqual({ state: "passcode", label: null, from: null, logo: null });
   });
 });
 
@@ -198,31 +216,34 @@ describe("T-6b.4 a new business's documents start as its own", () => {
   });
 });
 
-describe("T-6b.5 the connector speaks in the business's own names", () => {
-  test("instructions, tool descriptions and the guide; argument names stay exact; Wrangler's wording is untouched", async () => {
+describe("T-6b.5 the connector is the same for every business", () => {
+  test("one wording (\"the owner\"), one first line saying whose key it is; nothing of Wrangler's in another business's answers", async () => {
     const x = await setup();
     const { key: ka } = await x.heston.action(api.portalKeys.createKey, {});
     const { key: kb } = await x.maya.action(api.portalKeys.createKey, {});
-    const theirs = [await x.mcp(kb, "server/discover"), await x.mcp(kb, "tools/list"), await x.mcp(kb, "tools/call", { name: "guide", arguments: {} })];
+    const call = (key: string, name: string, args: Record<string, unknown> = {}) => x.mcp(key, "tools/call", { name, arguments: args });
+    const theirs = [await x.mcp(kb, "server/discover"), await x.mcp(kb, "tools/list"), await call(kb, "guide"), await call(kb, "site_actions"),
+      await call(kb, "send_client_note", { note_id: "nope" }), await call(kb, "site_change", { action: "messages.send", args: {} }), await call(kb, "list_documents")];
     for (const body of theirs) expect(body).not.toMatch(WRANGLER);
-    expect(theirs[0]).toContain("Maya");
-    expect(theirs[0]).toContain("Storyline Creative");
-    expect(theirs[1]).toContain("heston_ok"); // what a tool accepts is unchanged
-    const ours = [await x.mcp(ka, "server/discover"), await x.mcp(ka, "tools/list")];
-    expect(ours[0]).toContain("Heston");
-    expect(ours[0]).toContain("Wrangler Productions");
-    // the same tools, the same names, the same shapes
-    const names = (body: string) => (JSON.parse(body).result.tools as Array<{ name: string; inputSchema: { properties?: Record<string, unknown>; required?: string[] } }>).map((t) => [t.name, Object.keys(t.inputSchema.properties ?? {}), t.inputSchema.required ?? []]);
-    expect(names(theirs[1])).toEqual(names(ours[1]));
+    expect(theirs[4]).toContain("Ask the owner first");
+    const rules = (body: string) => JSON.parse(body).result.instructions as string;
+    expect(rules(theirs[0]).split("\n")[0]).toBe('This key is for Storyline Creative. Its owner is Maya Ortiz. "The owner" below means that person.');
+    const ours = [await x.mcp(ka, "server/discover"), await x.mcp(ka, "tools/list"), await call(ka, "guide")];
+    expect(rules(ours[0]).split("\n")[0]).toBe('This key is for Wrangler Productions. Its owner is Heston. "The owner" below means that person.');
+    // everything after that first line is word for word the same for both, and names no one
+    expect(rules(ours[0]).split("\n").slice(1)).toEqual(rules(theirs[0]).split("\n").slice(1));
+    expect(JSON.parse(ours[1]).result.tools).toEqual(JSON.parse(theirs[1]).result.tools);
+    expect(ours[2]).toBe(theirs[2]);
+    expect(rules(ours[0]).split("\n").slice(1).join("\n") + ours[1] + ours[2]).not.toMatch(/Heston|Hill Creative|\bhe\b|\bhim\b|\bhis\b/);
   });
 
-  test("the rewording itself", () => {
-    const v = { owner: "Maya Ortiz", business: "Storyline Creative", legal: "Storyline Creative LLC" };
-    expect(inVoice("Wrangler Portal is Heston's client portal for Wrangler Productions.", v)).toBe("Wrangler Portal is Maya's client portal for Storyline Creative.");
-    expect(inVoice("for Wrangler Productions (a DBA of Hill Creative LLC). Heston approves.", v)).toBe("for Storyline Creative LLC. Maya approves.");
-    expect(inVoice("Ask Heston first. Heston confirms; pass heston_ok and {{sign:heston}}.", { ...v, owner: null })).toBe("Ask the owner first. The owner confirms; pass heston_ok and {{sign:heston}}.");
-    expect(inVoice("for Wrangler Productions (a DBA of Hill Creative LLC)", { owner: null, business: "Studio X", legal: "Hill Street Holdings LLC" })).toBe("for Studio X (a DBA of Hill Street Holdings LLC)");
-    const schema = { type: "object", properties: { heston_ok: { type: "string", description: "Heston's words", enum: ["Heston"] } }, required: ["heston_ok"] };
-    expect(schemaInVoice(schema, v)).toEqual({ type: "object", properties: { heston_ok: { type: "string", description: "Maya's words", enum: ["Heston"] } }, required: ["heston_ok"] });
+  test("the argument is owner_ok now; the old name (heston_ok) still works, so older chats and skills don't break", async () => {
+    const x = await setup();
+    const { key } = await x.heston.action(api.portalKeys.createKey, {});
+    const send = async (args: Record<string, unknown>) => x.mcp(key, "tools/call", { name: "send_client_note", arguments: { note_id: "nope", ...args } });
+    expect(await x.mcp(key, "tools/list")).toContain("owner_ok");
+    expect(await x.mcp(key, "tools/list")).not.toContain("heston_ok");
+    expect(await send({})).toContain("Ask the owner first");
+    for (const args of [{ owner_ok: "yes, send it" }, { heston_ok: "yes, send it" }]) expect(await send(args)).not.toContain("Ask the owner first"); // past the ask: it now fails on the made-up note instead
   });
 });

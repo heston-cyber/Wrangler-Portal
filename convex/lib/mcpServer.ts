@@ -6,7 +6,6 @@
 import type { ActionCtx } from "../_generated/server";
 import { forBusiness } from "./functions";
 import { internal } from "../_generated/api";
-import { deepInVoice, inVoice, schemaInVoice, type Voice } from "./connectorVoice";
 import type { Id } from "../_generated/dataModel";
 
 export const MODERN = ["2026-07-28"];
@@ -129,9 +128,10 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
     });
   }
   ctx = forBusiness(ctx, who.businessId); // every tool call from here on sees only the key's business
-  // Phase 9 step 6b: another business's Claude reads the connector's wording with that business's names, not Wrangler's.
-  const voice: Voice | null = await ctx.runQuery(internal.business.connectorVoice, {});
-  if (voice) cfg = voiced(cfg, voice);
+  // Phase 9 step 6b: the connector's wording is the same for every business ("the owner"); the one line that differs
+  // says whose key this is, so Claude knows who the owner is.
+  const whose: { business: string; owner: string | null } = await ctx.runQuery(internal.business.connectorOwner, {});
+  cfg = { ...cfg, instructions: `${whoseLine(whose)}\n${cfg.instructions}`, callTool: withOldNames(cfg.callTool) };
   let body: unknown;
   try { body = await req.json(); } catch { return rpcError(null, -32700, "Parse error", undefined, 400); }
 
@@ -146,18 +146,20 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
   return json(r.body, r.status);
 }
 
-// The tools whose answers are the connector's own fixed wording (never a business's data).
-const FIXED_WORDING = new Set(["guide", "site_actions"]);
+/** The first line of the instructions: whose key this is. Names are one plain line (the owner sets them in Settings). */
+export const whoseLine = (w: { business: string; owner: string | null }) => {
+  const plain = (t: string) => t.replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+  return `This key is for ${plain(w.business)}.${w.owner ? ` Its owner is ${plain(w.owner)}.` : ""} "The owner" below means that person.`;
+};
 
-/** The connector with its fixed wording (instructions, tool descriptions, the guide's answer) in a business's own names. */
-export function voiced(cfg: McpConfig, v: Voice): McpConfig {
-  return {
-    ...cfg,
-    instructions: inVoice(cfg.instructions, v),
-    tools: cfg.tools.map((t) => ({ ...t, title: inVoice(t.title, v), description: inVoice(t.description, v), inputSchema: schemaInVoice(t.inputSchema, v) })),
-    callTool: async (ctx, name, args) => { const r = await cfg.callTool(ctx, name, args); return FIXED_WORDING.has(name) ? deepInVoice(r, v) : r; },
-  };
-}
+// Until Dec 5 these arguments were named for Wrangler's owner. The old names still work, so a chat or skill written
+// before then isn't broken; the new name wins if both are passed.
+const OLD_NAMES: Record<string, string> = { heston_ok: "owner_ok", heston_signs: "owner_signs" };
+const withOldNames = (call: McpConfig["callTool"]): McpConfig["callTool"] => (ctx, name, args) => {
+  const a = { ...args };
+  for (const [old, now] of Object.entries(OLD_NAMES)) { if (old in a) { if (!(now in a)) a[now] = a[old]; delete a[old]; } }
+  return call(ctx, name, a);
+};
 
 // No standalone streams or sessions: GET and DELETE aren't supported.
 export const serveOther = () => new Response(null, { status: 405, headers: { allow: "POST" } });

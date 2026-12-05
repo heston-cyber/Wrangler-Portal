@@ -131,8 +131,8 @@ describe("Phase 8b · the site through the connector", () => {
     expect((await x.a("site_change", { action: "projects.setStage", args: { projectId: x.w.p, stage: "strategy", post: false } })).error).toBe(false);
     expect((await x.w.t.run((ctx) => ctx.db.get(x.w.p)))!.stage).toBe("strategy");
     // An ask or a delete is never a direct change.
-    expect((await x.a("site_change", { action: "shoots.schedule", args: {} })).text).toMatch(/needs Heston/);
-    expect((await x.a("site_change", { action: "shotLists.remove", args: { listId: "x" } })).text).toMatch(/needs Heston/);
+    expect((await x.a("site_change", { action: "shoots.schedule", args: {} })).text).toMatch(/needs the owner/);
+    expect((await x.a("site_change", { action: "shotLists.remove", args: { listId: "x" } })).text).toMatch(/needs the owner/);
     // A change whose arguments reach someone is an ask.
     expect((await x.a("site_change", { action: "work.create", args: { title: "Send logo files", audience: "client", home: { type: "project", id: x.w.p } } })).text).toMatch(/shows in their portal.*site_ask/);
   });
@@ -140,8 +140,8 @@ describe("Phase 8b · the site through the connector", () => {
   test("T8b.5 an ask is tried and undone; Confirm shows who it reaches; it happens only on Heston's Confirm; a different reach is refused", async () => {
     const x = await setup();
     const args = { projectId: x.w.p, date: day(5), call: "07:00", wrap: "17:00", location: "Harbor Coffee, 412 Main St.", prepare: ["Lights on by 7"], withOwner: true, bookingIds: [], calendar: false };
-    expect((await x.a("site_ask", { action: "shoots.schedule", args })).text).toMatch(/Ask Heston first/);
-    const r = await x.a("site_ask", { action: "shoots.schedule", args, heston_ok: "yes, schedule the Harbor shoot" });
+    expect((await x.a("site_ask", { action: "shoots.schedule", args })).text).toMatch(/Ask the owner first/);
+    const r = await x.a("site_ask", { action: "shoots.schedule", args, owner_ok: "yes, schedule the Harbor shoot" });
     expect(r.error).toBe(false);
     expect(r.data.what_goes_out).toEqual(expect.arrayContaining([
       { label: "Does", value: "Schedule a shoot" },
@@ -162,13 +162,13 @@ describe("Phase 8b · the site through the connector", () => {
     expect((await x.a("request_status", { request_id: r.data.request_id })).data.status).toBe("done");
 
     // A second ask, then Jo is given the project too: it would now reach someone else, so Confirm refuses.
-    const r2 = await x.a("site_ask", { action: "shoots.schedule", args: { ...args, date: day(6) }, heston_ok: "yes, day 2 too" });
+    const r2 = await x.a("site_ask", { action: "shoots.schedule", args: { ...args, date: day(6) }, owner_ok: "yes, day 2 too" });
     expect(r2.error).toBe(false);
     await x.w.t.run(async (ctx) => { await ctx.db.insert("shareMembers", { businessId: x.w.A, shareId: x.shareId, email: "jo@harbor.example", addedAt: 1 }); });
     await expect(confirmAs(x.w, r2.data.request_id)).rejects.toThrow(/different people/);
     expect(await x.w.t.run((ctx) => ctx.db.query("shoots").collect())).toHaveLength(1);
     // The site's own reason comes back when it can't be done at all.
-    const bad = await x.a("site_ask", { action: "shoots.schedule", args: { ...args, location: "  " }, heston_ok: "yes" });
+    const bad = await x.a("site_ask", { action: "shoots.schedule", args: { ...args, location: "  " }, owner_ok: "yes" });
     expect(bad.error).toBe(true);
     expect(bad.text).toMatch(/where/i);
   });
@@ -176,7 +176,7 @@ describe("Phase 8b · the site through the connector", () => {
   test("T8b.6 deletes are asks, and happen on Confirm", async () => {
     const x = await setup();
     const listId = await x.w.heston.mutation(api.shotLists.create, { projectId: x.w.p, title: "Old list" }) as string;
-    const r = await x.a("site_ask", { action: "shotLists.remove", args: { listId }, heston_ok: "delete the old list" });
+    const r = await x.a("site_ask", { action: "shotLists.remove", args: { listId }, owner_ok: "delete the old list" });
     expect(r.error).toBe(false);
     expect(r.data.what_goes_out).toEqual(expect.arrayContaining([{ label: "Deletes", value: "Old list" }, { label: "Sends", value: "No email or message" }]));
     expect(await x.w.t.run((ctx) => ctx.db.get(listId as Id<"shotLists">))).not.toBeNull();
@@ -184,12 +184,12 @@ describe("Phase 8b · the site through the connector", () => {
     expect(await x.w.t.run((ctx) => ctx.db.get(listId as Id<"shotLists">))).toBeNull();
     expect((await x.w.t.run((ctx) => ctx.db.query("auditLog").collect())).map((l) => l.text)).toEqual(expect.arrayContaining([expect.stringMatching(/confirmed Claude's request: Delete a shot list: Old list/)]));
     // A change that sends nothing isn't an ask.
-    expect((await x.a("site_ask", { action: "shotLists.create", args: { projectId: x.w.p }, heston_ok: "okay do it" })).text).toMatch(/sends nothing.*site_change/);
+    expect((await x.a("site_ask", { action: "shotLists.create", args: { projectId: x.w.p }, owner_ok: "okay do it" })).text).toMatch(/sends nothing.*site_change/);
   });
 
   test("T8b.7 never through it: a project moved to another client, W-9s and bank details, unknown actions and wrong arguments", async () => {
     const x = await setup();
-    expect((await x.a("site_change", { action: "library.renameProject", args: { projectId: x.w.p, name: "Launch", client: "Someone Else" } })).text).toMatch(/done by Heston on the site/);
+    expect((await x.a("site_change", { action: "library.renameProject", args: { projectId: x.w.p, name: "Launch", client: "Someone Else" } })).text).toMatch(/done by the owner on the site/);
     expect((await x.w.t.run((ctx) => ctx.db.get(x.w.p)))!.clientId).toBe(x.w.harbor);
     // A vendor with a W-9 and a bank on file: Claude sees only that they're on file.
     const vendorId = await x.w.heston.mutation(api.vendors.add, { name: "Jordan Ellis", email: "jordan@ellisfilms.com", roles: ["Shooter"], rates: [], invite: false }) as Id<"vendors">;
@@ -220,7 +220,7 @@ describe("Phase 8b · the site through the connector", () => {
     const refused: string[] = [];
     for (const [name, e] of Object.entries(ACTIONS)) {
       const tool = e.mode === "read" ? "site_read" : e.mode === "change" ? "site_change" : "site_ask";
-      const r = await t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: { action: name, args: table[name] ?? {}, heston_ok: "yes, go ahead" } } }) });
+      const r = await t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: { action: name, args: table[name] ?? {}, owner_ok: "yes, go ahead" } } }) });
       const j = await r.json();
       if (!j.result.isError) worked++;
       if (tool === "site_ask") await t.run(async (ctx) => { for (const q of await ctx.db.query("pendingActions").collect()) if (q.status === "waiting") await ctx.db.patch(q._id, { status: "cancelled" }); }); // keep under the 20-waiting cap
@@ -242,7 +242,7 @@ describe("Phase 8b · the site through the connector", () => {
 
     const x = await setup();
     // H2: adding a final file is an ask.
-    expect((await x.a("site_change", { action: "projects.addDeliveryFile", args: { projectId: x.w.p, path: "/Other/payroll.pdf", name: "payroll.pdf" } })).text).toMatch(/needs Heston/);
+    expect((await x.a("site_change", { action: "projects.addDeliveryFile", args: { projectId: x.w.p, path: "/Other/payroll.pdf", name: "payroll.pdf" } })).text).toMatch(/needs the owner/);
     // H3: a board shared by its link: saving it is an ask, and the Confirm page says why.
     const canvasId = await x.w.heston.mutation(api.canvas.create, { name: "Moodboard", kind: "canvas" }) as string;
     await x.w.heston.mutation(api.canvas.setLink, { canvasId, on: true });
@@ -250,7 +250,7 @@ describe("Phase 8b · the site through the connector", () => {
     expect(save.text).toMatch(/This board is shared.*site_ask/);
     // M6: a link turned on asks, and the page says why it asks.
     await x.w.heston.mutation(api.canvas.setLink, { canvasId, on: false });
-    const on = await x.a("site_ask", { action: "canvas.setLink", args: { canvasId, on: true }, heston_ok: "turn the link on" });
+    const on = await x.a("site_ask", { action: "canvas.setLink", args: { canvasId, on: true }, owner_ok: "turn the link on" });
     expect(on.error).toBe(false);
     expect(on.data.what_goes_out).toEqual(expect.arrayContaining([{ label: "Why it asks", value: expect.stringMatching(/anyone with it/) }, { label: "Details", value: expect.stringMatching(/canvasId: Moodboard/) }]));
     const page = await x.w.heston.query(api.confirm.get, { id: on.data.request_id });
@@ -268,7 +268,7 @@ describe("Phase 8b · the site through the connector", () => {
     });
     expect((await x.a("site_change", { action: "callSheets.toggle", args: { callSheetId: real.cs, id: "crew:1", on: true } })).text).toMatch(/back on a call sheet/);
     expect((await x.a("site_change", { action: "canvas.setRole", args: { personId: real.person, role: "edit" } })).text).toMatch(/edit the board/);
-    expect((await x.a("site_change", { action: "briefings.setLinkExpiry", args: { briefingId: "x", days: null } })).text).toMatch(/needs Heston/);
+    expect((await x.a("site_change", { action: "briefings.setLinkExpiry", args: { briefingId: "x", days: null } })).text).toMatch(/needs the owner/);
     expect((await x.a("site_change", { action: "places.useForShoot", args: { placeId: "x", shootId: real.sh, asPlace: true } })).text).toMatch(/moves the shoot/);
     await x.w.t.run(async (ctx) => { await ctx.db.patch(x.w.p, { stage: "delivery" }); });
     expect((await x.a("site_change", { action: "projects.setStage", args: { projectId: x.w.p, stage: "polish", post: false } })).text).toMatch(/opens it again/);
@@ -291,7 +291,7 @@ describe("Phase 8b · the site through the connector", () => {
     await x.w.heston.mutation(api.canvas.setLink, { canvasId, on: true });
     const { docId } = await x.w.heston.mutation(api.creative.newDoc, { kind: "treatment", title: "Other client's secret treatment" }) as { docId: string };
     const items = [{ id: "n1", type: "note", x: 0, y: 0, w: 100, h: 100, z: 1, text: "Call me" }, { id: "d1", type: "doc", docId, x: 200, y: 0, w: 560, h: 724, z: 2 }];
-    const r = await x.a("site_ask", { action: "canvas.save", args: { canvasId, items, rev: 0 }, heston_ok: "save the board" });
+    const r = await x.a("site_ask", { action: "canvas.save", args: { canvasId, items, rev: 0 }, owner_ok: "save the board" });
     expect(r.error).toBe(false);
     const on = r.data.what_goes_out.find((l: { label: string }) => l.label === "On the board");
     expect(on.value).toMatch(/Adds note: “Call me”/);

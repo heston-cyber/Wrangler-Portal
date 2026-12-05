@@ -889,9 +889,9 @@ export const connectorWrite = internalMutation({
     const build = p ? await ctx.db.get(p.buildId) : null;
     if (!p || !build) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError(`Proposal ${p.number} has been sent, so it can't change.`);
-    if (p.filling) throw new ConvexError(`Heston hasn't finished the questionnaire for ${p.number} yet.`);
+    if (p.filling) throw new ConvexError(`The owner hasn't finished the questionnaire for ${p.number} yet.`);
     // Review fix: a draft Heston is writing himself isn't replaced under him (his open builder would save over it).
-    if (p.status === "draft") throw new ConvexError(`Heston is writing ${p.number} himself in the builder. Ask him to press Draft with Claude first, or tell him what to change.`);
+    if (p.status === "draft") throw new ConvexError(`The owner is writing ${p.number} themselves in the builder. Ask them to press Draft with Claude first, or tell them what to change.`);
     const page = pageOf(a.page);
     if (nodesOf(page, "signatures").length) throw new ConvexError("Proposals aren't signed: leave out the signature block.");
     if (JSON.stringify(page).length > 400_000) throw new ConvexError("That's too much content for one proposal.");

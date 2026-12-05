@@ -238,7 +238,7 @@ describe("two businesses", () => {
     const leaks: string[] = [];
     for (const [name, e] of Object.entries(ACTIONS)) {
       const tool = e.mode === "read" ? "site_read" : e.mode === "change" ? "site_change" : "site_ask";
-      const args = { action: name, args: table[name] ?? {}, ...(tool === "site_ask" ? { heston_ok: "yes, go ahead" } : {}) };
+      const args = { action: name, args: table[name] ?? {}, ...(tool === "site_ask" ? { owner_ok: "yes, go ahead" } : {}) };
       const r = await t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }) });
       const json = await r.text();
       const hit = aIds.find((id) => json.includes(id) && !JSON.stringify(args).includes(id)); // A's ids it was handed don't count
@@ -271,21 +271,21 @@ describe("two businesses", () => {
       ["mark_notes", { note_ids: [I.noteId], status: "done" }], ["register_video", { title: "X", project: "P" }],
       ["add_to_register", { video_id: I.videoId, short_title: "X" }], ["next_render_name", { video_id: I.videoId }],
       ["rename_video", { video_id: I.videoId, title: "Renamed by a stranger", short_title: "Stranger" }], ["rename_video", { video: "V", title: "Renamed by a stranger" }],
-      ["set_version_description", { video_id: I.videoId, description: "x", heston_ok: ok }],
+      ["set_version_description", { video_id: I.videoId, description: "x", owner_ok: ok }],
       ["get_client_inbox", { client: "Harbor" }], ["list_follow_ups", {}], ["draft_follow_up", { who: "A", about: "B", due: "2030-01-01", company: "Harbor" }],
       ["draft_ledger_entry", { project: "P", kind: "hours", hours: 1, date: "2030-01-01" }],
       ["draft_client_note", { client: "Harbor", title: "t", text: "x", said: ok }],
       ["list_documents", { status: "all" }], ["get_document", { document: I.docId }], ["get_document", { document: "WS-00001" }], ["get_document", { document: "D" }],
       ["create_document", { title: "B's own", pdf_base64: "JVBERi0=", signers: [{ name: "Q", email: "q@b.example" }] }],
       ["update_document", { document: I.docId, title: "x" }], ["preview_document", { document: I.docId }],
-      ["approve_document", { document: I.docId, heston_ok: ok }], ["send_document", { document: I.docId, heston_ok: ok }], ["void_document", { document: I.docId, heston_ok: ok }],
-      ["send_reminder", { document: I.docId, signer: "client", heston_ok: ok }], ["get_audit_trail", { document: I.docId }], ["get_signed_pdf", { document: I.docId }],
+      ["approve_document", { document: I.docId, owner_ok: ok }], ["send_document", { document: I.docId, owner_ok: ok }], ["void_document", { document: I.docId, owner_ok: ok }],
+      ["send_reminder", { document: I.docId, signer: "client", owner_ok: ok }], ["get_audit_trail", { document: I.docId }], ["get_signed_pdf", { document: I.docId }],
       ["list_templates", {}], ["get_template", { template: I.templateId }], ["list_drafts", {}], ["create_draft", { template: I.templateId }],
       ["get_draft", { draft: I.buildId }], ["update_draft", { draft: I.buildId, title: "x" }], ["import_pdf", { document: I.docId }],
       ["draft_to_signing", { draft: I.buildId }], ["save_draft_as_template", { draft: I.buildId, name: "x" }],
       ["list_proposals", {}], ["get_proposal", { proposal: I.proposalId }], ["get_proposal", { proposal: "X-P-0001" }],
       ["write_proposal_draft", { proposal: I.proposalId, markdown: "# x" }], ["verify_pdf", { sha256: "a".repeat(64) }],
-      ["send_client_note", { note_id: I.inboxNoteId, heston_ok: ok }], ["request_status", { request_id: I.pendingId }],
+      ["send_client_note", { note_id: I.inboxNoteId, owner_ok: ok }], ["request_status", { request_id: I.pendingId }],
     ];
     // Every Review and Sign tool is in the sweep, so a new one can't slip past it.
     const covered = new Set(calls.map(([n]) => n));

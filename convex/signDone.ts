@@ -272,7 +272,7 @@ async function sendCopies(ctx: ActionCtx, d: Data) {
   const already = new Set(doc.copies?.sent ?? []);
   // D160: everyone copied gets the signed copy too (as a signer does: the PDF attached, no invoice line).
   const copied: Array<{ email: string; name: string | null }> = doc.sentVersion ? await ctx.runQuery(internal.signCopies.forFinish, { documentId: doc._id, versionNumber: doc.sentVersion }) : [];
-  const people = [...signings.map((s) => ({ email: s.email, name: s.name, owner: false, cc: false })), { email: ownerEmail, name: "Heston", owner: true, cc: false }, ...copied.map((c) => ({ email: c.email, name: c.name ?? "", owner: false, cc: true }))].filter((p, i, a) => a.findIndex((x) => x.email === p.email) === i);
+  const people = [...signings.map((s) => ({ email: s.email, name: s.name, owner: false, cc: false })), { email: ownerEmail, name: owner?.name?.trim().split(/\s+/)[0] || brand.name, owner: true, cc: false }, ...copied.map((c) => ({ email: c.email, name: c.name ?? "", owner: false, cc: true }))].filter((p, i, a) => a.findIndex((x) => x.email === p.email) === i);
   // Phase 1: the Inbox first, so each item can note that its copy was emailed.
   try { await ctx.runMutation(internal.inbox.onSigned, { documentId: doc._id }); } catch (e) { console.error("inbox", String((e as Error).message).slice(0, 120)); }
   const sent: string[] = [], failed: string[] = [];

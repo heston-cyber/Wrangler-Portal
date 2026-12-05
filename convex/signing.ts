@@ -35,7 +35,7 @@ import { pngProblem } from "./lib/pngCheck";
 import { allowedEmails } from "./auth";
 import { bump } from "./lib/rate";
 import { ownedOrNull, recordFile } from "./lib/fileOwners";
-import { businessContact, businessInScope, defaultBusiness, publicBrand } from "./lib/business";
+import { businessContact, businessInScope, businessNames, defaultBusiness, publicBrand } from "./lib/business";
 import { crmDocument } from "./crm";
 
 export const SIGN_STATEMENT = "By clicking Sign, I agree that my electronic signature and initials on this document are the legal equivalent of my handwritten signature and initials, and that I intend to sign it.";
@@ -137,7 +137,7 @@ async function load(ctx: MutationCtx, token: string) {
   const doc = (await ctx.db.get(s.documentId))!;
   const all = await ctx.db.query("wsSignings").withIndex("by_document", (q) => q.eq("documentId", s.documentId).eq("versionNumber", s.versionNumber)).collect();
   // The business that sent it. A link whose business no longer exists goes nowhere (it never borrows another's name).
-  const biz = await businessContact(ctx, s.businessId ?? null);
+  const biz = await businessNames(ctx, s.businessId ?? null);
   if (biz.gone) return null;
   return { s, doc, all, biz, state: linkState(doc, s, all, Date.now()) };
 }

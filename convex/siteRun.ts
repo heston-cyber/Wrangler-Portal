@@ -65,7 +65,7 @@ async function locked(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, a: unk
   }
   return false;
 }
-const BUSY = "A send Heston just confirmed uses this. Try again in a minute, once it has gone out.";
+const BUSY = "A send the owner just confirmed uses this. Try again in a minute, once it has gone out.";
 const outsideOf = async (ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, act: Entry, a: Record<string, unknown>) =>
   act.askWhen?.(a) ?? (act.outside && (await allMine(ctx, biz, a)) ? await act.outside(ctx as QueryCtx, a) : null);
 
@@ -107,10 +107,10 @@ export const read = rawInternalQuery({
 export const change = rawInternalMutation({
   args: runArgs,
   handler: async (ctx, x) => {
-    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode !== "change" || !e.fn.isMutation ? (e.mode === "read" ? `${x.action} only reads: use site_read.` : `${x.action} needs Heston: ask him, then site_ask.`) : null));
+    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode !== "change" || !e.fn.isMutation ? (e.mode === "read" ? `${x.action} only reads: use site_read.` : `${x.action} needs the owner: ask them, then site_ask.`) : null));
     if (await locked(ctx, x.asBusiness!, a)) throw new ConvexError(BUSY);
     const why = await outsideOf(as, x.asBusiness!, act, a);
-    if (why) throw new ConvexError(`${why} Ask Heston, then site_ask.`);
+    if (why) throw new ConvexError(`${why} Ask the owner, then site_ask.`);
     const seen: Outbound[] = [];
     const result = await act.fn._handler(recording(as as MutationCtx, seen), a);
     if (seen.length) throw new ConvexError({ blocked: true, outbound: summarize(seen) });
@@ -123,7 +123,7 @@ export const change = rawInternalMutation({
 export const tryOut = rawInternalMutation({
   args: runArgs,
   handler: async (ctx, x) => {
-    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode === "read" ? `${x.action} only reads: use site_read.` : e.onPage || !e.fn.isMutation ? `${x.action} runs from Heston's Confirm page.` : null));
+    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode === "read" ? `${x.action} only reads: use site_read.` : e.onPage || !e.fn.isMutation ? `${x.action} runs from the owner's Confirm page.` : null));
     const seen: Outbound[] = [];
     if (await locked(ctx, x.asBusiness!, a)) throw new ConvexError(BUSY);
     const why = await outsideOf(as, x.asBusiness!, act, a);

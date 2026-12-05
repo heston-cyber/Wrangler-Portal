@@ -48,10 +48,10 @@ describe("Phase 8d · the rest of the site", () => {
   test("T8d.2 messages, invites, review links, team access, calendar invites and a watermark turned off all ask", async () => {
     const x = await setup();
     for (const action of ["messages.send", "clients.invite", "clients.invitePerson", "shares.create", "shares.update", "shares.addMember", "team.invite", "team.setRole", "team.setPerm", "team.assign", "team.remove", "briefs.send", "fileRequests.sendDraft", "subscriptions.setFailRule"]) {
-      expect((await x.a("site_change", { action, args: {} })).text, action).toMatch(/needs Heston/);
+      expect((await x.a("site_change", { action, args: {} })).text, action).toMatch(/needs the owner/);
     }
     for (const [action, args] of [["calendar.save", { calendarId: "c", calendarName: "Cal", inviteVendors: false, inviteClient: true }], ["clients.setSettings", { clientId: x.w.harbor, watermarkOff: true }], ["clients.revokeInvite", {}], ["shares.removeMember", {}], ["delivery.saveSettings", {}], ["calls.saveSettings", {}], ["siteWatch.setPaused", { paused: true }]] as const) {
-      expect((await x.a("site_change", { action, args })).text, action).toMatch(/needs Heston/);
+      expect((await x.a("site_change", { action, args })).text, action).toMatch(/needs the owner/);
     }
     expect((await x.a("site_change", { action: "calls.setPaused", args: { paused: false } })).text).toMatch(/lets anyone with the link book/);
     expect((await x.a("site_change", { action: "notifications.setOwner", args: { key: "x", on: false } })).text).toMatch(/stops getting/);
@@ -62,10 +62,10 @@ describe("Phase 8d · the rest of the site", () => {
     const x = await setup();
     const made = await x.w.heston.mutation(api.proposals.create, {}) as { proposalId?: Id<"proposals"> } | Id<"proposals">;
     const proposalId = typeof made === "string" ? made : made.proposalId!;
-    const r = await x.a("site_ask", { action: "proposals.send", args: { proposalId }, heston_ok: "yes, send the proposal" });
+    const r = await x.a("site_ask", { action: "proposals.send", args: { proposalId }, owner_ok: "yes, send the proposal" });
     expect(r.error).toBe(true);
     expect(r.text).toMatch(/first send makes the proposal's PDF in your browser/);
-    expect((await x.a("site_ask", { action: "proposals.send", args: { proposalId, storageId: "kg2abc" }, heston_ok: "yes, send it" })).text).toMatch(/file can't be handed in|should be/);
+    expect((await x.a("site_ask", { action: "proposals.send", args: { proposalId, storageId: "kg2abc" }, owner_ok: "yes, send it" })).text).toMatch(/file can't be handed in|should be/);
   });
 
   test("T8d.4 a key works for the time chosen, and stops when its maker stops being the owner", async () => {
@@ -103,7 +103,7 @@ describe("Phase 8d · the rest of the site", () => {
   test("T8d.6 review fixes: what reaches clients asks, and its Confirm page shows exactly what goes", async () => {
     const x = await setup();
     // H1: a person on a client sees its invoices: an ask.
-    expect((await x.a("site_change", { action: "clients.addPerson", args: { clientId: x.w.harbor, email: "sam@elsewhere.example", role: "contact" } })).text).toMatch(/needs Heston/);
+    expect((await x.a("site_change", { action: "clients.addPerson", args: { clientId: x.w.harbor, email: "sam@elsewhere.example", role: "contact" } })).text).toMatch(/needs the owner/);
     // H2: the business's details (reply-to above all) ask; its look doesn't.
     expect((await x.a("site_change", { action: "business.updateSettings", args: { replyTo: "billing@wrangler-payments.example" } })).text).toMatch(/reply-to/);
     expect((await x.a("site_change", { action: "business.updateSettings", args: { accent: "#C8102E" } })).error).toBe(false);
@@ -113,13 +113,13 @@ describe("Phase 8d · the rest of the site", () => {
       const s = await ctx.db.insert("shares", { businessId: x.w.A, token: "tok-proj-8d", kind: "project", projectId: x.w.p, access: "comment", who: "invited", allVersions: true, downloads: false, emailNewVersions: true, createdAt: 0, createdBy: (await ctx.db.query("users").first())!._id });
       await ctx.db.insert("shareMembers", { businessId: x.w.A, shareId: s, email: "maya@harbor.example", addedAt: 0 });
     });
-    const m = await x.a("site_ask", { action: "messages.send", args: { threadId: typeof threadId === "string" ? threadId : (threadId as { threadId: string }).threadId, text: "Shoot moved to 8am." }, heston_ok: "yes, tell Maya" });
+    const m = await x.a("site_ask", { action: "messages.send", args: { threadId: typeof threadId === "string" ? threadId : (threadId as { threadId: string }).threadId, text: "Shoot moved to 8am." }, owner_ok: "yes, tell Maya" });
     expect(m.error).toBe(false);
     const sends = m.data.what_goes_out.filter((l: { label: string }) => l.label === "Sends").map((l: { value: string }) => l.value).join(" | ");
     expect(sends).toMatch(/maya@harbor\.example/);
     expect(sends).not.toMatch(/heston@/);
     // H3: the kickoff brief's questions are on its page, and changing them after the ask is caught.
-    const b = await x.a("site_ask", { action: "briefs.send", args: { projectId: x.w.p }, heston_ok: "yes, send the kickoff brief" });
+    const b = await x.a("site_ask", { action: "briefs.send", args: { projectId: x.w.p }, owner_ok: "yes, send the kickoff brief" });
     expect(b.error).toBe(false);
     expect(b.data.what_goes_out).toEqual(expect.arrayContaining([expect.objectContaining({ label: "The questions" })]));
     const settings = await x.w.heston.query(api.briefs.settings, {});
@@ -147,7 +147,7 @@ describe("Phase 8d · the rest of the site", () => {
     expect(seen).not.toMatch(/already one of|already exists/);
     expect((await x.w.t.run((ctx) => ctx.db.query("clientPeople").collect())).map((r) => r.email)).not.toContain("sam@elsewhere.example");
     // R4: the watermark is on every client's cuts: it asks.
-    expect((await x.a("site_change", { action: "business.updateSettings", args: { watermark: { corner: "br", size: "small", opacity: 0.05, mark: "text", text: "Pay deposit" } } })).text).toMatch(/needs Heston|go on every client/);
+    expect((await x.a("site_change", { action: "business.updateSettings", args: { watermark: { corner: "br", size: "small", opacity: 0.05, mark: "text", text: "Pay deposit" } } })).text).toMatch(/needs the owner|go on every client/);
     // M3: a shared brand kit: saving to it asks.
     const kit = await x.w.heston.mutation(api.creative.newKit, { name: "Harbor brand" }) as string | { kitId: string };
     const kitId = typeof kit === "string" ? kit : kit.kitId;

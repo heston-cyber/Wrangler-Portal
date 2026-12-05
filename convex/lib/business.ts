@@ -56,6 +56,16 @@ export async function businessFor(ctx: QueryCtx | MutationCtx, email: string, ro
 }
 
 /**
+ * A business's name and legal name, and whether its record is gone (6b review: the signing steps ask this on every
+ * step, so it reads the one business row and nothing else). No business at all is one of Wrangler's older records.
+ */
+export async function businessNames(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ gone: boolean; name: string; legalName: string }> {
+  const biz = businessId ? await ctx.db.get(businessId) : await defaultBusiness(ctx);
+  const gone = !!businessId && !biz;
+  return { gone, name: biz?.name ?? (gone ? NO_BUSINESS : DEFAULT.name), legalName: biz?.legalName ?? biz?.name ?? (gone ? NO_BUSINESS : DEFAULT.legalName) };
+}
+
+/**
  * Who a business is, for documents and emails (Phase 0.5d step 4): its name, legal name and the owner's email.
  * Wrangler's values are what they always were (the legal name from its record, the owner from ALLOWED_EMAILS).
  */

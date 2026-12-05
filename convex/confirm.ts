@@ -53,7 +53,7 @@ const note = async (ctx: Ctx, id: string) => {
   const n = nid ? await ctx.db.get(nid) : null; // another business's note is invisible here
   if (!n) throw new ConvexError("That note isn't here.");
   if (n.status !== "draft") throw new ConvexError(n.status === "sent" ? "That note was already sent." : "That note was discarded.");
-  if (n.draftedBy !== "claude") throw new ConvexError("That note wasn't drafted by Claude. Heston sends his own drafts on the site."); // re-review L-6
+  if (n.draftedBy !== "claude") throw new ConvexError("That note wasn't drafted by Claude. The owner sends their own drafts on the site."); // re-review L-6
   return n;
 };
 
@@ -147,7 +147,7 @@ async function sitePreview(ctx: Ctx, target: string, payload: string | undefined
       ...(why ? [{ label: "Why it asks", value: why }] : []),
       ...(act.note ? [{ label: "Also", value: act.note }] : []),
       // 8c review M3: never cut silently; past this much it isn't asked at all (Heston does it on the site).
-      ...more.map((l) => { if (l.value.length > 20_000) throw new ConvexError("That's too much to show on one page. Heston does this on the site."); return { label: clip(l.label, 60), value: body(l.value, 20_000) }; }),
+      ...more.map((l) => { if (l.value.length > 20_000) throw new ConvexError("That's too much to show on one page. The owner does this on the site."); return { label: clip(l.label, 60), value: body(l.value, 20_000) }; }),
       ...(outbound.length
         ? outbound.map((o) => ({ label: "Sends", value: clip(`${o.what}${o.to.length ? ` to ${o.to.slice(0, 300).join(", ")}${o.to.length > 300 ? ` and ${o.to.length - 300} more` : ""}` : ""}`, 40_000) }))
         : act.onPage || more.some((l) => l.label === "Sends") ? [] : [{ label: "Sends", value: "No email or message" }]), // an ask that says what it sends itself
@@ -255,7 +255,7 @@ export const request = internalMutation({
     const k = KINDS[a.kind];
     if (!k) throw new ConvexError("That can't be asked for.");
     const said = clip(a.said, 500);
-    if (said.length < 3) throw new ConvexError("Ask Heston first, and pass his words in `said`.");
+    if (said.length < 3) throw new ConvexError("Ask the owner first, and pass their words in `said`.");
     if (a.payload !== undefined && a.payload.length > (a.kind === "site" ? 200_000 : 4000)) throw new ConvexError("That's too much to ask for in one go.");
     const payload = a.payload;
     const p = await k.preview(ctx, a.targetId, payload);
@@ -268,10 +268,10 @@ export const request = internalMutation({
     else {
       // Re-review M-1: different content is a new request with its own link; the old one stops working.
       if (same) await ctx.db.patch(same._id, { status: "replaced", doneAt: now });
-      if (waiting.length >= MAX_WAITING) throw new ConvexError(`Heston already has ${MAX_WAITING} requests waiting. Ask him to go through them first (they're on his Dashboard).`);
+      if (waiting.length >= MAX_WAITING) throw new ConvexError(`The owner already has ${MAX_WAITING} requests waiting. Ask them to go through them first (they're on their Dashboard).`);
       id = await ctx.db.insert("pendingActions", { kind: a.kind, targetId: a.targetId, summary: p.title, said, payload, hash, status: "waiting", requestedAt: now, expiresAt: now + CONFIRM_MS });
     }
-    await audit(ctx, { kind: "claude", text: `asked Heston to confirm: ${p.title}`, where: "Claude connector", link: `/confirm/${id}`, by: { name: "Claude", role: "Connector" } });
+    await audit(ctx, { kind: "claude", text: `asked the owner to confirm: ${p.title}`, where: "Claude connector", link: `/confirm/${id}`, by: { name: "Claude", role: "Connector" } });
     return { request_id: id, summary: p.title, what_goes_out: p.lines, confirm_at: `${SITE()}/confirm/${id}`, expires_in_hours: HOURS };
   },
 });
@@ -396,7 +396,7 @@ export const settle = internalMutation({
     const r = id ? await ctx.db.get(id) : null;
     if (!r || r.status !== "running" || !r.claimedAt || !r.ticket || r.ticket !== (await sha256Hex(a.ticket))) return null;
     await ctx.db.patch(r._id, { status: a.ok ? "done" : "failed", doneAt: Date.now(), ticket: undefined, ...(a.ok ? {} : { error: clip(a.error ?? "It didn't go through.", 300) }) });
-    await audit(ctx, { kind: a.ok ? "sent" : "claude", text: a.ok ? `sent Claude's confirmed request: ${r.summary}` : `Claude's confirmed request didn't go through: ${r.summary}`, where: "Claude connector", link: `/confirm/${r._id}`, by: { name: "Heston (confirmed)", role: "Owner" } });
+    await audit(ctx, { kind: a.ok ? "sent" : "claude", text: a.ok ? `sent Claude's confirmed request: ${r.summary}` : `Claude's confirmed request didn't go through: ${r.summary}`, where: "Claude connector", link: `/confirm/${r._id}`, by: { name: "The owner (confirmed)", role: "Owner" } });
     return null;
   },
 });
