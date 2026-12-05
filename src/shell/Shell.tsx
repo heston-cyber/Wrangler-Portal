@@ -563,10 +563,12 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
       onTouchEnd={drawer ? (e) => { const x0 = touchX.current; touchX.current = null; if (x0 != null && e.changedTouches[0].clientX - x0 < -60) onClose(); } : undefined}>
       <div className={`wp-brand${side === "client" ? " client" : ""}`}>
         <span className="wp-brandl">
-          {deskMenu && <IconButton icon="menu" label={deskMenu.pinned ? "Shrink menu to icons" : "Keep menu open"} iconSize={22} className="wp-deskmenu" onClick={deskMenu.toggle} />}
-          <a {...linkProps("/")} aria-label={`${bizName} home`}><Logo src={logo} name={bizName} /></a>
+          {/* Phase 9: the business at the top of the menu (initials in the accent colour and its name), as in the frames */}
+          {side === "owner" ? <a className="wp-biz" {...linkProps("/")} aria-label={`${bizName} home`}><span className="sq" aria-hidden>{bizName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "W"}</span><span className="nm">{bizName}</span></a>
+            : <a {...linkProps("/")} aria-label={`${bizName} home`}><Logo src={logo} name={bizName} /></a>}
         </span>
         <span className="wp-brandr">
+          {deskMenu && <IconButton icon="menu" label={deskMenu.pinned ? "Shrink menu to icons" : "Keep menu open"} iconSize={20} className="wp-deskmenu" onClick={deskMenu.toggle} />}
           {tools && bell && <BellButton />}
           {tools && onSearch && <IconButton icon="search" label="Search (⌘K)" onClick={onSearch} />}
           {drawer && <IconButton icon="close" label="Close menu" onClick={onClose} />}
@@ -933,16 +935,11 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
   return (
     <header className={`topbar${className ? " " + className : ""}`} ref={ref}>
       {overlay && <IconButton icon="menu" label="Open menu" onClick={openSidebar} onMouseEnter={() => peekSidebar(true)} onMouseLeave={() => peekSidebar(false)} />}
+      {!overlay && side === "owner" && canSearch && <button type="button" className="topsearch" onClick={openSearch} aria-label="Search (⌘K)"><Icon name="search" size={16} /><span>Search anything…</span><kbd>⌘K</kbd></button>}
       <div className="crumbs">{crumbs}</div>
       {right && <div className="right">{right}</div>}
-      {/* Phase 9 (D233): Search and + New on every page's top bar, and the bell beside them */}
-      {!overlay && side === "owner" && (
-        <div className="topglobal">
-          {canSearch && <button type="button" className="topsearch" onClick={openSearch} aria-label="Search (⌘K)"><Icon name="search" size={16} /><span>Search</span><kbd>⌘K</kbd></button>}
-          <CreateMenu label="New" />
-          {bell && <BellButton />}
-        </div>
-      )}
+      {/* Phase 9 (D233): Search at the left; the bell and + New at the right */}
+      {!overlay && side === "owner" && <div className="topglobal r"><CreateMenu label="New" />{bell && <BellButton />}</div>}
     </header>
   );
 }
