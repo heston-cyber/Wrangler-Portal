@@ -112,7 +112,7 @@ export default function TestimonialsPage() {
       <div className="wp-page tm-list">
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Clients</span>
-          <h1 className="wp-h2">Testimonials.</h1>
+          <h1 className="wp-h2">Testimonials</h1>
           <p className="wp-body">What clients said at the end of a project. Each one is saved for your vault in Dropbox › Apps › Wrangler Review › Testimonials. Use one publicly only when they said you can.</p>
         </div></header>
         <PillTabs<Tab> label="Show" value={tab} onChange={setTab} items={[

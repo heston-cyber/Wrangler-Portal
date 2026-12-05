@@ -100,7 +100,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
       <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/invoices")}>Invoices</a><Sep /><span className="here">{number}</span></TopBar>
       <div className="wp-page inv-detail">
         <header className="wp-pagehead inv-head">
-          <div className="txt"><span className="wp-eyebrow">Invoice {number}</span><h1 className="wp-h2">{i.title}.</h1><p className="wp-body">{sub}</p></div>
+          <div className="txt"><span className="wp-eyebrow">Invoice {number}</span><h1 className="wp-h2">{i.title}</h1><p className="wp-body">{sub}</p></div>
           <InvoiceChip status={s} />
         </header>
         {i.sendError && <div className="wp-notice glass"><Icon name="alert" size={20} /><span className="txt"><b>Check this one in Stripe.</b> {i.sendError}</span></div>}

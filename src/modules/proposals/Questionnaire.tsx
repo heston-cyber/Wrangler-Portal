@@ -442,7 +442,7 @@ export function ProposalWaiting({ p }: { p: ProposalInfo }) {
       <div className="wp-page">
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Proposal {p.number}{p.who.company ? ` · ${p.who.company}` : ""}</span>
-          <h1 className="wp-h2">{p.title.replace(/\.$/, "")}.</h1>
+          <h1 className="wp-h2">{p.title.replace(/\.$/, "")}</h1>
           <p className="wp-body">Started from the questionnaire</p>
         </div><StatusChip tone="warning">Waiting for Claude</StatusChip></header>
         <section className="qz-card glass" aria-label="Waiting for Claude">

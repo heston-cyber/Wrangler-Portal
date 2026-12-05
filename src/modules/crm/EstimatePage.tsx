@@ -111,7 +111,7 @@ export default function EstimatePage({ estimateId, dealId, clientId, projectId, 
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Estimate{who ? ` · ${who}` : ""}</span>
-            <h1 className="wp-h2">{(title.trim() || "New estimate").replace(/\.$/, "")}.</h1>
+            <h1 className="wp-h2">{(title.trim() || "New estimate").replace(/\.$/, "")}</h1>
             <p className="wp-body">Saved estimates move the card to Quoted.</p>
           </div>
           <div className="acts">

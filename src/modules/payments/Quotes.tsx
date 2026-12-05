@@ -436,7 +436,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Quote · {company}</span>
-            <h1 className="wp-h2">{q.number}.</h1>
+            <h1 className="wp-h2">{q.number}</h1>
             <p className="wp-body">{q.title} · {money(q.totals.total)} · valid until {longIso(q.validUntil)}</p>
           </div>
           <div className="acts"><QuoteChip status={s} /></div>

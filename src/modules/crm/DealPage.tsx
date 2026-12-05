@@ -45,7 +45,7 @@ export default function DealPage({ dealId }: { dealId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">{d.stageName}</span>
-            <h1 className="wp-h2">{name}.</h1>
+            <h1 className="wp-h2">{name}</h1>
             <p className="wp-body">{web && d.lead ? `Came in from the website form · ${when(d.lead.at)}` : `${d.title} · added ${dateShort(d.createdAt)}`}</p>
           </div>
           <div className="acts crm-tags">

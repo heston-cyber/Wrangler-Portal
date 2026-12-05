@@ -455,3 +455,4 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .nl-sechead { display: flex; align-items: center; gap: 8px; }
 .nl-sechead > :last-child:not(b):not(.nl-count) { margin-left: auto; }
 .nl-sechead .btn.ghost, .nl-sechead .btn.sm { color: var(--text-accent); background: none; padding-right: 0; height: 24px; }
+.wp-pagehead .wp-eyebrow { display: none; }

@@ -183,7 +183,7 @@ export function ClientShootPage({ shootId }: { shootId: string }) {
       <div className="wp-page sh-page">
         <header className="pj-head sh-head">
           <span className="wp-eyebrow">Shoot · {d.project.label}</span>
-          <h1 className="wp-h2">{shootDay(d.date, true)}.</h1>
+          <h1 className="wp-h2">{shootDay(d.date, true)}</h1>
           <span className="sh-sub"><span className="secondary">Call {clock(d.call)}{d.wrap ? ` · wrap about ${clock(d.wrap)}` : ""}</span>
             {d.confirmed ? <StatusChip tone="success">Confirmed</StatusChip> : <StatusChip tone="warning">To confirm</StatusChip>}</span>
         </header>

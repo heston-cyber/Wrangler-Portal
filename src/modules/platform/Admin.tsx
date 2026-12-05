@@ -30,7 +30,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
     <Frame inShell={false} bar={null}>
       <div className="pa-top"><span className="pa-brand"><b>WranglerPortal</b><StatusChip tone="accent">Admin</StatusChip></span><span className="wp-small secondary">{me.name || me.email} · only you see this page</span></div>
       <header className="wp-pagehead">
-        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">Businesses.</h1>
+        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">Businesses</h1>
           <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p></div>
         <div className="actions"><Button variant="ghost" onClick={() => navigate("/")}>Back to the portal</Button><Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button></div>
       </header>

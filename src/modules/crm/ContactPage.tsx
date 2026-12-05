@@ -29,7 +29,7 @@ export default function ContactPage({ personId }: { personId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Contact{c.company ? ` · ${c.company.name}` : ""}</span>
-            <h1 className="wp-h2">{c.name.replace(/\.$/, "")}.</h1>
+            <h1 className="wp-h2">{c.name.replace(/\.$/, "")}</h1>
             <p className="wp-body">{ROLE[c.role]} · {access}</p>
           </div>
           <div className="acts">
