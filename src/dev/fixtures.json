@@ -18449,6 +18449,15 @@
      "updatedAt": 1700000000
     }
    ]
+  },
+  "plans.list": [],
+  "products.list": [],
+  "proposals.list": [],
+  "proposals.templates": [],
+  "crm.companies": [],
+  "crm.board": {
+   "deals": [],
+   "stages": []
   }
  },
  "client": {
