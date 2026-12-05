@@ -7,6 +7,7 @@ import { Modal, Spinner } from "../../../ui/kit";
 import { Icon } from "../../../ui/Icon";
 import { Button, DialogHeader } from "../../../ui/wp";
 import smear from "../../../assets/portal/light-smear.jpg";
+import { legalLine } from "../lib/legalLine";
 import { getSession, setSession, ws, type WsResult } from "../lib/client";
 import { openPdf, renderPage, type PdfDoc } from "../lib/pdf";
 import { SignaturePad, type PadResult } from "../lib/SignaturePad";
@@ -52,7 +53,7 @@ function Frame({ children, wide, from, legal }: { children: React.ReactNode; wid
       <Light />
       <header className="wsx-top"><BrandImg name="wordmark" alt={from ?? "WranglerPortal"} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure signing</span></header>
       <main className={`wsx-main${wide ? " wide" : ""}`}>{children}</main>
-      <footer className="wsx-foot">{legal && from && legal !== from ? `${from}, a DBA of ${legal} · ` : `${legal ?? from ?? "WranglerPortal"} · `}Questions? Reply to the email that brought you here.</footer>
+      <footer className="wsx-foot">{`${legalLine(from, legal) || "WranglerPortal"} · `}Questions? Reply to the email that brought you here.</footer>
     </div>
   );
 }

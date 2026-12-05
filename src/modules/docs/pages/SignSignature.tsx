@@ -6,6 +6,7 @@ import { Sep, TopBar } from "../../../shell/Shell";
 import { linkProps } from "../../../lib/router";
 import { useToast } from "../../../ui/kit";
 import { SignaturePad, type PadResult } from "../lib/SignaturePad";
+import { legalLine } from "../lib/legalLine";
 import { central, errText, uploadToStorage } from "./common";
 import { Button, PageHeader, SkeletonRows } from "../../../ui/wp";
 
@@ -45,7 +46,7 @@ export default function SignSignature() {
     <>
       <TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a><Sep /><span className="here">Your signature</span></TopBar>
       <div className="wp-page docs">
-        <PageHeader title="Your signature." sub={`It goes on every document you approve and send${biz?.name ? `, as ${biz.legalName && biz.legalName !== biz.name ? `${biz.name}, a DBA of ${biz.legalName}` : biz.name}` : ""}.`} />
+        <PageHeader title="Your signature." sub={`It goes on every document you approve and send${biz?.name ? `, as ${legalLine(biz.name, biz.legalName)}` : ""}.`} />
 
         {cur === undefined ? <div className="wp-tablecard glass"><SkeletonRows n={2} /></div> : cur.adopted && !editing ? (
           <div className="ws-sigcard glass">

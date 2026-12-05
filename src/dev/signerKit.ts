@@ -32,7 +32,7 @@ export function installSignerKit() {
   (globalThis as { __wsKit?: (op: string, body: R) => R }).__wsKit = (op) => {
     if (op === "open") {
       if (notice) return { state: notice, label: "WS-00012", title: doc.title, message: notice === "waiting" ? "Dan Price signs first. We'll email you when it's your turn." : "Ask Wrangler Productions for a new link." };
-      return { state: "ready", label: "WS-00012", title: doc.title, from: "Wrangler Productions", legal: "Hill Creative LLC", signer: "Maya Brooks", email: "m•••@harborcoffee.com", verified: step !== "code", expiresAt: doc.expiresAt };
+      return { state: "ready", label: "WS-00012", title: doc.title, from: "Wrangler Productions", legal: "Wrangler Productions, a DBA of Hill Creative LLC", signer: "Maya Brooks", email: "m•••@harborcoffee.com", verified: step !== "code", expiresAt: doc.expiresAt };
     }
     if (op === "code") return { to: "m•••@harborcoffee.com" };
     if (op === "verify") return { session: "kit" };
