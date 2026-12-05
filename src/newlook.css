@@ -461,3 +461,6 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .gst-group.glass, .gst-card.glass, .gst-row.glass, .gst-menu.glass, .sw-banner, .bf-menu { background-color: var(--surface-card); background-image: none; box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-card); }
 .gst-menu.pop-glass { background: var(--surface-card); box-shadow: 0 0 0 1px var(--border-hairline); }
 :root .glass:is(.wst-card, .wst-clause, .ws-sigcard, .ws-sigform, .ws-card, .wsx-card, .gst-card, .gst-row, .gst-group) { box-shadow: inset 0 0 0 1px var(--border-hairline); }
+
+/* step 6: standalone pages whose fallback fill was near-black */
+.inv-public, .rl-full { background: var(--surface-base); }
