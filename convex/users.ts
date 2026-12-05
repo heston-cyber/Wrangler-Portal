@@ -79,7 +79,7 @@ export const assertAllowed = internalQuery({
       const doc = (await ctx.db.get(id as never)) as { businessId?: string } | null;
       if (!doc || (doc.businessId ?? (await defaultBusiness(ctx))?._id ?? null) !== biz) throw new Error("Not allowed.");
     }
-    const name = v.name || "Heston";
+    const name = v.name || "Owner";
     return { userId: v.userId, name, businessId: biz };
   },
 });

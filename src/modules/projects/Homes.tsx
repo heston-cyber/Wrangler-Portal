@@ -222,6 +222,7 @@ export default function ProjectsHub() {
   const [view, setView] = useState<View>(() => { try { return (localStorage.getItem("wp.projects.view") as View) || "client"; } catch { return "client"; } });
   const [making, setMaking] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const [toast, show] = useToast();
   const pick = (v: View) => { setView(v); try { localStorage.setItem("wp.projects.view", v); } catch { /* private mode */ } };
   const canMove = perms.perms.clients;
@@ -237,27 +238,37 @@ export default function ProjectsHub() {
   }, [board, view]);
   return (
     <>
-      <Crumbs here="All projects" />
+      <TopBar><span className="here">Projects</span></TopBar>
       <div className="wp-page hm">
-        <PageHeader eyebrow="Making the work" title="Projects." sub="Every project, under its client or on its own." actions={<Button variant="primary" onClick={() => setMaking(true)}>New project</Button>} />
-        <div className="hm-toolbar">
-          <PillTabs label="Group projects" value={view} onChange={pick} items={[{ key: "client", label: "By client" }, { key: "stage", label: "By stage" }, { key: "list", label: "List" }]} />
-          <a className="hm-loose" {...linkProps("/projects/not-attached")}>Not attached <span className="secondary">{board ? plural(board.loose, "thing") : ""}</span></a>
-        </div>
+        <PageHeader title="Projects" sub="Every project, under its client or on its own." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New project</Button>} />
+        <nav className="wp-tabstrip" aria-label="Group projects">{([["client", "By client"], ["stage", "By stage"], ["list", "List"]] as [View, string][]).map(([k, l]) => <a key={k} href="#" aria-current={view === k ? "page" : undefined} onClick={(e) => { e.preventDefault(); pick(k); }}>{l}</a>)}</nav>
+        <a className="nl-bar" {...linkProps("/projects/not-attached")}><Icon name="attach" size={16} /><b>Not attached</b><span className="secondary">{board ? plural(board.loose, "thing") : ""}</span><span className="sp" /><Icon name="chevron-right" size={14} /></a>
         {board === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card>
           : board.projects.length === 0 ? <EmptyState icon="folder" title="No projects yet" body="Make one under a client, or on its own and move it later." actions={<Button variant="primary" onClick={() => setMaking(true)}>New project</Button>} />
-          : <div className={`hm-groups${view === "list" ? " one" : ""}`}>
-              {groups.map((g) => (
-                <section key={g.key} className={`hm-group glass${g.own ? " own" : ""}`} aria-label={g.title}>
-                  <header className="hm-ghead">
-                    <Icon name={g.own ? "folder" : view === "client" ? "building" : "stage"} size={18} />
-                    <b>{g.title}</b><span className="secondary">{g.sub}</span>
-                    <span className="sp" />
-                    {g.clientId && <a className="hm-glink" {...linkProps(`/clients/${g.clientId}`)}>Open client</a>}
-                  </header>
-                  {g.rows.map((p) => <ProjectRow key={p._id} p={p} onMove={canMove && (g.own || view !== "client") ? () => setMoving(p._id) : undefined} />)}
-                </section>
-              ))}
+          : <div className="nl-table" style={{ "--cols": `minmax(0,1fr) 200px 240px 100px${canMove ? " 120px" : ""}` } as React.CSSProperties}>
+              <div className="nl-th"><span>Project</span><span>Next up</span><span>Inside</span><span>Stage</span>{canMove && <span />}</div>
+              {groups.map((g) => {
+                const shut = folded.has(g.key);
+                return (
+                  <section key={g.key} aria-label={g.title}>
+                    {view !== "list" && <div className="nl-group">
+                      <button type="button" className="fold" aria-expanded={!shut} aria-label={`${shut ? "Open" : "Fold"} ${g.title}`} onClick={() => setFolded((f) => { const n = new Set(f); if (shut) n.delete(g.key); else n.add(g.key); return n; })}><Icon name={shut ? "chevron-right" : "chevron-down"} size={14} /></button>
+                      <b>{g.title}</b>{g.sub === "client" ? <span className="nl-tag">client</span> : <span className="secondary">{g.sub}</span>}
+                      <span className="sp" />
+                      {g.clientId && <a className="nl-link" {...linkProps(`/clients/${g.clientId}`)}>Open client</a>}
+                    </div>}
+                    {!shut && g.rows.map((p) => (
+                      <div key={p._id} className="nl-tr">
+                        <a className="nl-main" {...linkProps(`/projects/${p._id}`)}><Icon name="folder" size={16} /><b>{p.label}</b></a>
+                        <span className="secondary">{p.next ? `Shoot ${shortDate(p.next)}` : "No date yet"}</span>
+                        <span className="secondary">{rowMeta(p).replace(/^Shoot [^·]*· ?/, "")}</span>
+                        <span><span className="nl-tag stage">{p.stageName}</span></span>
+                        {canMove && ((g.own || view !== "client") ? <button type="button" className="nl-link" onClick={() => setMoving(p._id)}>Move to client…</button> : <span />)}
+                      </div>
+                    ))}
+                  </section>
+                );
+              })}
             </div>}
       </div>
       {making && <NewProject onClose={() => setMaking(false)} show={show} />}

@@ -27,8 +27,8 @@ const ago = (t: number) => {
   return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
 
-const crumbs = (here?: React.ReactNode, mid?: { to: string; label: string }) => (
-  <TopBar><a {...linkProps("/production")}>Production</a><Sep /><a {...linkProps("/creative")}>Creative planning</a>{mid && <><Sep /><a {...linkProps(mid.to)}>{mid.label}</a></>}{here && <><Sep /><span className="here">{here}</span></>}</TopBar>
+const crumbs = (here?: React.ReactNode, mid?: { to: string; label: string }) => !here && !mid ? <TopBar><span className="here">Creative planning</span></TopBar> : (
+  <TopBar><a {...linkProps("/creative")}>Creative planning</a>{mid && <><Sep /><a {...linkProps(mid.to)}>{mid.label}</a></>}{here && <><Sep /><span className="here">{here}</span></>}</TopBar>
 );
 
 // ---------- Overview ----------
@@ -49,7 +49,7 @@ export function CreativeOverview() {
     <>
       {crumbs()}
       <div className="wp-page">
-        <PageHeader eyebrow="Creative planning" title="Overview" sub="Treatments, scripts, boards, places and brand kits: the thinking before the shoot." />
+        <PageHeader title="Creative planning" sub="Treatments, scripts, boards, places and brand kits: the thinking before the shoot." actions={<ButtonLink variant="primary" icon="plus" to="/creative/docs?new=1" iconEnd={false}>New…</ButtonLink>} />
         <div className="cr-make">
           {MAKE.map((m) => (
             <a key={m.title} className="cr-makecard glass" {...linkProps(m.to)}>
@@ -59,16 +59,27 @@ export function CreativeOverview() {
             </a>
           ))}
         </div>
-        <div className="cr-two">
-          <Card label="Recent work" head={<div className="cr-head"><b>Recent work</b><span className="sp" />{o && o.counts.loose > 0 && <button type="button" className={`pill${loose ? " on" : ""}`} aria-pressed={loose} onClick={() => setLoose(!loose)}>Not attached · {o.counts.loose}</button>}</div>}>
+        <div className="cr-two nl-two">
+          <section aria-label="Recent work">
+            <div className="nl-sechead"><b>Recent work</b>{o && o.counts.loose > 0 && <button type="button" className={`nl-pill${loose ? " on" : ""}`} aria-pressed={loose} onClick={() => setLoose(!loose)}>Not attached <span>{o.counts.loose}</span></button>}</div>
             {o === undefined ? <SkeletonRows n={4} /> : rows.length === 0 ? <EmptyState icon="creative" title={loose ? "Everything has a home." : "Nothing here yet."} body={loose ? undefined : "Make a doc, a board, a place or a brand kit to start."} />
-              : rows.map((r) => <ListRow key={`${r.kind}:${r.id}`} lead={{ icon: KIND_ICON[r.kind] }} title={r.name} meta={<>{r.sub} · {ago(r.at)}</>} trailing={r.kind === "place" ? undefined : <HomeTag home={r.home} />} to={r.to} />)}
-          </Card>
-          <Card label="Attached where" head={<div className="cr-head"><b>Attached where</b></div>}>
+              : <div className="nl-table" style={{ "--cols": "minmax(0,1.5fr) minmax(0,1.2fr) minmax(0,1.3fr) 90px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Name</span><span>Kind</span><span>Attached to</span><span style={{ textAlign: "right" }}>Edited</span></div>
+                  {rows.map((r) => (
+                    <div key={`${r.kind}:${r.id}`} className="nl-tr">
+                      <a className="nl-main" {...linkProps(r.to)}><Icon name={KIND_ICON[r.kind]} size={16} /><b>{r.name}</b></a>
+                      <span className="secondary nl-clip">{r.sub}</span>
+                      <span className="secondary nl-clip">{r.kind === "place" ? "Not attached" : <HomeTag home={r.home} />}</span>
+                      <span className="secondary" style={{ textAlign: "right" }}>{ago(r.at)}</span>
+                    </div>))}
+                </div>}
+          </section>
+          <section aria-label="Attached where">
+            <div className="nl-sechead"><b>Attached where</b></div>
             {o === undefined ? <SkeletonRows n={3} /> : o.homes.length === 0 ? <p className="secondary cr-pad">Attach work to a client, lead, project or shoot day and it shows here.</p>
-              : o.homes.map((h) => <ListRow key={`${h.type}:${h.id}`} lead={{ icon: HOME_ICON[h.type] ?? "folder" }} title={h.name} meta={`${h.n} thing${h.n === 1 ? "" : "s"}`} to={homeLink(h)} />)}
+              : <div className="nl-stack">{o.homes.map((h) => <a key={`${h.type}:${h.id}`} className="nl-stackrow" {...linkProps(homeLink(h))}><b>{h.name}</b><span className="secondary">{`${h.n} thing${h.n === 1 ? "" : "s"}`}</span></a>)}</div>}
             {o && <p className="secondary cr-pad">{o.counts.docs} doc{o.counts.docs === 1 ? "" : "s"} · {o.counts.canvases} board{o.counts.canvases === 1 ? "" : "s"} · {o.counts.places} place{o.counts.places === 1 ? "" : "s"} · {o.counts.kits} kit{o.counts.kits === 1 ? "" : "s"}</p>}
-          </Card>
+          </section>
         </div>
       </div>
     </>

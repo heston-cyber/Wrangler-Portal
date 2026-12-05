@@ -221,6 +221,21 @@ export const brand = query({
 });
 
 /** Phase 1 step 5: the business's look for its emails (the business in scope, else the one named, else the default). */
+/** Phase 9 step 6b: whose key a connector request carries: the business's name and its owner's (for the instructions' first line). */
+export const connectorOwner = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const c = await businessContact(ctx, businessInScope(ctx));
+    const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
+    let owner = biz?.ownerName?.trim() || null;
+    if (!owner && biz) {
+      const first = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner" && m.userId).sort((x, y) => x.createdAt - y.createdAt)[0];
+      owner = first?.userId ? (await ctx.db.get(first.userId))?.name?.trim() || null : null;
+    }
+    return { business: c.name, owner };
+  },
+});
+
 export const mailBrand = internalQuery({
   args: { businessId: v.optional(v.union(v.id("businesses"), v.null())) },
   handler: async (ctx, { businessId }) => mailBrandOf(ctx, businessId ?? businessInScope(ctx)),

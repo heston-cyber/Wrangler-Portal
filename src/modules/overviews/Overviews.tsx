@@ -67,9 +67,10 @@ export function ClientsOverview() {
   const [toast, show] = useToast();
   return (
     <>
-      <Crumb tool="People › Clients" />
+      <TopBar><span className="here">Clients</span></TopBar>
       <div className="wp-page pov prod">
-        <PageHeader title="Clients." sub="Who you work with, and who’s next." actions={<Button variant="primary" onClick={() => setAdding(true)}>New client</Button>} />
+        <PageHeader title="Clients" sub="Who you work with, and who’s next." actions={<Button variant="primary" onClick={() => setAdding(true)}>New client</Button>} />
+        <nav className="wp-tabstrip" aria-label="Clients">{([["Overview", "/clients/overview"], ["Companies", "/clients"], ["Testimonials", "/clients/testimonials"]] as const).map(([l, to]) => <a key={to} {...linkProps(to)} aria-current={l === "Overview" ? "page" : undefined}>{l}</a>)}</nav>
         {o === undefined ? <Loading /> : o === null ? null : o.empty ? (
           <EmptyState icon="users" title="No clients yet" body="Add a client, or let the first lead from your website land here. Follow-ups and testimonials show up as they come in."
             actions={<Button variant="primary" onClick={() => setAdding(true)}>New client</Button>} />
@@ -82,26 +83,35 @@ export function ClientsOverview() {
           </Tiles>
           <div className="pov-cols">
             <div className="col">
-              <Card label="Needs you" head={<SectionHead label="Needs you" count={o.needsTotal || undefined} />}>
-                {o.needs.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "check-circle" }} title="Nothing waiting on you here." />
-                  : o.needs.map((n, i) => (
-                    <Line key={n.kind + n.id} first={i === 0}>
-                      <ListRow className="ilead ovact" lead={{ icon: n.kind === "testimonial" ? "note" : "user" }} title={n.title} meta={n.meta}
-                        chip={n.kind === "followup" ? <StatusChip tone={n.overdue ? "danger" : "warning"}>{n.overdue ? "Overdue" : "Due today"}</StatusChip> : <StatusChip tone="accent">New</StatusChip>}
-                        action={n.kind === "followup" ? <ButtonLink size="sm" to={n.clientId ? `/sent/new?client=${n.clientId}` : "/clients/follow-ups"} iconEnd={false}>{n.clientId ? "Write a note" : "Open"}</ButtonLink>
-                          : n.kind === "lead" ? <ButtonLink size="sm" to={`/clients/deals/${n.id}`} iconEnd={false}>Open</ButtonLink>
-                          : <ButtonLink size="sm" to="/clients/testimonials" iconEnd={false}>Read it</ButtonLink>} />
-                    </Line>
-                  ))}
-              </Card>
-              <Card label="Recently active" head={<SectionHead label="Recently active" action={<ButtonLink size="sm" variant="ghost" to="/activity" iconEnd={false}>See all</ButtonLink>} />}>
-                {o.recent.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "activity" }} title="Client views, notes and approvals show up here." />
-                  : o.recent.map((r, i) => <Line key={r.clientId} first={i === 0}><ListRow className="ilead" lead={{ icon: "user" }} to={`/clients/${r.clientId}`} chevron title={r.name} meta={`${r.what} · ${dayWord(r.at)}`} /></Line>)}
-              </Card>
+              <section aria-label="Needs you">
+                <div className="nl-sechead"><b>Needs you</b>{o.needsTotal ? <span className="nl-count">{o.needsTotal}</span> : null}</div>
+                {o.needs.length === 0 ? <p className="secondary">Nothing waiting on you here.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,.8fr) minmax(0,1fr) minmax(0,1.6fr) 110px 120px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Item</span><span>Client</span><span>Details</span><span>Status</span><span /></div>
+                  {o.needs.map((n) => {
+                    const [who, ...rest] = String(n.title).split(" · ");
+                    return (<div key={n.kind + n.id} className="nl-tr">
+                      <span className="nl-main"><b>{n.kind === "followup" ? "Follow up" : n.kind === "lead" ? "New lead" : "Testimonial"}</b></span>
+                      <span className="secondary nl-clip">{rest.length ? who : n.kind === "testimonial" ? "—" : n.title}</span>
+                      <span className="secondary nl-clip">{n.meta}</span>
+                      <span>{n.kind === "followup" ? <StatusChip tone={n.overdue ? "danger" : "warning"}>{n.overdue ? "Overdue" : "Due today"}</StatusChip> : <StatusChip tone="accent">New</StatusChip>}</span>
+                      <span className="nl-act">{n.kind === "followup" ? <ButtonLink size="sm" to={n.clientId ? `/sent/new?client=${n.clientId}` : "/clients/follow-ups"} iconEnd={false}>{n.clientId ? "Write a note" : "Open"}</ButtonLink>
+                        : n.kind === "lead" ? <ButtonLink size="sm" to={`/clients/deals/${n.id}`} iconEnd={false}>Open</ButtonLink>
+                        : <ButtonLink size="sm" to="/clients/testimonials" iconEnd={false}>Read it</ButtonLink>}</span>
+                    </div>);
+                  })}
+                </div>}
+              </section>
+              <section aria-label="Recently active">
+                <div className="nl-sechead"><b>Recently active</b><a className="nl-link nl-right" {...linkProps("/activity")}>See all</a></div>
+                {o.recent.length === 0 ? <p className="secondary">Client views, notes and approvals show up here.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,1fr) minmax(0,1.2fr) 90px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Client</span><span>Last activity</span><span style={{ textAlign: "right" }}>When</span></div>
+                  {o.recent.map((r) => (<div key={r.clientId} className="nl-tr"><a className="nl-main" {...linkProps(`/clients/${r.clientId}`)}><b>{r.name}</b></a><span className="secondary nl-clip">{r.what}</span><span className="secondary" style={{ textAlign: "right" }}>{dayWord(r.at)}</span></div>))}
+                </div>}
+              </section>
             </div>
             <div className="col">
-              <Side label="Pipeline" action="Open" to="/clients/pipeline"><Rows rows={o.pipeline.map((s) => [s.name, s.n])} /></Side>
-              <Side label="Follow-ups" action="See all" to="/clients/follow-ups"><Rows rows={[["Due today", o.followUps.today], ["This week", o.followUps.week], ["Later", o.followUps.later]]} /></Side>
+              <div className="nl-side"><div className="nl-sechead"><b>Pipeline</b><a className="nl-link nl-right" {...linkProps("/clients/pipeline")}>Open</a></div>{o.pipeline.map((x) => <div key={x.name} className="nl-siderow"><span className="secondary">{x.name}</span><span>{x.n}</span></div>)}</div>
+              <div className="nl-side"><div className="nl-sechead"><b>Follow-ups</b><a className="nl-link nl-right" {...linkProps("/clients/follow-ups")}>See all</a></div>{([["Due today", o.followUps.today], ["This week", o.followUps.week], ["Later", o.followUps.later]] as const).map(([k, v]) => <div key={k} className="nl-siderow"><span className="secondary">{k}</span><span>{v}</span></div>)}</div>
             </div>
           </div>
         </>}
@@ -118,9 +128,9 @@ export function ReviewOverview() {
   const { openUpload } = useUpload();
   return (
     <>
-      <TopBar><a {...linkProps("/production")}>Production</a><Sep /><a {...linkProps("/production/post-pro")}>Post-pro</a><Sep /><span className="here">Review</span></TopBar>
+      <TopBar><span className="here">Review</span></TopBar>
       <div className="wp-page pov prod">
-        <PageHeader title="Review." sub="Cuts, notes and who’s watching." actions={<Button variant="primary" onClick={() => openUpload({ newProject: true })}>New project</Button>} />
+        <PageHeader title="Review" sub="Cuts, notes and who’s watching." actions={<Button variant="primary" onClick={() => openUpload({ newProject: true })}>New project</Button>} />
         {o === undefined ? <Skeleton tiles={["Waiting on clients", "New notes", "In progress", "Delivered"]} left={[["Notes to look at", 3], ["Waiting on clients", 2]]} right={[["Last opened", 2], ["Delivered this month", 2]]} /> : o === null ? null : o.empty ? (
           <EmptyState icon="review" title="No cuts out for review" body="Send a cut to a client and it will show up here. Notes, versions and who has watched it all gather in one place."
             actions={<Button variant="primary" onClick={() => openUpload({ newProject: true })}>New project</Button>} />
@@ -133,25 +143,20 @@ export function ReviewOverview() {
           </Tiles>
           <div className="pov-cols">
             <div className="col">
-              <Card label="Notes to look at" head={<SectionHead label="Notes to look at" count={o.tiles.notes || undefined} action={<ButtonLink size="sm" variant="ghost" to="/activity" iconEnd={false}>See all</ButtonLink>} />}>
-                {o.notes.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "note" }} title="No new notes from clients." />
-                  : o.notes.map((n, i) => (
-                    <Line key={i} first={i === 0}>
-                      <ListRow className="ilead ovact" lead={{ icon: "review" }} title={`${n.video} · v${n.version}`} meta={`${n.count} new ${plural(n.count, "note")} from ${n.who}`}
-                        chip={<StatusChip tone="accent">New</StatusChip>} action={<ButtonLink size="sm" to={`/v/${n.videoId}?version=${n.version}`} iconEnd={false}>Open</ButtonLink>} />
-                    </Line>
-                  ))}
-              </Card>
-              <Card label="Waiting on clients" head={<SectionHead label="Waiting on clients" count={o.waitingTotal || undefined} action={<ButtonLink size="sm" variant="ghost" to="/projects" iconEnd={false}>See all</ButtonLink>} />}>
-                {o.waiting.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "review" }} title="No cuts out for review." />
-                  : o.waiting.map((w, i) => (
-                    <Line key={w.videoId} first={i === 0}>
-                      <ListRow className="ilead" lead={{ icon: "review" }} to={`/v/${w.videoId}?version=${w.version}`} chevron title={`${w.video} · v${w.version}`}
-                        meta={`Sent ${md(w.sentAt)} · ${w.opens === 0 ? "not opened" : w.opens === 1 ? "opened once" : `opened ${w.opens} times`}`}
-                        chip={<StatusChip tone={w.opens === 0 ? "warning" : "neutral"}>{w.opens === 0 ? "Not opened" : "Opened"}</StatusChip>} />
-                    </Line>
-                  ))}
-              </Card>
+              <section aria-label="Notes to look at">
+                <div className="nl-sechead"><b>Notes to look at</b>{o.tiles.notes ? <span className="nl-count">{o.tiles.notes}</span> : null}<a className="nl-link nl-right" {...linkProps("/activity")}>See all</a></div>
+                {o.notes.length === 0 ? <p className="secondary">No new notes from clients.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,1.2fr) minmax(0,1.4fr) 90px 100px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Cut</span><span>Notes</span><span>Status</span><span /></div>
+                  {o.notes.map((n, i) => (<div key={i} className="nl-tr"><span className="nl-main"><b>{`${n.video} · v${n.version}`}</b></span><span className="secondary nl-clip">{`${n.count} new ${plural(n.count, "note")} from ${n.who}`}</span><span><StatusChip tone="accent">New</StatusChip></span><span className="nl-act"><ButtonLink size="sm" to={`/v/${n.videoId}?version=${n.version}`} iconEnd={false}>Open</ButtonLink></span></div>))}
+                </div>}
+              </section>
+              <section aria-label="Waiting on clients">
+                <div className="nl-sechead"><b>Waiting on clients</b>{o.waitingTotal ? <span className="nl-count">{o.waitingTotal}</span> : null}<a className="nl-link nl-right" {...linkProps("/projects")}>See all</a></div>
+                {o.waiting.length === 0 ? <p className="secondary">No cuts out for review.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,1.2fr) minmax(0,1.4fr) 110px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Cut</span><span>Sent</span><span>Status</span></div>
+                  {o.waiting.map((w) => (<div key={w.videoId} className="nl-tr"><a className="nl-main" {...linkProps(`/v/${w.videoId}?version=${w.version}`)}><b>{`${w.video} · v${w.version}`}</b></a><span className="secondary nl-clip">{`Sent ${md(w.sentAt)} · ${w.opens === 0 ? "not opened" : w.opens === 1 ? "opened once" : `opened ${w.opens} times`}`}</span><span><StatusChip tone={w.opens === 0 ? "warning" : "neutral"}>{w.opens === 0 ? "Not opened" : "Opened"}</StatusChip></span></div>))}
+                </div>}
+              </section>
             </div>
             <div className="col">
               <Side label="Last opened" action="Activity" to="/activity">

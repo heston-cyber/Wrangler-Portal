@@ -47,7 +47,7 @@ describe("what a link preview says", () => {
   test("an open video link: the title, and the latest ready version's poster as the picture", async () => {
     const { og, open } = await setup();
     const d = await og(open.token);
-    expect(d).toMatchObject({ state: "ok", title: "CG Safety Video", siteName: "Wrangler Review", imageIsFrame: true, url: `https://review.wranglerportal.com/s/${open.token}` });
+    expect(d).toMatchObject({ state: "ok", title: "CG Safety Video", siteName: "WranglerPortal", imageIsFrame: true, url: `https://review.wranglerportal.com/s/${open.token}` });
     expect(d.image).toBe(`https://example.convex.site/og/s/${open.token}/image.jpg`); // proxied, never the signed link
     expect(d.frameUrl).toMatch(/^https:\/\/wrangler-review-stills\.b-cdn\.net\/stills\/2026\/10\/poster-a2\.jpg/); // v2's poster, not v3 (processing)
   });
@@ -74,10 +74,10 @@ describe("what a link preview says", () => {
 
   test("off, expired and unknown links: the generic card and no title", async () => {
     const { t, og, off, open } = await setup();
-    expect(await og(off.token)).toMatchObject({ state: "off", title: "Wrangler Review", imageIsFrame: false });
+    expect(await og(off.token)).toMatchObject({ state: "off", title: "WranglerPortal", imageIsFrame: false });
     await t.run(async (ctx) => ctx.db.patch(open.shareId, { expiresAt: Date.now() - 1 }));
-    expect(await og(open.token)).toMatchObject({ state: "expired", title: "Wrangler Review" });
-    expect(await og("nottherexxxxxxxx")).toMatchObject({ state: "missing", title: "Wrangler Review" });
+    expect(await og(open.token)).toMatchObject({ state: "expired", title: "WranglerPortal" });
+    expect(await og("nottherexxxxxxxx")).toMatchObject({ state: "missing", title: "WranglerPortal" });
   });
 
   test("without a poster the picture falls back to Bunny's thumbnail", async () => {

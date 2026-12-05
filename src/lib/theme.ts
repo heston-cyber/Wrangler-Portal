@@ -1,4 +1,4 @@
-// Light / Dark / System (Settings). The choice is kept per browser; System follows the device's setting.
+// Light / Dark / System (Settings › Appearance). The choice is kept per browser; System follows the device's setting.
 // index.html sets the theme before the page draws so it never flashes the wrong colours.
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -12,8 +12,8 @@ const subs = new Set<() => void>();
 export function readThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" || v === "system" ? v : "dark";
-  } catch { return "dark"; }
+    return v === "light" || v === "dark" || v === "system" ? v : "system";
+  } catch { return "system"; }
 }
 export const resolveTheme = (p: ThemePref): Theme => (p === "system" ? (media?.matches ? "light" : "dark") : p);
 
@@ -21,10 +21,11 @@ export const resolveTheme = (p: ThemePref): Theme => (p === "system" ? (media?.m
 let override: Theme | null = null;
 
 export function applyTheme() {
-  // Dark only (Gate 4, Oct 28: Appearance is removed). Only a page override (the signing page) turns it light.
-  const t = override ?? "dark";
+  // Phase 9 (Heston, Dec 5): Appearance is back in Settings as Light, Dark or System (System follows the Mac or phone and
+  // is the default). A page override (the signing page over a document's own backdrop) still wins while it is mounted.
+  const t = override ?? resolveTheme(readThemePref());
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#f2efe7" : "#030104");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#ffffff" : "#191919");
 }
 
 export function setThemePref(p: ThemePref) {

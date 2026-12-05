@@ -17,7 +17,7 @@ export default function ContactPage({ personId }: { personId: string }) {
   const c = useQuery(api.crm.contact, { personId });
   const [toast, show] = useToast();
   const [adding, setAdding] = useState(false);
-  const top = <TopBar><span className="secondary">People</span><Sep /><a {...linkProps("/clients")}>Clients</a><Sep /><a {...linkProps("/clients")}>Companies</a>{c?.company && <><Sep /><a {...linkProps(`/clients/${c.company._id}`)}>{c.company.name}</a></>}{c && <><Sep /><span className="here">{c.name}</span></>}</TopBar>;
+  const top = <TopBar><a {...linkProps("/clients/overview")}>Clients</a><Sep /><a {...linkProps("/clients")}>Companies</a>{c?.company && <><Sep /><a {...linkProps(`/clients/${c.company._id}`)}>{c.company.name}</a></>}{c && <><Sep /><span className="here">{c.name}</span></>}</TopBar>;
   if (c === undefined) return <>{top}<div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div></>;
   if (c === null) return <>{top}<div className="wp-page"><EmptyState icon="user" title="This person isn't here." actions={<ButtonLink to="/clients">Companies</ButtonLink>} /></div></>;
   const access = c.access.state === "active" ? `portal access Active since ${dateShort(c.access.since)}` : c.access.state === "invited" ? `invited to the portal ${dateShort(c.access.at)}` : "not invited to the portal";
@@ -29,7 +29,7 @@ export default function ContactPage({ personId }: { personId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Contact{c.company ? ` · ${c.company.name}` : ""}</span>
-            <h1 className="wp-h2">{c.name.replace(/\.$/, "")}.</h1>
+            <h1 className="wp-h2">{c.name.replace(/\.$/, "")}</h1>
             <p className="wp-body">{ROLE[c.role]} · {access}</p>
           </div>
           <div className="acts">

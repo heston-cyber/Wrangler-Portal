@@ -5,7 +5,7 @@ Wrangler Portal is Wrangler Productions' client portal: one app for Review, Sign
 ## Who does what
 - **Heston** is the owner and approves everything: scope, designs, decisions (D-numbers) and every live change.
 - **This build chat** writes all code, tests and deploys. It never edits the Figma file or the design chat's notes.
-- **The design chat** works only in Figma. Build only screens Heston approved in the Design Log, and match the frames.
+- **The design chat** works only in Figma. Build only screens Heston approved in the Design Log, and match the frames. **Phase 9 (Dec 5): Heston said no more designer handoffs are awaited.** Build the new look from the Figma kit (S8) and the top-level frames in light, dark and phone; a page with no frame is built from the kit with today's content. Ask Heston about anything ambiguous.
 
 ## Where the plan lives
 The plan isn't in this repo. Read it from Heston's vault (`AiOS/Wrangler Portal/`) when his Mac is linked, or from the claude.ai Builds project copies (`claude/wrangler-portal-<name>.md`):

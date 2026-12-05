@@ -39,7 +39,7 @@ export default function PlansPage() {
   );
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Plans</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Plans</span></TopBar>
       <div className="wp-page inv-list">
         <PageHeader title="Plans." sub="The price list you reuse when you start a subscription."
           actions={<ButtonLink variant="primary" to="/payments/plans/new">New plan</ButtonLink>} />
@@ -103,7 +103,7 @@ export function PlanEditor({ planId }: { planId?: string }) {
         <a className="btn ghost" {...linkProps("/payments/plans")}>Cancel</a>
         <Button variant="primary" onClick={() => void doSave()} loading={busy === "save"} disabled={!name.trim() || amount < 50}>Save plan</Button>
       </>}>
-        <span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/plans")}>Plans</a><Sep /><span className="here">{title}</span>
+        <a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/plans")}>Plans</a><Sep /><span className="here">{title}</span>
       </TopBar>
       <div className="wp-page inv-edit">
         <header className="wp-pagehead"><div className="txt"><span className="wp-eyebrow">{planId ? (existing?.archived ? "Archived plan" : "Plan") : "New plan"}</span>

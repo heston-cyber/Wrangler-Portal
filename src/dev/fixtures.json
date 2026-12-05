@@ -18373,6 +18373,91 @@
     "clients": 12,
     "vendors": 5
    }
+  },
+  "homes.projectsBoard": {
+   "today": "2026-12-05",
+   "loose": 6,
+   "projects": [
+    {
+     "_id": "000000000000000000010100projects",
+     "label": "26127 Harbor Coffee Launch",
+     "clientId": "0000000000000000000010003clients",
+     "client": "Harbor Coffee",
+     "stage": "production",
+     "stageName": "Production",
+     "shoots": 1,
+     "next": "2026-11-02",
+     "lists": 1,
+     "docs": 2,
+     "cuts": 2,
+     "updatedAt": 1700000003
+    },
+    {
+     "_id": "000000000000000000010101projects",
+     "label": "26131 Harbor Coffee Holiday",
+     "clientId": "0000000000000000000010003clients",
+     "client": "Harbor Coffee",
+     "stage": "discovery",
+     "stageName": "Discovery",
+     "shoots": 0,
+     "next": null,
+     "lists": 0,
+     "docs": 1,
+     "cuts": 0,
+     "updatedAt": 1700000002
+    },
+    {
+     "_id": "000000000000000000010102projects",
+     "label": "26122 Spirit Days",
+     "clientId": "0000000000000000000010004clients",
+     "client": "Northline",
+     "stage": "polish",
+     "stageName": "Polish",
+     "shoots": 0,
+     "next": null,
+     "lists": 1,
+     "docs": 0,
+     "cuts": 2,
+     "updatedAt": 1700000001
+    },
+    {
+     "_id": "000000000000000000010103projects",
+     "label": "26210 Arizona",
+     "clientId": "0000000000000000000010005clients",
+     "client": "4M LC",
+     "stage": "production",
+     "stageName": "Production",
+     "shoots": 1,
+     "next": "2026-10-29",
+     "lists": 1,
+     "docs": 1,
+     "cuts": 1,
+     "updatedAt": 1700000004
+    },
+    {
+     "_id": "000000000000000000010104projects",
+     "label": "Renewals admin",
+     "clientId": null,
+     "client": null,
+     "stage": "discovery",
+     "stageName": "Discovery",
+     "shoots": 0,
+     "next": null,
+     "lists": 0,
+     "docs": 0,
+     "cuts": 0,
+     "updatedAt": 1700000000
+    }
+   ]
+  },
+  "plans.list": [],
+  "products.list": [],
+  "proposals.list": [],
+  "proposals.templates": [],
+  "crm.companies": [],
+  "crm.board": {
+   "deals": [],
+   "stages": []
   }
  },
  "client": {

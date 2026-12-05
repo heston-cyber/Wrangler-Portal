@@ -34,7 +34,7 @@ export default function VerifyPage() {
   return (
     <div className="wsx">
       <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>
-      <header className="wsx-top"><BrandImg name="wordmark" alt="Wrangler Productions" /><span className="wsx-secure"><Icon name="lock" size={14} />Wrangler Sign</span></header>
+      <header className="wsx-top"><BrandImg name="wordmark" alt="WranglerPortal" /><span className="wsx-secure"><Icon name="lock" size={14} />Wrangler Sign</span></header>
       <main className="wsx-main">
         <div className="wsx-card glass">
           <Icon name="sign" size={24} />
@@ -60,7 +60,7 @@ export default function VerifyPage() {
           {file && <p className="caption secondary wsx-small" style={{ overflowWrap: "anywhere" }}>{file.name} · SHA-256 {file.sha}</p>}
         </div>
       </main>
-      <footer className="wsx-foot">Wrangler Productions, a DBA of Hill Creative LLC</footer>
+      <footer className="wsx-foot">WranglerPortal</footer>
     </div>
   );
 }

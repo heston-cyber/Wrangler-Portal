@@ -24,15 +24,21 @@ describe("tools", () => {
     await expect(w.maya.mutation(api.users.setTools, { tools: {} })).rejects.toThrow(/Not allowed/);
     expect((await w.maya.query(api.users.me, {})).tools).toBeUndefined();
   });
-  test("menus saved before Nov 17 fold into the eight tools in three groups", () => {
-    // People → Clients, Docs and Payments → Sales and money, Sent → Messages, Review → Post; older hiding is dropped.
+  test("menus saved before Dec 5 fold into the fourteen tools of the new menu", () => {
+    // People → Clients, Docs and Payments → Sales and Finances, Sent → Messages, Production → Pre pro (its stages join beside it).
     const old = toolsOf({ order: ["sent", "dashboard", "people", "messages", "production", "docs", "payments"], hidden: ["payments", "sent"] });
-    expect(old.order).toEqual(["messages", "work", "calendar", "dashboard", "projects", "production", "clients", "money"]);
-    // Nov 17: Creative planning and Post live inside Production; a menu that hid them (or listed them first) keeps Production.
-    expect(toolsOf({ order: ["post", "creative", "dashboard"], hidden: ["post", "creative"] })).toMatchObject({ hidden: [] });
-    expect(toolsOf({ order: ["dashboard", "creative", "projects"] }).order.slice(4, 6)).toEqual(["production", "projects"]);
-    expect(toolsOf({ order: ["dashboard", "people", "messages", "production", "docs", "payments", "sent"] }).order).toEqual([...TOOLS]); // the old default is the new default
-    expect(old.hidden).toEqual([]);
+    expect(old.order).toEqual(["messages", "work", "calendar", "dashboard", "projects", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"]);
+    // What an old tool being off turned off is off in the new menu.
+    expect(old.hidden).toEqual([]); // hiding Payments or Sent in an older menu is dropped
+    expect(toolsOf({ hidden: ["production"] }).hidden).toEqual(["creative", "prepro", "shoots", "review", "delivery"]);
+    // Review and Creative were tools before Nov 17 too: a menu from then starts them at their default place; one saved since keeps them
+    expect(toolsOf({ order: ["review", "creative", "dashboard", "production"], hidden: ["review"] })).toMatchObject({ hidden: [] });
+    const kept = toolsOf({ order: ["review", "prepro", "dashboard"] }).order;
+    expect(kept.indexOf("review")).toBeLessThan(kept.indexOf("prepro")); // saved since Phase 9: the order counts inside its group
+    expect(toolsOf({ hidden: ["money"] }).hidden).toEqual(["sales", "finances"]);
+    // The previous default order (eight tools) becomes the new default order, Marketing last.
+    expect(toolsOf({ order: ["dashboard", "messages", "work", "calendar", "projects", "production", "clients", "money"] }).order).toEqual([...TOOLS]);
+    expect(TOOLS.at(-1)).toBe("marketing");
     expect(toolsOf({}).order).toEqual([...TOOLS]);
   });
 });

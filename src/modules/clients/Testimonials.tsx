@@ -108,11 +108,11 @@ export default function TestimonialsPage() {
   const shown = (rows ?? []).filter((r) => tab === "all" || (tab === "new" ? !r.read : tab === "can" ? r.permission : !r.permission));
   return (
     <>
-      <TopBar><span className="secondary">People</span><Sep /><a {...linkProps("/clients")}>Clients</a><Sep /><span className="here">Testimonials</span></TopBar>
+      <TopBar><a {...linkProps("/clients/overview")}>Clients</a><Sep /><span className="here">Testimonials</span></TopBar>
       <div className="wp-page tm-list">
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Clients</span>
-          <h1 className="wp-h2">Testimonials.</h1>
+          <h1 className="wp-h2">Testimonials</h1>
           <p className="wp-body">What clients said at the end of a project. Each one is saved for your vault in Dropbox › Apps › Wrangler Review › Testimonials. Use one publicly only when they said you can.</p>
         </div></header>
         <PillTabs<Tab> label="Show" value={tab} onChange={setTab} items={[

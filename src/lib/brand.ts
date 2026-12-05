@@ -7,7 +7,7 @@ import { shade, textOn } from "../../convex/lib/color";
 
 export type Brand = { name: string; accent: string | null; background: string | null; logoUrl: string | null };
 
-const VARS = ["--accent", "--accent-hover", "--accent-tint", "--accent-ring", "--text-accent", "--on-accent", "--surface-base", "--glass-solid"] as const;
+const VARS = ["--accent", "--accent-hover", "--accent-tint", "--accent-ring", "--text-accent", "--on-accent"] as const;
 
 function alpha(hex: string, a: number) {
   const h = hex.replace("#", "");
@@ -27,12 +27,9 @@ export function brandVars(b: Brand | null): Record<string, string> {
     out["--text-accent"] = b.accent;
     out["--on-accent"] = textOn(b.accent).text;
   }
-  if (b.background) {
-    out["--surface-base"] = b.background;
-    // Phase 5f: the solid look (Reduce transparency) is the background lifted a little, as Wrangler's #0b0b0d is its ink
-    // lifted (Glass/solid-fill; Juniper & Ash's juniper-charcoal is matched this way until its value is confirmed)
-    if ((b.accent ?? "").trim().toLowerCase() !== "#ff0000") out["--glass-solid"] = `color-mix(in srgb, ${b.background}, rgb(244, 241, 233) 3%)`;
-  }
+  // Phase 9 (new look): a business's saved background colour no longer repaints the page. The page is white (light) or
+  // #191919 (dark) for everyone, and only the accent is the business's own. (Wrangler's saved background is black, which
+  // would break the light look.) Reported to Heston; the background field in Business settings is kept but unused.
   return out;
 }
 

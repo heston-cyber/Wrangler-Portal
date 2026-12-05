@@ -221,7 +221,7 @@ describe("the gate", () => {
     const { t, ids, me } = await setup();
     await expect(me.mutation(api.shares.create, { target: { kind: "client", client: "Nobody Inc" }, ...base })).rejects.toThrow(/doesn't exist/);
     await expect(me.mutation(api.shares.create, { target: { kind: "project" }, ...base })).rejects.toThrow(/doesn't exist/);
-    expect(await t.query(api.shares.open, { token: "nope" })).toEqual({ state: "missing", label: null });
+    expect(await t.query(api.shares.open, { token: "nope" })).toEqual({ state: "missing", label: null, from: null, logo: null }); // step 6b: a missing link names no business
     void ids;
   });
 });

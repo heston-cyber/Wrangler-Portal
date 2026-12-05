@@ -26,6 +26,10 @@ const starts = (p: string, ...xs: string[]) => xs.some((x) => p === x || p.start
 export function pathNeeds(path: string): Perm[] | "any" | "owner" {
   if (path === "/" || path === "" || starts(path, "/more", "/settings/account", "/settings/security", "/settings/notifications", "/notifications")) return "any"; // Phase 5e step 4: everyone's own bell
   if (starts(path, "/v", "/review", "/register")) return ["review"];
+  if (starts(path, "/pre-pro/docs")) return ["projects"]; // Phase 9: the doc maker, as in Creative planning
+  if (starts(path, "/pre-pro")) return ["production", "shoots", "projects"]; // Phase 9 landing pages: whoever can open one page inside
+  if (starts(path, "/sales")) return ["docs", "clients"];
+  if (starts(path, "/finances")) return ["payments", "reports", "vendorPayments"]; // /budget and /marketing fall to "owner" below
   if (starts(path, "/projects")) return ["projects", "review"];
   if (starts(path, "/activity")) return "owner";
   if (starts(path, "/delivery")) return ["projects"]; // 5n

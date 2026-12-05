@@ -10,7 +10,8 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { BrandImg } from "../../ui/BrandImg";
+import { BrandImg, type OwnLogo } from "../../ui/BrandImg";
+import { legalLine as legalOf } from "../docs/lib/legalLine";
 import { Icon } from "../../ui/Icon";
 import { Avatar, Button, Spinner } from "../../ui/wp";
 import { Menu, MenuItem } from "../../ui/kit";
@@ -24,11 +25,11 @@ import { errText } from "../docs/pages/common";
 type Me = { name: string | null; email: string; role: string | null };
 type Intro = FunctionReturnType<typeof api.guests.intro>;
 type Home = FunctionReturnType<typeof api.guests.home>;
-type Biz = { name: string; legalName: string | null };
+type Biz = { name: string; legalName: string | null; logo?: OwnLogo };
 // Q88 (Nov 4): the access wording Heston approved.
 const ACCESS_LINE = "You can read this call sheet until the day after its shoot.";
 const mdOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
-const legalLine = (b: Biz | null) => (b ? (b.legalName ? `${b.name}, a DBA of ${b.legalName}` : b.name) : "WranglerPortal");
+const legalLine = (b: Biz | null) => (b ? legalOf(b.name, b.legalName) : "WranglerPortal"); // one rule everywhere (a legal name that already names the business stands alone)
 const errMsg = (e: unknown) => { const t = errText(e); return /^Uncaught|\[CONVEX|Server Error/.test(t) || !t ? "Something went wrong. Try again." : t; };
 
 export default function GuestApp({ token }: { token: string | null }) {
@@ -49,7 +50,7 @@ function Center({ children, biz = null }: { children: React.ReactNode; biz?: Biz
   return (
     <div className="wsx gst">
       <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>
-      <header className="wsx-top"><BrandImg name="wordmark" alt="WranglerPortal" /><span className="wsx-secure"><Icon name="lock" size={14} />Secure sign-in</span></header>
+      <header className="wsx-top"><BrandImg name="wordmark" alt={biz?.name ?? "WranglerPortal"} logo={biz?.logo} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure sign-in</span></header>
       <main className="wsx-main">{children}</main>
       <footer className="wsx-foot">{legalLine(biz)} · Questions? Reply to the email that brought you here.</footer>
     </div>

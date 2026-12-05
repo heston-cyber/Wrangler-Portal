@@ -86,7 +86,7 @@ async function projectFor(ctx: MutationCtx, a: { projectId?: Id<"projects">; pro
     if (picked.setClient && client) {
       // Phase 8a review (H2): through the connector, filing an existing project under a client is a move (its people see
       // its cuts and messages, the old shares stop): never done directly there. A new project can still be made under one.
-      if (a.noMove) throw new ConvexError(`"${picked.project.name}" already exists without that client. Filing it under ${client} moves it; Heston does that on the site. Register the video without client.`);
+      if (a.noMove) throw new ConvexError(`"${picked.project.name}" already exists without that client. Filing it under ${client} moves it; the owner does that on the site. Register the video without client.`);
       // Re-review M-c: filing an existing project under a client takes the same switches as Move.
       if (team) await mayMoveProject(ctx, picked.project);
       await moveProjectByName(ctx, picked.project, client);

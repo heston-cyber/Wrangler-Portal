@@ -1,5 +1,6 @@
 // The back-office Home (P1 / Owner / Home, page "S5 · Phase 1"): what needs you today, your clients, and recent
 // activity across Review, Docs and the Inbox.
+import { linkProps } from "../../lib/router";
 import { SetupChecklist } from "../setup/Setup";
 import { CallNeedRow } from "../calls/Calls";
 import { money } from "../payments/common";
@@ -9,7 +10,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { SwRow } from "../settings/SiteWatch";
-import { CreateMenu } from "./CreateMenu";
+import { Icon } from "../../ui/Icon";
 import { Button, ButtonLink, Card, Divider, EmptyState, InboxItem, ListRow, PageHeader, SectionHead, SkeletonRows, StatusChip } from "../../ui/wp";
 import type { IconName } from "../../ui/Icon";
 import { useToast } from "../../ui/kit";
@@ -321,31 +322,34 @@ export default function OwnerHome() {
       </Card>
     ),
     coming_up: (
-      <Card key="coming_up" label="Coming up" head={<SectionHead label="Coming up" count={dash?.comingTotal || undefined} action={<ButtonLink size="sm" variant="ghost" to="/production" iconEnd={false}>Production</ButtonLink>} />}>
+      <section key="coming_up" aria-label="Coming up">
+        <div className="nl-sechead"><b>Coming up</b>{dash?.comingTotal ? <span className="nl-count">{dash.comingTotal}</span> : null}<ButtonLink size="sm" variant="ghost" to="/production" iconEnd={false}>Production</ButtonLink></div>
         {dash === undefined ? <SkeletonRows n={3} />
-          : dash.coming.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "video" }} title="No shoots coming up." />
-          : dash.coming.map((c, i) => (
-            <div key={c._id} className="wp-rowwrap">{i > 0 && <Divider />}
-              {(() => { const b = sheetBits(c, dash.today, true); return ( // Phase 5b step 3: its call sheet
-              <ListRow className="ilead ovact" lead={{ icon: "video" }} to={b.sent ? b.href : `/projects/${c.projectId}`} chevron={b.sent}
-                title={c.client ? `${c.project} · ${c.client}` : c.label}
-                meta={[c.date === dash.today ? "Today" : shootDay(c.date), `Call ${clock(c.call)}`].join(" · ")}
-                chip={b.chip} action={b.action} />); })()}
-            </div>
-          ))}
-      </Card>
+          : dash.coming.length === 0 ? <p className="secondary">No shoots coming up.</p>
+          : <div className="nl-table" style={{ "--cols": "minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr) 120px" } as React.CSSProperties}>
+            <div className="nl-th"><span>Shoot</span><span>When</span><span>Call sheet</span><span /></div>
+            {dash.coming.map((c) => { const b = sheetBits(c, dash.today, true); return (
+              <div key={c._id} className="nl-tr">
+                <a className="nl-main" {...linkProps(b.sent ? b.href : `/projects/${c.projectId}`)}><b>{c.client ? `${c.project} · ${c.client}` : c.label}</b></a>
+                <span className="secondary nl-clip">{[c.date === dash.today ? "Today" : shootDay(c.date), `Call ${clock(c.call)}`].join(" · ")}</span>
+                <span>{b.chip}</span><span className="nl-act">{b.action}</span>
+              </div>); })}
+          </div>}
+      </section>
     ),
     live_edits: (
-      <Card key="live_edits" label="Live edits" head={<SectionHead label="Live edits" count={dash?.tiles.edits || undefined} action={<ButtonLink size="sm" variant="ghost" to="/review" iconEnd={false}>Review</ButtonLink>} />}>
+      <section key="live_edits" aria-label="Live edits">
+        <div className="nl-sechead"><b>Live edits</b>{dash?.tiles.edits ? <span className="nl-count">{dash.tiles.edits}</span> : null}<ButtonLink size="sm" variant="ghost" to="/review" iconEnd={false}>Review</ButtonLink></div>
         {dash === undefined ? <SkeletonRows n={2} />
-          : dash.edits.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "review" }} title="No projects in Production or Polish." />
-          : dash.edits.map((e, i) => (
-            <div key={e._id} className="wp-rowwrap">{i > 0 && <Divider />}
-              <ListRow className="ilead" lead={{ icon: "review" }} to={`/projects/${e._id}`} chevron title={e.label}
-                meta={[e.round ? `Round ${e.round}` : null, e.nextStep ?? (e.next ? `${e.next.label} ${shootDay(e.next.date).replace(/^\w+, /, "")}` : null)].filter(Boolean).join(" · ") || undefined} />
-            </div>
-          ))}
-      </Card>
+          : dash.edits.length === 0 ? <p className="secondary">No projects in Production or Polish.</p>
+          : <div className="nl-table" style={{ "--cols": "minmax(0,1fr) minmax(0,1.2fr)" } as React.CSSProperties}>
+            <div className="nl-th"><span>Project</span><span>Where it stands</span></div>
+            {dash.edits.map((e) => (
+              <div key={e._id} className="nl-tr"><a className="nl-main" {...linkProps(`/projects/${e._id}`)}><b>{e.label}</b></a>
+                <span className="secondary nl-clip">{[e.round ? `Round ${e.round}` : null, e.nextStep ?? (e.next ? `${e.next.label} ${shootDay(e.next.date).replace(/^\w+, /, "")}` : null)].filter(Boolean).join(" · ") || "—"}</span></div>
+            ))}
+          </div>}
+      </section>
     ),
     money: (
       <Card key="money" label="Money this month" head={<SectionHead label="Money this month" action={<ButtonLink size="sm" variant="ghost" to="/payments" iconEnd={false}>Payments</ButtonLink>} />}>
@@ -369,10 +373,22 @@ export default function OwnerHome() {
     <>
     <TopBar><span className="here">Dashboard</span></TopBar>
     <div className="wp-page wp-home pov">
-      <PageHeader title="Dashboard." sub="What needs you today." actions={<><ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink><CreateMenu /></>} />
+      <PageHeader title="Dashboard" sub="What needs you today." actions={<ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink>} />
       <ClaudeWaiting /> {/* Phase 8a: connector requests waiting for the owner's Confirm; nothing when there are none */}
       <SetupChecklist /> {/* Phase 7: a new business only; null for Wrangler and for a team member (setup.state) */}
       {watch && watch.open > 0 && <SiteWatchRow w={watch} />}
+      {dash && dash.coming[0] && (() => { // Phase 9 (D232): the What's next card: the next shoot, with its sheet one press away
+        const c = dash.coming[0]; const b = sheetBits(c, dash.today, true);
+        return (
+          <div className="wp-next" role="region" aria-label="What's next">
+            <span className="bar" aria-hidden />
+            <Icon name="video" size={22} />
+            <div className="tx"><span className="eyebrow">{c.date === dash.today ? "UP NEXT · TODAY" : "UP NEXT"}</span>
+              <strong>{c.client ? `${c.project} · ${c.client}` : c.label}{c.date === dash.today ? " is today" : ""}</strong>
+              <span className="meta">{[c.date === dash.today ? null : shootDay(c.date), `Call ${clock(c.call)}`].filter(Boolean).join(" · ")}</span></div>
+            <ButtonLink variant="primary" to={b.sent ? b.href : `/projects/${c.projectId}`}>{b.sent ? "Open sheet" : "Open shoot"}</ButtonLink>
+          </div>);
+      })()}
       <div className="pov-stats ov-tiles">
         <Tile label="Today" n={dash ? dash.tiles.today : "–"} sub={dash?.tiles.todayFirst ? `${dash.tiles.today === 1 ? "shoot" : "shoots"} · ${dash.tiles.todayFirst.client ?? dash.tiles.todayFirst.project}` : "no shoots"}
           to={dash?.tiles.todayFirst ? `/projects/${dash.tiles.todayFirst.projectId}` : "/production/shoots"} link={dash?.tiles.todayFirst ? "Open shoot" : "See shoots"} />

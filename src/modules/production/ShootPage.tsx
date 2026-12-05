@@ -29,7 +29,7 @@ const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en
 const when = (t: number) => new Date(t).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 function Crumbs({ title }: { title?: string }) {
-  return <TopBar><a {...linkProps("/production")}>Production</a><Sep /><a {...linkProps("/production/shoots")}>Shoots</a>{title && <><Sep /><span className="here">{title}</span></>}</TopBar>;
+  return <TopBar><a {...linkProps("/production/shoots")}>Shoots</a>{title && <><Sep /><span className="here">{title}</span></>}</TopBar>;
 }
 
 export default function ShootPage({ shootId, tab }: { shootId: string; tab: ShootTab }) {

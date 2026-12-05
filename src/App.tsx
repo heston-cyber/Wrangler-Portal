@@ -94,6 +94,12 @@ const ReviewOverview = lazy(() => import("./modules/overviews/Overviews").then((
 const DocsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.DocsOverview })));
 const ProposalsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.ProposalsOverview })));
 const VendorsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.VendorsOverview })));
+const PreProLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.PreProLanding }))); // Phase 9 (D240)
+const SalesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.SalesLanding })));
+const FinancesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.FinancesLanding })));
+const MarketingLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingLanding })));
+const MarketingSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingSoon })));
+const BudgetSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.BudgetSoon })));
 const ProductionOverview = lazy(() => import("./modules/production/Production"));
 const ProductionStage = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionStage })));
 const ProductionDelivery = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionDelivery }))); // D150
@@ -346,7 +352,7 @@ function SignedIn() {
   const team = !!me && me.role === "team" && !!me.team;
   if (!me || (!me.allowed && !team)) {
     return (
-      <SystemPage icon="lock" eyebrow="Wrangler Review" title="Not allowed." body="This account isn't on Wrangler Review's list.">
+      <SystemPage icon="lock" eyebrow="WranglerPortal" title="Not allowed." body="This account isn't on the list for this portal.">
         <Button style={{ alignSelf: "flex-start" }} onClick={() => void signOut()}>Sign out</Button>
       </SystemPage>
     );
@@ -392,6 +398,13 @@ function SignedIn() {
   else if (/^\/sign\/templates\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3] as Id<"wsTemplates">; page = <Suspense fallback={<Loading />}><Builder key={id} mode={{ kind: "template", templateId: id }} /></Suspense>; }
   else if (/^\/sign\/templates\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SignTemplates /></Suspense>;
   else if (path.startsWith("/sign")) page = <Suspense fallback={<Loading />}><SignHome /></Suspense>;
+  else if (/^\/pre-pro\/?$/.test(path)) page = <Suspense fallback={<Loading />}><PreProLanding /></Suspense>;
+  else if (/^\/pre-pro\/docs\/?$/.test(path)) page = <Suspense fallback={<Loading />}><CreativeDocs key={search} /></Suspense>; // the same doc maker as Creative planning
+  else if (/^\/sales\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SalesLanding /></Suspense>;
+  else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
+  else if (/^\/budget\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetSoon /></Suspense>;
+  else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16
   else if (/^\/production\/shoots\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionShoots key={search} /></Suspense>;
@@ -549,7 +562,7 @@ function ClientRoutes({ me }: { me: { name: string | null; email: string } }) {
 // The bare wranglerportal.com (D14, Oct 28): a holding page with Sign in.
 function HoldingPage() {
   return (
-    <SystemPage title="Wrangler Portal" body="Client sign-in for Wrangler Productions.">
+    <SystemPage title="WranglerPortal" body="Sign in to your portal.">
       <a className="btn primary" href="https://app.wranglerportal.com/" style={{ width: "100%" }}>Sign in</a>
     </SystemPage>
   );
@@ -558,7 +571,7 @@ function HoldingPage() {
 // sign.wranglerportal.com without a token: nothing to see.
 function SignHostHome() {
   return (
-    <SystemPage eyebrow="Wrangler Sign" title="Open the signing link from your email." body={<>Open the signing link from your email to review and sign a document from Wrangler Productions. To check a signed copy, go to <a href="/verify" style={{ textDecoration: "underline" }}>sign.wranglerportal.com/verify</a>.</>} />
+    <SystemPage eyebrow="Wrangler Sign" title="Open the signing link from your email." body={<>Open the signing link from your email to review and sign your document. To check a signed copy, go to <a href="/verify" style={{ textDecoration: "underline" }}>sign.wranglerportal.com/verify</a>.</>} />
   );
 }
 

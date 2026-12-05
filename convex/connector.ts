@@ -192,7 +192,7 @@ export const notesFor = internalQuery({
           played_while_talking: n.voice.played,
           said: n.voice.words.map((w) => w.t).join(" "),
           pointing_words: n.voice.pointers.map((p) => ({ word: p.word, frame: p.f, timecode: frameTc(p.f, ver.startTimecode, fps), has_still: Boolean(p.still) })),
-          note: "text is what Heston posted (he may have edited the transcript); said is the raw transcript. Each pointing word is pinned to the frame on screen when he said it.",
+          note: "text is what the owner posted (they may have edited the transcript); said is the raw transcript. Each pointing word is pinned to the frame on screen when they said it.",
         } : null,
         replies: replies.map((r) => ({ author: r.authorName, text: r.text, created: iso(r.createdAt) })),
         link: `${site()}/v/${found.video._id}?version=${ver.number}&note=${n._id}`,
@@ -282,7 +282,7 @@ export const markersFor = internalQuery({
       render: versionInfo(ver),
       placement: [
         "frame is counted from the render's first frame (frame 0). In DaVinci Resolve, timeline.AddMarker(frameId, color, name, note, duration, customData) takes frameId relative to the timeline's start, so a render of the whole timeline maps 1:1.",
-        "Before placing anything, check the timeline matches this render: same frame rate, the timeline's start timecode equals render.start_timecode, and its length equals render.frame_count. If any differ, don't place markers. Tell Heston what differs and ask how to proceed.",
+        "Before placing anything, check the timeline matches this render: same frame rate, the timeline's start timecode equals render.start_timecode, and its length equals render.frame_count. If any differ, don't place markers. Tell the owner what differs and ask how to proceed.",
         "Use custom_data so markers can be matched back to notes later: it holds the note id, or several ids separated by commas. Resolve keeps only one marker per frame, so notes that start on the same frame are already merged into one marker here (note_ids lists them). Place exactly one marker per entry. Colours: Blue = frame, Yellow = range, Green = whole video. Whole-video notes go at frame 0; a merged marker takes the colour of its most specific note (range, then frame, then whole video), so frame 0 is only Green when it holds whole-video notes alone.",
       ],
       markers,

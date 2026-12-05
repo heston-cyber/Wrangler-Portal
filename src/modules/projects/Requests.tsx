@@ -211,7 +211,7 @@ export function ClientRequestPage({ requestId }: { requestId: string }) {
       <div className="wp-page rq-page">
         <header className="pj-head sh-head">
           <span className="wp-eyebrow">File request · {d.place}</span>
-          <h1 className="wp-h2">{d.title.replace(/\.$/, "")}.</h1>
+          <h1 className="wp-h2">{d.title.replace(/\.$/, "")}</h1>
           <span className="sh-sub"><span className="secondary">Requested by {d.owner} · due {shootDay(d.due)}</span>
             {total ? <StatusChip tone="success">Uploaded</StatusChip> : past ? <StatusChip tone="danger">Past due</StatusChip> : <StatusChip tone="warning">Due {shortDay(d.due)}</StatusChip>}</span>
         </header>

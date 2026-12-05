@@ -116,7 +116,7 @@ export const docName = async (ctx: QueryCtx, docId: unknown) => {
   const b = d?.buildId ? await get(ctx, "wsBuilds", d.buildId) : null;
   return d ? `the ${String(d.kind ?? "creative")} doc “${String(b?.title ?? "Creative doc")}”` : "a doc that isn't here";
 };
-const tooMany = (n: number) => { if (n > 200) throw new ConvexError("That's too much to show on one page. Heston does this on the site."); };
+const tooMany = (n: number) => { if (n > 200) throw new ConvexError("That's too much to show on one page. The owner does this on the site."); };
 /** Re-review High-1: what a save changes on a board, item by item (docs named), so nothing goes up unseen. */
 const boardChanges = async (ctx: QueryCtx, a: Args) => {
   const c = await get(ctx, "canvases", a.canvasId);
@@ -154,7 +154,7 @@ const del = (area: Area, f: unknown, does: string, note?: string): Entry => ({ m
 
 const reaches = (a: Args) => a.audience === "client" || a.audience === "vendor" || (typeof a.vendorId === "string" && !!a.vendorId)
   ? "A task for the client or a vendor shows in their portal." : null;
-const MOVE_CLIENT = "Moving a project to another client is done by Heston on the site.";
+const MOVE_CLIENT = "Moving a project to another client is done by the owner on the site.";
 
 
 // ---------- Phase 8c: money ----------
@@ -192,7 +192,7 @@ const quoteLines = async (ctx: QueryCtx, a: Args) => {
   const people = list.map((x) => { const old = rows.find((r) => String(r.email).toLowerCase() === x.email.toLowerCase()); const n = old?.name ?? x.name; return `${n ? `${n} ` : ""}<${x.email}>`; });
   const sends = [
     ...(people.length ? [`Quote email with their own link to ${people.join(", ")}`] : []),
-    ...(a.copyLink === true ? ["a link for Heston to copy and send himself"] : []),
+    ...(a.copyLink === true ? ["a link for the owner to copy and send themselves"] : []),
   ];
   const t = Array.isArray(q.lines) && q.deposit ? quoteTotals({ lines: q.lines, discountCents: q.discountCents, taxPercent: q.taxPercent, deposit: q.deposit }) : null;
   return [
@@ -241,7 +241,7 @@ const proposalSend = async (ctx: QueryCtx, a: Args) => {
   const now = Date.now();
   const named = list.map((x) => { const old = rows.find((r) => String(r.email).toLowerCase() === x.email.toLowerCase()); const n = old?.name ?? x.name;
     return `${n ? `${n} ` : ""}<${x.email}>${old?.stoppedAt ? " (their link was stopped: they get a new one)" : old && now - Number(old.sentAt ?? 0) < 10 * 60_000 ? " (emailed in the last 10 minutes: skipped)" : ""}`; });
-  const sends = [...(named.length ? [`Proposal email with their own link to ${named.join(", ")}`] : []), ...(a.copyLink === true ? ["a link for Heston to copy and send himself"] : [])];
+  const sends = [...(named.length ? [`Proposal email with their own link to ${named.join(", ")}`] : []), ...(a.copyLink === true ? ["a link for the owner to copy and send themselves"] : [])];
   return [
     { label: "Proposal", value: `${String(p.number ?? "")} · ${String(b?.title ?? p.title ?? "")} (the copy already sent)` },
     ...(p.message ? [{ label: "Its message", value: String(p.message) }] : []),
@@ -263,7 +263,7 @@ const briefingSend = async (ctx: QueryCtx, a: Args) => {
     { label: "Briefing", value: `${String(br.shown?.title ?? b?.title ?? "Briefing")} (the copy already shared)` },
     ...(heads.length ? [{ label: "The email lists", value: heads.join("\n") }] : []),
     ...(typeof a.note === "string" && a.note.trim() ? [{ label: "Note", value: a.note.trim() }] : []),
-    { label: "Sends", value: [...(people.length ? [`Briefing email with their own link to ${people.join(", ")}`] : []), ...(a.copyLink === true ? ["a link for Heston to copy"] : [])].join("; and ") },
+    { label: "Sends", value: [...(people.length ? [`Briefing email with their own link to ${people.join(", ")}`] : []), ...(a.copyLink === true ? ["a link for the owner to copy"] : [])].join("; and ") },
   ];
 };
 
@@ -423,7 +423,7 @@ export const ACTIONS: Record<string, Entry> = {
   "shotLists.remove": del("production", shotLists.remove, "Delete a shot list"),
   "releases.forShoot": r("production", releases.forShoot, "A shoot day's releases (who signed what)"),
   "releases.get": r("production", releases.get, "One release and its trail"),
-  "releases.create": c("production", releases.create, "Prepare a release for someone to sign in person (it's signed on Heston's phone, never through Claude)"),
+  "releases.create": c("production", releases.create, "Prepare a release for someone to sign in person (it's signed on the owner's phone, never through Claude)"),
   "releases.markShot": c("production", releases.markShot, "Mark whether a shot needs a release"),
   "releases.remove": del("production", releases.remove, "Delete a release that hasn't been signed"),
   "gear.list": r("production", gear.list, "The gear inventory"),
@@ -491,7 +491,7 @@ export const ACTIONS: Record<string, Entry> = {
   "briefings.deleteDraft": del("crew", briefings.deleteDraft, "Delete a briefing that hasn't been sent"),
 
   // ---- work (tasks) ----
-  "work.mine": r("work", work.mine, "Heston's own tasks"),
+  "work.mine": r("work", work.mine, "The owner's own tasks"),
   "work.all": r("work", work.all, "Every task"),
   "work.forProject": r("work", work.forProject, "A project's tasks"),
   "work.get": r("work", work.get, "One task with its subtasks"),
@@ -543,7 +543,7 @@ export const ACTIONS: Record<string, Entry> = {
   "canvas.setRole": c("creative", canvas.setRole, "Change what a person a canvas is shared with can do (letting them edit is an ask)", { askWhen: (a) => (a.role === "edit" ? "Letting someone outside the business edit the board." : null) }),
   "canvas.removePerson": c("creative", canvas.removePerson, "Stop sharing a canvas with a person"),
   "canvas.stopSharing": c("creative", canvas.stopSharing, "Stop sharing a canvas with everyone"),
-  "canvas.addPerson": ask("creative", canvas.addPerson, "Share a canvas with a person", "They get their own link to the canvas (Heston copies it to them)."),
+  "canvas.addPerson": ask("creative", canvas.addPerson, "Share a canvas with a person", "They get their own link to the canvas (The owner copies it to them)."),
   "canvas.setLink": c("creative", canvas.setLink, "Turn a canvas's view link off or on (on is an ask)", { askWhen: (a) => (a.on === true ? "Turning the link on lets anyone with it see the canvas." : null) }),
   "canvas.remove": del("creative", canvas.remove, "Delete a canvas"),
 
@@ -607,7 +607,7 @@ export const ACTIONS: Record<string, Entry> = {
       return [...l, { label: "Sends", value: to ? `Invoice email with its pay link to ${to}` : "Nothing (it isn't here)" }];
     },
   }),
-  "invoices.voidInvoice": ask("money", invoices.voidInvoice, "Void an invoice", "It's voided in Stripe: it can't be paid any more. Money already paid isn't refunded (Heston refunds on the site).", {
+  "invoices.voidInvoice": ask("money", invoices.voidInvoice, "Void an invoice", "It's voided in Stripe: it can't be paid any more. Money already paid isn't refunded (The owner refunds on the site).", {
     onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Sends", value: "No email" }],
   }),
   "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
@@ -631,7 +631,7 @@ export const ACTIONS: Record<string, Entry> = {
   "quotes.voidQuote": ask("money", quotes.voidQuote, "Void a quote", "It can't be accepted any more; its page says it was voided."),
   "plans.list": r("money", plans.list, "Subscription plans"),
   "plans.get": r("money", plans.get, "One plan"),
-  "subscriptions.list": r("money", subscriptions.list, "Subscriptions (starting, changing, pausing and cancelling them are Heston's own buttons on the site)"),
+  "subscriptions.list": r("money", subscriptions.list, "Subscriptions (starting, changing, pausing and cancelling them are the owner's own buttons on the site)"),
   "subscriptions.get": { ...r("money", subscriptions.get, "One subscription (its link stays on the site)"), hide: ["link", "url", "hostedUrl"] },
   "subscriptions.failRules": r("money", subscriptions.failRules, "What happens when a subscription payment fails"),
   "payments.settings": r("money", payments.settings, "Whether Stripe is connected and ready (never its keys)"),
@@ -641,7 +641,7 @@ export const ACTIONS: Record<string, Entry> = {
   "vendorPayments.approve": ask("money", vendorPayments.approve, "Approve a vendor's invoice", "It goes in the project's Ledger as a cost.", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was approved") }),
   "vendorPayments.decline": ask("money", vendorPayments.decline, "Decline a vendor's invoice", "", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was declined") }),
   "vendorPayments.markPaid": ask("money", vendorPayments.markPaid, "Record that a vendor was paid (another way: no money moves here)", "It's recorded as paid and counts toward their 1099 total.", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was paid") }),
-  "vendorPayouts.status": r("money", vendorPayouts.status, "Whether Pay in portal is set up (paying is Heston's own button)"),
+  "vendorPayouts.status": r("money", vendorPayouts.status, "Whether Pay in portal is set up (paying is the owner's own button)"),
   "vendorPayouts.forInvoice": r("money", vendorPayouts.forInvoice, "Whether a vendor invoice can be paid in the portal"),
   "vendorPayouts.askSetup": ask("money", vendorPayouts.askSetup, "Ask a vendor to set up direct deposit", "The vendor gets an email asking them to add their bank on Stripe's form."),
   "reports.page": r("money", reports.page, "Reports: revenue, profit by project, outstanding, lead to job, vendor costs"),
@@ -652,7 +652,7 @@ export const ACTIONS: Record<string, Entry> = {
   "footage.stop": ask("money", footage.stop, "Stop a project's raw footage storage", "A paid storage plan ends: no renewal is drafted, and it leaves the client's page."),
   "footage.markDone": ask("money", footage.markDone, "Mark the raw footage deleted or moved", "Once it's marked, a late storage payment can only be refunded, not kept."),
   "footage.reinstate": ask("money", footage.reinstate, "A storage invoice paid late: keep the payment and the footage for a year", "The client's card says it's kept until the new date."),
-  "footage.dismissLatePaid": ask("money", footage.dismissLatePaid, "A storage invoice paid late: mark it to refund (Heston refunds on the site)", "Closing it takes away the reminder that a refund is owed."),
+  "footage.dismissLatePaid": ask("money", footage.dismissLatePaid, "A storage invoice paid late: mark it to refund (The owner refunds on the site)", "Closing it takes away the reminder that a refund is owed."),
   "delivery.setTerm": ask("money", delivery.setTerm, "Change how long a delivery is kept and its renewal price", "A later date can open an ended delivery again; a date within 30 days can show the client the renewal offer; an earlier one ends it sooner; the price is what the client sees."),
   "delivery.renewal": ask("money", delivery.renewal, "Choose what happens when a delivery's year ends", "Offering a renewal tells the client, with Renew and pay in their portal."),
   "delivery.renewed": ask("money", delivery.renewed, "Mark a delivery renewed", "It's kept another year (and opens again if it had ended), whether or not it was paid."),
@@ -674,12 +674,12 @@ export const ACTIONS: Record<string, Entry> = {
   "crm.closeDeal": c("sales", crm.closeDeal, "Close a deal (won or lost)"),
   "crm.addFollowUp": c("sales", crm.addFollowUp, "Add a follow-up"),
   "crm.doneFollowUp": c("sales", crm.doneFollowUp, "Mark a follow-up done (removing one, or confirming Claude's draft, is an ask)", {
-    askWhen: (a) => (a.remove === true ? "It deletes the follow-up." : a.confirm === true ? "A follow-up Claude drafted counts once Heston confirms it." : null),
+    askWhen: (a) => (a.remove === true ? "It deletes the follow-up." : a.confirm === true ? "A follow-up Claude drafted counts once the owner confirms it." : null),
   }),
   "crm.saveEstimate": c("sales", crm.saveEstimate, "Save an estimate (the first one for a lead with no company is an ask)", { outside: leadFiling }),
   // 8c review L3 (D67): a ledger entry from Claude counts only once Heston confirms it.
   "crm.logEntry": ask("sales", crm.logEntry, "Log hours or a cost in a project's ledger", "It counts in the project's profit at once."),
-  "crm.entryAction": ask("sales", crm.entryAction, "Confirm or remove a draft ledger entry", "A draft entry counts only once Heston confirms it."),
+  "crm.entryAction": ask("sales", crm.entryAction, "Confirm or remove a draft ledger entry", "A draft entry counts only once the owner confirms it."),
   "proposals.list": r("sales", proposals.list, "Proposals"),
   "proposals.get": { ...r("sales", proposals.get, "One proposal, who it went to, opens and answers (its links stay on the site)"), hide: ["link", "linkUrl", "ip", "userAgent"] },
   "proposals.templates": r("sales", proposals.templates, "Proposal templates"),
@@ -692,7 +692,7 @@ export const ACTIONS: Record<string, Entry> = {
   "proposals.saveAnswers": c("sales", proposals.saveAnswers, "Save a proposal's questionnaire answers"),
   "proposals.finish": c("sales", proposals.finish, "Finish the questionnaire (Draft with Claude)", {
     // 8c review L4: never take over a proposal Heston is writing himself.
-    outside: async (ctx, a) => { const p = await get(ctx, "proposals", a.proposalId); return p && p.status === "draft" && !p.filling ? "Heston is writing this proposal himself: handing it to Claude replaces what he's written." : null; },
+    outside: async (ctx, a) => { const p = await get(ctx, "proposals", a.proposalId); return p && p.status === "draft" && !p.filling ? "The owner is writing this proposal themselves: handing it to Claude replaces what they've written." : null; },
   }),
   "proposals.fillInstead": c("sales", proposals.fillInstead, "Fill the proposal in by hand instead"),
   "proposals.dismissDrafted": c("sales", proposals.dismissDrafted, "Clear the “Drafted by Claude” banner"),
@@ -703,7 +703,7 @@ export const ACTIONS: Record<string, Entry> = {
   "proposals.newLink": ask("sales", proposals.newLink, "Make a new link for a proposal", "The old link stops; the new one opens the proposal to anyone who has it."),
   "proposals.setLinkExpiry": ask("sales", proposals.setLinkExpiry, "Change when a proposal's links stop working", "A later date, or none, lets everyone who has a link read it again."),
   "proposals.withdraw": ask("sales", proposals.withdraw, "Withdraw a proposal", "Its page says it was withdrawn."),
-  "proposals.resetQuestionnaire": del("sales", proposals.resetQuestionnaire, "Put the questionnaire back to Wrangler's set"),
+  "proposals.resetQuestionnaire": del("sales", proposals.resetQuestionnaire, "Put the questionnaire back to the starting set"),
   "proposals.deleteDraft": del("sales", proposals.deleteDraft, "Delete a draft proposal"),
 
   // ---- Phase 8d: clients and their people, messages, booking calls, review links, kickoff briefs, file requests ----
@@ -752,7 +752,7 @@ export const ACTIONS: Record<string, Entry> = {
   "briefs.send": ask("clients", briefs.send, "Send a project's kickoff brief", "The client gets the kickoff brief to fill in.", { shows: briefQuestions }),
   "briefs.sendDraft": ask("clients", briefs.sendDraft, "Send a kickoff brief draft", "The client gets the kickoff brief to fill in.", { shows: briefQuestions }),
   "briefs.remind": ask("clients", briefs.remind, "Remind the client about their kickoff brief", "The client gets a reminder."),
-  "briefs.resetSettings": del("clients", briefs.resetSettings, "Put the kickoff brief's questions back to Wrangler's set"),
+  "briefs.resetSettings": del("clients", briefs.resetSettings, "Put the kickoff brief's questions back to the starting set"),
   "fileRequests.forProject": r("clients", fileRequests.forProject, "A project's file requests"),
   "fileRequests.create": c("clients", fileRequests.create, "Make a file request with no project yet (one for a project is an ask)", { askWhen: (a) => (typeof a.projectId === "string" && a.projectId ? "A file request for a project opens the upload page to its people, and its reminders email them." : null) }),
   "fileRequests.setStatus": c("clients", fileRequests.setStatus, "Close a file request (reopening is an ask)", { askWhen: (a) => (a.status === "open" ? "Reopening a file request opens its upload page again and restarts its reminders." : null) }),
@@ -760,7 +760,7 @@ export const ACTIONS: Record<string, Entry> = {
   "proposals.send": ask("sales", proposals.send, "Send a proposal again, or to more people", "Each person gets their own link to read and accept it.", { onPage: true, refuse: noFile, shows: proposalSend }),
   "briefings.share": ask("crew", briefings.share, "Share a briefing with more people", "Each person gets their own link to read it.", { onPage: true, refuse: noFile, shows: briefingSend }),
   "pageText.get": r("creative", pageText.get, "A creative doc's or briefing's text, as page markdown"),
-  "pageText.write": c("creative", pageText.write, "Write a creative doc's or briefing's text (page markdown; the shared copy changes only when Heston shares again; a new title on a shared one is an ask)", { outside: sharedTitle }),
+  "pageText.write": c("creative", pageText.write, "Write a creative doc's or briefing's text (page markdown; the shared copy changes only when the owner shares again; a new title on a shared one is an ask)", { outside: sharedTitle }),
 
   // ---- settings ----
   "business.settings": r("settings", business.settings, "Business settings: name, legal name, email name, reply-to, look"),
@@ -779,8 +779,8 @@ export const ACTIONS: Record<string, Entry> = {
   "footage.saveSettings": ask("settings", footage.saveSettings, "Change the raw footage offer and its price", "The offer and price go to clients from then on."),
   "subscriptions.setFailRule": ask("settings", subscriptions.setFailRule, "Choose what happens when a subscription payment fails for good", "Cancelling ends a client's subscription without asking you each time."),
   "subscriptions.setClientFailRule": ask("settings", subscriptions.setClientFailRule, "Choose what happens for one client when their subscription payment fails", "Cancelling ends their subscription without asking you each time."),
-  "notifications.owner": r("settings", notifications.owner, "Which emails Heston gets"),
-  "notifications.setOwner": c("settings", notifications.setOwner, "Turn one of Heston's emails on (turning one off is an ask)", { askWhen: (a) => (a.on === false ? "Heston stops getting that email." : null) }),
+  "notifications.owner": r("settings", notifications.owner, "Which emails the owner gets"),
+  "notifications.setOwner": c("settings", notifications.setOwner, "Turn one of the owner's emails on (turning one off is an ask)", { askWhen: (a) => (a.on === false ? "The owner stops getting that email." : null) }),
   "prefs.mine": r("settings", prefs.mine, "The menu order, Dashboard cards and other choices"),
   "prefs.set": c("settings", prefs.set, "Change the menu order, Dashboard cards or another choice"),
   "calendar.settings": r("settings", calendarMod.settings, "The Google Calendar connection"),
@@ -801,7 +801,7 @@ export const ACTIONS: Record<string, Entry> = {
   "help.list": r("settings", help.list, "Help guides"),
   "help.guide": r("settings", help.guide, "One help guide"),
   "help.edit": c("settings", help.edit, "Start editing a help guide"),
-  "help.reset": del("settings", help.reset, "Put a help guide back to Wrangler's"),
+  "help.reset": del("settings", help.reset, "Put a help guide back to the original version"),
   "siteWatch.report": r("settings", siteWatch.report, "Site watch: what it found"),
   "siteWatch.finding": r("settings", siteWatch.finding, "One Site watch finding"),
   "siteWatch.summary": r("settings", siteWatch.summary, "Site watch in a line"),
@@ -819,12 +819,12 @@ export const ACTIONS: Record<string, Entry> = {
   "activity.feed": r("home", activity.feed, "Recent activity (who watched, read, signed)"),
   "activity.recent": r("home", activity.recent, "The latest activity"),
   "auditLog.list": r("home", auditLog.list, "The Activity log (Settings): who changed what"),
-  "bell.feed": r("home", bell.feed, "Heston's notifications"),
+  "bell.feed": r("home", bell.feed, "The owner's notifications"),
   "bell.unread": r("home", bell.unread, "How many notifications are unread"),
-  "bell.prefs": { ...r("home", bell.prefs, "Which notifications Heston gets"), hide: ["endpoint", "endpoints", "keys"] },
+  "bell.prefs": { ...r("home", bell.prefs, "Which notifications the owner gets"), hide: ["endpoint", "endpoints", "keys"] },
   "bell.markRead": c("home", bell.markRead, "Mark a notification read"),
   "bell.markAllRead": c("home", bell.markAllRead, "Mark every notification read"),
-  "bell.setPref": c("home", bell.setPref, "Turn a kind of notification on (turning one off is an ask)", { askWhen: (a) => (a.bell === false || a.phone === false ? "Heston stops getting those notifications." : null) }),
+  "bell.setPref": c("home", bell.setPref, "Turn a kind of notification on (turning one off is an ask)", { askWhen: (a) => (a.bell === false || a.phone === false ? "The owner stops getting those notifications." : null) }),
 
   // ---- photos and files (from site_upload) ----
   "gear.setPhoto": c("production", gear.setPhoto, "Set a gear item's photo (one site_upload made)"),
@@ -839,7 +839,7 @@ export const AREAS: Record<Area, string> = {
   work: "Work: tasks, to-do lists, templates",
   creative: "Creative planning: creative docs and their text (pageText), canvases and mood boards, brand kits",
   delivery: "Delivery: folders, albums, files, publishing",
-  money: "Money: invoices (drafts; sending and voiding ask), quotes, plans and subscriptions (read), vendor invoices, reports, raw footage storage. Claude never pays, charges or refunds: Heston does on the site",
+  money: "Money: invoices (drafts; sending and voiding ask), quotes, plans and subscriptions (read), vendor invoices, reports, raw footage storage. Claude never pays, charges or refunds: The owner does on the site",
   sales: "Sales: the pipeline, follow-ups, estimates, the job ledger, proposals (a first send is on the site; sending again or to more people asks)",
   clients: "Clients: their people and portal invites, messages, booking calls, testimonials, review links, kickoff briefs, file requests",
   settings: "Settings: the business, brand kit, pricing, Delivery and storage offers, notifications, menu and Dashboard, calendar, team and roles, help guides, Site watch (never sign-in, passwords, connector keys, exports or deleting the business)",

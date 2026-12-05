@@ -40,7 +40,7 @@ export default function ProductsPage() {
   );
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Products</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Products</span></TopBar>
       <div className="wp-page inv-list">
         <PageHeader title="Products." sub="Your Stripe product library: items you add to invoices and quotes in one tap."
           actions={<>
@@ -102,7 +102,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
         <a className="btn ghost" {...linkProps("/payments/products")}>Cancel</a>
         <Button variant="primary" onClick={() => void doSave()} loading={busy === "save"} disabled={!name.trim()}>Save product</Button>
       </>}>
-        <span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/products")}>Products</a><Sep /><span className="here">{title}</span>
+        <a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/products")}>Products</a><Sep /><span className="here">{title}</span>
       </TopBar>
       <div className="wp-page inv-edit">
         <header className="wp-pagehead"><div className="txt"><span className="wp-eyebrow">{productId ? (existing?.archived ? "Archived product" : "Product") : "New product"}</span>

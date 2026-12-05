@@ -26,7 +26,7 @@ export function CenterCard({ children, wide }: { children: React.ReactNode; wide
     </div>
   );
 }
-export const CardLogo = () => <span className="wp-logo"><span className="rec" aria-hidden /><img src={wpLogo} alt="Wrangler Productions" /></span>;
+export const CardLogo = () => <span className="wp-logo"><span className="rec" aria-hidden /><img src={wpLogo} alt="WranglerPortal" /></span>;
 
 export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }: { invitedEmail?: string | null; note?: React.ReactNode; owner?: boolean; vendor?: boolean; have?: boolean }) {
   const { signIn } = useAuthActions();
@@ -44,7 +44,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
   const [expired, setExpired] = useState(false); // Phase 7 (D134, frame 753:1687): the invite ran out
   const explain = (msg: string, f: Flow) => {
     if (/invite has expired/i.test(msg)) { setExpired(true); return "This invite has expired."; }
-    if (/invited/i.test(msg)) return "This email hasn't been invited to Wrangler Review. Ask the person who shared with you to invite it.";
+    if (/invited/i.test(msg)) return "This email hasn't been invited to WranglerPortal. Ask the person who shared with you to invite it.";
     if (/valid email/i.test(msg)) return "Enter a valid email.";
     if (/10 characters/.test(msg)) return "Use at least 10 characters for the password.";
     if (/Invalid code|Could not verify code|expired/i.test(msg)) return "That code didn't match, or it's older than 10 minutes. Ask for a new one.";
@@ -65,7 +65,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
       if (flow === "signUp") {
         const can = await convex.query(api.clients.canSignUp, { email: mail });
         if (!can.ok && can.reason === "expired") { setExpired(true); return; }
-        if (!can.ok) { setError(can.reason === "invalid" ? "Enter a valid email." : "This email hasn't been invited to Wrangler Review. Ask the person who shared with you to invite it."); return; }
+        if (!can.ok) { setError(can.reason === "invalid" ? "Enter a valid email." : "This email hasn't been invited to WranglerPortal. Ask the person who shared with you to invite it."); return; }
       }
       if (flow === "signIn" || flow === "signUp") {
         fd.set("flow", flow);
@@ -104,7 +104,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
     finally { setBusy(false); }
   }
   if (locked !== null) return (
-    <Curtain legal="Wrangler Productions, a DBA of Hill Creative LLC">
+    <Curtain legal="WranglerPortal">
       <div className="wsx-card glass team-join">
         <span className="wp-eyebrow">Sign in</span>
         <h1 className="headline">Too many tries</h1>
@@ -145,7 +145,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
         {flow === "signUp" && invitedEmail && owner && <>
           <span className="ob-prog" aria-label="Step 1 of 6"><i className="on" /><i /><i /><i /><i /><i /></span>
           <span className="wp-small secondary">Step 1 of 6 · Sign in</span>
-          <span className="wp-eyebrow">Heston Hill invited you</span>
+          <span className="wp-eyebrow">You have been invited</span>
           <p className="wp-body">Set up your business on WranglerPortal: a portal for your clients (review, sign, pay) and a back office for you. Setup takes about 15 minutes; you can finish later.</p>
           <p className="wp-small secondary">You'll create a password. We email a 6-digit code once, to confirm your email. Free while WranglerPortal is in beta. Before paid plans start, you choose a plan or export your data.</p>
         </>}

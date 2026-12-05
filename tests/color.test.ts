@@ -20,7 +20,7 @@ describe("colour", () => {
     expect(brandVars({ name: "W", accent: null, background: null, logoUrl: null })).toEqual({}); // Wrangler: no overrides
     const v = brandVars({ name: "J", accent: "#4B7BE5", background: "#0B1020", logoUrl: null });
     expect(v["--accent"]).toBe("#4B7BE5");
-    expect(v["--surface-base"]).toBe("#0B1020");
+    expect(v["--surface-base"]).toBeUndefined(); // Phase 9: the page colour is the new look's, not a business's background
     expect([LIGHT_TEXT, DARK_TEXT]).toContain(v["--on-accent"]);
   });
 });
