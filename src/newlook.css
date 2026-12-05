@@ -441,3 +441,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .nl-siderow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-hairline); font: 400 14px/20px var(--font-body); }
 .nl-stackcol { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .wp-page.land .nl-two { grid-template-columns: minmax(0, 1fr) 340px; }
+
+/* Top-level menu items wear the serif (Heston, Dec 5); sub menus and recent pages stay sans */
+.wp-side .wp-nav .t, .wp-side .wp-nav > span:not(.wp-soon):not(.badge) { font-family: var(--font-serif); font-size: 18px; line-height: 20px; font-weight: 400; letter-spacing: 0; }
+.wp-side .wp-sub, .wp-side .wp-sub span, .wp-side .wp-recent, .wp-side .wp-recent span { font-family: var(--font-body); }
