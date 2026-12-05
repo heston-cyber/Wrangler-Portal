@@ -1,0 +1,276 @@
+/* Wrangler Portal, Phase 9 (Heston, Dec 5): the new look. Notion's light look with Wrangler red as the accent, and a
+   matching dark look. Loaded last, so it re-colours the whole app through the tokens first and then restyles the shared
+   parts. Source: the Figma kit "S8 · Design kit · new look" (variables "New look (D219)", Light and Dark modes).
+   What went: the glass, the glow, the gradients, the background scene and the card shadows. What stayed: today's type
+   families (serif headings, Industry on labels and buttons, Inter for reading text; Heston, Dec 5).
+   Light and Dark come from Settings › Appearance (Light, Dark or System; src/lib/theme.ts sets html[data-theme]). */
+
+/* ---------- tokens: light ---------- */
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --paper: 55, 53, 47;   /* the text colour, as channels: every old rgba(var(--paper), x) overlay is now a tint of ink */
+  --ink: 15, 15, 15;     /* scrims and shadows */
+
+  /* surfaces */
+  --surface-base: #ffffff;       /* page */
+  --surface-band: transparent;
+  --surface-card: #ffffff;       /* cards and stat tiles: white with a 1px line */
+  --surface-block: #f7f6f3;      /* What's next card, callouts, link rows */
+  --surface-block-hover: #efefed;
+  --surface-inset: #f1f1ef;
+  --surface-raised: #ffffff;
+  --surface-float: #ffffff;      /* menus, dialogs, the phone tab bar */
+  --surface-media: #efefed;
+  --surface-overlay: rgba(15, 15, 15, .4);
+  --sidebar-bg: #f7f7f5;
+  --field-bg: #ffffff;
+  --fill-chip: #f1f1ef;
+  --fill-chip-hover: #e9e9e7;
+  --fill-glass: #ffffff;
+  --fill-glass-strong: #ffffff;
+  --glass-solid: #ffffff;
+  --glass-solid-edge: #e9e9e7;
+  --glass-contrast-edge: #bdbbb5;
+  --wave-bg: #f1f1ef;
+
+  /* lines */
+  --border-faint: #f1f1ef;
+  --border-hairline: #e9e9e7;
+  --border-strong: #dadad6;
+  --border-heavy: #bdbbb5;
+  --border-glass: #e9e9e7;
+  --button-secondary-border: #dadad6;
+
+  /* text */
+  --text-primary: #37352f;
+  --text-muted: #5f5e5b;
+  --text-secondary: #787774;
+  --text-faint: #a5a29c;
+  --text-success: #448361;
+  --text-warning: #8d4e17;
+  --text-danger: #9f2f2d;
+  --status-success-tint: #edf3ec;
+  --status-warning-tint: #fbecdd;
+  --status-danger-tint: #fdebec;
+  --status-neutral-tint: #f1f1ef;
+
+  /* tags: background / text */
+  --tag-red-bg: #fdebec;    --tag-red-fg: #9f2f2d;
+  --tag-orange-bg: #fbecdd; --tag-orange-fg: #8d4e17;
+  --tag-green-bg: #edf3ec;  --tag-green-fg: #448361;
+  --tag-gray-bg: #f1f1ef;   --tag-gray-fg: #5f5e5b;
+  --tag-blue-bg: #e7f3f8;   --tag-blue-fg: #337ea9;
+
+  /* the accent: Wrangler red; lib/brand.ts replaces these for another business */
+  --accent: #e10600;
+  --accent-hover: #c70500;
+  --accent-deep: #b80500;
+  --accent-tint: #fdeaea;
+  --accent-ring: rgba(225, 6, 0, .55);
+  --text-accent: #e10600;   /* red text: links, the current menu item and tab */
+  --on-accent: #ffffff;
+
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .08);
+}
+
+/* ---------- tokens: dark ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: 230, 230, 229;
+  --ink: 0, 0, 0;
+
+  --surface-base: #191919;
+  --surface-band: transparent;
+  --surface-card: #252525;
+  --surface-block: #252525;
+  --surface-block-hover: #2c2c2c;
+  --surface-inset: #252525;
+  --surface-raised: #252525;
+  --surface-float: #252525;
+  --surface-media: #2c2c2c;
+  --surface-overlay: rgba(0, 0, 0, .6);
+  --sidebar-bg: #202020;
+  --field-bg: #252525;
+  --fill-chip: #2c2c2c;
+  --fill-chip-hover: #373737;
+  --fill-glass: #252525;
+  --fill-glass-strong: #252525;
+  --glass-solid: #252525;
+  --glass-solid-edge: #2f2f2f;
+  --glass-contrast-edge: #6f6e6b;
+  --wave-bg: #202020;
+
+  --border-faint: #262626;
+  --border-hairline: #2f2f2f;
+  --border-strong: #3d3d3d;
+  --border-heavy: #5a5a5a;
+  --border-glass: #2f2f2f;
+  --button-secondary-border: #3d3d3d;
+
+  --text-primary: #e6e6e5;
+  --text-muted: #b5b4b1;
+  --text-secondary: #9b9a97;
+  --text-faint: #6f6e6b;
+  --text-success: #7bc09a;
+  --text-warning: #e7a971;
+  --text-danger: #f0a59c;
+  --status-success-tint: #243d30;
+  --status-warning-tint: #4a3523;
+  --status-danger-tint: #4e2c29;
+  --status-neutral-tint: #373737;
+
+  --tag-red-bg: #4e2c29;    --tag-red-fg: #f0a59c;
+  --tag-orange-bg: #4a3523; --tag-orange-fg: #e7a971;
+  --tag-green-bg: #243d30;  --tag-green-fg: #7bc09a;
+  --tag-gray-bg: #373737;   --tag-gray-fg: #c7c7c7;
+  --tag-blue-bg: #22394a;   --tag-blue-fg: #7cb4db;
+
+  --accent: #e10600;        /* red fills (buttons) stay the same */
+  --accent-hover: #c70500;
+  --accent-deep: #b80500;
+  --accent-tint: #3a1c1a;
+  --accent-ring: rgba(255, 107, 97, .6);
+  --text-accent: #ff6b61;   /* red text on dark is lighter */
+  --on-accent: #ffffff;
+
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+
+/* ---------- tokens: both ---------- */
+:root {
+  /* no glow, no glass, no card shadows */
+  --glow-faint: transparent; --glow-soft: transparent; --glow-medium: transparent; --glow-strong: transparent;
+  --glow-button: 0 0 0 0 transparent; --glow-wire: 0 0 0 0 transparent; --glow-text: 0 0 0 0 transparent; --glow-dot: 0 0 0 0 transparent;
+  --glow-icon: drop-shadow(0 0 0 transparent);
+  --blur-glass: none; --blur-glass-clear: none;
+  --glass-fill: linear-gradient(var(--surface-float), var(--surface-float));
+  --glass-edge: linear-gradient(var(--border-hairline), var(--border-hairline));
+  --card-fill: var(--surface-card); --card-edge: var(--border-hairline); --card-shadow: 0 0 0 0 transparent;
+
+  /* shape: 4 tags, 6 buttons and fields, 8 cards and menus, pills for filters and avatars */
+  --radius-sm: 6px; --radius-md: 6px; --radius-card: 8px; --radius-lg: 8px; --radius-xl: 8px; --radius-pill: 999px;
+  --control-sm: 28px; --control-md: 32px; --control-lg: 40px;
+  --sidebar-w: 240px;
+
+  /* type sizes: the kit's scale, in today's families */
+  --fs-text-regular: 14px; --lh-regular: 21px; --lh-regular-medium: 20px;
+  --fs-text-small: 13px;   --lh-small: 18px;   --lh-small-medium: 18px;
+  --fs-label: 12px; --lh-label: 16px; --fs-label-small: 11px; --lh-label-small: 14px;
+  --fs-button: 14px;
+  --fs-body: 14px; --fs-caption: 13px; --fs-small: 12px;
+  --fs-h2: 28px; --lh-h2: 32px; --fs-h3: 20px; --lh-h3: 26px; --fs-h4: 16px; --lh-h4: 22px; --fs-h5: 15px; --lh-h5: 20px;
+  --fs-h1: 32px; --lh-h1: 36px; --fs-number: 28px; --lh-number: 32px;
+}
+
+/* ---------- the scene and the glass are gone ---------- */
+.wp-light, .d1-light { display: none !important; }
+*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.glass::before { display: none; }
+.wp-icon { color: var(--text-secondary); filter: none; }
+.wp-icon.plain { filter: none; }
+.wp-badge, .wp-dot, .wp-logo .rec { box-shadow: none; }
+
+/* cards and stat tiles: white (or #252525) with a 1px line and no shadow */
+.glass, .panel, .note, .vcard, .rect, .regwrap, .nextrender, .ws-card, .ws-hubcard, .wst-card, .wst-clause, .ws-sigform, .ws-sigcard,
+.wsx-card, .ws-note, .ehead, .drop, .wp-card {
+  background-color: var(--surface-card); background-image: none;
+  box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-card);
+}
+
+/* ---------- buttons ---------- */
+.btn { border-radius: var(--radius-md); border-color: var(--button-secondary-border); background: var(--surface-base); font-size: var(--fs-button); padding: 0 14px; }
+.btn:hover { background: var(--surface-block-hover); }
+.btn:active:not(:disabled) { background: var(--surface-block-hover); }
+.btn.primary, .btn.on { background: var(--accent); border-color: transparent; color: var(--on-accent); box-shadow: none; }
+.btn.primary:hover:not(:disabled), .btn.on:hover:not(:disabled) { background: var(--accent-hover); box-shadow: none; }
+.btn.primary:active:not(:disabled) { background: var(--accent-deep); }
+.btn.primary:focus-visible { outline-color: var(--accent-ring); }
+.btn.ghost, .btn.cream { background: transparent; border-color: transparent; padding: 0 12px; }
+.btn.ghost:hover { background: var(--surface-block-hover); }
+.btn.danger { border-color: var(--tag-red-fg); color: var(--text-danger); background: var(--surface-base); }
+.btn.danger:hover { background: var(--status-danger-tint); }
+.btn.sm { padding: 0 10px; font-size: 13px; }
+.btn.lg { padding: 0 18px; border-radius: var(--radius-md); }
+.btn .wp-icon { width: 16px; height: 16px; color: currentColor; }
+.btn.primary .wp-icon, .btn.on .wp-icon { color: var(--on-accent); }
+.icon-btn { width: var(--control-md); height: var(--control-md); border-radius: var(--radius-md); color: var(--text-secondary); }
+.icon-btn:hover { background: var(--surface-block-hover); color: var(--text-primary); }
+.icon-btn .wp-icon { width: 18px; height: 18px; color: currentColor; }
+.icon-btn.on { background: var(--accent-tint); border-color: transparent; color: var(--text-accent); }
+.icon-btn.touch { width: 44px; height: 44px; }
+
+/* ---------- fields ---------- */
+.input { background: var(--field-bg); border-color: var(--border-strong); border-radius: var(--radius-md); font-size: var(--fs-text-regular); padding: 0 10px 0 12px; }
+.input:hover:not(:disabled):not(:focus) { border-color: var(--border-heavy); }
+.input:focus { border-color: var(--text-accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.input.sm { border-radius: var(--radius-md); }
+select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23787774' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.check .box { border-radius: 4px; background: var(--field-bg); }
+.wp-toggle .knob { background: var(--text-faint); }
+.wp-toggle input:checked ~ .knob { background: #ffffff; }
+.wp-seg { background: var(--surface-inset); border-color: var(--border-faint); border-radius: var(--radius-md); }
+.wp-seg button { border-radius: 4px; }
+.wp-seg button[aria-pressed="true"], .wp-seg button[aria-selected="true"] { background: var(--surface-base); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border-hairline); }
+
+/* ---------- tabs and filters ---------- */
+.tab { border-color: var(--border-hairline); font-size: var(--fs-text-small); padding: 4px 12px; }
+.tab:hover { background: var(--surface-block-hover); border-color: var(--border-hairline); }
+.tab[aria-selected="true"] { background: var(--accent-tint); border-color: transparent; color: var(--text-accent); }
+.wp-utab[aria-selected="true"] { color: var(--text-accent); border-bottom-color: var(--accent); }
+.wp-layerchip[aria-current="page"] { background: var(--accent-tint); border-color: transparent; color: var(--text-accent); }
+
+/* ---------- tags (status) ---------- */
+.wp-status {
+  gap: 0; padding: 2px 8px; border-radius: 4px; text-transform: none; letter-spacing: 0;
+  font-family: var(--font-body); font-weight: 500; font-size: var(--fs-label); line-height: 16px;
+  background: var(--tag-red-bg); color: var(--tag-red-fg);
+}
+.wp-status::before { display: none; }
+.wp-status.accent { background: var(--tag-red-bg); color: var(--tag-red-fg); }
+.wp-status.success { background: var(--tag-green-bg); color: var(--tag-green-fg); }
+.wp-status.warning { background: var(--tag-orange-bg); color: var(--tag-orange-fg); }
+.wp-status.neutral { background: var(--tag-gray-bg); color: var(--tag-gray-fg); }
+.wp-status.danger { background: var(--tag-red-bg); color: var(--tag-red-fg); }
+.avatar { background: var(--surface-block-hover); border-color: transparent; }
+
+/* ---------- lines, rows, section heads ---------- */
+.wp-divider { background: var(--border-hairline); }
+.wp-sechead .l { color: var(--text-accent); }
+a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-block-hover); }
+.wp-row[aria-selected="true"], .wp-row.selected { background: var(--accent-tint); }
+
+/* ---------- the floating layer is plain: sidebar, top bar, menus, dialogs ---------- */
+.menu, .dialog, .bell-panel, .cal-pop, .toast, .selbar, .wp-tabbar {
+  background: var(--surface-float); background-image: none; border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); border-radius: var(--radius-card);
+}
+.wp-side {
+  margin: 0; height: 100%; border-radius: 0; background: var(--sidebar-bg); background-image: none; box-shadow: none; border: 0; padding: 12px 8px;
+}
+.wp-side.drawer { margin: 0; box-shadow: var(--shadow-float); background: var(--sidebar-bg); }
+.wp-scrim { background: var(--surface-overlay); }
+.wp-nav { border-radius: var(--radius-md); font-family: var(--font-body); font-size: 14px; line-height: 20px; letter-spacing: 0; height: 28px; padding: 4px 8px; gap: 8px; color: var(--text-secondary); }
+.wp-nav > .wp-icon { width: 16px; height: 16px; }
+.wp-nav:hover { background: var(--surface-block-hover); }
+.wp-nav[aria-current="page"] { background: var(--accent-tint); color: var(--text-accent); }
+.wp-nav[aria-current="page"] > .wp-icon { color: var(--text-accent); }
+
+/* ---------- shell leftovers ---------- */
+/* Logos were drawn light-on-dark for the old ground; on the light look they flip to dark. Step 3 gives each business a proper light logo slot. */
+:root[data-theme="light"] .wp-logo img, :root[data-theme="light"] .wp-logo.logo img { filter: invert(1) brightness(.2); }
+.topbar { border-radius: 0; background: var(--surface-base); background-image: none; box-shadow: none; border: 0; border-bottom: 1px solid var(--border-hairline); }
+.wp-side { border-right: 1px solid var(--border-hairline); }
+.wp-shell.overlay .topbar { background: var(--surface-base); }
+@media (max-width: 760px) { .wp-shell:not(.overlay)::before { display: none; } }
+.main { border-radius: 0; box-shadow: none; background: transparent; }
+.wp-shell .main > .topbar { border-radius: 0; background: var(--surface-base); background-image: none; box-shadow: none; border-bottom: 1px solid var(--border-hairline); }
+.wp-shell .main > .topbar::before, .wp-side::before { display: none; }
+.wp-shell > .wp-side:not(.drawer) { margin: 0; border-radius: 0; box-shadow: none; border: 0; border-right: 1px solid var(--border-hairline); background: var(--sidebar-bg); background-image: none; }
+@media (min-width: 821px) {
+  .wp-shell:not(.overlay) .main > .topbar {
+    top: 0; left: 0; right: 0; height: 52px; min-height: 52px; padding: 0 40px; border-radius: 0; border-bottom: 1px solid var(--border-hairline);
+    background: var(--surface-base); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .wp-shell:not(.overlay) .main > .topbar::before { display: none; }
+  .wp-shell:not(.overlay) .main > .topbar + :is(.wp-page, .content) { padding-top: 76px; }
+}
+@media (min-width: 821px) { .wp-shell:not(.overlay) { padding: 0; gap: 0; } }

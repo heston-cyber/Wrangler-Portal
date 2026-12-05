@@ -31,6 +31,16 @@
     <!-- Industry (headings) from Heston's Adobe Fonts web project. -->
     <link rel="preconnect" href="https://use.typekit.net" crossorigin />
     <link rel="stylesheet" href="https://use.typekit.net/hst8uud.css" />
+    <!-- Phase 9: the saved Light / Dark / System choice is applied before the page draws, so it never flashes the wrong colours. -->
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem("wr.theme");
+          var t = p === "light" || p === "dark" ? p : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", t);
+        } catch (e) { document.documentElement.setAttribute("data-theme", "dark"); }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

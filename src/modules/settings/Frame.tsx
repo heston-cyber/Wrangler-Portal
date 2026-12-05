@@ -8,7 +8,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { linkProps } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
 
-export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "account" | "notifications" | "register" | "dropbox" | "connectors" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
+export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "connectors" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
 
 // D146 (Heston): Business, Team, Security, Notifications, Payments, Calendar, Tools, then the rest; Your data and Help last.
 export const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }> = [
@@ -19,6 +19,7 @@ export const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }>
   { key: "notifications", label: "Notifications", icon: "bell" }, // Nov 2 (Heston): every email, with a switch
   { key: "payments", label: "Payments", icon: "invoice" },
   { key: "calendar", label: "Calendar", icon: "calendar" }, // Phase 4 (741:1953)
+  { key: "appearance", label: "Appearance", icon: "eye" }, // Phase 9 (Heston, Dec 5): Light, Dark or System
   { key: "tools", label: "Tools", icon: "menu" }, // Nov 2 (Heston): your menu's order, tools on it, Dashboard widgets
   { key: "rates", label: "Pricing", icon: "activity" }, // Phase 3 (263:1382), renamed Pricing in 3b (D76)
   { key: "brand", label: "Brand kit", icon: "folder" }, // Phase 3b (708:1235)
@@ -38,7 +39,7 @@ export const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }>
 
 // Old addresses still land on the right section: /register, /sign/connector, /settings#claude and the like, and
 // Dropbox's return to /settings?dropbox=….
-const HASH: Record<string, SectionKey> = { claude: "connectors", sign: "connectors", dropbox: "dropbox", sheet: "sheet", shares: "shares", clients: "clients", account: "account", notifications: "notifications", business: "business", register: "register", payments: "payments", calendar: "calendar", sitewatch: "sitewatch", brief: "brief", kickoff: "brief", tools: "tools", rates: "rates", pricing: "rates", brand: "brand", data: "data" };
+const HASH: Record<string, SectionKey> = { claude: "connectors", sign: "connectors", dropbox: "dropbox", sheet: "sheet", shares: "shares", clients: "clients", account: "account", notifications: "notifications", business: "business", register: "register", payments: "payments", calendar: "calendar", sitewatch: "sitewatch", brief: "brief", kickoff: "brief", tools: "tools", appearance: "appearance", rates: "rates", pricing: "rates", brand: "brand", data: "data" };
 export function sectionOf(path: string, search: string, hash: string): SectionKey | null {
   if (path.startsWith("/register")) return "register";
   if (path.startsWith("/sign/connector")) return "connectors";

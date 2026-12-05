@@ -1,9 +1,5 @@
-// The page's background light, with the glass layer on the cactus scene (src/lib/glass.ts).
-import { useEffect, useRef } from "react";
-import { startGlass } from "../lib/glass";
-
-export function Light({ className, src }: { className: string; src: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = ref.current; if (!el) return; let stop = () => {}; const t = requestAnimationFrame(() => { stop = startGlass(el); }); return () => { cancelAnimationFrame(t); stop(); }; }, []);
-  return <div ref={ref} className={className} aria-hidden><i style={{ backgroundImage: `url(${src})` }} /></div>;
+// Phase 9 (new look): there is no background scene or WebGL glass any more. The page is a flat white or #191919 ground.
+// This stays as an empty component until the glass code (src/lib/glass.ts) is deleted in the sweep.
+export function Light({ className }: { className: string; src: string }) {
+  return <div className={className} aria-hidden />;
 }
