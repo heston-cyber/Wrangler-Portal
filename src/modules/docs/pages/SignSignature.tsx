@@ -11,6 +11,8 @@ import { Button, PageHeader, SkeletonRows } from "../../../ui/wp";
 
 export default function SignSignature() {
   const cur = useQuery(api.sign.ownerSignature);
+  const me = useQuery(api.users.me);
+  const biz = useQuery(api.business.settings, {}) as { name?: string; legalName?: string | null } | undefined;
   const uploadUrl = useMutation(api.sign.uploadUrl);
   const adopt = useAction(api.sign.adoptSignature);
   const [name, setName] = useState("");
@@ -22,9 +24,9 @@ export default function SignSignature() {
   const [toast, show] = useToast();
   useEffect(() => {
     if (!cur) return;
-    setName((n) => n || (cur.adopted ? cur.name : "Heston Hill"));
-    setTitle((t) => t || (cur.adopted ? cur.title : "Founder"));
-  }, [cur]);
+    setName((n) => n || (cur.adopted ? cur.name : me?.name ?? ""));
+    setTitle((t) => t || (cur.adopted ? cur.title : ""));
+  }, [cur, me?.name]);
 
   const save = async () => {
     if (!pad) return;
@@ -43,7 +45,7 @@ export default function SignSignature() {
     <>
       <TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a><Sep /><span className="here">Your signature</span></TopBar>
       <div className="wp-page docs">
-        <PageHeader title="Your signature." sub="It goes on every document you approve and send, as Wrangler Productions, a DBA of Hill Creative LLC." />
+        <PageHeader title="Your signature." sub={`It goes on every document you approve and send${biz?.name ? `, as ${biz.legalName && biz.legalName !== biz.name ? `${biz.name}, a DBA of ${biz.legalName}` : biz.name}` : ""}.`} />
 
         {cur === undefined ? <div className="wp-tablecard glass"><SkeletonRows n={2} /></div> : cur.adopted && !editing ? (
           <div className="ws-sigcard glass">

@@ -180,7 +180,8 @@ export const openLink = internalMutation({
     const l = await load(ctx, token);
     if (!l) return { state: "missing" as const, message: "This link doesn't go anywhere." };
     const now = Date.now();
-    const base = { label: docLabel(l.doc.number), title: l.doc.title, from: "Heston Hill at Wrangler Productions", signer: l.s.name, email: maskEmail(l.s.email) };
+    const biz = await businessContact(ctx, l.s.businessId ?? null); // the business that sent it, not a fixed name
+    const base = { label: docLabel(l.doc.number), title: l.doc.title, from: biz.name, legal: biz.legalName, signer: l.s.name, email: maskEmail(l.s.email) };
     if (l.state.state !== "ready") {
       if (l.state.state === "waiting") return { ...base, state: "waiting" as const, before: l.state.before, message: STATE_MSG.waiting };
       return { ...base, state: l.state.state, message: STATE_MSG[l.state.state] };

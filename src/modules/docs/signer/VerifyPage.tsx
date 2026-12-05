@@ -60,7 +60,7 @@ export default function VerifyPage() {
           {file && <p className="caption secondary wsx-small" style={{ overflowWrap: "anywhere" }}>{file.name} · SHA-256 {file.sha}</p>}
         </div>
       </main>
-      <footer className="wsx-foot">Wrangler Productions, a DBA of Hill Creative LLC</footer>
+      <footer className="wsx-foot">WranglerPortal</footer>
     </div>
   );
 }

@@ -104,7 +104,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
     finally { setBusy(false); }
   }
   if (locked !== null) return (
-    <Curtain legal="Wrangler Productions, a DBA of Hill Creative LLC">
+    <Curtain legal="WranglerPortal">
       <div className="wsx-card glass team-join">
         <span className="wp-eyebrow">Sign in</span>
         <h1 className="headline">Too many tries</h1>
@@ -145,7 +145,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
         {flow === "signUp" && invitedEmail && owner && <>
           <span className="ob-prog" aria-label="Step 1 of 6"><i className="on" /><i /><i /><i /><i /><i /></span>
           <span className="wp-small secondary">Step 1 of 6 · Sign in</span>
-          <span className="wp-eyebrow">Heston Hill invited you</span>
+          <span className="wp-eyebrow">You have been invited</span>
           <p className="wp-body">Set up your business on WranglerPortal: a portal for your clients (review, sign, pay) and a back office for you. Setup takes about 15 minutes; you can finish later.</p>
           <p className="wp-small secondary">You'll create a password. We email a 6-digit code once, to confirm your email. Free while WranglerPortal is in beta. Before paid plans start, you choose a plan or export your data.</p>
         </>}
