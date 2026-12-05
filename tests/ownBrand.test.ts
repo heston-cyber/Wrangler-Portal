@@ -179,18 +179,22 @@ describe("T-6b.4 a new business's documents start as its own", () => {
     expect((await x.maya.query(api.builder.getProfile, {})).title).toBe("Producer");
   });
 
-  test("the starter contract names the business by its own legal-name field; Wrangler's keeps its wording", async () => {
+  test("Wrangler's contract is Wrangler's only: another business is given no starter contract and no clauses (Heston, Dec 5)", async () => {
     const x = await setup();
-    expect(await x.maya.mutation(api.builder.ensureStarter, {})).toEqual({ added: true });
+    expect(await x.maya.mutation(api.builder.ensureStarter, {})).toEqual({ added: false });
+    expect(await x.maya.mutation(api.builder.ensureStarter, {})).toEqual({ added: false });
     expect(await x.heston.mutation(api.builder.ensureStarter, {})).toEqual({ added: true });
     const rows = await x.t.run((ctx) => ctx.db.query("wsTemplates").collect());
-    const theirs = rows.find((r) => r.businessId === x.b)!, ours = rows.find((r) => r.businessId === x.a)!;
-    expect(JSON.stringify(theirs.blocks)).toContain("entered into by and between {business.legal} (hereinafter");
-    expect(JSON.stringify(theirs)).not.toMatch(WRANGLER);
-    expect(theirs.description).toMatch(/Check every clause suits your business/);
-    expect(JSON.stringify(ours.blocks)).toContain("entered into by and between Wrangler Productions, a DBA of Hill Creative LLC (hereinafter");
+    expect(rows.filter((r) => r.businessId === x.b)).toEqual([]);
+    expect(await x.maya.query(api.builder.listTemplates, {})).toEqual([]);
+    const ours = rows.filter((r) => r.businessId === x.a);
+    expect(ours).toHaveLength(1);
+    expect(JSON.stringify(ours[0].blocks)).toContain("entered into by and between Wrangler Productions, a DBA of Hill Creative LLC (hereinafter");
     const clauses = await x.t.run((ctx) => ctx.db.query("wsClauses").collect());
-    expect(JSON.stringify(clauses.filter((c) => c.businessId === x.b))).not.toMatch(WRANGLER);
+    expect(clauses.filter((c) => c.businessId === x.b)).toEqual([]);
+    expect(clauses.filter((c) => c.businessId === x.a).length).toBeGreaterThan(5);
+    // Wrangler's own templates and clauses are never in another business's lists
+    expect(JSON.stringify(await x.maya.query(api.builder.listClauses, {}))).not.toMatch(/COMPANY|Oklahoma/);
   });
 });
 

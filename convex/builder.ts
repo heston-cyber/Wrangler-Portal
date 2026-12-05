@@ -20,7 +20,7 @@ import {
   DEFAULT_BUSINESS, DEFAULT_STYLE, MAX_BUILD_JSON, PRESET_STYLES, buildProblems, emptyFields, newId, totals,
   line, pageOf, textOf, type Business, type BuildDoc, type ExtraSigner, type Fields, type ItemRow, type Page, type PNode, type Style,
 } from "./lib/wsBuilder";
-import { COMPANY_FIELD, serviceAgreementBlocks, serviceAgreementPage } from "./lib/wsStarter";
+import { serviceAgreementBlocks, serviceAgreementPage } from "./lib/wsStarter";
 import { pdfLinesToPage, type ImportResult } from "./lib/wsPdfImport";
 import { applyScan } from "./lib/wsMarkers";
 import { OWNER_KEY, docLabel, type LayoutBox, type LayoutSigner } from "./lib/wsLayout";
@@ -345,21 +345,22 @@ export const deleteTemplate = mutation({
   },
 });
 
-/** The Service Agreement starter and its clauses, added once (deleting them later is Heston's call; they don't return). */
+/**
+ * The Service Agreement starter and its clauses, added once (deleting them later is Heston's call; they don't return).
+ * Phase 9 step 6b (Heston, Dec 5): they are Wrangler's own contract, so only Wrangler gets them. Another business starts
+ * with no contract template and makes its own.
+ */
 export const ensureStarter = mutation({
   args: {},
   handler: async (ctx) => {
     await requireAll(ctx, "docs");
+    if (!(await businessContact(ctx, businessInScope(ctx))).isDefault) return { added: false };
     const done = await ctx.db.query("counters").withIndex("by_key", (q) => q.eq("key", "wsStarterMade")).first();
     if (done) return { added: false };
     await ctx.db.insert("counters", { key: "wsStarterMade", value: 1 });
     const now = Date.now();
-    // Step 6b: Wrangler's copy is its own contract, as before. Another business gets the same starting agreement with its
-    // own legal name filled in from its profile, and a note to check the clauses (they were written for Wrangler).
-    const own = (await businessContact(ctx, businessInScope(ctx))).isDefault;
-    const company = own ? undefined : COMPANY_FIELD;
-    await ctx.db.insert("wsTemplates", { name: "Service Agreement", description: own ? "Your service agreement (from CONTRACT.md). Pick one revisions clause before sending." : "A starting service agreement. Check every clause suits your business (travel and governing law name Oklahoma), and pick one revisions clause before sending.", blocks: serviceAgreementPage(company), fields: { project: "", custom: [] }, style: await defaultStyle(ctx), createdAt: now, updatedAt: now });
-    for (const b of serviceAgreementBlocks(company)) if (b.type === "clause") await ctx.db.insert("wsClauses", { title: b.title, body: b.rich, initials: b.initials, createdAt: now, updatedAt: now });
+    await ctx.db.insert("wsTemplates", { name: "Service Agreement", description: "Your service agreement (from CONTRACT.md). Pick one revisions clause before sending.", blocks: serviceAgreementPage(), fields: { project: "", custom: [] }, style: await defaultStyle(ctx), createdAt: now, updatedAt: now });
+    for (const b of serviceAgreementBlocks()) if (b.type === "clause") await ctx.db.insert("wsClauses", { title: b.title, body: b.rich, initials: b.initials, createdAt: now, updatedAt: now });
     return { added: true };
   },
 });

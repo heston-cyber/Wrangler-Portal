@@ -8,17 +8,14 @@ import { bullets, migrate, newId, rich, type Page, type Rich, type V1Block as Bl
 const P = (...lines: string[]): Rich => rich(...lines);
 const clause = (title: string, body: Rich, initials = false): Block => ({ id: newId(), type: "clause", title, rich: body, initials });
 
-// Phase 9 step 6b: Wrangler's own copy names it as before. Another business's copy uses the {business.legal} field, so
-// it reads with that business's legal name (from its document profile) and never Wrangler's.
-export const WRANGLER_COMPANY = "Wrangler Productions, a DBA of Hill Creative LLC";
-export const COMPANY_FIELD = "{business.legal}";
-
-export function serviceAgreementBlocks(company: string = WRANGLER_COMPANY): Block[] {
+// Phase 9 step 6b (Heston, Dec 5): this is Wrangler's own contract. It is added for Wrangler only; no other business
+// is given it or its clauses (builder.ensureStarter).
+export function serviceAgreementBlocks(): Block[] {
   return [
     { id: newId(), type: "heading", text: "Service Agreement", size: "title" },
     { id: newId(), type: "text", size: "subtitle", rich: P("{project}") },
     { id: newId(), type: "parties", title: "Parties" },
-    { id: newId(), type: "text", rich: P(`This Service Agreement ("Agreement") is entered into by and between ${company} (hereinafter referred to as "COMPANY"), and {client.name} (hereinafter referred to as "CLIENT") as of {date}. This Agreement represents the entire understanding between the two parties and supersedes all prior agreements. Any amendments must be in writing and signed by both parties. If any provision of this Agreement is deemed invalid, it will not affect the enforceability of the remaining provisions. A waiver of any provision does not constitute a waiver of any other provision.`) },
+    { id: newId(), type: "text", rich: P(`This Service Agreement ("Agreement") is entered into by and between Wrangler Productions, a DBA of Hill Creative LLC (hereinafter referred to as "COMPANY"), and {client.name} (hereinafter referred to as "CLIENT") as of {date}. This Agreement represents the entire understanding between the two parties and supersedes all prior agreements. Any amendments must be in writing and signed by both parties. If any provision of this Agreement is deemed invalid, it will not affect the enforceability of the remaining provisions. A waiver of any provision does not constitute a waiver of any other provision.`) },
     clause("Scope of work & deliverables", P("The COMPANY agrees to provide the following services and deliverables:", "Deliverable:", "Timeline:", "Any changes to the scope of work must be agreed upon in writing by both parties."), true),
     { id: newId(), type: "items", title: "Services & pricing", rows: [{ id: newId(), description: "Video production (describe the deliverables)", qty: 1, rate: 0 }] },
     clause("Confidentiality", P("Both parties agree to maintain confidentiality regarding each other's business processes, documents, and workflows. This obligation applies to all employees, contractors, and third parties and persists indefinitely, even after the termination of this Agreement.")),
@@ -55,4 +52,4 @@ export function serviceAgreementBlocks(company: string = WRANGLER_COMPANY): Bloc
 }
 
 /** The starter as a page (E1): the blocks above, converted the same way older documents are. */
-export const serviceAgreementPage = (company?: string): Page => migrate(serviceAgreementBlocks(company));
+export const serviceAgreementPage = (): Page => migrate(serviceAgreementBlocks());
