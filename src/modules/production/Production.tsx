@@ -270,7 +270,7 @@ export function ProductionShoots() {
 export function ProductionDelivery() {
   return (
     <>
-      <TopBar><a {...linkProps("/production")}>Production</a><Sep /><span className="here">Delivery</span></TopBar>
+      <TopBar><span className="here">Delivery</span></TopBar>
       <div className="wp-page prod">
         <PageHeader title="Delivery." sub="Coming soon." />
         <EmptyState icon="folder" title="Coming soon." body="This will be the catalog of the media you store for each client: finished videos, raw footage and stills, ready to find and send." />

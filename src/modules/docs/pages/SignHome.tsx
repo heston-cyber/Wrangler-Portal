@@ -35,7 +35,7 @@ export default function SignHome() {
         <ButtonLink variant="ghost" size="sm" className="hide-sm" to="/settings/connectors">Claude connector</ButtonLink>
         <ButtonLink variant="ghost" size="sm" className="hide-sm" to="/sign/signature">Your signature</ButtonLink>
       </>}>
-        <span className="secondary">Docs</span><Sep /><span className="here">Contracts</span>
+        <a {...linkProps("/sales")}>Sales</a><Sep /><span className="here">Contracts</span>
       </TopBar>
       <div className="wp-page docs home">
         <PageHeader title="Contracts." sub="Write it, send it, get it signed." />

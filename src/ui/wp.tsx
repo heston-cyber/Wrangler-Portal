@@ -304,7 +304,7 @@ export function PageHeader({ eyebrow, title, sub, actions, help }: { eyebrow?: R
     <header className="wp-pagehead">
       <div className="txt">
         {eyebrow && <span className="wp-eyebrow">{eyebrow}</span>}
-        <h1 className="wp-h2">{title}{help && <a {...linkProps(help)} className="help-mark" aria-label="Help for this page" title="Help for this page">?</a>}</h1>
+        <h1 className="wp-h2">{typeof title === "string" ? title.replace(/\.$/, "") : title}{help && <a {...linkProps(help)} className="help-mark" aria-label="Help for this page" title="Help for this page">?</a>}</h1>
         {sub && <p className="wp-body">{sub}</p>}
       </div>
       {actions && <div className="acts">{actions}</div>}

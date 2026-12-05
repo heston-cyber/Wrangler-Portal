@@ -54,7 +54,7 @@ export default function PaymentsOverview() {
   const off = o?.stripe === "disconnected";
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Overview</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Overview</span></TopBar>
       <div className="wp-page pov">
         <PageHeader title="Payments." sub="Money in, at a glance."
           actions={o && !off ? <CreateMenu items={PAYMENTS_CREATE} /> : undefined} />

@@ -97,7 +97,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const quiet = i.notEmailed && s !== "paid" && s !== "void" && s !== "uncollectible"; // made without emailing, still to pay
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/invoices")}>Invoices</a><Sep /><span className="here">{number}</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/invoices")}>Invoices</a><Sep /><span className="here">{number}</span></TopBar>
       <div className="wp-page inv-detail">
         <header className="wp-pagehead inv-head">
           <div className="txt"><span className="wp-eyebrow">Invoice {number}</span><h1 className="wp-h2">{i.title}.</h1><p className="wp-body">{sub}</p></div>
