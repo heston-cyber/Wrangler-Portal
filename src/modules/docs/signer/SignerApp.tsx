@@ -2,7 +2,7 @@
 // Confirm the email with a code → agree to sign electronically → read → adopt a signature → initial → Sign.
 // The page only asks; the backend checks every step again and logs it (convex/signing.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BrandImg } from "../../../ui/BrandImg";
+import { BrandImg, type OwnLogo } from "../../../ui/BrandImg";
 import { Modal, Spinner } from "../../../ui/kit";
 import { Icon } from "../../../ui/Icon";
 import { Button, DialogHeader } from "../../../ui/wp";
@@ -13,7 +13,7 @@ import { openPdf, renderPage, type PdfDoc } from "../lib/pdf";
 import { SignaturePad, type PadResult } from "../lib/SignaturePad";
 import { isLightColour, useThemeOverride } from "../../../lib/theme";
 
-type Open = WsResult & { state: string; label?: string; title?: string; from?: string; legal?: string; signer?: string; email?: string; message?: string; verified?: boolean; expiresAt?: number | null; before?: string[] };
+type Open = WsResult & { state: string; label?: string; title?: string; from?: string; legal?: string; logo?: OwnLogo; signer?: string; email?: string; message?: string; verified?: boolean; expiresAt?: number | null; before?: string[] };
 type Box = { id: string; kind: "sign" | "initials" | "name" | "date" | "title"; page: number; x: number; y: number; w: number; h: number; cover: { page: number; x: number; y: number; w: number; h: number } | null; who: "me" | "heston" | "other"; otherName: string | null; otherSigned: boolean | null };
 type DocData = {
   label: string; title: string; versionNumber: number; fileSha256: string; lockHash: string; fileUrl: string; fileName: string;
@@ -39,19 +39,19 @@ export default function SignerApp({ token }: { token: string }) {
   if (open.error && !open.state) return <Frame><Notice icon="alert" title="Something's wrong with this link." text={open.error} /></Frame>;
   if (open.state !== "ready") {
     const titles: Record<string, string> = { missing: "This link doesn't go anywhere.", voided: "This document was cancelled.", expired: "This link has expired.", superseded: "There's a newer version.", signed: "You've signed this document.", waiting: "Not your turn yet." };
-    return <Frame from={open.from} legal={open.legal}><Notice icon={open.state === "signed" ? "check-circle" : open.state === "waiting" ? "clock" : open.state === "expired" ? "calendar" : "alert"} ok={open.state === "signed"} title={titles[open.state] ?? "This link can't be used."} text={open.message ?? ""} sub={open.title ? `${open.title} · ${open.label}` : undefined} /></Frame>;
+    return <Frame from={open.from} legal={open.legal} logo={open.logo}><Notice icon={open.state === "signed" ? "check-circle" : open.state === "waiting" ? "clock" : open.state === "expired" ? "calendar" : "alert"} ok={open.state === "signed"} title={titles[open.state] ?? "This link can't be used."} text={open.message ?? ""} sub={open.title ? `${open.title} · ${open.label}` : undefined} /></Frame>;
   }
-  if (!session) return <Frame from={open.from} legal={open.legal}><Verify token={token} open={open} onVerified={(s) => { setSession(token, s); setSess(s); }} /></Frame>;
-  return <Signing brand={{ from: open.from, legal: open.legal }} token={token} session={session} onLost={() => { setSession(token, null); setSess(undefined); void load(); }} onDone={() => void load()} />;
+  if (!session) return <Frame from={open.from} legal={open.legal} logo={open.logo}><Verify token={token} open={open} onVerified={(s) => { setSession(token, s); setSess(s); }} /></Frame>;
+  return <Signing brand={{ from: open.from, legal: open.legal, logo: open.logo }} token={token} session={session} onLost={() => { setSession(token, null); setSess(undefined); void load(); }} onDone={() => void load()} />;
 }
 
 const Light = () => <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>;
 
-function Frame({ children, wide, from, legal }: { children: React.ReactNode; wide?: boolean; from?: string; legal?: string }) {
+function Frame({ children, wide, from, legal, logo }: { children: React.ReactNode; wide?: boolean; from?: string; legal?: string; logo?: OwnLogo }) {
   return (
     <div className="wsx">
       <Light />
-      <header className="wsx-top"><BrandImg name="wordmark" alt={from ?? "WranglerPortal"} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure signing</span></header>
+      <header className="wsx-top"><BrandImg name="wordmark" alt={from ?? "WranglerPortal"} logo={logo} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure signing</span></header>
       <main className={`wsx-main${wide ? " wide" : ""}`}>{children}</main>
       <footer className="wsx-foot">{`${legalLine(from, legal) || "WranglerPortal"} · `}Questions? Reply to the email that brought you here.</footer>
     </div>
@@ -112,7 +112,7 @@ function Verify({ token, open, onVerified }: { token: string; open: Open; onVeri
   );
 }
 
-function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: string; legal?: string }; token: string; session: string; onLost: () => void; onDone: () => void }) {
+function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: string; legal?: string; logo?: OwnLogo }; token: string; session: string; onLost: () => void; onDone: () => void }) {
   const [doc, setDoc] = useState<DocData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PdfDoc | null>(null);
@@ -138,11 +138,11 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
   // The page's text and cards follow the document's backdrop: light backdrop, light theme; dark backdrop, dark theme.
   useThemeOverride(doc?.look ? (isLightColour(doc.look.backdrop) ? "light" : "dark") : null);
 
-  if (err) return <Frame from={brand.from} legal={brand.legal}><Notice icon="alert" title="Something went wrong." text={err} /></Frame>;
-  if (!doc) return <Frame from={brand.from} legal={brand.legal}><p className="wsx-wait"><Spinner /> Loading the document…</p></Frame>;
+  if (err) return <Frame from={brand.from} legal={brand.legal} logo={brand.logo}><Notice icon="alert" title="Something went wrong." text={err} /></Frame>;
+  if (!doc) return <Frame from={brand.from} legal={brand.legal} logo={brand.logo}><p className="wsx-wait"><Spinner /> Loading the document…</p></Frame>;
   if (signed || doc.me.signedAt) {
     return (
-      <Frame from={brand.from} legal={brand.legal}>
+      <Frame from={brand.from} legal={brand.legal} logo={brand.logo}>
         <div className="wsx-card glass">
           <span className="wsx-ico ok"><Icon name="check-circle" size={20} /></span>
           <h1 className="headline">Signed. Thank you.</h1>
@@ -153,7 +153,7 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
       </Frame>
     );
   }
-  if (!doc.me.consentAt) return <Frame from={brand.from} legal={brand.legal}><Consent doc={doc} onAgree={async () => { const r = await call("consent", { agreed: true }); if (r.error) setErr(r.error); else await refresh(); }} /></Frame>;
+  if (!doc.me.consentAt) return <Frame from={brand.from} legal={brand.legal} logo={brand.logo}><Consent doc={doc} onAgree={async () => { const r = await call("consent", { agreed: true }); if (r.error) setErr(r.error); else await refresh(); }} /></Frame>;
 
   const mine = doc.boxes.filter((b) => b.who === "me");
   const initials = mine.filter((b) => b.kind === "initials");
@@ -188,7 +188,7 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
     <div className="wsx wsx-look" style={look ? { background: look.image ? `${look.backdrop} center / cover fixed url(${look.image})` : look.backdrop } : undefined}>
       {!look && <Light />}
       <header className="wsx-top sticky">
-        <BrandImg name="wordmark" alt="Wrangler Productions" />
+        <BrandImg name="wordmark" alt={brand.from ?? "WranglerPortal"} logo={brand.logo} />
         <span className="wsx-doctitle">{doc.title}<span className="secondary"> · {doc.label}</span></span>
         <span className="wsx-bar" aria-hidden><i style={{ width: `${total ? (100 * done) / total : 0}%` }} /></span>
         <span className="wsx-progress" aria-live="polite">{done} of {total}</span>

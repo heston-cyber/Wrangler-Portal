@@ -5,6 +5,8 @@
 // unchanged when Wrangler Sign got its own connector (S4, Oct 27).
 import type { ActionCtx } from "../_generated/server";
 import { forBusiness } from "./functions";
+import { internal } from "../_generated/api";
+import { deepInVoice, inVoice, schemaInVoice, type Voice } from "./connectorVoice";
 import type { Id } from "../_generated/dataModel";
 
 export const MODERN = ["2026-07-28"];
@@ -127,6 +129,9 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
     });
   }
   ctx = forBusiness(ctx, who.businessId); // every tool call from here on sees only the key's business
+  // Phase 9 step 6b: another business's Claude reads the connector's wording with that business's names, not Wrangler's.
+  const voice: Voice | null = await ctx.runQuery(internal.business.connectorVoice, {});
+  if (voice) cfg = voiced(cfg, voice);
   let body: unknown;
   try { body = await req.json(); } catch { return rpcError(null, -32700, "Parse error", undefined, 400); }
 
@@ -139,6 +144,19 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
   const r = await handle(ctx, req, body as Rpc, cfg);
   if (!r) return new Response(null, { status: 202 });
   return json(r.body, r.status);
+}
+
+// The tools whose answers are the connector's own fixed wording (never a business's data).
+const FIXED_WORDING = new Set(["guide", "site_actions"]);
+
+/** The connector with its fixed wording (instructions, tool descriptions, the guide's answer) in a business's own names. */
+export function voiced(cfg: McpConfig, v: Voice): McpConfig {
+  return {
+    ...cfg,
+    instructions: inVoice(cfg.instructions, v),
+    tools: cfg.tools.map((t) => ({ ...t, title: inVoice(t.title, v), description: inVoice(t.description, v), inputSchema: schemaInVoice(t.inputSchema, v) })),
+    callTool: async (ctx, name, args) => { const r = await cfg.callTool(ctx, name, args); return FIXED_WORDING.has(name) ? deepInVoice(r, v) : r; },
+  };
 }
 
 // No standalone streams or sessions: GET and DELETE aren't supported.

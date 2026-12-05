@@ -11,7 +11,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (!this.state.error) return this.props.children;
     const e = this.state.error;
     return (
-      <SystemPage icon="alert" eyebrow="Wrangler Review" title="Something broke on this page." body="Reloading usually fixes it. If it keeps happening, send this line to whoever runs your portal:">
+      <SystemPage icon="alert" eyebrow="WranglerPortal" title="Something broke on this page." body="Reloading usually fixes it. If it keeps happening, send this line to whoever runs your portal:">
         <code className="wp-errline">{e.name}: {e.message}{"\n"}{(e.stack ?? "").split("\n").slice(1, 4).join("\n")}</code>
         <div style={{ display: "flex", gap: 10 }}>
           <Button variant="primary" size="sm" onClick={() => location.reload()}>Reload</Button>

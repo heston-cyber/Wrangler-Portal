@@ -23,6 +23,7 @@ import { auditExport, b64, certificate, finalStamps, safeFileName, type FinalEve
 import { signedCopyMail } from "./lib/mails";
 import { SIGN_FROM, SIGN_SITE, centralDate } from "./lib/wsSigning";
 import { sendEmail, SITE } from "./lib/email";
+import { businessContact } from "./lib/business";
 import { SIGN_STATEMENT, corsHeaders } from "./signing";
 
 export const STEPS = ["pdf", "invoice", "copies", "archive"] as const;
@@ -335,9 +336,10 @@ export const lookupHash = internalQuery({
     const signings = await ctx.db.query("wsSignings").withIndex("by_document", (q) => q.eq("documentId", doc._id).eq("versionNumber", doc.sentVersion!)).collect();
     const ver = (await ctx.db.query("wsVersions").withIndex("by_document", (q) => q.eq("documentId", doc._id).eq("number", doc.sentVersion!)).unique())!;
     const owner = ver.ownerSignatureId ? await ctx.db.get(ver.ownerSignatureId) : null;
+    const from = (await businessContact(ctx, doc.businessId ?? null)).name; // the business that sent it (step 6b)
     return {
       label: docLabel(doc.number), title: doc.title, completed: centralDate(doc.completedAt ?? doc.final.at),
-      signers: [...signings.sort((a, b) => a.order - b.order).map((s) => s.adopted?.name ?? s.name), ...(owner ? [`${owner.name} (Wrangler Productions)`] : [])],
+      signers: [...signings.sort((a, b) => a.order - b.order).map((s) => s.adopted?.name ?? s.name), ...(owner ? [`${owner.name} (${from})`] : [])],
     };
   },
 });

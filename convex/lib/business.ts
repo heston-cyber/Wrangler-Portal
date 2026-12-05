@@ -10,6 +10,8 @@ import { clientLive, vendorLive } from "./inviteLive";
 
 export const DEFAULT_SLUG = "wrangler";
 const DEFAULT = { slug: DEFAULT_SLUG, name: "Wrangler Productions", legalName: "Wrangler Productions, a DBA of Hill Creative LLC" };
+/** What stands in for a business's name when its record no longer exists: the portal's own name, never another business's. */
+export const NO_BUSINESS = "WranglerPortal";
 
 export async function defaultBusiness(ctx: QueryCtx | MutationCtx): Promise<Doc<"businesses"> | null> {
   return await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG)).unique();
@@ -57,19 +59,35 @@ export async function businessFor(ctx: QueryCtx | MutationCtx, email: string, ro
  * Who a business is, for documents and emails (Phase 0.5d step 4): its name, legal name and the owner's email.
  * Wrangler's values are what they always were (the legal name from its record, the owner from ALLOWED_EMAILS).
  */
-export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ businessId: Id<"businesses"> | null; isDefault: boolean; name: string; legalName: string; ownerEmail: string }> {
+export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ businessId: Id<"businesses"> | null; isDefault: boolean; gone: boolean; name: string; legalName: string; ownerEmail: string }> {
   const def = await defaultBusiness(ctx);
   const biz = businessId ? await ctx.db.get(businessId) : def;
-  const isDefault = !biz || (def && biz._id === def._id);
+  // Phase 9 step 6b: a record whose business no longer exists never borrows Wrangler's name. (A record with no
+  // business at all is one of Wrangler's from before businesses existed, so that one still reads as the default.)
+  const gone = !!businessId && !biz;
+  const isDefault = !gone && (!biz || (def && biz._id === def._id));
   const owners = biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner").sort((a, b) => a.createdAt - b.createdAt) : [];
   const ownerEmail = (isDefault ? allowedEmails()[0] : undefined) ?? owners[0]?.email ?? allowedEmails()[0] ?? "heston@wranglerproductions.com";
   return {
     businessId: biz?._id ?? null,
     isDefault: !!isDefault,
-    name: biz?.name ?? DEFAULT.name,
-    legalName: biz?.legalName ?? biz?.name ?? DEFAULT.legalName,
+    gone,
+    name: biz?.name ?? (gone ? NO_BUSINESS : DEFAULT.name),
+    legalName: biz?.legalName ?? biz?.name ?? (gone ? NO_BUSINESS : DEFAULT.legalName),
     ownerEmail,
   };
+}
+
+/**
+ * Phase 9 step 6b: what a public page (signing, a share link, a guest's call sheet) shows of the business behind it:
+ * its name and its own logos, if it uploaded any (none: the page shows the portal's mark). Nothing else.
+ */
+export type PublicLogo = { dark: string | null; light: string | null } | null;
+export async function publicBrand(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ from: string; logo: PublicLogo }> {
+  const biz = businessId ? await ctx.db.get(businessId) : await defaultBusiness(ctx);
+  const dark = biz?.logoFileId ? await ctx.storage.getUrl(biz.logoFileId) : null;
+  const light = biz?.logoLightFileId ? await ctx.storage.getUrl(biz.logoLightFileId) : null;
+  return { from: biz?.name ?? (businessId ? NO_BUSINESS : DEFAULT.name), logo: dark || light ? { dark, light } : null };
 }
 
 /** The business a function is working for: the business it acts for, else the caller's, else the default. */

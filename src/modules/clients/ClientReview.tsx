@@ -21,7 +21,7 @@ function chip(v: Video) {
 export default function ClientReview({ me }: { me: { name: string | null; email: string } }) {
   const mine = useQuery(api.shares.mine, {});
   const brands = useQuery(api.business.brand);
-  const business = brands?.[0]?.name ?? "Wrangler Productions";
+  const business = brands?.[0]?.name ?? "your team"; // step 6b: never a fixed name while the business loads
   const first = me.name?.trim().split(/\s+/)[0];
   const groups = new Map<string, Share[]>();
   for (const s of mine ?? []) { const k = s.client ?? business; groups.set(k, [...(groups.get(k) ?? []), s]); }

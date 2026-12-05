@@ -464,3 +464,10 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 
 /* step 6: standalone pages whose fallback fill was near-black */
 .inv-public, .rl-full { background: var(--surface-base); }
+
+/* Phase 9 step 6b: a business's own logo on public pages (signing, share links, guest call sheets). It is never
+   recoloured; the one made for the page's theme shows. */
+.wp-logo.own img, :root[data-theme="light"] .wp-logo.own img { filter: none; }
+.wp-logo.own .on-light { display: none; }
+:root[data-theme="light"] .wp-logo.own .on-dark { display: none; }
+:root[data-theme="light"] .wp-logo.own .on-light { display: block; }

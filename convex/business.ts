@@ -221,6 +221,17 @@ export const brand = query({
 });
 
 /** Phase 1 step 5: the business's look for its emails (the business in scope, else the one named, else the default). */
+/** Phase 9 step 6b: whose names the connector's wording uses. Null for Wrangler (its wording is already its own). */
+export const connectorVoice = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const c = await businessContact(ctx, businessInScope(ctx));
+    if (c.isDefault) return null;
+    const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
+    return { owner: biz?.ownerName?.trim() || null, business: c.name, legal: c.legalName };
+  },
+});
+
 export const mailBrand = internalQuery({
   args: { businessId: v.optional(v.union(v.id("businesses"), v.null())) },
   handler: async (ctx, { businessId }) => mailBrandOf(ctx, businessId ?? businessInScope(ctx)),

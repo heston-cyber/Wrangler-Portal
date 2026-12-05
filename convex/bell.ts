@@ -60,7 +60,7 @@ export const post = internalMutation({
     // log), never put in Wrangler's bell; only Site watch, which is about the portal itself, goes to the default business.
     const businessId = a.businessId ?? (a.kind === "sitewatch" ? (await defaultBusiness(ctx))?._id : undefined);
     if (!businessId) { console.warn(`bell: no business for ${a.kind} (${a.key.slice(0, 40)}); not posted`); return 0; }
-    const head = `${(await ctx.db.get(businessId))?.name ?? "Wrangler Portal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
+    const head = `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
     let made = 0;
     for (const userId of await recipients(ctx, businessId, a.kind, a.projectId)) {
       const p = await prefsOf(ctx, userId);

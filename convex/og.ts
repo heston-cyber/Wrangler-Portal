@@ -18,18 +18,18 @@ import { coveredVideos, labelOf, shareState } from "./lib/shareAccess";
 import { signStillUrl, signedThumbUrl } from "./lib/media";
 import { SITE } from "./lib/email";
 import { forBusiness } from "./lib/functions";
-import { defaultBusiness } from "./lib/business";
+import { defaultBusiness, publicBrand } from "./lib/business";
 
-const SITE_NAME = "Wrangler Review";
+const SITE_NAME = "WranglerPortal"; // step 6b: the portal's own name; the business is named in the description
 const GENERIC = () => `${SITE()}/brand/og-default.png`;
-const DESCRIPTION = "A cut to review from Wrangler Productions. Watch, leave notes on exact frames, download.";
+const describe = (from: string) => `A cut to review from ${from}. Watch, leave notes on exact frames, download.`;
 
 export type OgData = { title: string; description: string; image: string; imageIsFrame: boolean; url: string; siteName: string; state: string };
 
 export const forShare = internalQuery({
   args: { token: v.string(), videoId: v.optional(v.string()) },
   handler: async (ctx, { token, videoId }): Promise<OgData & { frameUrl: string | null }> => {
-    const generic = (state: string): OgData & { frameUrl: string | null } => ({ title: SITE_NAME, description: "Video review by Wrangler Productions.", image: GENERIC(), imageIsFrame: false, url: `${SITE()}/s/${token}`, siteName: SITE_NAME, state, frameUrl: null });
+    const generic = (state: string): OgData & { frameUrl: string | null } => ({ title: SITE_NAME, description: "Video review on WranglerPortal.", image: GENERIC(), imageIsFrame: false, url: `${SITE()}/s/${token}`, siteName: SITE_NAME, state, frameUrl: null });
     const share = await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique();
     if (!share) return generic("missing");
     const state = shareState(share);
@@ -46,7 +46,8 @@ export const forShare = internalQuery({
     else video = [...videos].sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
     const title = video && (videoId || share.kind === "video") ? video.title : label;
     const count = videos.length;
-    const description = share.kind === "video" || videoId ? DESCRIPTION : `${count} video${count === 1 ? "" : "s"} to review from Wrangler Productions.`;
+    const { from } = await publicBrand(ctx, share.businessId ?? null);
+    const description = share.kind === "video" || videoId ? describe(from) : `${count} video${count === 1 ? "" : "s"} to review from ${from}.`;
     let frameUrl: string | null = null;
     if (video && !gated) {
       const ready = (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", video._id)).collect()).filter((x) => x.status === "ready").sort((a, b) => b.number - a.number);

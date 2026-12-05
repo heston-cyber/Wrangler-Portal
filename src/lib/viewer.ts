@@ -17,6 +17,9 @@ export type Viewer = {
   /** A signed-in client on a share made for them (not a link share): they may approve a version. */
   canApprove?: boolean;
   setGuestName?: (name: string) => void;
+  /** Step 6b: the business that shared the link (its name and own logo), for a share's pages. */
+  from?: string | null;
+  logo?: { dark: string | null; light: string | null } | null;
 };
 
 export const OWNER: Viewer = { share: null, can: "owner", kind: "owner", name: null, downloads: true, home: "/", needsName: false };

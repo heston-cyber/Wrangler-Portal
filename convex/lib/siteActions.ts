@@ -703,7 +703,7 @@ export const ACTIONS: Record<string, Entry> = {
   "proposals.newLink": ask("sales", proposals.newLink, "Make a new link for a proposal", "The old link stops; the new one opens the proposal to anyone who has it."),
   "proposals.setLinkExpiry": ask("sales", proposals.setLinkExpiry, "Change when a proposal's links stop working", "A later date, or none, lets everyone who has a link read it again."),
   "proposals.withdraw": ask("sales", proposals.withdraw, "Withdraw a proposal", "Its page says it was withdrawn."),
-  "proposals.resetQuestionnaire": del("sales", proposals.resetQuestionnaire, "Put the questionnaire back to Wrangler's set"),
+  "proposals.resetQuestionnaire": del("sales", proposals.resetQuestionnaire, "Put the questionnaire back to the starting set"),
   "proposals.deleteDraft": del("sales", proposals.deleteDraft, "Delete a draft proposal"),
 
   // ---- Phase 8d: clients and their people, messages, booking calls, review links, kickoff briefs, file requests ----
@@ -752,7 +752,7 @@ export const ACTIONS: Record<string, Entry> = {
   "briefs.send": ask("clients", briefs.send, "Send a project's kickoff brief", "The client gets the kickoff brief to fill in.", { shows: briefQuestions }),
   "briefs.sendDraft": ask("clients", briefs.sendDraft, "Send a kickoff brief draft", "The client gets the kickoff brief to fill in.", { shows: briefQuestions }),
   "briefs.remind": ask("clients", briefs.remind, "Remind the client about their kickoff brief", "The client gets a reminder."),
-  "briefs.resetSettings": del("clients", briefs.resetSettings, "Put the kickoff brief's questions back to Wrangler's set"),
+  "briefs.resetSettings": del("clients", briefs.resetSettings, "Put the kickoff brief's questions back to the starting set"),
   "fileRequests.forProject": r("clients", fileRequests.forProject, "A project's file requests"),
   "fileRequests.create": c("clients", fileRequests.create, "Make a file request with no project yet (one for a project is an ask)", { askWhen: (a) => (typeof a.projectId === "string" && a.projectId ? "A file request for a project opens the upload page to its people, and its reminders email them." : null) }),
   "fileRequests.setStatus": c("clients", fileRequests.setStatus, "Close a file request (reopening is an ask)", { askWhen: (a) => (a.status === "open" ? "Reopening a file request opens its upload page again and restarts its reminders." : null) }),
@@ -801,7 +801,7 @@ export const ACTIONS: Record<string, Entry> = {
   "help.list": r("settings", help.list, "Help guides"),
   "help.guide": r("settings", help.guide, "One help guide"),
   "help.edit": c("settings", help.edit, "Start editing a help guide"),
-  "help.reset": del("settings", help.reset, "Put a help guide back to Wrangler's"),
+  "help.reset": del("settings", help.reset, "Put a help guide back to the original version"),
   "siteWatch.report": r("settings", siteWatch.report, "Site watch: what it found"),
   "siteWatch.finding": r("settings", siteWatch.finding, "One Site watch finding"),
   "siteWatch.summary": r("settings", siteWatch.summary, "Site watch in a line"),

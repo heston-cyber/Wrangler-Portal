@@ -536,7 +536,7 @@ export async function approveForRelease(ctx: MutationCtx, versionId: Id<"wsVersi
 async function releaseOnly(ctx: MutationCtx, ver: Doc<"wsVersions">) {
   const r = await ctx.db.query("releases").withIndex("by_document", (q) => q.eq("documentId", ver.documentId)).first();
   if (!r) throw new ConvexError("Only a release can be signed in person.");
-  if (ver.signers.some((x) => x.key === OWNER_KEY)) throw new ConvexError("A release has no business signature. Take {{sign:heston}} off it, or send it from Contracts.");
+  if (ver.signers.some((x) => x.key === OWNER_KEY)) throw new ConvexError("A release has no business signature. Take the business's signature marker ({{sign:owner}}) off it, or send it from Contracts.");
   if (ver.payment) throw new ConvexError("A release has no payment. Send it from Contracts instead.");
   const clients = ver.signers.filter((x) => x.key !== OWNER_KEY);
   if (clients.length !== 1) throw new ConvexError("A release has one signer.");

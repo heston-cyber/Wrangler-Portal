@@ -770,7 +770,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           {!noNotes && <button className={`icon-btn md hide-sm${panel ? " on" : ""}`} onClick={openPanel} aria-label={panel ? "Hide panel" : "Show panel"} title={panel ? "Hide panel" : "Show panel"}><PanelRight size={16} /></button>}
         </>
       }>
-        <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)} aria-label="Home" style={{ display: "flex" }}><BrandImg name="wordmark" className="logo" alt="Wrangler Productions" /></a>
+        <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)} aria-label="Home" style={{ display: "flex" }}><BrandImg name="wordmark" className="logo" alt={viewer.from ?? "Home"} logo={viewer.logo} /></a>
         <Sep /></span>
         {owner && <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps("/projects")} onContextMenu={(e) => revealMenu(e, "/", "the Wrangler Review folder")}>Projects</a><Sep /></span>}
         {data.project && (owner
@@ -1045,7 +1045,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       {dialog === "views" && <ViewsDialog videoId={data._id} title={data.title} onClose={() => setDialog(null)} />}
       {approving && version && (
         <Modal onClose={() => setApproving(false)} label={`Approve v${version.number}`} width={460}>
-          <DialogHeader title={`Approve v${version.number} of ${data.title}?`} body="Wrangler Productions will see that you've approved this version." onClose={() => setApproving(false)} />
+          <DialogHeader title={`Approve v${version.number} of ${data.title}?`} body={`${viewer.from ?? "The team"} will see that you've approved this version.`} onClose={() => setApproving(false)} />
           <p className="wp-small" style={{ margin: "12px 0 0", color: "var(--text-muted)" }}>Notes you've left stay as they are. You can still leave notes after approving.</p>
           <div className="dfoot">
             <Button variant="ghost" onClick={() => setApproving(false)}>Cancel</Button>
@@ -1064,11 +1064,12 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
 // A guest on a comment link (C3): asked for a name once, before their first note; remembered on this device.
 function GuestName({ onSave }: { onSave: (name: string) => void }) {
   const [name, setName] = useState("");
+  const { from } = useViewer();
   return (
     <form className="composer rect guestname" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim()); }}>
       <div className="rrow"><span className="rlabel">Leave notes</span></div>
       <div className="rbold">What's your name?</div>
-      <p className="caption" style={{ margin: 0 }}>It goes on the notes you leave, so Wrangler Productions knows who said what. Asked once on this device.</p>
+      <p className="caption" style={{ margin: 0 }}>It goes on the notes you leave, so {from ?? "the team"} knows who said what. Asked once on this device.</p>
       <div className="cinput">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength={60} autoComplete="name" aria-label="Your name" />
         <button className="send" type="submit" disabled={!name.trim()} aria-label="Save name"><ArrowUp size={18} /></button>

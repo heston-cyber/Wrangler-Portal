@@ -35,15 +35,15 @@ import { pngProblem } from "./lib/pngCheck";
 import { allowedEmails } from "./auth";
 import { bump } from "./lib/rate";
 import { ownedOrNull, recordFile } from "./lib/fileOwners";
-import { businessContact, businessInScope, defaultBusiness } from "./lib/business";
+import { businessContact, businessInScope, defaultBusiness, publicBrand } from "./lib/business";
 import { crmDocument } from "./crm";
 
 export const SIGN_STATEMENT = "By clicking Sign, I agree that my electronic signature and initials on this document are the legal equivalent of my handwritten signature and initials, and that I intend to sign it.";
-export const COMPANY = "Wrangler Productions, a DBA of Hill Creative LLC";
 /** Wrangler's contact, for code that has no business to ask (kept for the old call sites; Phase 0.5d step 4 reads the business instead). */
 export const contact = () => allowedEmails()[0] ?? "heston@wranglerproductions.com";
 const MAX_PNG = 400 * 1024;
-const LOCKED_FOR_GOOD = "This link is locked after too many wrong codes. Ask Wrangler Productions to send it again.";
+// Phase 9 step 6b: every message names the business that sent the document (never a fixed name).
+const lockedForGood = (from: string) => `This link is locked after too many wrong codes. Ask ${from} to send it again.`;
 
 type Who = { ip?: string; userAgent?: string };
 type Fail = { error: string; code?: string };
@@ -136,25 +136,28 @@ async function load(ctx: MutationCtx, token: string) {
   if (!s) return null;
   const doc = (await ctx.db.get(s.documentId))!;
   const all = await ctx.db.query("wsSignings").withIndex("by_document", (q) => q.eq("documentId", s.documentId).eq("versionNumber", s.versionNumber)).collect();
-  return { s, doc, all, state: linkState(doc, s, all, Date.now()) };
+  // The business that sent it. A link whose business no longer exists goes nowhere (it never borrows another's name).
+  const biz = await businessContact(ctx, s.businessId ?? null);
+  if (biz.gone) return null;
+  return { s, doc, all, biz, state: linkState(doc, s, all, Date.now()) };
 }
 
-const STATE_MSG: Record<string, string> = {
-  voided: "This document was cancelled by Wrangler Productions. The link no longer works.",
-  expired: "This link has expired. Ask Wrangler Productions to send it again.",
+export const stateMsg = (state: string, from: string): string | undefined => ({
+  voided: `This document was cancelled by ${from}. The link no longer works.`,
+  expired: `This link has expired. Ask ${from} to send it again.`,
   superseded: "There's a newer version of this document. Use the link in the most recent email.",
   signed: "You've already signed this document.",
   waiting: "It isn't your turn to sign yet. You'll get an email when it is.",
-};
+} as Record<string, string>)[state];
 
-async function withSession(ctx: MutationCtx, token: string, session: string, opts: { allowSigned?: boolean } = {}): Promise<Fail | { s: Doc<"wsSignings">; doc: Doc<"wsDocuments">; all: Doc<"wsSignings">[] }> {
+async function withSession(ctx: MutationCtx, token: string, session: string, opts: { allowSigned?: boolean } = {}): Promise<Fail | { s: Doc<"wsSignings">; doc: Doc<"wsDocuments">; all: Doc<"wsSignings">[]; from: string }> {
   const l = await load(ctx, token);
   if (!l) return { error: "This link doesn't go anywhere.", code: "missing" };
   const now = Date.now();
   if (!session || !l.s.sessionHash || !l.s.sessionExpiresAt || l.s.sessionExpiresAt < now || (await sha256Hex(`${token}:${session}`)) !== l.s.sessionHash) return { error: "For your security, confirm your email again.", code: "session" };
-  if (l.state.state !== "ready" && !(opts.allowSigned && l.state.state === "signed")) return { error: STATE_MSG[l.state.state] ?? "This link can't be used.", code: l.state.state };
+  if (l.state.state !== "ready" && !(opts.allowSigned && l.state.state === "signed")) return { error: stateMsg(l.state.state, l.biz.name) ?? "This link can't be used.", code: l.state.state };
   await ctx.db.patch(l.s._id, { sessionExpiresAt: now + SESSION_TTL });
-  return { s: l.s, doc: l.doc, all: l.all };
+  return { s: l.s, doc: l.doc, all: l.all, from: l.biz.name };
 }
 
 const ev = (ctx: MutationCtx, s: Doc<"wsSignings">, kind: string, who: Who, detail?: string) =>
@@ -180,11 +183,11 @@ export const openLink = internalMutation({
     const l = await load(ctx, token);
     if (!l) return { state: "missing" as const, message: "This link doesn't go anywhere." };
     const now = Date.now();
-    const biz = await businessContact(ctx, l.s.businessId ?? null); // the business that sent it, not a fixed name
-    const base = { label: docLabel(l.doc.number), title: l.doc.title, from: biz.name, legal: biz.legalName, signer: l.s.name, email: maskEmail(l.s.email) };
+    const biz = l.biz; // the business that sent it, not a fixed name
+    const base = { label: docLabel(l.doc.number), title: l.doc.title, from: biz.name, legal: biz.legalName, logo: (await publicBrand(ctx, l.s.businessId ?? null)).logo, signer: l.s.name, email: maskEmail(l.s.email) };
     if (l.state.state !== "ready") {
-      if (l.state.state === "waiting") return { ...base, state: "waiting" as const, before: l.state.before, message: STATE_MSG.waiting };
-      return { ...base, state: l.state.state, message: STATE_MSG[l.state.state] };
+      if (l.state.state === "waiting") return { ...base, state: "waiting" as const, before: l.state.before, message: stateMsg("waiting", biz.name) };
+      return { ...base, state: l.state.state, message: stateMsg(l.state.state, biz.name) };
     }
     if (!l.s.lastOpenEventAt || now - l.s.lastOpenEventAt > OPEN_EVENT_GAP) {
       await ctx.db.patch(l.s._id, { lastOpenEventAt: now, ...(l.s.openedAt ? {} : { openedAt: now }) });
@@ -200,9 +203,9 @@ export const requestCode = internalMutation({
   handler: async (ctx, { token, ip, userAgent }): Promise<Fail | { code: string; email: string; label: string; title: string; signingId: Id<"wsSignings"> }> => {
     const l = await load(ctx, token);
     if (!l) return { error: "This link doesn't go anywhere.", code: "missing" };
-    if (l.state.state !== "ready") return { error: STATE_MSG[l.state.state] ?? "This link can't be used.", code: l.state.state };
+    if (l.state.state !== "ready") return { error: stateMsg(l.state.state, l.biz.name) ?? "This link can't be used.", code: l.state.state };
     const now = Date.now();
-    if (l.s.lockedUntil === Number.MAX_SAFE_INTEGER) return { error: LOCKED_FOR_GOOD, code: "locked" };
+    if (l.s.lockedUntil === Number.MAX_SAFE_INTEGER) return { error: lockedForGood(l.biz.name), code: "locked" };
     if (l.s.lockedUntil && l.s.lockedUntil > now) return { error: `Too many wrong codes. Try again after ${new Date(l.s.lockedUntil).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" })}.`, code: "locked" };
     const sends = (l.s.codeSends ?? []).filter((t) => now - t < 3600_000);
     if (sends.length && now - sends[sends.length - 1] < CODE_GAP) return { error: "A code is on its way. Wait a moment before asking for another.", code: "wait" };
@@ -219,10 +222,10 @@ export const verifyCode = internalMutation({
   handler: async (ctx, { token, code, ip, userAgent }): Promise<Fail | { session: string }> => {
     const l = await load(ctx, token);
     if (!l) return { error: "This link doesn't go anywhere.", code: "missing" };
-    if (l.state.state !== "ready") return { error: STATE_MSG[l.state.state] ?? "This link can't be used.", code: l.state.state };
+    if (l.state.state !== "ready") return { error: stateMsg(l.state.state, l.biz.name) ?? "This link can't be used.", code: l.state.state };
     const now = Date.now();
     const s = l.s;
-    if (s.lockedUntil && s.lockedUntil > now) return { error: s.lockedUntil === Number.MAX_SAFE_INTEGER ? LOCKED_FOR_GOOD : "Too many wrong codes. Wait 15 minutes, then ask for a new code.", code: "locked" };
+    if (s.lockedUntil && s.lockedUntil > now) return { error: s.lockedUntil === Number.MAX_SAFE_INTEGER ? lockedForGood(l.biz.name) : "Too many wrong codes. Wait 15 minutes, then ask for a new code.", code: "locked" };
     if (!s.codeHash || !s.codeExpiresAt) return { error: "Ask for a code first.", code: "nocode" };
     if (s.codeExpiresAt < now) return { error: "That code has expired. Ask for a new one.", code: "expired_code" };
     const good = code.length === 6 && (await sha256Hex(`${token}:code:${code}`)) === s.codeHash;
@@ -234,9 +237,9 @@ export const verifyCode = internalMutation({
       const total = (s.failTotal ?? 0) + 1;
       if (total >= FAILS_LIFETIME) {
         await ctx.db.patch(s._id, { codeAttempts: attempts, failures, failTotal: total, codeHash: undefined, codeExpiresAt: undefined, lockedUntil: Number.MAX_SAFE_INTEGER, sessionHash: undefined, sessionExpiresAt: undefined });
-        await ev(ctx, s, "link_locked", { ip, userAgent }, `Wrong code (${total} in all): the link is locked for good. Wrangler Productions can cancel and send it again.`);
+        await ev(ctx, s, "link_locked", { ip, userAgent }, `Wrong code (${total} in all): the link is locked for good. ${l.biz.name} can cancel and send it again.`);
         await ctx.scheduler.runAfter(0, internal.signing.notifyOwner, { signingId: s._id, kind: "locked" });
-        return { error: LOCKED_FOR_GOOD, code: "locked" };
+        return { error: lockedForGood(l.biz.name), code: "locked" };
       }
       const lock = failures.length >= FAILS_BEFORE_LOCK ? now + LOCK_FOR : undefined;
       await ctx.db.patch(s._id, { codeAttempts: attempts, failures, failTotal: total, ...(attempts >= CODE_TRIES ? { codeHash: undefined, codeExpiresAt: undefined } : {}), ...(lock ? { lockedUntil: lock } : {}) });
@@ -393,7 +396,7 @@ export const sign = internalMutation({
     const mine = (ver.boxes as LayoutBox[]).filter((b) => b.signer === s.signerKey);
     const missing = mine.filter((b) => b.kind === "initials" && !(s.initialed ?? []).includes(b.id));
     if (missing.length) return { error: `${missing.length} initial box${missing.length === 1 ? " is" : "es are"} still empty.` };
-    if (!mine.some((b) => b.kind === "sign")) return { error: "This document has no signature box for you. Contact Wrangler Productions." };
+    if (!mine.some((b) => b.kind === "sign")) return { error: `This document has no signature box for you. Contact ${r.from}.` };
     const now = Date.now();
     await audit(ctx, { kind: "signed", text: `signed ${doc.title}`, where: "Docs › Contracts", link: `/sign/d/${doc._id}`, by: { name: s.adopted.name, role: "Signer" }, businessId: doc.businessId });
     await ctx.db.patch(s._id, { status: "signed", signedAt: now, signedDate: centralDate(now), signIp: ip, signUserAgent: userAgent, sessionHash: undefined, sessionExpiresAt: undefined });

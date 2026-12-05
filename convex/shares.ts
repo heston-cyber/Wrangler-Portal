@@ -17,6 +17,7 @@ import { SITE, sendEmail } from "./lib/email";
 import { downloadInfo, downloadName, signedThumbUrl } from "./lib/media";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { shareInviteMail } from "./lib/mails";
+import { publicBrand } from "./lib/business";
 import { clientKey, coveredProjects, coveredVideos, gateShare, sameBusiness, shareCovers, labelOf, MIN_PASSCODE, passProof, passcodeHash, shareState, showsAllVersions, type Share } from "./lib/shareAccess";
 
 const target = v.object({ kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), client: v.optional(v.string()), projectId: v.optional(v.id("projects")), videoId: v.optional(v.id("videos")) });
@@ -256,7 +257,11 @@ export const open = query({
   args: { token: v.string(), passcode: v.optional(v.string()) },
   handler: async (ctx, { token, passcode }) => {
     const g = await gateShare(ctx, token, passcode);
-    if (!g.ok) return { state: g.reason, label: g.share && (g.reason === "off" || g.reason === "expired") ? (await labelOf(ctx, g.share)).label : null };
+    // Step 6b: who shared it (name and logo) goes only where the label already does: a switched-off or expired link, and an open one.
+    if (!g.ok) {
+      const told = g.share && (g.reason === "off" || g.reason === "expired") ? g.share : null;
+      return { state: g.reason, label: told ? (await labelOf(ctx, told)).label : null, ...(told ? await publicBrand(ctx, told.businessId ?? null) : { from: null, logo: null }) };
+    }
     const s = g.share;
     const projects = await coveredProjects(ctx, s);
     const videos = await coveredVideos(ctx, s);
@@ -278,7 +283,7 @@ export const open = query({
     }
     const l = await labelOf(ctx, s);
     return {
-      state: "ok" as const, token: s.token, kind: s.kind, label: l.label, sub: l.sub, access: s.access, who: s.who, allVersions: s.allVersions, downloads: s.downloads,
+      state: "ok" as const, ...(await publicBrand(ctx, s.businessId ?? null)), token: s.token, kind: s.kind, label: l.label, sub: l.sub, access: s.access, who: s.who, allVersions: s.allVersions, downloads: s.downloads,
       expiresAt: s.expiresAt ?? null, guest: g.guest, viewer: g.viewer.kind === "nobody" ? null : { kind: g.viewer.kind, name: g.viewer.name, email: g.viewer.email },
       client: s.kind === "client" ? s.client ?? null : (projects[0]?.client ?? null),
       projects: projects.map((p) => ({ _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, client: p.client ?? null })),

@@ -315,7 +315,7 @@ function Editor({ data }: { data: Data }) {
               </div>
             )}
             {editable && <div><Button variant="ghost" size="sm" loading={scanning} disabled={!pdf} onClick={() => void runScan(true)} iconEnd="chevron-right">Find markers again</Button></div>}
-            {editable && <p className="wp-small ws-hint">Markers: <code>{"{{sign:client}}"}</code> <code>{"{{initials:client}}"}</code> <code>{"{{name:client}}"}</code> <code>{"{{date:client}}"}</code> <code>{"{{title:client}}"}</code>. Use <code>heston</code> for you, and <code>client2</code> … for more signers.</p>}
+            {editable && <p className="wp-small ws-hint">Markers: <code>{"{{sign:client}}"}</code> <code>{"{{initials:client}}"}</code> <code>{"{{name:client}}"}</code> <code>{"{{date:client}}"}</code> <code>{"{{title:client}}"}</code>. Use <code>owner</code> for you, and <code>client2</code> … for more signers.</p>}
           </section>
 
           {/* Versions */}

@@ -15,7 +15,7 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { defaultBusiness } from "./lib/business";
+import { NO_BUSINESS, defaultBusiness, publicBrand } from "./lib/business";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { signInCodeMail } from "./lib/mails";
 import { sendEmail, sixDigits } from "./lib/email";
@@ -60,7 +60,7 @@ export const intro = query({
     const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
     if (!st.ok && (st.why === "gone" || st.why === "notSent")) return { state: "missing" as const };
     const b = await ctx.db.get(pass.businessId);
-    const business = { name: b?.name ?? "Wrangler Productions", legalName: b?.legalName ?? null, owner: b?.ownerName?.trim() || null };
+    const business = { name: b?.name ?? NO_BUSINESS, legalName: b?.legalName ?? null, owner: b?.ownerName?.trim() || null, logo: (await publicBrand(ctx, pass.businessId)).logo };
     if (!st.ok) return { state: "ended" as const, ...endedHeading(pass), business };
     const h = await heading(ctx, st.cs, st.shoot);
     return { state: "active" as const, ...h, dayLong: sheetDayLong(h.date ?? st.shoot.date), name: st.r.name, email: masked(pass.email), business };
@@ -234,7 +234,7 @@ export const sheet = query({
     if (!st.ok) {
       if (st.why === "gone" || st.why === "notSent") return null;
       const b = await ctx.db.get(pass.businessId);
-      return { ended: true as const, ...endedHeading(pass), business: { name: b?.name ?? "Wrangler Productions", legalName: b?.legalName ?? null } };
+      return { ended: true as const, ...endedHeading(pass), business: { name: b?.name ?? NO_BUSINESS, legalName: b?.legalName ?? null } };
     }
     const view = await readerView(ctx as QueryCtx, st.cs, st.r);
     if (!view) return null;

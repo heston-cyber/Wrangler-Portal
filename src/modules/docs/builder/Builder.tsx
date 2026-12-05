@@ -726,7 +726,7 @@ function DetailsPane({ doc, setDoc, extraKeys, mode, proposal, briefing, guide, 
     <div className="wsb-pane">
       {input("Guide title", meta.name, (v) => setMeta({ ...meta, name: v }))}
       {input("One-line summary", meta.description, (v) => setMeta({ ...meta, description: v }))}
-      <p className="caption secondary">This is a Help guide. Whoever reads Help sees it as you write it here. Press Done when you're finished; Reset on the guide's page brings Wrangler's version back.</p>
+      <p className="caption secondary">This is a Help guide. Whoever reads Help sees it as you write it here. Press Done when you're finished; Reset on the guide's page brings the original version back.</p>
     </div>
   );
   return (

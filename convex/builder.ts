@@ -15,12 +15,12 @@ import type { Id } from "./_generated/dataModel";
 import { requireMe, requireAll } from "./lib/access";
 import { claimIn, discardIn, recordIn } from "./fileOwners";
 import { assertStyleFiles, deleteFile, ownedOrNull, ownsFile, recordFile } from "./lib/fileOwners";
-import { businessInScope } from "./lib/business";
+import { businessContact, businessInScope } from "./lib/business";
 import {
   DEFAULT_BUSINESS, DEFAULT_STYLE, MAX_BUILD_JSON, PRESET_STYLES, buildProblems, emptyFields, newId, totals,
   line, pageOf, textOf, type Business, type BuildDoc, type ExtraSigner, type Fields, type ItemRow, type Page, type PNode, type Style,
 } from "./lib/wsBuilder";
-import { serviceAgreementBlocks, serviceAgreementPage } from "./lib/wsStarter";
+import { COMPANY_FIELD, serviceAgreementBlocks, serviceAgreementPage } from "./lib/wsStarter";
 import { pdfLinesToPage, type ImportResult } from "./lib/wsPdfImport";
 import { applyScan } from "./lib/wsMarkers";
 import { OWNER_KEY, docLabel, type LayoutBox, type LayoutSigner } from "./lib/wsLayout";
@@ -63,7 +63,17 @@ async function assertEditable(ctx: QueryCtx, b: { _id: Id<"wsBuilds">; kind?: st
 
 export async function profile(ctx: QueryCtx): Promise<Business> {
   const row = await ctx.db.query("wsProfile").first();
-  return { ...DEFAULT_BUSINESS, ...((row?.business as Partial<Business>) ?? {}) };
+  return { ...(await startingProfile(ctx)), ...((row?.business as Partial<Business>) ?? {}) };
+}
+/**
+ * Phase 9 step 6b: what a document's business details start as before the profile is filled in. Wrangler's are what
+ * they always were; another business's come from its own record (never Wrangler's name, owner, email or city).
+ */
+export async function startingProfile(ctx: QueryCtx): Promise<Business> {
+  const c = await businessContact(ctx, businessInScope(ctx));
+  if (c.isDefault) return DEFAULT_BUSINESS;
+  const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
+  return { name: c.name, legalName: c.legalName, contact: biz?.ownerName?.trim() ?? "", title: "", email: c.gone ? "" : biz?.replyTo?.trim() || c.ownerEmail, phone: "", address: biz?.address?.trim() ?? "" };
 }
 export async function defaultStyle(ctx: QueryCtx): Promise<Style> {
   const rows = await ctx.db.query("wsStyles").collect();
@@ -344,8 +354,12 @@ export const ensureStarter = mutation({
     if (done) return { added: false };
     await ctx.db.insert("counters", { key: "wsStarterMade", value: 1 });
     const now = Date.now();
-    await ctx.db.insert("wsTemplates", { name: "Service Agreement", description: "Your service agreement (from CONTRACT.md). Pick one revisions clause before sending.", blocks: serviceAgreementPage(), fields: { project: "", custom: [] }, style: await defaultStyle(ctx), createdAt: now, updatedAt: now });
-    for (const b of serviceAgreementBlocks()) if (b.type === "clause") await ctx.db.insert("wsClauses", { title: b.title, body: b.rich, initials: b.initials, createdAt: now, updatedAt: now });
+    // Step 6b: Wrangler's copy is its own contract, as before. Another business gets the same starting agreement with its
+    // own legal name filled in from its profile, and a note to check the clauses (they were written for Wrangler).
+    const own = (await businessContact(ctx, businessInScope(ctx))).isDefault;
+    const company = own ? undefined : COMPANY_FIELD;
+    await ctx.db.insert("wsTemplates", { name: "Service Agreement", description: own ? "Your service agreement (from CONTRACT.md). Pick one revisions clause before sending." : "A starting service agreement. Check every clause suits your business (travel and governing law name Oklahoma), and pick one revisions clause before sending.", blocks: serviceAgreementPage(company), fields: { project: "", custom: [] }, style: await defaultStyle(ctx), createdAt: now, updatedAt: now });
+    for (const b of serviceAgreementBlocks(company)) if (b.type === "clause") await ctx.db.insert("wsClauses", { title: b.title, body: b.rich, initials: b.initials, createdAt: now, updatedAt: now });
     return { added: true };
   },
 });
