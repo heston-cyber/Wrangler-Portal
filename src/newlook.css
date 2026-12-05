@@ -430,3 +430,14 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .cr-makecard > .wp-icon:last-child { display: none; }
 .cr-makecard .ic { background: none !important; width: auto !important; height: auto !important; color: var(--text-accent); }
 .cr-makecard .t b { font-weight: 600; } .cr-makecard .t .secondary { font-size: 13px; color: var(--text-faint); }
+
+/* Phase 9 step 4C: landing pages */
+.land-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.land-link { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); color: var(--text-primary); text-decoration: none; font: 600 14px/20px var(--font-body); }
+.land-link:hover { background: var(--surface-block-hover); }
+.land-link .ic { color: var(--text-accent); display: inline-flex; } .land-link .tt { flex: 1; display: inline-flex; gap: 8px; align-items: center; } .land-link > .wp-icon:last-child { color: var(--text-faint); }
+.nl-count { color: var(--text-faint); font: 400 14px/20px var(--font-body); } .nl-right { margin-left: auto; }
+.nl-side { display: flex; flex-direction: column; margin-bottom: 16px; }
+.nl-siderow { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-hairline); font: 400 14px/20px var(--font-body); }
+.nl-stackcol { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.wp-page.land .nl-two { grid-template-columns: minmax(0, 1fr) 340px; }
