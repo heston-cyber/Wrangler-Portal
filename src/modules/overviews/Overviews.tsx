@@ -143,25 +143,20 @@ export function ReviewOverview() {
           </Tiles>
           <div className="pov-cols">
             <div className="col">
-              <Card label="Notes to look at" head={<SectionHead label="Notes to look at" count={o.tiles.notes || undefined} action={<ButtonLink size="sm" variant="ghost" to="/activity" iconEnd={false}>See all</ButtonLink>} />}>
-                {o.notes.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "note" }} title="No new notes from clients." />
-                  : o.notes.map((n, i) => (
-                    <Line key={i} first={i === 0}>
-                      <ListRow className="ilead ovact" lead={{ icon: "review" }} title={`${n.video} · v${n.version}`} meta={`${n.count} new ${plural(n.count, "note")} from ${n.who}`}
-                        chip={<StatusChip tone="accent">New</StatusChip>} action={<ButtonLink size="sm" to={`/v/${n.videoId}?version=${n.version}`} iconEnd={false}>Open</ButtonLink>} />
-                    </Line>
-                  ))}
-              </Card>
-              <Card label="Waiting on clients" head={<SectionHead label="Waiting on clients" count={o.waitingTotal || undefined} action={<ButtonLink size="sm" variant="ghost" to="/projects" iconEnd={false}>See all</ButtonLink>} />}>
-                {o.waiting.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "review" }} title="No cuts out for review." />
-                  : o.waiting.map((w, i) => (
-                    <Line key={w.videoId} first={i === 0}>
-                      <ListRow className="ilead" lead={{ icon: "review" }} to={`/v/${w.videoId}?version=${w.version}`} chevron title={`${w.video} · v${w.version}`}
-                        meta={`Sent ${md(w.sentAt)} · ${w.opens === 0 ? "not opened" : w.opens === 1 ? "opened once" : `opened ${w.opens} times`}`}
-                        chip={<StatusChip tone={w.opens === 0 ? "warning" : "neutral"}>{w.opens === 0 ? "Not opened" : "Opened"}</StatusChip>} />
-                    </Line>
-                  ))}
-              </Card>
+              <section aria-label="Notes to look at">
+                <div className="nl-sechead"><b>Notes to look at</b>{o.tiles.notes ? <span className="nl-count">{o.tiles.notes}</span> : null}<a className="nl-link nl-right" {...linkProps("/activity")}>See all</a></div>
+                {o.notes.length === 0 ? <p className="secondary">No new notes from clients.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,1.2fr) minmax(0,1.4fr) 90px 100px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Cut</span><span>Notes</span><span>Status</span><span /></div>
+                  {o.notes.map((n, i) => (<div key={i} className="nl-tr"><span className="nl-main"><b>{`${n.video} · v${n.version}`}</b></span><span className="secondary nl-clip">{`${n.count} new ${plural(n.count, "note")} from ${n.who}`}</span><span><StatusChip tone="accent">New</StatusChip></span><span className="nl-act"><ButtonLink size="sm" to={`/v/${n.videoId}?version=${n.version}`} iconEnd={false}>Open</ButtonLink></span></div>))}
+                </div>}
+              </section>
+              <section aria-label="Waiting on clients">
+                <div className="nl-sechead"><b>Waiting on clients</b>{o.waitingTotal ? <span className="nl-count">{o.waitingTotal}</span> : null}<a className="nl-link nl-right" {...linkProps("/projects")}>See all</a></div>
+                {o.waiting.length === 0 ? <p className="secondary">No cuts out for review.</p> : <div className="nl-table" style={{ "--cols": "minmax(0,1.2fr) minmax(0,1.4fr) 110px" } as React.CSSProperties}>
+                  <div className="nl-th"><span>Cut</span><span>Sent</span><span>Status</span></div>
+                  {o.waiting.map((w) => (<div key={w.videoId} className="nl-tr"><a className="nl-main" {...linkProps(`/v/${w.videoId}?version=${w.version}`)}><b>{`${w.video} · v${w.version}`}</b></a><span className="secondary nl-clip">{`Sent ${md(w.sentAt)} · ${w.opens === 0 ? "not opened" : w.opens === 1 ? "opened once" : `opened ${w.opens} times`}`}</span><span><StatusChip tone={w.opens === 0 ? "warning" : "neutral"}>{w.opens === 0 ? "Not opened" : "Opened"}</StatusChip></span></div>))}
+                </div>}
+              </section>
             </div>
             <div className="col">
               <Side label="Last opened" action="Activity" to="/activity">
