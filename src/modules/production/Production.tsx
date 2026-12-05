@@ -233,9 +233,9 @@ export function ProductionShoots() {
   const rows = !d ? [] : show === "past" ? d.past : show === "today" ? d.upcoming.filter((s) => s.date === d.today) : show === "needs" ? d.upcoming.filter((s) => s.sheet?.state !== "sent") : d.upcoming;
   return (
     <>
-      <TopBar><span className="secondary">Production</span><Sep /><a {...linkProps("/production/prin-pro")}>Prin-pro</a><Sep /><span className="here">Shoots</span></TopBar>
+      <TopBar><span className="here">Shoots</span></TopBar>
       <div className="wp-page prod">
-        <PageHeader title="Shoots." sub="Every shoot, with its call sheet." actions={<Button variant="primary" onClick={() => setAdding(true)}>New shoot</Button>} />
+        <PageHeader title="Shoots" sub="Every shoot, with its call sheet." actions={<Button variant="primary" icon="plus" onClick={() => setAdding(true)}>New shoot</Button>} />
         {d === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : d === null ? null : <>
           <PillTabs label="Which shoots" value={show} onChange={setShow} items={[
             { key: "upcoming", label: "Upcoming", count: d.upcoming.length },
@@ -245,7 +245,20 @@ export function ProductionShoots() {
           ]} />
           {rows.length === 0 ? <EmptyState icon="video" title={show === "past" ? "No past shoots." : show === "today" ? "No shoots today." : show === "needs" ? "Every shoot coming up has its call sheet." : "No shoots coming up."}
               actions={show === "past" ? undefined : <Button variant="primary" onClick={() => setAdding(true)}>New shoot</Button>} />
-            : <Card label="Shoots">{rows.map((s, i) => <ShootLine key={s._id} s={s} today={d.today} first={i === 0} onSheet />)}</Card>}
+            : <div className="nl-table" style={{ "--cols": "minmax(0,1.3fr) minmax(0,1fr) 110px 90px minmax(0,1.2fr) 90px minmax(0,1.4fr) 100px" } as React.CSSProperties}>
+                <div className="nl-th"><span>Shoot</span><span>Client</span><span>Date</span><span>Call</span><span>Where</span><span>On the sheet</span><span>Call sheet</span><span /></div>
+                {rows.map((s) => { const b = sheetBits(s, d.today); return (
+                  <div key={s._id} className="nl-tr">
+                    <a className="nl-main" {...linkProps(`/production/shoots/${s._id}`)}><b>{s.project ?? s.label}</b></a>
+                    <span className="secondary">{s.client ?? "—"}</span>
+                    <span className="secondary">{day(s.date, d.today)}</span>
+                    <span className="secondary">{clock(s.call)}</span>
+                    <span className="secondary nl-clip">{s.location || "—"}</span>
+                    <span className="secondary">{s.sheet ? s.sheet.people : "—"}</span>
+                    <span>{b.chip}</span>
+                    <span className="nl-act">{b.action}</span>
+                  </div>); })}
+              </div>}
         </>}
       </div>
       {adding && <NewShoot onClose={() => setAdding(false)} />}
