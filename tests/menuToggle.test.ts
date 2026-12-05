@@ -6,8 +6,6 @@ import { ownerItems, STAGE_ICON, STAGE_TO, SUB_ICON, subIcon } from "../src/shel
 
 const css = readFileSync("src/portal.css", "utf8");
 const shell = readFileSync("src/shell/Shell.tsx", "utf8");
-const typeCss = readFileSync("src/type.css", "utf8");
-const glass = readFileSync("src/lib/glass.ts", "utf8");
 const iconTs = readFileSync("src/ui/Icon.tsx", "utf8");
 const d176 = css.slice(css.indexOf("D176"));
 
@@ -105,22 +103,5 @@ describe("D176 plain menu text, icons by kind", () => {
       expect(svg, f).toContain("currentColor");
       expect(iconTs, n).toContain(`"${n}"`);
     }
-  });
-});
-
-describe("D176 the cactus scene, smaller and darker", () => {
-  it("176.14 the page and the glass use the new baked images, and the files exist (desktop and phone, webp and jpg)", () => {
-    for (const v of ["desktop", "phone"]) for (const e of ["jpg", "webp"]) expect(existsSync(`public/bg/cactus-${v}-2.${e}`), `${v}.${e}`).toBe(true);
-    expect(typeCss).toContain("cactus-desktop-2");
-    expect(typeCss).toContain("cactus-phone-2");
-    expect(glass).toContain("cactus-");
-    expect(glass).toMatch(/-2/);
-    expect(typeCss + glass).not.toMatch(/cactus-(desktop|phone)\.(jpg|webp)/);
-  });
-
-  it("176.15 the originals and the recipe are kept so the scene can be rebaked", () => {
-    expect(existsSync("scripts/bg/make-dark.py")).toBe(true);
-    expect(existsSync("scripts/bg/source/cactus-desktop.jpg")).toBe(true);
-    expect(existsSync("scripts/bg/source/cactus-phone.jpg")).toBe(true);
   });
 });

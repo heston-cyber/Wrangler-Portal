@@ -18458,7 +18458,10 @@
   "crm.board": {
    "deals": [],
    "stages": []
-  }
+  },
+  "places.list": [],
+  "homes.loose": [],
+  "portalKeys.listKeys": []
  },
  "client": {
   "users.me": {
@@ -20516,7 +20519,8 @@
     "from": "Heston",
     "doneAt": null
    }
-  ]
+  ],
+  "subscriptions.mine": []
  },
  "guest": {
   "users.me": {
@@ -21946,7 +21950,14 @@
    "csv": "Name,Kind,Serial,Bought,Price,Insurance value\nTotal,,,,,0.00\n",
    "filename": "gear-2026-10-29.csv",
    "totalCents": 0
-  }
+  },
+  "homes.projectsBoard": {
+   "today": "2026-12-05",
+   "loose": 0,
+   "projects": []
+  },
+  "homes.loose": [],
+  "places.list": []
  },
  "ids": {
   "prod": {

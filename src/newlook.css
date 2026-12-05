@@ -44,9 +44,9 @@
   /* text */
   --text-primary: #37352f;
   --text-muted: #5f5e5b;
-  --text-secondary: #787774;
-  --text-faint: #a5a29c;
-  --text-success: #448361;
+  --text-secondary: #666561;
+  --text-faint: #6f6e6a;
+  --text-success: #2f6f4e;
   --text-warning: #8d4e17;
   --text-danger: #9f2f2d;
   --status-success-tint: #edf3ec;
@@ -57,9 +57,9 @@
   /* tags: background / text */
   --tag-red-bg: #fdebec;    --tag-red-fg: #9f2f2d;
   --tag-orange-bg: #fbecdd; --tag-orange-fg: #8d4e17;
-  --tag-green-bg: #edf3ec;  --tag-green-fg: #448361;
+  --tag-green-bg: #edf3ec;  --tag-green-fg: #2f6f4e;
   --tag-gray-bg: #f1f1ef;   --tag-gray-fg: #5f5e5b;
-  --tag-blue-bg: #e7f3f8;   --tag-blue-fg: #337ea9;
+  --tag-blue-bg: #e7f3f8;   --tag-blue-fg: #2a6a92;
 
   /* the accent: Wrangler red; lib/brand.ts replaces these for another business */
   --accent: #e10600;
@@ -67,7 +67,7 @@
   --accent-deep: #b80500;
   --accent-tint: #fdeaea;
   --accent-ring: rgba(225, 6, 0, .55);
-  --text-accent: #e10600;   /* red text: links, the current menu item and tab */
+  --text-accent: #d40500;   /* red text: links, the current menu item and tab */
   --on-accent: #ffffff;
 
   --shadow-float: 0 8px 24px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .08);
@@ -109,8 +109,8 @@
 
   --text-primary: #e6e6e5;
   --text-muted: #b5b4b1;
-  --text-secondary: #9b9a97;
-  --text-faint: #6f6e6b;
+  --text-secondary: #a8a7a4;
+  --text-faint: #959491;
   --text-success: #7bc09a;
   --text-warning: #e7a971;
   --text-danger: #f0a59c;
@@ -471,3 +471,19 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .wp-logo.own .on-light { display: none; }
 :root[data-theme="light"] .wp-logo.own .on-dark { display: none; }
 :root[data-theme="light"] .wp-logo.own .on-light { display: block; }
+
+/* Step 7: a row's tag beside its title never shrinks to a stub ("Weat"); the title gives way instead. */
+.wp-row .ttl > :nth-child(n+2) { flex: 0 0 auto; }
+.wp-row .ttl > :first-child { flex: 0 1 auto; min-width: 0; }
+
+/* Step 7: things drawn on a document page keep the page's own ink, in dark mode too (the page is paper). */
+.wsb-doc .btn.ghost { color: #37352f; }
+.ws-boxlabel { color: color-mix(in srgb, var(--c) 55%, #000); }
+
+/* Step 7: My tasks reads as a table on a computer (frame "Tasks"): Task, For, Status. */
+.wk-thead { display: flex; gap: 12px; padding: 0 18px 4px 52px; font: 400 12px/16px var(--font-body); color: var(--text-faint); margin: 8px 0 -8px; }
+.wk-thead .c1 { flex: 1; } .wk-thead .c2 { width: 240px; } .wk-thead .c3 { width: 110px; }
+@media (min-width: 900px) { .wk-row .wk-for { width: 240px; flex: none; } .wk-row .wk-st { width: 110px; flex: none; display: inline-flex; } }
+@media (max-width: 899px) { .wk-row .wk-st:empty { display: none; } }
+@media (max-width: 899px) { .wk-thead { display: none; } }
+@media (min-width: 900px) { .wp-page > p.ph-only { display: none; } }
