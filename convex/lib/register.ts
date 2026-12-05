@@ -1,12 +1,12 @@
 // The video register (Phase R2, Oct 22): every video made from now on gets a five-digit number that is never
 // reused, and a short title. Together they make the file name for the next render:
-//   00001_LCArizona_v4.mp4   (Heston, Oct 22: no client in the name; numbering starts at 00001)
+//   00001_LaunchFilm_v4.mp4   (Heston, Oct 22: no client in the name; numbering starts at 00001)
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 
 export const pad5 = (n: number) => String(n).padStart(5, "0");
 
-// "LC Arizona" → "LCArizona", "spirit days intro" → "SpiritDaysIntro", "4M LC_26 (v2)" → "4MLC26V2".
+// "LC Arizona" → "LaunchFilm", "spirit days intro" → "SpiritDaysIntro", "4M LC_26 (v2)" → "4MLC26V2".
 // Words keep their own capitals; only each word's first letter is raised. Letters, digits and hyphens only.
 export function shortTitleFrom(title: string) {
   const ascii = title.normalize("NFKD").replace(/[̀-ͯ]/g, "");
@@ -15,7 +15,7 @@ export function shortTitleFrom(title: string) {
 }
 
 export function shortTitleError(s: string): string | null {
-  if (!s) return "Give the video a short title for its file name, e.g. LCArizona.";
+  if (!s) return "Give the video a short title for its file name, e.g. LaunchFilm.";
   if (s.length > 40) return "Keep the short title to 40 characters or fewer.";
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(s)) return "Use letters, digits and hyphens only in the short title (no spaces or underscores).";
   return null;
@@ -27,7 +27,7 @@ export function nextFileName(video: Pick<Doc<"videos">, "number" | "shortTitle">
   return `${pad5(video.number)}_${video.shortTitle}_v${highestVersion + 1}`;
 }
 
-// "00001_LCArizona_v4.mp4" → { number: 1, shortTitle: "LCArizona", version: 4 }. Loose on the extension and case.
+// "00001_LaunchFilm_v4.mp4" → { number: 1, shortTitle: "LaunchFilm", version: 4 }. Loose on the extension and case.
 export function parseRegisterName(fileName: string): { number: number; shortTitle: string; version: number | null } | null {
   const base = fileName.replace(/\.[A-Za-z0-9]{2,4}$/, "");
   const m = /^(\d{5})_([A-Za-z0-9-]+?)(?:_[vV](\d{1,4}))?$/.exec(base);

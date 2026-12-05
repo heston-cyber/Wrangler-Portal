@@ -192,7 +192,7 @@ export const notesFor = internalQuery({
           played_while_talking: n.voice.played,
           said: n.voice.words.map((w) => w.t).join(" "),
           pointing_words: n.voice.pointers.map((p) => ({ word: p.word, frame: p.f, timecode: frameTc(p.f, ver.startTimecode, fps), has_still: Boolean(p.still) })),
-          note: "text is what the owner posted (they may have edited the transcript); said is the raw transcript. Each pointing word is pinned to the frame on screen when they said it.",
+          note: "text is what the note's author posted (they may have edited the transcript); said is the raw transcript. Each pointing word is pinned to the frame on screen when they said it.",
         } : null,
         replies: replies.map((r) => ({ author: r.authorName, text: r.text, created: iso(r.createdAt) })),
         link: `${site()}/v/${found.video._id}?version=${ver.number}&note=${n._id}`,

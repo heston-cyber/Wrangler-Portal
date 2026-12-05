@@ -498,7 +498,7 @@ export async function fillAgreement(ctx: ActionCtx, buildId: Id<"wsBuilds">, d: 
 export async function newAgreementDraft(ctx: ActionCtx, title: string) {
   const templates = await ctx.runQuery(internal.builder.templatesInternal, {});
   const tpl = templates.find((x) => /service agreement/i.test(x.name)) ?? null;
-  if (!tpl) throw new ConvexError("There's no template named \"Service Agreement\" yet (Docs › Templates).");
+  if (!tpl) throw new ConvexError("There's no template named \"Service Agreement\" yet. Save one of your contracts as a template with that name (Docs › Templates).");
   return await ctx.runMutation(internal.builder.createBuildFor, { title: `${tpl.name} · ${title}`.slice(0, 120), page: tpl.page, templateId: tpl._id as Id<"wsTemplates"> });
 }
 
