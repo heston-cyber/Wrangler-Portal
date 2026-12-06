@@ -14,6 +14,7 @@ import { linkProps } from "../../lib/router";
 import { Tile } from "./Tile";
 import { useUpload } from "../../shell/UploadDialog";
 import { NewClient } from "../review/Projects";
+import { ClientsTabs } from "../clients/ClientsPage";
 import { BookDialog } from "../vendors/Bookings";
 import { VendorDialog } from "../vendors/Vendors";
 import { errText } from "../docs/pages/common";
@@ -70,7 +71,7 @@ export function ClientsOverview() {
       <TopBar><span className="here">Clients</span></TopBar>
       <div className="wp-page pov prod">
         <PageHeader title="Clients" sub="Who you work with, and who’s next." actions={<Button variant="primary" onClick={() => setAdding(true)}>New client</Button>} />
-        <nav className="wp-tabstrip" aria-label="Clients">{([["Overview", "/clients/overview"], ["Companies", "/clients"], ["Testimonials", "/clients/testimonials"]] as const).map(([l, to]) => <a key={to} {...linkProps(to)} aria-current={l === "Overview" ? "page" : undefined}>{l}</a>)}</nav>
+        <ClientsTabs here="Overview" />
         {o === undefined ? <Loading /> : o === null ? null : o.empty ? (
           <EmptyState icon="users" title="No clients yet" body="Add a client, or let the first lead from your website land here. Follow-ups and testimonials show up as they come in."
             actions={<Button variant="primary" onClick={() => setAdding(true)}>New client</Button>} />
