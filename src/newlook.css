@@ -589,7 +589,7 @@ textarea.input { height: auto; }
 .bell-panel, .wk-menu, .pop-glass, .cv-dd, .cal-pop { animation: nlPop var(--dur-fast, 140ms) var(--ease-out, ease-out); }
 .cal-x { animation: nlFade var(--dur-fast, 140ms) var(--ease-out, ease-out); background-image: none; }
 @media (prefers-reduced-motion: reduce) { .bell-panel, .wk-menu, .pop-glass, .cv-dd, .cal-pop, .cal-x, .menu, .dialog, .backdrop, .toast { animation-duration: 1ms !important; } }
-.pop-glass { background-image: none; }
+.pop-glass { background-color: var(--surface-float); }
 /* the three hub cards on Contracts are one height */
 .wp-hub { align-items: stretch; } .wp-hub > * { height: 100%; }
 /* contrast */
@@ -605,7 +605,7 @@ textarea.input { height: auto; }
   /* Search folds down to its icon before the trail loses a word */
   .topsearch { flex: 0 40 420px; min-width: var(--control-md); height: var(--control-md); overflow: hidden; }
   .topsearch > .wp-icon, .topsearch > svg { flex: 0 0 auto; }
-  .topsearch > span { overflow: hidden; text-overflow: clip; min-width: 0; }
+  .topsearch > span:not(.wp-icon) { overflow: hidden; text-overflow: clip; min-width: 0; }
   .wp-shell:not(.overlay) .main > .topbar .crumbs { flex: 0 1 auto; min-width: 0; }
   .topbar .right { flex: 0 0 auto; }
   .topbar .right > span { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
@@ -653,3 +653,20 @@ textarea.input { height: auto; }
 .topsearch kbd { display: inline-grid; place-items: center; height: 18px; line-height: 1; }
 .wp-scrim { animation: nlFade var(--dur-fast, 140ms) var(--ease-out, ease-out); }
 @media (min-width: 821px) { .wp-shell:not(.overlay) .topbar { min-height: 52px; box-sizing: border-box; } }
+/* layout test (3) */
+.team-matrix .team-mrow.head > span:first-child { justify-self: start; }
+@media (min-width: 821px) { .wp-page.help { max-width: none; } }
+/* Delivery: a photo's menu is no longer clipped by its tile; it opens toward the middle of the page */
+.dl-tile { overflow: visible; }
+.dl-tile > .dl-thumb, .dl-tile > img, .dl-tile > .dl-thumb img { border-radius: inherit; overflow: hidden; }
+.dl-menu.l { left: 6px; right: auto; }
+.dl-tile:has(.dl-menu) { z-index: 6; }
+/* the top bar when it is crowded: Search shows its icon only, and the trail keeps the page you are on */
+@media (min-width: 821px) {
+  .topsearch { container-type: inline-size; }
+  @container (max-width: 150px) { .topsearch > span:not(.wp-icon), .topsearch > kbd { display: none; } }
+  .wp-shell:not(.overlay) .main > .topbar { container: topbar / inline-size; }
+  .topbar:has(.right > :nth-child(5)) .crumbs > :not(:last-child) { display: none; }
+  @container topbar (max-width: 1100px) { .topbar:has(.right > :nth-child(3)) .crumbs > :not(:last-child) { display: none; } }
+}
+.cv-menu .danger, .menu .danger, .mitem.danger, .wk-menu .danger { color: var(--text-danger); }
