@@ -552,3 +552,8 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .pl-pin span { background: var(--text-primary); color: var(--surface-base); }
 /* the page behind a video follows the theme (the picture itself stays black) */
 .rl-full { background: var(--surface-base); }
+
+/* Step 8 sweep fixes: contrast and a solid signing header (look only) */
+.cpj-last { color: var(--text-warning); }
+.cv-hintline { color: var(--text-secondary); }
+.wsx-top.sticky { background: var(--surface-base); }
