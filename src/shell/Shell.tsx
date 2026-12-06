@@ -6,7 +6,7 @@ import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
 import { Light } from "./Light";
-import { Children, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
@@ -16,7 +16,7 @@ import { DEFAULT_TOOLS, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools 
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
-import { canOpen, usePerms } from "../lib/teamAccess";
+import { canAskClientsMenu, canOpen, projectTabsFor, usePerms } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
 import { Menu, MenuItem, MenuSep, Modal, Thumb, swallowNextClick } from "../ui/kit";
 import { Icon, type IconName } from "../ui/Icon";
@@ -319,19 +319,18 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
   const mine = useQuery(api.shares.mine, side === "client" ? {} : "skip");
   const unread = useQuery(api.inbox.unreadCount, side === "client" ? {} : "skip") ?? 0;
   const msgs = useQuery(api.messages.unread, side !== "vendor" ? {} : "skip") ?? 0; // Phase 5d step 2
-  const { perms, team, role } = usePerms(); // Phase 5e: a team member's switches
+  const { perms, team, role, loading: permsLoading } = usePerms(); // Phase 5e: a team member's switches
   const overview = useQuery(api.library.overview, side === "owner" && (!team || perms.review) ? {} : "skip");
   const pay = useQuery(api.payments.settings, side === "owner" && (!team || perms.payments) ? {} : "skip");
   const billed = useQuery(api.invoicePay.mine, side === "client" ? {} : "skip");
   const subs = useQuery(api.subscriptions.mine, side === "client" ? {} : "skip");
   const tools = useQuery(api.users.me)?.tools as Tools | undefined; // the owner's Settings › Tools
   // D247: the Clients tree (client › project). Asked only by someone the backend answers: the owner, or a team member with Clients on (never an Editor).
-  const clientTree = useQuery(api.clients.menu, side === "owner" && (!team || (perms.clients && role !== "editor")) ? {} : "skip");
-  // what's inside a project, as its page's own tabs (the same switches decide which show)
-  const projectTabs = useMemo<TreeTab[]>(() => [
-    { key: "overview", label: "Overview" }, ...(perms.projects ? [{ key: "tasks", label: "Tasks" }] : []), { key: "cuts", label: "Cuts" }, { key: "documents", label: "Documents" },
-    ...(pay?.stripe && perms.payments ? [{ key: "invoices", label: "Invoices" }] : []), { key: "delivery", label: "Delivery" }, ...(perms.clients && perms.value ? [{ key: "ledger", label: "Ledger" }] : []),
-  ], [perms, pay?.stripe]);
+  // It is read in its own small part (ClientTreeFeed) so a refused or failed read only leaves Clients without its list.
+  const askTree = side === "owner" && canAskClientsMenu({ perms, team, role, loading: permsLoading });
+  const [clientTree, setClientTree] = useState<ClientTree>();
+  // what's inside a project: its page's own tabs (one list for both, lib/teamAccess.ts)
+  const projectTabs = useMemo<TreeTab[]>(() => projectTabsFor(perms, !!pay?.stripe), [perms, pay?.stripe]);
   // Phase 2: the client's Review layer lists their projects (each opens its project page), then any other shared
   // collection that isn't one of those projects.
   const myProjects = useQuery(api.projects.mine, side === "client" ? {} : "skip");
@@ -344,12 +343,30 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
     ? (overview?.videos ?? []).filter((x) => x.lastOpenedAt).sort((a, b) => b.lastOpenedAt! - a.lastOpenedAt!).slice(0, 4).map((x) => ({ _id: x._id, title: x.title, thumb: x.latest?.thumbUrl ?? null }))
     : [];
   return (
+    <>
+    {askTree && <QuietPart><ClientTreeFeed onData={setClientTree} /></QuietPart>}
     <ShellFrame me={me} side={side} overlay={overlay} light={light} subtitle={subtitle} logo={brand?.logoUrl ?? wpLogo} bizName={brand?.name ?? "WranglerPortal"}
       shared={shared} unread={unread} msgs={msgs} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
-      team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined} clientTree={clientTree ?? undefined} projectTabs={projectTabs}>
+      team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined} clientTree={askTree ? clientTree : undefined} projectTabs={projectTabs}>
       {children}
     </ShellFrame>
+    </>
   );
+}
+
+/** D247: reads the Clients tree for the menu. On its own, inside QuietPart: if the read is refused or fails, the Clients
+ *  item simply has no list under it and every page carries on. */
+function ClientTreeFeed({ onData }: { onData: (t: ClientTree | undefined) => void }) {
+  const tree = useQuery(api.clients.menu, {});
+  useEffect(() => { onData(tree ?? undefined); }, [tree]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onData(undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+class QuietPart extends Component<{ children: React.ReactNode }, { off: boolean }> {
+  state = { off: false };
+  static getDerivedStateFromError() { return { off: true }; }
+  componentDidCatch(e: Error) { console.error("Clients menu", e); }
+  render() { return this.state.off ? null : this.props.children; }
 }
 
 /** The frame itself, fed by Shell (or by the dev-only component page with sample data). */

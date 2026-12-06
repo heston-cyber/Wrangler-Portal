@@ -20,7 +20,7 @@ import { ShotListCard } from "../production/ShotLists";
 import { ShootsCard } from "./Shoots";
 import { RequestsCard } from "./Requests";
 import { FootageCard } from "./Footage";
-import { usePerms } from "../../lib/teamAccess";
+import { projectTabsFor, usePerms } from "../../lib/teamAccess";
 import { AssignedCard } from "../team/Assigned";
 import { HomeChip, MoveProjectDialog } from "./Homes";
 const ProjectTasks = lazy(() => import("../work/Work").then((m) => ({ default: m.ProjectTasks }))); // 5m (D197)
@@ -419,11 +419,8 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
           </div>
         </header>
         <div className="ws-tabs cp-tabs">
-          <Tabs label="Project" value={tab} onChange={setTab} items={[
-            { key: "overview", label: "Overview" }, ...(perms.projects ? [{ key: "tasks" as ProjectTab, label: "Tasks" }] : []), { key: "cuts", label: "Cuts", count: page.videos.length },
-            { key: "documents", label: "Documents", count: page.documents.length },
-            ...(payOn ? [{ key: "invoices" as ProjectTab, label: "Invoices" }] : []), { key: "delivery", label: "Delivery" }, ...(perms.clients && perms.value ? [{ key: "ledger" as ProjectTab, label: "Ledger" }] : []),
-          ]} />
+          {/* D247: the same list the menu's Clients tree shows under a project (lib/teamAccess.ts) */}
+          <Tabs label="Project" value={tab} onChange={setTab} items={projectTabsFor(perms, !!pay?.stripe).map((t) => ({ ...t, ...(t.key === "cuts" ? { count: page.videos.length } : t.key === "documents" ? { count: page.documents.length } : {}) }))} />
         </div>
         {tab === "overview" && <Overview page={page} onMove={setMoving} onRounds={() => setDialog("rounds")} onNext={() => setDialog("next")} onDates={() => setDialog("dates")} postDefault={postDefault} setPostDefault={setPostDefault} goTab={setTab} onAddFiles={() => setDialog("files")} />}
         {tab === "tasks" && perms.projects && <Suspense fallback={null}><ProjectTasks projectId={projectId} show={show} /></Suspense>}

@@ -33,7 +33,9 @@ describe("D176 side menu toggle (follow-up Nov 15 13:34: shrink to the icons, or
     expect(css).toMatch(/data-menu="rail"\] > \.wp-side:not\(\.drawer\) \{ width: var\(--rail-w\); \}/);
     expect(css).toMatch(/data-menu="rail"\] > \.wp-side:not\(\.drawer\) :is\(\.wp-sub, \.wp-stagewrap, \.wp-recent, \.wp-layerlabel, \.layer-toggle, \.wp-upload, \.wp-brandl > a, \.wp-brandr,/);
     expect(css).toMatch(/data-menu="rail"\] > \.wp-side:not\(\.drawer\) \.wp-nav\.in \{ background/);
-    expect(shell).toMatch(/!it\.match\(path\) && it\.layerHas\?\.\(path\) \? " in"/);
+    // D247 (Dec 6): "the section you're in" is still the item's own pages (layerHas), except a project opened through the Clients tree, which belongs to Clients
+    expect(shell).toMatch(/!it\.match\(path\) && layerOn\(it\) \? " in"/);
+    expect(shell).toMatch(/const layerOn = \(it: Item\) => \(viaTree \? !!it\.tree : !!it\.layerHas\?\.\(path\)\);/);
     expect(css).toMatch(/data-menu="peek"\] > \.wp-side:not\(\.drawer\) \{[^}]*box-shadow: var\(--shadow-float\)/);
   });
 

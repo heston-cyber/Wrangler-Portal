@@ -348,9 +348,8 @@ async function waitingOn(ctx: { db: import("./_generated/server").QueryCtx["db"]
 export const menu = query({
   args: {},
   handler: async (ctx) => {
-    await requireAll(ctx, "clients");
-    let seeProjects = true;
-    try { await requireAll(ctx, "projects"); } catch { seeProjects = false; }
+    const me = await requireAll(ctx, "clients"); // refuses an Editor, so a team member here sees every project their Projects switch opens
+    const seeProjects = !me.team || me.team.perms.projects;
     const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
     return (await ctx.db.query("clients").collect()).map((c) => ({
       _id: c._id, name: c.name,

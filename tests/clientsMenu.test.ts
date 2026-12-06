@@ -5,6 +5,8 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
+import { canAskClientsMenu, projectTabsFor, type Perms } from "../src/lib/teamAccess";
+import { PERMS } from "../convex/lib/perms";
 
 const api = anyApi;
 beforeAll(async () => {
@@ -115,6 +117,9 @@ describe("D247 · the Clients menu tree", () => {
     // Clients off for her: refused.
     await w.heston.mutation(api.team.setPerm, { membershipId: pr.membershipId, perm: "clients", on: false });
     await expect(pr.as.query(api.clients.menu, {})).rejects.toThrow(/Not allowed/);
+    // …and Projects on its own doesn't open it: the tree is Clients'.
+    await w.heston.mutation(api.team.setPerm, { membershipId: pr.membershipId, perm: "projects", on: true });
+    await expect(pr.as.query(api.clients.menu, {})).rejects.toThrow(/Not allowed/);
     // A Bookkeeper (Clients off by default) is refused; with Clients on she gets the clients, and no projects (Projects is off).
     const bk = await join(w, mails, "bea@books.example", "bookkeeper");
     await expect(bk.as.query(api.clients.menu, {})).rejects.toThrow(/Not allowed/);
@@ -128,4 +133,63 @@ describe("D247 · the Clients menu tree", () => {
     await expect(w.heston.mutation(api.team.setPerm, { membershipId: ed.membershipId, perm: "clients", on: true })).rejects.toThrow(/assigned projects only/);
     await expect(ed.as.query(api.clients.menu, {})).rejects.toThrow(/Not allowed/);
   }, 60_000);
+
+  test("T-CM.5 a project pointing at another business's client shows in neither tree, and no name crosses", async () => {
+    const w = await world();
+    const ids = await more(w);
+    await w.t.run(async (ctx) => {
+      const B = (await ctx.db.query("businesses").collect()).find((b) => b.slug === "other")!._id;
+      await ctx.db.insert("projects", { businessId: w.A, name: "Stray of ours", clientId: ids.juniper, createdAt: 10 }); // ours, pointing at their client
+      await ctx.db.insert("projects", { businessId: B, name: "Stray of theirs", clientId: w.harbor, createdAt: 11 }); // theirs, pointing at our client
+    });
+    const mine = await w.heston.query(api.clients.menu, {}) as Row[];
+    expect(JSON.stringify(mine)).not.toMatch(/Juniper|Stray/);
+    expect(mine.find((c) => c.name === "Harbor Coffee")!.projects.map((p) => p.label)).toEqual(["Spring", "26131 Holiday", "26127 Launch"]);
+    const theirs = await w.boss.query(api.clients.menu, {}) as Row[];
+    expect(theirs.map((c) => c.name)).toEqual(["Juniper"]);
+    expect(theirs[0].projects.map((p) => p.label)).toEqual(["Juniper spot"]);
+    expect(JSON.stringify(theirs)).not.toMatch(/Harbor|Stray/);
+  });
+
+  test("T-CM.6 the menu asks only when the backend answers: the Shell's rule agrees with clients.menu for every role and switch", async () => {
+    const w = await world();
+    await more(w);
+    const mails: Sent[] = [];
+    stub(mails);
+    // the Shell's rule, fed the way usePerms feeds it (src/lib/teamAccess.ts)
+    const ALL = Object.fromEntries(PERMS.map((p) => [p, true])) as Perms;
+    const asks = async (as: W["heston"]) => {
+      const me = await as.query(api.users.me, {});
+      const a = me?.role === "team" && me.team ? { perms: me.team.perms as Perms, team: true, role: me.team.role as string, loading: false } : { perms: ALL, team: false, role: null, loading: false };
+      return canAskClientsMenu(a);
+    };
+    const answers = async (as: W["heston"]) => as.query(api.clients.menu, {}).then(() => true, (e: Error) => { if (/Not allowed/.test(e.message)) return false; throw e; });
+    const agree = async (as: W["heston"], expected: boolean) => { expect(await asks(as)).toBe(expected); expect(await answers(as)).toBe(expected); };
+    await agree(w.heston, true);
+    const pr = await join(w, mails, "riley@chen.example", "producer");
+    await agree(pr.as, true);
+    await w.heston.mutation(api.team.setPerm, { membershipId: pr.membershipId, perm: "clients", on: false });
+    await agree(pr.as, false);
+    const bk = await join(w, mails, "bea@books.example", "bookkeeper");
+    await agree(bk.as, false);
+    await w.heston.mutation(api.team.setPerm, { membershipId: bk.membershipId, perm: "clients", on: true });
+    await agree(bk.as, true);
+    const ed = await join(w, mails, "eddie@cuts.example", "editor");
+    await agree(ed.as, false);
+    // never while it's still unknown who is asking
+    expect(canAskClientsMenu({ perms: ALL, team: false, role: null, loading: true })).toBe(false);
+    // and an Editor is never asked for, even if a Clients switch were somehow on
+    expect(canAskClientsMenu({ perms: ALL, team: true, role: "editor", loading: false })).toBe(false);
+  }, 60_000);
+
+  test("T-CM.7 what the tree lists inside a project is the project page's own tabs, by the same switches", () => {
+    const ALL = Object.fromEntries(PERMS.map((p) => [p, true])) as Perms;
+    const keys = (perms: Perms, stripe: boolean) => projectTabsFor(perms, stripe).map((t) => t.key);
+    expect(keys(ALL, true)).toEqual(["overview", "tasks", "cuts", "documents", "invoices", "delivery", "ledger"]);
+    expect(keys(ALL, false)).toEqual(["overview", "tasks", "cuts", "documents", "delivery", "ledger"]); // no Stripe: no Invoices
+    expect(keys({ ...ALL, payments: false }, true)).not.toContain("invoices");
+    expect(keys({ ...ALL, projects: false }, true)).not.toContain("tasks");
+    expect(keys({ ...ALL, value: false }, true)).not.toContain("ledger");
+    expect(keys({ ...ALL, clients: false }, true)).not.toContain("ledger");
+  });
 });
