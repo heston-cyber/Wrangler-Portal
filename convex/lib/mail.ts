@@ -57,7 +57,7 @@ function darkable(html: string): string {
       if (new RegExp(`(?:^|;)border[a-z-]*:[^;]*${hex}`, "i").test(st)) cls.push(`d-e-${n}`);
     }
     if (!cls.length) return m;
-    if (/ class="/.test(pre)) return `<${tag}${pre.replace(/ class="([^"]*)"/, (_x, c) => ` class="${c} ${cls.join(" ")}"`)} style="${st}"`;
+    if (/ class="/.test(pre)) return `<${tag}${pre.replace(/ class="([^"]*)"/, (_x: string, c: string) => ` class="${c} ${cls.join(" ")}"`)} style="${st}"`;
     return `<${tag}${pre} class="${cls.join(" ")}" style="${st}"`;
   });
 }
