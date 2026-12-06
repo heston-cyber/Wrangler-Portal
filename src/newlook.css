@@ -745,3 +745,8 @@ textarea.input { height: auto; }
   .nl-tr > .secondary:nth-child(2):last-child, .nl-tr > span:nth-child(2):last-of-type:last-child { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
 }
 @media (min-width: 821px) { .topsearch > span:not(.wp-icon) { text-overflow: ellipsis; white-space: nowrap; } }
+/* the business row at the top of the side menu: as tall as the top bar and level with it, no dead space around it */
+@media (min-width: 821px) {
+  .wp-shell:not(.overlay) > .wp-side:not(.drawer) .wp-brand { height: 40px; padding: 0 8px 0 12px; margin-bottom: 8px; align-items: center; }
+  .wp-shell:not(.overlay) > .wp-side:not(.drawer) .wp-brand .wp-biz { padding: 0; }
+}
