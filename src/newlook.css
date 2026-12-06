@@ -643,7 +643,7 @@ textarea.input { height: auto; }
 .wsx-drop, .tl-wave { background: var(--surface-block); }
 .stage .stage-msg, .dl-stage .stage-msg { color: #cfcfcd; }
 .wsb-page, .wsb-mini, .ws-sheet.wsx-sheet, .wsx-sheet { box-shadow: 0 0 0 1px var(--border-hairline); }
-.wsx-box .wsx-boxlabel, .wsx-box .wsx-kind { color: #2a4a9e; }
+.wsx-box .wsx-boxlabel, .wsx-box.mine .wsx-kind { color: #2a4a9e; } /* the signer's own boxes: a darker blue that reads; other people's keep their red as built */
 /* control rows the crawl found at two heights */
 .wsx-btns .btn.sm, .topbar .right > .btn.sm { height: var(--control-md); border-radius: var(--radius-ctl); }
 .icon-btn.md { width: var(--control-md); height: var(--control-md); }
@@ -769,3 +769,9 @@ textarea.input { height: auto; }
 /* landing pages (Finances, Sales, Pre pro…) on a phone or a narrow window: one column (the two-column rule had no width limit, so the lists collapsed onto each other) */
 @media (max-width: 1100px) { .wp-page.land .nl-two { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 .hold-title .rbold { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Settings rows with a field on the right: the words give way, the field keeps its width (the Dropbox path ran off the page) */
+.wp-setbody .prow:has(> .pr > .input) > .pl { flex: 1 1 0; min-width: 0; }
+.wp-setbody .prow > .pr:has(> .input) { flex: 0 0 auto; }
+/* signing page on a phone: a filled-in box shows its value only (its small "Name" / "Date" label was printed over the value) */
+@media (max-width: 820px) { .wsx-box.done .wsx-kind { display: none; } }
