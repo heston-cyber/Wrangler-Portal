@@ -684,7 +684,7 @@ describe("who may make an account", () => {
     const inv = await t.run(async (ctx) => (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "new.client@example.com")).unique()));
     expect(inv?.acceptedAt).toBeTypeOf("number");
     expect(mails[0]).toMatchObject({ from: "Wrangler Productions <review@wranglerportal.com>" });
-    expect(mails[0].html).toContain('<meta name="color-scheme" content="dark">');
+    expect(mails[0].html).toContain('<meta name="color-scheme" content="light dark">');
     expect(mails[0].subject).toMatch(/^\d{6} is your WranglerPortal code$/);
     // A wrong code is refused; the emailed one signs them in.
     await expect(t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email: "new.client@example.com", code: "000000" } })).rejects.toThrow();

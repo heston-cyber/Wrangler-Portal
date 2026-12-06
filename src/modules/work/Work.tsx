@@ -2,6 +2,7 @@
 // status · Board by project stage · Calendar), a task open in the side panel, To-do lists, Templates (and Use a template
 // on a project), Import from Todoist, the project page's Tasks tab, and the client's and a vendor's tasks with Done.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDismiss } from "../../lib/useDismiss";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -400,6 +401,7 @@ export function TodoLists() {
   const [making, setMaking] = useState(false);
   const [moving, setMoving] = useState(false);
   const [menu, setMenu] = useState(false);
+  useDismiss(menu, () => setMenu(false), ".wk-menu, [aria-label=\"List options\"]");
   const [text, setText] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const open = (lists ?? []).find((l) => l._id === openId) ?? (lists ?? [])[0];

@@ -291,19 +291,20 @@ export const setOff = internalMutation({
 
 // The unsubscribe pages (P1 / Client / Unsubscribe: Ask, Done, Bad link): one glass card on the portal's dark page.
 const ICONS = {
-  mail: '<path d="M3 6h18v12H3z M3 6l9 7 9-7" fill="none" stroke="#FF0000" stroke-width="1.5" stroke-linejoin="round"/>',
-  check: '<circle cx="12" cy="12" r="9" fill="none" stroke="#FF0000" stroke-width="1.5"/><path d="M8 12.5l2.7 2.7L16.5 9.5" fill="none" stroke="#FF0000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  alert: '<path d="M12 3l10 18H2z" fill="none" stroke="#FF0000" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 10v5M12 18v.01" stroke="#FF0000" stroke-width="1.5" stroke-linecap="round"/>',
+  mail: '<path d="M3 6h18v12H3z M3 6l9 7 9-7" fill="none" stroke="#E10600" stroke-width="1.5" stroke-linejoin="round"/>',
+  check: '<circle cx="12" cy="12" r="9" fill="none" stroke="#E10600" stroke-width="1.5"/><path d="M8 12.5l2.7 2.7L16.5 9.5" fill="none" stroke="#E10600" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  alert: '<path d="M12 3l10 18H2z" fill="none" stroke="#E10600" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 10v5M12 18v.01" stroke="#E10600" stroke-width="1.5" stroke-linecap="round"/>',
 };
-const page = (title: string, body: string, icon: keyof typeof ICONS = "mail") => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · WranglerPortal</title>
-<body style="margin:0;min-height:100vh;display:flex;flex-direction:column;background:#030104 radial-gradient(120% 70% at 50% -10%,rgba(160,10,0,.55),rgba(3,1,4,0) 70%);color:#F4F1E9;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif">
-<header style="padding:22px 40px;display:flex;align-items:center;gap:12px"><span style="width:12px;height:12px;border-radius:6px;background:#FF0000;box-shadow:0 0 10px rgba(255,0,0,.6)"></span><img src="${SITE()}/brand/wp-logo-email.png" alt="WranglerPortal" height="24" style="height:24px"></header>
+const page = (title: string, body: string, icon: keyof typeof ICONS = "mail") => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${title} · WranglerPortal</title>
+<style>:root{color-scheme:light dark;--bg:#fff;--card:#fff;--line:#E9E9E7;--tx:#37352F;--mu:#5F5E5B;--se:#787774}@media (prefers-color-scheme:dark){:root{--bg:#191919;--card:#252525;--line:#2F2F2F;--tx:#E6E6E5;--mu:#B5B4B1;--se:#959491}}.on-dark{display:none}@media (prefers-color-scheme:dark){.on-dark{display:inline}.on-light{display:none}}</style>
+<body style="margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif">
+<header style="padding:22px 40px;display:flex;align-items:center;gap:12px"><span style="width:12px;height:12px;border-radius:6px;background:#E10600"></span><span class="on-light" style="font:600 16px/24px 'Industry','Saira',-apple-system,Helvetica,Arial,sans-serif">WranglerPortal</span><img class="on-dark" src="${SITE()}/brand/wp-logo-email.png" alt="WranglerPortal" height="24" style="height:24px"></header>
 <main style="flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px">
-<div style="width:100%;max-width:520px;box-sizing:border-box;padding:36px 32px 32px;border-radius:28px;border:1px solid rgba(244,241,233,.75);background:rgba(3,1,4,.34);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;flex-direction:column;gap:16px;align-items:flex-start">
-<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true" style="filter:drop-shadow(0 0 2px rgba(255,0,0,.45))">${ICONS[icon]}</svg>
+<div style="width:100%;max-width:520px;box-sizing:border-box;padding:36px 32px 32px;border-radius:16px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;gap:16px;align-items:flex-start">
+<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>
 <h1 style="margin:0;font:600 24px/26.88px 'Industry','Saira',-apple-system,Helvetica,Arial,sans-serif;letter-spacing:-.24px">${title}</h1>
-<div style="margin:0;color:rgba(244,241,233,.78)">${body}</div></div></main>
-<footer style="padding:18px;text-align:center;font-size:13px;color:rgba(244,241,233,.55)">WranglerPortal</footer></body></html>`;
+<div style="margin:0;color:var(--mu)">${body}</div></div></main>
+<footer style="padding:18px;text-align:center;font-size:13px;color:var(--se)">WranglerPortal</footer></body></html>`;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -316,7 +317,7 @@ export const stop = httpAction(async (ctx, req) => {
   if (!key || !kind || key.length > 64) return html("That link isn't right.", "Use the link at the bottom of the email, whole.", 400, "alert");
   const what = kind === "versions" ? "new versions" : kind === "replies" ? "replies to your notes" : "notes";
   if (req.method !== "POST") {
-    return html(`Stop emails about ${what}?`, `<form method="post" action="${esc(u.pathname)}?k=${encodeURIComponent(key)}&amp;t=${kind}" style="margin:0"><button style="font:400 15px/15px 'Industry','Saira',-apple-system,Helvetica,Arial,sans-serif;background:#FF0000;color:#F4F1E9;border:0;border-radius:12px;height:44px;padding:0 20px;cursor:pointer;box-shadow:0 0 3px rgba(255,0,0,.65),0 0 9px rgba(255,0,0,.45),0 0 20px rgba(255,0,0,.25)">Yes, stop them</button></form><span style="display:block;margin-top:16px;font-size:13px;color:rgba(244,241,233,.55)">Emails you ask for yourself (sign-in codes) still arrive.</span>`);
+    return html(`Stop emails about ${what}?`, `<form method="post" action="${esc(u.pathname)}?k=${encodeURIComponent(key)}&amp;t=${kind}" style="margin:0"><button style="font:400 15px/15px 'Industry','Saira',-apple-system,Helvetica,Arial,sans-serif;background:#E10600;color:#fff;border:0;border-radius:12px;height:44px;padding:0 20px;cursor:pointer">Yes, stop them</button></form><span style="display:block;margin-top:16px;font-size:13px;color:var(--se)">Emails you ask for yourself (sign-in codes) still arrive.</span>`);
   }
   const email = await ctx.runMutation(internal.emails.setOff, { key, kind, off: true });
   if (!email) return html("That link isn't right.", "Use the link at the bottom of the email, whole.", 404, "alert");

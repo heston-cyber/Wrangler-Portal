@@ -2,6 +2,7 @@
 // client, project or shoot), one delivery (Video folder, Photo albums, Kept until, Publish changes, Renewal), and the
 // client's Delivery (play, view photos, download one, share a link) and the shared-link page.
 import { useEffect, useMemo, useState } from "react";
+import { useDismiss } from "../../lib/useDismiss";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -96,6 +97,8 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
   const [dialog, setDialog] = useState<null | { k: "add"; itemId: string; kind: "videos" | "album" } | { k: "publish" } | { k: "renew" } | { k: "term" } | { k: "album" } | { k: "preview" }>(() => (new URLSearchParams(location.search).has("renew") ? { k: "renew" } : null));
   const [drag, setDrag] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  useDismiss(menu !== null, () => setMenu(null), ".dl-tile");
+  const [menuSide, setMenuSide] = useState<"l" | "r">("r"); // Phase 9: a photo's menu opens toward the middle of the page, so it is never cut off
   if (g === undefined) return <><TopBar><a {...linkProps("/delivery")}>Delivery</a></TopBar><div className="wp-page"><SkeletonRows n={4} /></div></>;
   if (g === null) return <><TopBar><a {...linkProps("/delivery")}>Delivery</a></TopBar><div className="wp-page"><EmptyState icon="package" title="That project isn't here." /></div></>;
   const d = g.delivery;
@@ -149,8 +152,8 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
                       <Thumb assetId={x._id} name={x.name} />
                       {a.coverId === x._id && <span className="dl-cover">Cover</span>}
                       {!x.published && <span className="dl-new">New</span>}
-                      <button className="dl-more" aria-label="Photo options" onClick={() => setMenu(menu === x._id ? null : x._id)}><Icon name="more" size={14} /></button>
-                      {menu === x._id && <div className="cv-menu pop-glass dl-menu" role="menu" onMouseLeave={() => setMenu(null)}>
+                      <button className="dl-more" aria-label="Photo options" onClick={(e) => { setMenuSide(e.currentTarget.getBoundingClientRect().left < window.innerWidth / 2 ? "l" : "r"); setMenu(menu === x._id ? null : x._id); }}><Icon name="more" size={14} /></button>
+                      {menu === x._id && <div className={`cv-menu pop-glass dl-menu ${menuSide}`} role="menu" onMouseLeave={() => setMenu(null)}>
                         <button role="menuitem" onClick={() => { setMenu(null); void editItem({ itemId: a._id, coverId: x._id }); }}>Make it the cover</button>
                         <DownloadItem assetId={x._id} label="Download original" />
                         <button role="menuitem" className="danger" onClick={() => { setMenu(null); void removeAsset({ assetId: x._id }); }}>Remove from album</button>
