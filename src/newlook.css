@@ -736,3 +736,5 @@ textarea.input { height: auto; }
 /* a filled field keeps a faint line, so it still reads as a field on a tinted card (frame "Dialog · New project") */
 .input { border-color: var(--border-hairline); }
 .input:hover:not(:disabled):not(:focus) { border-color: var(--border-strong); }
+/* the vendor's "Working for" box steps aside in the shrunk menu (it was squeezed to a sliver) */
+.wp-shell[data-menu="rail"] > .wp-side:not(.drawer) .vp-switch { display: none; }
