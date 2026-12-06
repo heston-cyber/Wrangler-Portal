@@ -529,3 +529,26 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .nl-tag { border-radius: 999px; padding: 0 8px; }
 .nl-sechead, .nl-sechead b { font: 500 12px/16px var(--font-body); text-transform: uppercase; letter-spacing: .04em; color: var(--text-accent); }
 .nl-sechead .nl-count { font-size: 12px; color: var(--text-faint); }
+
+/* ================= Phase 9 step 8·4: Canvas, Review player, leftover dark cards ================= */
+/* Canvas: a plain board that follows the theme; floating tools are white (or #252525) with a hairline and the one soft shadow */
+.cv-wrap { --cv-island: var(--surface-float); --cv-line: var(--border-hairline); --cv-on: var(--accent-tint); --cv-on-ink: var(--text-accent); --cv-sel: var(--accent);
+  --cv-grid: rgba(var(--paper), .05); --cv-grid-major: rgba(var(--paper), .09); }
+.cv-view { background-color: var(--surface-base); }
+.cv-handle { background: var(--surface-base); }
+.cv-sw.on { box-shadow: 0 0 0 1px var(--surface-base), 0 0 0 2.5px var(--cv-sel); }
+.cv-toolbar, .cv-dd, .cv-panel, .cv-phonebar { box-shadow: var(--shadow-float); }
+.cv-pdf { box-shadow: 0 0 0 1px var(--border-hairline); }
+.cv-ui.cv-done { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.cv-tbtn.on, .cv-opt.on, .cv-phonebar button.on, .cv-sheetgrid button.on { background: var(--accent-tint); color: var(--text-accent); }
+/* leftover dark cards */
+.bc-card { background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-row); }
+.msg-lead .msg-thread { background: var(--surface-card); }
+.pn-email .mail { background: var(--surface-block); color: var(--text-primary); }
+.rq-file { background: var(--surface-block); border-color: transparent; }
+/* Review player: controls over the picture stay dark glass-free chips (they sit on video), no blur */
+.vlast, .vquality { background: rgba(20, 20, 20, .88); color: #fff; }
+.rl-bar { background: var(--surface-base); border-bottom: 1px solid var(--border-hairline); }
+.pl-pin span { background: var(--text-primary); color: var(--surface-base); }
+/* the page behind a video follows the theme (the picture itself stays black) */
+.rl-full { background: var(--surface-base); }
