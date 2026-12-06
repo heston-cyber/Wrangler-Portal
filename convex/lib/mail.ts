@@ -41,7 +41,33 @@ export type Block =
   | { t: "sums"; rows: Array<{ label: string; value: string; big?: boolean }> } // an invoice's amount, due date and number
   | { t: "divider" };
 
-const C = { bg: "#030104", edge: "#2A2829", primary: "#F4F1E9", muted: "#C6C3BC", secondary: "#8D8A86", block: "#0F0D10" };
+// Phase 9 step 8 (Dec 5): the new look. Light is written inline (it shows in every mail app); a <style> block with
+// prefers-color-scheme: dark swaps the same tokens for the dark set in the apps that follow the reader's setting.
+const C = { bg: "#FFFFFF", page: "#F7F7F5", edge: "#E9E9E7", primary: "#37352F", muted: "#5F5E5B", secondary: "#787774", block: "#F7F6F3" };
+const D = { bg: "#191919", page: "#191919", edge: "#2F2F2F", primary: "#E6E6E5", muted: "#B5B4B1", secondary: "#959491", block: "#252525" };
+/** Adds a class to every inline style that uses one of the light tokens, so the dark <style> block can swap it. */
+function darkable(html: string): string {
+  const names: Array<[keyof typeof C, string]> = [["bg", "bg"], ["page", "pg"], ["edge", "ed"], ["primary", "tx"], ["muted", "mu"], ["secondary", "se"], ["block", "bk"]];
+  return html.replace(/<(\w+)([^>]*?) style="([^"]*)"/g, (m, tag, pre, st) => {
+    const cls: string[] = [];
+    for (const [k, n] of names) {
+      const hex = C[k];
+      if (new RegExp(`(?:^|;)color:${hex}`, "i").test(st)) cls.push(`d-c-${n}`);
+      if (new RegExp(`(?:^|;)background:${hex}`, "i").test(st)) cls.push(`d-b-${n}`);
+      if (new RegExp(`(?:^|;)border[a-z-]*:[^;]*${hex}`, "i").test(st)) cls.push(`d-e-${n}`);
+    }
+    if (!cls.length) return m;
+    if (/ class="/.test(pre)) return `<${tag}${pre.replace(/ class="([^"]*)"/, (_x, c) => ` class="${c} ${cls.join(" ")}"`)} style="${st}"`;
+    return `<${tag}${pre} class="${cls.join(" ")}" style="${st}"`;
+  });
+}
+const DARK_CSS = (() => {
+  const rules: string[] = [];
+  for (const [k, n] of [["bg", "bg"], ["page", "pg"], ["edge", "ed"], ["primary", "tx"], ["muted", "mu"], ["secondary", "se"], ["block", "bk"]] as const) {
+    rules.push(`.d-c-${n}{color:${D[k]} !important}`, `.d-c-${n} a{color:inherit}`, `.d-b-${n}{background:${D[k]} !important}`, `.d-e-${n}{border-color:${D[k]} !important}`);
+  }
+  return `:root{color-scheme:light dark;supported-color-schemes:light dark}@media (prefers-color-scheme:dark){${rules.join("")}.l-only{display:none !important}.d-only{display:block !important;max-height:none !important;overflow:visible !important}}`;
+})();
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif";
 const TITLE = "'Industry','Saira',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 const MONO = TITLE; // the design's "mono" style is the title face
@@ -62,7 +88,7 @@ export function brandFrom(b: { name?: string; legalName?: string | null; ownerNa
   const legal = b?.legalName?.trim();
   const accent = b?.accent ?? "#FF0000";
   // Wrangler keeps light text on red (approved exception); every other business gets what reaches 4.5:1.
-  const onAccent = opts.isDefault && !b?.accent ? "#F4F1E9" : textOn(accent).text;
+  const onAccent = opts.isDefault && !b?.accent ? "#FFFFFF" : textOn(accent).text;
   return {
     name, fromName: b?.emailFromName?.trim() || name,
     // "Wrangler Productions, a DBA of Hill Creative LLC"; a legal name that already includes the name stands alone.
@@ -141,21 +167,24 @@ function blockText(b: Block): string {
 export function renderMail(brand: MailBrand, blocks: Block[], opts: { preheader?: string; footer?: Block[] } = {}) {
   const all = [...blocks, ...(opts.footer?.length ? [{ t: "divider" } as Block, ...opts.footer] : [])];
   const rows = all.map((b) => `<tr><td style="padding:0 0 18px">${blockHtml(b, brand)}</td></tr>`).join("");
+  // Light shows the business's name beside the accent dot (a logo made for a dark ground would vanish on white);
+  // the logo image shows where the reader's mail app is dark.
   const logo = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
     <td style="padding:0 12px 0 0;vertical-align:middle"><div style="width:12px;height:12px;border-radius:6px;background:${brand.accent}"></div></td>
-    <td style="vertical-align:middle"><img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="24" style="display:block;height:24px;width:auto;border:0"></td></tr></table>`;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title></title></head>
-<body style="margin:0;padding:0;background:${C.bg}">
+    <td style="vertical-align:middle"><span class="l-only" style="font:600 16px/24px ${TITLE};color:${C.primary}">${esc(brand.name)}</span><img class="d-only" src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="24" style="display:none;max-height:0;overflow:hidden;height:24px;width:auto;border:0"></td></tr></table>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><style>${DARK_CSS}</style><title></title></head>
+<body style="margin:0;padding:0;background:${C.page}">
 ${opts.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.bg}">${esc(opts.preheader)}</div>` : ""}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.bg}"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${C.bg};border:1px solid ${C.edge};border-radius:16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.page}"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${C.bg};border:1px solid ${C.edge};border-radius:12px">
 <tr><td style="padding:36px 40px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td style="padding:0 0 18px">${logo}</td></tr>
 ${rows}
 </table></td></tr></table></td></tr></table></body></html>`;
+  const html2 = darkable(html);
   const text = all.map(blockText).filter((s, i, a) => s !== "" || (i > 0 && a[i - 1] !== "")).join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { html, text };
+  return { html: html2, text };
 }
 
 /** Client emails end "— WranglerPortal" (and the unsubscribe line); other businesses also say "Powered by". */
@@ -170,7 +199,7 @@ export function clientFooter(brand: MailBrand, unsubscribe?: { what: string; hre
 /** The brand for one business, read inside a query or mutation. */
 /** Phase 7 (email 38): the platform's own emails (a business invite), from WranglerPortal, not from any business. */
 export function platformBrand(privacyUrl: string | null = null): MailBrand {
-  return { name: "WranglerPortal", fromName: "WranglerPortal", footerName: "WranglerPortal, run by Hill Creative LLC", replyTo: SUPPORT(), accent: "#FF0000", onAccent: "#F4F1E9",
+  return { name: "WranglerPortal", fromName: "WranglerPortal", footerName: "WranglerPortal, run by Hill Creative LLC", replyTo: SUPPORT(), accent: "#FF0000", onAccent: "#FFFFFF",
     logoUrl: `${SITE()}/brand/wp-logo-email.png`, isDefault: true, ownerName: "Heston Hill", privacyUrl };
 }
 
