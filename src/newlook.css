@@ -348,6 +348,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 @media (min-width: 821px) {
   .wp-shell:not(.overlay) > .wp-side:not(.drawer) { top: 0; left: 0; bottom: 0; height: 100%; width: var(--sidebar-w); }
   .wp-shell:not(.overlay) > .wp-sidegap { flex-basis: var(--sidebar-w); }
+  .wp-shell[data-menu="rail"] > .wp-side:not(.drawer) { width: var(--rail-w); }
   .wp-shell[data-menu="rail"] > .wp-sidegap, .wp-shell[data-menu="peek"] > .wp-sidegap { flex-basis: var(--rail-w); }
   .wp-shell[data-menu="rail"] > .wp-side:not(.drawer) .wp-biz .nm { display: none; }
 }
