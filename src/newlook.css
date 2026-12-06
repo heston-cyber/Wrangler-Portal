@@ -775,3 +775,8 @@ textarea.input { height: auto; }
 .wp-setbody .prow > .pr:has(> .input) { flex: 0 0 auto; }
 /* signing page on a phone: a filled-in box shows its value only (its small "Name" / "Date" label was printed over the value) */
 @media (max-width: 820px) { .wsx-box.done .wsx-kind { display: none; } }
+/* small phone controls that stand alone keep a 40px tap area without growing on screen */
+@media (max-width: 820px) {
+  .help-mark, .wk-tick, .nl-group .fold, button.collapse { position: relative; }
+  .help-mark::after, .wk-tick::after, .nl-group .fold::after, button.collapse::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); }
+}

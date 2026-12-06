@@ -5,6 +5,7 @@
 //   /guest          signed in: their sheets (one goes straight to it), or Access ended when none is active
 // A guest login sees only these pages, whatever address it opens (App.tsx); the server checks every call again.
 import { useEffect, useRef, useState } from "react";
+import { useDismiss } from "../../lib/useDismiss";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import type { FunctionReturnType } from "convex/server";
@@ -132,6 +133,7 @@ function GuestSignIn({ token, signedInAs }: { token: string; signedInAs: Me | nu
 function Page({ me, children, back, switcher }: { me: Me; children: React.ReactNode; back?: boolean; switcher?: React.ReactNode }) {
   const { signOut } = useAuthActions();
   const [menu, setMenu] = useState(false);
+  useDismiss(menu, () => setMenu(false), ".gst-avatar");
   const out = () => void signOut();
   return (
     <div className="gst-page">
