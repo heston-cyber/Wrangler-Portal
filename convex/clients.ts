@@ -15,6 +15,7 @@ import { inviteCap } from "./lib/rate";
 import type { Doc, Id } from "./_generated/dataModel";
 import { signedThumbUrl, signStillUrl } from "./lib/media";
 import { docLabel } from "./lib/wsLayout";
+import { label as projectLabel } from "./lib/bookingRows";
 
 const cleanEmail = (e: string) => e.trim().toLowerCase();
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
@@ -338,6 +339,25 @@ async function waitingOn(ctx: { db: import("./_generated/server").QueryCtx["db"]
   }
   return { toSign, toReview };
 }
+
+/**
+ * D247 (Heston, Dec 6): the side menu's Clients tree, client › project. Every client A–Z with its projects' names (the
+ * most recently worked on first). For the owner or a team member with Clients on; the projects come along only for
+ * someone who may open a project page (Projects on), so the menu never lists a page it would then refuse.
+ */
+export const menu = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAll(ctx, "clients");
+    let seeProjects = true;
+    try { await requireAll(ctx, "projects"); } catch { seeProjects = false; }
+    const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
+    return (await ctx.db.query("clients").collect()).map((c) => ({
+      _id: c._id, name: c.name,
+      projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
 
 /** The Clients list: each client with its people and what's going on. */
 export const directory = query({

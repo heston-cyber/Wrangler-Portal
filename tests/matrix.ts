@@ -69,7 +69,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "inbox.saveNote": { clientId: ids.clientRecId, title: "T", text: "x" }, "inbox.sendNote": { noteId: ids.inboxNoteId }, "inbox.noteDetail": { noteId: ids.inboxNoteId }, "inbox.sent": {}, "inbox.discardNote": { noteId: ids.inboxNoteId },
     "clients.people": { clientId: ids.clientRecId }, "clients.addPerson": { clientId: ids.clientRecId, email: "p@example.com", role: "contact" },
     "clients.updatePerson": { personId: ids.personId, role: "signer" }, "clients.removePerson": { personId: ids.personId }, "clients.invitePerson": { personId: ids.personId },
-    "clients.page": { clientId: ids.clientRecId }, "clients.directory": {},
+    "clients.page": { clientId: ids.clientRecId }, "clients.directory": {}, "clients.menu": {},
     "documents.mine": {}, "portal.waiting": {}, "emails.myPrefs": {}, "emails.setMine": { on: true }, "notifications.owner": {}, "notifications.setOwner": { key: "client_paid", on: true },
     "notifications.client": {}, "notifications.setClient": { key: "versions", on: true }, "vendorPortal.notifications": {}, "vendorPortal.setNotification": { businessId: ids.businessId, key: "bookings", on: true }, "documents.signedCopy": { documentId: ids.docId },
     "business.settings": {}, "business.updateSettings": { accent: "#112233" }, "business.logoUploadUrl": {}, "business.setLogo": { storageId: null }, "business.brand": {},

@@ -293,6 +293,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "activity.recent": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "home.needs": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "clients.directory": { pages: ["owner"], args: () => "skip" }, // Home and Clients
+  "clients.menu": { pages: ["owner"], args: () => "skip" }, // D247: the owner side's menu (Clients › client › project) and the Clients page
   "clients.page": { pages: ["owner"], args: () => "skip" }, // client page
   "inbox.forClient": { pages: ["owner"], args: () => "skip" }, // client page › Their Inbox
   "inbox.noteDetail": { pages: ["owner"], args: () => "skip" }, // Post a note, Sent › note
