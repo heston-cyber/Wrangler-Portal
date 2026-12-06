@@ -730,3 +730,6 @@ textarea.input { height: auto; }
 .wp-bizprev .frame .side { background: var(--sidebar-bg); box-shadow: none; border-radius: 8px; }
 .wp-bizprev .frame .main i { background: var(--surface-block); box-shadow: none; }
 :root[data-theme="light"] .wp-bizprev .frame .side .logo .rec + img { filter: invert(1) brightness(.2); }
+/* a section head's link reads like the frames' "See all": sentence case, ink, 13px (the label beside it stays the small red caps) */
+.nl-sechead > a, .nl-sechead > button, .nl-sechead .nl-link, .nl-sechead .btn.ghost, .nl-sechead .btn.sm { text-transform: none; letter-spacing: 0; font: 500 13px/18px var(--font-body); color: var(--text-primary); }
+.nl-sechead > a:hover, .nl-sechead .nl-link:hover { color: var(--text-accent); text-decoration: none; }
