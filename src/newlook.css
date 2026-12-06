@@ -857,3 +857,44 @@ textarea.input { height: auto; }
 .ch .wp-card:has(.lead-thumb, .ch-doc) .wp-row.ilead:not(.ch-doc) { padding-left: 20px; gap: 16px; }
 .ch .wp-card:has(.lead-thumb, .ch-doc) .wp-row.ilead:not(.ch-doc) .lead-icon { margin: 0 38px; }
 @media (max-width: 820px) { .ch .wp-card:has(.lead-thumb, .ch-doc) .wp-row.ilead:not(.ch-doc) .lead-icon { margin: 0 22px; } }
+
+/* ---------- D247 (Dec 6): the Clients tree in the side menu: client › project › what's inside the project ----------
+   No S9 frame draws three levels, so this is the kit's "Menu row · sub" (28 high, text only), indented 16px a level, with the
+   fold arrow where the kit puts it: at the left of the row. */
+.wp-twrap { position: relative; display: flex; align-items: center; }
+.wp-twrap > .wp-sub { flex: 1 1 auto; min-width: 0; }
+.wp-sub.wp-tclient { padding-left: 44px; }
+.wp-sub.wp-tproject { padding-left: 60px; }
+.wp-sub.wp-ttab { padding-left: 76px; }
+.wp-sub.wp-tclient > span, .wp-sub.wp-tproject > span, .wp-sub.wp-ttab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wp-twrap > .layer-toggle.stage-toggle { right: auto; top: 6px; width: 16px; height: 16px; border-radius: 4px; color: var(--text-faint); }
+.wp-twrap > .layer-toggle.stage-toggle:hover { color: var(--text-primary); background: var(--surface-block-hover); }
+.wp-twrap.l1 > .stage-toggle { left: 24px; }
+.wp-twrap.l2 > .stage-toggle { left: 40px; }
+.wp-sub.wp-tproject.in { color: var(--text-primary); font-weight: 500; }
+.wp-sub.wp-tclient.none { color: var(--text-faint); }
+@media (max-width: 820px), (pointer: coarse) {
+  /* on a touch screen the fold arrow keeps a 28px tap area without growing */
+  .wp-twrap > .layer-toggle.stage-toggle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }
+}
+
+/* D247: the Clients page lists each client's projects inside it. The fold arrow sits in the row's left gutter; the projects
+   line up under the client's name. */
+.cl-wrap { position: relative; }
+.cl-line { position: relative; }
+.wp-clients .cl-line > .wp-row { padding-left: 36px; }
+.cl-fold { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-faint); cursor: pointer; }
+.cl-fold:hover { background: var(--surface-block-hover); color: var(--text-primary); }
+.cl-fold:focus-visible { outline: 2px solid var(--accent-ring); }
+.cl-fold .wp-icon { color: currentColor; }
+.cl-projects { display: flex; flex-direction: column; gap: 1px; padding: 0 8px 10px 74px; }
+.cl-proj { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; font: 400 14px/20px var(--font-body); }
+.cl-proj:hover { background: var(--surface-block-hover); }
+.cl-proj > span:not(.wp-icon) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-proj > .wp-icon { flex: 0 0 auto; }
+.cl-proj > .chev { color: var(--text-faint); }
+@media (max-width: 820px) {
+  .cl-projects { padding-right: 8px; }
+  .cl-proj { min-height: 40px; }
+  .cl-fold::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); }
+}

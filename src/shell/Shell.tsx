@@ -6,7 +6,7 @@ import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
 import { Light } from "./Light";
-import { Children, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
@@ -16,7 +16,7 @@ import { DEFAULT_TOOLS, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools 
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
-import { canOpen, usePerms } from "../lib/teamAccess";
+import { canAskClientsMenu, canOpen, projectTabsFor, usePerms } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
 import { Menu, MenuItem, MenuSep, Modal, Thumb, swallowNextClick } from "../ui/kit";
 import { Icon, type IconName } from "../ui/Icon";
@@ -39,7 +39,20 @@ export const useShell = () => useContext(Ctx);
 // D151 (Nov 4, 21:40): Docs (Proposals · Contracts) and People (Clients · Vendors) are grouped the same way.
 // `only`: a group with no pages under it yet (Delivery): it names the group, and isn't listed itself.
 type Sub = { to: string; label: string; match: (p: string) => boolean; group?: string; only?: boolean; soon?: boolean };
-export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string };
+export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean };
+// D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
+// were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
+export type ClientTree = { _id: string; name: string; projects: { _id: string; label: string }[] }[];
+export type TreeTab = { key: string; label: string };
+const VIA = "wp.via"; // the project last opened from the Clients tree (this browser tab only): on its pages the tree stays open, not Projects
+const treeVia = () => { try { return sessionStorage.getItem(VIA); } catch { return null; } };
+/** A link inside the Clients tree (or a client's fold-out on the Clients page) to a project: remembers that you came through the client. */
+export function viaClientProps(projectId: string, to: string) {
+  const link = linkProps(to);
+  return { href: to, onClick: (e: React.MouseEvent) => { try { sessionStorage.setItem(VIA, projectId); } catch { /* private window */ } link.onClick(e); } };
+}
+export const CLIENTS_TABS: [string, string][] = [["Overview", "/clients/overview"], ["Companies", "/clients"], ["Testimonials", "/clients/testimonials"]];
+const inClientsTabs = (p: string) => CLIENTS_TABS.some(([, to]) => p === to || p === `${to}/`);
 
 const starts = (p: string, ...pre: string[]) => pre.some((x) => p === x || p.startsWith(x + "/"));
 const OWNER_DOCS: Sub[] = [
@@ -162,8 +175,6 @@ const NEW_PRODUCTION: Sub[] = [
   { group: "Delivery", to: "/delivery", label: "Delivery", match: (p) => starts(p, "/delivery", "/production/delivery"), only: true },
 ];
 const inNewProduction = (p: string) => (starts(p, "/production", "/vendors", "/creative", "/review", "/v", "/delivery", "/activity") && !starts(p, "/production/calendar", "/vendors/payments", "/vendors/overview"));
-const NEW_CLIENTS: Sub[] = [{ to: "/clients/overview", label: "Overview", match: (p) => starts(p, "/clients/overview") }, { to: "/clients", label: "Companies", match: (p) => starts(p, "/clients") && !CRM.some((x) => starts(p, x)) },
-  { to: "/clients/testimonials", label: "Testimonials", match: (p) => starts(p, "/clients/testimonials") }]; // Phase 9: becomes a tab on Clients in step 5
 // Dec 5 (Phase 9, D240): the owner's new menu. Each stage of the old Production is its own item; every old address stays.
 const NEW_CREATIVE: Sub[] = [
   { to: "/creative/canvas", label: "Canvas", match: (p) => starts(p, "/creative/canvas") },
@@ -241,7 +252,7 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
     shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: inShoots, group: g("shoots") },
     review: { to: "/review/overview", label: "Review", icon: "review", match: () => false, tab: inReview, layer: NEW_REVIEW, layerHas: inReview, group: g("review") },
     delivery: { to: "/delivery", label: "Delivery", icon: "package", match: inDelivery, group: g("delivery") },
-    clients: { to: "/clients/overview", label: "Clients", icon: "building", match: () => false, tab: (p) => starts(p, "/clients") && !inSales(p), layer: NEW_CLIENTS, layerHas: (p) => starts(p, "/clients") && !inSales(p), group: g("clients") },
+    clients: { to: "/clients/overview", label: "Clients", icon: "building", match: inClientsTabs, tab: (p) => starts(p, "/clients") && !inSales(p), tree: true, layerHas: (p) => starts(p, "/clients") && !inSales(p), group: g("clients") },
     sales: { to: "/sales", label: "Sales", icon: "presentation", match: () => false, tab: inSales, layer: SALES, layerHas: inSales, group: g("sales") },
     finances: { to: "/finances", label: "Finances", icon: "wallet", match: () => false, tab: inFinances, layer: financesLayer(payments), layerHas: inFinances, group: g("finances") },
     marketing: { to: "/marketing", label: "Marketing", icon: "send", match: () => false, tab: inMarketing, layer: MARKETING, layerHas: inMarketing, group: g("marketing") },
@@ -308,12 +319,18 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
   const mine = useQuery(api.shares.mine, side === "client" ? {} : "skip");
   const unread = useQuery(api.inbox.unreadCount, side === "client" ? {} : "skip") ?? 0;
   const msgs = useQuery(api.messages.unread, side !== "vendor" ? {} : "skip") ?? 0; // Phase 5d step 2
-  const { perms, team, role } = usePerms(); // Phase 5e: a team member's switches
+  const { perms, team, role, loading: permsLoading } = usePerms(); // Phase 5e: a team member's switches
   const overview = useQuery(api.library.overview, side === "owner" && (!team || perms.review) ? {} : "skip");
   const pay = useQuery(api.payments.settings, side === "owner" && (!team || perms.payments) ? {} : "skip");
   const billed = useQuery(api.invoicePay.mine, side === "client" ? {} : "skip");
   const subs = useQuery(api.subscriptions.mine, side === "client" ? {} : "skip");
   const tools = useQuery(api.users.me)?.tools as Tools | undefined; // the owner's Settings › Tools
+  // D247: the Clients tree (client › project). Asked only by someone the backend answers: the owner, or a team member with Clients on (never an Editor).
+  // It is read in its own small part (ClientTreeFeed) so a refused or failed read only leaves Clients without its list.
+  const askTree = side === "owner" && canAskClientsMenu({ perms, team, role, loading: permsLoading });
+  const [clientTree, setClientTree] = useState<ClientTree>();
+  // what's inside a project: its page's own tabs (one list for both, lib/teamAccess.ts)
+  const projectTabs = useMemo<TreeTab[]>(() => projectTabsFor(perms, !!pay?.stripe), [perms, pay?.stripe]);
   // Phase 2: the client's Review layer lists their projects (each opens its project page), then any other shared
   // collection that isn't one of those projects.
   const myProjects = useQuery(api.projects.mine, side === "client" ? {} : "skip");
@@ -326,16 +343,35 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
     ? (overview?.videos ?? []).filter((x) => x.lastOpenedAt).sort((a, b) => b.lastOpenedAt! - a.lastOpenedAt!).slice(0, 4).map((x) => ({ _id: x._id, title: x.title, thumb: x.latest?.thumbUrl ?? null }))
     : [];
   return (
+    <>
+    {askTree && <QuietPart><ClientTreeFeed onData={setClientTree} /></QuietPart>}
     <ShellFrame me={me} side={side} overlay={overlay} light={light} subtitle={subtitle} logo={brand?.logoUrl ?? wpLogo} bizName={brand?.name ?? "WranglerPortal"}
       shared={shared} unread={unread} msgs={msgs} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
-      team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined}>
+      team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined} clientTree={askTree ? clientTree : undefined} projectTabs={projectTabs}>
       {children}
     </ShellFrame>
+    </>
   );
 }
 
+/** D247: reads the Clients tree for the menu. On its own, inside QuietPart: if the read is refused or fails, the Clients
+ *  item simply has no list under it and every page carries on. */
+function ClientTreeFeed({ onData }: { onData: (t: ClientTree | undefined) => void }) {
+  const tree = useQuery(api.clients.menu, {});
+  useEffect(() => { onData(tree ?? undefined); }, [tree]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onData(undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+class QuietPart extends Component<{ children: React.ReactNode }, { off: boolean }> {
+  state = { off: false };
+  static getDerivedStateFromError() { return { off: true }; }
+  componentDidCatch(e: Error) { console.error("Clients menu", e); }
+  render() { return this.state.off ? null : this.props.children; }
+}
+
 /** The frame itself, fed by Shell (or by the dev-only component page with sample data). */
-export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, shared, unread, msgs = 0, recent, search: canSearch, payments, nav: navIn, top, tools, team, children }: {
+export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, shared, unread, msgs = 0, recent, search: canSearch, payments, nav: navIn, top, tools, team, clientTree, projectTabs, children }: {
+  clientTree?: ClientTree; projectTabs?: TreeTab[]; // D247: the Clients tree
   me: Me; side: Side; overlay: boolean; light: boolean; subtitle?: string | null; logo: string; bizName: string; tools?: Tools;
   team?: { can: (p: string) => boolean; role: string | null }; // Phase 5e: a team member's menu
   shared: SharedProject[]; unread: number; msgs?: number; recent: Recent[]; search: boolean; payments?: boolean; children: React.ReactNode;
@@ -381,7 +417,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
     setPeeking(false);
   }, []);
   const [search, setSearch] = useState(false);
-  const { path } = useLocation();
+  const { path, search: tabQuery } = useLocation();
   // Phones: while a text box has the keyboard, the tab bar steps aside (it would ride up above the keyboard) and the background holds still.
   useEffect(() => {
     const root = document.documentElement;
@@ -401,7 +437,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
   }, []);
   // D172 (Heston, Nov 11): on a phone the same sidebar slides in from a menu button, instead of rows of chips.
   const [phoneMenu, setPhoneMenu] = useState(false);
-  useEffect(() => { setDrawer(false); setPhoneMenu(false); }, [path]);
+  useEffect(() => { setDrawer(false); setPhoneMenu(false); }, [path, tabQuery]); // D247: a project's tabs change only the ?tab
   useEffect(() => {
     if (!phoneMenu && !drawer) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setPhoneMenu(false); setDrawer(false); } };
@@ -461,7 +497,8 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
           <Sidebar me={me} side={side} items={nav.main} logo={logo} bizName={bizName} subtitle={subtitle} recent={recent} top={top}
             drawer={(overlay && !!drawer) || phoneMenu} tools={overlay} onClose={() => { setDrawer(false); setPhoneMenu(false); }} onSearch={onSearch} bell={bell}
             onHover={overlay && drawer === "peek" ? peek : !overlay && !pinned ? hoverDesk : undefined}
-            deskMenu={overlay ? undefined : { pinned, state: pinned ? "pinned" : peeking ? "peek" : "rail", toggle: toggleDesk }} />
+            deskMenu={overlay ? undefined : { pinned, state: pinned ? "pinned" : peeking ? "peek" : "rail", toggle: toggleDesk }}
+            tree={clientTree ? { clients: clientTree, tabs: projectTabs ?? [{ key: "overview", label: "Overview" }] } : undefined} />
         )}
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
@@ -471,6 +508,50 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
       {search && <SearchPalette onClose={() => setSearch(false)} />}
       <ItemMenuHost />
     </Ctx.Provider>
+  );
+}
+
+/** D247: the Clients tree in the side menu. A client opens its page and unfolds to its projects; a project opens its page
+ *  and unfolds to what's inside it (the project page's own tabs). */
+function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabHere }: {
+  tree: ClientTree; tabs: TreeTab[]; folds: Record<string, boolean>; fold: (id: string, on: boolean) => void; clientHere: string | null; projectHere: string | null; tabHere: string;
+}) {
+  if (!tree.length) return <a className="wp-sub wp-tclient none" {...linkProps("/clients")}><span>No clients yet</span></a>;
+  const tabOn = tabs.some((t) => t.key === tabHere) ? tabHere : "overview";
+  return (
+    <>
+      {tree.map((c) => {
+        const open = !!folds[c._id] && c.projects.length > 0;
+        return (
+          <Fragment key={c._id}>
+            <div className="wp-stagewrap wp-twrap l1">
+              <a className="wp-sub wp-tclient" aria-current={c._id === clientHere ? "page" : undefined} {...linkProps(`/clients/${c._id}`)} title={c.name}><span>{c.name}</span></a>
+              {c.projects.length > 0 && (
+                <button type="button" className="layer-toggle stage-toggle" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${c.name}'s projects`} onClick={() => fold(c._id, !open)}>
+                  <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
+                </button>
+              )}
+            </div>
+            {open && c.projects.map((p) => {
+              const here = p._id === projectHere, inside = !!folds[p._id];
+              return (
+                <Fragment key={p._id}>
+                  <div className="wp-stagewrap wp-twrap l2">
+                    <a className={`wp-sub wp-tproject${here ? " in" : ""}`} {...viaClientProps(p._id, `/projects/${p._id}`)} title={p.label}><span>{p.label}</span></a>
+                    <button type="button" className="layer-toggle stage-toggle" aria-expanded={inside} aria-label={`${inside ? "Close" : "Open"} ${p.label}`} onClick={() => fold(p._id, !inside)}>
+                      <Icon name={inside ? "chevron-down" : "chevron-right"} size={14} />
+                    </button>
+                  </div>
+                  {inside && tabs.map((t) => (
+                    <a key={t.key} className="wp-sub wp-ttab" aria-current={here && t.key === tabOn ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}${t.key === "overview" ? "" : `?tab=${t.key}`}`)} title={`${p.label}: ${t.label}`}><span>{t.label}</span></a>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </Fragment>
+        );
+      })}
+    </>
   );
 }
 
@@ -515,27 +596,49 @@ function Logo({ src, name }: { src: string; name: string }) {
   return <span className="wp-logo"><span className="rec" aria-hidden /><img src={src} alt={name} /></span>;
 }
 
-function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, tools, onClose, onSearch, onHover, top, bell, deskMenu }: {
+function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, tools, onClose, onSearch, onHover, top, bell, deskMenu, tree }: {
+  tree?: { clients: ClientTree; tabs: TreeTab[] };
   me: Me; side: Side; items: Item[]; logo: string; bizName: string; subtitle?: string | null; recent: Recent[]; drawer: boolean; tools?: boolean; onClose: () => void; onSearch?: () => void; top?: React.ReactNode; bell?: boolean;
   onHover?: (on: boolean) => void; deskMenu?: { pinned: boolean; state: string; toggle: () => void };
 }) {
-  const { path } = useLocation();
+  const { path, search } = useLocation();
   const uploads = useUploads().filter((u) => u.status === "starting" || u.status === "uploading");
   const [signOut, signOutDialog] = useSignOutAsk();
+  // D247: a project opened through the Clients tree keeps the tree as its place in the menu (Projects stays shut) until you leave that project.
+  const projectHere = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? null;
+  const clientHere = /^\/clients\/([^/]+)\/?$/.exec(path)?.[1] ?? null;
+  const viaTree = !!projectHere && treeVia() === projectHere && !!tree?.clients.some((c) => c.projects.some((x) => x._id === projectHere));
+  useEffect(() => { const v = treeVia(); if (v && !starts(path, `/projects/${v}`)) { try { sessionStorage.removeItem(VIA); } catch { /* private window */ } } }, [path]);
+  const layerOn = (it: Item) => (viaTree ? !!it.tree : !!it.layerHas?.(path));
+  // which clients and projects are unfolded: remembered in this browser, and the branch you're in opens itself
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => { try { const v = JSON.parse(localStorage.getItem("wp.ctree") ?? "{}"); return v && typeof v === "object" ? v as Record<string, boolean> : {}; } catch { return {}; } });
+  const fold = (id: string, on: boolean) => setFolds((cur) => {
+    const keep = new Set((tree?.clients ?? []).flatMap((c) => [c._id, ...c.projects.map((x) => x._id)]));
+    const next: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries({ ...cur, [id]: on })) if (keep.has(k) || k === id) next[k] = v;
+    try { localStorage.setItem("wp.ctree", JSON.stringify(next)); } catch { /* private window */ }
+    return next;
+  });
+  useEffect(() => {
+    if (!tree) return;
+    const c = tree.clients.find((x) => x._id === clientHere || (viaTree && x.projects.some((y) => y._id === projectHere)));
+    if (!c) return;
+    setFolds((cur) => (cur[c._id] === true && (!viaTree || cur[projectHere!] === true) ? cur : { ...cur, [c._id]: true, ...(viaTree ? { [projectHere!]: true } : {}) }));
+  }, [path, viaTree, !!tree]); // eslint-disable-line react-hooks/exhaustive-deps
   const sideSwitch = useSideSwitch();
   const recentPages = useRecentPages(items, path, side === "owner");
   // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
   useEffect(() => {
     const t = window.setTimeout(() => { document.querySelector<HTMLElement>(".wp-side .scroll [aria-current='page']")?.scrollIntoView({ block: "nearest" }); }, 60);
     return () => window.clearTimeout(t);
-  }, [path]);
+  }, [path, search, drawer]); // D247: also when only the project tab changes, and when the phone drawer opens
   // A layer opens by itself on its own pages; the chevron opens or closes it anywhere. Nov 18 (Heston): one menu open at a time:
   // opening a layer closes the others, opening a stage (Proposals, Contracts, Payments) closes the other stages of its layer, and
   // moving to another page starts again from the page's own layer.
   const [openState, setOpenState] = useState<{ at: string; v: Record<string, boolean> }>({ at: path, v: {} });
   const open = openState.at === path ? openState.v : {};
   const setOpen = (fn: (o: Record<string, boolean>) => Record<string, boolean>) => setOpenState({ at: path, v: fn(open) });
-  const isOpen = (it: Item) => open[it.to] ?? !!it.layerHas?.(path);
+  const isOpen = (it: Item) => open[it.to] ?? layerOn(it);
   const settingsOn = starts(path, "/settings");
   const touchX = useRef<number | null>(null); // a swipe left closes the drawer
   // D175: the highlight behind the current item slides from the old item to the new one (desktop). Up to three pills: the
@@ -561,7 +664,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
       if (!was) { void pill.offsetWidth; pill.style.transition = ""; }
     });
     if (!root.hasAttribute("data-ready")) requestAnimationFrame(() => root.setAttribute("data-ready", ""));
-  }, [path, open, items.length, recent.length, recentPages.length, uploads.length, deskMenu?.state, sized]);
+  }, [path, search, open, folds, tree?.clients.length, items.length, recent.length, recentPages.length, uploads.length, deskMenu?.state, sized]);
   return (
     <nav className={`wp-side${drawer ? " drawer" : ""}`} aria-label="Main" onTransitionEnd={onWidth} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
       onTouchStart={drawer ? (e) => { touchX.current = e.touches[0].clientX; } : undefined}
@@ -591,24 +694,25 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
         {items.map((it, i) => (
           <div key={it.to} style={{ display: "contents" }}>
             {it.group && it.group !== items[i - 1]?.group && <div className={`wp-navgroup${i === 0 ? " first" : ""}`} aria-hidden>{it.group}</div>}
-            <div className={`wp-navwrap${it.layer ? " has-layer" : ""}`}>
-              <a className={`wp-nav${!it.match(path) && it.layerHas?.(path) ? " in" : ""}`} aria-current={it.match(path) ? "page" : undefined} {...linkProps(it.to)} title={deskMenu?.state === "rail" ? it.label : undefined}>
+            <div className={`wp-navwrap${it.layer || it.tree ? " has-layer" : ""}`}>
+              <a className={`wp-nav${!it.match(path) && layerOn(it) ? " in" : ""}`} aria-current={it.match(path) ? "page" : undefined} {...linkProps(it.to)} title={deskMenu?.state === "rail" ? it.label : undefined}>
                 <Icon name={it.icon} size={24} />
                 <span className="t">{it.label}</span>
                 {it.badge ? <Badge n={it.badge} label={`${it.badge} unread`} /> : null}
               </a>
-              {it.layer && (
+              {(it.layer || it.tree) && (
                 <button type="button" className="layer-toggle" aria-expanded={isOpen(it)} aria-label={`${isOpen(it) ? "Close" : "Open"} the ${it.label} layer`}
                   onClick={() => setOpen((o) => {
                     if (isOpen(it)) return { ...o, [it.to]: false };
                     const n: Record<string, boolean> = {};
-                    for (const x of items) if (x.layer) n[x.to] = x.to === it.to;
+                    for (const x of items) if (x.layer || x.tree) n[x.to] = x.to === it.to;
                     return n;
                   })}>
                   <Icon name={isOpen(it) ? "chevron-down" : "chevron-right"} size={16} />
                 </button>
               )}
             </div>
+            {it.tree && tree && isOpen(it) && <ClientTreeRows tree={tree.clients} tabs={tree.tabs} folds={folds} fold={fold} clientHere={clientHere} projectHere={viaTree ? projectHere : null} tabHere={new URLSearchParams(search).get("tab") ?? "overview"} />}
             {it.layer && isOpen(it) && (
               <>
                 {it.layer.filter((s) => !s.group).map((s) => (

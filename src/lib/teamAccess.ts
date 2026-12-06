@@ -17,6 +17,21 @@ export function usePerms(): { perms: Perms; team: boolean; role: string | null; 
   return { perms: ALL, team: false, role: null, loading: false };
 }
 
+/** D247: who the backend answers `clients.menu` for, so the Shell asks only then: the owner, or a team member with
+ *  Clients on who isn't an Editor. Never while it's still unknown who is asking. (Proved against the backend in clientsMenu.test.ts.) */
+export const canAskClientsMenu = (a: { perms: Perms; team: boolean; role: string | null; loading: boolean }): boolean =>
+  !a.loading && (!a.team || (a.perms.clients && a.role !== "editor"));
+
+/** What's inside a project: its page's tabs. One list for the project page and for the menu's Clients tree (D247), so the
+ *  menu never offers a tab the page wouldn't show. `stripe`: the business takes payments. */
+export type ProjectTabKey = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "delivery" | "ledger";
+export function projectTabsFor(perms: Perms, stripe: boolean): { key: ProjectTabKey; label: string }[] {
+  return [
+    { key: "overview", label: "Overview" }, ...(perms.projects ? [{ key: "tasks" as const, label: "Tasks" }] : []), { key: "cuts", label: "Cuts" }, { key: "documents", label: "Documents" },
+    ...(stripe && perms.payments ? [{ key: "invoices" as const, label: "Invoices" }] : []), { key: "delivery", label: "Delivery" }, ...(perms.clients && perms.value ? [{ key: "ledger" as const, label: "Ledger" }] : []),
+  ];
+}
+
 const starts = (p: string, ...xs: string[]) => xs.some((x) => p === x || p.startsWith(`${x}/`) || p.startsWith(`${x}?`));
 
 /**

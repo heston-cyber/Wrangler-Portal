@@ -286,6 +286,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "clients.page": CLIENTS,
     "clients.setSettings": CLIENTS,
     "clients.directory": CLIENTS,
+    "clients.menu": CLIENTS, // D247: the side menu's Clients tree (the projects in it also need Projects; clientsMenu.test.ts)
     "crm.rates": BUDGETS,
     "crm.saveRates": BUDGETS,
     "crm.board": BUDGETS,

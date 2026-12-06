@@ -18461,7 +18461,48 @@
   },
   "places.list": [],
   "homes.loose": [],
-  "portalKeys.listKeys": []
+  "portalKeys.listKeys": [],
+  "clients.menu": [
+   {
+    "_id": "0000000000000000000010005clients",
+    "name": "4M LC",
+    "projects": [
+     {
+      "_id": "000000000000000000010103projects",
+      "label": "26210 Arizona"
+     }
+    ]
+   },
+   {
+    "_id": "0000000000000000000010006clients",
+    "name": "Floor Trader",
+    "projects": []
+   },
+   {
+    "_id": "0000000000000000000010003clients",
+    "name": "Harbor Coffee",
+    "projects": [
+     {
+      "_id": "000000000000000000010020projects",
+      "label": "26127 Harbor Coffee Launch"
+     },
+     {
+      "_id": "000000000000000000010101projects",
+      "label": "26131 Harbor Coffee Holiday"
+     }
+    ]
+   },
+   {
+    "_id": "0000000000000000000010004clients",
+    "name": "Northline",
+    "projects": [
+     {
+      "_id": "000000000000000000010102projects",
+      "label": "26122 Spirit Days"
+     }
+    ]
+   }
+  ]
  },
  "client": {
   "users.me": {
@@ -21957,7 +21998,8 @@
    "projects": []
   },
   "homes.loose": [],
-  "places.list": []
+  "places.list": [],
+  "clients.menu": []
  },
  "ids": {
   "prod": {
