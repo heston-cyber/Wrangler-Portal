@@ -723,3 +723,10 @@ textarea.input { height: auto; }
   .wp-seg::-webkit-scrollbar { display: none; }
   .wp-seg button { flex: 0 0 auto; }
 }
+/* Settings › Business preview: its inner "main" block was picking up the app shell's .main rules, so it ran off the card */
+.wp-bizprev .frame > .main.main { position: absolute; left: 132px; right: 28px; top: 40px; width: auto; height: auto; padding: 0; z-index: auto; display: flex; flex-direction: column; gap: 10px; }
+.wp-bizprev .frame { background: var(--surface-base); box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-row); }
+.wp-bizprev .frame .light { display: none; }
+.wp-bizprev .frame .side { background: var(--sidebar-bg); box-shadow: none; border-radius: 8px; }
+.wp-bizprev .frame .main i { background: var(--surface-block); box-shadow: none; }
+:root[data-theme="light"] .wp-bizprev .frame .side .logo .rec + img { filter: invert(1) brightness(.2); }
