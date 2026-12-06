@@ -738,3 +738,10 @@ textarea.input { height: auto; }
 .input:hover:not(:disabled):not(:focus) { border-color: var(--border-strong); }
 /* the vendor's "Working for" box steps aside in the shrunk menu (it was squeezed to a sliver) */
 .wp-shell[data-menu="rail"] > .wp-side:not(.drawer) .vp-switch { display: none; }
+@media (max-width: 820px) {
+  /* a two-part table row on a phone: the name on its own line, the detail under it (the detail was pushing the name out) */
+  .nl-tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .nl-tr > * { min-width: 0; }
+  .nl-tr > .secondary:nth-child(2):last-child, .nl-tr > span:nth-child(2):last-of-type:last-child { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+}
+@media (min-width: 821px) { .topsearch > span:not(.wp-icon) { text-overflow: ellipsis; white-space: nowrap; } }
