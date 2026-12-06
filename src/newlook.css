@@ -696,3 +696,30 @@ textarea.input { height: auto; }
   .wp-row.inbox > .txt { flex: 1 1 0; min-width: 55%; }
   .wp-row.inbox > .btn { order: 9; margin-left: 34px; }
 }
+@media (max-width: 820px) {
+  /* phone sheets and full-screen dialogs are solid: with the blur gone, the old see-through fills let the page show through the words */
+  .backdrop > .dialog, .backdrop > .dialog[data-full], .backdrop > .dialog:not([data-full]), .backdrop > .dialog:not([data-full]):has(.hold-sheet) { background: var(--surface-float); }
+  .backdrop > .dialog[data-full] { border-radius: 0; }
+  .backdrop > .dialog > .dgrab { background: var(--border-strong); }
+  .hold-title .rbold { font: 600 18px/24px var(--font-body); letter-spacing: 0; }
+  .wp-stagepanel { background: var(--surface-float); box-shadow: var(--shadow-float); }
+  .drawbar .btn.sm { height: var(--control-md); }
+}
+.wsb-sheetclose { width: 30px; height: 30px; }
+/* Shot list on a touch screen: the hidden drag handle keeps its column, so the tick, the number and the words stay in theirs */
+@media (hover: none) { .sl-shot .grip { display: block; visibility: hidden; width: 0; overflow: hidden; } }
+@media (max-width: 820px) {
+  .wp-page .acts { flex-wrap: wrap; }
+  /* Delivery rows: the shoot-day picker and the remove button drop to a second line so the file name keeps its width */
+  .dl-row { flex-wrap: wrap; row-gap: 8px; }
+  .dl-row > .t { flex: 1 1 0; min-width: 50%; }
+  .dl-row > select.input { margin-left: auto; }
+}
+@media (max-width: 820px) {
+  .wp-page .acts { max-width: 100%; min-width: 0; }
+  /* Settings on a phone: nothing may be wider than the screen (a wide choice strip scrolls inside itself) */
+  .wp-setbody, .wp-setbody > *, .wp-setbody .panel, .wp-setbody .prow, .wp-setbody .prow .pr { min-width: 0; max-width: 100%; }
+  .wp-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .wp-seg::-webkit-scrollbar { display: none; }
+  .wp-seg button { flex: 0 0 auto; }
+}
