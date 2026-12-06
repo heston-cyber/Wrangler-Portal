@@ -766,3 +766,6 @@ textarea.input { height: auto; }
   --border-hairline: #e9e9e7; --border-strong: #dadad6; --border-faint: #f1f1ef; --surface-block: #f7f6f3; --surface-block-hover: #efefed; --paper: 55, 53, 47;
 }
 .ws-drawbox .btn.ghost, .wsb-page .btn.ghost { color: #37352f; }
+/* landing pages (Finances, Sales, Pre pro…) on a phone or a narrow window: one column (the two-column rule had no width limit, so the lists collapsed onto each other) */
+@media (max-width: 1100px) { .wp-page.land .nl-two { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+.hold-title .rbold { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
