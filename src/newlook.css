@@ -780,3 +780,8 @@ textarea.input { height: auto; }
   .help-mark, .wk-tick, .nl-group .fold, button.collapse { position: relative; }
   .help-mark::after, .wk-tick::after, .nl-group .fold::after, button.collapse::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); }
 }
+/* doc builder beside the open side menu on a laptop: the outline steps aside (as it already does on narrower windows) so the page keeps a usable width */
+@media (min-width: 1101px) and (max-width: 1380px) {
+  .wp-shell[data-menu="pinned"] .content.wsb { grid-template-columns: minmax(0, 1fr) 320px; }
+  .wp-shell[data-menu="pinned"] .content.wsb .wsb-outline { display: none; }
+}
