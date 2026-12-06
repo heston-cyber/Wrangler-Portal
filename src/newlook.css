@@ -488,3 +488,44 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 @media (max-width: 899px) { .wk-row .wk-st:empty { display: none; } }
 @media (max-width: 899px) { .wk-thead { display: none; } }
 @media (min-width: 900px) { .wp-page > p.ph-only { display: none; } }
+
+/* ================= Phase 9 step 8·3: shared parts as the S9 frames draw them (D219) ================= */
+/* buttons: 34px, 12px corners; the main one is red; secondary has a hairline */
+:root { --radius-ctl: 12px; --radius-dlg: 24px; --radius-row: 12px; }
+.btn { height: 34px; border-radius: var(--radius-ctl); border-color: var(--border-hairline); font-weight: 500; }
+.btn.sm { height: 28px; border-radius: 10px; }
+.btn.lg { height: 40px; border-radius: var(--radius-ctl); }
+.btn.ghost, .btn.cream { border-color: transparent; }
+.icon-btn { border-radius: 10px; }
+/* fields: filled, no outline until focus */
+.input { background: var(--surface-block); border-color: transparent; border-radius: var(--radius-ctl); }
+.input:hover:not(:disabled):not(:focus) { border-color: var(--border-hairline); }
+.input:focus { background: var(--field-bg); border-color: var(--text-accent); }
+.input.sm { border-radius: 10px; }
+/* the floating layer: 24px dialogs, 14px menus, one soft shadow (the only shadow in the app) */
+.dialog { border-radius: var(--radius-dlg); border-color: transparent; }
+.menu, .bell-panel, .cal-pop, .toast, .selbar { border-radius: 14px; }
+.wp-tabbar { border-radius: 22px; }
+.dialog .eyebrow { color: var(--text-accent); font: 500 12px/16px var(--font-body); letter-spacing: .04em; text-transform: uppercase; }
+.dialog .headline { font-family: var(--font-body); font-weight: 700; }
+.dialog .dhead > .icon-btn .lucide { color: var(--text-secondary); }
+.dialog .btn.danger, .dialog .btn.danger:hover:not(:disabled) { background: var(--accent); border-color: transparent; color: var(--on-accent); box-shadow: none; }
+.dialog .dfoot .btn:not(.ghost):not(.primary):not(.danger) { background: transparent; }
+.dialog .input.sm { border-radius: 10px; height: 36px; }
+/* filters and tabs are pills; the chosen one is a red tint with a red line */
+.tab { border-radius: 999px; background: var(--surface-base); }
+.tab[aria-selected="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--text-accent); }
+.wp-seg { border-radius: 999px; } .wp-seg button { border-radius: 999px; }
+.wp-layerchip { border-radius: 999px; }
+/* the page head: the red eyebrow above the title */
+.wp-pagehead .wp-eyebrow { display: block; color: var(--text-accent); font: 500 12px/16px var(--font-body); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
+/* section heads: small red labels */
+.wp-sechead .l { color: var(--text-accent); font: 500 12px/16px var(--font-body); text-transform: uppercase; letter-spacing: .04em; }
+.wp-sechead .n { font-size: 12px; }
+/* project and list cards are soft blocks with 12px corners */
+.wp-row.glass, .pj-card, .wp-linkrow { border-radius: var(--radius-row); }
+.nl-bar, .wp-next, .land-card, .land-link, .pov-stat { border-radius: var(--radius-row); }
+/* tags stay small; outlined pills for stage chips */
+.nl-tag { border-radius: 999px; padding: 0 8px; }
+.nl-sechead, .nl-sechead b { font: 500 12px/16px var(--font-body); text-transform: uppercase; letter-spacing: .04em; color: var(--text-accent); }
+.nl-sechead .nl-count { font-size: 12px; color: var(--text-faint); }
