@@ -85,15 +85,15 @@ export function CanvasList() {
 function MiniBoard({ items }: { items: Array<{ type: string; x: number; y: number; w: number; h: number; color: string | null; fill?: string | null; pts?: number[] | null; src: string | null }> }) {
   const box = items.length ? items.reduce((b, i) => ({ x0: Math.min(b.x0, i.x), y0: Math.min(b.y0, i.y), x1: Math.max(b.x1, i.x + i.w), y1: Math.max(b.y1, i.y + i.h) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }) : { x0: 0, y0: 0, x1: 800, y1: 500 };
   const pad = 40;
-  const ink = (i: { color: string | null }) => i.color ?? "#D3D3D3";
+  const ink = (i: { color: string | null }) => inkOf(i.color ?? "#D3D3D3");
   return (
     <svg className="cv-mini" viewBox={`${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + pad * 2} ${box.y1 - box.y0 + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden>
       {items.map((i, k) => i.type === "image" && i.src ? <image key={k} href={i.src} x={i.x} y={i.y} width={i.w} height={i.h} preserveAspectRatio="xMidYMid slice" />
-        : i.type === "ellipse" ? <ellipse key={k} cx={i.x + i.w / 2} cy={i.y + i.h / 2} rx={i.w / 2} ry={i.h / 2} fill={i.fill ?? "none"} stroke={ink(i)} strokeWidth={4} />
+        : i.type === "ellipse" ? <ellipse key={k} cx={i.x + i.w / 2} cy={i.y + i.h / 2} rx={i.w / 2} ry={i.h / 2} fill={i.fill ? pal(i.fill) : "none"} stroke={ink(i)} strokeWidth={4} />
         : i.type === "arrow" || i.type === "line" ? <line key={k} x1={i.x + (i.pts?.[0] ?? 0)} y1={i.y + (i.pts?.[1] ?? 0)} x2={i.x + (i.pts?.[2] ?? i.w)} y2={i.y + (i.pts?.[3] ?? i.h)} stroke={ink(i)} strokeWidth={4} strokeLinecap="round" />
         : i.type === "pen" ? <rect key={k} x={i.x} y={i.y} width={i.w} height={i.h} rx={2} fill="none" stroke={ink(i)} strokeWidth={3} strokeDasharray="6 6" />
-        : i.type === "box" ? <rect key={k} x={i.x} y={i.y} width={i.w} height={i.h} rx={8} fill={i.fill ?? "none"} stroke={ink(i)} strokeWidth={4} />
-        : <rect key={k} x={i.x} y={i.y} width={i.w} height={i.h} rx={i.type === "note" ? 6 : 2} fill={i.type === "frame" ? "none" : i.type === "note" ? i.color ?? "#FFF4B8" : "rgba(255,255,255,.14)"} stroke={i.type === "frame" ? "rgba(255,255,255,.35)" : "none"} strokeWidth={6} />)}
+        : i.type === "box" ? <rect key={k} x={i.x} y={i.y} width={i.w} height={i.h} rx={8} fill={i.fill ? pal(i.fill) : "none"} stroke={ink(i)} strokeWidth={4} />
+        : <rect key={k} x={i.x} y={i.y} width={i.w} height={i.h} rx={i.type === "note" ? 6 : 2} fill={i.type === "frame" ? "none" : i.type === "note" ? i.color ?? "#FFF4B8" : "var(--cv-ghost, rgba(255,255,255,.14))"} stroke={i.type === "frame" ? "var(--cv-ghost-line, rgba(255,255,255,.35))" : "none"} strokeWidth={6} />)}
     </svg>
   );
 }
@@ -298,6 +298,21 @@ const HINT: Partial<Record<Tool, string>> = {
 // Excalidraw-like dark palette (Heston's screenshot): stroke and background swatches, then a custom colour.
 /** Copied items, kept while the tab is open (pasting into another board of this tab works too). */
 let boardClip: CanvasItem[] = [];
+// Phase 9 (Dec 5): the board follows the theme. The palette was picked for a dark board, so each palette colour is drawn
+// through a CSS variable: the dark theme shows it as saved, the light theme shows its light-board twin (newlook.css,
+// "--cv-c-…"). What is saved never changes, so one board reads properly in either theme. Custom colours show as picked.
+const PALETTE = new Set(["#D3D3D3", "#FF8383", "#3A994C", "#56A2E8", "#B76100", "#5B2C2C", "#043B0C", "#154163", "#362600"]);
+const pal = (c: string) => (PALETTE.has(c.toUpperCase()) ? `var(--cv-c-${c.slice(1).toUpperCase()}, ${c})` : c);
+/** Ink (a line, an outline, text): a palette colour shows through its variable. A custom near-white or near-black
+    shows as the board's own ink in the theme where it would vanish (white text on the light board, black on the dark). */
+const inkOf = (c: string) => {
+  if (PALETTE.has(c.toUpperCase())) return pal(c);
+  const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return c;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max - min > 40) return c;                       // a real colour: leave it
+  return max >= 200 ? `var(--cv-ink-light, ${c})` : max <= 70 ? `var(--cv-ink-dark, ${c})` : c;
+};
 const STROKES = ["#D3D3D3", "#FF8383", "#3A994C", "#56A2E8", "#B76100"];
 const FILLS: Array<string | null> = [null, "#5B2C2C", "#043B0C", "#154163", "#362600"];
 const STROKE_NAME: Record<string, string> = { "#D3D3D3": "Light grey", "#FF8383": "Red", "#3A994C": "Green", "#56A2E8": "Blue", "#B76100": "Orange" };
@@ -742,13 +757,13 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
   const showPanel = stylable && !phone;
   const SHEET_TOOLS = [...MAIN.filter((t) => !t.phone), ...MORE].filter((t) => (uploads || t.k !== "import") && (docTools || t.k !== "doc"));
   const sheetTool = SHEET_TOOLS.find((t) => t.k === tool);
-  // The grid: 20 board pixels, with every fifth line a little stronger; wider when zoomed far out.
-  const step = 20 * zoom < 8 ? 100 : 20;
-  const minor = step * zoom, major = step * 5 * zoom;
+  // The grid (Phase 9, frame "Canvas · built layout"): faint dots on the 20-pixel board grid, kept 28–80 px apart on
+  // screen at any zoom so they never crowd or thin out.
+  let gap = 20 * zoom; while (gap < 28) gap *= 2; while (gap > 80) gap /= 2;
   const gridStyle: React.CSSProperties = {
-    backgroundImage: `linear-gradient(to right, var(--cv-grid-major) 1px, transparent 1px), linear-gradient(to bottom, var(--cv-grid-major) 1px, transparent 1px), linear-gradient(to right, var(--cv-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--cv-grid) 1px, transparent 1px)`,
-    backgroundSize: `${major}px ${major}px, ${major}px ${major}px, ${minor}px ${minor}px, ${minor}px ${minor}px`,
-    backgroundPosition: `${pan.x}px ${pan.y}px, ${pan.x}px ${pan.y}px, ${pan.x}px ${pan.y}px, ${pan.x}px ${pan.y}px`,
+    backgroundImage: `radial-gradient(circle at 1px 1px, var(--cv-dot) 1px, transparent 1.5px)`,
+    backgroundSize: `${gap}px ${gap}px`,
+    backgroundPosition: `${pan.x - 1}px ${pan.y - 1}px`,
   };
   const hint = !canEdit ? (phone ? "View only · pinch to zoom, drag to move" : "View only · scroll or drag to move, ⌘ or Ctrl + scroll to zoom") : HINT[tool];
 
@@ -924,11 +939,11 @@ function StylePanel({ items, st, onStyle, onLayer, table }: {
   return (
     <aside className="cv-ui cv-panel" aria-label="Style" onPointerDown={(e) => e.stopPropagation()}>
       {strokeOpts && color !== undefined && <section><h4>Stroke</h4><div className="cv-row">
-        {STROKES.map((c) => <button key={c} className={`cv-sw${color.toUpperCase() === c ? " on" : ""}`} style={{ background: c }} aria-label={`Stroke ${c}`} onClick={() => onStyle({ color: c })} />)}
+        {STROKES.map((c) => <button key={c} className={`cv-sw${color.toUpperCase() === c ? " on" : ""}`} style={{ background: pal(c) }} aria-label={`Stroke ${c}`} onClick={() => onStyle({ color: c })} />)}
         <span className="cv-vsep" />{custom(color, (c) => onStyle({ color: c }), "Stroke colour")}
       </div></section>}
       {fillOpts && <section><h4>Background</h4><div className="cv-row">
-        {FILLS.map((c) => <button key={c ?? "none"} className={`cv-sw${c === null ? " none" : ""}${(fill ?? null) === c ? " on" : ""}`} style={c ? { background: c } : undefined} aria-label={c ? `Background ${c}` : "No background"} onClick={() => onStyle({ fill: c })} />)}
+        {FILLS.map((c) => <button key={c ?? "none"} className={`cv-sw${c === null ? " none" : ""}${(fill ?? null) === c ? " on" : ""}`} style={c ? { background: pal(c) } : undefined} aria-label={c ? `Background ${c}` : "No background"} onClick={() => onStyle({ fill: c })} />)}
         <span className="cv-vsep" />{custom(fill ?? "#343A40", (c) => onStyle({ fill: c }), "Background colour")}
       </div></section>}
       {noteOpts && <section><h4>Paper</h4><div className="cv-row">
@@ -997,7 +1012,7 @@ const dashOf = (it: CanvasItem, sw: number) => (it.dash === "dashed" ? `${8 + sw
 /** A shape's or line's paths: clean SVG at Sloppiness 0, rough.js (a seeded, steady hand-drawn look) above it. */
 function shapePaths(it: CanvasItem): Array<{ d: string; stroke: string; fill: string; sw: number }> {
   const sw = it.stroke ?? (it.border === "thick" ? 4 : it.border === "none" ? 0 : 2);
-  const color = it.color ?? "#D3D3D3", fill = it.fill ?? "none", w = it.w, h = it.h, r = it.rough ?? (it.type === "box" && it.border ? 0 : 1);
+  const color = inkOf(it.color ?? "#D3D3D3"), fill = it.fill ? pal(it.fill) : "none", w = it.w, h = it.h, r = it.rough ?? (it.type === "box" && it.border ? 0 : 1);
   const o = { roughness: [0, 1, 2.2][r], bowing: r ? 1 : 0, stroke: sw ? color : "none", strokeWidth: sw || 1, fill: fill === "none" ? undefined : fill, fillStyle: "solid", seed: it.seed ?? 1, preserveVertices: true, disableMultiStroke: r === 0 };
   const radius = it.type === "box" && (it.round ?? !it.border) ? Math.min(32, Math.min(w, h) * 0.25) : 0;
   let drawables;
@@ -1030,15 +1045,15 @@ const ItemView = memo(function ItemView({ it, url, freshUrl, editing, canEdit, o
           {paths.map((p, i) => <path key={i} d={p.d} stroke={p.stroke} strokeWidth={p.sw} fill={p.fill} strokeDasharray={dashOf(it, sw)} strokeLinecap="round" strokeLinejoin="round" />)}
           <path className="hit" d={hitD} stroke="transparent" strokeWidth={Math.max(14, sw + 10)} fill={filled ? "transparent" : "none"} />
         </svg>
-        {(it.type === "box" || it.type === "ellipse") && (it.text || editing) && textEdit("cv-boxtxt", { color: it.color ?? "#D3D3D3" })}
+        {(it.type === "box" || it.type === "ellipse") && (it.text || editing) && textEdit("cv-boxtxt", { color: inkOf(it.color ?? "#D3D3D3") })}
       </div>
     );
   }
   switch (it.type) {
     case "note": return <div data-id={it.id} className="cv-item cv-note" style={{ ...base, background: it.color ?? NOTE_COLORS[0] }}>{textEdit("cv-notetxt")}</div>;
-    case "text": return <div data-id={it.id} className="cv-item cv-text" style={{ ...base, color: it.color ?? "#D3D3D3", fontSize: TEXT_PX[it.size ?? "M"], fontWeight: it.weight === "bold" ? 700 : 400 }}>{textEdit("cv-texttxt")}</div>;
+    case "text": return <div data-id={it.id} className="cv-item cv-text" style={{ ...base, color: inkOf(it.color ?? "#D3D3D3"), fontSize: TEXT_PX[it.size ?? "M"], fontWeight: it.weight === "bold" ? 700 : 400 }}>{textEdit("cv-texttxt")}</div>;
     case "frame": return <div data-id={it.id} className="cv-item cv-frame" style={base}><div className="cv-frametitle">{textEdit("cv-frametxt")}</div></div>;
-    case "pen": return <svg data-id={it.id} className="cv-item cv-pen" style={base} width={it.w} height={it.h}><path d={smooth(it.points ?? [])} fill="none" stroke={it.color ?? "#D3D3D3"} strokeWidth={it.stroke ?? 3} strokeLinecap="round" strokeLinejoin="round" /><polyline className="hit" points={pairs(it.points ?? [])} fill="none" stroke="transparent" strokeWidth={Math.max(16, (it.stroke ?? 3) + 12)} /></svg>;
+    case "pen": return <svg data-id={it.id} className="cv-item cv-pen" style={base} width={it.w} height={it.h}><path d={smooth(it.points ?? [])} fill="none" stroke={inkOf(it.color ?? "#D3D3D3")} strokeWidth={it.stroke ?? 3} strokeLinecap="round" strokeLinejoin="round" /><polyline className="hit" points={pairs(it.points ?? [])} fill="none" stroke="transparent" strokeWidth={Math.max(16, (it.stroke ?? 3) + 12)} /></svg>;
     case "image": return <div data-id={it.id} className="cv-item cv-image" style={base}>{url ? <img src={url} alt={it.name ?? ""} draggable={false} onError={(e) => { const f = it.fileId && freshUrl ? freshUrl(it.fileId) : null; if (f && e.currentTarget.src !== f) e.currentTarget.src = f; }} /> : <span className="cv-ph">Photo</span>}</div>;
     case "pdf": return <div data-id={it.id} className="cv-item cv-pdf" style={base}><PdfView url={url} page={it.page ?? 1} width={it.w} onPage={(p) => onPatch({ page: p })} name={it.name ?? "PDF"} /></div>;
     case "file": return <div data-id={it.id} className="cv-item cv-file" style={base}><Icon name="document" size={28} /><span className="t"><b>{it.name}</b><span className="secondary">{(it.name?.split(".").pop() ?? "File").toUpperCase()} · {mb(it.bytes ?? 0)}</span></span>{url && <a className="btn sm" href={url} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()}><Download size={14} /> Download</a>}</div>;

@@ -602,7 +602,54 @@ textarea.input { height: auto; }
 .wp-setbody .panel { border-radius: 0; box-shadow: none; background: none; overflow: visible; }
 /* the top bar: the trail keeps its words; Search gives way first */
 @media (min-width: 821px) {
-  .topsearch { flex: 0 20 420px; min-width: 160px; height: var(--control-md); }
-  .wp-shell:not(.overlay) .main > .topbar .crumbs { flex: 0 1 auto; min-width: min-content; }
+  /* Search folds down to its icon before the trail loses a word */
+  .topsearch { flex: 0 40 420px; min-width: var(--control-md); height: var(--control-md); overflow: hidden; }
+  .topsearch > .wp-icon, .topsearch > svg { flex: 0 0 auto; }
+  .topsearch > span { overflow: hidden; text-overflow: clip; min-width: 0; }
+  .wp-shell:not(.overlay) .main > .topbar .crumbs { flex: 0 1 auto; min-width: 0; }
+  .topbar .right { flex: 0 0 auto; }
+  .topbar .right > span { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
   .topglobal .create-btn { height: var(--control-md); }
 }
+
+/* ---- layout test (2): Canvas as frame "Canvas · built layout" draws it ---- */
+/* the board's palette was picked for a dark board: on the light board each palette colour shows as its twin */
+:root[data-theme="light"] {
+  --cv-c-D3D3D3: #37352f; --cv-c-FF8383: #e10600; --cv-c-3A994C: #2f7d4f; --cv-c-56A2E8: #2a7bb5; --cv-c-B76100: #9a5b13;
+  --cv-c-5B2C2C: #fdebec; --cv-c-043B0C: #edf3ec; --cv-c-154163: #e7f3f8; --cv-c-362600: #fbecdd;
+  --cv-ghost: rgba(55, 53, 47, .08); --cv-ghost-line: rgba(55, 53, 47, .3); --cv-ink-light: #37352f;
+}
+:root[data-theme="dark"] { --cv-ink-dark: #d3d3d3; }
+.cv-wrap { --cv-dot: rgba(var(--paper), .2); }
+.cv-toolbar, .cv-menubtn > .cv-tbtn, .cv-help, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-phonebar, .cv-sheet { box-shadow: var(--shadow-float); }
+.cv-toolbar, .cv-group, .cv-panel, .cv-dd, .cv-tablebar { border-radius: 12px; }
+.cv-tbtn { color: var(--text-secondary); border-radius: 8px; }
+.cv-tbtn.on { background: var(--accent-tint); color: var(--text-accent); box-shadow: none; }
+.cv-tbtn i, .cv-tbtn.on i { color: var(--text-faint); }
+.cv-dd .lucide { color: var(--text-secondary); }
+.cv-dd kbd, .cv-dd .kbd { color: var(--text-secondary); }
+.cv-panel h4 { font: 500 11px/14px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
+.cv-opt { border-radius: 999px; background: var(--surface-float); box-shadow: inset 0 0 0 1px var(--border-hairline); color: var(--text-primary); }
+.cv-opt.on { background: var(--surface-block-hover); box-shadow: none; color: var(--text-primary); }
+.cv-sw.on { box-shadow: 0 0 0 2px var(--surface-float), 0 0 0 3.5px var(--accent); }
+.cv-phonebar button.on, .cv-sheetgrid button.on { box-shadow: none; }
+.cv-note { box-shadow: 0 0 0 1px rgba(0, 0, 0, .06); }
+.cv-panel { animation: nlPop var(--dur-fast, 140ms) var(--ease-out, ease-out); }
+/* ---- layout test (2): leftovers the crawl found ---- */
+:root[data-theme="light"] .topbar, :root[data-theme="dark"] .topbar { background: var(--surface-base); }
+:root[data-theme="light"] .backdrop, :root[data-theme="dark"] .backdrop { background: var(--surface-overlay); }
+:root[data-theme="light"] .wsb-phonebar, :root[data-theme="light"] .wsb-pickactions, :root[data-theme="light"] .wsb-pickcount { background: var(--surface-float); }
+.topbar > *, .topbar .crumbs > * { white-space: nowrap; }
+.wsx-drop, .tl-wave { background: var(--surface-block); }
+.stage .stage-msg, .dl-stage .stage-msg { color: #cfcfcd; }
+.wsb-page, .wsb-mini, .ws-sheet.wsx-sheet, .wsx-sheet { box-shadow: 0 0 0 1px var(--border-hairline); }
+.wsx-box .wsx-boxlabel, .wsx-box .wsx-kind { color: #2a4a9e; }
+/* control rows the crawl found at two heights */
+.wsx-btns .btn.sm, .topbar .right > .btn.sm { height: var(--control-md); border-radius: var(--radius-ctl); }
+.icon-btn.md { width: var(--control-md); height: var(--control-md); }
+.tab { height: 30px; display: inline-flex; align-items: center; }
+.dialog .cv-person .input.sm { height: var(--control-sm); }
+.wsb-custom .icon-btn { width: var(--control-sm); height: var(--control-sm); }
+.topsearch kbd { display: inline-grid; place-items: center; height: 18px; line-height: 1; }
+.wp-scrim { animation: nlFade var(--dur-fast, 140ms) var(--ease-out, ease-out); }
+@media (min-width: 821px) { .wp-shell:not(.overlay) .topbar { min-height: 52px; box-sizing: border-box; } }
