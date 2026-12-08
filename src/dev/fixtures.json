@@ -17897,88 +17897,15 @@
    "tasks": [
     {
      "_id": "t1",
-     "title": "Book the drone pilot",
-     "status": "doing",
-     "priority": "high",
-     "due": "2026-11-16",
-     "assignee": {
-      "email": "o@x",
-      "name": "Heston"
-     },
-     "audience": "team",
-     "vendor": null,
-     "repeat": null,
-     "home": {
-      "type": "project",
-      "id": "kitproj1",
-      "name": "26127 Harbor Coffee Launch"
-     },
-     "project": {
-      "_id": "kitproj1",
-      "label": "26127 Harbor Coffee Launch",
-      "stage": "prin"
-     },
-     "subtasks": {
-      "done": 1,
-      "total": 3
-     },
-     "checklist": {
-      "done": 0,
-      "total": 0
-     },
-     "doneAt": null,
-     "doneBy": null,
-     "order": 1,
-     "createdAt": 0,
-     "updatedAt": 0,
-     "deadline": null,
-     "labels": [],
-     "reminder": null,
-     "files": 0,
-     "note": ""
-    },
-    {
-     "_id": "t4",
-     "title": "Renew insurance",
+     "title": "Upload the signed releases",
      "status": "todo",
-     "priority": "low",
+     "priority": "high",
      "due": null,
-     "assignee": null,
-     "audience": "team",
-     "vendor": null,
-     "repeat": null,
-     "home": null,
-     "project": null,
-     "subtasks": {
-      "done": 0,
-      "total": 0
-     },
-     "checklist": {
-      "done": 0,
-      "total": 0
-     },
-     "doneAt": null,
-     "doneBy": null,
-     "order": 4,
-     "createdAt": 0,
-     "updatedAt": 0,
-     "deadline": null,
+     "deadline": "2026-11-14",
      "labels": [],
      "reminder": null,
-     "files": 0,
-     "note": ""
-    }
-   ]
-  },
-  "work.all": {
-   "today": "2026-11-17",
-   "tasks": [
-    {
-     "_id": "t1",
-     "title": "Book the drone pilot",
-     "status": "doing",
-     "priority": "high",
-     "due": "2026-11-16",
+     "files": 2,
+     "note": "Scan the Day 1 releases and attach them to the shoot.",
      "assignee": {
       "email": "o@x",
       "name": "Heston"
@@ -17997,8 +17924,8 @@
       "stage": "prin"
      },
      "subtasks": {
-      "done": 1,
-      "total": 3
+      "done": 0,
+      "total": 0
      },
      "checklist": {
       "done": 0,
@@ -18008,21 +17935,30 @@
      "doneBy": null,
      "order": 1,
      "createdAt": 0,
-     "updatedAt": 0,
-     "deadline": null,
-     "labels": [],
-     "reminder": null,
-     "files": 0,
-     "note": ""
+     "updatedAt": 0
     },
     {
      "_id": "t2",
-     "title": "Send your logo",
-     "status": "todo",
-     "priority": "medium",
-     "due": "2026-11-20",
-     "assignee": null,
-     "audience": "client",
+     "title": "Send the Harbor Coffee call sheet",
+     "status": "doing",
+     "priority": "high",
+     "due": "2026-11-17",
+     "deadline": "2026-11-18",
+     "labels": [
+      "crew",
+      "call sheet"
+     ],
+     "reminder": {
+      "day": "2026-11-17",
+      "time": "09:00"
+     },
+     "files": 0,
+     "note": "Check the crew list before sending.",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
      "vendor": null,
      "repeat": null,
      "home": {
@@ -18036,8 +17972,8 @@
       "stage": "prin"
      },
      "subtasks": {
-      "done": 0,
-      "total": 0
+      "done": 2,
+      "total": 3
      },
      "checklist": {
       "done": 0,
@@ -18047,22 +17983,24 @@
      "doneBy": null,
      "order": 2,
      "createdAt": 0,
-     "updatedAt": 0,
-     "deadline": null,
-     "labels": [],
-     "reminder": null,
-     "files": 0,
-     "note": ""
+     "updatedAt": 0
     },
     {
      "_id": "t3",
-     "title": "Pull selects",
-     "status": "waiting",
+     "title": "Confirm Day 2 crew call times",
+     "status": "todo",
      "priority": "medium",
-     "due": "2026-11-18",
+     "due": "2026-11-19",
+     "deadline": null,
+     "labels": [
+      "crew"
+     ],
+     "reminder": null,
+     "files": 0,
+     "note": "",
      "assignee": {
       "email": "o@x",
-      "name": "Jordan Lee"
+      "name": "Heston"
      },
      "audience": "team",
      "vendor": null,
@@ -18089,25 +18027,36 @@
      "doneBy": null,
      "order": 3,
      "createdAt": 0,
-     "updatedAt": 0,
-     "deadline": null,
-     "labels": [],
-     "reminder": null,
-     "files": 0,
-     "note": ""
+     "updatedAt": 0
     },
     {
      "_id": "t4",
-     "title": "Renew insurance",
+     "title": "Approve the colour pass v2",
      "status": "todo",
-     "priority": "low",
-     "due": null,
-     "assignee": null,
+     "priority": "medium",
+     "due": "2026-11-20",
+     "deadline": "2026-11-21",
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
      "audience": "team",
      "vendor": null,
      "repeat": null,
-     "home": null,
-     "project": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
      "subtasks": {
       "done": 0,
       "total": 0
@@ -18120,20 +18069,23 @@
      "doneBy": null,
      "order": 4,
      "createdAt": 0,
-     "updatedAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t5",
+     "title": "Draft interview questions",
+     "status": "todo",
+     "priority": "low",
+     "due": "2026-11-21",
      "deadline": null,
      "labels": [],
      "reminder": null,
      "files": 0,
-     "note": ""
-    },
-    {
-     "_id": "t5",
-     "title": "Grade the hero",
-     "status": "done",
-     "priority": "medium",
-     "due": "2026-11-14",
-     "assignee": null,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
      "audience": "team",
      "vendor": null,
      "repeat": null,
@@ -18159,12 +18111,416 @@
      "doneBy": null,
      "order": 5,
      "createdAt": 0,
-     "updatedAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t6",
+     "title": "Check unpaid invoices",
+     "status": "todo",
+     "priority": "none",
+     "due": "2026-11-23",
      "deadline": null,
      "labels": [],
      "reminder": null,
      "files": 0,
-     "note": ""
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": {
+      "every": "week",
+      "after": false
+     },
+     "home": null,
+     "project": null,
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 6,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ]
+  },
+  "work.all": {
+   "today": "2026-11-17",
+   "tasks": [
+    {
+     "_id": "t1",
+     "title": "Upload the signed releases",
+     "status": "todo",
+     "priority": "high",
+     "due": null,
+     "deadline": "2026-11-14",
+     "labels": [],
+     "reminder": null,
+     "files": 2,
+     "note": "Scan the Day 1 releases and attach them to the shoot.",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 1,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t2",
+     "title": "Send the Harbor Coffee call sheet",
+     "status": "doing",
+     "priority": "high",
+     "due": "2026-11-17",
+     "deadline": "2026-11-18",
+     "labels": [
+      "crew",
+      "call sheet"
+     ],
+     "reminder": {
+      "day": "2026-11-17",
+      "time": "09:00"
+     },
+     "files": 0,
+     "note": "Check the crew list before sending.",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 2,
+      "total": 3
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 2,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t3",
+     "title": "Confirm Day 2 crew call times",
+     "status": "todo",
+     "priority": "medium",
+     "due": "2026-11-19",
+     "deadline": null,
+     "labels": [
+      "crew"
+     ],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 3,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t4",
+     "title": "Approve the colour pass v2",
+     "status": "todo",
+     "priority": "medium",
+     "due": "2026-11-20",
+     "deadline": "2026-11-21",
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 4,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t5",
+     "title": "Draft interview questions",
+     "status": "todo",
+     "priority": "low",
+     "due": "2026-11-21",
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 5,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t6",
+     "title": "Check unpaid invoices",
+     "status": "todo",
+     "priority": "none",
+     "due": "2026-11-23",
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": {
+      "every": "week",
+      "after": false
+     },
+     "home": null,
+     "project": null,
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 6,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t7",
+     "title": "Send your logo",
+     "status": "todo",
+     "priority": "medium",
+     "due": "2026-11-20",
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": null,
+     "audience": "client",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 7,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t8",
+     "title": "Pull selects from Day 1",
+     "status": "done",
+     "priority": "low",
+     "due": "2026-11-12",
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": 1794700000000,
+     "doneBy": "Heston",
+     "order": 8,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t9",
+     "title": "Renew insurance",
+     "status": "waiting",
+     "priority": "low",
+     "due": null,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": null,
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": null,
+     "project": null,
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 9,
+     "createdAt": 0,
+     "updatedAt": 0
     }
    ]
   },
@@ -18536,6 +18892,233 @@
       "label": "26122 Spirit Days"
      }
     ]
+   }
+  ],
+  "work.get": {
+   "_id": "t2",
+   "title": "Send the Harbor Coffee call sheet",
+   "status": "doing",
+   "priority": "high",
+   "due": "2026-11-17",
+   "deadline": "2026-11-18",
+   "labels": [
+    "crew",
+    "call sheet"
+   ],
+   "reminder": {
+    "day": "2026-11-17",
+    "time": "09:00"
+   },
+   "files": 0,
+   "note": "Check the crew list before sending.",
+   "assignee": {
+    "email": "o@x",
+    "name": "Heston"
+   },
+   "audience": "team",
+   "vendor": null,
+   "repeat": null,
+   "home": {
+    "type": "project",
+    "id": "kitproj1",
+    "name": "26127 Harbor Coffee Launch"
+   },
+   "project": {
+    "_id": "kitproj1",
+    "label": "26127 Harbor Coffee Launch",
+    "stage": "prin"
+   },
+   "subtasks": {
+    "done": 2,
+    "total": 3
+   },
+   "checklist": [],
+   "doneAt": null,
+   "doneBy": null,
+   "order": 2,
+   "createdAt": 0,
+   "updatedAt": 0,
+   "notes": "Check the crew list before sending.",
+   "parentId": null,
+   "subs": [
+    {
+     "_id": "t21",
+     "title": "Confirm crew list",
+     "status": "done",
+     "priority": "none",
+     "due": null,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 21,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t22",
+     "title": "Add parking notes",
+     "status": "done",
+     "priority": "none",
+     "due": null,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 22,
+     "createdAt": 0,
+     "updatedAt": 0
+    },
+    {
+     "_id": "t23",
+     "title": "Send to crew",
+     "status": "todo",
+     "priority": "none",
+     "due": null,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": "",
+     "assignee": {
+      "email": "o@x",
+      "name": "Heston"
+     },
+     "audience": "team",
+     "vendor": null,
+     "repeat": null,
+     "home": {
+      "type": "project",
+      "id": "kitproj1",
+      "name": "26127 Harbor Coffee Launch"
+     },
+     "project": {
+      "_id": "kitproj1",
+      "label": "26127 Harbor Coffee Launch",
+      "stage": "prin"
+     },
+     "subtasks": {
+      "done": 0,
+      "total": 0
+     },
+     "checklist": {
+      "done": 0,
+      "total": 0
+     },
+     "doneAt": null,
+     "doneBy": null,
+     "order": 23,
+     "createdAt": 0,
+     "updatedAt": 0
+    }
+   ],
+   "reminders": [
+    {
+     "id": "r1",
+     "day": "2026-11-17",
+     "time": "09:00",
+     "sent": false
+    }
+   ],
+   "attachments": [
+    {
+     "id": "f1",
+     "name": "Call sheet \u00b7 Day 1.pdf",
+     "size": 248000,
+     "type": "application/pdf",
+     "by": "Heston",
+     "at": 1794900000000,
+     "url": null
+    }
+   ],
+   "comments": [
+    {
+     "_id": "c1",
+     "by": "Heston",
+     "mine": true,
+     "text": "Crew list is final. Sending after lunch.",
+     "at": 1794900000000
+    }
+   ]
+  },
+  "work.people": {
+   "team": [
+    {
+     "email": "o@x",
+     "name": "Heston"
+    }
+   ],
+   "client": [],
+   "vendors": []
+  },
+  "homes.places": [
+   {
+    "type": "client",
+    "id": "kitclient1",
+    "name": "Harbor Coffee",
+    "sub": null
+   },
+   {
+    "type": "project",
+    "id": "kitproj1",
+    "name": "26127 Harbor Coffee Launch",
+    "sub": "Harbor Coffee"
    }
   ]
  },
