@@ -12,8 +12,14 @@ const app = readFileSync("src/App.tsx", "utf8");
 
 describe("Phase 9 step 3: the new menu", () => {
   it("T2 the owner menu is Heston's list, in order, with Marketing last", () => {
-    expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Tasks", "Calendar", "Projects", "Creative planning", "Pre pro", "Shoots", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
+    // D248 (Dec 6): Tasks is Manager, and Projects lives inside it
+    expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar", "Creative planning", "Pre pro", "Shoots", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
     const sub = (l: string) => owner.main.find((i) => i.label === l)!.layer!.map((s) => s.label);
+    expect(sub("Manager")).toEqual(["To-do lists", "Tasks", "Projects"]);
+    expect(owner.main.find((i) => i.label === "Manager")!.layer!.map((s) => s.to)).toEqual(["/work/lists", "/work", "/projects"]);
+    // each Manager page lights exactly one of the three
+    const lit = (p: string) => owner.main.find((i) => i.label === "Manager")!.layer!.filter((s) => s.match(p)).map((s) => s.label);
+    for (const [p, l] of [["/work", "Tasks"], ["/work/all", "Tasks"], ["/work/templates", "Tasks"], ["/work/lists", "To-do lists"], ["/projects", "Projects"], ["/projects/not-attached", "Projects"], ["/projects/abc123", "Projects"]]) expect(lit(p), p).toEqual([l]);
     expect(sub("Creative planning")).toEqual(["Canvas", "Docs", "Brand kits", "Locations"]);
     expect(sub("Pre pro")).toEqual(["Docs", "Shot lists", "Call sheets", "Crew", "Bookings", "Briefings", "Gear"]);
     expect(sub("Sales")).toEqual(["Pipeline", "Follow-ups", "Proposals", "Quotes", "Contracts"]);
@@ -23,8 +29,14 @@ describe("Phase 9 step 3: the new menu", () => {
     // Pre pro › Docs is its own address (the same doc maker as Creative planning › Docs)
     expect(owner.main.find((i) => i.label === "Pre pro")!.layer![0].to).toBe("/pre-pro/docs");
   });
-  it("T2b the phone's bottom bar is Dashboard, Messages, Tasks, Calendar", () => {
-    expect(owner.tabs.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Tasks", "Calendar"]);
+  it("T2b the phone's bottom bar is Dashboard, Messages, Manager, Calendar (Manager opens Tasks)", () => {
+    expect(owner.tabs.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar"]);
+    expect(owner.tabs[2].to).toBe("/work");
+  });
+  it("T2c a menu saved before D248 keeps its order; its Projects folds into Manager, and Projects having been off hides nothing", () => {
+    const old = { order: ["dashboard", "messages", "calendar", "projects", "work", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"], hidden: ["projects"], widgets: [] };
+    const m = ownerItems(true, old as never).main.map((i) => i.label);
+    expect(m).toEqual(["Dashboard", "Messages", "Calendar", "Manager", "Creative planning", "Pre pro", "Shoots", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
   });
   it("T3 every old address still lands inside some menu item", () => {
     const old = ["/", "/messages", "/sent", "/work", "/work/all", "/work/lists", "/work/templates", "/production/calendar", "/projects", "/projects/not-attached", "/production", "/production/shoots", "/production/shot-lists", "/production/call-sheets",

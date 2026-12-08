@@ -29,7 +29,12 @@ describe("5g phone menu", () => {
     expect(t[0].options.filter((o) => o.current).map((o) => o.label)).toEqual(["Pre pro"]);
     expect(trail("/payments/invoices").map((c) => c.label)).toEqual(["Finances", "Invoices"]);
     expect(trail("/proposals/templates").map((c) => c.label)).toEqual(["Sales", "Proposals"]);
-    expect(trail("/projects/not-attached").map((c) => c.label)).toEqual(["Projects", "Not attached"]);
+    // D248 (Dec 8): Projects is inside Manager, and Manager has no page of its own, so Tasks gets its crumb too.
+    expect(trail("/projects/not-attached").map((c) => c.label)).toEqual(["Manager", "Projects"]);
+    expect(trail("/projects").map((c) => c.label)).toEqual(["Manager", "Projects"]);
+    expect(trail("/work").map((c) => c.label)).toEqual(["Manager", "Tasks"]);
+    expect(trail("/work/all").map((c) => c.label)).toEqual(["Manager", "Tasks"]);
+    expect(trail("/work/lists").map((c) => c.label)).toEqual(["Manager", "To-do lists"]);
   });
 
   it("5g.3 every page in every layer can be reached from a crumb beside where you are", () => {

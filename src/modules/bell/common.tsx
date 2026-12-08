@@ -7,8 +7,8 @@ import type { IconName } from "../../ui/Icon";
 import { navigate } from "../../lib/router";
 
 export type Row = { _id: string; kind: BellKind; title: string; link: string | null; at: number; unread: boolean };
-export const ICON: Record<BellKind, IconName> = { quotes: "check-circle", contracts: "edit", payments: "invoice", vendors: "invoice", notes: "review", messages: "send", uploads: "upload", sitewatch: "alert" };
-export const TONE: Record<BellKind, Tone> = { quotes: "accent", contracts: "accent", payments: "accent", vendors: "neutral", notes: "accent", messages: "accent", uploads: "neutral", sitewatch: "accent" };
+export const ICON: Record<BellKind, IconName> = { quotes: "check-circle", contracts: "edit", payments: "invoice", vendors: "invoice", notes: "review", messages: "send", uploads: "upload", tasks: "flag", sitewatch: "alert" };
+export const TONE: Record<BellKind, Tone> = { quotes: "accent", contracts: "accent", payments: "accent", vendors: "neutral", notes: "accent", messages: "accent", uploads: "neutral", tasks: "accent", sitewatch: "accent" };
 export const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60_000); return m < 1 ? "Just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} ${Math.round(m / 60) === 1 ? "hour" : "hours"} ago` : m < 2880 ? "Yesterday" : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 export const time = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 export function dayHead(t: number) {

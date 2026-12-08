@@ -83,8 +83,9 @@ describe("Phase 5e · Notification centre", () => {
     expect((await ed.as.query(api.bell.feed, {})).rows.map((r: { title: string }) => r.title)).toEqual(["Notes on their cut"]);
     expect((await bk.as.query(api.bell.feed, {})).rows.map((r: { kind: string }) => r.kind)).toEqual(["payments"]);
     expect((await w.heston.query(api.bell.feed, {})).rows).toHaveLength(6);
-    // Settings › Notifications lists only an Editor's own kinds.
-    expect((await ed.as.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "uploads"]);
+    // Settings › Notifications lists only an Editor's own kinds (D248: Task reminders is everyone's on the team; each
+    // goes only to the person the task is given to, manager.test.ts T-MG.3).
+    expect((await ed.as.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "uploads", "tasks"]);
     // Nothing for another business's owner, even with the same kinds.
     expect((await w.boss.query(api.bell.feed, {})).rows).toEqual([]);
   });

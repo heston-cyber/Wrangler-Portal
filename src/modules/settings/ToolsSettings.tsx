@@ -10,10 +10,10 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "./Frame";
 
-const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mail", work: "work", calendar: "calendar", projects: "folder", creative: "creative", prepro: "clipboard", shoots: "clapper", review: "review", delivery: "package", clients: "building", sales: "presentation", finances: "wallet", marketing: "send" };
+const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mail", work: "work", calendar: "calendar", creative: "creative", prepro: "clipboard", shoots: "clapper", review: "review", delivery: "package", clients: "building", sales: "presentation", finances: "wallet", marketing: "send" };
 const TOOL_SUB: Record<ToolKey, string> = {
-  dashboard: "Today, clients and activity", messages: "Conversations, Inbox notes and what you sent", work: "Tasks, boards and to-do lists", calendar: "Shoots, edits and calls",
-  projects: "Every project, under its client or on its own", creative: "Canvas, docs, brand kits and locations", prepro: "Docs, shot lists, call sheets, crew, bookings, briefings and gear",
+  dashboard: "Today, clients and activity", messages: "Conversations, Inbox notes and what you sent", work: "To-do lists, tasks and projects", calendar: "Shoots, edits and calls",
+  creative: "Canvas, docs, brand kits and locations", prepro: "Docs, shot lists, call sheets, crew, bookings, briefings and gear",
   shoots: "Every shoot", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
   clients: "Companies and testimonials", sales: "Pipeline, follow-ups, proposals, quotes and contracts", finances: "Payments, vendor payments, reports and budget",
   marketing: "Planner, calendar, flow and more (coming soon)",

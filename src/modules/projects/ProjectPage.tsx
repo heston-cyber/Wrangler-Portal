@@ -2,6 +2,7 @@
 // tags and actions; tabs Overview · Cuts · Documents · Delivery (Invoices arrive with Part B). Overview holds the
 // stage bar, next step, cuts with their rounds, key dates, rounds, documents, final delivery and people.
 import { lazy, Suspense, useState } from "react";
+import { errLine } from "../../ui/hold";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -382,6 +383,7 @@ function Documents({ page }: { page: Page }) {
 // ---------- the page ----------
 export default function ProjectPage({ projectId, tab }: { projectId: Id<"projects">; tab: ProjectTab }) {
   const page = useQuery(api.projects.page, { projectId });
+  const setDone = useMutation(api.projects.setDone); // D248: Mark done / Open again
   const [toast, show] = useToast();
   const [moving, setMoving] = useState<Stage | null>(null);
   const [homeMove, setHomeMove] = useState(false);
@@ -400,6 +402,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
           <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setDialog("dates")}>Key dates…</MenuItem>
           <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setDialog("rounds")}>Rounds included…</MenuItem>
           <MenuItem icon={<Icon name="video" size={16} />} onSelect={() => setTab("cuts")}>Cuts, upload and share</MenuItem>
+          {perms.projects && <MenuItem icon={<Icon name={page.doneAt ? "repeat" : "check"} size={16} />} onSelect={() => void setDone({ projectId, done: !page.doneAt }).then(() => show(page.doneAt ? "The project is open again." : "Marked done. It's under Done in Projects, and out of the Clients menu."), (e) => show(errLine(e)))}>{page.doneAt ? "Open again" : "Mark done"}</MenuItem>}
         </Menu>
         <Button size="sm" onClick={() => setDialog("share")}>Share</Button>
         {page.client && <ButtonLink size="sm" variant="primary" to={`/sent/new?client=${page.client._id}`}>Post a note</ButtonLink>}
@@ -415,6 +418,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
           <div className="tags pc-only">
             <span className="wp-tag">{plural(page.videos.length, "video", "videos")}</span>
             <span className="wp-tag">{stageName(page.stage)}</span>
+            {page.doneAt && <span className="wp-tag">Done</span>}
             {!page.rounds.off && <span className="wp-tag">{plural(page.rounds.included, "round", "rounds")} per video</span>}
           </div>
         </header>

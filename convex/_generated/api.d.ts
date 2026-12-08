@@ -42,6 +42,7 @@ import type * as bell from "../bell.js";
 import type * as security from "../security.js";
 import type * as subscriptions from "../subscriptions.js";
 import type * as taxId from "../taxId.js";
+import type * as taskReminders from "../taskReminders.js";
 import type * as team from "../team.js";
 import type * as invoices from "../invoices.js";
 import type * as overviews from "../overviews.js";
@@ -180,6 +181,7 @@ import type * as messages from "../messages.js";
 import type * as migrations from "../migrations.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
+import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
 
 import type {
@@ -223,6 +225,7 @@ declare const fullApi: ApiFromModules<{
   security: typeof security;
   subscriptions: typeof subscriptions;
   taxId: typeof taxId;
+  taskReminders: typeof taskReminders;
   team: typeof team;
   invoices: typeof invoices;
   overviews: typeof overviews;
@@ -335,6 +338,7 @@ declare const fullApi: ApiFromModules<{
   migrations: typeof migrations;
   "lib/functions": typeof lib_functions;
   "lib/tenancy": typeof lib_tenancy;
+  "lib/tasks": typeof lib_tasks;
   "lib/fileOwners": typeof lib_fileOwners;
   users: typeof users;
   views: typeof views;

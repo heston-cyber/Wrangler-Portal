@@ -152,8 +152,10 @@ const c = (area: Area, f: unknown, does: string, more: Partial<Entry> = {}): Ent
 const ask = (area: Area, f: unknown, does: string, note: string, more: Partial<Entry> = {}): Entry => ({ mode: "ask", area, does, fn: fn(f), note, ...more });
 const del = (area: Area, f: unknown, does: string, note?: string): Entry => ({ mode: "delete", area, does, fn: fn(f), ...(note ? { note } : {}) });
 
+// D248 review (Dec 8): a reminder is emailed later by the reminder job, so setting one is an ask too (Claude's direct
+  // changes send nothing, now or later).
 const reaches = (a: Args) => a.audience === "client" || a.audience === "vendor" || (typeof a.vendorId === "string" && !!a.vendorId)
-  ? "A task for the client or a vendor shows in their portal." : null;
+  ? "A task for the client or a vendor shows in their portal." : Array.isArray(a.reminders) && a.reminders.length ? "A reminder emails the person the task is given to when its time comes." : null;
 const MOVE_CLIENT = "Moving a project to another client is done by the owner on the site.";
 
 

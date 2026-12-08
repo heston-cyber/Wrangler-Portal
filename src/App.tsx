@@ -416,7 +416,7 @@ function SignedIn() {
   else if (/^\/production\/gear\/packing\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><PackingListEditor key={id} listId={id} /></Suspense>; }
   else if (/^\/delivery\/?$/.test(path)) page = <Suspense fallback={<Loading />}><DeliveryList /></Suspense>; // 5n
   else if (/^\/delivery\/[^/]+\/?$/.test(path)) { const id = path.split("/")[2]; page = <Suspense fallback={<Loading />}><DeliveryPage key={id} projectId={id} /></Suspense>; }
-  else if (/^\/work\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MyTasks /></Suspense>; // 5m
+  else if (/^\/work\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MyTasks key={search} /></Suspense>; // 5m (D248: /work?task=… opens that task)
   else if (/^\/work\/all\/?$/.test(path)) page = <Suspense fallback={<Loading />}><AllTasks key={search} /></Suspense>;
   else if (/^\/work\/lists\/?$/.test(path)) page = <Suspense fallback={<Loading />}><TodoLists key={search} /></Suspense>;
   else if (/^\/work\/templates\/?$/.test(path)) page = <Suspense fallback={<Loading />}><WorkTemplates /></Suspense>;

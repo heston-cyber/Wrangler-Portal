@@ -5,16 +5,15 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Button, Card, DialogHeader, EmptyState, PageHeader, PillTabs, SkeletonRows, TextField } from "../../ui/wp";
+import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Modal, useToast } from "../../ui/kit";
+import { Menu, MenuItem, Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { errLine } from "../../ui/hold";
 import { usePerms } from "../../lib/teamAccess";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const shortDate = (d: string) => { const [y, m, day] = d.split("-").map(Number); const w = new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }); return `${w} ${m}/${day}`; };
 
 // ---------- the kinds (labels, icons, where each opens) ----------
 
@@ -194,82 +193,121 @@ function NewProject({ onClose, show }: { onClose: () => void; show: (t: string) 
 
 type Board = NonNullable<ReturnType<typeof useQuery<typeof api.homes.projectsBoard>>>;
 type Row = Board["projects"][number];
-type View = "client" | "stage" | "list";
+type View = "table" | "board";
+type Scope = "active" | "all" | "done";
+type GroupBy = "stage" | "client" | "none";
 const STAGES = ["discovery", "strategy", "production", "polish", "delivery"];
+const STAGE_TONE: Record<string, string> = { discovery: "grey", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
+const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+const saved = <T extends string>(key: string, first: T, ok: readonly T[]): T => { try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : first; } catch { return first; } };
+const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
 
-function rowMeta(p: Row) {
-  const parts = [p.next ? `Shoot ${shortDate(p.next)}` : null, p.shoots ? plural(p.shoots, "shoot") : null, p.lists ? plural(p.lists, "shot list") : null, p.docs ? plural(p.docs, "doc") : null, p.cuts ? plural(p.cuts, "cut") : null].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "Nothing on it yet";
-}
-function ProjectRow({ p, onMove }: { p: Row; onMove?: () => void }) {
-  return (
-    <div className="hm-prow">
-      <a className="hm-plink" {...linkProps(`/projects/${p._id}`)}>
-        <span className="t"><b>{p.label}</b><span className="secondary">{rowMeta(p)}</span></span>
-        <span className="hm-stage">{p.stageName}</span>
-        <Icon name="chevron-right" size={14} />
-      </a>
-      {onMove && <button type="button" className="hm-rowmove" aria-label={`Move ${p.label} to a client`} title="Move to client…" onClick={onMove}><Icon name="attach" size={16} /></button>}
-    </div>
-  );
-}
+const Crumbs = ({ here }: { here: string }) => <TopBar><span>Manager</span><Sep /><a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{here}</span></TopBar>;
 
-const Crumbs = ({ here }: { here: string }) => <TopBar><a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{here}</span></TopBar>;
-
+// D248 (Dec 8): Manager › Projects to S9 1234:155874: a table grouped by stage, Active / All / Done, a Board by stage.
+// A project is finished with Mark done (it leaves Active and the Clients menu) and can be opened again.
 export default function ProjectsHub() {
   const board = useQuery(api.homes.projectsBoard, {});
+  const setDone = useMutation(api.projects.setDone);
   const perms = usePerms();
-  const [view, setView] = useState<View>(() => { try { return (localStorage.getItem("wp.projects.view") as View) || "client"; } catch { return "client"; } });
+  const [view, setViewRaw] = useState<View>(() => saved("wp.projects.view2", "table", ["table", "board"]));
+  const [by, setByRaw] = useState<GroupBy>(() => saved("wp.projects.group", "stage", ["stage", "client", "none"]));
+  const [scope, setScope] = useState<Scope>("active");
+  const [client, setClient] = useState<string>(""); // "" any · "own" on its own · a client id
   const [making, setMaking] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [shut, setShut] = useState<Set<string>>(new Set());
   const [toast, show] = useToast();
-  const pick = (v: View) => { setView(v); try { localStorage.setItem("wp.projects.view", v); } catch { /* private mode */ } };
+  const setView = (v: View) => { setViewRaw(v); keep("wp.projects.view2", v); };
+  const setBy = (g: GroupBy) => { setByRaw(g); keep("wp.projects.group", g); };
   const canMove = perms.perms.clients;
+  const rows = useMemo(() => (board?.projects ?? []).filter((p) => (scope === "all" || (scope === "done") === p.done) && (!client || (client === "own" ? !p.clientId : p.clientId === client))), [board, scope, client]);
+  const clients = useMemo(() => [...new Map((board?.projects ?? []).filter((p) => p.clientId).map((p) => [p.clientId as string, p.client ?? "Client"])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [board]);
   const groups = useMemo(() => {
-    if (!board) return [];
-    if (view === "stage") return STAGES.map((st) => ({ key: st, title: board.projects.find((p) => p.stage === st)?.stageName ?? st, sub: "stage", rows: board.projects.filter((p) => p.stage === st), own: false, clientId: null as string | null })).filter((g) => g.rows.length);
-    if (view === "list") return [{ key: "all", title: "All projects", sub: plural(board.projects.length, "project"), rows: board.projects, own: false, clientId: null }];
-    const own = board.projects.filter((p) => !p.clientId);
-    const by = new Map<string, Row[]>();
-    for (const p of board.projects) if (p.clientId) by.set(p.clientId, [...(by.get(p.clientId) ?? []), p]);
-    const cl = [...by.entries()].map(([id, rows]) => ({ key: id, title: rows[0].client ?? "Client", sub: "client", rows, own: false, clientId: id as string | null })).sort((a, b) => a.title.localeCompare(b.title));
-    return [...(own.length ? [{ key: "own", title: "On their own", sub: "not under a client", rows: own, own: true, clientId: null }] : []), ...cl];
-  }, [board, view]);
+    if (by === "stage") return STAGES.map((st) => ({ key: st, title: rows.find((p) => p.stage === st)?.stageName ?? st, tone: STAGE_TONE[st], rows: rows.filter((p) => p.stage === st) })).filter((g) => g.rows.length);
+    if (by === "none") return rows.length ? [{ key: "all", title: scope === "done" ? "Done" : scope === "all" ? "All projects" : "Active", tone: "grey", rows }] : [];
+    const m = new Map<string, Row[]>();
+    for (const p of rows) m.set(p.clientId ?? "own", [...(m.get(p.clientId ?? "own") ?? []), p]);
+    return [...m.entries()].map(([k, r]) => ({ key: k, title: k === "own" ? "On their own" : r[0].client ?? "Client", tone: k === "own" ? "grey" : "plain", rows: r })).sort((a, b) => (a.key === "own" ? -1 : b.key === "own" ? 1 : a.title.localeCompare(b.title)));
+  }, [rows, by, scope]);
+  const mark = (p: Row) => void setDone({ projectId: p._id, done: !p.done }).then(() => show(p.done ? `${p.label} is open again.` : `${p.label} is done. It's under Done, and out of the Clients menu.`), (e) => show(errLine(e)));
+  const dash = <span className="mg-dash">—</span>;
+  const count = (sc: Scope) => (board?.projects ?? []).filter((p) => sc === "all" || (sc === "done") === p.done).length;
+  const rowMenu = (p: Row) => (
+    <Menu label={`Options: ${p.label}`} align="end" trigger={(t) => <button type="button" className="td-more on" aria-label={`Options: ${p.label}`} {...t} onClick={(e) => { e.stopPropagation(); t.onClick(e); }}><Icon name="more" size={16} /></button>}>
+      <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => navigate(`/projects/${p._id}`)}>Open</MenuItem>
+      {canMove && <MenuItem icon={<Icon name="attach" size={16} />} onSelect={() => setMoving(p._id)}>Move to client…</MenuItem>}
+      <MenuItem icon={<Icon name={p.done ? "repeat" : "check"} size={16} />} onSelect={() => mark(p)}>{p.done ? "Open again" : "Mark done"}</MenuItem>
+    </Menu>
+  );
   return (
     <>
-      <TopBar><span className="here">Projects</span></TopBar>
-      <div className="wp-page hm">
-        <PageHeader title="Projects" sub="Every project, under its client or on its own." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New project</Button>} />
-        <nav className="wp-tabstrip" aria-label="Group projects">{([["client", "By client"], ["stage", "By stage"], ["list", "List"]] as [View, string][]).map(([k, l]) => <a key={k} href="#" aria-current={view === k ? "page" : undefined} onClick={(e) => { e.preventDefault(); pick(k); }}>{l}</a>)}</nav>
-        <a className="nl-bar" {...linkProps("/projects/not-attached")}><Icon name="attach" size={16} /><b>Not attached</b><span className="secondary">{board ? plural(board.loose, "thing") : ""}</span><span className="sp" /><Icon name="chevron-right" size={14} /></a>
-        {board === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card>
-          : board.projects.length === 0 ? <EmptyState icon="folder" title="No projects yet" body="Make one under a client, or on its own and move it later." actions={<Button variant="primary" onClick={() => setMaking(true)}>New project</Button>} />
-          : <div className="nl-table" style={{ "--cols": `minmax(0,1fr) 200px 240px 100px${canMove ? " 120px" : ""}` } as React.CSSProperties}>
-              <div className="nl-th"><span>Project</span><span>Next up</span><span>Inside</span><span>Stage</span>{canMove && <span />}</div>
+      <TopBar><span>Manager</span><Sep /><span className="here">Projects</span></TopBar>
+      <div className="wp-page mg-page hm">
+        <PageHeader eyebrow="Manager" title="Projects" sub="Every project, with everything linked to it." actions={<>
+          <div className="mg-views" role="group" aria-label="View">{([["table", "Table", "chart"], ["board", "Board", "layers"]] as [View, string, IconName][]).map(([k, l, ic]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}><Icon name={ic} size={14} /><span>{l}</span></button>)}</div>
+          <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New project</Button>
+        </>} />
+        <div className="mg-tabsrow">
+          <nav className="wp-tabstrip" aria-label="Which projects">{([["active", "Active"], ["all", "All"], ["done", "Done"]] as [Scope, string][]).map(([k, l]) => <a key={k} href="#" aria-current={scope === k ? "page" : undefined} onClick={(e) => { e.preventDefault(); setScope(k); }}>{l}{board && k === "done" && count("done") > 0 ? <span className="n"> {count("done")}</span> : null}</a>)}</nav>
+          <div className="mg-tools">
+            <Menu label="Filter" align="end" trigger={(t) => <button type="button" className={`mg-tool${client ? " on" : ""}`} {...t}><Icon name="funnel" size={14} />Filter{client ? " · 1" : ""}</button>}>
+              <MenuItem checked={client === ""} onSelect={() => setClient("")}>Every client</MenuItem>
+              <MenuItem checked={client === "own"} onSelect={() => setClient("own")}>Not attached to a client</MenuItem>
+              {clients.length > 0 && <hr className="sep" />}
+              {clients.map(([id, name]) => <MenuItem key={id} checked={client === id} onSelect={() => setClient(id)}>{name}</MenuItem>)}
+              <hr className="sep" />
+              <MenuItem icon={<Icon name="attach" size={16} />} kbd={board ? String(board.loose) : undefined} onSelect={() => navigate("/projects/not-attached")}>Things not attached yet</MenuItem>
+            </Menu>
+            <Menu label="Group" align="end" trigger={(t) => <button type="button" className="mg-tool" {...t}><Icon name="layers" size={14} />Group: {by === "stage" ? "Stage" : by === "client" ? "Client" : "None"}</button>}>
+              <MenuItem checked={by === "stage"} onSelect={() => setBy("stage")}>Stage</MenuItem>
+              <MenuItem checked={by === "client"} onSelect={() => setBy("client")}>Client</MenuItem>
+              <MenuItem checked={by === "none"} onSelect={() => setBy("none")}>None</MenuItem>
+            </Menu>
+          </div>
+        </div>
+        {board === undefined ? <div className="mg-empty"><SkeletonRows n={4} /></div>
+          : board.projects.length === 0 ? <div className="mg-empty"><EmptyState icon="folder" title="No projects yet" body="Make one under a client, or on its own and move it later." actions={<Button variant="primary" onClick={() => setMaking(true)}>New project</Button>} /></div>
+          : rows.length === 0 ? <div className="mg-empty"><EmptyState icon="folder" title={scope === "done" ? "No finished projects yet." : client ? "No projects match the filter." : "No active projects."} body={scope === "done" ? "Mark done on a project moves it here." : undefined} actions={client ? <Button onClick={() => setClient("")}>Clear the filter</Button> : undefined} /></div>
+          : view === "board" ? (
+            <div className="mg-board pj-board">
+              {STAGES.map((st) => { const col = rows.filter((p) => p.stage === st); return (
+                <div key={st} className={`mg-col t-${STAGE_TONE[st]}`}>
+                  <div className="mg-colhead"><i /><b>{board.projects.find((p) => p.stage === st)?.stageName ?? st[0].toUpperCase() + st.slice(1)}</b><span className="n">{col.length}</span></div>
+                  {col.map((p) => <a key={p._id} className={`mg-card${p.done ? " done" : ""}`} {...linkProps(`/projects/${p._id}`)}><span className="top"><Icon name="folder" size={14} /><span className="ttl">{p.label}</span></span><span className="mg-meta">{p.client && <span><Icon name="building" size={12} />{p.client}</span>}{p.deadline && <span><Icon name="flag" size={12} />{day(p.deadline)}</span>}<span><Icon name="attach" size={12} />{plural(p.items, "item")}</span></span></a>)}
+                </div>
+              ); })}
+            </div>
+          ) : (
+            <div className="mg-tables">
               {groups.map((g) => {
-                const shut = folded.has(g.key);
+                const closed = shut.has(g.key);
                 return (
-                  <section key={g.key} aria-label={g.title}>
-                    {view !== "list" && <div className="nl-group">
-                      <button type="button" className="fold" aria-expanded={!shut} aria-label={`${shut ? "Open" : "Fold"} ${g.title}`} onClick={() => setFolded((f) => { const n = new Set(f); if (shut) n.delete(g.key); else n.add(g.key); return n; })}><Icon name={shut ? "chevron-right" : "chevron-down"} size={14} /></button>
-                      <b>{g.title}</b>{g.sub === "client" ? <span className="nl-tag">client</span> : <span className="secondary">{g.sub}</span>}
-                      <span className="sp" />
-                      {g.clientId && <a className="nl-link" {...linkProps(`/clients/${g.clientId}`)}>Open client</a>}
+                  <section key={g.key} className={`mg-group t-${g.tone}`} aria-label={g.title}>
+                    <header className="mg-ghead"><button type="button" className="mg-fold" aria-expanded={!closed} onClick={() => setShut((f) => { const n = new Set(f); if (closed) n.delete(g.key); else n.add(g.key); return n; })}><Icon name={closed ? "chevron-right" : "chevron-down"} size={14} /><b>{g.title}</b><span className="n">{plural(g.rows.length, "project")}</span></button><span className="sp" />{by === "client" && g.key !== "own" && <a className="mg-act quiet" {...linkProps(`/clients/${g.key}`)}>Open client</a>}</header>
+                    {!closed && <div className="mg-table pj-table">
+                      <table>
+                        <thead><tr><th>Project</th><th className="hide-sm c-client">Client</th><th className="c-st">Stage</th><th className="hide-sm c-day">Date</th><th className="c-day">Deadline</th><th className="hide-sm c-items">Linked items</th><th className="hide-sm c-who">Who</th><th className="c-more" aria-label="Options" /></tr></thead>
+                        <tbody>{g.rows.map((p) => (
+                          <tr key={p._id} className={p.done ? "done" : ""} onClick={() => navigate(`/projects/${p._id}`)}>
+                            <td><a className="mg-cell" {...linkProps(`/projects/${p._id}`)} onClick={(e) => e.stopPropagation()}><Icon name="folder" size={16} /><span className="ttl">{p.label}</span>{p.done && <span className="pj-donechip">Done</span>}</a></td>
+                            <td className="hide-sm c-client">{p.client ? <span className="mg-cell"><Icon name="building" size={14} /><span>{p.client}</span></span> : dash}</td>
+                            <td className="c-st"><span className={`pj-stagechip t-${STAGE_TONE[p.stage]}`}>{p.stageName}</span></td>
+                            <td className="hide-sm c-day">{p.date ? day(p.date) : dash}</td>
+                            <td className={`c-day${!p.done && p.deadline && p.deadline < board.today ? " late" : ""}`}>{p.deadline ? day(p.deadline) : dash}</td>
+                            <td className="hide-sm c-items"><span className="mg-cell quiet"><Icon name="attach" size={14} /><span>{plural(p.items, "item")}</span></span></td>
+                            <td className="hide-sm c-who">{board.owner ? <span className="avatar" style={{ width: 22, height: 22, flexBasis: 22 }} title={board.owner} aria-label={board.owner}>{board.owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span> : dash}</td>
+                            <td className="c-more">{rowMenu(p)}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                      {scope !== "done" && <button type="button" className="mg-addline" onClick={() => setMaking(true)}><Icon name="plus" size={14} />Add project</button>}
                     </div>}
-                    {!shut && g.rows.map((p) => (
-                      <div key={p._id} className="nl-tr">
-                        <a className="nl-main" {...linkProps(`/projects/${p._id}`)}><Icon name="folder" size={16} /><b>{p.label}</b></a>
-                        <span className="secondary">{p.next ? `Shoot ${shortDate(p.next)}` : "No date yet"}</span>
-                        <span className="secondary">{rowMeta(p).replace(/^Shoot [^·]*· ?/, "")}</span>
-                        <span><span className="nl-tag stage">{p.stageName}</span></span>
-                        {canMove && ((g.own || view !== "client") ? <button type="button" className="nl-link" onClick={() => setMoving(p._id)}>Move to client…</button> : <span />)}
-                      </div>
-                    ))}
                   </section>
                 );
               })}
-            </div>}
+            </div>
+          )}
       </div>
       {making && <NewProject onClose={() => setMaking(false)} show={show} />}
       {moving && <MoveProjectDialog projectId={moving} onClose={() => setMoving(null)} show={show} />}

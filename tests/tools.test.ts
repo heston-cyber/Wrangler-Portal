@@ -24,10 +24,10 @@ describe("tools", () => {
     await expect(w.maya.mutation(api.users.setTools, { tools: {} })).rejects.toThrow(/Not allowed/);
     expect((await w.maya.query(api.users.me, {})).tools).toBeUndefined();
   });
-  test("menus saved before Dec 5 fold into the fourteen tools of the new menu", () => {
+  test("menus saved before Dec 5 fold into the thirteen tools of the new menu (D248: Projects is inside Manager)", () => {
     // People → Clients, Docs and Payments → Sales and Finances, Sent → Messages, Production → Pre pro (its stages join beside it).
     const old = toolsOf({ order: ["sent", "dashboard", "people", "messages", "production", "docs", "payments"], hidden: ["payments", "sent"] });
-    expect(old.order).toEqual(["messages", "work", "calendar", "dashboard", "projects", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"]);
+    expect(old.order).toEqual(["messages", "work", "calendar", "dashboard", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"]);
     // What an old tool being off turned off is off in the new menu.
     expect(old.hidden).toEqual([]); // hiding Payments or Sent in an older menu is dropped
     expect(toolsOf({ hidden: ["production"] }).hidden).toEqual(["creative", "prepro", "shoots", "review", "delivery"]);

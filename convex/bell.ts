@@ -12,7 +12,7 @@ import { viewerOf } from "./lib/access";
 import { allowedEmails } from "./lib/owners";
 import { demoFlag } from "./lib/demo";
 import { defaultBusiness } from "./lib/business";
-import { assignedOnly, cleanPerms, isTeamRole } from "./lib/perms";
+import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
 
 export const KEEP_DAYS = 90;
@@ -39,10 +39,13 @@ async function recipients(ctx: MutationCtx, businessId: Id<"businesses">, kind: 
   const userOf = async (email: string, userId?: Id<"users">) => userId ?? (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first())?._id;
   for (const m of ms.filter((x) => x.role === "owner")) { const u = await userOf(m.email, m.userId); if (u) out.add(u); }
   if ((await defaultBusiness(ctx))?._id === businessId) for (const e of allowedEmails()) { const u = await userOf(e); if (u) out.add(u); }
+  // Review (Dec 8): a task reminder is one person's (taskReminders.ts puts it in their bell itself). Nothing posted
+  // here as "tasks" reaches anyone.
+  if (kind === "tasks") return [];
   const need = BELL_PERM[kind];
   if (need) for (const m of ms.filter((x) => x.role === "team" && x.userId && isTeamRole(x.teamRole))) {
     const perms = cleanPerms(m.teamRole as never, m.perms);
-    if (!need.some((p) => perms[p])) continue;
+    if (need !== "all" && !need.some((p) => perms[p])) continue;
     if (assignedOnly(m.teamRole as never)) {
       const mine = projectId && (await ctx.db.query("projectTeam").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()).some((r) => r.userId === m.userId);
       if (!mine) continue;
@@ -132,7 +135,7 @@ export const prefs = query({
     const p = await prefsOf(ctx, m.userId);
     const subs = await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", m.userId)).collect();
     // A team member only sees the kinds their switches cover.
-    const kinds = BELL_KINDS.filter((k) => m.kind !== "team" || (BELL_PERM[k] ?? []).some((x) => m.team.perms[x]));
+    const kinds = BELL_KINDS.filter((k) => m.kind !== "team" || BELL_PERM[k] === "all" || ((BELL_PERM[k] ?? []) as Perm[]).some((x) => m.team.perms[x]));
     return {
       kinds: kinds.map((k) => ({ kind: k, bell: !p.bellOff.has(k), phone: p.phoneOn.has(k) })),
       devices: subs.map((s) => ({ endpoint: s.endpoint, label: s.label, createdAt: s.createdAt })),
