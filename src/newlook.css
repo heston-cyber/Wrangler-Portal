@@ -1176,3 +1176,23 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
   .td-conv { display: none; }
   .td-home { max-width: 150px; }
 }
+
+/* D248 · Manager › Projects (S9 1234:155874): the table by stage, Active / All / Done */
+.pj-table .c-client { width: 17%; } .pj-table .c-items { width: 130px; } .pj-table .c-more { width: 44px; padding: 0 6px; text-align: center; }
+.pj-table td .mg-cell { text-decoration: none; color: inherit; }
+.pj-table td a.mg-cell:hover .ttl { text-decoration: underline; }
+.pj-table .mg-cell .wp-icon { color: var(--text-faint); flex: none; }
+.pj-table .mg-cell.quiet, .pj-table .mg-cell.quiet span { color: var(--text-secondary); }
+.pj-table .mg-cell > span { overflow: hidden; text-overflow: ellipsis; }
+.pj-stagechip { display: inline-block; padding: 1px 7px; border-radius: 4px; font: 500 12px/18px var(--font-body); background: var(--tag-gray-bg); color: var(--tag-gray-fg); }
+.pj-stagechip.t-orange { background: var(--tag-orange-bg); color: var(--tag-orange-fg); } .pj-stagechip.t-red { background: var(--tag-red-bg); color: var(--tag-red-fg); }
+.pj-stagechip.t-blue { background: var(--tag-blue-bg); color: var(--tag-blue-fg); } .pj-stagechip.t-green { background: var(--tag-green-bg); color: var(--tag-green-fg); }
+.pj-donechip { flex: none; padding: 0 6px; border-radius: 4px; font: 500 11px/16px var(--font-body); background: var(--tag-green-bg); color: var(--tag-green-fg); text-decoration: none; }
+.pj-table tr.done .ttl { text-decoration: none; }
+.wp-tabstrip a .n { font-weight: 400; color: var(--text-faint); }
+.pj-board { grid-template-columns: repeat(5, minmax(200px, 1fr)); }
+.pj-board .mg-card { text-decoration: none; cursor: pointer; }
+.pj-board .mg-card .top .wp-icon { color: var(--text-faint); margin-top: 3px; flex: none; }
+.mg-col.t-orange .mg-colhead i { background: var(--prio-medium); } .mg-col.t-red .mg-colhead i { background: var(--prio-high); } .mg-col.t-blue .mg-colhead i { background: var(--prio-low); } .mg-col.t-green .mg-colhead i { background: var(--mg-green); }
+@media (max-width: 899px) { .pj-board { grid-template-columns: repeat(5, 78vw); } .pj-table .c-more { width: 40px; } }
+@media (max-width: 899px) { .pj-table .c-st { width: 96px; } .pj-table .c-day { width: 64px; } .pj-table td, .pj-table th { padding-left: 8px; padding-right: 6px; } }

@@ -387,6 +387,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "production.projectsForShoot": PRODUCTION,
     "projects.page": PROJECTS,
     "projects.setStage": PROJECTS,
+    "projects.setDone": PROJECTS,
     "projects.setNextStep": PROJECTS,
     "projects.setKeyDates": PROJECTS,
     "projects.setRounds": PROJECTS,

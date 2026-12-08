@@ -152,6 +152,8 @@ export default defineSchema({
     deliveryUnlockedAt: v.optional(v.number()),  // final files open to the client from here (Part B: when the final invoice is paid)
     deliveryFirstOpenedAt: v.optional(v.number()), // Phase 5 (D142): set the first time the files open, never cleared (Lock again doesn't reset it)
     deliveryLinkDays: v.optional(v.number()),    // how long download links work after unlock (missing: 7)
+    // D248 (Dec 8): finished ("Mark done"). A done project leaves the Clients menu and the Active list; nothing on it changes.
+    doneAt: v.optional(v.number()), doneBy: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
   }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]),
 

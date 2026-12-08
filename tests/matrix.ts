@@ -77,7 +77,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "approvals.approve": { versionId: ids.versionId }, "approvals.forVideo": { videoId: ids.videoId },
     // Phase 2 Part A (Oct 29)
     "clients.setSettings": { clientId: ids.clientRecId, rounds: 3 },
-    "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" },
+    "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setDone": { projectId: ids.projectId, done: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" },
     "projects.setKeyDates": { projectId: ids.projectId, dates: [] }, "projects.setRounds": { projectId: ids.projectId, rounds: 2 }, "projects.nextRound": { videoId: ids.videoId },
     "projects.addDeliveryFile": { projectId: ids.projectId, file: { kind: "version", versionId: ids.versionId } }, "projects.removeDeliveryFile": { fileId: ids.deliveryFileId },
     "projects.setDelivery": { projectId: ids.projectId, unlocked: false }, "projects.dropboxFiles": { projectId: ids.projectId },

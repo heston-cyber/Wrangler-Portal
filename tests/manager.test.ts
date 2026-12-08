@@ -8,6 +8,8 @@
 //          client's or vendor's address, for someone off the team, or one that's long past (T5)
 //   T-MG.5 to-do lists (step 4): an item can hold a date and keeps it as a task; an item moves to another list of
 //          the same business and never to another's
+//   T-MG.6 a project's finished state (step 7): Mark done and Open again; a done project leaves the Clients menu and
+//          is marked in Projects; nothing else on it changes; not for a client, an Editor or another business
 //   T-MG.4 comments and files are the team's: whoever may open the task; never another business; never in the
 //          client's or a vendor's view; deleting the task clears them
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -273,5 +275,33 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     // Convert to task: the date comes along, the priority starts at None.
     const task = await w.heston.mutation(api.work.itemToTask, { listId: a, itemId: "1" });
     expect((await w.heston.query(api.work.get, { taskId: task }))!).toMatchObject({ title: "Print call sheets", due: "2030-03-02", priority: "none", status: "todo" });
+  });
+
+  test("T-MG.6 a project's finished state: Mark done, Open again", async () => {
+    const w = await world();
+    const names = async () => (await w.heston.query(api.clients.menu, {})).find((c: { name: string }) => c.name === "Harbor Coffee")!.projects.map((p: { label: string }) => p.label);
+    const row = async () => (await w.heston.query(api.homes.projectsBoard, {})).projects.find((p: { _id: string }) => p._id === w.p)!;
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.p, { stage: "polish", keyDates: [{ label: "Final due", date: "2030-03-09" }, { label: "Kickoff", date: "2030-02-01" }, { label: "Shoot", date: "2030-02-14" }] }); });
+    await w.heston.mutation(api.work.create, { title: "Grade the hero", home: { type: "project", id: w.p } });
+    expect(await names()).toEqual(["26127 Launch"]);
+    expect(await row()).toMatchObject({ done: false, date: "2030-02-01", deadline: "2030-03-09", items: 1, stage: "polish" });
+    await w.heston.mutation(api.projects.setDone, { projectId: w.p, done: true });
+    expect(await names()).toEqual([]);
+    expect(await row()).toMatchObject({ done: true, stage: "polish", items: 1 });
+    const page = (await w.heston.query(api.projects.page, { projectId: w.p }))!;
+    expect([typeof page.doneAt, page.doneBy, page.stage]).toEqual(["number", "Heston", "polish"]);
+    // The task on it is still there and still opens; marking done twice keeps the first time.
+    expect((await w.heston.query(api.work.forProject, { projectId: w.p }))).toHaveLength(1);
+    await w.heston.mutation(api.projects.setDone, { projectId: w.p, done: true });
+    expect((await w.heston.query(api.projects.page, { projectId: w.p }))!.doneAt).toBe(page.doneAt);
+    // Not for a client, another business or an Editor.
+    await expect(w.maya.mutation(api.projects.setDone, { projectId: w.p, done: false })).rejects.toThrow();
+    await expect(w.boss.mutation(api.projects.setDone, { projectId: w.p, done: false })).rejects.toThrow();
+    const ed = await teammate(w, "ed@studio.example", ["projects", "review"], { teamRole: "editor" });
+    await expect(ed.mutation(api.projects.setDone, { projectId: w.p, done: false })).rejects.toThrow();
+    expect((await row()).done).toBe(true);
+    await w.heston.mutation(api.projects.setDone, { projectId: w.p, done: false });
+    expect(await names()).toEqual(["26127 Launch"]);
+    expect((await w.heston.query(api.projects.page, { projectId: w.p }))!.doneAt).toBeNull();
   });
 });

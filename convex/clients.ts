@@ -349,11 +349,12 @@ export const menu = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireAll(ctx, "clients"); // refuses an Editor, so a team member here sees every project their Projects switch opens
+    // D248: a project marked done leaves the menu (it's still under Done in Manager › Projects).
     const seeProjects = !me.team || me.team.perms.projects;
     const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
     return (await ctx.db.query("clients").collect()).map((c) => ({
       _id: c._id, name: c.name,
-      projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
+      projects: projects.filter((p) => p.clientId === c._id && !p.doneAt).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
     })).sort((a, b) => a.name.localeCompare(b.name));
   },
 });

@@ -445,8 +445,8 @@ export const projectsBoard = query({
     await requireAll(ctx, "projects");
     const projects = await ctx.db.query("projects").collect();
     const clients = new Map((await ctx.db.query("clients").collect()).map((c) => [c._id as string, c]));
-    const count = new Map<string, { shoots: number; next: string | null; lists: number; docs: number; cuts: number }>();
-    const of = (id: string | undefined) => { if (!id) return null; let c = count.get(id); if (!c) count.set(id, (c = { shoots: 0, next: null, lists: 0, docs: 0, cuts: 0 })); return c; };
+    const count = new Map<string, { shoots: number; next: string | null; lists: number; docs: number; cuts: number; other: number }>();
+    const of = (id: string | undefined) => { if (!id) return null; let c = count.get(id); if (!c) count.set(id, (c = { shoots: 0, next: null, lists: 0, docs: 0, cuts: 0, other: 0 })); return c; };
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
     for (const s of await ctx.db.query("shoots").collect()) {
       const c = of(s.projectId); if (!c || s.status !== "scheduled") continue;
@@ -456,6 +456,12 @@ export const projectsBoard = query({
     for (const t of ["quotes", "proposals", "invoices", "briefs", "fileRequests"] as const)
       for (const d of (await ctx.db.query(t).collect()) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.docs++; }
     for (const v of await ctx.db.query("videos").collect()) { const c = of(v.projectId); if (c) c.cuts++; }
+    // D248: the Projects table's "Linked items": the rest of what's on the project (open tasks, to-do lists, canvases, creative docs).
+    for (const t of await ctx.db.query("tasks").collect()) { const c = !t.parentId && t.status !== "done" ? of(t.projectId) : null; if (c) c.other++; }
+    for (const t of ["todoLists", "canvases", "creativeDocs"] as const)
+      for (const d of (await ctx.db.query(t).collect()) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.other++; }
+    const biz = businessInScope(ctx);
+    const owner = biz ? (await ctx.db.get(biz))?.ownerName?.trim() || null : null;
     let loose = 0;
     for (const k of Object.keys(KINDS) as Kind[]) {
       const def = KINDS[k] as KindDef;
@@ -463,11 +469,17 @@ export const projectsBoard = query({
       for (const r of (await ctx.db.query(def.table).collect()) as Array<Record<string, unknown>>) if (!homeOf(k, r) && r.status !== "cancelled" && !(k === "task" && (r.parentId || r.status === "done"))) loose++;
     }
     return {
-      today, loose,
+      today, loose, owner,
       projects: projects.map((p) => {
-        const c = count.get(p._id) ?? { shoots: 0, next: null, lists: 0, docs: 0, cuts: 0 };
+        const { other, ...c } = count.get(p._id) ?? { shoots: 0, next: null, lists: 0, docs: 0, cuts: 0, other: 0 };
         const cl = p.clientId ? clients.get(p.clientId) : undefined;
-        return { _id: p._id, label: label(p), clientId: cl?._id ?? null, client: cl?.name ?? null, stage: p.stage ?? "discovery", stageName: STAGE_NAME[p.stage ?? "discovery"], ...c, updatedAt: p.updatedAt ?? p.createdAt };
+        // D248: Date is the project's first key date, Deadline its last (when there's more than one).
+        const days = (p.keyDates ?? []).map((d) => d.date).sort();
+        return {
+          _id: p._id, label: label(p), clientId: cl?._id ?? null, client: cl?.name ?? null, stage: p.stage ?? "discovery", stageName: STAGE_NAME[p.stage ?? "discovery"], ...c,
+          items: c.shoots + c.lists + c.docs + c.cuts + other, date: days[0] ?? null, deadline: days.length > 1 ? days[days.length - 1] : null, done: !!p.doneAt, doneAt: p.doneAt ?? null,
+          updatedAt: p.updatedAt ?? p.createdAt,
+        };
       }).sort((a, b) => b.updatedAt - a.updatedAt),
     };
   },

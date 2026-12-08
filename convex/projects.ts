@@ -109,7 +109,7 @@ export const page = query({
     return {
       _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, label: label(p),
       client: client ? { _id: client._id, name: client.name, watermarkOff: !!client.watermarkOff } : null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [],
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [], doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
       rounds: { included: r.included, off: r.off, from: r.from, project: p.rounds ?? null, client: r.clientRounds, business: r.businessRounds, businessOff: r.businessOff },
       videos,
       documents: await clientDocs(ctx, new Set(people.map((x) => x.email)), p.businessId),
@@ -117,6 +117,20 @@ export const page = query({
       delivery: { ...deliveryState(p), files: await filesOf(ctx, p._id) },
       dropbox: !!p.dropboxFolder,
     };
+  },
+});
+
+/** D248 (Heston, Dec 8: "Make a finished state"): Mark done, or open it again. A done project leaves the Clients menu
+ *  and the Active list; its stage, cuts, documents, invoices and the client's own view stay exactly as they are. */
+export const setDone = mutation({
+  args: { projectId: v.string(), done: v.boolean() },
+  handler: async (ctx, a) => {
+    const me = await requireAll(ctx, "projects"); // not an Editor
+    const p = await ownedProject(ctx, a.projectId);
+    const now = Date.now();
+    if (a.done === !!p.doneAt) return null;
+    await ctx.db.patch(p._id, a.done ? { doneAt: now, doneBy: me.name?.trim() || me.email, updatedAt: now } : { doneAt: undefined, doneBy: undefined, updatedAt: now });
+    return null;
   },
 });
 
@@ -372,7 +386,7 @@ export const forClient = query({
     const biz = p.businessId ? await ctx.db.get(p.businessId) : null;
     return {
       _id: p._id, label: label(p), business: biz?.name ?? null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [],
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [], doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
       rounds: r.off ? null : r.included, videos,
       documents: await clientDocs(ctx, new Set([me.email]), p.businessId),
       delivery: { open: d.open, expiresAt: d.open ? d.expiresAt : null, expired: !!d.unlockedAt && !d.open, files: d.open ? await filesOf(ctx, p._id) : [], count: (await filesOf(ctx, p._id)).length },

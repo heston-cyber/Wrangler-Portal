@@ -18870,7 +18870,12 @@
      "lists": 1,
      "docs": 2,
      "cuts": 2,
-     "updatedAt": 1700000003
+     "updatedAt": 1700000003,
+     "items": 10,
+     "date": "2026-10-06",
+     "deadline": "2026-11-07",
+     "done": false,
+     "doneAt": null
     },
     {
      "_id": "000000000000000000010101projects",
@@ -18884,7 +18889,12 @@
      "lists": 0,
      "docs": 1,
      "cuts": 0,
-     "updatedAt": 1700000002
+     "updatedAt": 1700000002,
+     "items": 2,
+     "date": "2026-12-02",
+     "deadline": "2026-12-19",
+     "done": false,
+     "doneAt": null
     },
     {
      "_id": "000000000000000000010102projects",
@@ -18898,7 +18908,12 @@
      "lists": 1,
      "docs": 0,
      "cuts": 2,
-     "updatedAt": 1700000001
+     "updatedAt": 1700000001,
+     "items": 4,
+     "date": "2026-11-17",
+     "deadline": "2026-12-04",
+     "done": false,
+     "doneAt": null
     },
     {
      "_id": "000000000000000000010103projects",
@@ -18912,7 +18927,12 @@
      "lists": 1,
      "docs": 1,
      "cuts": 1,
-     "updatedAt": 1700000004
+     "updatedAt": 1700000004,
+     "items": 5,
+     "date": null,
+     "deadline": null,
+     "done": false,
+     "doneAt": null
     },
     {
      "_id": "000000000000000000010104projects",
@@ -18926,9 +18946,15 @@
      "lists": 0,
      "docs": 0,
      "cuts": 0,
-     "updatedAt": 1700000000
+     "updatedAt": 1700000000,
+     "items": 1,
+     "date": "2026-10-06",
+     "deadline": "2026-11-07",
+     "done": false,
+     "doneAt": null
     }
-   ]
+   ],
+   "owner": "Heston Hill"
   },
   "plans.list": [],
   "products.list": [],
@@ -22702,7 +22728,8 @@
   "homes.projectsBoard": {
    "today": "2026-12-05",
    "loose": 0,
-   "projects": []
+   "projects": [],
+   "owner": "Heston Hill"
   },
   "homes.loose": [],
   "places.list": [],
