@@ -293,6 +293,10 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "activity.recent": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "home.needs": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "clients.directory": { pages: ["owner"], args: () => "skip" }, // Home and Clients
+  // D248 step 5: linking (the project page's linked items, the Link an item picker, a task's other projects)
+  "links.forProject": { pages: ["owner"], args: () => "skip" },
+  "links.candidates": { pages: ["owner"], args: () => "skip" },
+  "links.of": { pages: ["owner"], args: () => "skip" },
   "clients.menu": { pages: ["owner"], args: () => "skip" }, // D247: the owner side's menu (Clients › client › project) and the Clients page
   "clients.page": { pages: ["owner"], args: () => "skip" }, // client page
   "inbox.forClient": { pages: ["owner"], args: () => "skip" }, // client page › Their Inbox

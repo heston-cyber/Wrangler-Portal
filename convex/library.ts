@@ -1,4 +1,5 @@
 // Projects, videos and versions: what the home page and the video page read.
+import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { action } from "./_generated/server";
@@ -531,12 +532,14 @@ async function removeVideo(ctx: MutationCtx, videoId: Id<"videos">, stills: Set<
     await removeVersion(ctx, ver, "Its video was deleted on the site.", stills, guids);
   }
   for (const o of await ctx.db.query("opens").collect()) if (o.videoId === videoId) await ctx.db.delete(o._id);
+  await dropLinksOf(ctx, "cut", videoId); // D248: a deleted cut's links go with it
   await ctx.db.delete(videoId);
 }
 
 async function removeProject(ctx: MutationCtx, projectId: Id<"projects">, stills: Set<string>, guids: Set<string>) {
   const videos = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect();
   for (const vid of videos) await removeVideo(ctx, vid._id, stills, guids);
+  await dropLinksOn(ctx, projectId); // D248: and what was linked to a deleted project is no longer linked to it
   await ctx.db.delete(projectId);
   return videos.length;
 }

@@ -24,6 +24,7 @@ import { placeOf, peopleAt, clientMayOpen } from "./lib/placed";
 import { asVendor } from "./vendorPortal";
 import { myProjects } from "./projects";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
+import { dropLinksOf } from "./lib/links";
 import { TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, isDay, prioOf } from "./lib/tasks";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -360,6 +361,7 @@ export const remove = mutation({
 
 /** What goes with a deleted task: its comments and its files. */
 async function clearTask(ctx: MutationCtx, t: Doc<"tasks">) {
+  await dropLinksOf(ctx, "task", t._id);
   for (const c of await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.delete(c._id);
   for (const f of t.attachments ?? []) await deleteFile(ctx, f.storageId, t.businessId ?? null);
 }
@@ -544,7 +546,7 @@ export const duplicateList = mutation({
 });
 export const removeList = mutation({
   args: { listId: v.string() },
-  handler: async (ctx, a) => { await requireAll(ctx, "projects"); const l = await listOf(ctx, a.listId); await ctx.db.delete(l._id); return null; },
+  handler: async (ctx, a) => { await requireAll(ctx, "projects"); const l = await listOf(ctx, a.listId); await dropLinksOf(ctx, "todoList", l._id); await ctx.db.delete(l._id); return null; },
 });
 /** D248: "Move to another list": the item leaves this list and joins the end of the other. */
 export const moveItem = mutation({
