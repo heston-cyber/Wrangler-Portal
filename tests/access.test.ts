@@ -636,7 +636,9 @@ describe("access matrix", () => {
       expect(bad).toEqual([]);
       // r1results.report with a wrong key is refused by its own check, with a different message.
       expect(results["users.me"]).toMatch(/answered/);
-    });
+      // Dec 8 (D248): each of these calls every public function (several hundred, more every phase), and the first one
+      // also loads every module, so it had grown to the default five seconds on the CI runner. The limit follows the work.
+    }, 30_000);
   }
 
   test("the owner is not refused", async () => {
