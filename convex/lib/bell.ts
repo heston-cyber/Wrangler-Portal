@@ -25,7 +25,7 @@ export const PANEL_GROUPS: Record<"quotes" | "contracts" | "money" | "messages",
 };
 
 /** D146: phone alerts start on for payments, signed contracts, accepted quotes and proposals, and client messages. */
-export const PHONE_DEFAULT: BellKind[] = ["quotes", "contracts", "payments", "messages", "tasks"]; // D248: a reminder is for the phone
+export const PHONE_DEFAULT: BellKind[] = ["quotes", "contracts", "payments", "messages"]; // D248: Task reminders has a phone switch too, off until the person turns it on
 
 /** Which switch lets a team member see each kind (the owner sees them all; Site watch is the owner's). Task reminders
  *  are everyone's on the team ("all"): each goes only to the person the task is given to. */
