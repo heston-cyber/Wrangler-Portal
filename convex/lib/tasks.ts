@@ -14,6 +14,12 @@ export const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** A real calendar day: "2026-02-31" and "2026-13-01" aren't (review, Dec 8). */
+export const isDay = (d: unknown): d is string => {
+  if (typeof d !== "string" || !DAY.test(d)) return false;
+  const t = Date.parse(`${d}T12:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
+};
 export const MAX_LABELS = 12;
 export const MAX_REMINDERS = 5;
 export const MAX_ATTACHMENTS = 20;

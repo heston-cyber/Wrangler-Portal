@@ -386,7 +386,7 @@ export const forClient = query({
     const biz = p.businessId ? await ctx.db.get(p.businessId) : null;
     return {
       _id: p._id, label: label(p), business: biz?.name ?? null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [], doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [],
       rounds: r.off ? null : r.included, videos,
       documents: await clientDocs(ctx, new Set([me.email]), p.businessId),
       delivery: { open: d.open, expiresAt: d.open ? d.expiresAt : null, expired: !!d.unlockedAt && !d.open, files: d.open ? await filesOf(ctx, p._id) : [], count: (await filesOf(ctx, p._id)).length },

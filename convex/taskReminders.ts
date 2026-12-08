@@ -14,6 +14,7 @@ import { taskReminderMail } from "./lib/mails";
 import { SITE } from "./lib/site";
 import { label } from "./lib/bookingRows";
 import { clock } from "./lib/tasks";
+import { isTeamRole } from "./lib/perms";
 import { deliverOnce } from "./invoiceReminders";
 
 /** A reminder this late isn't sent (the job was down, or the time was already long past when it was saved). */
@@ -24,8 +25,12 @@ type Ctx = QueryCtx | MutationCtx;
 export async function teamUser(ctx: Ctx, businessId: Id<"businesses">, email: string): Promise<Id<"users"> | null> {
   const e = email.toLowerCase();
   const userOf = async (userId?: Id<"users">) => userId ?? (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first())?._id ?? null;
-  for (const m of await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", businessId).eq("email", e)).collect())
-    if (!m.revokedAt && (m.role === "owner" || m.role === "team")) return await userOf(m.userId);
+  // The same people the bell reaches (bell.ts recipients): an owner, or a team member with a role who has signed in.
+  for (const m of await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", businessId).eq("email", e)).collect()) {
+    if (m.revokedAt) continue;
+    if (m.role === "owner") return await userOf(m.userId);
+    if (m.role === "team" && m.userId && isTeamRole(m.teamRole)) return m.userId;
+  }
   if ((await defaultBusiness(ctx))?._id === businessId && allowedEmails().includes(e)) return await userOf();
   return null;
 }

@@ -17,7 +17,7 @@ import { errLine } from "../../ui/hold";
 import { AttachDialog } from "../projects/Homes";
 import { homeLink } from "../creative/parts";
 import { usePerms } from "../../lib/teamAccess";
-import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, clock, dateGroup, fileDay, type DateGroup, type Priority } from "../../../convex/lib/tasks";
+import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, centralMs, clock, dateGroup, fileDay, type DateGroup, type Priority } from "../../../convex/lib/tasks";
 
 export type Task = FunctionReturnType<typeof api.work.all>["tasks"][number];
 type Full = NonNullable<FunctionReturnType<typeof api.work.get>>;
@@ -163,10 +163,12 @@ function PrioMenu({ value, onChange, plain, disabled }: { value: Priority; onCha
 function ReminderMenu({ base, today, onPick, children }: { base: string | null; today: string; onPick: (r: Reminder) => void; children: (p: object) => React.ReactNode }) {
   const [day, setDay] = useState(base ?? today), [time, setTime] = useState("09:00");
   const b = base ?? today;
+  const ahead = (d: string, t: string) => centralMs(d, t) > Date.now(); // a reminder has to be still to come
   return (
     <Menu label="Reminders" trigger={(p) => children(p)}>
-      <MenuItem onSelect={() => onPick({ day: b, time: "09:00" })}>{base ? (base === today ? "Today" : "That day") : "Today"}, 9:00 AM</MenuItem>
-      {base && base > today && <MenuItem onSelect={() => onPick({ day: plusDays(base, -1), time: "09:00" })}>The day before, 9:00 AM</MenuItem>}
+      {ahead(b, "09:00") && <MenuItem onSelect={() => onPick({ day: b, time: "09:00" })}>{base ? (base === today ? "Today" : "That day") : "Today"}, 9:00 AM</MenuItem>}
+      {b === today && !ahead(b, "09:00") && ahead(b, "17:00") && <MenuItem onSelect={() => onPick({ day: b, time: "17:00" })}>Today, 5:00 PM</MenuItem>}
+      {base && base > today && ahead(plusDays(base, -1), "09:00") && <MenuItem onSelect={() => onPick({ day: plusDays(base, -1), time: "09:00" })}>The day before, 9:00 AM</MenuItem>}
       <MenuItem onSelect={() => onPick({ day: plusDays(today, 1), time: "09:00" })}>Tomorrow, 9:00 AM</MenuItem>
       <div className="mg-menufield two"><input type="date" className="input sm" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Reminder day" /><input type="time" className="input sm" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Reminder time" /></div>
       <MenuItem onSelect={() => { if (day && time) onPick({ day, time }); }}>Set this day and time</MenuItem>
@@ -578,7 +580,7 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
             <form className="mg-addrow" onSubmit={(e) => { e.preventDefault(); if (check.trim()) { up({ checklist: [...t.checklist, { id: uid(), text: check.trim(), done: false }] }); setCheck(""); } }}><Icon name="plus" size={14} /><input className="input" value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Add an item" aria-label="Add a checklist item" /></form>
           </div>}
           <div className="mg-sec"><h3>Attachments</h3>
-            {t.attachments.map((f) => <div key={f.id} className="mg-file"><Icon name="document" size={16} />{f.url ? <a className="nm" href={f.url} target="_blank" rel="noreferrer">{f.name}</a> : <span className="nm">{f.name}</span>}<span className="by">{sizeText(f.size)} · {f.by}</span><button className="icon-btn sm" aria-label={`Remove ${f.name}`} onClick={async () => { if (await ask({ title: `Remove ${f.name}?`, body: "The file is deleted from the task.", yes: "Remove", danger: true })) void detach({ taskId, fileId: f.id }).catch((e) => show(errLine(e))); }}><Icon name="close" size={12} /></button></div>)}
+            {t.attachments.map((f) => <div key={f.id} className="mg-file"><Icon name="document" size={16} />{f.url ? <a className="nm" href={f.url} target="_blank" rel="noreferrer">{f.name}</a> : <span className="nm">{f.name}</span>}<span className="by">{sizeText(f.size)} · {f.by}</span>{(canEdit || f.mine) && <button className="icon-btn sm" aria-label={`Remove ${f.name}`} onClick={async () => { if (await ask({ title: `Remove ${f.name}?`, body: "The file is deleted from the task.", yes: "Remove", danger: true })) void detach({ taskId, fileId: f.id }).catch((e) => show(errLine(e))); }}><Icon name="close" size={12} /></button>}</div>)}
             <input ref={file} type="file" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
             <button type="button" className="mg-addline" disabled={busy} onClick={() => file.current?.click()}><Icon name="plus" size={14} />{busy ? "Uploading…" : "Add a file"}</button>
           </div>

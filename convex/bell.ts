@@ -38,6 +38,9 @@ async function recipients(ctx: MutationCtx, businessId: Id<"businesses">, kind: 
   const userOf = async (email: string, userId?: Id<"users">) => userId ?? (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first())?._id;
   for (const m of ms.filter((x) => x.role === "owner")) { const u = await userOf(m.email, m.userId); if (u) out.add(u); }
   if ((await defaultBusiness(ctx))?._id === businessId) for (const e of allowedEmails()) { const u = await userOf(e); if (u) out.add(u); }
+  // Review (Dec 8): a task reminder is one person's (taskReminders.ts puts it in their bell itself). Nothing posted
+  // here as "tasks" reaches anyone.
+  if (kind === "tasks") return [];
   const need = BELL_PERM[kind];
   if (need) for (const m of ms.filter((x) => x.role === "team" && x.userId && isTeamRole(x.teamRole))) {
     const perms = cleanPerms(m.teamRole as never, m.perms);

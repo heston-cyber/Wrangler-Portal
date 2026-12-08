@@ -1753,7 +1753,9 @@ export default defineSchema({
     reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()) }))),
     remindAt: v.optional(v.number()),
     // D248: files on the task (this business's own uploads, lib/fileOwners).
-    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), at: v.number() }))),
+    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byEmail: v.optional(v.string()), at: v.number() }))),
+    // D248 review: the task a repeat made when this one was done. Done, undone and done again never makes a second one.
+    nextId: v.optional(v.id("tasks")),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
     assignee: v.optional(v.object({ email: v.string(), name: v.optional(v.string()) })),
     assigneeEmail: v.optional(v.string()),       // lower-case, for My tasks

@@ -24,7 +24,7 @@ import { placeOf, peopleAt, clientMayOpen } from "./lib/placed";
 import { asVendor } from "./vendorPortal";
 import { myProjects } from "./projects";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
-import { DAY, TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, prioOf } from "./lib/tasks";
+import { TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, isDay, prioOf } from "./lib/tasks";
 
 type Ctx = QueryCtx | MutationCtx;
 const statusArg = v.union(v.literal("todo"), v.literal("doing"), v.literal("waiting"), v.literal("done"));
@@ -85,14 +85,22 @@ function nextReminder(t: Doc<"tasks">) {
   return r ? { day: r.day, time: r.time } : null;
 }
 /** Reminders as saved: each a Central day and time; one already sent stays sent unless its time changes. */
-function cleanReminders(t: Doc<"tasks"> | null, xs: Array<{ id: string; day: string; time: string }>) {
+function cleanReminders(t: Doc<"tasks"> | null, xs: Array<{ id: string; day: string; time: string }>, opts: { dropPast?: boolean } = {}) {
   if (xs.length > MAX_REMINDERS) throw new ConvexError(`A task holds up to ${MAX_REMINDERS} reminders.`);
-  const out = xs.map((x) => {
-    if (!DAY.test(x.day) || !TIME.test(x.time)) throw new ConvexError("Pick the reminder's day and time.");
+  const now = Date.now();
+  const out: NonNullable<Doc<"tasks">["reminders"]> = [];
+  for (const x of xs) {
+    if (!isDay(x.day) || !TIME.test(x.time)) throw new ConvexError("Pick the reminder's day and time.");
     const at = centralMs(x.day, x.time);
-    const was = (t?.reminders ?? []).find((r) => r.id === x.id && r.at === at);
-    return { id: x.id.slice(0, 40), day: x.day, time: x.time, at, ...(was?.sentAt ? { sentAt: was.sentAt } : {}) };
-  });
+    // One already on the task at that same moment is kept as it is (sent or not); matched by its time, so saving it
+    // again under a new id can't send it twice.
+    const was = (t?.reminders ?? []).find((r) => r.at === at);
+    // Review (Dec 8): a new reminder, or one moved to a new time, has to be still to come: nothing fires the moment
+    // it's saved. (A repeat's carried reminders that would already be past are left off instead.)
+    if (!was && at <= now) { if (opts.dropPast) continue; throw new ConvexError("That time has already passed. Pick a later one."); }
+    if (out.some((r) => r.at === at)) continue;
+    out.push({ id: x.id.slice(0, 40), day: x.day, time: x.time, at, ...(was?.sentAt ? { sentAt: was.sentAt } : {}) });
+  }
   const open = out.filter((r) => !r.sentAt).map((r) => r.at);
   return { reminders: out.length ? out : undefined, remindAt: open.length ? Math.min(...open) : undefined };
 }
@@ -150,7 +158,7 @@ export const get = query({
     await mayOpen(ctx, t);
     const subs = await ctx.db.query("tasks").withIndex("by_parent", (q) => q.eq("parentId", t._id)).collect();
     const attachments = [];
-    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, at: f.at, url: await ctx.storage.getUrl(f.storageId) });
+    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, mine: f.byEmail === me.email.toLowerCase(), at: f.at, url: await ctx.storage.getUrl(f.storageId) });
     const comments = (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).sort((a, b) => a.createdAt - b.createdAt)
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
@@ -207,8 +215,8 @@ export const create = mutation({
     const me = a.mine && !a.home && !a.parentId ? await anyTeam(ctx) : await requireAll(ctx, "projects");
     const title = tidy(a.title, 300);
     if (!title) throw new ConvexError("Name the task.");
-    if (a.due && !DAY.test(a.due)) throw new ConvexError("Pick a due date.");
-    if (a.deadline && !DAY.test(a.deadline)) throw new ConvexError("Pick the deadline.");
+    if (a.due && !isDay(a.due)) throw new ConvexError("Pick a due date.");
+    if (a.deadline && !isDay(a.deadline)) throw new ConvexError("Pick the deadline.");
     const parent = a.parentId ? await ctx.db.get(a.parentId) : null;
     if (a.parentId && !parent) throw new ConvexError("That task isn't here any more.");
     const home = parent ? { ...(parent.clientId ? { clientId: parent.clientId } : {}), ...(parent.projectId ? { projectId: parent.projectId } : {}), ...(parent.shootId ? { shootId: parent.shootId } : {}), ...(parent.dealId ? { dealId: parent.dealId } : {}) } : await homeFields(ctx, a.home);
@@ -261,8 +269,8 @@ export const update = mutation({
     if (a.title !== undefined) { const x = tidy(a.title, 300); if (!x) throw new ConvexError("Name the task."); p.title = x; }
     if (a.notes !== undefined) p.notes = a.notes.slice(0, 10_000);
     if (a.priority) p.priority = prioOf(a.priority);
-    if (a.due !== undefined) { if (a.due && !DAY.test(a.due)) throw new ConvexError("Pick a due date."); p.due = a.due ?? undefined; }
-    if (a.deadline !== undefined) { if (a.deadline && !DAY.test(a.deadline)) throw new ConvexError("Pick the deadline."); p.deadline = a.deadline ?? undefined; }
+    if (a.due !== undefined) { if (a.due && !isDay(a.due)) throw new ConvexError("Pick a due date."); p.due = a.due ?? undefined; }
+    if (a.deadline !== undefined) { if (a.deadline && !isDay(a.deadline)) throw new ConvexError("Pick the deadline."); p.deadline = a.deadline ?? undefined; }
     if (a.labels !== undefined) { const l = cleanLabels(a.labels); p.labels = l.length ? l : undefined; }
     if (a.reminders !== undefined) Object.assign(p, cleanReminders(t, a.reminders));
     if (a.assignee !== undefined) { p.assignee = a.assignee ? { email: tidy(a.assignee.email, 200).toLowerCase(), ...(a.assignee.name ? { name: tidy(a.assignee.name, 80) } : {}) } : undefined; p.assigneeEmail = p.assignee?.email; }
@@ -286,14 +294,19 @@ async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">
   if (status !== "done") { await ctx.db.patch(t._id, { status, doneAt: undefined, doneBy: undefined, updatedAt: now }); return null; }
   await ctx.db.patch(t._id, { status, doneAt: now, doneBy: by, updatedAt: now });
   if (!t.repeat || t.status === "done") return null;
+  // Review (Dec 8): done, undone and done again (by anyone, the client's and a vendor's Done button included) never
+  // makes a second next one while the first is still there.
+  if (t.nextId && (await ctx.db.get(t.nextId))) return null;
   const from = t.repeat.after || !t.due ? todayCentral(now) : t.due;
   const next = addDays(from, t.repeat.every);
   // D248: the next one keeps its reminders the same number of days from its date (not sent yet), and its deadline the
   // same distance too; files and comments stay with the one that was done.
-  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments;
+  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, nextId: _n, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments; void _n;
   const gap = daysBetween(t.due ?? from, next);
-  const rem = cleanReminders(null, (reminders ?? []).map((r) => ({ id: r.id, day: shift(r.day, gap), time: r.time })));
-  return await ctx.db.insert("tasks", { ...rest, status: "todo", due: next, ...(deadline ? { deadline: shift(deadline, gap) } : {}), ...(rem.reminders ? rem : {}), checklist: (t.checklist ?? []).map((c) => ({ ...c, done: false })), order: await nextOrder(ctx), createdAt: now, updatedAt: now });
+  const rem = cleanReminders(null, (reminders ?? []).map((r) => ({ id: r.id, day: shift(r.day, gap), time: r.time })), { dropPast: true });
+  const made = await ctx.db.insert("tasks", { ...rest, status: "todo", due: next, ...(deadline ? { deadline: shift(deadline, gap) } : {}), ...(rem.reminders ? rem : {}), checklist: (t.checklist ?? []).map((c) => ({ ...c, done: false })), order: await nextOrder(ctx), createdAt: now, updatedAt: now });
+  await ctx.db.patch(t._id, { nextId: made });
+  return made;
 }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
 export function addDays(day: string, every: "day" | "week" | "month") {
@@ -322,7 +335,7 @@ export const place = mutation({
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "projects");
     const t = await taskOf(ctx, a.taskId);
-    if (a.due !== undefined) { if (!DAY.test(a.due)) throw new ConvexError("Pick a day."); await ctx.db.patch(t._id, { due: a.due, updatedAt: Date.now() }); }
+    if (a.due !== undefined) { if (!isDay(a.due)) throw new ConvexError("Pick a day."); await ctx.db.patch(t._id, { due: a.due, updatedAt: Date.now() }); }
     if (a.before !== undefined) {
       const b = a.before ? await taskOf(ctx, a.before) : null;
       const prev = b ? (await ctx.db.query("tasks").withIndex("by_order", (q) => q.lt("order", b.order)).order("desc").first()) : null;
@@ -399,18 +412,20 @@ export const attach = mutation({
     if (meta.size > MAX_ATTACHMENT_BYTES) return refuse("That file is over 25 MB.");
     if ((t.attachments ?? []).length >= MAX_ATTACHMENTS) return refuse(`A task holds up to ${MAX_ATTACHMENTS} files.`);
     const name = tidy(a.name, 160).replace(/[\\/]/g, "-") || "File";
-    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), at: Date.now() }], updatedAt: Date.now() });
+    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), byEmail: me.email.toLowerCase(), at: Date.now() }], updatedAt: Date.now() });
     return null;
   },
 });
 export const detach = mutation({
   args: { taskId: v.string(), fileId: v.string() },
   handler: async (ctx, a) => {
-    await anyTeam(ctx);
+    const me = await anyTeam(ctx);
     const t = await taskOf(ctx, a.taskId);
     await mayOpen(ctx, t);
     const f = (t.attachments ?? []).find((x) => x.id === a.fileId);
     if (!f) return null;
+    // Review (Dec 8): someone without Projects takes off only a file they added themselves (like their own comments).
+    if (f.byEmail !== me.email.toLowerCase()) await requireAll(ctx, "projects");
     await deleteFile(ctx, f.storageId, t.businessId ?? null);
     const left = (t.attachments ?? []).filter((x) => x.id !== a.fileId);
     await ctx.db.patch(t._id, { attachments: left.length ? left : undefined, updatedAt: Date.now() });
@@ -497,7 +512,7 @@ export const lists = query({
   },
 });
 const itemsArg = v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()) }));
-const cleanList = (items: Array<{ id: string; text: string; done: boolean; due?: string }>) => { if (items.length > 300) throw new ConvexError("A list holds up to 300 items."); return items.map((i) => ({ id: i.id.slice(0, 40), text: i.text.slice(0, 300), done: i.done, ...(i.due && DAY.test(i.due) ? { due: i.due } : {}) })); };
+const cleanList = (items: Array<{ id: string; text: string; done: boolean; due?: string }>) => { if (items.length > 300) throw new ConvexError("A list holds up to 300 items."); return items.map((i) => ({ id: i.id.slice(0, 40), text: i.text.slice(0, 300), done: i.done, ...(i.due && isDay(i.due) ? { due: i.due } : {}) })); };
 
 export const createList = mutation({
   args: { name: v.string(), home: homeArg },
@@ -602,7 +617,7 @@ export const useTemplate = mutation({
     const tpl = await ctx.db.get(a.templateId);
     const p = await ctx.db.get(a.projectId);
     if (!tpl || !p) throw new ConvexError("That template or project isn't here any more.");
-    for (const d of [a.shootDay, a.deliveryDay]) if (d && !DAY.test(d)) throw new ConvexError("Pick the days.");
+    for (const d of [a.shootDay, a.deliveryDay]) if (d && !isDay(d)) throw new ConvexError("Pick the days.");
     const now = Date.now();
     let added = 0;
     for (const it of tpl.items) {
@@ -652,7 +667,7 @@ export const todoistImport = action({
     let added = 0;
     for (const pk of a.picks) {
       const tasks = await td<TdTask[]>(a.token, `tasks?project_id=${encodeURIComponent(pk.id)}`);
-      const rows = tasks.slice(0, 1000).map((t) => ({ id: String(t.id), parent: t.parent_id ? String(t.parent_id) : null, title: String(t.content ?? "").slice(0, 300), notes: String(t.description ?? "").slice(0, 10_000), due: t.due?.date && DAY.test(t.due.date.slice(0, 10)) ? t.due.date.slice(0, 10) : null, priority: t.priority === 4 ? "high" as const : t.priority === 3 ? "medium" as const : t.priority === 2 ? "low" as const : "none" as const }));
+      const rows = tasks.slice(0, 1000).map((t) => ({ id: String(t.id), parent: t.parent_id ? String(t.parent_id) : null, title: String(t.content ?? "").slice(0, 300), notes: String(t.description ?? "").slice(0, 10_000), due: t.due?.date && isDay(t.due.date.slice(0, 10)) ? t.due.date.slice(0, 10) : null, priority: t.priority === 4 ? "high" as const : t.priority === 3 ? "medium" as const : t.priority === 2 ? "low" as const : "none" as const }));
       added += await ctx.runMutation(internal.work.importRows, { home: pk.home ?? null, rows, from: pk.name.slice(0, 120) });
     }
     return { added };
