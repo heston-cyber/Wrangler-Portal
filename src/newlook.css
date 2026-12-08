@@ -1241,3 +1241,4 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .cal-chip.task .ring, .cal-layer .ring { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid var(--prio-none); background: transparent; box-sizing: border-box; display: inline-block; }
 .cal-chip.task.p-high .ring { border-color: var(--prio-high); } .cal-chip.task.p-medium .ring { border-color: var(--prio-medium); } .cal-chip.task.p-low .ring { border-color: var(--prio-low); }
 .cal-layer .ring { width: 12px; height: 12px; border-radius: 50%; }
+.cal-chip.task .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

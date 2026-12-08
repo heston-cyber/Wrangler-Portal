@@ -316,7 +316,7 @@ function Chip({ x, onOpen, drag, ghost, onPointerDown }: { x: Item; onOpen: (x: 
     <button type="button" className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${x.kind === "task" ? ` task p-${x.prio ?? "none"}` : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
       onClick={(e) => { if (!drag) onOpen(x, e.currentTarget); }} onPointerDown={onPointerDown} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}`}
       onKeyDown={(e) => { if (drag && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(x, e.currentTarget); } }}>
-      {x.kind === "task" && <i className="ring" aria-hidden />}{x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}
+      {x.kind === "task" ? <><i className="ring" aria-hidden /><span className="tt">{x.title}</span></> : <>{x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}</>}
     </button>
   );
 }
