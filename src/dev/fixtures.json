@@ -17930,7 +17930,12 @@
      "doneBy": null,
      "order": 1,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     },
     {
      "_id": "t4",
@@ -17956,7 +17961,12 @@
      "doneBy": null,
      "order": 4,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     }
    ]
   },
@@ -17998,13 +18008,18 @@
      "doneBy": null,
      "order": 1,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     },
     {
      "_id": "t2",
      "title": "Send your logo",
      "status": "todo",
-     "priority": "normal",
+     "priority": "medium",
      "due": "2026-11-20",
      "assignee": null,
      "audience": "client",
@@ -18032,13 +18047,18 @@
      "doneBy": null,
      "order": 2,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     },
     {
      "_id": "t3",
      "title": "Pull selects",
      "status": "waiting",
-     "priority": "normal",
+     "priority": "medium",
      "due": "2026-11-18",
      "assignee": {
       "email": "o@x",
@@ -18069,7 +18089,12 @@
      "doneBy": null,
      "order": 3,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     },
     {
      "_id": "t4",
@@ -18095,13 +18120,18 @@
      "doneBy": null,
      "order": 4,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     },
     {
      "_id": "t5",
      "title": "Grade the hero",
      "status": "done",
-     "priority": "normal",
+     "priority": "medium",
      "due": "2026-11-14",
      "assignee": null,
      "audience": "team",
@@ -18129,7 +18159,12 @@
      "doneBy": null,
      "order": 5,
      "createdAt": 0,
-     "updatedAt": 0
+     "updatedAt": 0,
+     "deadline": null,
+     "labels": [],
+     "reminder": null,
+     "files": 0,
+     "note": ""
     }
    ]
   },

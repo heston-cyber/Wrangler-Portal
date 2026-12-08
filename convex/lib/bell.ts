@@ -3,7 +3,7 @@
 // bell (D146: "bell shows every kind"), even when its email is switched off. Shared with the pages (no server imports).
 import type { Perm } from "./perms";
 
-export const BELL_KINDS = ["quotes", "contracts", "payments", "vendors", "notes", "messages", "uploads", "sitewatch"] as const;
+export const BELL_KINDS = ["quotes", "contracts", "payments", "vendors", "notes", "messages", "uploads", "tasks", "sitewatch"] as const;
 export type BellKind = (typeof BELL_KINDS)[number];
 
 /** The rows of Settings › Notifications and the See all page's filters, in the frame's words. */
@@ -15,6 +15,7 @@ export const BELL_NAMES: Record<BellKind, { label: string; row: string }> = {
   notes: { label: "Notes", row: "Notes from clients" },
   messages: { label: "Messages", row: "Messages from clients" },
   uploads: { label: "Uploads", row: "Files uploaded" },
+  tasks: { label: "Tasks", row: "Task reminders" }, // D248: only ever to the person the task is given to (taskReminders.ts)
   sitewatch: { label: "Site watch", row: "Site watch: urgent items" },
 };
 
@@ -24,12 +25,13 @@ export const PANEL_GROUPS: Record<"quotes" | "contracts" | "money" | "messages",
 };
 
 /** D146: phone alerts start on for payments, signed contracts, accepted quotes and proposals, and client messages. */
-export const PHONE_DEFAULT: BellKind[] = ["quotes", "contracts", "payments", "messages"];
+export const PHONE_DEFAULT: BellKind[] = ["quotes", "contracts", "payments", "messages", "tasks"]; // D248: a reminder is for the phone
 
-/** Which switch lets a team member see each kind (the owner sees them all; Site watch is the owner's). */
-export const BELL_PERM: Record<BellKind, Perm[] | null> = {
+/** Which switch lets a team member see each kind (the owner sees them all; Site watch is the owner's). Task reminders
+ *  are everyone's on the team ("all"): each goes only to the person the task is given to. */
+export const BELL_PERM: Record<BellKind, Perm[] | "all" | null> = {
   quotes: ["docs", "payments"], contracts: ["docs"], payments: ["payments"], vendors: ["vendorPayments"],
-  notes: ["review"], messages: ["clients"], uploads: ["projects"], sitewatch: null,
+  notes: ["review"], messages: ["clients"], uploads: ["projects"], tasks: "all", sitewatch: null,
 };
 
 /** The owner email kinds (lib/notify.ts) and the bell kind each one is. */

@@ -1740,8 +1740,18 @@ export default defineSchema({
     title: v.string(),
     notes: v.optional(v.string()),
     status: v.union(v.literal("todo"), v.literal("doing"), v.literal("waiting"), v.literal("done")),
-    priority: v.union(v.literal("high"), v.literal("normal"), v.literal("low")),
-    due: v.optional(v.string()),                 // YYYY-MM-DD
+    // D248 (Dec 8): None / Low / Medium / High. "normal" is how Medium was stored before D248; it reads as Medium
+    // (lib/tasks.ts prioOf) and nothing stored was rewritten.
+    priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")),
+    due: v.optional(v.string()),                 // YYYY-MM-DD: the Date (when it's worked on)
+    deadline: v.optional(v.string()),            // D248: YYYY-MM-DD, when it must be finished (separate from the Date)
+    labels: v.optional(v.array(v.string())),     // D248
+    // D248: reminders, each a Central day and time. They go to the assignee only, by bell and email, once (sentAt).
+    // remindAt is the earliest one not sent yet, for the reminder job's index.
+    reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()) }))),
+    remindAt: v.optional(v.number()),
+    // D248: files on the task (this business's own uploads, lib/fileOwners).
+    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), at: v.number() }))),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
     assignee: v.optional(v.object({ email: v.string(), name: v.optional(v.string()) })),
     assigneeEmail: v.optional(v.string()),       // lower-case, for My tasks
@@ -1756,13 +1766,21 @@ export default defineSchema({
     fromTemplate: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]),
+  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]),
+  // D248 (Dec 8): comments on a task, the team's own (never shown to a client or vendor).
+  taskComments: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    taskId: v.id("tasks"),
+    by: v.object({ email: v.string(), name: v.optional(v.string()) }),
+    text: v.string(),
+    createdAt: v.number(),
+  }).index("by_task", ["taskId"]),
   // 5m round 2: To-do lists (no dates or owners; an item can turn into a task) and task templates (When counts from the
   // shoot day or the delivery day; Who is a role, picked when the template is used).
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
-    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean() })),
+    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()) })), // due: D248 "Add a date" (YYYY-MM-DD)
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1770,7 +1788,7 @@ export default defineSchema({
   taskTemplates: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
-    items: v.array(v.object({ id: v.string(), title: v.string(), from: v.union(v.literal("shoot"), v.literal("delivery")), days: v.number(), role: v.string(), audience: v.union(v.literal("team"), v.literal("client"), v.literal("vendor")), priority: v.union(v.literal("high"), v.literal("normal"), v.literal("low")) })),
+    items: v.array(v.object({ id: v.string(), title: v.string(), from: v.union(v.literal("shoot"), v.literal("delivery")), days: v.number(), role: v.string(), audience: v.union(v.literal("team"), v.literal("client"), v.literal("vendor")), priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")) })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }),

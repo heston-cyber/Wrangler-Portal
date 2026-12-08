@@ -16,13 +16,14 @@ import { AttachDialog } from "../projects/Homes";
 import { HomeSelect, HomeTag } from "../creative/parts";
 
 import { usePerms } from "../../lib/teamAccess";
+import { PRIORITY_LABEL, type Priority } from "../../../convex/lib/tasks";
 
 type Task = NonNullable<ReturnType<typeof useAllTasks>>["tasks"][number];
 type Status = "todo" | "doing" | "waiting" | "done";
-type Prio = "high" | "normal" | "low";
+type Prio = Priority;
 const useAllTasks = () => useQuery(api.work.all);
 const STATUS: Record<Status, { label: string; tone: "neutral" | "accent" | "warning" | "success" }> = { todo: { label: "To do", tone: "neutral" }, doing: { label: "In progress", tone: "accent" }, waiting: { label: "Waiting", tone: "warning" }, done: { label: "Done", tone: "success" } };
-const PRIO: Record<Prio, string> = { high: "High", normal: "Normal", low: "Low" };
+const PRIO = PRIORITY_LABEL;
 const STAGES = [["pre", "Pre-pro"], ["prin", "Prin-pro"], ["post", "Post-pro"], ["delivery", "Delivery"]] as const;
 const REPEAT_LABEL = (r: Task["repeat"]) => (!r ? "Doesn’t repeat" : r.after ? `Again ${r.every === "day" ? "a day" : r.every === "week" ? "a week" : "a month"} after it’s done` : `Every ${r.every}`);
 const dayText = (d: string, today?: string) => {
@@ -42,7 +43,7 @@ function TaskTabs({ here }: { here: string }) {
   return <nav className="wp-tabstrip" aria-label="Tasks">{T.map(([l, to]) => <a key={to} {...linkProps(to)} aria-current={l === here ? "page" : undefined}>{l}</a>)}</nav>;
 }
 
-function Flag({ p }: { p: Prio }) { return p === "normal" ? null : <span className={`wk-flag ${p}`} title={`${PRIO[p]} priority`}><Icon name="flag" size={14} /></span>; }
+function Flag({ p }: { p: Prio }) { return p === "none" ? null : <span className={`wk-flag ${p}`} title={`${PRIO[p]} priority`}><Icon name="flag" size={14} /></span>; }
 function Tick({ done, onToggle, label }: { done: boolean; onToggle: () => void; label: string }) {
   return <button type="button" className={`wk-tick${done ? " on" : ""}`} aria-pressed={done} aria-label={label} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{done && <Icon name="check" size={14} plain />}</button>;
 }
@@ -499,7 +500,7 @@ function TemplateEditor({ tpl, onCancel, onSave }: { tpl: { _id?: string; name: 
   const [name, setName] = useState(tpl.name);
   const [items, setItems] = useState<TplItem[]>(tpl.items);
   const up = (id: string, p: Partial<TplItem>) => setItems(items.map((i) => (i.id === id ? { ...i, ...p } : i)));
-  const addIn = (k: string) => setItems([...items, { id: uid(), title: "", from: k === "after" ? "delivery" : "shoot", days: k === "before" ? -7 : k === "after" ? 0 : 0, role: "Owner", audience: "team", priority: "normal" }]);
+  const addIn = (k: string) => setItems([...items, { id: uid(), title: "", from: k === "after" ? "delivery" : "shoot", days: k === "before" ? -7 : k === "after" ? 0 : 0, role: "Owner", audience: "team", priority: "none" }]);
   return (
     <Card label="Template">
       <div className="cr-pad wk-tpl">

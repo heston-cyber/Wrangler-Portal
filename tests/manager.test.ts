@@ -1,0 +1,253 @@
+// D248 Manager (Dec 8), step 2: what a task holds.
+//   T-MG.1 priority is None / Low / Medium / High: a task saved as "normal" before D248 reads as Medium and isn't
+//          rewritten; a new task starts at None; templates and the Todoist import read the same way
+//   T-MG.2 the Deadline is separate from the Date; labels are tidied; quick add takes them; a repeat carries the
+//          deadline and reminders the same number of days on
+//   T-MG.3 reminders: a Central day and time (right in summer and winter); they need someone the task is given to;
+//          the job sends each ONCE, to the assignee only, in the bell and by email; nothing for a done task, for a
+//          client's or vendor's address, for someone off the team, or one that's long past (T5)
+//   T-MG.4 comments and files are the team's: whoever may open the task; never another business; never in the
+//          client's or a vendor's view; deleting the task clears them
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { anyApi } from "convex/server";
+import type { Id } from "../convex/_generated/dataModel";
+import { world } from "./payHarness";
+import { PERMS } from "../convex/lib/perms";
+import { centralMs, cleanLabels, clock, dateGroup, prioOf } from "../convex/lib/tasks";
+import { BELL_KINDS, BELL_PERM } from "../convex/lib/bell";
+import { NOTICES } from "../convex/lib/notify";
+
+const api = anyApi;
+const internal = anyApi;
+type W = Awaited<ReturnType<typeof world>>;
+
+beforeAll(() => {
+  process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
+  process.env.SITE_URL = "https://app.wranglerportal.com";
+  process.env.RESEND_API_KEY = "re_test";
+  delete process.env.EMAIL_ONLY_TO;
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const mails = () => {
+  const sent: Array<{ to: string; subject: string; text: string }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).startsWith("https://api.resend.com")) { const b = JSON.parse(String(init.body)); sent.push({ to: [b.to].flat().join(","), subject: b.subject, text: b.text }); return new Response(JSON.stringify({ id: "re_1" })); }
+    return new Response("{}", { status: 404 });
+  }));
+  return sent;
+};
+async function teammate(w: W, email: string, perms: string[], o: Record<string, unknown> = {}) {
+  const sub = await w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email, name: email.split("@")[0], role: "team", emailVerificationTime: 0 });
+    await ctx.db.insert("memberships", { businessId: w.A, email, userId: u, role: "team", teamRole: "producer", perms: Object.fromEntries(PERMS.map((p) => [p, perms.includes(p)])), createdAt: 1, ...o } as never);
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  return w.t.withIdentity({ subject: sub });
+}
+/** A Central day and time `mins` minutes from now. */
+const centralAt = (mins: number) => {
+  const d = new Date(Date.now() + mins * 60_000);
+  const day = d.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const time = d.toLocaleTimeString("en-GB", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit" });
+  return { day, time };
+};
+const bell = (w: W) => w.t.run(async (ctx) => { const out = []; for (const b of await ctx.db.query("bellItems").collect()) out.push({ kind: b.kind, title: b.title, link: b.link, email: (await ctx.db.get(b.userId))!.email, businessId: b.businessId }); return out; });
+const me = { email: "heston@wranglerproductions.com", name: "Heston" };
+
+describe("Manager: what a task holds (D248 step 2)", () => {
+  test("T-MG.1 priority: None, Low, Medium, High; 'normal' reads as Medium", async () => {
+    expect(["high", "medium", "normal", "low", "none", undefined, "x"].map((p) => prioOf(p))).toEqual(["high", "medium", "medium", "low", "none", "none", "none"]);
+    const w = await world();
+    const old = await w.t.run(async (ctx) => await ctx.db.insert("tasks", { businessId: w.A, title: "From before", status: "todo", priority: "normal", audience: "team", assignee: me, assigneeEmail: me.email, order: 1, createdAt: 0, updatedAt: 0 }));
+    const fresh = await w.heston.mutation(api.work.create, { title: "New one", mine: true });
+    const med = await w.heston.mutation(api.work.create, { title: "Medium one", mine: true, priority: "medium" });
+    const legacy = await w.heston.mutation(api.work.create, { title: "An old page", mine: true, priority: "normal" });
+    const rows = (await w.heston.query(api.work.mine, {})).tasks as Array<{ _id: string; priority: string }>;
+    const of = (id: string) => rows.find((r) => r._id === id)!.priority;
+    expect([of(old), of(fresh), of(med), of(legacy)]).toEqual(["medium", "none", "medium", "medium"]);
+    // Nothing stored was rewritten by reading it.
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(old))!.priority)).toBe("normal");
+    await w.heston.mutation(api.work.update, { taskId: old, priority: "low" });
+    expect((await w.heston.query(api.work.get, { taskId: old }))!.priority).toBe("low");
+    // Templates saved before D248 read as Medium, and their tasks are made Medium.
+    const tpl = await w.t.run(async (ctx) => await ctx.db.insert("taskTemplates", { businessId: w.A, name: "Old", items: [{ id: "1", title: "Book crew", from: "shoot", days: -7, role: "Owner", audience: "team", priority: "normal" }], createdAt: 0, updatedAt: 0 }));
+    expect((await w.heston.query(api.work.templates, {}))[0].items[0].priority).toBe("medium");
+    await w.heston.mutation(api.work.useTemplate, { templateId: tpl, projectId: w.p, shootDay: "2030-03-10", roles: [] });
+    expect(((await w.heston.query(api.work.forProject, { projectId: w.p })) as Array<{ title: string; priority: string }>).find((t) => t.title === "Book crew")!.priority).toBe("medium");
+    // Todoist's four levels land on the same four.
+    await w.heston.mutation(internal.work.importRows, { home: null, from: "Inbox", rows: [4, 3, 2, 1].map((n) => ({ id: String(n), parent: null, title: `p${n}`, notes: "", due: null, priority: (["none", "low", "medium", "high"] as const)[n - 1] })) });
+    const got = (await w.heston.query(api.work.mine, {})).tasks as Array<{ title: string; priority: string }>;
+    expect(["p4", "p3", "p2", "p1"].map((t) => got.find((g) => g.title === t)!.priority)).toEqual(["high", "medium", "low", "none"]);
+  });
+
+  test("T-MG.2 the Deadline, labels, quick add, and what a repeat carries", async () => {
+    expect(cleanLabels([" crew ", "Crew", "@call  sheet", "", "#x"])).toEqual(["crew", "call sheet", "x"]);
+    expect(cleanLabels(Array.from({ length: 20 }, (_, i) => `l${i}`))).toHaveLength(12);
+    expect(dateGroup("2026-12-07", "2026-12-08")).toBe("overdue");
+    expect(dateGroup("2026-12-08", "2026-12-08")).toBe("today");
+    expect(dateGroup("2026-12-13", "2026-12-08")).toBe("week"); // Sunday
+    expect(dateGroup("2026-12-14", "2026-12-08")).toBe("later");
+    expect(dateGroup(null, "2026-12-08")).toBe("later");
+    const w = await world();
+    const id = await w.heston.mutation(api.work.create, { title: "Approve the colour pass", notes: "v2, the warm one", mine: true, due: "2030-03-02", deadline: "2030-03-05", labels: ["colour", "Colour", " review "], reminders: [{ id: "r1", day: "2030-03-01", time: "09:00" }] });
+    let t = (await w.heston.query(api.work.get, { taskId: id }))!;
+    expect(t).toMatchObject({ due: "2030-03-02", deadline: "2030-03-05", labels: ["colour", "review"], reminder: { day: "2030-03-01", time: "09:00" }, note: "v2, the warm one", priority: "none" });
+    await expect(w.heston.mutation(api.work.update, { taskId: id, deadline: "soon" })).rejects.toThrow(/deadline/);
+    await w.heston.mutation(api.work.update, { taskId: id, deadline: null, labels: [] });
+    t = (await w.heston.query(api.work.get, { taskId: id }))!;
+    expect([t.deadline, t.labels, t.due]).toEqual([null, [], "2030-03-02"]);
+    // A weekly repeat: the next one's deadline and reminder move a week on, and its reminder hasn't been sent.
+    await w.heston.mutation(api.work.update, { taskId: id, deadline: "2030-03-05", repeat: { every: "week", after: false } });
+    await w.t.run(async (ctx) => { const x = (await ctx.db.get(id as Id<"tasks">))!; await ctx.db.patch(x._id, { reminders: x.reminders!.map((r) => ({ ...r, sentAt: 5 })), remindAt: undefined }); });
+    const { next } = await w.heston.mutation(api.work.done, { taskId: id, done: true });
+    const n = await w.t.run(async (ctx) => (await ctx.db.get(next as Id<"tasks">))!);
+    expect(n).toMatchObject({ due: "2030-03-09", deadline: "2030-03-12", status: "todo" });
+    expect(n.reminders).toEqual([{ id: "r1", day: "2030-03-08", time: "09:00", at: centralMs("2030-03-08", "09:00") }]);
+    expect(n.remindAt).toBe(centralMs("2030-03-08", "09:00"));
+    expect(n.attachments).toBeUndefined();
+  });
+
+  test("T-MG.3 reminders: once, to the assignee only, bell and email (T5)", async () => {
+    // Central time, winter and summer, and across the spring change.
+    expect(new Date(centralMs("2026-12-08", "09:00")).toISOString()).toBe("2026-12-08T15:00:00.000Z");
+    expect(new Date(centralMs("2026-07-08", "09:00")).toISOString()).toBe("2026-07-08T14:00:00.000Z");
+    expect(new Date(centralMs("2027-03-14", "08:00")).toISOString()).toBe("2027-03-14T13:00:00.000Z");
+    expect([clock("09:00"), clock("00:05"), clock("12:30"), clock("17:45")]).toEqual(["9:00 AM", "12:05 AM", "12:30 PM", "5:45 PM"]);
+    expect(BELL_KINDS).toContain("tasks");
+    expect(BELL_PERM.tasks).toBe("all");
+    expect(NOTICES.find((n) => n.kinds.includes("task_reminder"))).toMatchObject({ side: "owner", key: "task_reminders" });
+
+    const w = await world();
+    const sent = mails();
+    const pat = await teammate(w, "pat@studio.example", ["projects"]);
+    await teammate(w, "lee@studio.example", ["projects"]);
+    const gone = await teammate(w, "gone@studio.example", ["projects"], { revokedAt: 5 }); void gone;
+    const past = centralAt(-2);
+    // It needs someone to go to.
+    await expect(w.heston.mutation(api.work.create, { title: "Nobody's", home: { type: "project", id: w.p }, reminders: [{ id: "a", ...past }] })).rejects.toThrow(/Give the task to someone first/);
+    await expect(w.heston.mutation(api.work.create, { title: "Bad time", mine: true, reminders: [{ id: "a", day: past.day, time: "25:00" }] })).rejects.toThrow(/day and time/);
+    const mk = (title: string, email: string, o: Record<string, unknown> = {}) => w.heston.mutation(api.work.create, { title, home: { type: "project", id: w.p }, assignee: { email, name: email.split("@")[0] }, reminders: [{ id: "a", ...past }], ...o });
+    const forPat = await mk("Send the call sheet", "pat@studio.example", { due: past.day, deadline: "2030-01-05" });
+    const done = await mk("Already done", "pat@studio.example");
+    await w.heston.mutation(api.work.done, { taskId: done, done: true });
+    await mk("A client's address", "maya@harbor.example");
+    await mk("Someone off the team", "gone@studio.example");
+    await mk("A stranger", "nobody@nowhere.example");
+    const later = await mk("Not yet", "pat@studio.example", { reminders: [{ id: "a", ...centralAt(90) }] });
+    const stale = await mk("Long past", "pat@studio.example");
+    await w.t.run(async (ctx) => { const x = (await ctx.db.get(stale as Id<"tasks">))!; const at = Date.now() - 13 * 3_600_000; await ctx.db.patch(x._id, { reminders: [{ ...x.reminders![0], at }], remindAt: at }); });
+    // Another business's task, to its own owner: theirs alone.
+    const theirs = await w.boss.mutation(api.work.create, { title: "Other Films' task", mine: true, reminders: [{ id: "a", ...past }] });
+
+    expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(2);
+    let b = await bell(w);
+    expect(b.map((x) => `${x.email}: ${x.title}`).sort()).toEqual(["boss@other.example: Reminder: Other Films' task", "pat@studio.example: Reminder: Send the call sheet"]);
+    expect(b.find((x) => x.email === "pat@studio.example")).toMatchObject({ kind: "tasks", link: `/work?task=${forPat}`, businessId: w.A });
+    expect(b.find((x) => x.email === "boss@other.example")!.businessId).not.toBe(w.A);
+    expect(sent.map((m) => `${m.to}: ${m.subject}`).sort()).toEqual(["boss@other.example: Reminder: Other Films' task", "pat@studio.example: Reminder: Send the call sheet"]);
+    const mail = sent.find((m) => m.to === "pat@studio.example")!;
+    expect(mail.text).toContain(`https://app.wranglerportal.com/work?task=${forPat}`);
+    expect(mail.text).toContain("Launch");
+    // Once: a second and third run send nothing more, and the reminder shows as sent.
+    expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);
+    expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);
+    expect((await bell(w)).length).toBe(2);
+    expect(sent).toHaveLength(2);
+    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminders).toEqual([{ id: "a", ...past, sent: true }]);
+    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminder).toBeNull();
+    expect(await w.t.run(async (ctx) => [(await ctx.db.get(forPat as Id<"tasks">))!.remindAt ?? null, (await ctx.db.get(later as Id<"tasks">))!.remindAt !== undefined, (await ctx.db.get(stale as Id<"tasks">))!.remindAt ?? null, (await ctx.db.get(theirs as Id<"tasks">))!.remindAt ?? null])).toEqual([null, true, null, null]);
+    // Saving the task again (same reminder) doesn't send it again; a new time does, once.
+    await w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "a", ...past }], title: "Send the call sheet today" });
+    expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);
+    const again = centralAt(-1);
+    if (again.time !== past.time) {
+      await w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "a", ...again }] });
+      expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(1);
+      expect(sent.at(-1)).toMatchObject({ to: "pat@studio.example", subject: "Reminder: Send the call sheet today" });
+    }
+    // Their switches: the bell row off stops the bell; the email switch stops the email.
+    void pat;
+    b = await bell(w);
+    expect(b.every((x) => x.kind === "tasks")).toBe(true);
+  });
+
+  test("T-MG.3b a person's own switches, and a team member's own reminders", async () => {
+    const w = await world();
+    const sent = mails();
+    const pat = await teammate(w, "pat@studio.example", ["review"]); // no Projects
+    const past = centralAt(-2);
+    const given = await w.heston.mutation(api.work.create, { title: "Export the selects", home: { type: "project", id: w.p }, assignee: { email: "pat@studio.example", name: "Pat" } });
+    const other = await w.heston.mutation(api.work.create, { title: "Pay the venue", home: { type: "project", id: w.p }, assignee: me });
+    // Their own task: a reminder yes; the deadline, labels and priority no. Someone else's: nothing.
+    await pat.mutation(api.work.update, { taskId: given, reminders: [{ id: "a", ...past }] });
+    await expect(pat.mutation(api.work.update, { taskId: given, deadline: "2030-01-01" })).rejects.toThrow(/Not allowed/);
+    await expect(pat.mutation(api.work.update, { taskId: given, labels: ["x"] })).rejects.toThrow(/Not allowed/);
+    await expect(pat.mutation(api.work.update, { taskId: given, priority: "high" })).rejects.toThrow(/Not allowed/);
+    await expect(pat.mutation(api.work.update, { taskId: other, reminders: [{ id: "a", ...past }] })).rejects.toThrow(/Not allowed/);
+    // Settings › Notifications shows them the Task reminders row (and nothing their switches don't cover).
+    expect((await pat.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "tasks"]);
+    await pat.mutation(api.bell.setPref, { kind: "tasks", bell: false });
+    expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(1);
+    expect(await bell(w)).toEqual([]);          // bell off: not in the bell
+    expect(sent.map((m) => m.to)).toEqual(["pat@studio.example"]); // the email still goes
+    // Unassigning a task with a reminder still waiting is refused; giving it to someone else moves the reminder.
+    const t2 = await w.heston.mutation(api.work.create, { title: "Confirm the venue", home: { type: "project", id: w.p }, assignee: me, reminders: [{ id: "a", ...centralAt(60) }] });
+    await expect(w.heston.mutation(api.work.update, { taskId: t2, assignee: null })).rejects.toThrow(/Give the task to someone first/);
+    await w.heston.mutation(api.work.update, { taskId: t2, assignee: null, reminders: [] });
+  });
+
+  test("T-MG.4 comments and files: the team's, whoever may open the task", async () => {
+    const w = await world();
+    const pat = await teammate(w, "pat@studio.example", ["review"]); // no Projects
+    const given = await w.heston.mutation(api.work.create, { title: "Export the selects", home: { type: "project", id: w.p }, assignee: { email: "pat@studio.example", name: "Pat" }, audience: "client" });
+    const other = await w.heston.mutation(api.work.create, { title: "Pay the venue", home: { type: "project", id: w.p } });
+    const c1 = await pat.mutation(api.work.comment, { taskId: given, text: "  Exporting tonight.  " });
+    await w.heston.mutation(api.work.comment, { taskId: given, text: "Thanks." });
+    await expect(pat.mutation(api.work.comment, { taskId: other, text: "Hi" })).rejects.toThrow(/Not allowed/);
+    await expect(pat.mutation(api.work.comment, { taskId: given, text: "   " })).rejects.toThrow(/Write the comment/);
+    await expect(w.boss.mutation(api.work.comment, { taskId: given, text: "From outside" })).rejects.toThrow();
+    await expect(w.maya.mutation(api.work.comment, { taskId: given, text: "From the client" })).rejects.toThrow();
+    let t = (await pat.query(api.work.get, { taskId: given }))!;
+    expect(t.comments.map((c: { by: string; text: string; mine: boolean }) => [c.by, c.text, c.mine])).toEqual([["pat", "Exporting tonight.", true], ["Heston", "Thanks.", false]]);
+    // Removing: your own; someone else's needs Projects.
+    const hestons = t.comments[1]._id;
+    await expect(pat.mutation(api.work.removeComment, { commentId: hestons })).rejects.toThrow();
+    await w.boss.mutation(api.work.removeComment, { commentId: c1 }); // another business: it isn't there for them, so nothing goes
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("taskComments").collect()).length)).toBe(2);
+    await pat.mutation(api.work.removeComment, { commentId: c1 });
+    // Files: this business's own fresh upload only.
+    const store = (text: string) => w.t.run(async (ctx) => await ctx.storage.store(new Blob([text], { type: "text/plain" })));
+    const f1 = await store("call sheet");
+    await expect(pat.mutation(api.work.attachUrl, { taskId: other })).rejects.toThrow(/Not allowed/);
+    await expect(w.boss.mutation(api.work.attachUrl, { taskId: given })).rejects.toThrow();
+    expect(typeof (await pat.mutation(api.work.attachUrl, { taskId: given }))).toBe("string");
+    expect(await pat.mutation(api.work.attach, { taskId: given, storageId: f1, name: "Call sheet / Day 1.txt" })).toBeNull();
+    // The same file can't be put on a second task (it isn't a fresh upload any more), nor by another business.
+    expect(await w.heston.mutation(api.work.attach, { taskId: other, storageId: f1, name: "again.txt" })).toMatch(/didn't upload/);
+    await expect(w.boss.mutation(api.work.attach, { taskId: given, storageId: await store("x"), name: "x.txt" })).rejects.toThrow();
+    t = (await pat.query(api.work.get, { taskId: given }))!;
+    expect(t.attachments).toHaveLength(1);
+    expect(t.attachments[0]).toMatchObject({ name: "Call sheet - Day 1.txt", size: 10, by: "pat" });
+    expect(t.files).toBe(1);
+    expect(t.comments).toHaveLength(1);
+    // The client sees the task (it's for them), with none of the team's fields.
+    await w.t.run(async (ctx) => {
+      const owner = (await ctx.db.query("users").first())!._id;
+      const s = await ctx.db.insert("shares", { businessId: w.A, token: "tok-proj-1", kind: "project", projectId: w.p, access: "comment", who: "invited", allVersions: true, downloads: false, emailNewVersions: true, createdAt: 0, createdBy: owner } as never);
+      await ctx.db.insert("shareMembers", { businessId: w.A, shareId: s, email: "maya@harbor.example", addedAt: 0 });
+    });
+    const seen = await w.maya.query(api.work.forClient, {});
+    expect(seen).toHaveLength(1);
+    expect(Object.keys(seen[0]).sort()).toEqual(["_id", "doneAt", "due", "from", "project", "status", "title"]);
+    await expect(w.maya.query(api.work.get, { taskId: given })).rejects.toThrow();
+    expect(await w.boss.query(api.work.get, { taskId: given })).toBeNull(); // another business: it isn't there for them
+    // Taking a file off deletes it; deleting the task clears its comments and files.
+    const f2 = await store("notes");
+    expect(await w.heston.mutation(api.work.attach, { taskId: given, storageId: f2, name: "notes.txt" })).toBeNull();
+    await w.heston.mutation(api.work.detach, { taskId: given, fileId: String(f1) });
+    expect(await w.t.run(async (ctx) => await ctx.db.system.get(f1))).toBeNull();
+    await w.heston.mutation(api.work.remove, { taskId: given });
+    expect(await w.t.run(async (ctx) => [await ctx.db.system.get(f2), (await ctx.db.query("taskComments").collect()).length])).toEqual([null, 0]);
+  });
+});

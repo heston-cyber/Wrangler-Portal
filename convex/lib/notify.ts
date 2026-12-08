@@ -40,6 +40,7 @@ export const NOTICES: Notice[] = [
   { key: "footage", side: "owner", group: "Delivery", label: "A client keeps their raw footage, or a storage year is about to renew", hint: "With the invoice draft for you to send.", kinds: ["footage_kept", "footage_renewal"] },
   { key: "footage_ended", side: "owner", group: "Delivery", label: "The keep date comes and the raw footage wasn't kept", hint: "The portal never deletes files, so this always arrives.", kinds: ["footage_ended"], always: true }, // also: Keep it never paid, and a storage invoice paid late (review fixes)
   { key: "testimonials", side: "owner", group: "Delivery", label: "A client sends a testimonial", kinds: ["testimonial"] },
+  { key: "task_reminders", side: "owner", group: "Tasks", label: "A reminder set on a task given to you", hint: "It goes only to the person the task is given to, and shows in their bell too.", kinds: ["task_reminder"] }, // D248
   { key: "owner_codes", side: "owner", group: "Your account", label: "Sign-in codes and password resets", kinds: ["code", "reset"], always: true },
 
   // ---------- to a vendor ----------
