@@ -214,7 +214,7 @@ function ProjectRow({ p, onMove }: { p: Row; onMove?: () => void }) {
   );
 }
 
-const Crumbs = ({ here }: { here: string }) => <TopBar><a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{here}</span></TopBar>;
+const Crumbs = ({ here }: { here: string }) => <TopBar><span>Manager</span><Sep /><a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{here}</span></TopBar>;
 
 export default function ProjectsHub() {
   const board = useQuery(api.homes.projectsBoard, {});
@@ -238,9 +238,9 @@ export default function ProjectsHub() {
   }, [board, view]);
   return (
     <>
-      <TopBar><span className="here">Projects</span></TopBar>
+      <TopBar><span>Manager</span><Sep /><span className="here">Projects</span></TopBar>
       <div className="wp-page hm">
-        <PageHeader title="Projects" sub="Every project, under its client or on its own." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New project</Button>} />
+        <PageHeader eyebrow="Manager" title="Projects" sub="Every project, under its client or on its own." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New project</Button>} />
         <nav className="wp-tabstrip" aria-label="Group projects">{([["client", "By client"], ["stage", "By stage"], ["list", "List"]] as [View, string][]).map(([k, l]) => <a key={k} href="#" aria-current={view === k ? "page" : undefined} onClick={(e) => { e.preventDefault(); pick(k); }}>{l}</a>)}</nav>
         <a className="nl-bar" {...linkProps("/projects/not-attached")}><Icon name="attach" size={16} /><b>Not attached</b><span className="secondary">{board ? plural(board.loose, "thing") : ""}</span><span className="sp" /><Icon name="chevron-right" size={14} /></a>
         {board === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card>

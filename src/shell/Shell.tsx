@@ -113,7 +113,7 @@ export const SUB_ICON: Record<string, IconName> = {
   "/vendors": "users", "/vendors/payments": "wallet", "/proposals/new": "plus", "/sign/new": "plus", "/proposals": "register", "/sign/docs": "register",
   "/proposals/templates": "template", "/sign/templates": "template", "/proposals/questionnaire": "questionnaire", "/sign/signature": "sign",
   "/payments/invoices": "invoice", "/payments/quotes": "quote", "/payments/subscriptions": "repeat", "/payments/plans": "layers", "/payments/products": "package", "/payments/reports": "chart",
-  "/review": "register", "/pre-pro/docs": "document", "/register": "register", "/sales": "overview", "/finances": "overview", "/budget": "chart", "/proposals/overview": "presentation", "/marketing/planner": "note", "/marketing/calendar": "calendar", "/marketing/flow": "layers", "/marketing/ideas": "star", "/marketing/kit": "template", "/marketing/threads": "mail", "/marketing/journal": "edit", "/marketing/packets": "package", "/projects/not-attached": "attach", "/creative": "overview", "/creative/locations": "map-pin", "/creative/docs": "document", "/creative/canvas": "creative", "/creative/kits": "layers", "/work": "user", "/work/all": "work", "/work/lists": "check-circle", "/work/templates": "template", "/delivery": "package", "/review/library": "video", "/production/post-pro": "overview", "/sign/overview": "overview", "/clients/overview": "overview",
+  "/review": "register", "/pre-pro/docs": "document", "/register": "register", "/sales": "overview", "/finances": "overview", "/budget": "chart", "/proposals/overview": "presentation", "/marketing/planner": "note", "/marketing/calendar": "calendar", "/marketing/flow": "layers", "/marketing/ideas": "star", "/marketing/kit": "template", "/marketing/threads": "mail", "/marketing/journal": "edit", "/marketing/packets": "package", "/projects/not-attached": "attach", "/creative": "overview", "/creative/locations": "map-pin", "/creative/docs": "document", "/creative/canvas": "creative", "/creative/kits": "layers", "/work": "flag", "/work/lists": "check", "/delivery": "package", "/review/library": "video", "/production/post-pro": "overview", "/sign/overview": "overview", "/clients/overview": "overview",
 };
 export const STAGE_ICON: Record<string, IconName> = { "Creative planning": "creative", "Pre-pro": "clipboard", "Prin-pro": "camera", "Post-pro": "scissors", Delivery: "package",
   Proposals: "presentation", Contracts: "contract", Clients: "user", Vendors: "briefcase", Payments: "invoice" };
@@ -140,19 +140,15 @@ const inPeople = (p: string) => inClients(p) || inVendors(p);
 
 // Nov 16 (How everything connects, Q133): ten items in three groups (Every day · Making the work · Running the
 // business), Settings at the foot. Every old address keeps working; the old layers' pages sit under their new items.
-const NEW_PROJECTS: Sub[] = [
-  { to: "/projects", label: "All projects", match: (p) => starts(p, "/projects") && !starts(p, "/projects/not-attached") },
-  { to: "/projects/not-attached", label: "Not attached", match: (p) => starts(p, "/projects/not-attached") },
-];
-const inNewProjects = (p: string) => starts(p, "/projects");
-// 5m Work (round 1 answers): My tasks, All tasks (with the view switch), To-do lists, Templates.
-const NEW_WORK: Sub[] = [
-  { to: "/work", label: "My tasks", match: (p) => p === "/work" || p === "/work/" },
-  { to: "/work/all", label: "All tasks", match: (p) => starts(p, "/work/all") },
+// D248 (Heston, Dec 6; S9 "Manager"): Tasks is Manager, holding To-do lists, Tasks and Projects. My tasks, All tasks and
+// Templates are tabs on the Tasks page; Not attached is a tab on Projects. Projects left the top of the menu. Every
+// address stays as it was (/work…, /projects…).
+const MANAGER: Sub[] = [
   { to: "/work/lists", label: "To-do lists", match: (p) => starts(p, "/work/lists") },
-  { to: "/work/templates", label: "Templates", match: (p) => starts(p, "/work/templates") },
+  { to: "/work", label: "Tasks", match: (p) => starts(p, "/work") && !starts(p, "/work/lists") },
+  { to: "/projects", label: "Projects", match: (p) => starts(p, "/projects") },
 ];
-const inWork = (p: string) => starts(p, "/work");
+const inManager = (p: string) => starts(p, "/work", "/projects");
 // Nov 17 (Heston, approved 09:00): Production is the hub of the pipeline, in five stages: Creative planning, Pre-pro,
 // Prin-pro, Post-pro and Delivery. Each stage's name opens its overview and folds with its arrow (Nov 11). Every address
 // stays as it was.
@@ -237,16 +233,15 @@ export const MARKETING_PAGES = [
 const MARKETING: Sub[] = MARKETING_PAGES.map(([k, label]) => ({ to: `/marketing/${k}`, label, match: (p: string) => starts(p, `/marketing/${k}`), soon: true }));
 const inMarketing = (p: string) => starts(p, "/marketing");
 
-const TAB_ORDER = ["/", "/messages", "/work", "/production/calendar"]; // D243: Dashboard, Messages, Tasks, Calendar
+const TAB_ORDER = ["/", "/messages", "/work", "/production/calendar"]; // D243: Dashboard, Messages, Manager (it opens Tasks; D248), Calendar
 export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs = 0): { main: Item[]; tabs: Item[] } {
   const tools = toolsOf(saved);
   const g = (k: ToolKey) => TOOL_GROUPS[groupOf(k)].label;
   const byKey: Record<ToolKey, Item | null> = {
     dashboard: { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/", group: g("dashboard") },
     messages: { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages", "/sent"), badge: msgs, group: g("messages") }, // Sent folds in
-    work: { to: "/work", label: "Tasks", icon: "work", match: () => false, tab: inWork, layer: NEW_WORK, layerHas: inWork, group: g("work") },
+    work: { to: "/work", label: "Manager", icon: "work", match: () => false, tab: inManager, layer: MANAGER, layerHas: inManager, group: g("work") },
     calendar: { to: "/production/calendar", label: "Calendar", icon: "calendar", match: (p) => starts(p, "/production/calendar"), group: g("calendar") },
-    projects: { to: "/projects", label: "Projects", icon: "folder", match: () => false, tab: inNewProjects, layer: NEW_PROJECTS, layerHas: inNewProjects, group: g("projects") },
     creative: { to: "/creative", label: "Creative planning", icon: "creative", match: () => false, tab: inCreative, layer: NEW_CREATIVE, layerHas: inCreative, group: g("creative") },
     prepro: { to: "/pre-pro", label: "Pre pro", icon: "clipboard", match: () => false, tab: inPrePro, layer: PRE_PRO, layerHas: inPrePro, group: g("prepro") },
     shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: inShoots, group: g("shoots") },
