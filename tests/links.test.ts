@@ -6,6 +6,8 @@
 //   L5 a subtask isn't linked; a thing isn't linked to the project it lives on
 //   L6 deleting the thing, or the project, takes its links with it
 //   L7 nothing a client reads changes when things are linked
+//   L8 (review) the client rule is exact and holds afterwards too: a thing on no client; a project moved to another
+//      client; a thing moved onto the project it was linked to; stale links are cleared and don't count
 import { beforeAll, describe, expect, test } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
@@ -179,5 +181,36 @@ describe("Manager: linking (D248 step 5)", () => {
     // A thing deleted some other way just stops showing.
     await w.t.run(async (ctx) => { await ctx.db.delete(x.cut as Id<"videos">); });
     expect(await w.heston.query(api.links.forProject, { projectId: x.holiday })).toEqual([]);
+  });
+
+  test("L8 the client rule is exact, and still holds after things move", async () => {
+    const w = await world(), x = await more(w);
+    // An invoice addressed to someone but on no client: not onto a client's project; a project with no client, yes.
+    const loose = await w.heston.mutation(api.invoices.saveDraft, { kind: "other", title: "Extra day", billTo: { name: "Maya Brooks", email: "maya@harbor.example" }, lines: [{ id: "a", description: "Extra shoot day", qty: 1, unitCents: 90000 }], dueDate: due, memo: "" });
+    await expect(w.heston.mutation(api.links.link, { projectId: x.stories, kind: "invoice", itemId: loose })).rejects.toThrow(/isn't on a client yet/);
+    await expect(w.heston.mutation(api.links.link, { projectId: x.holiday, kind: "invoice", itemId: loose })).rejects.toThrow(/isn't on a client yet/);
+    const own = await w.t.run(async (ctx) => await ctx.db.insert("projects", { businessId: w.A, name: "Reel", createdAt: 3 }));
+    await w.heston.mutation(api.links.link, { projectId: own, kind: "invoice", itemId: loose });
+    // Harbor's invoice and a task are linked to Holiday (Harbor's). Then Holiday moves to SSM.
+    const task = await w.heston.mutation(api.work.create, { title: "Grade the hero", home: { type: "project", id: w.p } });
+    await w.heston.mutation(api.links.link, { projectId: x.holiday, kind: "invoice", itemId: x.invoice });
+    await w.heston.mutation(api.links.link, { projectId: x.holiday, kind: "task", itemId: task });
+    const titles = async (p: unknown) => (await w.heston.query(api.links.forProject, { projectId: p }))!.map((l: { title: string }) => l.title).sort();
+    expect(await titles(x.holiday)).toEqual(["Draft · Final invoice", "Grade the hero"]);
+    await w.heston.mutation(api.homes.moveProject, { projectId: x.holiday, clientId: x.ssm });
+    expect(await titles(x.holiday)).toEqual(["Grade the hero"]); // Harbor's invoice no longer shows on SSM's project
+    expect(await w.heston.query(api.links.of, { kind: "invoice", itemId: x.invoice })).toEqual([]);
+    const pick = (await w.heston.query(api.links.candidates, { projectId: x.holiday, group: "Invoices" }))!;
+    expect(pick.items.find((i: { id: string }) => i.id === x.invoice)).toMatchObject({ state: "also", alsoIn: ["26127 Launch"], blocked: expect.stringMatching(/another client/) }); // not "linked" any more
+    // The task moves onto Holiday itself: it lives there now, so it isn't "linked from elsewhere" any more.
+    await w.heston.mutation(api.homes.move, { kind: "task", id: task, to: { type: "project", id: x.holiday } });
+    expect(await titles(x.holiday)).toEqual([]);
+    // The next link made on Holiday clears both stale rows, so only real links count.
+    const other = await w.heston.mutation(api.work.create, { title: "Check unpaid invoices", mine: true });
+    await w.heston.mutation(api.links.link, { projectId: x.holiday, kind: "task", itemId: other });
+    expect((await rows(w)).filter((r) => r.projectId === x.holiday).map((r) => r.itemId)).toEqual([other]);
+    // A deleted draft invoice takes its link with it.
+    await w.heston.mutation(api.invoices.deleteDraft, { invoiceId: loose });
+    expect((await rows(w)).some((r) => r.itemId === loose)).toBe(false);
   });
 });

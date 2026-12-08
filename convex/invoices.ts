@@ -2,6 +2,7 @@
 // confirm (D46: nothing sends without it): the portal then makes the invoice in the business's own Stripe account
 // (its connected account), gives it the business's next number (D52) and finalizes it. Stripe holds the money from
 // then on; the Connect webhook keeps this copy in step. The client's page, Pay and the email: invoicePay.ts.
+import { dropLinksOf } from "./lib/links";
 import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
@@ -299,6 +300,7 @@ export const deleteDraft = mutation({
     if (i.status !== "draft") throw new ConvexError("Only a draft can be deleted. Void a sent invoice instead.");
     if (i.storageId) await storageDropped(ctx, i, "deleted"); // Phase 5: a storage draft deleted goes back to not kept
     if (i.deliveryId) await deliveryDropped(ctx, i); // Q6
+    await dropLinksOf(ctx, "invoice", i._id); // D248: its links go with it
     await ctx.db.delete(i._id);
     return null;
   },

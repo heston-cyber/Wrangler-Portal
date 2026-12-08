@@ -34,6 +34,7 @@ export const GROUP_OF: Record<LinkKind, LinkGroup> = {
   invoice: "Invoices", shoot: "Shoots", shotList: "Shoots", brief: "Forms", fileRequest: "Forms", canvas: "Canvas",
 };
 const NOUN: Record<LinkKind, string> = { task: "Task", todoList: "To-do list", cut: "Cut", creativeDoc: "Creative doc", proposal: "Proposal", quote: "Quote", estimate: "Estimate", invoice: "Invoice", shoot: "Shoot day", shotList: "Shot list", brief: "Kickoff brief", fileRequest: "File request", canvas: "Canvas" };
+export const MAX_LINKS = 200;
 const kindArg = v.union(...LINK_KINDS.map((k) => v.literal(k)));
 
 /** The table and the switch for each kind (a cut is a video in Review; the rest are homes.ts's kinds). */
@@ -45,6 +46,8 @@ async function thing(ctx: Ctx, k: LinkKind, itemId: string): Promise<Row | null>
   const id = ctx.db.normalizeId(defOf(k).table, itemId);
   return id ? ((await ctx.db.get(id)) as Row | null) : null;
 }
+/** Kinds whose rows are big, or whose name needs a second read. */
+const HEAVY = new Set<LinkKind>(["canvas", "todoList", "creativeDoc", "proposal"]);
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** What a thing is called, where it lives and whose it is. */
 async function describe(ctx: Ctx, k: LinkKind, d: Row, memo: Map<string, unknown> = new Map()) {
@@ -87,8 +90,21 @@ async function projectOf(ctx: Ctx, projectId: string): Promise<Doc<"projects">> 
 function refusal(k: LinkKind, d: Row, info: { projectId: Id<"projects"> | null; clientId: Id<"clients"> | null }, p: Doc<"projects">): string | null {
   if (k === "task" && d.parentId) return "A subtask goes where its task goes.";
   if (info.projectId === p._id) return "It's already on this project.";
-  if (bound(k, d) && info.clientId && info.clientId !== (p.clientId ?? null)) return "It belongs to another client, so it only links to that client's projects.";
+  // Review (Dec 8): exact, both ways. Something addressed to someone but on no client yet (an invoice with only a
+  // "bill to") only links to a project with no client; put it on its client first.
+  if (bound(k, d) && (info.clientId ?? null) !== (p.clientId ?? null)) return info.clientId ? "It belongs to another client, so it only links to that client's projects." : "It's addressed to someone but isn't on a client yet: put it on its client first.";
   return null;
+}
+/** A link as it stands NOW (review, Dec 8): the rules are checked again on every read, so a link made when it was
+ *  allowed stops showing if the project or the thing has since moved to another client, been sent to one, or the thing
+ *  has moved onto this very project. Returns what to show, or null. */
+async function live(ctx: Ctx, l: Doc<"links">, p: Doc<"projects">, memo: Map<string, unknown>) {
+  const k = l.kind as LinkKind;
+  if (!LINK_KINDS.includes(k)) return null;
+  const d = await thing(ctx, k, l.itemId);
+  if (!d) return null;
+  const info = await describe(ctx, k, d, memo);
+  return refusal(k, d, info, p) ? null : { k, d, info };
 }
 const linkRow = (ctx: Ctx, p: Id<"projects">, k: LinkKind, itemId: string) =>
   ctx.db.query("links").withIndex("by_project", (q) => q.eq("projectId", p).eq("kind", k).eq("itemId", itemId)).first();
@@ -107,7 +123,12 @@ export const link = mutation({
     const no = refusal(k, d, info, p);
     if (no) throw new ConvexError(no);
     if (await linkRow(ctx, p._id, k, d._id)) return null;
-    if ((await ctx.db.query("links").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()).length >= 500) throw new ConvexError("A project holds up to 500 linked items.");
+    // Links that no longer hold (the thing is gone, or it or the project has changed client since) are cleared here, so
+    // the cap counts only what's really linked.
+    const memo = new Map<string, unknown>();
+    let n = 0;
+    for (const l of await ctx.db.query("links").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) { if (await live(ctx, l, p, memo)) n++; else await ctx.db.delete(l._id); }
+    if (n >= MAX_LINKS) throw new ConvexError(`A project holds up to ${MAX_LINKS} linked items.`);
     await ctx.db.insert("links", { projectId: p._id, kind: k, itemId: d._id, by: me.name?.trim() || me.email, createdAt: Date.now() });
     await audit(ctx, { kind: "moved", text: `Linked ${NOUN[k].toLowerCase()} "${info.title}" to ${label(p)} (it stays where it lives)`, link: `/projects/${p._id}` });
     return null;
@@ -140,15 +161,16 @@ export const forProject = query({
     if (!p) return null;
     const seen = new Map<Perm, boolean>();
     const out: Array<{ kind: LinkKind; group: LinkGroup; id: string; title: string; sub: string | null; livesOn: string | null; livesOnId: Id<"projects"> | null; by: string; at: number }> = [];
-    for (const l of await ctx.db.query("links").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) {
+    const memo = new Map<string, unknown>();
+    for (const l of await ctx.db.query("links").withIndex("by_project", (q) => q.eq("projectId", p._id)).take(MAX_LINKS + 50)) {
       const k = l.kind as LinkKind;
       if (!LINK_KINDS.includes(k)) continue;
       const perm = defOf(k).perm;
       if (!seen.has(perm)) seen.set(perm, await can(ctx, perm));
       if (!seen.get(perm)) continue;
-      const d = await thing(ctx, k, l.itemId);
-      if (!d) continue; // deleted since
-      const info = await describe(ctx, k, d);
+      const ok = await live(ctx, l, p, memo);
+      if (!ok) continue; // deleted since, or no longer allowed here
+      const { d, info } = ok;
       out.push({ kind: k, group: GROUP_OF[k], id: d._id, title: info.title, sub: info.sub, livesOn: info.project, livesOnId: info.projectId, by: l.by, at: l.createdAt });
     }
     return out.sort((x, y) => LINK_GROUPS.indexOf(x.group) - LINK_GROUPS.indexOf(y.group) || y.at - x.at);
@@ -166,16 +188,25 @@ export const candidates = query({
     const q = (a.q ?? "").trim().toLowerCase().slice(0, 80);
     const groups = new Set<LinkGroup>();
     const out: Array<{ kind: LinkKind; group: LinkGroup; id: string; title: string; sub: string | null; state: "here" | "linked" | "also" | "none"; alsoIn: string[]; blocked: string | null }> = [];
-    const per = new Map<LinkGroup, number>();
     const memo = new Map<string, unknown>();
+    const one = !!a.group && a.group !== "All";
     for (const k of LINK_KINDS) {
       const g = GROUP_OF[k];
       if (!(await can(ctx, defOf(k).perm))) continue;
       groups.add(g);
-      if (a.group && a.group !== "All" && a.group !== g) continue;
-      const rows = ((await ctx.db.query(defOf(k).table).order("desc").take(300)) as Row[]).filter((d) => !(k === "task" && (d.parentId || d.status === "done")) && d.status !== "cancelled" && d.status !== "void");
+      if (one && a.group !== g) continue;
+      // Review (Dec 8): bounded reads. Only the chosen group's kinds are read; the newest of each kind, fewer for the
+      // kinds whose rows are big (a canvas, a to-do list) or need a second read for their name (a creative doc, a
+      // proposal). Each kind gets its own share of the list, so one kind can't crowd out another.
+      const heavy = HEAVY.has(k);
+      const scan = q ? (heavy ? 40 : one ? 200 : 100) : heavy ? 12 : one ? 60 : 24;
+      const show = one ? 15 : 4;
+      let shown = 0;
+      const rows = ((await ctx.db.query(defOf(k).table).order("desc").take(scan)) as Row[]).filter((d) => !(k === "task" && (d.parentId || d.status === "done")) && d.status !== "cancelled" && d.status !== "void");
       for (const d of rows) {
-        if ((per.get(g) ?? 0) >= (a.group && a.group !== "All" ? 30 : 6)) break;
+        if (shown >= show) break;
+        // A name that's on the row itself is checked before anything else is read for it.
+        if (q && !heavy && k !== "shoot" && k !== "shotList" && !`${String(d.title ?? d.name ?? "")} ${String(d.number ?? "")} ${NOUN[k]}`.toLowerCase().includes(q) && !d.projectId && !d.shootId) continue;
         const info = await describe(ctx, k, d, memo);
         if (q && !`${info.title} ${info.sub ?? ""} ${info.project ?? ""}`.toLowerCase().includes(q)) continue;
         const links = await ctx.db.query("links").withIndex("by_item", (x) => x.eq("kind", k).eq("itemId", d._id)).collect();
@@ -183,8 +214,9 @@ export const candidates = query({
         const others: string[] = [];
         if (info.project && !here) others.push(info.project);
         for (const l of links) { if (l.projectId === p._id) continue; const o = await ctx.db.get(l.projectId); if (o) others.push(label(o)); }
-        out.push({ kind: k, group: g, id: d._id, title: info.title, sub: info.sub ? `${NOUN[k]} · ${info.sub}` : NOUN[k], state: here ? "here" : linked ? "linked" : others.length ? "also" : "none", alsoIn: [...new Set(others)].slice(0, 3), blocked: here || linked ? null : refusal(k, d, info, p) });
-        per.set(g, (per.get(g) ?? 0) + 1);
+        const no = here ? null : refusal(k, d, info, p);
+        out.push({ kind: k, group: g, id: d._id, title: info.title, sub: info.sub ? `${NOUN[k]} · ${info.sub}` : NOUN[k], state: here ? "here" : linked && !no ? "linked" : others.length ? "also" : "none", alsoIn: [...new Set(others)].slice(0, 3), blocked: no });
+        shown++;
       }
     }
     return { project: label(p), groups: LINK_GROUPS.filter((g) => groups.has(g)), items: out };
@@ -201,7 +233,8 @@ export const of = query({
     const d = await thing(ctx, k, a.itemId);
     if (!d) return [];
     const out: Array<{ projectId: Id<"projects">; label: string }> = [];
-    for (const l of await ctx.db.query("links").withIndex("by_item", (x) => x.eq("kind", k).eq("itemId", d._id)).collect()) { const p = await ctx.db.get(l.projectId); if (p) out.push({ projectId: p._id, label: label(p) }); }
+    const memo = new Map<string, unknown>();
+    for (const l of await ctx.db.query("links").withIndex("by_item", (x) => x.eq("kind", k).eq("itemId", d._id)).take(100)) { const p = await ctx.db.get(l.projectId); if (p && (await live(ctx, l, p, memo))) out.push({ projectId: p._id, label: label(p) }); }
     return out.sort((x, y) => x.label.localeCompare(y.label));
   },
 });

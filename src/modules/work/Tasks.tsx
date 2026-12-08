@@ -571,7 +571,7 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
               {canLink && !t.home && <button type="button" className="mg-val add" onClick={() => setMoving(true)}><Icon name="plus" size={12} />Give it a home</button>}
               {canLink && (() => { const left = (projects ?? []).filter((p) => p.type === "project" && p.id !== t.project?._id && !(also ?? []).some((a) => a.projectId === p.id)); return left.length > 0 && (
                 <Menu label="Link to another project" trigger={(p) => <button type="button" className="mg-val add" {...p}><Icon name="plus" size={12} />Link to another</button>}>
-                  {left.slice(0, 30).map((p) => <MenuItem key={p.id} icon={<Icon name="folder" size={16} />} onSelect={() => void linkTo({ projectId: p.id, kind: "task", itemId: taskId }).then(() => show(`Linked to ${p.name}. It still lives where it was.`), (e) => show(errLine(e)))}>{p.name}</MenuItem>)}
+                  {left.slice(0, 60).map((p) => <MenuItem key={p.id} icon={<Icon name="folder" size={16} />} onSelect={() => void linkTo({ projectId: p.id, kind: "task", itemId: taskId }).then(() => show(`Linked to ${p.name}. It still lives where it was.`), (e) => show(errLine(e)))}>{p.name}</MenuItem>)}
                 </Menu>
               ); })()}
             </span>)}
