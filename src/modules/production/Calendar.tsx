@@ -6,6 +6,7 @@
 // snap; click an empty slot to add. The keyboard way to do the same is Edit (every event is a button). Phones use Edit.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { TaskPanel } from "../work/Tasks";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -24,7 +25,7 @@ import {
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 type View = "month" | "week" | "agenda";
 type Span = { date: string; endDate: string; start?: string; end?: string };
-type Layers = { shoots: boolean; dates: boolean };
+type Layers = { shoots: boolean; dates: boolean; tasks: boolean };
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } },
@@ -44,7 +45,7 @@ const at = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", 
 const spanText = (s: { date: string; endDate: string; start?: string | null; end?: string | null }) =>
   `${dayShort(s.date)}${s.endDate !== s.date ? ` – ${dayShort(s.endDate)}` : ""}${s.start ? ` · ${clock(s.start)}${s.end ? ` – ${clock(s.end)}` : ""}` : ""}`;
 const timeText = (x: Item) => (x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
-const colorVar = (c: Item["color"]) => (c === "shoot" ? "var(--cal-shoot)" : c === "date" ? "var(--cal-date)" : `var(--cal-${Number(c) % 8})`);
+const colorVar = (c: Item["color"]) => (c === "shoot" ? "var(--cal-shoot)" : c === "date" ? "var(--cal-date)" : c === "task" ? "var(--border-heavy)" : `var(--cal-${Number(c) % 8})`);
 
 /** Everything on the calendar, as one list. */
 function toItems(d: Data, layers: Layers): Item[] {
@@ -57,6 +58,11 @@ function toItems(d: Data, layers: Layers): Item[] {
   if (layers.dates) for (const x of d.dates) {
     out.push({ key: `d:${x.projectId}:${x.label}:${x.date}`, kind: "date", title: `Edit dates · ${x.project}`, date: x.date, endDate: x.date, start: null, end: null, color: "date",
       where: null, source: "Portal", guests: [], canDrag: true, ref: { projectId: x.projectId, label: x.label } });
+  }
+  // D248 step 8: tasks by their date (and their deadline, when it's another day), with the priority ring.
+  if (layers.tasks) for (const t of d.tasks ?? []) {
+    out.push({ key: `t:${t._id}:${t.deadline ? "dl" : "d"}`, kind: "task", title: t.deadline ? `Deadline · ${t.title}` : t.title, date: t.date, endDate: t.date, start: null, end: null, color: "task",
+      where: null, source: "Portal", guests: [], canDrag: false, prio: t.priority, ref: { taskId: t._id } });
   }
   for (const e of d.events) {
     const cal = names.get(e.calendarId);
@@ -73,7 +79,9 @@ export default function CalendarPage() {
   const [view, setViewRaw] = useState<View>(() => store.get<View>("wp.cal.view", "month"));
   const setView = (v: View) => { setViewRaw(v); store.set("wp.cal.view", v); };
   const [anchor, setAnchor] = useState(() => nowLocal().date);
-  const [layers, setLayersRaw] = useState<Layers>(() => store.get("wp.cal.layers", { shoots: true, dates: true }));
+  const [layers, setLayersRaw] = useState<Layers>(() => ({ shoots: true, dates: true, tasks: true, ...store.get<Partial<Layers>>("wp.cal.layers", {}) }));
+  const [task, setTask] = useState<string | null>(null); // D248 step 8: a task opens beside the calendar
+  const [taskToast, taskSay] = useToast();
   const setLayers = (l: Layers) => { setLayersRaw(l); store.set("wp.cal.layers", l); };
   const [expanded, setExpanded] = useState(false);
   const [picked, setPicked] = useState(() => nowLocal().date); // the phone month's selected day
@@ -110,7 +118,7 @@ export default function CalendarPage() {
     </div>
   );
   const newEvent = <Button variant="primary" disabled={d !== undefined && !canAdd} onClick={() => setForm({ init: {} })}>New event</Button>;
-  const openItem = (item: Item, el: HTMLElement | null) => setOpen({ item, rect: el?.getBoundingClientRect() ?? null });
+  const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
   const add = (date: string, start?: string) => { if (canAdd) setForm({ init: { date, endDate: date, ...(start ? { start, end: toHHMM(Math.min(toMin(start) + 60, 23 * 60 + 59)) } : {}) } }); };
 
   const body = (dragOn: boolean) => d === undefined ? <Card label="Loading"><SkeletonRows n={6} /></Card>
@@ -124,7 +132,7 @@ export default function CalendarPage() {
     <>
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className="wp-page cal">
-        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : view === "week" ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots and edit dates, and your Google Calendars, in one place."} actions={newEvent} />
+        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : view === "week" ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={newEvent} />
         {d && d.conn.state === "disconnected" && <Disconnected />}
         {narrow ? <>
           <div className="cal-phone-bar">{views}</div>
@@ -162,6 +170,7 @@ export default function CalendarPage() {
           {body(true)}
           {moves.node}
         </div>, document.body)}
+      {task && <TaskPanel taskId={task} onClose={() => setTask(null)} show={taskSay} />}{taskToast}
       {open && <Popover item={open.item} rect={open.rect} d={d} narrow={narrow} onClose={() => setOpen(null)}
         onEdit={() => { const it = open.item; setOpen(null); if (it.kind === "shoot") setEditShoot(it); else if (it.kind === "event") setForm({ edit: it }); }} />}
       {form && <EventForm data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} />}
@@ -304,10 +313,10 @@ function NotifyDialog({ title, added, removed, kept, timeChanged, onCancel, onSa
 
 function Chip({ x, onOpen, drag, ghost, onPointerDown }: { x: Item; onOpen: (x: Item, el: HTMLElement) => void; drag?: boolean; ghost?: boolean; onPointerDown?: (e: React.PointerEvent) => void }) {
   return (
-    <button type="button" className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
+    <button type="button" className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${x.kind === "task" ? ` task p-${x.prio ?? "none"}` : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
       onClick={(e) => { if (!drag) onOpen(x, e.currentTarget); }} onPointerDown={onPointerDown} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}`}
       onKeyDown={(e) => { if (drag && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(x, e.currentTarget); } }}>
-      {x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}
+      {x.kind === "task" ? <><i className="ring" aria-hidden /><span className="tt">{x.title}</span></> : <>{x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}</>}
     </button>
   );
 }
@@ -475,7 +484,7 @@ function AgendaRows({ items, onOpen, empty }: { items: Item[]; onOpen: (x: Item,
   if (!items.length) return <p className="secondary cal-empty">{empty ?? "Nothing on."}</p>;
   return <>{items.map((x) => (
     <button key={x.key} type="button" className="cal-arow" onClick={(e) => onOpen(x, e.currentTarget)}>
-      <Icon name={x.kind === "shoot" ? "video" : "calendar"} size={20} />
+      <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : "calendar"} size={20} />
       <span className="t"><b>{x.title}</b>
         <small>{[x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : "Portal"].filter(Boolean).join(" · ")}</small></span>
       <Icon name="chevron-right" size={16} />
@@ -531,6 +540,7 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
       <div className="cal-eyebrow">In the portal</div>
       <div className="cal-layer"><i style={{ background: "var(--cal-shoot)" }} />Shoots<Eye on={layers.shoots} label="shoots" onChange={(on) => setLayers({ ...layers, shoots: on })} /></div>
       <div className="cal-layer"><i style={{ background: "var(--cal-date)" }} />Edit dates<Eye on={layers.dates} label="edit dates" onChange={(on) => setLayers({ ...layers, dates: on })} /></div>
+      <div className="cal-layer"><i className="ring" />Tasks<Eye on={layers.tasks} label="tasks" onChange={(on) => setLayers({ ...layers, tasks: on })} /></div>
       {cals.length > 0 && <>
         <div className="cal-eyebrow">Google Calendar</div>
         {cals.map((c) => (

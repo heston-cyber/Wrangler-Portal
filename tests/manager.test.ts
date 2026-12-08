@@ -10,6 +10,8 @@
 //          the same business and never to another's
 //   T-MG.6 a project's finished state (step 7): Mark done and Open again; a done project leaves the Clients menu and
 //          is marked in Projects; nothing else on it changes; not for a client, an Editor or another business
+//   T-MG.7 the Calendar's Tasks calendar (step 8): open tasks by Date and by Deadline; every task with Projects, only
+//          your own without it; never another business's
 //   T-MG.4 comments and files are the team's: whoever may open the task; never another business; never in the
 //          client's or a vendor's view; deleting the task clears them
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -353,5 +355,25 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     await w.heston.mutation(api.projects.setDone, { projectId: w.p, done: false });
     expect(await names()).toEqual(["26127 Launch"]);
     expect((await w.heston.query(api.projects.page, { projectId: w.p }))!.doneAt).toBeNull();
+  });
+
+  test("T-MG.7 the Calendar's Tasks calendar", async () => {
+    const w = await world();
+    const a = await w.heston.mutation(api.work.create, { title: "Send the call sheet", mine: true, due: "2030-03-04", deadline: "2030-03-06", priority: "high" });
+    await w.heston.mutation(api.work.create, { title: "Same day both", mine: true, due: "2030-03-05", deadline: "2030-03-05" });
+    await w.heston.mutation(api.work.create, { title: "Out of range", mine: true, due: "2030-05-01" });
+    const done = await w.heston.mutation(api.work.create, { title: "Done already", mine: true, due: "2030-03-04" });
+    await w.heston.mutation(api.work.done, { taskId: done, done: true });
+    await w.heston.mutation(api.work.create, { title: "Sub", parentId: a, due: "2030-03-04" });
+    await w.heston.mutation(api.work.create, { title: "Pat's own", home: { type: "project", id: w.p }, assignee: { email: "pat@studio.example", name: "Pat" }, due: "2030-03-07" });
+    await w.boss.mutation(api.work.create, { title: "Other Films' task", mine: true, due: "2030-03-04" });
+    const range = { from: "2030-03-01", to: "2030-03-31" };
+    const got = (await w.heston.query(api.calendarSync.range, range)).tasks.map((t: { title: string; date: string; deadline: boolean; priority: string }) => `${t.date} ${t.title}${t.deadline ? " (deadline)" : ""} ${t.priority}`).sort();
+    expect(got).toEqual(["2030-03-04 Send the call sheet high", "2030-03-05 Same day both none", "2030-03-06 Send the call sheet (deadline) high", "2030-03-07 Pat's own none"]);
+    // Shoots without Projects: the calendar opens, with only the tasks given to them.
+    const pat = await teammate(w, "pat@studio.example", ["shoots"]);
+    expect((await pat.query(api.calendarSync.range, range)).tasks.map((t: { title: string }) => t.title)).toEqual(["Pat's own"]);
+    expect((await w.boss.query(api.calendarSync.range, range)).tasks.map((t: { title: string }) => t.title)).toEqual(["Other Films' task"]);
+    await expect(w.maya.query(api.calendarSync.range, range)).rejects.toThrow();
   });
 });

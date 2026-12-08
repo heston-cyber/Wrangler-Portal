@@ -4,6 +4,7 @@
 // /q/<token>, where they accept or decline (D80) with their typed name, recorded with the time, IP and device (the
 // same way signing records a signer). Nothing converts or moves on its own (D84): the owner is asked to move the card
 // to Quoted, and, once accepted, whether to draft a contract, an invoice (deposit or full total, D87), both or neither.
+import { dropLinksOf } from "./lib/links";
 import { keepItem, itemV } from "./lib/libraryItems";
 import { action, httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
@@ -194,6 +195,7 @@ export const deleteDraft = mutation({
     const q = await ctx.db.get(quoteId);
     if (!q) throw new ConvexError("That quote isn't here.");
     if (q.status !== "draft") throw new ConvexError("Only drafts can be deleted. Void a sent quote instead.");
+    await dropLinksOf(ctx, "quote", quoteId); // D248: its links go with it
     await ctx.db.delete(quoteId);
     return null;
   },

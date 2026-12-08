@@ -2,6 +2,7 @@
 // tags and actions; tabs Overview · Cuts · Documents · Delivery (Invoices arrive with Part B). Overview holds the
 // stage bar, next step, cuts with their rounds, key dates, rounds, documents, final delivery and people.
 import { lazy, Suspense, useState } from "react";
+import { LinkedItems } from "./Links";
 import { errLine } from "../../ui/hold";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -389,7 +390,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
   const [homeMove, setHomeMove] = useState(false);
   const [dialog, setDialog] = useState<"rounds" | "next" | "dates" | "files" | "share" | null>(null);
   const [postDefault, setPostDefault] = useState(true);
-  const { perms } = usePerms(); // Phase 5e: a team member's tabs and cards follow their switches
+  const { perms, role } = usePerms(); // Phase 5e: a team member's tabs and cards follow their switches
   const pay = useQuery(api.payments.settings, perms.payments ? {} : "skip");
   const payOn = !!pay?.stripe && perms.payments; // Phase 2 Part B: the Invoices tab once Stripe is connected
   const setTab = (k: ProjectTab) => navigate(`/projects/${projectId}${k === "overview" ? "" : `?tab=${k}`}`);
@@ -427,6 +428,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
           <Tabs label="Project" value={tab} onChange={setTab} items={projectTabsFor(perms, !!pay?.stripe).map((t) => ({ ...t, ...(t.key === "cuts" ? { count: page.videos.length } : t.key === "documents" ? { count: page.documents.length } : {}) }))} />
         </div>
         {tab === "overview" && <Overview page={page} onMove={setMoving} onRounds={() => setDialog("rounds")} onNext={() => setDialog("next")} onDates={() => setDialog("dates")} postDefault={postDefault} setPostDefault={setPostDefault} goTab={setTab} onAddFiles={() => setDialog("files")} />}
+        {tab === "overview" && perms.projects && role !== "editor" && <LinkedItems projectId={projectId} show={show} />}
         {tab === "tasks" && perms.projects && <Suspense fallback={null}><ProjectTasks projectId={projectId} show={show} /></Suspense>}
         {tab === "cuts" && <div className="pj-cutsTab"><Projects projectId={projectId} embedded /></div>}
         {tab === "documents" && <Documents page={page} />}

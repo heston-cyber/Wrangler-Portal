@@ -479,8 +479,14 @@ const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math
 
 export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: () => void; show: (t: string) => void }) {
   const t = useQuery(api.work.get, { taskId });
-  const { perms } = usePerms();
+  const { perms, role } = usePerms();
   const people = useQuery(api.work.people, perms.projects ? { taskId } : "skip");
+  // D248 step 5: the other projects this task also shows on (it still lives in one place).
+  const canLink = perms.projects && role !== "editor";
+  const also = useQuery(api.links.of, canLink ? { kind: "task", itemId: taskId } : "skip");
+  const projects = useQuery(api.homes.places, canLink ? { kind: "task" } : "skip");
+  const linkTo = useMutation(api.links.link);
+  const unlinkFrom = useMutation(api.links.unlink);
   const update = useMutation(api.work.update);
   const done = useMutation(api.work.done);
   const create = useMutation(api.work.create);
@@ -561,7 +567,13 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
             {!t.parentId && row("Linked to", <span className="mg-stack">
               {t.home ? <HomeBit home={t.home} /> : <span className="mg-home none"><Icon name="folder" size={14} /><span>Not attached</span></span>}
               {t.project && t.home?.type !== "project" && <HomeBit home={{ type: "project", id: t.project._id, name: t.project.label }} />}
-              {canEdit && <button type="button" className="mg-val add" onClick={() => setMoving(true)}><Icon name="plus" size={12} />{t.home ? "Move to another" : "Link to a project or client"}</button>}
+              {(also ?? []).map((p) => <span key={p.projectId} className="mg-val still also"><Icon name="attach" size={14} /><a {...linkProps(`/projects/${p.projectId}`)}>{p.label}</a><button type="button" className="x" aria-label={`Unlink from ${p.label}`} onClick={() => void unlinkFrom({ projectId: p.projectId, kind: "task", itemId: taskId }).catch((e) => show(errLine(e)))}><Icon name="close" size={12} /></button></span>)}
+              {canLink && !t.home && <button type="button" className="mg-val add" onClick={() => setMoving(true)}><Icon name="plus" size={12} />Give it a home</button>}
+              {canLink && (() => { const left = (projects ?? []).filter((p) => p.type === "project" && p.id !== t.project?._id && !(also ?? []).some((a) => a.projectId === p.id)); return left.length > 0 && (
+                <Menu label="Link to another project" trigger={(p) => <button type="button" className="mg-val add" {...p}><Icon name="plus" size={12} />Link to another</button>}>
+                  {left.slice(0, 60).map((p) => <MenuItem key={p.id} icon={<Icon name="folder" size={16} />} onSelect={() => void linkTo({ projectId: p.id, kind: "task", itemId: taskId }).then(() => show(`Linked to ${p.name}. It still lives where it was.`), (e) => show(errLine(e)))}>{p.name}</MenuItem>)}
+                </Menu>
+              ); })()}
             </span>)}
             {!t.parentId && row("Who sees it", <span className="mg-stack"><label className="mg-val sel"><Icon name="users" size={14} />
               <select disabled={!canEdit} aria-label="Who sees it" value={t.audience} onChange={(e) => { const v = e.target.value as "team" | "client" | "vendor"; if (v === "vendor" && !t.vendor) { const first = people?.vendors[0]; if (!first) { show("Add a vendor first."); return; } up({ audience: v, vendorId: first._id as Id<"vendors"> }); } else up({ audience: v }); }}>

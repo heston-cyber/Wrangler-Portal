@@ -6820,7 +6820,44 @@
      "wrap": "16:00"
     }
    ],
-   "today": "2026-10-29"
+   "today": "2026-10-29",
+   "tasks": [
+    {
+     "_id": "t2",
+     "title": "Send the Harbor Coffee call sheet",
+     "priority": "high",
+     "date": "2026-11-17",
+     "deadline": false
+    },
+    {
+     "_id": "t3",
+     "title": "Confirm Day 2 crew call times",
+     "priority": "medium",
+     "date": "2026-11-19",
+     "deadline": false
+    },
+    {
+     "_id": "t4",
+     "title": "Approve the colour pass v2",
+     "priority": "medium",
+     "date": "2026-11-20",
+     "deadline": false
+    },
+    {
+     "_id": "t5",
+     "title": "Draft interview questions",
+     "priority": "low",
+     "date": "2026-11-21",
+     "deadline": false
+    },
+    {
+     "_id": "t6",
+     "title": "Check unpaid invoices",
+     "priority": "none",
+     "date": "2026-11-23",
+     "deadline": false
+    }
+   ]
   },
   "calendarSync.linkOptions": {
    "projects": [
@@ -19236,7 +19273,134 @@
     "name": "26127 Harbor Coffee Launch",
     "sub": "Harbor Coffee"
    }
-  ]
+  ],
+  "links.forProject": [
+   {
+    "kind": "task",
+    "group": "Tasks",
+    "id": "t6",
+    "title": "Check unpaid invoices",
+    "sub": "To do",
+    "livesOn": null,
+    "livesOnId": null,
+    "by": "Heston Hill",
+    "at": 1794900000000
+   },
+   {
+    "kind": "cut",
+    "group": "Cuts",
+    "id": "v9",
+    "title": "Holiday teaser",
+    "sub": null,
+    "livesOn": "26131 Harbor Coffee Holiday",
+    "livesOnId": "kitproj2",
+    "by": "Heston Hill",
+    "at": 1794900000000
+   },
+   {
+    "kind": "proposal",
+    "group": "Documents",
+    "id": "pr2",
+    "title": "P-0012 \u00b7 Harbor Coffee Holiday",
+    "sub": "Sent",
+    "livesOn": "26131 Harbor Coffee Holiday",
+    "livesOnId": "kitproj2",
+    "by": "Heston Hill",
+    "at": 1794900000000
+   }
+  ],
+  "links.candidates": {
+   "project": "26127 Harbor Coffee Launch",
+   "groups": [
+    "Tasks",
+    "To-do lists",
+    "Cuts",
+    "Documents",
+    "Invoices",
+    "Shoots",
+    "Forms",
+    "Canvas"
+   ],
+   "items": [
+    {
+     "kind": "cut",
+     "group": "Cuts",
+     "id": "v1",
+     "title": "Harbor Coffee \u00b7 Hero film",
+     "sub": "Cut",
+     "state": "here",
+     "alsoIn": [],
+     "blocked": null
+    },
+    {
+     "kind": "cut",
+     "group": "Cuts",
+     "id": "v9",
+     "title": "Holiday teaser",
+     "sub": "Cut",
+     "state": "linked",
+     "alsoIn": [
+      "26131 Harbor Coffee Holiday"
+     ],
+     "blocked": null
+    },
+    {
+     "kind": "proposal",
+     "group": "Documents",
+     "id": "pr2",
+     "title": "P-0012 \u00b7 Harbor Coffee Holiday",
+     "sub": "Proposal \u00b7 Sent",
+     "state": "also",
+     "alsoIn": [
+      "26131 Harbor Coffee Holiday"
+     ],
+     "blocked": null
+    },
+    {
+     "kind": "creativeDoc",
+     "group": "Documents",
+     "id": "cd1",
+     "title": "Launch film treatment",
+     "sub": "Creative doc \u00b7 Treatment",
+     "state": "none",
+     "alsoIn": [],
+     "blocked": null
+    },
+    {
+     "kind": "invoice",
+     "group": "Invoices",
+     "id": "in3",
+     "title": "WRNGLR-0051 \u00b7 Deposit",
+     "sub": "Invoice \u00b7 Open",
+     "state": "also",
+     "alsoIn": [
+      "26140 Hospital stories"
+     ],
+     "blocked": "It belongs to another client, so it only links to that client's projects."
+    },
+    {
+     "kind": "brief",
+     "group": "Forms",
+     "id": "b1",
+     "title": "Kickoff brief",
+     "sub": "Kickoff brief \u00b7 Submitted",
+     "state": "here",
+     "alsoIn": [],
+     "blocked": null
+    },
+    {
+     "kind": "task",
+     "group": "Tasks",
+     "id": "t6",
+     "title": "Check unpaid invoices",
+     "sub": "Task \u00b7 To do",
+     "state": "none",
+     "alsoIn": [],
+     "blocked": null
+    }
+   ]
+  },
+  "links.of": []
  },
  "client": {
   "users.me": {
@@ -22548,7 +22712,8 @@
    "dates": [],
    "events": [],
    "shoots": [],
-   "today": "2026-10-29"
+   "today": "2026-10-29",
+   "tasks": []
   },
   "calendarSync.linkOptions": {
    "projects": [],

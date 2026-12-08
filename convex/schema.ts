@@ -1811,6 +1811,16 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]),
+  // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
+  // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
+  links: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    projectId: v.id("projects"),
+    kind: v.string(),                             // links.ts LINK_KINDS
+    itemId: v.string(),
+    by: v.string(),
+    createdAt: v.number(),
+  }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]),
   // D248 (Dec 8): comments on a task, the team's own (never shown to a client or vendor).
   taskComments: defineTable({
     businessId: v.optional(v.id("businesses")),

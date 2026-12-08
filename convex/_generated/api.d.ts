@@ -100,6 +100,7 @@ import type * as fileRequests from "../fileRequests.js";
 import type * as finalTest from "../finalTest.js";
 import type * as http from "../http.js";
 import type * as library from "../library.js";
+import type * as links from "../links.js";
 import type * as mcp from "../mcp.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_demo from "../lib/demo.js";
@@ -181,6 +182,7 @@ import type * as messages from "../messages.js";
 import type * as migrations from "../migrations.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
+import type * as lib_links from "../lib/links.js";
 import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
 
@@ -283,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   finalTest: typeof finalTest;
   http: typeof http;
   library: typeof library;
+  links: typeof links;
   mcp: typeof mcp;
   "lib/access": typeof lib_access;
   "lib/demo": typeof lib_demo;
@@ -338,6 +341,7 @@ declare const fullApi: ApiFromModules<{
   migrations: typeof migrations;
   "lib/functions": typeof lib_functions;
   "lib/tenancy": typeof lib_tenancy;
+  "lib/links": typeof lib_links;
   "lib/tasks": typeof lib_tasks;
   "lib/fileOwners": typeof lib_fileOwners;
   users: typeof users;

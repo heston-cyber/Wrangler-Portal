@@ -5,6 +5,7 @@
 // email's link opens /p/<token>, where they accept or decline (D86) with their typed name, recorded with the time, IP
 // and device, the same way quotes and signing record it. Nothing moves or converts on its own (D84): the Send dialog's
 // "Also move to Quoted" box is unticked by default, and an accepted proposal asks "Start the contract?" (D75).
+import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
 import { action, httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
@@ -200,6 +201,7 @@ export const deleteDraft = mutation({
     if (!p) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError("Only drafts can be deleted. Withdraw a sent proposal instead.");
     if (await ctx.db.get(p.buildId)) await ctx.db.delete(p.buildId);
+    await dropLinksOf(ctx, "proposal", proposalId); // D248: its links go with it
     await ctx.db.delete(proposalId);
     return null;
   },

@@ -1196,3 +1196,49 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .mg-col.t-orange .mg-colhead i { background: var(--prio-medium); } .mg-col.t-red .mg-colhead i { background: var(--prio-high); } .mg-col.t-blue .mg-colhead i { background: var(--prio-low); } .mg-col.t-green .mg-colhead i { background: var(--mg-green); }
 @media (max-width: 899px) { .pj-board { grid-template-columns: repeat(5, 78vw); } .pj-table .c-more { width: 40px; } }
 @media (max-width: 899px) { .pj-table .c-st { width: 96px; } .pj-table .c-day { width: 64px; } .pj-table td, .pj-table th { padding-left: 8px; padding-right: 6px; } }
+
+/* D248 step 5 · linking: the project's "Linked from elsewhere" and the "Link an item" picker (S9 1236:158522) */
+.lk { margin-top: 8px; flex: none; }
+.lk .sp, .lkp .sp { flex: 1; }
+.lk-head { display: flex; align-items: center; gap: 8px; min-height: 34px; border-bottom: 1px solid var(--border-hairline); padding-bottom: 6px; }
+.lk-head h3 { margin: 0; font: 600 15px/20px var(--font-body); color: var(--text-primary); letter-spacing: 0; text-transform: none; }
+.lk-head .n { font: 400 12px/16px var(--font-body); color: var(--text-faint); }
+.lk-none { margin: 10px 0 0; font: 400 14px/20px var(--font-body); color: var(--text-faint); }
+.lk-cap { margin: 12px 0 2px; font: 400 12px/16px var(--font-body); color: var(--text-faint); }
+.lk-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 6px; border-bottom: 1px solid var(--border-hairline); }
+.lk-row:hover { background: var(--surface-block); }
+.lk-row > .wp-icon { color: var(--text-secondary); flex: none; }
+.lk-row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lk-row .ttl { font: 500 14px/20px var(--font-body); color: var(--text-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-row a.ttl:hover { text-decoration: underline; }
+.lk-row .sub { font: 400 12px/16px var(--font-body); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-row .state { flex: 0 1 auto; max-width: 46%; text-align: right; font: 400 12px/16px var(--font-body); color: var(--text-faint); }
+.lk-row .state.on { color: var(--mg-green); }
+.lkp { display: flex; flex-direction: column; gap: 12px; }
+.lkp-head { display: flex; align-items: flex-start; gap: 12px; }
+.lkp-head > div { flex: 1; min-width: 0; }
+.lkp-head h2 { margin: 0; font: 700 18px/26px var(--font-body); color: var(--text-primary); letter-spacing: 0; text-transform: none; }
+.lkp-head p, .lkp-foot p { margin: 0; font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
+.lkp-search { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-card); }
+.lkp-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.lkp-search .wp-icon { color: var(--text-faint); flex: none; }
+.lkp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 14px/20px var(--font-body); color: var(--text-primary); }
+.lkp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lkp-chips button { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--surface-card); color: var(--text-secondary); font: 400 13px/18px var(--font-body); cursor: pointer; }
+.lkp-chips button:hover { background: var(--surface-block); color: var(--text-primary); }
+.lkp-chips button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-base); }
+.lkp-list { min-height: 220px; max-height: min(52vh, 460px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.lkp-list .lk-group:first-child .lk-cap { margin-top: 0; }
+.lkp-foot { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-hairline); }
+.lkp-foot p { flex: 1; color: var(--text-faint); }
+@media (max-width: 899px) { .lk-row { flex-wrap: wrap; } .lk-row .state { max-width: 100%; flex-basis: 100%; text-align: left; padding-left: 28px; order: 3; } .lkp-list { max-height: 50vh; } }
+.mg-val.also a { color: var(--text-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+.mg-val.also a:hover { text-decoration: underline; }
+
+/* D248 step 8 · Calendar: the Tasks calendar (S9 1236:164411): a ring in the priority colour, no fill */
+.cal-chip.task { display: flex; align-items: center; gap: 5px; background: transparent; border-color: transparent; padding-left: 3px; }
+.cal-chip.task:hover { background: var(--surface-block); }
+.cal-chip.task .ring, .cal-layer .ring { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid var(--prio-none); background: transparent; box-sizing: border-box; display: inline-block; }
+.cal-chip.task.p-high .ring { border-color: var(--prio-high); } .cal-chip.task.p-medium .ring { border-color: var(--prio-medium); } .cal-chip.task.p-low .ring { border-color: var(--prio-low); }
+.cal-layer .ring { width: 12px; height: 12px; border-radius: 50%; }
+.cal-chip.task .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

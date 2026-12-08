@@ -4,6 +4,7 @@
 // Only the business sees a board until it's shared (D183): with a person (Can view / Can edit, their own link, which
 // the owner copies; nothing is emailed) or by one view-only link. Uploads: 25 MB a file (D90's limit), programs and
 // web pages refused. A mood board is a canvas that starts from the Mood board layout. Owner and team with Projects.
+import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
 import { mutation, query, focusBusiness } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
@@ -172,6 +173,7 @@ export const remove = mutation({
     const c = await boardOf(ctx, a.canvasId);
     for (const f of c.files) await deleteFile(ctx, f, businessInScope(ctx));
     for (const p of await ctx.db.query("canvasPeople").withIndex("by_canvas", (q) => q.eq("canvasId", c._id)).collect()) await ctx.db.delete(p._id);
+    await dropLinksOf(ctx, "canvas", c._id); // D248: its links go with it
     await ctx.db.delete(c._id);
     return null;
   },

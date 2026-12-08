@@ -386,6 +386,12 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "overviews.vendors": PRODUCTION,
     "player.log": REVIEW,
     "player.fileFailed": REVIEW,
+    // D248 step 5: linking needs Projects (and each kind its own switch: tests/links.test.ts L3). The matrix links a task.
+    "links.link": PROJECTS,
+    "links.unlink": PROJECTS,
+    "links.forProject": PROJECTS,
+    "links.candidates": PROJECTS,
+    "links.of": PROJECTS,
     "production.overview": PRODUCTION,
     "production.shoots": PRODUCTION,
     "production.projectsForShoot": PRODUCTION,
