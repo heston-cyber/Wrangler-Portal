@@ -39,7 +39,7 @@ export const useShell = () => useContext(Ctx);
 // D151 (Nov 4, 21:40): Docs (Proposals · Contracts) and People (Clients · Vendors) are grouped the same way.
 // `only`: a group with no pages under it yet (Delivery): it names the group, and isn't listed itself.
 type Sub = { to: string; label: string; match: (p: string) => boolean; group?: string; only?: boolean; soon?: boolean };
-export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean };
+export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean };
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
 export type ClientTree = { _id: string; name: string; projects: { _id: string; label: string }[] }[];
@@ -240,7 +240,7 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
   const byKey: Record<ToolKey, Item | null> = {
     dashboard: { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/", group: g("dashboard") },
     messages: { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages", "/sent"), badge: msgs, group: g("messages") }, // Sent folds in
-    work: { to: "/work", label: "Manager", icon: "work", match: () => false, tab: inManager, layer: MANAGER, layerHas: inManager, group: g("work") },
+    work: { to: "/work", label: "Manager", icon: "work", match: () => false, tab: inManager, layer: MANAGER, layerHas: inManager, noPage: true, group: g("work") },
     calendar: { to: "/production/calendar", label: "Calendar", icon: "calendar", match: (p) => starts(p, "/production/calendar"), group: g("calendar") },
     creative: { to: "/creative", label: "Creative planning", icon: "creative", match: () => false, tab: inCreative, layer: NEW_CREATIVE, layerHas: inCreative, group: g("creative") },
     prepro: { to: "/pre-pro", label: "Pre pro", icon: "clipboard", match: () => false, tab: inPrePro, layer: PRE_PRO, layerHas: inPrePro, group: g("prepro") },
@@ -810,7 +810,7 @@ export function trailOf(section: Item, sections: Item[], path: string, side: Sid
   }
   const pages = layer.filter((x) => !(side === "client" && x.to === "/review"));
   const page = pages.find((x) => x.match(path));
-  if (page && page.to !== section.to) out.push({ label: page.label, to: page.to, options: pages.map((x) => opt(x.to, x.label, x === page)) });
+  if (page && (page.to !== section.to || section.noPage)) out.push({ label: page.label, to: page.to, options: pages.map((x) => opt(x.to, x.label, x === page)) });
   return out;
 }
 
