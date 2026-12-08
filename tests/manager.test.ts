@@ -6,6 +6,8 @@
 //   T-MG.3 reminders: a Central day and time (right in summer and winter); they need someone the task is given to;
 //          the job sends each ONCE, to the assignee only, in the bell and by email; nothing for a done task, for a
 //          client's or vendor's address, for someone off the team, or one that's long past (T5)
+//   T-MG.5 to-do lists (step 4): an item can hold a date and keeps it as a task; an item moves to another list of
+//          the same business and never to another's
 //   T-MG.4 comments and files are the team's: whoever may open the task; never another business; never in the
 //          client's or a vendor's view; deleting the task clears them
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -249,5 +251,27 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     expect(await w.t.run(async (ctx) => await ctx.db.system.get(f1))).toBeNull();
     await w.heston.mutation(api.work.remove, { taskId: given });
     expect(await w.t.run(async (ctx) => [await ctx.db.system.get(f2), (await ctx.db.query("taskComments").collect()).length])).toEqual([null, 0]);
+  });
+
+  test("T-MG.5 to-do lists: a date on an item, convert keeps it, move to another list", async () => {
+    const w = await world();
+    const a = await w.heston.mutation(api.work.createList, { name: "Shoot day kit" });
+    const b = await w.heston.mutation(api.work.createList, { name: "Office" });
+    await w.heston.mutation(api.work.saveList, { listId: a, items: [{ id: "1", text: "Print call sheets", done: false, due: "2030-03-02" }, { id: "2", text: "Gaffer tape", done: false, due: "soon" }, { id: "3", text: "Batteries", done: true }] });
+    let lists = await w.heston.query(api.work.lists, {});
+    const of = (id: string) => lists.find((l: { _id: string }) => l._id === id)!.items;
+    expect(of(a)).toEqual([{ id: "1", text: "Print call sheets", done: false, due: "2030-03-02" }, { id: "2", text: "Gaffer tape", done: false }, { id: "3", text: "Batteries", done: true }]);
+    await w.heston.mutation(api.work.moveItem, { listId: a, itemId: "2", toListId: b });
+    lists = await w.heston.query(api.work.lists, {});
+    expect([of(a).map((i: { id: string }) => i.id), of(b).map((i: { text: string }) => i.text)]).toEqual([["1", "3"], ["Gaffer tape"]]);
+    await expect(w.heston.mutation(api.work.moveItem, { listId: a, itemId: "nope", toListId: b })).rejects.toThrow(/isn't on the list/);
+    // Another business: neither end can be theirs, and they can't reach these.
+    const theirs = await w.boss.mutation(api.work.createList, { name: "Other Films" });
+    await expect(w.heston.mutation(api.work.moveItem, { listId: a, itemId: "1", toListId: theirs })).rejects.toThrow(/isn't here/);
+    await expect(w.boss.mutation(api.work.moveItem, { listId: a, itemId: "1", toListId: theirs })).rejects.toThrow(/isn't here/);
+    await expect(w.maya.mutation(api.work.moveItem, { listId: a, itemId: "1", toListId: b })).rejects.toThrow();
+    // Convert to task: the date comes along, the priority starts at None.
+    const task = await w.heston.mutation(api.work.itemToTask, { listId: a, itemId: "1" });
+    expect((await w.heston.query(api.work.get, { taskId: task }))!).toMatchObject({ title: "Print call sheets", due: "2030-03-02", priority: "none", status: "todo" });
   });
 });

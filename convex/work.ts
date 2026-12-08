@@ -531,6 +531,22 @@ export const removeList = mutation({
   args: { listId: v.string() },
   handler: async (ctx, a) => { await requireAll(ctx, "projects"); const l = await listOf(ctx, a.listId); await ctx.db.delete(l._id); return null; },
 });
+/** D248: "Move to another list": the item leaves this list and joins the end of the other. */
+export const moveItem = mutation({
+  args: { listId: v.string(), itemId: v.string(), toListId: v.string() },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects");
+    const from = await listOf(ctx, a.listId), to = await listOf(ctx, a.toListId);
+    const it = from.items.find((i) => i.id === a.itemId);
+    if (!it) throw new ConvexError("That item isn't on the list any more.");
+    if (from._id === to._id) return null;
+    if (to.items.length >= 300) throw new ConvexError("A list holds up to 300 items.");
+    const now = Date.now();
+    await ctx.db.patch(from._id, { items: from.items.filter((i) => i.id !== a.itemId), updatedAt: now });
+    await ctx.db.patch(to._id, { items: [...to.items, to.items.some((i) => i.id === it.id) ? { ...it, id: `${it.id}${now.toString(36)}`.slice(0, 40) } : it], updatedAt: now });
+    return null;
+  },
+});
 /** "Turn into a task": the item becomes a task (on the list's home) and leaves the list (Q145). */
 export const itemToTask = mutation({
   args: { listId: v.string(), itemId: v.string() },

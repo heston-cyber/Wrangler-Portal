@@ -139,7 +139,7 @@ export function AddRow({ onAdd, label = "Add task" }: { onAdd: (title: string) =
 
 // ---------- the small pickers quick add and the panel share ----------
 
-function DayMenu({ label, icon, value, onChange, today, prefix = "", clear = "No date", plain }: { label: string; icon: IconName; value: string | null; onChange: (d: string | null) => void; today: string; prefix?: string; clear?: string; plain?: boolean }) {
+export function DayMenu({ label, icon, value, onChange, today, prefix = "", clear = "No date", plain }: { label: string; icon: IconName; value: string | null; onChange: (d: string | null) => void; today: string; prefix?: string; clear?: string; plain?: boolean }) {
   const nextMon = plusDays(today, ((8 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7) || 7);
   return (
     <Menu label={label} trigger={(p) => <button type="button" className={`${plain ? "mg-val" : "mg-chip"}${value ? " set" : ""}${value === today ? " today" : ""}`} {...p}><Icon name={icon} size={14} />{value ? `${prefix}${plain ? (value === today ? "Today" : fmt(value, true)) : dayLabel(value, today)}` : label}</button>}>

@@ -18527,16 +18527,74 @@
   "work.lists": [
    {
     "_id": "l1",
-    "name": "Shoot day packing",
+    "name": "Shoot day kit",
     "items": [
      {
       "id": "a",
-      "text": "Tape",
-      "done": true
+      "text": "Charge camera batteries",
+      "done": false
      },
      {
       "id": "b",
-      "text": "Batteries",
+      "text": "Format the cards",
+      "done": false
+     },
+     {
+      "id": "c",
+      "text": "Pack the gimbal",
+      "done": false
+     },
+     {
+      "id": "d",
+      "text": "Pack the lav mics",
+      "done": false
+     },
+     {
+      "id": "e",
+      "text": "Print call sheets",
+      "done": false,
+      "due": "2026-11-18"
+     },
+     {
+      "id": "f",
+      "text": "Gaffer tape",
+      "done": false
+     },
+     {
+      "id": "g",
+      "text": "Clean the lenses",
+      "done": true
+     },
+     {
+      "id": "h",
+      "text": "Check drive space",
+      "done": true
+     },
+     {
+      "id": "i",
+      "text": "Pack chargers",
+      "done": true
+     }
+    ],
+    "home": {
+     "type": "project",
+     "id": "kitproj1",
+     "name": "26127 Harbor Coffee Launch"
+    },
+    "updatedAt": 0
+   },
+   {
+    "_id": "l2",
+    "name": "Harbor Coffee launch prep",
+    "items": [
+     {
+      "id": "a",
+      "text": "Confirm the roastery walk-through",
+      "done": false
+     },
+     {
+      "id": "b",
+      "text": "Release forms",
       "done": false
      }
     ],
@@ -18545,6 +18603,37 @@
      "id": "kitproj1",
      "name": "26127 Harbor Coffee Launch"
     },
+    "updatedAt": 0
+   },
+   {
+    "_id": "l3",
+    "name": "Office",
+    "items": [
+     {
+      "id": "a",
+      "text": "Order gaff tape",
+      "done": false
+     },
+     {
+      "id": "b",
+      "text": "Back up the NAS",
+      "done": false
+     }
+    ],
+    "home": null,
+    "updatedAt": 0
+   },
+   {
+    "_id": "l4",
+    "name": "Errands",
+    "items": [
+     {
+      "id": "a",
+      "text": "Pick up the rental lens",
+      "done": false
+     }
+    ],
+    "home": null,
     "updatedAt": 0
    }
   ],

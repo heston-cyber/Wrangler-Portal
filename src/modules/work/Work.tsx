@@ -2,21 +2,20 @@
 // status · Board by project stage · Calendar), a task open in the side panel, To-do lists, Templates (and Use a template
 // on a project), Import from Todoist, the project page's Tasks tab, and the client's and a vendor's tasks with Done.
 import { useEffect, useState } from "react";
-import { useDismiss } from "../../lib/useDismiss";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
-import { Modal, useConfirm, useToast } from "../../ui/kit";
+import { Menu, MenuItem, MenuSub, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, DialogHeader, EmptyState, ListRow, PageHeader, SectionHead, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { AttachDialog } from "../projects/Homes";
-import { HomeSelect, HomeTag } from "../creative/parts";
+import { HomeSelect, homeLink } from "../creative/parts";
 
 import type { Priority } from "../../../convex/lib/tasks";
-import { AddRow, TaskLine, TaskPanel, TaskTabs } from "./Tasks";
+import { AddRow, TaskLine, TaskPanel, TaskTabs, Tick as RoundTick, dayLabel } from "./Tasks";
 export { AllTasks, MyTasks, TaskPanel } from "./Tasks";
 
 type Prio = Priority;
@@ -31,9 +30,6 @@ const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(
 const crumbs = (here: string) => <TopBar><span>Manager</span><Sep /><a {...linkProps("/work")}>Tasks</a><Sep /><span className="here">{here}</span></TopBar>;
 
 
-function Tick({ done, onToggle, label }: { done: boolean; onToggle: () => void; label: string }) {
-  return <button type="button" className={`wk-tick${done ? " on" : ""}`} aria-pressed={done} aria-label={label} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{done && <Icon name="check" size={14} plain />}</button>;
-}
 // ---------- To-do lists (1092-40433) ----------
 
 export function TodoLists() {
@@ -43,45 +39,78 @@ export function TodoLists() {
   const dup = useMutation(api.work.duplicateList);
   const removeL = useMutation(api.work.removeList);
   const toTask = useMutation(api.work.itemToTask);
+  const moveItem = useMutation(api.work.moveItem);
   const [toast, show] = useToast();
   const [ask, confirmNode] = useConfirm();
   const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(location.search).get("list"));
   const [making, setMaking] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [menu, setMenu] = useState(false);
-  useDismiss(menu, () => setMenu(false), ".wk-menu, [aria-label=\"List options\"]");
   const [text, setText] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
-  const open = (lists ?? []).find((l) => l._id === openId) ?? (lists ?? [])[0];
-  const setItems = (items: Array<{ id: string; text: string; done: boolean }>) => open && void save({ listId: open._id, items }).catch((e) => show(errLine(e)));
+  const [showDone, setShowDone] = useState(true);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const sorted = [...(lists ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const open = sorted.find((l) => l._id === openId) ?? sorted[0];
+  type Item = { id: string; text: string; done: boolean; due?: string };
+  const setItems = (items: Item[]) => open && void save({ listId: open._id, items }).catch((e) => show(errLine(e)));
+  const patch = (id: string, p: Partial<Item>) => open && setItems(open.items.map((x: Item) => (x.id === id ? { ...x, ...p } : x)).map(({ due, ...x }) => (due ? { ...x, due } : x)));
+  const convert = (i: Item) => open && void toTask({ listId: open._id, itemId: i.id }).then(() => show("It's a task now, in All tasks."), (e) => show(errLine(e)));
+  const row = (i: Item) => (
+    <div key={i.id} className={`td-item${i.done ? " done" : ""}`}>
+      <RoundTick done={i.done} label={i.text} onToggle={() => patch(i.id, { done: !i.done })} />
+      <span className="t">{i.text}{i.due && <span className={`due${!i.done && i.due < today ? " late" : i.due === today ? " today" : ""}`}><Icon name="calendar" size={12} />{dayLabel(i.due, today)}</span>}</span>
+      {!i.done && <button type="button" className="td-conv" onClick={() => convert(i)}>Convert to task</button>}
+      <Menu label="Item options" align="end" trigger={(p) => <button type="button" className="td-more" aria-label={`Options: ${i.text}`} {...p}><Icon name="more" size={16} /></button>}>
+        <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => convert(i)}>Convert to task</MenuItem>
+        {sorted.length > 1 && <MenuSub icon={<Icon name="layers" size={16} />} label="Move to another list">{sorted.filter((l) => l._id !== open!._id).map((l) => <MenuItem key={l._id} onSelect={() => void moveItem({ listId: open!._id, itemId: i.id, toListId: l._id }).then(() => show(`Moved to ${l.name}.`), (e) => show(errLine(e)))}>{l.name}</MenuItem>)}</MenuSub>}
+        <MenuSub icon={<Icon name="calendar" size={16} />} label={i.due ? "Change the date" : "Add a date"}>
+          <MenuItem onSelect={() => patch(i.id, { due: today })}>Today</MenuItem>
+          <MenuItem onSelect={() => patch(i.id, { due: plusDays(today, 1) })}>Tomorrow</MenuItem>
+          <MenuItem onSelect={() => patch(i.id, { due: plusDays(today, 7) })}>In a week</MenuItem>
+          <div className="mg-menufield"><input type="date" className="input sm" value={i.due ?? ""} onChange={(e) => patch(i.id, { due: e.target.value || undefined })} aria-label="Pick a day" /></div>
+          {i.due && <MenuItem onSelect={() => patch(i.id, { due: undefined })}>No date</MenuItem>}
+        </MenuSub>
+        <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => { const at = open!.items.findIndex((x: Item) => x.id === i.id); setItems([...open!.items.slice(0, at + 1), { ...i, id: uid(), done: false }, ...open!.items.slice(at + 1)]); }}>Duplicate</MenuItem>
+        <hr className="sep" />
+        <MenuItem danger icon={<Icon name="close" size={16} />} onSelect={() => setItems(open!.items.filter((x: Item) => x.id !== i.id))}>Delete</MenuItem>
+      </Menu>
+    </div>
+  );
   return (
     <>
       <TopBar><span>Manager</span><Sep /><span className="here">To-do lists</span></TopBar>
-      <div className="wp-page">
-        <PageHeader eyebrow="Manager" title="To-do lists" sub="Quick lists of things to tick off. No dates or owners; turn an item into a task when it needs them." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
+      <div className="wp-page td-page">
+        <PageHeader eyebrow="Manager" title="To-do lists" sub="Quick punch lists. Tick things off, or turn one into a task." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
         {lists === undefined ? <Card label="Loading"><SkeletonRows n={3} /></Card> : lists.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="check-circle" title="No lists yet." actions={<Button variant="primary" onClick={() => setMaking(true)}>New list</Button>} /></div> : (
-          <div className="wk-two">
-            <div className="wp-tablecard glass">{lists.map((l) => <ListRow key={l._id} lead={{ icon: "check-circle" }} title={l.name} meta={`${l.items.filter((i) => !i.done).length} to do · ${l.items.filter((i) => i.done).length} done`} trailing={<HomeTag home={l.home} />} selected={open?._id === l._id} onClick={() => setOpenId(l._id)} />)}</div>
-            {open && <Card label={open.name} head={<div className="cr-head"><b>{open.name}</b><span className="sp" /><HomeTag home={open.home} /><button className="icon-btn sm" aria-label="List options" onClick={() => setMenu(!menu)}><Icon name="more" size={16} /></button></div>}>
-              {menu && <div className="wk-menu pop-glass" role="menu">
-                <button role="menuitem" onClick={() => { setMenu(false); setRenaming(open.name); }}>Rename</button>
-                <button role="menuitem" onClick={() => { setMenu(false); setMoving(true); }}>Move to…</button>
-                <button role="menuitem" onClick={() => { setMenu(false); void dup({ listId: open._id }).then((id) => setOpenId(id)); }}>Duplicate</button>
-                <button role="menuitem" onClick={() => { setMenu(false); setItems(open.items.filter((i) => !i.done)); }}>Clear done</button>
-                <button role="menuitem" className="danger" onClick={async () => { setMenu(false); if (await ask({ title: `Delete ${open.name}?`, yes: "Delete", danger: true })) void removeL({ listId: open._id }).then(() => setOpenId(null)); }}>Delete</button>
-              </div>}
-              <div className="cr-pad">
-                {open.items.map((i) => (
-                  <div key={i.id} className={`wk-row slim todo${i.done ? " done" : ""}`}>
-                    <Tick done={i.done} label={i.text} onToggle={() => setItems(open.items.map((x) => (x.id === i.id ? { ...x, done: !x.done } : x)))} />
-                    <span className="t"><span className="ttl">{i.text}</span></span>
-                    <button className="btn ghost sm wk-totask" onClick={() => void toTask({ listId: open._id, itemId: i.id }).then(() => show("Turned into a task. It's in All tasks."), (e) => show(errLine(e)))}>Turn into a task</button>
-                    <button className="icon-btn sm" aria-label="Remove" onClick={() => setItems(open.items.filter((x) => x.id !== i.id))}><Icon name="close" size={12} /></button>
-                  </div>
-                ))}
-                <form className="wk-addrow" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setItems([...open.items, { id: uid(), text: text.trim(), done: false }]); setText(""); } }}><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add an item, then Enter" aria-label="Add an item" /></form>
+          <div className="td-two">
+            <nav className="td-lists" aria-label="Lists">
+              <span className="td-cap">Lists</span>
+              {sorted.map((l) => <button key={l._id} type="button" className={`td-list${open?._id === l._id ? " on" : ""}`} aria-current={open?._id === l._id ? "true" : undefined} onClick={() => setOpenId(l._id)}><Icon name="check" size={14} /><span className="nm">{l.name}</span><span className="n">{l.items.filter((i) => !i.done).length}</span></button>)}
+              <button type="button" className="td-list new" onClick={() => setMaking(true)}><Icon name="plus" size={14} /><span className="nm">New list</span></button>
+            </nav>
+            {open && <section className="td-open" aria-label={open.name}>
+              <header className="td-head">
+                <h2>{open.name}</h2><span className="sp" />
+                {open.home ? <a className="td-home" {...linkProps(homeLink(open.home))}><Icon name={open.home.type === "shoot" ? "camera" : open.home.type === "client" ? "building" : open.home.type === "lead" ? "funnel" : "folder"} size={14} /><span>{open.home.name}</span></a> : null}
+                <Menu label="List options" align="end" trigger={(p) => <button type="button" className="td-more on" aria-label="List options" {...p}><Icon name="more" size={18} /></button>}>
+                  <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setRenaming(open.name)}>Rename</MenuItem>
+                  <MenuItem icon={<Icon name="attach" size={16} />} onSelect={() => setMoving(true)}>{open.home ? "Move to…" : "Link to a project or client"}</MenuItem>
+                  <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => void dup({ listId: open._id }).then((id) => setOpenId(id), (e) => show(errLine(e)))}>Duplicate</MenuItem>
+                  <MenuItem icon={<Icon name="check" size={16} />} disabled={!open.items.some((i) => i.done)} onSelect={() => setItems(open.items.filter((i) => !i.done))}>Clear done</MenuItem>
+                  <hr className="sep" />
+                  <MenuItem danger icon={<Icon name="close" size={16} />} onSelect={async () => { if (await ask({ title: `Delete ${open.name}?`, yes: "Delete", danger: true })) void removeL({ listId: open._id }).then(() => setOpenId(null), (e) => show(errLine(e))); }}>Delete</MenuItem>
+                </Menu>
+              </header>
+              {open.home && <p className="td-sub">Also shows on {open.home.name}.</p>}
+              <div className="td-items">
+                {open.items.filter((i) => !i.done).map(row)}
+                <form className="mg-addrow" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setItems([...open.items, { id: uid(), text: text.trim(), done: false }]); setText(""); } }}><Icon name="plus" size={14} /><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add item, press Enter for the next" aria-label="Add an item" maxLength={300} /></form>
               </div>
-            </Card>}
+              {open.items.some((i) => i.done) && <>
+                <button type="button" className="td-donehead" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}><Icon name={showDone ? "chevron-down" : "chevron-right"} size={14} /><b>Done</b><span className="n">{open.items.filter((i) => i.done).length}</span></button>
+                {showDone && <div className="td-items">{open.items.filter((i) => i.done).map(row)}</div>}
+              </>}
+            </section>}
           </div>
         )}
       </div>

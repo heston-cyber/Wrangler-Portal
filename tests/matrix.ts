@@ -183,6 +183,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "work.mine": {}, "work.all": {}, "work.forProject": { projectId: ids.projectId }, "work.get": { taskId: ids.taskId }, "work.people": { taskId: ids.taskId },
     "work.create": { title: "T" }, "work.update": { taskId: ids.taskId, title: "Call the venue" }, "work.done": { taskId: ids.taskId, done: false }, "work.place": { taskId: ids.taskId, status: "doing" },
     "work.comment": { taskId: ids.taskId, text: "Hi" }, "work.removeComment": { commentId: ids.taskCommentId }, "work.attachUrl": { taskId: ids.taskId }, "work.attach": { taskId: ids.taskId, storageId: ids.storageId, name: "x.txt" }, "work.detach": { taskId: ids.taskId, fileId: "nope" },
+    "work.moveItem": { listId: ids.todoListId, itemId: "i1", toListId: ids.todoListId },
     "work.remove": { taskId: "nope" }, "work.forClient": {}, "work.clientDone": { taskId: ids.taskId, done: false }, "work.forVendor": {}, "work.vendorDone": { taskId: ids.taskId, done: false },
     "work.lists": {}, "work.createList": { name: "L" }, "work.saveList": { listId: ids.todoListId, name: "Packing" }, "work.duplicateList": { listId: ids.todoListId }, "work.removeList": { listId: "nope" },
     "work.itemToTask": { listId: ids.todoListId, itemId: "nope" }, "work.templates": {}, "work.saveTemplate": { name: "Tpl", items: [] }, "work.removeTemplate": { templateId: "nope" },
