@@ -56,18 +56,19 @@ export const nowLocal = () => {
 export type Layer = "shoots" | "dates";
 export type Item = {
   key: string;
-  kind: "shoot" | "date" | "event";
+  kind: "shoot" | "date" | "event" | "task";      // task: D248 step 8 (opens the task; never on Google)
   title: string;
   date: string; endDate: string;
   start: string | null; end: string | null;   // null: all day
-  color: number | "shoot" | "date";
+  color: number | "shoot" | "date" | "task";
+  prio?: "high" | "medium" | "low" | "none";      // a task's priority ring
   where: string | null;
   source: string;                             // "Portal", or the Google Calendar's name
   guests: string[];
   people?: number;                            // a shoot: the client's people who are asked to confirm again when it moves
   canDrag: boolean;
   hasEnd?: boolean;                           // a shoot with a wrap time (without one, its end is call + 2 hours)
-  ref: { eventId?: string; shootId?: string; projectId?: string; label?: string };
+  ref: { eventId?: string; shootId?: string; projectId?: string; label?: string; taskId?: string };
 };
 
 /** Does dropping it somewhere else ask first? Only when it has guests Google could email. */

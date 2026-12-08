@@ -6820,7 +6820,44 @@
      "wrap": "16:00"
     }
    ],
-   "today": "2026-10-29"
+   "today": "2026-10-29",
+   "tasks": [
+    {
+     "_id": "t2",
+     "title": "Send the Harbor Coffee call sheet",
+     "priority": "high",
+     "date": "2026-11-17",
+     "deadline": false
+    },
+    {
+     "_id": "t3",
+     "title": "Confirm Day 2 crew call times",
+     "priority": "medium",
+     "date": "2026-11-19",
+     "deadline": false
+    },
+    {
+     "_id": "t4",
+     "title": "Approve the colour pass v2",
+     "priority": "medium",
+     "date": "2026-11-20",
+     "deadline": false
+    },
+    {
+     "_id": "t5",
+     "title": "Draft interview questions",
+     "priority": "low",
+     "date": "2026-11-21",
+     "deadline": false
+    },
+    {
+     "_id": "t6",
+     "title": "Check unpaid invoices",
+     "priority": "none",
+     "date": "2026-11-23",
+     "deadline": false
+    }
+   ]
   },
   "calendarSync.linkOptions": {
    "projects": [
@@ -22675,7 +22712,8 @@
    "dates": [],
    "events": [],
    "shoots": [],
-   "today": "2026-10-29"
+   "today": "2026-10-29",
+   "tasks": []
   },
   "calendarSync.linkOptions": {
    "projects": [],
