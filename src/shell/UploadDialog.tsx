@@ -8,6 +8,7 @@ import { navigate } from "../lib/router";
 import { isVideoFile, startUpload } from "../lib/uploads";
 import { Modal } from "../ui/kit";
 import { projectLabel, sizeText } from "../lib/format";
+import { errText } from "../lib/errText";
 
 type Init = { file?: File; projectId?: string; newProject?: boolean; client?: string };
 type Open = (o?: Init) => void;
@@ -70,7 +71,7 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
       onClose();
       navigate(`/v/${videoId}`);
     } catch (err) {
-      setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]);
+      setError(errText(err));
       setBusy(false);
     }
   }

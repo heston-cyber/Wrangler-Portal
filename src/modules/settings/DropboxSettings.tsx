@@ -7,6 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import { ago } from "../../lib/format";
 import { linkProps } from "../../lib/router";
 import { Modal, Spinner } from "../../ui/kit";
+import { errText } from "../../lib/errText";
 
 const STATUS: Record<string, string> = {
   waiting: "Waiting for it to finish",
@@ -38,7 +39,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
   const connect = async () => {
     setBusy(true);
     try { location.href = await authUrl({}); }
-    catch (e) { setBusy(false); show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    catch (e) { setBusy(false); show(errText(e)); }
   };
 
   return (

@@ -15,6 +15,7 @@ import { useRoundGate } from "../projects/RoundGate";
 import { ShareDialog } from "./Share";
 import { RenameVideo } from "./RenameVideo";
 import { DEFAULT_FIELDS, fieldText, pad5, statusText, type FieldKey } from "../../lib/details";
+import { errText } from "../../lib/errText";
 
 export type Overview = FunctionReturnType<typeof api.library.overview>;
 export type VideoItem = Overview["videos"][number];
@@ -130,7 +131,7 @@ export function useVideoOptions(x: VideoItem) {
               <button className="btn" onClick={() => setDialog(null)}>Cancel</button>
               <button className="btn primary" disabled={busy} onClick={async () => {
                 setBusy(true);
-                try { await del({ videoId: x._id }); setDialog(null); } catch (e) { setError((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); setBusy(false); }
+                try { await del({ videoId: x._id }); setDialog(null); } catch (e) { setError(errText(e)); setBusy(false); }
               }}><Trash2 size={15} />{busy ? "Deleting…" : "Delete video"}</button>
             </div>
           </div>

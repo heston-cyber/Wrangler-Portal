@@ -9,8 +9,9 @@ import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/kit";
 import { useLocation } from "../../lib/router";
 import { SetHead } from "./Frame";
+import { errText } from "../../lib/errText";
 
-const err = (e: unknown) => String((e as Error).message ?? e).replace(/^.*ConvexError: /, "").split("\n")[0];
+const err = (e: unknown) => errText(e); // Dec 9: the server's own words, on live too (src/lib/errText.ts)
 // Stripe's field names for what it still needs, in words.
 const FIELD: Record<string, string> = {
   "business_profile.url": "business website", "business_profile.mcc": "business category", "business_profile.product_description": "what the business sells",

@@ -11,10 +11,11 @@ import type { PublicShare } from "../../../convex/shares";
 import { Modal, useToast } from "../../ui/kit";
 import { ago } from "../../lib/format";
 import { watchText } from "./Views";
+import { errText } from "../../lib/errText";
 
 export type ShareTarget = { kind: "client"; client: string } | { kind: "project"; projectId: Id<"projects"> } | { kind: "video"; videoId: Id<"videos"> };
 
-const err = (e: unknown) => (e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0];
+const err = (e: unknown) => errText(e);
 export async function copyLink(text: string, show: (m: string) => void) {
   try { await navigator.clipboard.writeText(text); show("Link copied"); } catch { show("Couldn't copy. Select the link and copy it yourself."); }
 }
