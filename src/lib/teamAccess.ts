@@ -4,6 +4,7 @@
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { PERMS, type Perm, type Perms } from "../../convex/lib/perms";
+import { errSaid } from "./errText";
 
 export type { Perm, Perms };
 const ALL = Object.fromEntries(PERMS.map((p) => [p, true])) as Perms;
@@ -78,4 +79,5 @@ export function canOpen(path: string, perms: Perms, team: boolean, role?: string
   return n.some((p) => perms[p]);
 }
 
-export const isNotAllowed = (e: unknown) => /Not allowed/.test(String((e as Error)?.message ?? e));
+// Dec 9: on live the words are in the error's data, not its message (src/lib/errText.ts).
+export const isNotAllowed = (e: unknown) => /Not allowed/.test(errSaid(e));

@@ -265,7 +265,7 @@ function ClientSettings({ clientId, name, settings, show }: { clientId: Id<"clie
   type Mode = "default" | "custom" | "off";
   const [mode, setMode] = useState<Mode>(settings.rounds === 0 ? "off" : settings.rounds ? "custom" : "default");
   const [n, setN] = useState(String(settings.rounds || settings.businessRounds));
-  const err = (e: unknown) => show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]);
+  const err = (e: unknown) => show(errText(e));
   const pick = (k: Mode) => {
     setMode(k);
     if (k === "default" && settings.rounds !== null) void save({ clientId, rounds: null }).then(() => show("Back to the business default."), err);

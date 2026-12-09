@@ -2,6 +2,7 @@
 import { Component, type ReactNode } from "react";
 import { SystemPage } from "./shell/SignIn";
 import { Button } from "./ui/wp";
+import { errSaid } from "./lib/errText";
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -29,7 +30,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 export class NotAllowedBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { denied: boolean }> {
   state = { denied: false };
   static getDerivedStateFromError(error: Error) {
-    if (/Not allowed/.test(String(error?.message ?? error))) return { denied: true };
+    if (/Not allowed/.test(errSaid(error))) return { denied: true }; // Dec 9: on live the words are in the error's data
     throw error;
   }
   render() { return this.state.denied ? this.props.fallback : this.props.children; }

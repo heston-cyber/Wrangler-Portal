@@ -8,6 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import { Modal } from "../../ui/kit";
 import { ago } from "../../lib/format";
 import { copy, KeyLine, PORTAL_MCP_URL as CONNECTOR_URL } from "./Settings";
+import { errText } from "../../lib/errText";
 
 
 export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
@@ -23,7 +24,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
   const make = async () => {
     setBusy(true);
     try { setMade((await createKey({ label: "Claude", days })).key); }
-    catch (e) { show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    catch (e) { show(errText(e)); }
     finally { setBusy(false); }
   };
   return (
@@ -95,7 +96,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
             <p className="secondary" style={{ margin: 0 }}>Claude stops reaching the portal with this key right away. You can make a new one any time.</p>
             <div className="dfoot">
               <button className="btn ghost" onClick={() => setRevoking(null)}>Cancel</button>
-              <button className="btn primary" onClick={() => void revokeKey({ keyId: revoking._id }).then(() => { show("Key revoked"); setRevoking(null); }, (e) => show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]))}>Revoke</button>
+              <button className="btn primary" onClick={() => void revokeKey({ keyId: revoking._id }).then(() => { show("Key revoked"); setRevoking(null); }, (e) => show(errText(e)))}>Revoke</button>
             </div>
           </div>
         </Modal>
