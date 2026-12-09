@@ -22,6 +22,7 @@ import { ApproveFinal } from "./ApproveFinal";
 import { ShareDialog, type ShareTarget } from "./Share";
 import { Icon } from "../../ui/Icon";
 import { useHold, type ItemSpec } from "../../ui/hold";
+import { errText } from "../../lib/errText";
 
 type GroupBy = "client" | "project" | "activity" | "opened" | "status";
 type SortBy = SortKey;
@@ -124,13 +125,13 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
       const name = project ? `${projectLabel(project)}.zip` : client ? `${client}.zip` : "Wrangler Review.zip";
       const ok = await downloadZip(pickedFiles, name, (p) => setSelBusy(`${p.total ? Math.round((100 * p.done) / p.total) + "%" : bytesText(p.done)} · ${p.files} of ${p.ofFiles}`));
       if (ok) showToast(`Downloaded ${pickedFiles.length} ${pickedFiles.length === 1 ? "file" : "files"}`);
-    } catch (e) { showToast("Download didn't work: " + ((e as Error).message || "")); }
+    } catch (e) { showToast("Download didn't work: " + errText(e, "Try again.")); }
     finally { setSelBusy(null); }
   }
   async function deleteSelected() {
     setConfirmDelete(false); setSelBusy("Deleting…");
     try { const r = await deleteVideos({ videoIds: picked.map((x) => x._id) }); showToast(`Deleted ${r.deleted} ${r.deleted === 1 ? "video" : "videos"}`); sel.clear(); }
-    catch (e) { showToast((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    catch (e) { showToast(errText(e)); }
     finally { setSelBusy(null); }
   }
 
@@ -330,7 +331,7 @@ function RenameProject({ p, onClose }: { p: Overview["projects"][number]; onClos
       <form style={{ display: "grid", gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
         try { await rename({ projectId: p._id, name, jobNumber: job, client }); onClose(); }
-        catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+        catch (err) { setError(errText(err)); }
       }}>
         <div className="dhead">
           <h2 className="headline">Project details.</h2>
@@ -371,7 +372,7 @@ function DeleteProject({ p, vids, onClose, onDone }: { p: Overview["projects"][n
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy} onClick={async () => {
             setBusy(true);
-            try { await del({ projectId: p._id }); onDone(); } catch (e) { setError((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); setBusy(false); }
+            try { await del({ projectId: p._id }); onDone(); } catch (e) { setError(errText(e)); setBusy(false); }
           }}><Trash2 size={15} />{busy ? "Deleting…" : "Delete project"}</button>
         </div>
       </div>
@@ -394,7 +395,7 @@ function DeleteClient({ client, projects, vids, onClose, onDone }: { client: str
         e.preventDefault();
         if (!ok || busy) return;
         setBusy(true);
-        try { await del({ client, typed }); onDone(); } catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); setBusy(false); }
+        try { await del({ client, typed }); onDone(); } catch (err) { setError(errText(err)); setBusy(false); }
       }}>
         <div className="dhead">
           <h2 className="headline">Delete {client}? <span className="rest">This can't be undone.</span></h2>
@@ -431,7 +432,7 @@ export function NewClient({ onClose, onDone }: { onClose: () => void; onDone: (n
         e.preventDefault();
         if (!name.trim()) { setError("Give the client a name."); return; }
         setBusy(true); setError(null);
-        try { const made = await create({ name }); onDone(made); } catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); setBusy(false); }
+        try { const made = await create({ name }); onDone(made); } catch (err) { setError(errText(err)); setBusy(false); }
       }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}>

@@ -51,6 +51,7 @@ import { Watermark } from "./player/Watermark";
 import { useRoundGate } from "../projects/RoundGate";
 import { usePerms } from "../../lib/teamAccess";
 import { QUALITY_PREF_KEY, defaultQuality, noticeKey, noticeText, qualityOptions, switchTo, type QualityId } from "./player/quality";
+import { errText } from "../../lib/errText";
 
 export default function VideoPage({ videoId, versionNumber, noteId }: { videoId: Id<"videos">; versionNumber: number | null; noteId: string | null }) {
   const viewer = useViewer();
@@ -509,7 +510,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       setVoiceDraft({ storageId, mime: rec.mime, durationMs: rec.durationMs, language: res.language ?? undefined, played: !!range, words, pointers, audioUrl: URL.createObjectURL(rec.blob) });
       if (!words.length) showToast("No words came through. You can still post the recording.");
     } catch (e) {
-      showToast("Voice note didn't work: " + ((e as Error).message || "").replace(/^.*(ConvexError|Uncaught Error): /, "").split("\n")[0]);
+      showToast("Voice note didn't work: " + errText(e));
     } finally {
       setVoiceBusy(null);
     }
@@ -579,7 +580,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       showToast(stillProblem ? "Note added, but the still couldn't be saved." : "Note added");
       if (playAfterPost.current) player.play();
     } catch (e) {
-      showToast("Couldn't add the note: " + ((e as Error).message || "").replace(/^.*ConvexError: /, "").split("\n")[0]);
+      showToast("Couldn't add the note: " + errText(e));
     } finally {
       setPosting(false);
     }
@@ -663,7 +664,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
     } catch (e) {
       const g = got as { url: string; fallback: boolean } | null;
       if (g?.url) { window.open(g.url, "_blank", "noopener"); showToast("Opened the file in a new tab; save it from there."); }
-      else showToast(String((e as Error)?.message ?? "Download didn't work.").replace(/^.*ConvexError: /, ""));
+      else showToast(errText(e, "Download didn't work."));
     } finally {
       setDl(null);
     }
@@ -1049,7 +1050,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           <p className="wp-small" style={{ margin: "12px 0 0", color: "var(--text-muted)" }}>Notes you've left stay as they are. You can still leave notes after approving.</p>
           <div className="dfoot">
             <Button variant="ghost" onClick={() => setApproving(false)}>Cancel</Button>
-            <Button variant="primary" onClick={async () => { try { await approveIt({ versionId: version._id, ...shareArgs }); setApproving(false); showToast(`Approved v${version.number}`); } catch (e) { showToast(String((e as Error).message).replace(/^.*ConvexError: /s, "").split("\n")[0]); } }}>Approve v{version.number}</Button>
+            <Button variant="primary" onClick={async () => { try { await approveIt({ versionId: version._id, ...shareArgs }); setApproving(false); showToast(`Approved v${version.number}`); } catch (e) { showToast(errText(e)); } }}>Approve v{version.number}</Button>
           </div>
         </Modal>
       )}
@@ -1089,7 +1090,7 @@ function AddToRegister({ videoId, title, onClose, onDone }: { videoId: Id<"video
         const n = num.trim() ? Number(num.trim()) : undefined;
         if (n !== undefined && !(Number.isInteger(n) && n >= 1 && n <= 99999)) { setError("Numbers run 1 to 99999, or leave it empty for the next one."); return; }
         try { const r = await add({ videoId, shortTitle: short.trim(), number: n }); onClose(); onDone(`Now ${r.number}. Next render: ${r.next}.mp4`); }
-        catch (err) { setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+        catch (err) { setError(errText(err)); }
       }}>
         <div className="dhead"><h2 className="headline">Add to the register. <span className="rest">It gets a number, and its next renders get register names.</span></h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
         <div className="row2">

@@ -17,6 +17,7 @@ import { FinalBadge } from "./VideoRows";
 import { RenameVideo } from "./RenameVideo";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
+import { errText } from "../../lib/errText";
 
 export async function copyText(text: string, show: (m: string) => void, what = "Copied") {
   try { await navigator.clipboard.writeText(text); show(what); }
@@ -182,7 +183,7 @@ function RegisterFlagged({ file, videos, show, onClose }: { file: { _id: Id<"dro
       show(mode === "version" ? `Importing as ${r.fileName}` : `${r.number} registered in ${r.project}; importing as ${r.fileName}`);
       onClose();
     } catch (err) {
-      setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]);
+      setError(errText(err));
     } finally { setBusy(false); }
   }
   return (
@@ -259,7 +260,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
         : { title, shortTitle, projectId: chosen as Id<"projects"> });
       setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.project, client: r.client });
     } catch (err) {
-      setError((err as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]);
+      setError(errText(err));
     } finally { setBusy(false); }
   }
 
