@@ -74,7 +74,9 @@ export const isDefault = internalQuery({
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DEFAULT_MODULES = { review: true, docs: true, payments: false, projects: true };
+// Dec 9 (Heston): the old `modules` flags (review, docs, payments, projects) are no longer shown or saved. Nothing has
+// read them since the module switches went (Nov 2); `payments: false` on every business only raised questions. What's
+// stored on a business is left as it is.
 const WATERMARK_DEFAULT: { corner: "tl" | "tr" | "bl" | "br" | "c"; size: "small" | "large"; opacity: number; mark?: "logo" | "text" | "both"; text?: string } = { corner: "br", size: "small", opacity: 0.35 };
 
 function ownBusiness(ctx: unknown): Id<"businesses"> {
@@ -89,7 +91,7 @@ async function settingsOf(ctx: QueryCtx, b: Doc<"businesses">) {
     name: b.name, legalName: b.legalName ?? null, ownerName: b.ownerName ?? null, emailFromName: b.emailFromName ?? null,
     replyTo: b.replyTo ?? null, address: b.address ?? null, phone: b.phone ?? null, privacyUrl: b.privacyUrl ?? null, ownerEmail: c.ownerEmail, accent: b.accent ?? null, background: b.background ?? null,
     logoUrl: b.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null,
-    logoLightUrl: b.logoLightFileId ? await ctx.storage.getUrl(b.logoLightFileId) : null, modules: { ...DEFAULT_MODULES, ...(b.modules ?? {}) },
+    logoLightUrl: b.logoLightFileId ? await ctx.storage.getUrl(b.logoLightFileId) : null,
     // Phase 2 Part A: revision rounds (D23b: 2) and the watermark look on review copies (D24).
     roundsDefault: b.roundsDefault ?? 2, roundsOff: !!b.roundsOff, watermark: b.watermark ?? WATERMARK_DEFAULT,
     // Settings shows a small warning when no text colour reaches 4.5:1 on the accent (Heston, Oct 29).
@@ -114,7 +116,6 @@ export const updateSettings = mutation({
     emailFromName: v.optional(v.union(v.string(), v.null())), replyTo: v.optional(v.union(v.string(), v.null())),
     address: v.optional(v.union(v.string(), v.null())), phone: v.optional(v.union(v.string(), v.null())), privacyUrl: v.optional(v.union(v.string(), v.null())),
     accent: v.optional(v.union(v.string(), v.null())), background: v.optional(v.union(v.string(), v.null())),
-    modules: v.optional(v.object({ review: v.boolean(), docs: v.boolean(), payments: v.boolean(), projects: v.optional(v.boolean()) })),
     roundsDefault: v.optional(v.number()),
     roundsOff: v.optional(v.boolean()),
     watermark: v.optional(v.object({ corner: v.union(v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br"), v.literal("c")), size: v.union(v.literal("small"), v.literal("large")), opacity: v.number(), mark: v.optional(v.union(v.literal("logo"), v.literal("text"), v.literal("both"))), text: v.optional(v.string()) })),
@@ -122,7 +123,7 @@ export const updateSettings = mutation({
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "settings");
     // 5e review (Heston, Nov 6, answer c): the Settings switch covers the business's look (colours, logo, watermark);
-    // its details (names, emails, address, privacy link, modules, revision rounds) are the owner's.
+    // its details (names, emails, address, phone, privacy link, revision rounds) are the owner's.
     if (me.team) {
       const LOOK = new Set(["accent", "background", "watermark"]);
       const other = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined && !LOOK.has(k));
@@ -162,7 +163,6 @@ export const updateSettings = mutation({
       if (c && !HEX.test(c)) throw new ConvexError("Colours are written like #A1B2C3.");
       patch[k] = c ? c.toUpperCase() : undefined;
     }
-    if (a.modules) patch.modules = a.modules;
     if (a.roundsOff !== undefined) patch.roundsOff = a.roundsOff || undefined;
     if (a.roundsDefault !== undefined) patch.roundsDefault = Math.max(1, Math.min(20, Math.round(a.roundsDefault)));
     if (a.watermark) {
@@ -217,7 +217,7 @@ export const brand = query({
     for (const id of ids) {
       const b = id ? await ctx.db.get(id as Id<"businesses">) : null;
       if (!b) continue;
-      out.push({ businessId: b._id, name: b.name, accent: b.accent ?? null, background: b.background ?? null, logoUrl: b.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null, modules: { ...DEFAULT_MODULES, ...(b.modules ?? {}) } });
+      out.push({ businessId: b._id, name: b.name, accent: b.accent ?? null, background: b.background ?? null, logoUrl: b.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null });
     }
     return out;
   },

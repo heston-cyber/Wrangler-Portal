@@ -801,7 +801,7 @@ export default defineSchema({
     taxIdPending: v.optional(v.boolean()),
     accent: v.optional(v.string()),        // #rrggbb
     background: v.optional(v.string()),    // #rrggbb
-    // Which modules the business uses. Menu items only show when on (and only once something is in them).
+    // Old, unused (the module switches went Nov 2; Dec 9: no longer shown or saved). Kept so stored businesses still load.
     modules: v.optional(v.object({ review: v.boolean(), docs: v.boolean(), payments: v.boolean(), projects: v.optional(v.boolean()) })),
     teamRoles: v.optional(v.any()), // Phase 5e: each role's switches (Settings › Team › Roles; lib/perms.ts rolePerms)
     updatedAt: v.optional(v.number()),

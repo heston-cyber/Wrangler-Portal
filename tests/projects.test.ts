@@ -183,8 +183,15 @@ describe("the client's projects and final files", () => {
     await expect(w.boss.mutation(api.projects.removeDeliveryFile, { fileId })).resolves.toBeNull();
     expect((await w.heston.query(api.projects.page, { projectId: w.p })).delivery.files).toHaveLength(2);
     // Nov 2 (Heston): the module switches are gone; an old "projects off" setting no longer hides project pages.
-    await w.heston.mutation(api.business.updateSettings, { modules: { review: true, docs: true, payments: false, projects: false } });
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { modules: { review: true, docs: true, payments: false, projects: false } }); });
     expect(await w.mayaC.query(api.projects.forClient, { projectId: w.p })).not.toBeNull();
+    // H7 · Dec 9 (Heston): the flags aren't shown or saved any more (payments: false looked like a switch that was off).
+    // A business that still has them stored loads as before.
+    expect(await w.heston.query(api.business.settings, {})).not.toHaveProperty("modules");
+    await expect(w.heston.mutation(api.business.updateSettings, { modules: { review: true, docs: true, payments: true } } as never)).rejects.toThrow();
+    expect((await w.t.run(async (ctx) => (await ctx.db.get(w.A))!.modules))).toMatchObject({ payments: false });
+    const { ACTIONS } = await import("../convex/lib/siteActions");
+    expect(JSON.stringify(Object.entries(ACTIONS).filter(([k]) => k.startsWith("business.")).map(([, e]) => [(e as { does: string }).does, (e as { note?: string }).note]))).not.toMatch(/modules/i);
   });
 
   test("a share of one video doesn't open its project; stage news goes only to the people a project share covers", async () => {

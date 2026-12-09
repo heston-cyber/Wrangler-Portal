@@ -62,12 +62,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -80,12 +74,6 @@
    "legalName": "Hill Creative LLC",
    "logoLightUrl": null,
    "logoUrl": null,
-   "modules": {
-    "docs": true,
-    "payments": false,
-    "projects": true,
-    "review": true
-   },
    "name": "Wrangler Productions",
    "ownerEmail": "heston@wranglerproductions.com",
    "ownerName": "Heston Hill",
@@ -18428,12 +18416,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -20484,12 +20466,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -21117,12 +21093,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -21135,12 +21105,6 @@
    "legalName": "Hill Creative LLC",
    "logoLightUrl": null,
    "logoUrl": null,
-   "modules": {
-    "docs": true,
-    "payments": false,
-    "projects": true,
-    "review": true
-   },
    "name": "Wrangler Productions",
    "ownerEmail": "heston@wranglerproductions.com",
    "ownerName": "Heston Hill",

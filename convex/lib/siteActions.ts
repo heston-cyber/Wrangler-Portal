@@ -769,8 +769,8 @@ export const ACTIONS: Record<string, Entry> = {
   "business.settings": r("settings", business.settings, "Business settings: name, legal name, email name, reply-to, look"),
   "business.brand": r("settings", business.brand, "The business's look"),
   // 8d review H2: the business's details go on every client email and page (its reply-to above all): only its look is direct.
-  "business.updateSettings": c("settings", business.updateSettings, "Change the business's look (its details, emails and modules are an ask)", {
-    askWhen: (a) => (Object.keys(a).some((k) => a[k] !== undefined && !LOOK.has(k)) ? "The business's name, emails, reply-to, address, privacy link, modules and rounds go on every client email and page." : null),
+  "business.updateSettings": c("settings", business.updateSettings, "Change the business's look (its details and emails are an ask)", {
+    askWhen: (a) => (Object.keys(a).some((k) => a[k] !== undefined && !LOOK.has(k)) ? "The business's name, emails, reply-to, address, phone, privacy link and rounds go on every client email and page." : null),
   }),
   "brandKit.get": r("settings", brandKit.get, "The business's brand kit"),
   "brandKit.save": c("settings", brandKit.save, "Change a brand kit (a shared one is an ask)", { outside: sharedKit }),
