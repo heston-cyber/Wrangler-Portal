@@ -4,7 +4,7 @@
 // Bunny has the file. Tokens stay in the backend; the Settings page only ever sees names, dates and statuses.
 import { action, httpAction } from "./_generated/server";
 import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
-import type { ActionCtx } from "./_generated/server";
+import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
@@ -16,7 +16,9 @@ import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolder
 import { highestVersion, insertVideo, parseRegisterName, shortTitleError, shortTitleFrom, videoByNumber } from "./lib/register";
 import { signUrl } from "./lib/media";
 import { NEW_VERSION_DELAY_MS } from "./emails";
-import { moveProjectByName } from "./homes";
+import { mayMoveProject, moveProjectByName, moveProjectCore } from "./homes";
+import { pushFolder } from "./dropboxOut";
+import { moveVideoCore } from "./library";
 import { SITE, SITE_SLASH } from "./lib/site";
 import { businessFor, defaultBusiness } from "./lib/business";
 
@@ -76,7 +78,62 @@ export const status = query({
       lastSyncAt: conn?.lastSyncAt ?? null,
       lastError: conn?.lastError ?? null,
       recent,
+      // Dec 9: folders the portal couldn't bring into step in Dropbox, and moves made in Dropbox that wait for a yes.
+      outOfStep: (conn?.outErrors ?? []).map((e) => ({ kind: e.kind, id: e.id, name: e.name, text: e.text, at: e.at })),
+      moveAsks: conn ? await moveAsks(ctx) : [],
     };
+  },
+});
+
+// A project's folder dragged under another client's folder, or a video's folder into another client's project: the
+// portal hasn't moved it yet (the other client's people would see its cuts), it asks.
+async function moveAsks(ctx: QueryCtx) {
+  const out: Array<{ kind: "project" | "video"; id: string; name: string; from: string; to: string; at: number }> = [];
+  for (const p of await ctx.db.query("projects").collect()) {
+    if (p.dropboxMoveAsk) out.push({ kind: "project", id: p._id, name: p.name, from: p.client ?? "No client", to: p.dropboxMoveAsk.client ?? "No client (Projects)", at: p.dropboxMoveAsk.at });
+  }
+  for (const x of await ctx.db.query("videos").collect()) {
+    if (!x.dropboxMoveAsk) continue;
+    const [from, to] = [await ctx.db.get(x.projectId), await ctx.db.get(x.dropboxMoveAsk.projectId)];
+    out.push({ kind: "video", id: x._id, name: x.title, from: `${from?.client ? `${from.client} › ` : ""}${from?.name ?? "its project"}`, to: `${to?.client ? `${to.client} › ` : ""}${to?.name ?? "a project that's gone"}`, at: x.dropboxMoveAsk.at });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** Settings › Dropbox: try a folder the portal couldn't rename, move or make again. */
+export const retryFolder = mutation({
+  args: { kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), id: v.string() },
+  handler: async (ctx, a) => {
+    await requireOwner(ctx);
+    await pushFolder(ctx, a.kind, a.id);
+  },
+});
+
+/** Settings › Dropbox: answer a move that was made in Dropbox. Yes moves it on the portal (by Move's own rules);
+ *  No leaves it where it is on the portal and puts its folder back. */
+export const answerMove = mutation({
+  args: { kind: v.union(v.literal("project"), v.literal("video")), id: v.string(), yes: v.boolean() },
+  handler: async (ctx, a) => {
+    await requireOwner(ctx);
+    if (a.kind === "project") {
+      const id = ctx.db.normalizeId("projects", a.id);
+      const p = id ? await ctx.db.get(id) : null;
+      if (!p?.dropboxMoveAsk) throw new ConvexError("That move isn't waiting any more.");
+      if (!a.yes) { await ctx.db.patch(p._id, { dropboxMoveAsk: undefined }); await pushFolder(ctx, "project", p._id); return { moved: false }; }
+      const to = p.dropboxMoveAsk.clientId ? await ctx.db.get(p.dropboxMoveAsk.clientId) : null;
+      if (p.dropboxMoveAsk.clientId && !to) throw new ConvexError("That client isn't here any more.");
+      await mayMoveProject(ctx, p, !!to);
+      await moveProjectCore(ctx, p, to);
+      return { moved: true };
+    }
+    const id = ctx.db.normalizeId("videos", a.id);
+    const x = id ? await ctx.db.get(id) : null;
+    if (!x?.dropboxMoveAsk) throw new ConvexError("That move isn't waiting any more.");
+    if (!a.yes) { await ctx.db.patch(x._id, { dropboxMoveAsk: undefined }); await pushFolder(ctx, "video", x._id); return { moved: false }; }
+    const to = await ctx.db.get(x.dropboxMoveAsk.projectId);
+    if (!to) throw new ConvexError("That project doesn't exist any more.");
+    await moveVideoCore(ctx, x, to);
+    return { moved: true };
   },
 });
 

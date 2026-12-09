@@ -15,7 +15,7 @@ Typical flow when Heston says he left notes or revisions: find_videos (if you do
 add_note writes a note of your own on a version (a frame, a range or the whole video); it's private to the owner, who shares it with the client themself. move_note moves a text note saved on the wrong frame or range.
 get_transcript gives what's said in the cut, pinned to frames; use it to find a line by its words or to read around a note.
 To put notes into DaVinci Resolve as markers, use get_resolve_markers and follow its placement rules: confirm the timeline's frame rate, start timecode and length match the render before placing anything; if they don't, stop and tell Heston.
-The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LCArizona_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks Heston to confirm what changed in a version (it shows on share links). rename_video renames a video's title and/or short title (both together or neither; renders already made keep their file names). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
+Videos and Dropbox (Dec 9, 2026): the numbered register is paused. Every video has a folder in Dropbox › Apps/Wrangler Review: Clients/<Client>/<Project>/<Video>/ or Projects/<Project>/<Video>/ (a project holds as many videos as it has video folders). A video file saved directly in a video's folder becomes that video's next version, whatever the file is called (_v3 at the end of the name is used when that version is free); a file anywhere else isn't picked up, and Settings › Dropbox says why. The portal's title is the video's name; a file name never changes it. Folders and the portal stay in step both ways: rename or move a client, project or video here and its folder is renamed or moved; rename or move a folder in Dropbox and the portal follows. register_video makes a new video (and its folder) and says where to render; next_render_name gives a video's folder and next version; rename_video renames a video (its folder follows); site_change library.moveVideo moves a video to another project, library.renameProject and library.renameClient rename those; site_ask homes.moveProject moves a project to another client. A render still named the old way (NNNNN_ShortTitle_vN) goes to its number's video. add_to_register is only for when the owner asks for a number. set_version_description asks the owner to confirm what changed in a version (it shows on share links). find_videos also finds a video by its number. The Wrangler Review presets play as rendered; other files are converted first.`;
 
 
 const videoArgs = {
@@ -89,7 +89,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "register_video", title: "Register a new video",
-    description: "Adds a new video to the register: gives it the next five-digit number and returns its first file name (NNNNN_ShortTitle_v1.mp4), which is also the Resolve timeline name. Uses an existing project when the name matches (\"Spirit Days\", \"26122 Spirit Days\" or the job number), otherwise makes it. Check find_videos first so you don't register the same video twice.",
+    description: "Makes a new video and its Dropbox folder, and returns the folder to render into (render_into): any video file saved there becomes the video's next version. (The numbered register is paused; a number and register file name still come back for old habits.) Uses an existing project when the name matches (\"Spirit Days\", \"26122 Spirit Days\" or the job number), otherwise makes it. Check find_videos first so you don't register the same video twice.",
     inputSchema: { type: "object", properties: {
       title: { type: "string", minLength: 1, description: "The video's title, e.g. \"LC Arizona\"." },
       short_title: { type: "string", description: "The title part of its file names: letters, digits and hyphens, e.g. LCArizona. Made from the title when left out." },
@@ -121,7 +121,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "next_render_name", title: "Next render name",
-    description: "Gives the file name for a registered video's next render (NNNNN_ShortTitle_vN.mp4, one past its latest version), the matching Resolve timeline name, and where to render it.",
+    description: "Gives where to render a video's next version: its Dropbox folder (render_into) and the next version number. Any file name works there. (For a video with a register number, the old register file name comes back too.)",
     inputSchema: { type: "object", properties: { video_id: videoArgs.video_id, video: { type: "string", description: "The video's number (e.g. 00001) or words from its title or project." } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -301,7 +301,9 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       const r = await ctx.runMutation(internal.register.newVideoInternal, {
         title, projectName: project, shortTitle: str(args.short_title), jobNumber: str(args.job_number), client: str(args.client), noMove: true,
       });
-      return ok({ video_id: r.videoId, number: r.numberText, title, short_title: r.shortTitle, project: r.project, client: r.client, first_file_name: r.fileName + ".mp4", timeline_name: r.fileName, link: r.link });
+      const render_into = `Dropbox › Apps/Wrangler Review/${r.client ? `Clients/${r.client}/` : "Projects/"}${r.projectFolder}/${title}/`;
+      return ok({ video_id: r.videoId, number: r.numberText, title, short_title: r.shortTitle, project: r.project, client: r.client, render_into, first_file_name: r.fileName + ".mp4", timeline_name: r.fileName, link: r.link,
+        note: "The register is paused: save the render in render_into under any name and it becomes v1. Its folder is made within a minute." });
     }
     if (name === "add_to_register") {
       const st = str(args.short_title);

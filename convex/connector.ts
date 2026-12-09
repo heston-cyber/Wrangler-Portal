@@ -1,4 +1,5 @@
 // The reads and writes Wrangler Review's Claude tools use (served by the Wrangler Portal connector since Phase 8f).
+import { projectFolderName } from "./lib/dropboxPath";
 import { internalMutation, internalQuery } from "./lib/functions";
 import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -393,9 +394,15 @@ export const nextRenderFor = internalQuery({
     const versions = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
     const top = versions.reduce((m, x) => Math.max(m, x.number), 0);
     const name = nextFileName(vid, top);
-    if (!name) return { error: `${vid.title} isn't in the register (it was made before numbering started), so it has no register file name.` };
+    // Dec 9: the register is paused. The video's folder is where its next render goes, under any file name.
+    const pr = found.project ? await ctx.db.get(found.project._id) : null;
+    const render_into = vid.dropboxFolder && pr ? `Dropbox › Apps/Wrangler Review/${pr.client ? `Clients/${pr.client}/` : "Projects/"}${projectFolderName(pr)}/${vid.title}/` : null;
+    if (!name) return {
+      video_id: vid._id, title: vid.title, project: found.project?.name ?? null, latest_version: top || null, next_version: top + 1, render_into,
+      where: render_into ? "Save the render in render_into under any file name: it becomes the next version." : "This video has no Dropbox folder yet (Settings › Dropbox on the site lists why, or it's being made). Upload the render on the video's page instead.",
+    };
     return {
-      video_id: vid._id, number: pad5(vid.number!), title: vid.title, short_title: vid.shortTitle, project: found.project?.name ?? null,
+      video_id: vid._id, number: pad5(vid.number!), title: vid.title, short_title: vid.shortTitle, project: found.project?.name ?? null, render_into,
       latest_version: top || null, next_version: top + 1, next_file_name: name + ".mp4", timeline_name: name,
       where: "Render with the Wrangler Review preset that matches the timeline (16x9 1920x1080, Scope 1920x804 or Vertical 1080x1920) into any folder inside Dropbox › Apps/Wrangler Review, with exactly this file name. The name decides the video.",
     };

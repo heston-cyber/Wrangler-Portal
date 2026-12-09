@@ -155,7 +155,7 @@ const del = (area: Area, f: unknown, does: string, note?: string): Entry => ({ m
 
 const reaches = (a: Args) => a.audience === "client" || a.audience === "vendor" || (typeof a.vendorId === "string" && !!a.vendorId)
   ? "A task for the client or a vendor shows in their portal." : null;
-const MOVE_CLIENT = "Moving a project to another client is done by Heston on the site.";
+const MOVE_CLIENT = "Moving a project to another client is its own action: homes.moveProject (an ask).";
 
 
 // ---------- Phase 8c: money ----------
@@ -342,9 +342,21 @@ export const ACTIONS: Record<string, Entry> = {
   "library.createProject": c("projects", library.createProject, "Make a project (with no client: filing one under a client is an ask)", {
     askWhen: (a) => (typeof a.client === "string" && a.client.trim() ? "Filing a new project under a client lets that client's people see its cuts." : null),
   }),
-  "library.renameProject": c("projects", library.renameProject, "Rename a project or change its job number", {
+  "library.renameProject": c("projects", library.renameProject, "Rename a project or change its job number (its Dropbox folder is renamed with it)", {
     refuse: (a) => (a.client !== undefined ? MOVE_CLIENT : null),
   }),
+  // Dec 9 (Heston): the connector renames and moves; the Dropbox folders follow. Between clients it's an ask (the
+  // other client's people would see the cuts).
+  "library.renameClient": c("clients", library.renameClient, "Rename a client (its Dropbox folder is renamed with it)"),
+  "library.createVideo": c("projects", library.createVideo, "Make a video in a project (it gets its Dropbox folder: Project/Video/; renders saved there are its versions)"),
+  "library.moveVideo": c("projects", library.moveVideo, "Move a video to another project, with its versions, notes and Dropbox folder (into another client's project is an ask)", {
+    outside: async (ctx, a) => {
+      const vid = await get(ctx, "videos", a.videoId), to = await get(ctx, "projects", a.projectId);
+      const from = vid ? await get(ctx, "projects", vid.projectId) : null;
+      return vid && to && (from?.clientId ?? null) !== (to.clientId ?? null) ? "Moving a video into another client's project lets that client's people see its cuts; links shared for this cut alone are turned off." : null;
+    },
+  }),
+  "homes.moveProject": ask("projects", homes.moveProject, "Move a project to another client, or to none (its Dropbox folder moves too)", "The new client's people can see its cuts and messages; the old client's links to it stop working."),
   "projects.setStage": c("projects", projects.setStage, "Move a project to a stage (posting it to the client's Inbox is an ask)", {
     // Review M3: a project out of Delivery is open again, so its call-sheet guests can sign in again.
     outside: async (ctx, a) => ((await get(ctx, "projects", a.projectId))?.stage === "delivery" && a.stage !== "delivery" ? "Moving a project out of Delivery opens it again: its call-sheet guests can sign in again." : null),

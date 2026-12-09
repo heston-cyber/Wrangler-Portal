@@ -7,6 +7,7 @@ import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { folderNameError, safeFolderName } from "../convex/lib/dropboxPath";
 import type { Id } from "../convex/_generated/dataModel";
+import { ACTIONS } from "../convex/lib/siteActions";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.DROPBOX_APP_KEY = "k"; process.env.DROPBOX_APP_SECRET = "s"; });
@@ -214,3 +215,95 @@ describe("R4: the portal's folders in Dropbox", () => {
     expect(dbx.calls).toEqual([]);
   });
 });
+
+// R5 (Dec 9): moving a video; answering a move that was made in Dropbox.
+describe("R5: moving a video, and moves made in Dropbox that wait for a yes", () => {
+  async function two() {
+    const s = await setup();
+    const dbx = fakeDropbox();
+    const p1 = await s.me.mutation(api.library.createProject, { name: "Launch", client: "Harbor" });
+    const p2 = await s.me.mutation(api.library.createProject, { name: "Recap", client: "Harbor" });
+    const p3 = await s.me.mutation(api.library.createProject, { name: "Fair", client: "Prairie" });
+    await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await s.me.mutation(api.library.createVideo, { projectId: p1, title: "Teaser" });
+    await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const share = await s.t.run(async (ctx) => ctx.db.insert("shares", { token: "tok1", kind: "video", videoId: vid, access: "view", who: "link", allVersions: true, downloads: false, emailNewVersions: false, createdAt: 1, createdBy: (await ctx.db.query("users").first())!._id } as never));
+    return { ...s, dbx, p1, p2, p3, vid, share };
+  }
+
+  test("R5.1 to another project of the same client: the video and its folder move; its links stay on", async () => {
+    const { t, me, row, dbx, p2, vid, share } = await two();
+    expect(await me.mutation(api.library.moveVideo, { videoId: vid, projectId: p2 })).toEqual({ moved: true, sharesOff: 0, otherClient: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await row("videos", vid)).toMatchObject({ projectId: p2, dropboxFolder: "/clients/harbor/recap/teaser" });
+    expect(dbx.list()).toContain("/Clients/Harbor/Recap/Teaser");
+    expect(dbx.list()).not.toContain("/Clients/Harbor/Launch/Teaser");
+    expect((await t.run((ctx) => ctx.db.get(share)))!.offAt).toBeUndefined();
+    // Through the connector that's a direct change; into another client's project it's an ask.
+    const outside = ACTIONS["library.moveVideo"].outside!;
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p2 }))).toBeNull();
+  }, 20_000);
+
+  test("R5.2 into another client's project: links shared for that cut alone are turned off; the connector asks first", async () => {
+    const { t, me, row, dbx, p3, vid, share } = await two();
+    const outside = ACTIONS["library.moveVideo"].outside!;
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p3 }))).toMatch(/another client's project/);
+    expect(ACTIONS["homes.moveProject"].mode).toBe("ask");
+    expect(await me.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).toEqual({ moved: true, sharesOff: 1, otherClient: true });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await row("videos", vid)).toMatchObject({ projectId: p3, dropboxFolder: "/clients/prairie/fair/teaser" });
+    expect(dbx.list()).toContain("/Clients/Prairie/Fair/Teaser");
+    expect((await t.run((ctx) => ctx.db.get(share)))!.offAt).toBeTypeOf("number");
+  }, 20_000);
+
+  test("R5.3 a video's folder dragged into another client's project in Dropbox: Settings asks; No puts the folder back, Yes moves the video", async () => {
+    const { t, me, row, dbx, p1, p3, vid, share } = await two();
+    const drag = async () => {
+      const id = (await row("videos", vid)).dropboxId!;
+      // (what Dropbox reports after the drag)
+      const from = [...dbx.folders].find(([, f]) => f.id === id)![0];
+      dbx.folders.delete(from); dbx.folders.set("/clients/prairie/fair/teaser", { id, display: "/Clients/Prairie/Fair/Teaser" });
+      await t.mutation(internal.dropbox.recordFolders, { folders: [{ pathLower: "/clients/prairie/fair/teaser", pathDisplay: "/Clients/Prairie/Fair/Teaser", id }], gone: [from] });
+    };
+    await drag();
+    expect(await row("videos", vid)).toMatchObject({ projectId: p1 }); // not moved yet
+    expect((await me.query(api.dropbox.status, {})).moveAsks).toEqual([expect.objectContaining({ kind: "video", id: vid, name: "Teaser", from: "Harbor › Launch", to: "Prairie › Fair" })]);
+    // No: it stays Harbor's and its folder goes back under Launch.
+    expect(await me.mutation(api.dropbox.answerMove, { kind: "video", id: vid, yes: false })).toEqual({ moved: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Harbor/Launch/Teaser");
+    expect(await row("videos", vid)).toMatchObject({ projectId: p1, dropboxFolder: "/clients/harbor/launch/teaser" });
+    expect((await me.query(api.dropbox.status, {})).moveAsks).toEqual([]);
+    // Dragged again, and Yes this time.
+    await drag();
+    expect(await me.mutation(api.dropbox.answerMove, { kind: "video", id: vid, yes: true })).toEqual({ moved: true });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await row("videos", vid)).toMatchObject({ projectId: p3, dropboxFolder: "/clients/prairie/fair/teaser" });
+    expect((await t.run((ctx) => ctx.db.get(share)))!.offAt).toBeTypeOf("number");
+    expect(dbx.calls.filter((c) => c.op === "/files/move_v2").length).toBe(1); // only the one that put it back
+    await expect(me.mutation(api.dropbox.answerMove, { kind: "video", id: vid, yes: true })).rejects.toThrow(/isn't waiting/);
+  }, 20_000);
+
+  test("R5.4 a project's folder dragged under another client's folder: Yes moves the project by Move's rules; No puts the folder back", async () => {
+    const { t, me, row, dbx, p1 } = await two();
+    const prairie = (await row("projects", (await t.run(async (ctx) => (await ctx.db.query("projects").collect()).find((p) => p.name === "Fair")!._id)))).clientId!;
+    const id = (await row("projects", p1)).dropboxId!;
+    const drag = async () => {
+      for (const [k, f] of [...dbx.folders]) if (k === "/clients/harbor/launch" || k.startsWith("/clients/harbor/launch/")) { dbx.folders.delete(k); dbx.folders.set("/clients/prairie" + k.slice("/clients/harbor".length), { id: f.id, display: "/Clients/Prairie" + f.display.slice("/Clients/Harbor".length) }); }
+      await t.mutation(internal.dropbox.recordFolders, { folders: [{ pathLower: "/clients/prairie/launch", pathDisplay: "/Clients/Prairie/Launch", id }], gone: ["/clients/harbor/launch"] });
+    };
+    await drag();
+    expect(await row("projects", p1)).toMatchObject({ client: "Harbor", dropboxMoveAsk: { client: "Prairie" } });
+    expect(await me.mutation(api.dropbox.answerMove, { kind: "project", id: p1, yes: false })).toEqual({ moved: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Harbor/Launch/Teaser");
+    expect(await row("projects", p1)).toMatchObject({ client: "Harbor", dropboxFolder: "/clients/harbor/launch" });
+    await drag();
+    expect(await me.mutation(api.dropbox.answerMove, { kind: "project", id: p1, yes: true })).toEqual({ moved: true });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const p = await row("projects", p1);
+    expect([p.client, p.clientId, p.dropboxFolder, p.dropboxMoveAsk]).toEqual(["Prairie", prairie, "/clients/prairie/launch", undefined]);
+    expect(dbx.list()).toContain("/Clients/Prairie/Launch/Teaser");
+  }, 20_000);
+});
+

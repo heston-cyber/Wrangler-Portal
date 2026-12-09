@@ -259,6 +259,42 @@ export const renameVideo = mutation({
   },
 });
 
+// Dec 9 (Heston): move a video to another project (the connector, and the Confirm for a folder moved in Dropbox). Its
+// versions and notes go with it and its Dropbox folder moves too. Into another client's project (or out of a
+// client's), that client's people now see it through the project's links, so the links shared for this cut alone are
+// turned off, as they are when a whole project moves.
+export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Doc<"projects">) {
+  if (vid.projectId === to._id) {
+    if (vid.dropboxMoveAsk) await ctx.db.patch(vid._id, { dropboxMoveAsk: undefined });
+    return { moved: false as const, sharesOff: 0, otherClient: false };
+  }
+  const from = await ctx.db.get(vid.projectId);
+  const bad = await folderNameProblem(ctx, "video", { name: vid.title, selfId: vid._id, projectId: to._id });
+  if (bad) throw new ConvexError(bad);
+  const otherClient = (from?.clientId ?? null) !== (to.clientId ?? null);
+  let sharesOff = 0;
+  if (otherClient) for (const sh of await ctx.db.query("shares").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()) if (!sh.offAt) { await ctx.db.patch(sh._id, { offAt: Date.now() }); sharesOff++; }
+  await ctx.db.patch(vid._id, { projectId: to._id, dropboxMoveAsk: undefined, updatedAt: Date.now() });
+  await audit(ctx, { kind: "settings", text: `moved the video ${vid.title} from ${from?.name ?? "its project"} to ${to.name}${otherClient ? ` (${to.client ?? "no client"})` : ""}`, where: "Review", link: `/v/${vid._id}` });
+  await pushFolder(ctx, "video", vid._id);
+  return { moved: true as const, sharesOff, otherClient };
+}
+
+export const moveVideo = mutation({
+  args: { videoId: v.id("videos"), projectId: v.id("projects") },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "review");
+    const vid = await ctx.db.get(a.videoId);
+    const to = await ctx.db.get(a.projectId);
+    if (!vid) throw new ConvexError("No such video.");
+    if (!to) throw new ConvexError("That project doesn't exist any more.");
+    const from = await ctx.db.get(vid.projectId);
+    // Between clients it takes the same switch as moving a project does.
+    if ((from?.clientId ?? null) !== (to.clientId ?? null)) await requireAll(ctx, "projects");
+    return await moveVideoCore(ctx, vid, to);
+  },
+});
+
 // Everything the video page needs about one video. The owner, or anyone a share lets in (C3): they get only the
 // versions the share shows and none of the owner's details, plus what they're allowed to do.
 export const video = query({

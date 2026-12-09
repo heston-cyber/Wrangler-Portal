@@ -351,6 +351,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "library.createProject": PROJECTS,
     "library.createVideo": REVIEW,
     "library.renameVideo": REVIEW,
+    "library.moveVideo": REVIEW, // Dec 9: within a client; into another client's project also takes Projects (dropboxOut.test.ts R5)
     "library.video": REVIEW,
     "library.setPoster": REVIEW,
     "library.setStartTimecode": REVIEW,
