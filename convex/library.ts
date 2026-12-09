@@ -15,6 +15,7 @@ import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/vi
 import { roundsFor } from "./lib/rounds";
 import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
+import { SITE_SLASH } from "./lib/site";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -713,24 +714,31 @@ export const downloadLink = action({
   args: { versionId: v.id("versions"), share: shareArg, attach: v.optional(v.boolean()) },
   handler: async (ctx, { attach, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
-    const r = await resolveDownload(ctx, a.versionId, c.name, undefined, attach);
-    return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
+    if (!attach) return await resolveDownload(ctx, a.versionId, c.name);
+    const r = await resolveDownload(ctx, a.versionId, c.name, Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS, true);
+    return { ...r, attachment: await comesAsDownload(r.url) };
   },
 });
 
 /** Does this link come back marked as a download (Content-Disposition: attachment)? Asked from here because a page
- *  can't read that header from another site. One byte is asked for; any trouble counts as no. */
+ *  can't read that header from another site. One byte is asked for, as the site itself (the CDN only answers the
+ *  site's own address; review H1); any trouble counts as no. */
 async function comesAsDownload(url: string): Promise<boolean> {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
   try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 6000);
-    const res = await fetch(url, { headers: { Range: "bytes=0-0" }, signal: ctl.signal });
-    clearTimeout(timer);
+    const site = SITE_SLASH();
+    const res = await fetch(url, { headers: { Range: "bytes=0-0", Referer: site, Origin: new URL(site).origin }, ...(ctl ? { signal: ctl.signal } : {}) });
     const cd = res.headers.get("content-disposition") ?? "";
     await res.body?.cancel().catch(() => null);
     return res.ok && /^\s*attachment/i.test(cd);
   } catch { return false; }
+  finally { if (timer) clearTimeout(timer); }
 }
+
+/** How long a link handed to a browser's own download manager lasts (review L2): it shows in the address bar and the
+ *  downloads list, so it's kept short, but long enough for a big file on a slow connection to finish or pick up again. */
+const ATTACH_LINK_SECONDS = 6 * 3600;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean): Promise<{ url: string; name: string; fallback: boolean }> {

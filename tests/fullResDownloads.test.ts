@@ -16,7 +16,7 @@ let dropboxCalls: Array<{ url: string; body: unknown }> = [];
 let masterGone = false;
 // Dec 9: what each file host answers when asked for one byte (D152.8): does it come back marked as a download?
 let cdnRuleOn = false;
-let probes: Array<{ url: string; range: string | null }> = [];
+let probes: Array<{ url: string; range: string | null; referer: string | null }> = [];
 beforeAll(() => {
   process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
   process.env.BUNNY_STILLS_CDN = "wrangler-review-stills.b-cdn.net";
@@ -36,8 +36,11 @@ beforeEach(() => {
       return masterGone ? json({ error_summary: "path/not_found/" }, 409) : json({ link: "https://dl.dropboxusercontent.com/master.mov" });
     }
     if (/^https:\/\/(dl\.dropboxusercontent\.com|wrangler-review-stills\.b-cdn\.net|vz-)/.test(url)) {
-      probes.push({ url, range: new Headers(init?.headers).get("range") });
+      const h = new Headers(init?.headers);
+      probes.push({ url, range: h.get("range"), referer: h.get("referer") });
       const dropbox = url.includes("dropboxusercontent");
+      // The CDN only answers the site's own address (allowed referrers): asked as nobody, it refuses (review H1).
+      if (!dropbox && !h.get("referer")) return new Response("forbidden", { status: 403 });
       // Dropbox's links always come as a download; Bunny's only where the edge rule sees download=1.
       const attach = dropbox || (cdnRuleOn && /[?&]download=1(&|$)/.test(url));
       return new Response("x", { status: 206, headers: { "content-type": "video/mp4", ...(attach ? { "content-disposition": "attachment" } : {}) } });
@@ -165,7 +168,11 @@ test("D152.8 a browser with no save box gets a link marked as a download, and is
   const before = await w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share, attach: true });
   expect(before.url).toMatch(new RegExp(`^https://${STREAM}/guid-3/play_1080p\\.mp4\\?token=HS256-[\\w-]+&download=1&expires=\\d+$`));
   expect(before.attachment).toBe(false);
-  expect(probes).toEqual([{ url: before.url, range: "bytes=0-0" }]); // one byte asked for, of that same link
+  expect(probes).toEqual([{ url: before.url, range: "bytes=0-0", referer: expect.stringMatching(/^https:\/\/[^/]+\/$/) }]); // one byte of that same link, asked as the site
+  // Such a link shows in the phone's address bar and downloads list, so it lasts hours, not a day (review L2).
+  const life = Number(new URL(before.url).searchParams.get("expires")) - Date.now() / 1000;
+  expect(life).toBeGreaterThan(5.9 * 3600);
+  expect(life).toBeLessThan(6.1 * 3600);
   // The mark is inside what's signed: the same file without it has a different token.
   expect(new URL(before.url).searchParams.get("token")).not.toBe(new URL(plain.url).searchParams.get("token"));
   // With the rule on: it comes as a download, for a stored render and for a copy.
@@ -183,8 +190,12 @@ test("D152.8 a browser with no save box gets a link marked as a download, and is
   expect(copy).toMatchObject({ fallback: true, attachment: true, name: "4MLC_26_v1.mp4" });
   expect(copy.url).toContain("/guid-1/play_1080p.mp4?");
   expect(copy.url).toContain("download=1");
-  // The same gate as ever: downloads off, no link.
+  // The same gate as ever, before anything is fetched: downloads off, nobody, another business's owner.
+  probes = []; dropboxCalls = [];
   await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share: guest(await w.share(false)), attach: true })).rejects.toThrow(/Downloads aren't on/);
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, attach: true })).rejects.toThrow(/Sign in first/);
+  await expect(w.boss.action(api.library.downloadLink, { versionId: w.ids.v1, attach: true })).rejects.toThrow();
+  expect([probes, dropboxCalls]).toEqual([[], []]);
   // A host that doesn't answer counts as "not a download" rather than failing the click.
   vi.stubGlobal("fetch", async () => { throw new Error("network"); });
   expect(await w.me.action(api.library.downloadLink, { versionId: w.ids.v3, attach: true })).toMatchObject({ attachment: false });

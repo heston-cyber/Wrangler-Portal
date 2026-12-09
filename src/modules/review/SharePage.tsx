@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, canStreamToDisk, downloadOne, downloadWithoutSaveBox, downloadZip, type Progress } from "../../lib/download";
+import { bytesText, canStreamToDisk, downloadOne, downloadWithoutSaveBox, downloadZip, zipProblem, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -66,6 +66,8 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   }
   async function saveAll(files: Array<{ versionId: string; name: string; bytes: number | null }>, zipName: string) {
     if (busy || !files.length) return;
+    const no = zipProblem(files); // Dec 9: a phone can't hold a set of cuts in memory to zip them
+    if (no) { show(no); return; }
     try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show("Downloaded"); }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
