@@ -3,12 +3,13 @@
 // shows (which are Stripe's), so nothing is uploaded or stored. US Letter for US English browsers, A4 elsewhere.
 import { Document, Image, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer";
 import { totals, type Line } from "./common";
+import { addressLines, addressOneLine } from "../../../convex/lib/postal";
 
 export type PdfData = {
   kind: "invoice" | "receipt" | "quote"; // Phase 3b: a quote in the invoice layout (721:7878), titled QUOTE
-  business: { name: string; legalName: string | null; email: string | null; logoLightUrl: string | null; address?: string | null; privacyUrl?: string | null; ein?: string | null };
-  number: string; issued: string; due: string; paidOn?: string | null; method?: string | null;
-  billTo: { name: string; email: string; company?: string }; project?: string | null;
+  business: { name: string; legalName: string | null; email: string | null; logoLightUrl: string | null; address?: string | null; phone?: string | null; privacyUrl?: string | null; ein?: string | null };
+  number: string; issued: string; due: string; paidOn?: string | null; method?: string | null; byStripe?: boolean;
+  billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project?: string | null;
   lines: Line[]; discountCents?: number; taxPercent?: number; totalCents: number; amountPaidCents: number;
   memo?: string | null; payUrl?: string | null;
   payments?: Array<{ at: string; method: string; cents: number }>;
@@ -64,7 +65,7 @@ export function InvoicePdf({ d, size }: { d: PdfData; size: "LETTER" | "A4" }) {
         <View style={s.head}>
           <View style={s.who}>
             {d.business.logoLightUrl ? <Image src={d.business.logoLightUrl} style={s.logo} /> : <><View style={s.dot} /><Image src="/brand/wp-mark-ink.png" style={s.logo} /></>}
-            <View><Text style={s.bizName}>{d.business.name}</Text>{legal && <Text style={s.legal}>{legal}</Text>}{!quote && d.business.ein ? <Text style={s.legal}>EIN {d.business.ein}</Text> : null}</View>
+            <View><Text style={s.bizName}>{d.business.name}</Text>{legal && <Text style={s.legal}>{legal}</Text>}{!quote && d.business.ein ? <Text style={s.legal}>EIN {d.business.ein}</Text> : null}{!quote ? addressLines(d.business.address).map((l, n) => <Text key={n} style={s.legal}>{l}</Text>) : null}{!quote && d.business.phone ? <Text style={s.legal}>{d.business.phone}</Text> : null}</View>
           </View>
           <View style={s.kindBox}>
             <Text style={s.kind}>{quote ? "Quote" : receipt ? "Receipt" : "Invoice"}</Text>
@@ -80,6 +81,8 @@ export function InvoicePdf({ d, size }: { d: PdfData; size: "LETTER" | "A4" }) {
               <Text>{d.billTo.name}</Text>
               {d.billTo.company ? <Text>{d.billTo.company}</Text> : null}
               <Text>{d.billTo.email}</Text>
+              {addressLines(d.billTo.address).map((l, n) => <Text key={n}>{l}</Text>)}
+              {d.billTo.phone ? <Text>{d.billTo.phone}</Text> : null}
             </View>
           </View>
           <View style={s.facts}>
@@ -129,8 +132,8 @@ export function InvoicePdf({ d, size }: { d: PdfData; size: "LETTER" | "A4" }) {
         <View style={s.foot} fixed>
           <View style={{ gap: 3 }}>
             <Text>{d.business.name}{legal ? `, ${legal}` : ""}</Text>
-            {[d.business.address, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).length ? <Text>{[d.business.address, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).join(" · ")}</Text> : null}
-            {receipt ? <Text>Payment processed by Stripe.</Text> : null}
+            {[quote ? addressOneLine(d.business.address) : null, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).length ? <Text>{[quote ? addressOneLine(d.business.address) : null, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).join(" · ")}</Text> : null}
+            {receipt && d.byStripe !== false ? <Text>Payment processed by Stripe.</Text> : null}
           </View>
           <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
         </View>

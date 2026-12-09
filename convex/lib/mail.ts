@@ -3,6 +3,7 @@
 // from the same blocks (mail filters trust text + HTML more than HTML alone). Inline styles and tables only, so it
 // survives Gmail, Outlook and Apple Mail.
 import { SUPPORT } from "./email";
+import { addressOneLine } from "./postal";
 import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { businessContact, defaultBusiness } from "./business";
@@ -96,7 +97,8 @@ export function brandFrom(b: { name?: string; legalName?: string | null; ownerNa
     replyTo: b?.replyTo?.trim() || opts.ownerEmail, accent, onAccent,
     logoUrl: opts.logoUrl ?? `${SITE()}/brand/wp-logo-email.png`, isDefault: opts.isDefault,
     ownerName: b?.ownerName?.trim() || (opts.isDefault ? "Heston Hill" : null),
-    address: b?.address?.trim() || null, privacyUrl: b?.privacyUrl?.trim() || null,
+    // Dec 9: the address has lines now; an email footer keeps it on one.
+    address: addressOneLine(b?.address), privacyUrl: b?.privacyUrl?.trim() || null,
   };
 }
 

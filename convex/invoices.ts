@@ -7,6 +7,7 @@ import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
+import { addressError, billingPostal, cleanAddress, cleanPhone } from "./lib/postal";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -126,7 +127,7 @@ export async function overviewData(ctx: QueryCtx, tzOffsetMin = 0) {
       if (st === "processing") { sum.way += (i.payments ?? []).filter((p) => p.status === "processing").reduce((t, p) => t + p.cents, 0) || i.amountRemainingCents; sum.wayN++; }
       // Paid: each payment on the day it was paid, less what was refunded; an invoice paid before the portal kept
       // payments counts its amount paid on the day it was paid.
-      const paid = (i.payments ?? []).filter((p) => p.status === "paid");
+      const paid: Array<{ at: number; cents: number; method: string; refundedCents?: number }> = [...(i.payments ?? []).filter((p) => p.status === "paid"), ...(outsidePayment(i) ? [outsidePayment(i)!] : [])]; // Dec 9: and one recorded outside Stripe
       const parts = paid.length ? paid.map((p) => ({ at: p.at, cents: p.cents - (p.refundedCents ?? 0) })) : i.amountPaidCents > 0 ? [{ at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents - (i.refundedCents ?? 0) }] : [];
       for (const p of parts) {
         if (p.at >= thisMonth) sum.month += p.cents;
@@ -186,13 +187,15 @@ export const get = query({
       clientId: i.clientId ?? null, projectId: i.projectId ?? null, history: i.history, refundedCents: i.refundedCents ?? 0, disputed: i.disputed ?? null,
       stripe: i.stripe ? { invoiceId: i.stripe.invoiceId, hostedUrl: i.stripe.hostedUrl ?? null, pdfUrl: i.stripe.pdfUrl ?? null, livemode: i.stripe.livemode } : null,
       business: biz ? {
-        name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, privacyUrl: biz.privacyUrl ?? null,
+        name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, phone: biz.phone ?? null, privacyUrl: biz.privacyUrl ?? null,
         logoUrl: biz.logoFileId ? await ctx.storage.getUrl(biz.logoFileId) : null, logoLightUrl: biz.logoLightFileId ? await ctx.storage.getUrl(biz.logoLightFileId) : null,
         // Nov 21: printed on the invoice and receipt. A made invoice keeps the EIN it was made with (as Stripe's does); a
         // draft shows today's, as it would go out.
         ein: i.ein ?? (i.status === "draft" || i.status === "sending" ? biz.taxId?.value ?? null : null),
       } : null,
-      payToken: i.payToken ?? null, payments: (i.payments ?? []).filter((p) => p.status !== "failed"),
+      payToken: i.payToken ?? null, payments: shownPayments(i),
+      // Dec 9: paid outside Stripe (who recorded it and a note are the owner's side only).
+      paidOutside: i.paidOutside ? { method: i.paidOutside.method, label: OUTSIDE_LABEL[i.paidOutside.method], paidOn: i.paidOutside.paidOn, cents: i.paidOutside.cents, note: i.paidOutside.note ?? null, by: i.paidOutside.by, pending: !!i.paidOutside.pending } : null,
       // Step 4: "Last reminder: … · next: … (automatic)" under the actions.
       reminders: {
         last: (i.reminders ?? []).length ? Math.max(...(i.reminders ?? []).map((r) => r.at)) : null,
@@ -217,6 +220,8 @@ export const options = query({
       const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((p) => !p.removedAt);
       out.push({
         _id: c._id, name: c.name,
+        // Dec 9: the client's billing details, to start a draft's bill-to from (changeable per invoice).
+        billing: { name: c.billing?.name ?? null, email: c.billing?.email ?? null, address: c.billing?.address ?? null, phone: c.billing?.phone ?? null },
         people: people.map((p) => ({ name: p.name ?? p.email, email: p.email, role: p.role })),
         projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
       });
@@ -236,12 +241,12 @@ const lineArg = v.object({ id: v.string(), description: v.string(), qty: v.numbe
 const draftArgs = {
   clientId: v.optional(v.string()), projectId: v.optional(v.string()),
   kind: v.union(v.literal("deposit"), v.literal("final"), v.literal("other")), title: v.string(),
-  billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()) }),
+  billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) }),
   lines: v.array(lineArg), discountCents: v.optional(v.number()), taxPercent: v.optional(v.number()),
   dueDate: v.string(), memo: v.optional(v.string()),
 };
 
-function cleanDraft(a: { title: string; billTo: { name: string; email: string; company?: string }; lines: Array<{ id: string; description: string; qty: number; unitCents: number; item?: LibItem }>; discountCents?: number; taxPercent?: number; dueDate: string; memo?: string }) {
+function cleanDraft(a: { title: string; billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; lines: Array<{ id: string; description: string; qty: number; unitCents: number; item?: LibItem }>; discountCents?: number; taxPercent?: number; dueDate: string; memo?: string }) {
   const lines = a.lines.slice(0, 50).map((l) => ({
     id: l.id.slice(0, 40) || Math.random().toString(36).slice(2, 10),
     description: l.description.trim().slice(0, 300),
@@ -250,9 +255,12 @@ function cleanDraft(a: { title: string; billTo: { name: string; email: string; c
     ...(l.item ? { item: l.item } : {}),
   }));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(a.dueDate)) throw new ConvexError("Pick a due date.");
+  const tooLong = addressError(a.billTo.address);
+  if (tooLong) throw new ConvexError(tooLong.replace("the address", "the billing address"));
   return {
     title: a.title.trim().slice(0, 120) || "Invoice",
-    billTo: { name: a.billTo.name.trim().slice(0, 120), email: a.billTo.email.trim().toLowerCase().slice(0, 200), ...(a.billTo.company ? { company: a.billTo.company.trim().slice(0, 120) } : {}) },
+    billTo: { name: a.billTo.name.trim().slice(0, 120), email: a.billTo.email.trim().toLowerCase().slice(0, 200), ...(a.billTo.company ? { company: a.billTo.company.trim().slice(0, 120) } : {}),
+      ...(cleanAddress(a.billTo.address) ? { address: cleanAddress(a.billTo.address) } : {}), ...(cleanPhone(a.billTo.phone) ? { phone: cleanPhone(a.billTo.phone) } : {}) },
     lines,
     discountCents: a.discountCents ? Math.max(0, Math.round(a.discountCents)) : undefined,
     taxPercent: a.taxPercent ? Math.max(0, Math.min(30, Math.round(a.taxPercent * 1000) / 1000)) : undefined,
@@ -722,7 +730,7 @@ export const draftFromContract = internalMutation({
     const invoiceId = await ctx.db.insert("invoices", {
       ...(biz ? { businessId: biz } : {}), ...(person?.clientId ? { clientId: person.clientId } : {}), ...(projectId ? { projectId } : {}),
       kind: /deposit/i.test(a.description) ? "deposit" : "other", title: `${a.description} · ${a.label}`.slice(0, 120),
-      billTo: { name: a.billTo.name.trim() || email, email }, lines, dueDate, status: "draft",
+      billTo: { name: a.billTo.name.trim() || email, email, ...(await billingPostal(ctx, person?.clientId)) }, lines, dueDate, status: "draft",
       totalCents: lines[0].unitCents, amountPaidCents: 0, amountRemainingCents: lines[0].unitCents,
       fromContract: key, history: [{ kind: "created", at: now, detail: `from ${a.label} (signed)` }], createdAt: now, updatedAt: now,
     });
@@ -782,7 +790,7 @@ export const draftFinal = mutation({
     const dueDate = `${due.getUTCFullYear()}-${String(due.getUTCMonth() + 1).padStart(2, "0")}-${String(due.getUTCDate()).padStart(2, "0")}`;
     return await ctx.db.insert("invoices", {
       ...(project.businessId ? { businessId: project.businessId } : {}), clientId: project.clientId, projectId,
-      kind: "final", title: `Final invoice · ${r.label}`, billTo: { name: r.billTo.name, email: r.billTo.email.trim().toLowerCase() },
+      kind: "final", title: `Final invoice · ${r.label}`, billTo: { name: r.billTo.name, email: r.billTo.email.trim().toLowerCase(), ...(await billingPostal(ctx, project.clientId)) },
       lines: [{ id: "balance", description: `Balance · ${r.title}`.slice(0, 300), qty: 1, unitCents: r.balanceCents }],
       memo: `Contract total ${usd(r.totalCents)}, less the ${usd(r.depositCents)} deposit (${r.label}).`,
       dueDate, status: "draft", totalCents: r.balanceCents, amountPaidCents: 0, amountRemainingCents: r.balanceCents,
@@ -822,6 +830,91 @@ export const voidInvoice = action({
   },
 });
 
+// ---------- paid outside Stripe (Dec 9) ----------
+
+export const OUTSIDE_METHODS = ["check", "cash", "bank", "other"] as const;
+export type OutsideMethod = (typeof OUTSIDE_METHODS)[number];
+export const OUTSIDE_LABEL: Record<OutsideMethod, string> = { check: "Check", cash: "Cash", bank: "Bank transfer", other: "Other" };
+const outsideMethodV = v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("other"));
+/** A claim that got no answer can be tried again after this long. */
+export const OUTSIDE_STUCK_MS = 2 * 60_000;
+const centralDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+
+/** Step one: the invoice is marked as being recorded (so the webhook, if it comes first, knows why it's paid).
+ *  Refuses anything that isn't a sent, unpaid invoice of this business with nothing on its way. */
+export const outsideClaim = internalMutation({
+  args: { invoiceId: v.id("invoices"), method: outsideMethodV, paidOn: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const me = await requireAll(ctx, "payments");
+    const i = await ctx.db.get(a.invoiceId);
+    if (!i) throw new ConvexError("That invoice isn't here.");
+    if (i.status !== "open" || !i.stripe) throw new ConvexError(i.status === "draft" || i.status === "sending" ? "Send or create the invoice first; a draft can't be marked paid." : i.status === "paid" ? "This invoice is already paid." : "Only a sent, unpaid invoice can be marked paid.");
+    if (i.kind === "subscription") throw new ConvexError("A subscription's invoice is charged by Stripe. Change how it's paid on the subscription.");
+    if (i.processing) throw new ConvexError("A bank payment is on its way. Wait for it to clear or fail before marking this paid.");
+    if (i.amountRemainingCents <= 0) throw new ConvexError("Nothing is left to pay on this invoice.");
+    if (i.disputed) throw new ConvexError("A payment on this invoice is disputed. Settle that in Stripe first.");
+    const biz = await ctx.db.get(ownBusiness(ctx));
+    if (biz?.stripe?.status !== "connected" || biz.stripe.accountId !== i.stripe.accountId) throw new ConvexError("This invoice was made on a Stripe account that isn't connected now, so it can't be marked paid here.");
+    const now = Date.now();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.paidOn) || Number.isNaN(Date.parse(`${a.paidOn}T12:00:00-06:00`))) throw new ConvexError("Pick the day it was paid.");
+    if (a.paidOn > centralDay(now)) throw new ConvexError("The day it was paid can't be in the future.");
+    if (a.paidOn < "2000-01-01") throw new ConvexError("Pick the day it was paid.");
+    if (i.paidOutside?.pending && now - i.paidOutside.at < OUTSIDE_STUCK_MS) throw new ConvexError("This is already being recorded. Give it a minute.");
+    const note = a.note?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
+    await ctx.db.patch(i._id, { paidOutside: { method: a.method, paidOn: a.paidOn, cents: i.amountRemainingCents, ...(note ? { note } : {}), by: me.name || me.email, at: now, pending: true }, updatedAt: now });
+    return { accountId: i.stripe.accountId, stripeId: i.stripe.invoiceId, at: now, final: i.kind === "final" };
+  },
+});
+
+/** Stripe said no: the claim is taken back (only the one this run made, and only while it's still unanswered). */
+export const outsideRelease = internalMutation({
+  args: { invoiceId: v.id("invoices"), at: v.number() },
+  handler: async (ctx, { invoiceId, at }) => {
+    await requireAll(ctx, "payments");
+    const i = await ctx.db.get(invoiceId);
+    if (i?.paidOutside?.pending && i.paidOutside.at === at && i.status === "open") await ctx.db.patch(invoiceId, { paidOutside: undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Mark a sent invoice as paid outside Stripe (a check, cash, a bank transfer), after the owner confirms. Stripe marks
+ *  it paid and takes nothing; no money moves. Paid in full, a final invoice opens the project's final files as any
+ *  paid final invoice does. It can't be undone. */
+export const markPaidOutside = action({
+  args: { invoiceId: v.id("invoices"), method: outsideMethodV, paidOn: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, a): Promise<null> => {
+    const t = await ctx.runMutation(internal.invoices.outsideClaim, a);
+    let inv: StripeResult | null = null;
+    try {
+      // One key per claim: asked twice (a retry, a double click), Stripe answers once.
+      inv = await stripeCall("POST", `invoices/${t.stripeId}/pay`, { account: t.accountId, form: { paid_out_of_band: true }, idem: `oob-${a.invoiceId}-${t.at}` });
+    } catch (e) {
+      // Did it happen anyway? (An answer that was lost, or "already paid".) Stripe's own copy decides.
+      const now = await stripeCall("GET", `invoices/${t.stripeId}`, { account: t.accountId }).catch(() => null);
+      if (now?.status === "paid") inv = now;
+      else if (now) {
+        await ctx.runMutation(internal.invoices.outsideRelease, { invoiceId: a.invoiceId, at: t.at });
+        throw new ConvexError(e instanceof StripeError && e.status === 403 ? "The portal's Stripe key isn't allowed to mark invoices paid. Nothing changed." : "Stripe didn't mark it as paid. Nothing changed; try again in a minute.");
+      } else throw new ConvexError("Stripe didn't answer, so it isn't clear whether this was recorded. Check the invoice again in a couple of minutes before trying again.");
+    }
+    if (inv.status !== "paid") {
+      await ctx.runMutation(internal.invoices.outsideRelease, { invoiceId: a.invoiceId, at: t.at });
+      throw new ConvexError("Stripe didn't mark it as paid. Nothing changed; try again in a minute.");
+    }
+    await ctx.runMutation(internal.invoices.applyStripeInvoice, { accountId: t.accountId, invoice: inv });
+    return null;
+  },
+});
+
+/** A payment recorded outside Stripe, as a row beside Stripe's own payments (pages, receipt, PDF). Not while pending. */
+export function outsidePayment(i: Doc<"invoices">): { id: string; at: number; method: string; cents: number; status: "paid" } | null {
+  const o = i.paidOutside;
+  if (!o || o.pending || i.status !== "paid") return null;
+  return { id: "outside", at: i.paidAt ?? o.at, method: OUTSIDE_LABEL[o.method], cents: o.cents, status: "paid" };
+}
+/** Every payment to show: Stripe's (not the failed ones) and one recorded outside it. */
+export const shownPayments = (i: Doc<"invoices">) => [...(i.payments ?? []).filter((p) => p.status !== "failed"), ...(outsidePayment(i) ? [outsidePayment(i)!] : [])].sort((x, y) => x.at - y.at);
+
 // ---------- the webhook's side ----------
 
 /** Review L7: when Stripe says the invoice was paid (status_transitions.paid_at, in seconds), not when its webhook arrived
@@ -850,22 +943,33 @@ export const applyStripeInvoice = internalMutation({
     const FINAL = ["paid", "void", "uncollectible"];
     const incoming = (["open", "paid", "void", "uncollectible"].includes(s.status) ? s.status : i.status) as Doc<"invoices">["status"];
     const status = FINAL.includes(i.status) && incoming === "open" ? i.status : incoming;
-    const paid = Math.max(i.amountPaidCents, Number(s.amount_paid ?? i.amountPaidCents));
+    // Dec 9: paid outside Stripe (markPaidOutside). Stripe marks it paid without a payment, and may report nothing as
+    // paid; what the owner recorded is the amount. It settles once, whichever comes first: the action's own answer
+    // from Stripe or the webhook's.
+    const out = i.paidOutside;
+    const settling = !!out?.pending && status === "paid";
+    const total = Number(s.total ?? i.totalCents);
+    const paid = Math.max(i.amountPaidCents, Number(s.amount_paid ?? i.amountPaidCents), settling ? Math.min(total, i.amountPaidCents + out!.cents) : 0);
     const stale = status !== incoming || paid !== Number(s.amount_paid ?? paid);
     const history = [...i.history];
-    if (status === "paid" && i.status !== "paid") history.push({ kind: "paid", at: now, detail: "Paid in full" });
-    if (status === "paid" && i.status !== "paid") await audit(ctx, { kind: "paid", text: `paid invoice ${s.number ?? i.number ?? i.title}`, where: "Payments › Invoices", link: `/payments/invoices/${i._id}`, by: { name: i.billTo?.name || "A client", role: "Client" }, businessId: i.businessId });
+    if (status === "paid" && i.status !== "paid") history.push(settling
+      ? { kind: "paid", at: now, by: out!.by, detail: `Paid in full · ${OUTSIDE_LABEL[out!.method].toLowerCase()}, outside Stripe (paid ${out!.paidOn})` }
+      : { kind: "paid", at: now, detail: "Paid in full" });
+    if (status === "paid" && i.status !== "paid" && settling) await audit(ctx, { kind: "paid", text: `marked invoice ${s.number ?? i.number ?? i.title} as paid outside Stripe (${OUTSIDE_LABEL[out!.method].toLowerCase()})`, where: "Payments › Invoices", link: `/payments/invoices/${i._id}` });
+    else if (status === "paid" && i.status !== "paid") await audit(ctx, { kind: "paid", text: `paid invoice ${s.number ?? i.number ?? i.title}`, where: "Payments › Invoices", link: `/payments/invoices/${i._id}`, by: { name: i.billTo?.name || "A client", role: "Client" }, businessId: i.businessId });
     else if (status === "open" && paid > i.amountPaidCents) history.push({ kind: "part_paid", at: now, detail: `$${((paid - i.amountPaidCents) / 100).toFixed(2)} paid` });
     if (status === "void" && i.status !== "void") history.push({ kind: "voided", at: now });
     if (status === "uncollectible" && i.status !== "uncollectible") history.push({ kind: "uncollectible", at: now });
     // (A failed attempt goes into the history when its payments are read back, with Stripe's reason: invoicePay.sync.)
     await ctx.db.patch(i._id, {
       status,
-      totalCents: Number(s.total ?? i.totalCents), amountPaidCents: paid, amountRemainingCents: stale ? i.amountRemainingCents : Number(s.amount_remaining ?? i.amountRemainingCents),
+      totalCents: Number(s.total ?? i.totalCents), amountPaidCents: paid, amountRemainingCents: settling ? 0 : stale ? i.amountRemainingCents : Number(s.amount_remaining ?? i.amountRemainingCents),
+      // Paid outside Stripe: the day the owner gave (never later than now), and the record is no longer pending.
+      ...(settling ? { paidOutside: { method: out!.method, paidOn: out!.paidOn, cents: out!.cents, ...(out!.note ? { note: out!.note } : {}), by: out!.by, at: out!.at }, paidAt: Math.min(Date.parse(`${out!.paidOn}T12:00:00-06:00`), now) } : {}),
       ...(status === "paid" || paid > i.amountPaidCents ? { processing: false } : {}),
       // Keep a reason the portal already read from Stripe for this same attempt (within ten minutes).
       ...(eventType === "invoice.payment_failed" ? { lastFailure: i.lastFailure && now - i.lastFailure.at < 10 * 60_000 ? i.lastFailure : { at: now, message: "A payment attempt failed" }, processing: false } : {}),
-      ...(status === "paid" && !i.paidAt ? { paidAt: stripePaidAt(s, now) } : {}),
+      ...(status === "paid" && !i.paidAt && !settling ? { paidAt: stripePaidAt(s, now) } : {}),
       ...(status === "void" && !i.voidedAt ? { voidedAt: now } : {}),
       stripe: { ...i.stripe!, number: s.number ?? i.stripe!.number, hostedUrl: s.hosted_invoice_url ?? i.stripe!.hostedUrl, pdfUrl: s.invoice_pdf ?? i.stripe!.pdfUrl },
       history: history.slice(-60), updatedAt: now,

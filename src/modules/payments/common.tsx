@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { StatusChip } from "../../ui/wp";
 import { BrandImg } from "../../ui/BrandImg";
+import { addressLines } from "../../../convex/lib/postal";
 
 export type InvoiceStatus = "draft" | "sending" | "due" | "overdue" | "partly_paid" | "processing" | "failed" | "paid" | "void" | "uncollectible";
 // item: Nov 21, the product-library item the line was picked as (an unchanged line bills Stripe's price)
@@ -34,8 +35,8 @@ export const InvoiceChip = ({ status }: { status: InvoiceStatus }) => <StatusChi
 
 /** The invoice as the client sees it: on the New invoice preview, the owner's invoice page, the client's page. */
 export function InvoicePaper({ business, number, issued, due, billTo, project, lines, discountCents, taxPercent, amountPaidCents = 0, memo, payments }: {
-  business: { name: string; legalName: string | null; logoUrl?: string | null; email?: string | null; address?: string | null; privacyUrl?: string | null; ein?: string | null }; number: string; issued: string; due: string;
-  billTo: { name: string; email: string; company?: string }; project?: string | null; lines: Line[]; discountCents?: number; taxPercent?: number;
+  business: { name: string; legalName: string | null; logoUrl?: string | null; email?: string | null; address?: string | null; phone?: string | null; privacyUrl?: string | null; ein?: string | null }; number: string; issued: string; due: string;
+  billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project?: string | null; lines: Line[]; discountCents?: number; taxPercent?: number;
   amountPaidCents?: number; memo?: string; payments?: Array<{ at: string; method: string; cents: number }>;
 }) {
   const t = totals({ lines, discountCents, taxPercent });
@@ -43,11 +44,11 @@ export function InvoicePaper({ business, number, issued, due, billTo, project, l
   return (
     <article className="inv-paper glass">
       <header className="inv-top">
-        <div className="who"><span className="logo">{business.logoUrl ? <img src={business.logoUrl} alt="" /> : <BrandImg name="wordmark" alt="" />}</span><span><b>{business.name}</b>{legal && <small>{legal}</small>}{business.ein && <small className="inv-ein">EIN {business.ein}</small>}</span></div>
+        <div className="who"><span className="logo">{business.logoUrl ? <img src={business.logoUrl} alt="" /> : <BrandImg name="wordmark" alt="" />}</span><span><b>{business.name}</b>{legal && <small>{legal}</small>}{business.ein && <small className="inv-ein">EIN {business.ein}</small>}{addressLines(business.address).map((l, n) => <small key={n} className="inv-addr">{l}</small>)}{business.phone && <small className="inv-addr">{business.phone}</small>}</span></div>
         <div className="num"><span>Invoice</span><b>{number}</b></div>
       </header>
       <dl className="inv-meta">
-        <div className="bill"><dt>Bill to</dt><dd>{billTo.name || "—"}{billTo.company && <><br />{billTo.company}</>}{billTo.email && <><br />{billTo.email}</>}</dd></div>
+        <div className="bill"><dt>Bill to</dt><dd>{billTo.name || "—"}{billTo.company && <><br />{billTo.company}</>}{billTo.email && <><br />{billTo.email}</>}{addressLines(billTo.address).map((l, n) => <span key={n}><br />{l}</span>)}{billTo.phone && <><br />{billTo.phone}</>}</dd></div>
         <div><dt>Issued</dt><dd>{issued}</dd></div>
         <div><dt>Due</dt><dd>{due}</dd></div>
         {project && <div className="proj"><dt>Project</dt><dd>{project}</dd></div>}
@@ -69,7 +70,7 @@ export function InvoicePaper({ business, number, issued, due, billTo, project, l
       )}
       <footer className="inv-foot">
         {memo && <p className="memo">{memo}</p>}
-        <p className="legal">{[`${business.name}${business.legalName ? `, ${legal}` : ""}`, business.email, business.address].filter(Boolean).join(" · ")}{business.privacyUrl && <> · <a href={business.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
+        <p className="legal">{[`${business.name}${business.legalName ? `, ${legal}` : ""}`, business.email].filter(Boolean).join(" · ")}{business.privacyUrl && <> · <a href={business.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
       </footer>
     </article>
   );

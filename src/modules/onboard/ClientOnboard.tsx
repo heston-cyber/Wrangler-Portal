@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, Card, ListRow, SectionHead, StatusChip, TextField, Toggle } from "../../ui/wp";
+import { Button, Card, ListRow, SectionHead, StatusChip, TextArea, TextField, Toggle } from "../../ui/wp";
 import { errLine } from "../../ui/hold";
 import { Icon } from "../../ui/Icon";
 import { navigate, linkProps } from "../../lib/router";
@@ -95,7 +95,7 @@ function Company({ st, foot, onSave }: Part) {
         <span className="wp-eyebrow">Billing</span>
         <div className="ob-two"><TextField label="Billing contact" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} />
           <TextField label="Billing email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-        <TextField label="Billing address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Street, city, state ZIP" maxLength={200} />
+        <TextArea label="Billing address" value={f.address} rows={3} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder={"Street\nCity, state ZIP"} maxLength={300} />
         <span className="wp-eyebrow">Your brand</span>
         <button type="button" className="ob-drop" onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const x = e.dataTransfer.files[0]; if (x) void pick(x); }}>
           {st.brand.logoUrl ? <img src={st.brand.logoUrl} alt="" /> : <>Drop your logo (PNG or JPG), or <b>browse</b></>}</button>

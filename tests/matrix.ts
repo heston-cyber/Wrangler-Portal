@@ -23,7 +23,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "library.video": { videoId: ids.videoId }, "library.downloadCheck": { versionId: ids.versionId }, "library.downloadLink": { versionId: ids.versionId }, "library.setStartTimecode": { versionId: ids.versionId, startTimecode: "01:00:00:00" },
     "library.reportFrameCount": { versionId: ids.versionId, frameCount: 10 }, "library.retryCopy": { versionId: ids.versionId }, "library.deleteVersion": { versionId: ids.versionId }, "library.deleteProject": { projectId: ids.projectId }, "library.setPoster": { versionId: ids.versionId, url: "https://wrangler-review-stills.b-cdn.net/stills/2026/10/a.jpg" }, "views.forVideo": { videoId: ids.videoId }, "views.beat": { versionId: ids.versionId, session: "abcdefgh12345678", watchedSec: 1, posSec: 1, lengthSec: 10 }, "library.deleteVideo": { videoId: ids.videoId }, "library.deleteVideos": { videoIds: [ids.videoId] },
     "library.deleteClient": { client: "X", typed: "X" }, "library.approveFinal": { videoId: ids.videoId, keep: 1 }, "library.clearFinal": { videoId: ids.videoId },
-    "notes.forVersion": { versionId: ids.versionId }, "notes.create": { versionId: ids.versionId, kind: "general", text: "x" }, "notes.editText": { noteId: ids.noteId, text: "y" },
+    "notes.forVersion": { versionId: ids.versionId }, "notes.create": { versionId: ids.versionId, kind: "general", text: "x" }, "notes.editText": { noteId: ids.noteId, text: "y" }, "notes.editRange": { noteId: ids.noteId, inFrame: 1 },
     "notes.setStatus": { noteId: ids.noteId, status: "done" }, "notes.setVisibility": { noteId: ids.noteId, visibility: "shared" }, "notes.setReplyHidden": { replyId: ids.replyId, hidden: false }, "notes.remove": { noteId: ids.noteId }, "notes.reply": { noteId: ids.noteId, text: "r" },
     "notes.voiceUploadUrl": {}, "notes.discardVoice": { storageId: ids.storageId },
     "phase0.saveRun": { label: "l", device: "d", browser: "b", source: "s", engine: "e", pass: true, userAgent: "ua", results: {}, misses: [] }, "phase0.listRuns": {},
@@ -77,6 +77,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "approvals.approve": { versionId: ids.versionId }, "approvals.forVideo": { videoId: ids.videoId },
     // Phase 2 Part A (Oct 29)
     "clients.setSettings": { clientId: ids.clientRecId, rounds: 3 },
+    "clients.setBilling": { clientId: ids.clientRecId, phone: "(405) 555-0100" },
     "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setDone": { projectId: ids.projectId, done: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" },
     "projects.setKeyDates": { projectId: ids.projectId, dates: [] }, "projects.setRounds": { projectId: ids.projectId, rounds: 2 }, "projects.nextRound": { videoId: ids.videoId },
     "projects.addDeliveryFile": { projectId: ids.projectId, file: { kind: "version", versionId: ids.versionId } }, "projects.removeDeliveryFile": { fileId: ids.deliveryFileId },
@@ -84,6 +85,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "projects.mine": {}, "projects.forClient": { projectId: ids.projectId }, "projects.deliveryLink": { fileId: ids.deliveryFileId },
     "payments.settings": {}, "payments.connect": {}, "payments.refresh": {}, "payments.disconnect": {},
     "invoices.list": {}, "invoices.overview": {}, "invoices.finalOptions": { projectId: ids.projectId }, "invoices.draftFinal": { projectId: ids.projectId, documentId: ids.docId }, "invoices.forProject": { projectId: ids.projectId }, "invoices.get": { invoiceId: ids.invoiceId }, "invoices.options": {},
+    "pastInvoices.list": { clientId: ids.clientRecId }, "pastInvoices.save": { clientId: ids.clientRecId, title: "Payment 2", issuedOn: "2026-09-14", totalCents: 515000, paidCents: 515000, paidOn: "2026-09-30", method: "check" }, "pastInvoices.remove": { id: "nope" },
     "invoices.saveDraft": { kind: "other", title: "T", billTo: { name: "A", email: "a@b.co" }, lines: [], dueDate: "2030-01-01" }, "invoices.deleteDraft": { invoiceId: ids.invoiceId },
     "subscriptions.start": { clientId: ids.clientRecId, planId: ids.planId, billTo: { name: "A", email: "a@b.co" }, startDate: "2030-01-01", firstInvoice: "now", postInbox: false },
     "subscriptions.list": {}, "subscriptions.get": { subscriptionId: "nope" }, "subscriptions.page": { token: "nope-nope-nope-nope" }, "subscriptions.mine": {},
@@ -206,7 +208,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "plans.list": {}, "plans.get": { planId: ids.planId }, "plans.save": { name: "P", amountCents: 1000, interval: "month", intervalCount: 1 }, "plans.setArchived": { planId: ids.planId, archived: true },
     "taxId.get": {}, "taxId.set": { ein: "12-3456789" }, "taxId.fromStripe": { use: true }, // Nov 21: the business's EIN, the owner only
     "products.list": {}, "products.picker": {}, "products.get": { productId: ids.productId }, "products.save": { name: "Half-day shoot", amountCents: 120000 }, "products.setArchived": { productId: ids.productId, archived: true }, "products.sync": {}, // Nov 21: the product library
-    "invoices.send": { invoiceId: ids.invoiceId }, "invoices.create": { invoiceId: ids.invoiceId }, "invoices.finishSend": { invoiceId: ids.invoiceId },"invoices.emailIt": { invoiceId: ids.invoiceId },"invoices.voidInvoice": { invoiceId: ids.invoiceId },
+    "invoices.send": { invoiceId: ids.invoiceId }, "invoices.create": { invoiceId: ids.invoiceId }, "invoices.finishSend": { invoiceId: ids.invoiceId },"invoices.emailIt": { invoiceId: ids.invoiceId },"invoices.voidInvoice": { invoiceId: ids.invoiceId }, "invoices.markPaidOutside": { invoiceId: ids.invoiceId, method: "check", paidOn: "2026-12-01" },
     "invoicePay.page": { token: "nope-nope-nope-nope" }, "invoicePay.mine": {}, "invoicePay.markViewed": { token: "nope-nope-nope-nope" },
     "invoicePay.start": { token: "nope-nope-nope-nope" }, "invoicePay.refresh": { token: "nope-nope-nope-nope" }, "invoicePay.ownerLink": { invoiceId: ids.invoiceId },
     "invoiceReminders.setReminders": { on: true, beforeDays: 3, afterDays: 1, everyDays: 7, stopAfter: 3 }, "invoiceReminders.sendReminder": { invoiceId: ids.invoiceId },

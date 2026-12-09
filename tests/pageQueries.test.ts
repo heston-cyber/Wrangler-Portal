@@ -289,6 +289,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "invoices.finalOptions": { pages: ["owner"], args: () => "skip" }, // project page › Invoices (final from a contract)
   "invoices.get": { pages: ["owner"], args: () => "skip" }, // one invoice
   "invoices.options": { pages: ["owner"], args: () => "skip" }, // New invoice
+  "pastInvoices.list": { pages: ["owner"], args: () => "skip" }, // Dec 9: a client's page, invoices recorded from outside the portal
   "activity.feed": { pages: ["owner"], args: () => "skip" },
   "activity.recent": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "home.needs": { pages: ["owner"], args: () => "skip" }, // back-office Home

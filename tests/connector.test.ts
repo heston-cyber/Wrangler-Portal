@@ -3,6 +3,7 @@
 import { convexTest } from "convex-test";
 import { beforeAll, describe, expect, test } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import * as oldReview from "../convex/connector";
 import * as oldSign from "../convex/wsConnector";
@@ -249,6 +250,54 @@ describe("tools", () => {
     expect(bad.j.result.isError).toBe(true);
     const unknown = await rpc(t, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "delete_everything", arguments: {}, _meta: META } }, { key });
     expect(unknown.j.error.code).toBe(-32602);
+  });
+});
+
+// Dec 9 (Heston): the connector adds notes of its own (private) and moves a note saved in the wrong place; on the site
+// a note's frame or range can be changed while editing it.
+describe("Dec 9: adding and moving notes", () => {
+  test("H8 · add_note: a frame, a range (frame 0 counts) or the whole video, signed Claude and private; refused past the end", async () => {
+    const { t, me, key, versionId } = await setup();
+    const frameCount = await t.run(async (ctx) => { await ctx.db.patch(versionId, { frameCount: 500 }); return 500; });
+    const a = await call(t, key, "add_note", { video: "spirit intro", text: "Trim the head.", frame: 0 });
+    expect(a.j.result.structuredContent).toMatchObject({ type: "frame", in_frame: 0, out_frame: null });
+    const b = await call(t, key, "add_note", { video: "spirit intro", text: "ORU baseball", from_frame: 1530, to_frame: 1530 + 0 });
+    expect(b.j.result.isError).toBe(true); // past the end of a 500-frame version
+    const c = await call(t, key, "add_note", { video: "spirit intro", text: "Lower third late", from_frame: 120, to_frame: 180 });
+    expect(c.j.result.structuredContent).toMatchObject({ type: "range", in_frame: 120, out_frame: 180 });
+    const d = await call(t, key, "add_note", { video: "spirit intro", text: "Overall: warmer grade." });
+    expect(d.j.result.structuredContent).toMatchObject({ type: "whole_video", in_frame: null });
+    for (const bad of [{ text: "x", frame: 3, from_frame: 1, to_frame: 2 }, { text: "x", from_frame: 9, to_frame: 2 }, { text: "x", from_frame: 9 }, { text: "x", frame: frameCount }, { text: "   " }]) {
+      expect((await call(t, key, "add_note", { video: "spirit intro", ...bad })).j.result.isError, JSON.stringify(bad)).toBe(true);
+    }
+    const mine = (await me.query(api.notes.forVersion, { versionId })).filter((n) => n.authorName === "Claude");
+    expect(mine.map((n) => [n.kind, n.inFrame ?? null, n.outFrame ?? null, n.visibility, n.status])).toEqual(expect.arrayContaining([["frame", 0, null, "private", "open"], ["range", 120, 180, "private", "open"], ["general", null, null, "private", "open"]]));
+    expect(mine).toHaveLength(3);
+  });
+
+  test("H8b · move_note and the site's own edit: a text note moves, its old stills go; a drawing stays put; never past the end or by someone else", async () => {
+    const { t, me, key, versionId, notes } = await setup();
+    await t.run(async (ctx) => { await ctx.db.patch(versionId, { frameCount: 2000 }); });
+    const made = (await call(t, key, "add_note", { video: "spirit intro", text: "ORU baseball", from_frame: 1503, to_frame: 1600 })).j.result.structuredContent.note_id as Id<"notes">;
+    await t.run(async (ctx) => { await ctx.db.patch(made, { stillIn: "https://stills.example/a.jpg", stillOut: "https://stills.example/b.jpg", still: "https://stills.example/a.jpg" }); });
+    const m = await call(t, key, "move_note", { note_id: made, from_frame: 1530, to_frame: 1600 });
+    expect(m.j.result.structuredContent).toMatchObject({ moved: true, was: { in_frame: 1503, out_frame: 1600 }, now: { in_frame: 1530, out_frame: 1600 } });
+    let n = await t.run(async (ctx) => (await ctx.db.get(made))!);
+    expect([n.inFrame, n.outFrame, n.text, n.authorName, n.still ?? null, n.stillIn ?? null, n.stillOut ?? null]).toEqual([1530, 1600, "ORU baseball", "Claude", null, null, null]);
+    for (const bad of [{ frame: 5 }, { from_frame: 1700, to_frame: 1600 }, { from_frame: 1900, to_frame: 2000 }, { from_frame: 10 }]) expect((await call(t, key, "move_note", { note_id: made, ...bad })).j.result.isError, JSON.stringify(bad)).toBe(true);
+    expect((await call(t, key, "move_note", { note_id: "nope", frame: 1 })).j.result.isError).toBe(true);
+    // On the site: the owner moves it again; nothing else about the note changes.
+    await me.mutation(api.notes.editRange, { noteId: made, inFrame: 1531, outFrame: 1599 });
+    n = await t.run(async (ctx) => (await ctx.db.get(made))!);
+    expect([n.inFrame, n.outFrame, n.kind, n.visibility]).toEqual([1531, 1599, "range", "private"]);
+    await expect(me.mutation(api.notes.editRange, { noteId: made, inFrame: 1531, outFrame: 2000 })).rejects.toThrow(/past the end/);
+    await expect(me.mutation(api.notes.editRange, { noteId: made, inFrame: 1600, outFrame: 1599 })).rejects.toThrow(/ends before/);
+    // A note with a drawing is pinned to its frame.
+    await t.run(async (ctx) => { await ctx.db.patch(notes[0], { drawing: { shapes: [] } }); });
+    await expect(me.mutation(api.notes.editRange, { noteId: notes[0], inFrame: 3 })).rejects.toThrow(/drawing/);
+    expect((await call(t, key, "move_note", { note_id: notes[0], frame: 3 })).j.result.isError).toBe(true);
+    // Nobody and a stranger can't move it.
+    await expect(t.mutation(api.notes.editRange, { noteId: made, inFrame: 1, outFrame: 2 })).rejects.toThrow();
   });
 });
 

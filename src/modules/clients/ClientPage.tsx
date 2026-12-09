@@ -2,11 +2,11 @@
 // shows exactly what one of their people sees. Phase 3 (P3 / Owner / Company, 262:32550) makes it the company page:
 // Add follow-up and New estimate in the header, billed · paid · outstanding, and Deals and Follow-ups on Overview.
 import { errLine } from "../../ui/hold";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Avatar, Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextField, Toggle } from "../../ui/wp";
+import { Avatar, Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -17,6 +17,8 @@ import { INBOX_ICON, dayWord, firstName, itemDetail, monthDay, type InboxKind } 
 import { money } from "../payments/common";
 import { AddFollowUp, FollowUpRow } from "../crm/common";
 import { BrandKitEditor } from "../settings/BrandKit";
+import { PastInvoicesCard } from "./PastInvoices";
+import { usePerms } from "../../lib/teamAccess";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.clients.page>>>;
 type Person = Page["people"][number];
@@ -260,7 +262,53 @@ function TheirInbox({ page, events, business, show, onAdd }: { page: Page; event
 }
 
 // ---------- Settings tab (Phase 2 Part A, frame 145:1521) ----------
-function ClientSettings({ clientId, name, settings, show }: { clientId: Id<"clients">; name: string; settings: { rounds: number | null; watermarkOff: boolean; businessRounds: number; businessRoundsOff: boolean }; show: (m: string) => void }) {
+type Billing = { name: string | null; email: string | null; address: string | null; phone: string | null };
+
+/** Dec 9 (Heston): the client's billing details. A new invoice's bill-to starts from them; invoices already made keep
+ *  theirs. The client can fill in the name, email and address themselves when they set up their account. */
+function BillingPanel({ clientId, name, billing, show }: { clientId: Id<"clients">; name: string; billing: Billing; show: (m: string) => void }) {
+  const save = useMutation(api.clients.setBilling);
+  const from = (b: Billing) => ({ name: b.name ?? "", email: b.email ?? "", address: b.address ?? "", phone: b.phone ?? "" });
+  const [f, setF] = useState(from(billing));
+  const [busy, setBusy] = useState(false);
+  const was = from(billing);
+  const tidy = (x: string) => x.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+  const keys = Object.keys(f) as Array<keyof typeof f>;
+  // Review (Dec 9) L6: a field changed elsewhere (the client's own form) shows here unless it's being edited, and Save
+  // sends only the fields changed here, so it never puts an older value back.
+  const seen = useRef(was);
+  useEffect(() => {
+    const prev = seen.current;
+    seen.current = was;
+    setF((cur) => { const next = { ...cur }; for (const k of keys) if (tidy(cur[k]) === prev[k] && was[k] !== prev[k]) next[k] = was[k]; return next; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [was.name, was.email, was.address, was.phone]);
+  const changedKeys = keys.filter((k) => tidy(f[k]) !== was[k]);
+  const changed = changedKeys.length > 0;
+  const go = async () => {
+    setBusy(true);
+    try { await save({ clientId, ...Object.fromEntries(changedKeys.map((k) => [k, f[k]])) }); show("Billing details saved."); }
+    catch (e) { show(errText(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="panel cp-billing">
+      <span className="wp-eyebrow">Billing details</span>
+      <p className="secondary" style={{ margin: 0 }}>A new invoice for {name} starts with these. Invoices already made keep what they were made with.</p>
+      <div className="row2">
+        <TextField label="Billing contact" value={f.name} maxLength={120} placeholder="Accounts Payable" onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <TextField label="Billing email" type="email" value={f.email} maxLength={254} placeholder="billing@company.com" onChange={(e) => setF({ ...f, email: e.target.value })} />
+      </div>
+      <div className="row2">
+        <TextArea label="Billing address" value={f.address} rows={3} maxLength={300} placeholder={"P.O. Box 123\nCity, ST 12345"} onChange={(e) => setF({ ...f, address: e.target.value })} />
+        <TextField label="Phone" type="tel" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      </div>
+      {changed && <div><Button size="sm" variant="primary" loading={busy} onClick={() => void go()}>Save billing details</Button></div>}
+    </div>
+  );
+}
+
+function ClientSettings({ clientId, name, settings, billing, show }: { clientId: Id<"clients">; name: string; settings: { rounds: number | null; watermarkOff: boolean; businessRounds: number; businessRoundsOff: boolean }; billing: Billing; show: (m: string) => void }) {
   const save = useMutation(api.clients.setSettings);
   type Mode = "default" | "custom" | "off";
   const [mode, setMode] = useState<Mode>(settings.rounds === 0 ? "off" : settings.rounds ? "custom" : "default");
@@ -291,6 +339,7 @@ function ClientSettings({ clientId, name, settings, show }: { clientId: Id<"clie
         <div className="prow"><span className="pl">Review copies</span><span className="pr"><Toggle label="Watermark" checked={on} onChange={(v) => void save({ clientId, watermarkOff: !v }).catch(err)} /><span className="wmtxt">{on ? `On · ${name} sees your watermark on review copies` : `Off · review copies for ${name} have no watermark`}</span></span></div>
         <div className="prow"><span className="pl">Look</span><span className="pr">Set in Settings › Business<a className="linkbtn" {...linkProps("/settings/business")}>Open<Icon name="arrow-right" size={14} /></a></span></div>
       </div>
+      <BillingPanel clientId={clientId} name={name} billing={billing} show={show} />
       <SubFailRow clientId={clientId} name={name} show={show} />
     </div>
   );
@@ -324,8 +373,8 @@ function MoneyTiles({ crm }: { crm: Crm | undefined }) {
   const open = crm.outstandingCents > 0;
   return (
     <div className="pov-stats crm-money">
-      <div className="pov-stat"><span className="lbl">Billed</span><b>{money(crm.billedCents)}</b><span className="sub">all invoices sent</span></div>
-      <div className="pov-stat"><span className="lbl">Paid</span><b>{money(crm.paidCents)}</b><span className="sub">received through Stripe</span></div>
+      <div className="pov-stat"><span className="lbl">Billed</span><b>{money(crm.billedCents)}</b><span className="sub">{crm.outsideCents.billed > 0 ? `${money(crm.outsideCents.billed)} of it outside the portal` : "all invoices sent"}</span></div>
+      <div className="pov-stat"><span className="lbl">Paid</span><b>{money(crm.paidCents)}</b><span className="sub">{crm.outsideCents.paid > 0 ? `${money(crm.outsideCents.paid)} of it outside the portal` : "received through Stripe"}</span></div>
       <div className="pov-stat"><span className="lbl">Outstanding</span><b>{money(crm.outstandingCents)}</b><span className="sub">{open ? "on open invoices" : "nothing due"}</span></div>
     </div>
   );
@@ -374,6 +423,8 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
   const events = useQuery(api.inbox.forClient, { clientId });
   const biz = useQuery(api.business.settings, {});
   const crm = useQuery(api.crm.company, { clientId }) ?? undefined;
+  const { perms: myPerms, loading: permsLoading } = usePerms();
+  const canPay = !permsLoading && !!myPerms.payments; // Dec 9: invoices recorded from outside the portal are Payments'
   const [following, setFollowing] = useState(false);
   const [toast, show] = useToast();
   const [sharing, setSharing] = useState(false);
@@ -423,6 +474,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
             <div className="col">
               <DealsCard crm={crm} clientId={clientId} />
               <PitchesCard clientId={clientId} />
+              {canPay && <PastInvoicesCard clientId={clientId} name={name} projects={page.projects.map((p) => ({ _id: p._id as string, label: p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name }))} show={show} />}
               <Card className="cp-projects" label="Projects" head={<SectionHead label="Projects" count={page.projects.length} action={<ButtonLink size="sm" variant="ghost" to="/projects" icon="plus">New project</ButtonLink>} />}><ProjectRows page={page} max={4} /></Card>
               <Card className="cp-shared" label="Shared with them" head={<SectionHead label="Shared with them" count={page.shared.length} action={<Button size="sm" variant="ghost" onClick={() => setSharing(true)} iconEnd="chevron-right">Share a cut</Button>} />}><SharedRows page={page} max={5} /></Card>
               <Card className="cp-docs" label="Documents" head={<SectionHead label="Documents" count={page.documents.length} action={<ButtonLink size="sm" variant="ghost" to="/sign/new" icon="plus">New document</ButtonLink>} />}><DocRows page={page} max={5} /></Card>
@@ -439,7 +491,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
         {tab === "documents" && <Card label="Documents"><DocRows page={page} /></Card>}
         {tab === "inbox" && <TheirInbox page={page} events={events} business={business} show={show} onAdd={() => setAdding(true)} />}
         {tab === "brand" && <><p className="wp-body cp-kitnote">{name}'s brand, for decks made in their look. The questionnaire fills it; you can edit it any time.</p><BrandKitEditor clientId={clientId} show={show} /></>}
-        {tab === "settings" && <ClientSettings clientId={clientId} name={name} settings={page.settings} show={show} />}
+        {tab === "settings" && <ClientSettings clientId={clientId} name={name} settings={page.settings} billing={page.billing} show={show} />}
       </div>
       {sharing && <ShareDialog target={{ kind: "client", client: name }} label={name} onClose={() => setSharing(false)} show={show} />}
       {adding && <AddPerson clientId={clientId} client={name} onClose={() => setAdding(false)} show={show} />}

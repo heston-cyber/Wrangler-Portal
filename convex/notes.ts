@@ -154,6 +154,28 @@ export const editText = mutation({
 });
 
 // Owner only: done / open.
+/** Dec 9 (Heston): move a note on the timeline: a frame note's frame, or a range note's start and end (a note saved
+ *  on the wrong frame used to be stuck there). Whoever may change the note's words may move it. The note keeps its
+ *  kind; its stills were of the old frames, so they're dropped (the page shows the note without them). A note with a
+ *  drawing or a voice note is pinned to the frames it was made on and can't be moved. */
+export const editRange = mutation({
+  args: { noteId: v.id("notes"), inFrame: v.number(), outFrame: v.optional(v.number()), share: shareArg },
+  handler: async (ctx, { noteId, inFrame, outFrame, share }) => {
+    const { note, access } = await noteFor(ctx, noteId, share, "comment");
+    if (!ownsNote(access, note)) throw new ConvexError(note.status === "done" ? "That note is marked done; it can't be changed now." : "You can only change your own notes.");
+    if (note.kind === "general") throw new ConvexError("This note is about the whole video, so it has no place on the timeline to move.");
+    if (note.drawing || note.voice) throw new ConvexError(`This note has a ${note.drawing ? "drawing" : "voice note"} made on its own frames, so it can't be moved. Add a new note where you want it.`);
+    checkFrames(note.kind, inFrame, note.kind === "range" ? outFrame : undefined);
+    const ver = await ctx.db.get(note.versionId);
+    const last = ver?.frameCount ? ver.frameCount - 1 : null;
+    const end = note.kind === "range" ? (outFrame as number) : inFrame;
+    if (last !== null && end > last) throw new ConvexError("That's past the end of this version.");
+    if (note.inFrame === inFrame && (note.kind !== "range" || note.outFrame === outFrame)) return null;
+    await ctx.db.patch(noteId, { inFrame, outFrame: note.kind === "range" ? outFrame : undefined, still: undefined, stillIn: undefined, stillOut: undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
 export const setStatus = mutation({
   args: { noteId: v.id("notes"), status: v.union(v.literal("open"), v.literal("done")) },
   handler: async (ctx, { noteId, status }) => {
