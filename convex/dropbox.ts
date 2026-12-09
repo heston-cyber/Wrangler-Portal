@@ -12,7 +12,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
 import { checkReviewExport, httpRangeReader, mp4HasIndex } from "./lib/mp4";
-import { directLink, folderPlace, pickProject, placeFor, projectFolderOf, splitJob } from "./lib/dropboxPath";
+import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolderOf, splitJob, versionInName, videoFolderPlace } from "./lib/dropboxPath";
 import { highestVersion, insertVideo, parseRegisterName, shortTitleError, shortTitleFrom, videoByNumber } from "./lib/register";
 import { signUrl } from "./lib/media";
 import { NEW_VERSION_DELAY_MS } from "./emails";
@@ -233,7 +233,7 @@ export const patchConnection = internalMutation({
   handler: async (ctx, { patch }) => {
     const row = await ctx.db.query("dropbox").first();
     if (!row) return;
-    const allowed = ["accessToken", "accessExpiresAt", "cursor", "lastSyncAt", "lastError"];
+    const allowed = ["accessToken", "accessExpiresAt", "cursor", "lastSyncAt", "lastError", "idsAt"];
     const p: Record<string, unknown> = {};
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     await ctx.db.patch(row._id, p);
@@ -300,25 +300,42 @@ async function dbx(ctx: ActionCtx, path: string, body: unknown): Promise<any> {
 
 // ---------- noticing new files ----------
 
-const fileArg = v.object({ pathLower: v.string(), pathDisplay: v.string(), rev: v.string(), size: v.number() });
+const fileArg = v.object({ pathLower: v.string(), pathDisplay: v.string(), rev: v.string(), size: v.number(), id: v.optional(v.string()), contentHash: v.optional(v.string()) });
 
 export const recordFiles = internalMutation({
   args: { files: v.array(fileArg), baseline: v.optional(v.boolean()) },
   handler: async (ctx, { files, baseline }) => {
     const now = Date.now();
     let fresh = 0;
-    for (const f of files) {
+    for (const { id: dbxId, contentHash, ...f } of files) {
       const place = placeFor(f.pathDisplay);
       if (!place.ok && place.ignore) continue;
+      const ids = { ...(dbxId ? { dbxId } : {}), ...(contentHash ? { contentHash } : {}) };
       const rows = await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", f.pathLower)).collect();
       const latest = rows.sort((a, b) => b.firstSeenAt - a.firstSeenAt)[0];
-      if (latest && latest.rev === f.rev) continue;
+      if (latest && latest.rev === f.rev) { if (dbxId && !latest.dbxId) await ctx.db.patch(latest._id, ids); continue; }
+      // Dec 9: the same file somewhere else (it, or a folder above it, was renamed or moved): it isn't a new render.
+      // Its row follows it to the new path, and the version it made keeps pointing at the file.
+      if (!latest && dbxId) {
+        const twin = (await ctx.db.query("dropFiles").withIndex("by_dbx_id", (q) => q.eq("dbxId", dbxId)).collect()).sort((a, b) => b.firstSeenAt - a.firstSeenAt)[0];
+        const same = twin && (twin.contentHash && contentHash ? twin.contentHash === contentHash : twin.rev === f.rev || twin.size === f.size);
+        if (twin && same && twin.status !== "importing") {
+          // Already a version (or here before Dropbox was connected): only its path changes. Not yet imported: it's
+          // looked at afresh where it is now (it may have been moved into a video's folder to be picked up).
+          const done = twin.status === "imported" || twin.status === "existing" || !!twin.versionId;
+          const again = done ? {} : { status: (baseline ? "existing" : place.ok ? "waiting" : "skipped") as Doc<"dropFiles">["status"], reason: !place.ok ? place.reason : undefined, lastChangeAt: now, checks: 0 };
+          await ctx.db.patch(twin._id, { pathLower: f.pathLower, pathDisplay: f.pathDisplay, rev: f.rev, ...ids, ...again });
+          if (twin.versionId) { const ver = await ctx.db.get(twin.versionId); if (ver?.dropboxPath) await ctx.db.patch(ver._id, { dropboxPath: f.pathDisplay }); }
+          if (!done && again.status === "waiting") fresh++;
+          continue;
+        }
+      }
       const status = baseline ? "existing" : place.ok ? "waiting" : "skipped";
       const reason = !place.ok ? place.reason : undefined;
       if (latest && !baseline && (latest.status === "waiting" || (latest.status === "failed" && !latest.versionId) || latest.status === "skipped" || latest.status === "flagged")) {
-        await ctx.db.patch(latest._id, { rev: f.rev, size: f.size, pathDisplay: f.pathDisplay, status, reason, lastChangeAt: now, checks: 0 });
+        await ctx.db.patch(latest._id, { rev: f.rev, size: f.size, pathDisplay: f.pathDisplay, status, reason, lastChangeAt: now, checks: 0, ...ids });
       } else if (!latest || latest.status !== "importing") {
-        await ctx.db.insert("dropFiles", { ...f, status, reason, firstSeenAt: now, lastChangeAt: now, checks: 0 });
+        await ctx.db.insert("dropFiles", { ...f, ...ids, status, reason, firstSeenAt: now, lastChangeAt: now, checks: 0 });
       } else {
         // Being imported right now: the import re-checks the revision and starts over if it changed.
         continue;
@@ -326,6 +343,25 @@ export const recordFiles = internalMutation({
       if (status === "waiting") fresh++;
     }
     return fresh;
+  },
+});
+
+/** Dropbox's own ids for files and folders the portal already knows by path (run once per connection; see sync). */
+export const recordIds = internalMutation({
+  args: { known: v.array(v.object({ pathLower: v.string(), id: v.string(), folder: v.boolean(), contentHash: v.optional(v.string()) })) },
+  handler: async (ctx, { known }) => {
+    for (const k of known) {
+      if (!k.folder) {
+        for (const f of await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", k.pathLower)).collect()) {
+          if (!f.dbxId) await ctx.db.patch(f._id, { dbxId: k.id, ...(k.contentHash ? { contentHash: k.contentHash } : {}) });
+        }
+        continue;
+      }
+      for (const c of await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!c.dropboxId) await ctx.db.patch(c._id, { dropboxId: k.id });
+      for (const p of await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!p.dropboxId) await ctx.db.patch(p._id, { dropboxId: k.id });
+      for (const x of await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!x.dropboxId) await ctx.db.patch(x._id, { dropboxId: k.id });
+    }
+    return null;
   },
 });
 
@@ -367,7 +403,7 @@ export const linksToSweep = internalQuery({
 // renames the project or client (a rename arrives as the old path deleted and the new one added, in one batch).
 // Deleting a folder deletes nothing here: it just forgets the link. Returns how many things were made or renamed.
 export const recordFolders = internalMutation({
-  args: { folders: v.array(v.object({ pathLower: v.string(), pathDisplay: v.string() })), gone: v.array(v.string()) },
+  args: { folders: v.array(v.object({ pathLower: v.string(), pathDisplay: v.string(), id: v.optional(v.string()) })), gone: v.array(v.string()) },
   handler: async (ctx, { folders, gone }) => {
     let changed = 0;
     const now = Date.now();
@@ -375,9 +411,17 @@ export const recordFolders = internalMutation({
     const sameLevel = (a: string, b: string) => a.split("/").length === b.split("/").length && a.slice(0, a.lastIndexOf("/")) === b.slice(0, b.lastIndexOf("/"));
     const norm = nameKey; // review N1 (Nov 19): the same name rule as everywhere else (Mac folder names are NFD)
 
-    const ensureClient = async (name: string, folder: string) => {
+    const ensureClient = async (name: string, folder: string, id?: string) => {
+      // Dec 9: Dropbox's own id for the folder is the same through a rename, so a renamed client folder is known for
+      // sure (it used to be guessed from the old path going away in the same batch).
+      const byId = id ? (await ctx.db.query("clients").collect()).find((c) => c.dropboxId === id) : null;
+      if (byId) {
+        if (byId.dropboxFolder !== folder || byId.name !== name) { await renameClient(byId.name, name, byId._id, byId.dropboxFolder ?? folder, folder); changed++; }
+        return name;
+      }
       const byFolder = await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", folder)).first();
       if (byFolder) {
+        if (id && byFolder.dropboxId !== id) await ctx.db.patch(byFolder._id, { dropboxId: id });
         if (byFolder.name !== name) { await renameClient(byFolder.name, name, byFolder._id, folder, folder); changed++; }
         return name;
       }
@@ -388,16 +432,16 @@ export const recordFolders = internalMutation({
       const byName = byNames[0];
       // Review R2 (Nov 19): a client already following another folder isn't taken over by a second, similarly named one.
       if (byName?.dropboxFolder && byName.dropboxFolder !== folder) return name;
-      if (byName) { await ctx.db.patch(byName._id, { dropboxFolder: folder, fromProjects: undefined }); return byName.name; }
+      if (byName) { await ctx.db.patch(byName._id, { dropboxFolder: folder, fromProjects: undefined, ...(id ? { dropboxId: id } : {}) }); return byName.name; }
       // The old folder of a renamed client went away in the same batch.
       for (const g of goneLeft) {
         if (!sameLevel(g, folder)) continue;
         const old = all.find((c) => c.dropboxFolder === g);
-        if (old) { goneLeft.delete(g); await renameClient(old.name, name, old._id, g, folder); changed++; return name; }
+        if (old) { goneLeft.delete(g); await renameClient(old.name, name, old._id, g, folder); if (id) await ctx.db.patch(old._id, { dropboxId: id }); changed++; return name; }
       }
       // Projects already filed under this client name (made on the site) count as the client existing.
       const projectsUnder = (await ctx.db.query("projects").collect()).some((p) => norm(p.client ?? "") === norm(name));
-      await ctx.db.insert("clients", { name, createdAt: now, dropboxFolder: folder });
+      await ctx.db.insert("clients", { name, createdAt: now, dropboxFolder: folder, ...(id ? { dropboxId: id } : {}) });
       if (!projectsUnder) changed++;
       return name;
     };
@@ -412,8 +456,17 @@ export const recordFolders = internalMutation({
         if (mine && p.client !== to) patch.client = to;
         if (p.dropboxFolder && oldFolder !== newFolder && p.dropboxFolder.startsWith(oldFolder + "/")) patch.dropboxFolder = newFolder + p.dropboxFolder.slice(oldFolder.length);
         if (Object.keys(patch).length) await ctx.db.patch(p._id, patch);
+        if ("dropboxFolder" in patch) await repathVideos(p._id, p.dropboxFolder!, patch.dropboxFolder as string); // Dec 9: its videos' folders moved with it
         // The writer relinks a project's client by name; set it back to this exact client.
         if (mine && "client" in patch) await ctx.db.patch(p._id, { clientId });
+      }
+    };
+
+    // Dec 9: a project's folder went somewhere else (renamed, or its client's folder was): its videos' folders went too.
+    const repathVideos = async (projectId: Id<"projects">, oldFolder: string, newFolder: string) => {
+      if (oldFolder === newFolder) return;
+      for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
+        if (vid.dropboxFolder && vid.dropboxFolder.startsWith(oldFolder + "/")) await ctx.db.patch(vid._id, { dropboxFolder: newFolder + vid.dropboxFolder.slice(oldFolder.length) });
       }
     };
 
@@ -430,23 +483,51 @@ export const recordFolders = internalMutation({
       const same = (await ctx.db.query("clients").collect()).filter((c) => norm(c.name) === norm(client));
       return same.length > 1 ? {} : { client };
     };
-    const ensureProject = async (folderName: string, client: string | undefined, folder: string, clientFolder?: string) => {
-      const byFolder = await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", folder)).first();
+    const clientFolderOf = (projectFolder: string | undefined) => (projectFolder?.startsWith("/clients/") ? "/" + projectFolder.split("/").filter(Boolean).slice(0, 2).join("/") : null);
+    // Dec 9 (Heston): a project's folder now sits under another client's folder (or under none). On Nov 16 a folder
+    // move never changed a project's client; now it may, but moving a project shows its videos to the other client's
+    // people, so it waits for a Confirm on the site (the project's Move dialog). A project with no client is still
+    // given the folder's client by Move's own rules. Back under its own client's folder: nothing to confirm.
+    const clientMoved = async (p: Doc<"projects">, client: string | undefined, clientFolder: string | undefined) => {
+      const own = p.clientId ? await ctx.db.get(p.clientId) : null;
+      const target = clientFolder ? await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", clientFolder)).first() : null;
+      if ((target?._id ?? null) === (own?._id ?? null)) { if (p.dropboxMoveAsk) await ctx.db.patch(p._id, { dropboxMoveAsk: undefined }); return; }
+      if (!own && client) { if (await tryMove(p, client)) changed++; return; }
+      if (clientFolder && !target) return; // a client folder the portal doesn't know (two clients share its name): left alone
+      await ctx.db.patch(p._id, { dropboxMoveAsk: { client: target?.name ?? null, ...(target ? { clientId: target._id } : {}), at: now } });
+      changed++;
+    };
+    const ensureProject = async (folderName: string, client: string | undefined, folder: string, clientFolder?: string, id?: string) => {
       const split = splitJob(folderName);
+      // Dec 9: Dropbox's own id finds the project wherever its folder went (renamed, or moved under another client).
+      const byId = id ? (await ctx.db.query("projects").collect()).find((p) => p.dropboxId === id) : null;
+      if (byId && byId.dropboxFolder !== folder) {
+        const old = byId.dropboxFolder;
+        const oldJob = old ? splitJob(old.split("/").pop() ?? "").jobNumber : undefined;
+        const jobNumber = split.jobNumber ?? (oldJob && byId.jobNumber === oldJob ? undefined : byId.jobNumber);
+        const renamed = !old || nameKey(old.split("/").pop() ?? "") !== nameKey(folder.split("/").pop() ?? "");
+        await ctx.db.patch(byId._id, { dropboxFolder: folder, ...(renamed ? { name: split.name, jobNumber } : {}) });
+        if (old) await repathVideos(byId._id, old, folder);
+        changed++;
+        if (clientFolderOf(old) !== (clientFolder ?? null)) await clientMoved({ ...byId, dropboxFolder: folder }, client, clientFolder);
+        return;
+      }
+      const byFolder = byId ?? await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", folder)).first();
       if (byFolder) {
         const patch: Record<string, unknown> = {};
         if (byFolder.name !== split.name) patch.name = split.name;
         if (split.jobNumber && byFolder.jobNumber !== split.jobNumber) patch.jobNumber = split.jobNumber;
-        if (Object.keys(patch).length) { await ctx.db.patch(byFolder._id, patch); changed++; }
+        if (id && byFolder.dropboxId !== id) patch.dropboxId = id;
+        if (Object.keys(patch).length) { await ctx.db.patch(byFolder._id, patch); if ("name" in patch || "jobNumber" in patch) changed++; }
         // Heston (Nov 16): a linked folder only links. A move on the site stands; the folder sitting under another
-        // client's folder never changes the project's client (one with no client is given it, by Move's rules).
+        // client's folder never changes the project's client by itself (one with no client is given it, by Move's rules).
         if (client && !byFolder.clientId && (await tryMove(byFolder, client))) changed++;
         return;
       }
       const all = await ctx.db.query("projects").collect();
       const picked = pickProject(all.filter((p) => !p.dropboxFolder), folderName, client);
       if (picked) {
-        await ctx.db.patch(picked.project._id, { dropboxFolder: folder });
+        await ctx.db.patch(picked.project._id, { dropboxFolder: folder, ...(id ? { dropboxId: id } : {}) });
         if (picked.setClient && client) await tryMove(picked.project, client);
         return;
       }
@@ -458,7 +539,8 @@ export const recordFolders = internalMutation({
           // A job number the old folder name carried goes with it; one set on the site stays.
           const oldJob = splitJob(g.split("/").pop() ?? "").jobNumber;
           const jobNumber = split.jobNumber ?? (oldJob && old.jobNumber === oldJob ? undefined : old.jobNumber);
-          await ctx.db.patch(old._id, { name: split.name, dropboxFolder: folder, jobNumber });
+          await ctx.db.patch(old._id, { name: split.name, dropboxFolder: folder, jobNumber, ...(id ? { dropboxId: id } : {}) });
+          await repathVideos(old._id, g, folder);
           // A renamed folder renames; it never changes the project's client (Heston, Nov 16), only gives one to a
           // project that has none, by Move's rules.
           if (client && !old.clientId) await tryMove(old, client);
@@ -466,7 +548,45 @@ export const recordFolders = internalMutation({
           return;
         }
       }
-      await ctx.db.insert("projects", { name: split.name, ...(split.jobNumber ? { jobNumber: split.jobNumber } : {}), ...(await clientFields(client, clientFolder)), createdAt: now, dropboxFolder: folder });
+      await ctx.db.insert("projects", { name: split.name, ...(split.jobNumber ? { jobNumber: split.jobNumber } : {}), ...(await clientFields(client, clientFolder)), createdAt: now, dropboxFolder: folder, ...(id ? { dropboxId: id } : {}) });
+      changed++;
+    };
+
+    // Dec 9 (Heston): a folder inside a project's folder is a video. A new folder makes the video (even empty); a
+    // renamed folder renames it; a folder moved into another project moves it (into another client's project: that
+    // waits for a Confirm on the site). The folder's name is the video's title when the folder is made or renamed.
+    const ensureVideo = async (vp: { video: string; folder: string; projectFolder: string }, id?: string) => {
+      const project = await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", vp.projectFolder)).first();
+      if (!project) return;
+      const base = (path: string) => path.split("/").pop() ?? "";
+      const moveTo = async (vid: Doc<"videos">, old: string | undefined) => {
+        const patch: Record<string, unknown> = { dropboxFolder: vp.folder, ...(id ? { dropboxId: id } : {}) };
+        if (!old || nameKey(base(old)) !== nameKey(base(vp.folder))) patch.title = vp.video.slice(0, 200);
+        if (vid.projectId !== project._id) {
+          const from = await ctx.db.get(vid.projectId);
+          if ((from?.clientId ?? null) === (project.clientId ?? null)) { patch.projectId = project._id; patch.dropboxMoveAsk = undefined; }
+          else patch.dropboxMoveAsk = { projectId: project._id, at: now };
+        } else if (vid.dropboxMoveAsk) patch.dropboxMoveAsk = undefined;
+        await ctx.db.patch(vid._id, { ...patch, updatedAt: now });
+        changed++;
+      };
+      const byId = id ? await ctx.db.query("videos").withIndex("by_dropbox_id", (q) => q.eq("dropboxId", id)).first() : null;
+      if (byId) { if (byId.dropboxFolder !== vp.folder) await moveTo(byId, byId.dropboxFolder); return; }
+      const byFolder = await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", vp.folder)).first();
+      if (byFolder) { if (id) await ctx.db.patch(byFolder._id, { dropboxId: id }); return; }
+      const inProject = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", project._id)).collect();
+      // A video already here under this name, with no folder yet (made on the site): the folder is its folder.
+      const byTitle = inProject.filter((x) => !x.dropboxFolder && nameKey(x.title) === nameKey(vp.video));
+      if (byTitle.length === 1) { await ctx.db.patch(byTitle[0]._id, { dropboxFolder: vp.folder, ...(id ? { dropboxId: id } : {}) }); return; }
+      if (byTitle.length > 1) return; // two videos share the name: the folder joins neither
+      // Renamed with no id to go by: its old folder went away in the same batch, at the same level.
+      for (const g of goneLeft) {
+        if (!sameLevel(g, vp.folder)) continue;
+        const old = inProject.find((x) => x.dropboxFolder === g);
+        if (old) { goneLeft.delete(g); await moveTo(old, g); return; }
+      }
+      const { videoId } = await insertVideo(ctx, { projectId: project._id, title: vp.video.slice(0, 200) });
+      await ctx.db.patch(videoId, { dropboxFolder: vp.folder, ...(id ? { dropboxId: id } : {}) });
       changed++;
     };
 
@@ -475,14 +595,18 @@ export const recordFolders = internalMutation({
     for (const f of sorted) {
       const place = folderPlace(f.pathLower, f.pathDisplay);
       if (!place) continue;
-      if (place.kind === "client") { await ensureClient(place.client, place.folder); continue; }
+      if (place.kind === "client") { await ensureClient(place.client, place.folder, f.id); continue; }
       const client = place.client && place.clientFolder ? await ensureClient(place.client, place.clientFolder) : undefined;
-      await ensureProject(place.project, client, place.folder, place.clientFolder);
+      await ensureProject(place.project, client, place.folder, place.clientFolder, f.pathLower === place.folder ? f.id : undefined);
+      const vp = videoFolderPlace(f.pathLower, f.pathDisplay);
+      if (vp) await ensureVideo(vp, f.id);
     }
     // Folders that went away without coming back under a new name: forget the link, keep everything else.
     for (const g of goneLeft) {
-      for (const p of await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", g)).collect()) await ctx.db.patch(p._id, { dropboxFolder: undefined });
+      for (const p of await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", g)).collect()) await ctx.db.patch(p._id, { dropboxFolder: undefined, dropboxMoveAsk: undefined });
       for (const c of await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", g)).collect()) await ctx.db.patch(c._id, { dropboxFolder: undefined });
+      // (Dropbox's id for the folder is kept: a move can arrive as its old path going away first and its new path later.)
+      for (const vid of await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", g)).collect()) await ctx.db.patch(vid._id, { dropboxFolder: undefined });
     }
     return changed;
   },
@@ -512,6 +636,19 @@ export const sync = internalAction({
     if (!conn) return { connected: false };
     let changes = 0;
     try {
+      // Dec 9: once, Dropbox's own ids are read for every file and folder already known (they were never kept), so a
+      // file or folder renamed or moved later is known for what it is rather than taken for a new one.
+      if (conn.cursor && !conn.idsAt) {
+        let page: any = await dbx(ctx, "/files/list_folder", { path: "", recursive: true, include_deleted: false });
+        for (;;) {
+          const known = (page.entries ?? []).filter((e: any) => (e[".tag"] === "file" || e[".tag"] === "folder") && typeof e.id === "string")
+            .map((e: any) => ({ pathLower: e.path_lower as string, id: e.id as string, folder: e[".tag"] === "folder", ...(typeof e.content_hash === "string" ? { contentHash: e.content_hash as string } : {}) }));
+          if (known.length) await ctx.runMutation(internal.dropbox.recordIds, { known });
+          if (!page.has_more) break;
+          page = await dbx(ctx, "/files/list_folder/continue", { cursor: page.cursor });
+        }
+        await ctx.runMutation(internal.dropbox.patchConnection, { patch: { idsAt: Date.now() } });
+      }
       let cursor = conn.cursor;
       let r: any = cursor ? await dbx(ctx, "/files/list_folder/continue", { cursor }).catch((e) => {
         if (e instanceof DropboxError && e.status === 409 && /reset/.test(e.summary)) return null;
@@ -520,12 +657,12 @@ export const sync = internalAction({
       if (!r) r = await dbx(ctx, "/files/list_folder", { path: "", recursive: true, include_deleted: false });
       for (;;) {
         const files = (r.entries ?? []).filter((e: any) => e[".tag"] === "file")
-          .map((e: any) => ({ pathLower: e.path_lower, pathDisplay: e.path_display, rev: e.rev, size: e.size }));
+          .map((e: any) => ({ pathLower: e.path_lower, pathDisplay: e.path_display, rev: e.rev, size: e.size, ...(typeof e.id === "string" ? { id: e.id } : {}), ...(typeof e.content_hash === "string" ? { contentHash: e.content_hash } : {}) }));
         if (files.length) changes += await ctx.runMutation(internal.dropbox.recordFiles, { files });
         const gone = (r.entries ?? []).filter((e: any) => e[".tag"] === "deleted").map((e: any) => e.path_lower as string);
         if (gone.length) await ctx.runMutation(internal.dropbox.recordRemoved, { pathsLower: gone });
         // C7: folders under Clients/ and Projects/ make (or rename) clients and projects.
-        const folders = (r.entries ?? []).filter((e: any) => e[".tag"] === "folder").map((e: any) => ({ pathLower: e.path_lower as string, pathDisplay: e.path_display as string }));
+        const folders = (r.entries ?? []).filter((e: any) => e[".tag"] === "folder").map((e: any) => ({ pathLower: e.path_lower as string, pathDisplay: e.path_display as string, ...(typeof e.id === "string" ? { id: e.id as string } : {}) }));
         if (folders.length || gone.length) changes += await ctx.runMutation(internal.dropbox.recordFolders, { folders, gone });
         cursor = r.cursor;
         if (!r.has_more) break;

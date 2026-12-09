@@ -144,6 +144,10 @@ export default defineSchema({
     // C7: the Dropbox folder that made or matched this project (path_lower, e.g. /clients/floor trader/backrooms).
     // A renamed folder renames the project; a deleted folder only clears this.
     dropboxFolder: v.optional(v.string()),
+    dropboxId: v.optional(v.string()), // Dec 9: Dropbox's own id for the folder (the same through a rename or a move)
+    // Dec 9 (Heston): the folder was moved in Dropbox under another client's folder (or out of its client's). Moving a
+    // project to another client shows its videos to that client's people, so it waits for a Confirm on the site.
+    dropboxMoveAsk: v.optional(v.object({ client: v.union(v.string(), v.null()), clientId: v.optional(v.id("clients")), at: v.number() })),
     // Phase 2 Part A (Oct 29): the project hub. Stage is the Wrangler Way (Discovery → Delivery); missing = Discovery.
     stage: v.optional(v.union(v.literal("discovery"), v.literal("strategy"), v.literal("production"), v.literal("polish"), v.literal("delivery"))),
     nextStep: v.optional(v.string()),
@@ -179,9 +183,16 @@ export default defineSchema({
     shortTitle: v.optional(v.string()),
     // Approve final (R2b): the version kept when the others were deleted. A later upload clears it.
     final: v.optional(v.object({ version: v.number(), at: v.number() })),
+    // Dec 9 (Heston): a video has its own folder inside its project's folder (Clients/<Client>/<Project>/<Video>/). A
+    // video file put directly in it is the video's next version. dropboxFolder: its path_lower; dropboxId: Dropbox's
+    // own id for the folder, which stays the same when the folder is renamed or moved.
+    dropboxFolder: v.optional(v.string()),
+    dropboxId: v.optional(v.string()),
+    // Its folder was moved in Dropbox into a project of another client: it waits for a Confirm on the site.
+    dropboxMoveAsk: v.optional(v.object({ projectId: v.id("projects"), at: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_number", ["number"]),
+  }).index("by_project", ["projectId"]).index("by_number", ["number"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
 
   // Settings that follow the account to every device (R2b: which details show in the library, Approve final on/off).
   userPrefs: defineTable({ userId: v.id("users"), key: v.string(), value: v.any(), updatedAt: v.number() }).index("by_user_key", ["userId", "key"]),
@@ -377,6 +388,7 @@ export default defineSchema({
     connectedAt: v.number(),
     lastSyncAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
+    idsAt: v.optional(v.number()), // Dec 9: when Dropbox's own ids were read for the files and folders already known
   }),
 
   // One-time "state" values for the Connect Dropbox sign-in.
@@ -394,6 +406,10 @@ export default defineSchema({
     pathDisplay: v.string(),
     rev: v.string(),
     size: v.number(),
+    // Dec 9: Dropbox's own id for the file (the same when it's renamed or moved, or its folder is) and a hash of what's
+    // in it. A file already here that only moved isn't a new render.
+    dbxId: v.optional(v.string()),
+    contentHash: v.optional(v.string()),
     status: v.union(
       v.literal("waiting"),   // seen; waiting for it to finish uploading and stop changing
       v.literal("importing"), // being handed to Bunny
@@ -415,6 +431,7 @@ export default defineSchema({
     importedAt: v.optional(v.number()),
   })
     .index("by_path", ["pathLower"])
+    .index("by_dbx_id", ["dbxId"])
     .index("by_status", ["status"])
     .index("by_version", ["versionId"]),
 
@@ -452,6 +469,7 @@ export default defineSchema({
     name: v.string(),
     createdAt: v.number(),
     dropboxFolder: v.optional(v.string()), // C7: /clients/<name> when a folder made or matched it
+    dropboxId: v.optional(v.string()),     // Dec 9: Dropbox's own id for that folder (the same through a rename or a move)
     // Phase 0.5d step 5: made automatically because a project or share named this client (not shown as a
     // "New client" on its own); every client a project names now has a record, and projects link to it by id.
     fromProjects: v.optional(v.boolean()),
