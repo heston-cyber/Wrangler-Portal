@@ -392,6 +392,9 @@ export default defineSchema({
     // Dec 9: folders that already sat inside a project's folder before folders made videos (Dropbox's ids). They're
     // left alone (no video is made for "renders" or the like) until a render is saved into one.
     plainFolders: v.optional(v.array(v.string())),
+    // Dec 9: a folder the portal couldn't make, rename or move in Dropbox, with why (Settings › Dropbox lists them).
+    outErrors: v.optional(v.array(v.object({ kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), id: v.string(), name: v.string(), text: v.string(), at: v.number() }))),
+    foldersMadeAt: v.optional(v.number()), // when folders were made for the videos already on the portal
   }),
 
   // One-time "state" values for the Connect Dropbox sign-in.

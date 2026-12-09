@@ -170,5 +170,10 @@ export function folderNameError(name: string): string | null {
   if (n === "." || n === ".." || n.startsWith(".") || n.startsWith("_")) return "A name can't start with a full stop or an underscore (Dropbox leaves those folders alone).";
   return null;
 }
+/** A name made fit for a folder (for things named before names had to fit): the characters Dropbox refuses become "-". */
+export function safeFolderName(name: string): string {
+  const n = name.trim().replace(new RegExp(BAD_CHARS.source, "g"), "-").replace(/^[._\s]+/, "").replace(/[.\s]+$/, "").slice(0, 200).trim();
+  return n || "Untitled";
+}
 /** A project's folder name: "26122 Spirit Days", or just the name. */
 export const projectFolderName = (p: { name: string; jobNumber?: string | null }) => (p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name).trim();

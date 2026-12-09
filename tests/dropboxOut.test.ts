@@ -1,0 +1,215 @@
+// R4 (Dec 9, Heston): portal → Dropbox. A client, project or video renamed or moved on the portal has its Dropbox
+// folder renamed or moved; a new project or video gets its folder. Nothing is ever deleted or overwritten in Dropbox,
+// and without a Dropbox connection none of this runs.
+import { convexTest } from "convex-test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { folderNameError, safeFolderName } from "../convex/lib/dropboxPath";
+import type { Id } from "../convex/_generated/dataModel";
+
+const modules = import.meta.glob("../convex/**/*.ts");
+beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.DROPBOX_APP_KEY = "k"; process.env.DROPBOX_APP_SECRET = "s"; });
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+// A pretend Dropbox: folders by lower-case path, each with an id that stays with it through a move.
+function fakeDropbox(start: string[] = []) {
+  const folders = new Map<string, { id: string; display: string }>();
+  let n = 0;
+  // Like Dropbox: a folder that's already there keeps its own capitals, whatever capitals a path to it is typed in.
+  const shown = (path: string) => { const parts = path.split("/").filter(Boolean); let d = ""; for (const part of parts) { const lower = (d + "/" + part).toLowerCase(); d = folders.get(lower)?.display ?? d + "/" + part; } return d; };
+  const add = (path: string) => { const parts = path.split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) { const d = shown("/" + parts.slice(0, i).join("/")); if (!folders.has(d.toLowerCase())) folders.set(d.toLowerCase(), { id: `id:f${++n}`, display: d }); } return folders.get(path.toLowerCase())!; };
+  start.forEach(add);
+  const calls: Array<{ op: string; body: any }> = [];
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+  const meta = (lower: string) => ({ ".tag": "folder", id: folders.get(lower)!.id, path_lower: lower, path_display: folders.get(lower)!.display });
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    const op = url.replace("https://api.dropboxapi.com/2", "");
+    calls.push({ op, body });
+    if (op === "/files/create_folder_v2") {
+      if (folders.has(body.path.toLowerCase())) return json({ error_summary: "path/conflict/folder/.." }, 409);
+      add(body.path);
+      return json({ metadata: meta(body.path.toLowerCase()) });
+    }
+    if (op === "/files/get_metadata") return folders.has(body.path.toLowerCase()) ? json(meta(body.path.toLowerCase())) : json({ error_summary: "path/not_found/.." }, 409);
+    if (op === "/files/move_v2") {
+      const from = body.from_path.startsWith("id:") ? [...folders].find(([, f]) => f.id === body.from_path)?.[0] : body.from_path.toLowerCase();
+      if (!from || !folders.has(from)) return json({ error_summary: "from_lookup/not_found/.." }, 409);
+      const to = body.to_path.toLowerCase();
+      if (folders.has(to)) return json({ error_summary: "to/conflict/folder/.." }, 409);
+      const toShown = shown(body.to_path);
+      for (const [k, f] of [...folders]) if (k === from || k.startsWith(from + "/")) { folders.delete(k); folders.set(to + k.slice(from.length), { id: f.id, display: toShown + f.display.slice(from.length) }); }
+      return json({ metadata: meta(to) });
+    }
+    return json({ error_summary: `unexpected ${op}` }, 500);
+  });
+  return { folders, calls, list: () => [...folders.values()].map((f) => f.display).sort() };
+}
+
+async function setup(connected = true) {
+  const t = convexTest(schema, modules);
+  const ownerSub = await t.run(async (ctx) => {
+    const owner = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner" });
+    return `${owner}|${await ctx.db.insert("authSessions", { userId: owner, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  if (connected) await t.mutation(internal.dropbox.saveConnection, { accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
+  const me = t.withIdentity({ subject: ownerSub });
+  const row = <T extends "clients" | "projects" | "videos">(table: T, id: string) => t.run(async (ctx) => (await ctx.db.get(id as Id<T>))!);
+  const scheduled = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((s) => s.name));
+  return { t, me, row, scheduled };
+}
+
+describe("names a folder can carry", () => {
+  test("R4.0 the characters Dropbox refuses, and what an old name becomes", () => {
+    expect(folderNameError("Teaser")).toBeNull();
+    expect(folderNameError("Teaser: Cut 1")).toMatch(/can't have/);
+    expect(folderNameError("a/b")).toMatch(/can't have/);
+    expect(folderNameError("Ends with dot.")).toMatch(/full stop/);
+    expect(folderNameError("_scratch")).toMatch(/underscore/);
+    expect(folderNameError("  ")).toMatch(/Give it a name/);
+    expect(safeFolderName("Teaser: Cut 1/2?")).toBe("Teaser- Cut 1-2-");
+    expect(safeFolderName("...")).toBe("Untitled");
+  });
+});
+
+describe("R4: the portal's folders in Dropbox", () => {
+  test("R4.1 a new project and a new video get their folders; the client's folder is made on the way", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "Launch", jobNumber: "26300", client: "Harbor" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toEqual(["/Clients", "/Clients/Harbor", "/Clients/Harbor/26300 Launch"]);
+    const p = await row("projects", pid);
+    expect([p.dropboxFolder, !!p.dropboxId]).toEqual(["/clients/harbor/26300 launch", true]);
+    expect((await row("clients", p.clientId!)).dropboxFolder).toBe("/clients/harbor");
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Teaser" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Harbor/26300 Launch/Teaser");
+    expect((await row("videos", vid)).dropboxFolder).toBe("/clients/harbor/26300 launch/teaser");
+    // A project with no client sits under Projects/.
+    await me.mutation(api.library.createProject, { name: "Reel" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Projects/Reel");
+    // When the sync then reports these folders back, nothing is duplicated or renamed.
+    const f = (lower: string) => ({ pathLower: lower, pathDisplay: dbx.folders.get(lower)!.display, id: dbx.folders.get(lower)!.id });
+    expect(await t.mutation(internal.dropbox.recordFolders, { folders: ["/clients/harbor", "/clients/harbor/26300 launch", "/clients/harbor/26300 launch/teaser", "/projects/reel"].map(f), gone: [] })).toBe(0);
+    expect(await t.run(async (ctx) => [(await ctx.db.query("clients").collect()).length, (await ctx.db.query("projects").collect()).length, (await ctx.db.query("videos").collect()).length])).toEqual([1, 2, 1]);
+  }, 20_000);
+
+  test("R4.2 renaming a video, a project and a client renames their folders; what's inside follows", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "Launch", client: "Harbor" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Teaser" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const folderId = dbx.folders.get("/clients/harbor/launch/teaser")!.id;
+
+    await me.mutation(api.library.renameVideo, { videoId: vid, title: "Teaser 30s" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.folders.get("/clients/harbor/launch/teaser 30s")?.id).toBe(folderId); // the same folder, renamed
+    expect((await row("videos", vid)).dropboxFolder).toBe("/clients/harbor/launch/teaser 30s");
+
+    await me.mutation(api.library.renameProject, { projectId: pid, name: "Launch Film", jobNumber: "26301" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toEqual(["/Clients", "/Clients/Harbor", "/Clients/Harbor/26301 Launch Film", "/Clients/Harbor/26301 Launch Film/Teaser 30s"]);
+    expect((await row("videos", vid)).dropboxFolder).toBe("/clients/harbor/26301 launch film/teaser 30s");
+
+    const cid = (await row("projects", pid)).clientId!;
+    await me.mutation(api.library.renameClient, { clientId: cid, name: "Harbor Co" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toEqual(["/Clients", "/Clients/Harbor Co", "/Clients/Harbor Co/26301 Launch Film", "/Clients/Harbor Co/26301 Launch Film/Teaser 30s"]);
+    expect((await row("projects", pid)).dropboxFolder).toBe("/clients/harbor co/26301 launch film");
+    expect((await row("videos", vid)).dropboxFolder).toBe("/clients/harbor co/26301 launch film/teaser 30s");
+    // Nothing was made twice and nothing was deleted: every call was a create or a move.
+    expect(dbx.calls.every((c) => ["/files/create_folder_v2", "/files/move_v2", "/files/get_metadata"].includes(c.op))).toBe(true);
+  }, 20_000);
+
+  test("R4.3 a name a folder can't carry, or one already used beside it, is refused on the portal before anything changes", async () => {
+    const { t, me } = await setup();
+    fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "Launch" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Teaser" });
+    await expect(me.mutation(api.library.createVideo, { projectId: pid, title: "teaser" })).rejects.toThrow(/already has a video called Teaser/);
+    await expect(me.mutation(api.library.createVideo, { projectId: pid, title: "Cut 1/2" })).rejects.toThrow(/can't have any of these/);
+    await expect(me.mutation(api.library.renameVideo, { videoId: vid, title: "What?" })).rejects.toThrow(/can't have any of these/);
+    await me.mutation(api.library.createProject, { name: "Recap" });
+    await expect(me.mutation(api.library.renameProject, { projectId: pid, name: "recap" })).rejects.toThrow(/already a project called Recap/);
+    expect((await t.run((ctx) => ctx.db.get(vid)))!.title).toBe("Teaser");
+  });
+
+  test("R4.4 Dropbox already has a folder of that name: a new video takes it as its own; a rename onto one is left out of step, with why", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox(["/Projects/Launch/Old Cut", "/Projects/Launch/In The Way"]);
+    const pid = await me.mutation(api.library.createProject, { name: "Launch" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await row("projects", pid)).dropboxId).toBe(dbx.folders.get("/projects/launch")!.id); // the folder that was there
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Old Cut" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await row("videos", vid)).dropboxId).toBe(dbx.folders.get("/projects/launch/old cut")!.id);
+    await me.mutation(api.library.renameVideo, { videoId: vid, title: "In The Way" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The portal keeps its name; the folder stays where it was; Settings › Dropbox says so.
+    expect((await row("videos", vid))).toMatchObject({ title: "In The Way", dropboxFolder: "/projects/launch/old cut" });
+    const conn = (await t.run((ctx) => ctx.db.query("dropbox").first()))!;
+    expect(conn.outErrors).toEqual([expect.objectContaining({ kind: "video", id: vid, name: "In The Way", text: expect.stringMatching(/already something called In The Way/) })]);
+    // Renamed to something free: the folder follows and the note goes away.
+    await me.mutation(api.library.renameVideo, { videoId: vid, title: "New Cut" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await row("videos", vid)).dropboxFolder).toBe("/projects/launch/new cut");
+    expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.outErrors).toEqual([]);
+  }, 20_000);
+
+  test("R4.5 moving a project to another client on the portal moves its folder under that client's", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "Launch", client: "Harbor" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Teaser" });
+    await me.mutation(api.library.createClient, { name: "Prairie" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await me.mutation(api.library.renameProject, { projectId: pid, name: "Launch", client: "Prairie" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toEqual(["/Clients", "/Clients/Harbor", "/Clients/Prairie", "/Clients/Prairie/Launch", "/Clients/Prairie/Launch/Teaser"]);
+    expect((await row("videos", vid)).dropboxFolder).toBe("/clients/prairie/launch/teaser");
+  }, 20_000);
+
+  test("R4.6 \"make the folders\": every video already on the portal gets its folder; nothing existing is renamed or moved", async () => {
+    const { t, row } = await setup();
+    const dbx = fakeDropbox(["/Clients/All 4 One/4MLC_Arizona2026/4MLC_26"]);
+    const ids = await t.run(async (ctx) => {
+      const c = await ctx.db.insert("clients", { name: "All 4 One", createdAt: 1, dropboxFolder: "/clients/all 4 one" });
+      const p = await ctx.db.insert("projects", { name: "4MLC Arizona2026", client: "All 4 One", createdAt: 1, dropboxFolder: "/clients/all 4 one/4mlc_arizona2026" });
+      await ctx.db.patch(p, { clientId: c });
+      const a = await ctx.db.insert("videos", { projectId: p, title: "LC Arizona", number: 1, shortTitle: "LCArizona", createdAt: 1, updatedAt: 1 });
+      const b = await ctx.db.insert("videos", { projectId: p, title: "Recap: Day 2", createdAt: 2, updatedAt: 2 });
+      const lone = await ctx.db.insert("projects", { name: "Reel", createdAt: 1 });
+      const c2 = await ctx.db.insert("videos", { projectId: lone, title: "Reel 2026", createdAt: 3, updatedAt: 3 });
+      await ctx.db.insert("projects", { name: "No videos yet", createdAt: 1 }); // gets no folder from this
+      return { p, a, b, c2 };
+    });
+    expect(await t.action(internal.dropboxOut.makeAll, {})).toEqual({ made: 3, left: 0 });
+    expect(dbx.list()).toEqual([
+      "/Clients", "/Clients/All 4 One", "/Clients/All 4 One/4MLC_Arizona2026", "/Clients/All 4 One/4MLC_Arizona2026/4MLC_26",
+      "/Clients/All 4 One/4MLC_Arizona2026/LC Arizona", "/Clients/All 4 One/4MLC_Arizona2026/Recap- Day 2", "/Projects", "/Projects/Reel", "/Projects/Reel/Reel 2026",
+    ]);
+    expect(dbx.calls.some((c) => c.op === "/files/move_v2")).toBe(false);
+    expect((await row("projects", ids.p)).dropboxFolder).toBe("/clients/all 4 one/4mlc_arizona2026"); // its old folder name stays
+    expect((await row("videos", ids.b))).toMatchObject({ title: "Recap: Day 2", dropboxFolder: "/clients/all 4 one/4mlc_arizona2026/recap- day 2" });
+    expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.foldersMadeAt).toBeTypeOf("number");
+  }, 20_000);
+
+  test("R4.7 without Dropbox connected nothing is checked, scheduled or called", async () => {
+    const { me, scheduled } = await setup(false);
+    const dbx = fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "Launch" });
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Cut 1/2?" }); // any title is fine with no folder to carry it
+    await me.mutation(api.library.renameVideo, { videoId: vid, title: "Cut: final" });
+    expect((await scheduled()).filter((n) => n.startsWith("dropboxOut"))).toEqual([]);
+    expect(dbx.calls).toEqual([]);
+  });
+});

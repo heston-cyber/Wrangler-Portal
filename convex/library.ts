@@ -1,4 +1,6 @@
 // Projects, videos and versions: what the home page and the video page read.
+import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
+import { folderNameError, projectFolderName } from "./lib/dropboxPath";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { action } from "./_generated/server";
@@ -98,11 +100,12 @@ export const renameClient = mutation({
     const id = ctx.db.normalizeId("clients", a.clientId);
     const c = id ? await ctx.db.get(id) : null; // another business's company is invisible here
     if (!c) throw new ConvexError("That client isn't here any more.");
-    if (c.dropboxFolder) throw new ConvexError("This client follows its Dropbox folder. Rename the folder in Dropbox (Clients), and the portal follows within a minute.");
     const name = tidyName(a.name);
     if (name.length < 2) throw new ConvexError("Give the client a name.");
     if (nameKey(name) === "no client") throw new ConvexError("Pick another name.");
     if (name === c.name) return name;
+    // Dec 9 (Heston): the folder follows the portal now (it used to be the other way only), so the name has to fit one.
+    if (c.dropboxFolder) { const bad = await folderNameProblem(ctx, "client", { name, selfId: c._id }); if (bad) throw new ConvexError(bad); }
     const key = nameKey(name);
     const others = (await ctx.db.query("clients").collect()).filter((x) => x._id !== c._id && nameKey(x.name) === key);
     const onProjects = (await ctx.db.query("projects").collect()).some((p) => p.clientId !== c._id && nameKey(p.client ?? "") === key);
@@ -112,6 +115,7 @@ export const renameClient = mutation({
     for (const p of await ctx.db.query("projects").collect()) if (p.clientId === c._id && p.client !== name) await ctx.db.patch(p._id, { client: name, clientId: c._id });
     for (const sh of await ctx.db.query("shares").collect()) if (sh.kind === "client" && sh.clientId === c._id && sh.client !== name) await ctx.db.patch(sh._id, { client: name, clientId: c._id } as never);
     await audit(ctx, { kind: "settings", text: `renamed the client ${c.name} to ${name}`, where: "Clients", link: `/clients/${c._id}` });
+    if (c.dropboxFolder) await pushFolder(ctx, "client", c._id);
     return name;
   },
 });
@@ -158,10 +162,13 @@ export const renameProject = mutation({
       await mayMoveProject(ctx, p, !!clean(a.client, 120));
       await moveProjectByName(ctx, p, clean(a.client, 120));
     }
-    await ctx.db.patch(a.projectId, {
-      name,
-      jobNumber: a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : undefined,
-    });
+    const jobNumber = a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : undefined;
+    // Dec 9: its Dropbox folder is renamed with it, so the name has to fit a folder and be the only one there.
+    const now = (await ctx.db.get(a.projectId))!;
+    const renamed = projectFolderName({ name, jobNumber }) !== projectFolderName(p);
+    if (renamed) { const bad = await folderNameProblem(ctx, "project", { name, jobNumber, selfId: p._id, clientId: now.clientId ?? null }); if (bad) throw new ConvexError(bad); }
+    await ctx.db.patch(a.projectId, { name, jobNumber });
+    if (renamed) await pushFolder(ctx, "project", p._id);
   },
 });
 
@@ -179,12 +186,12 @@ export const createProject = mutation({
     await requireAll(ctx, "projects");
     const name = clean(a.name, 120);
     if (!name) throw new ConvexError("Give the project a name.");
-    return await ctx.db.insert("projects", {
-      name,
-      jobNumber: a.jobNumber ? clean(a.jobNumber, 40) : undefined,
-      client: a.client ? clean(a.client, 120) : undefined,
-      createdAt: Date.now(),
-    });
+    const jobNumber = a.jobNumber ? clean(a.jobNumber, 40) : undefined;
+    const bad = folderNameError(projectFolderName({ name, jobNumber }));
+    if (bad && (await dropboxOn(ctx))) throw new ConvexError(bad);
+    const id = await ctx.db.insert("projects", { name, jobNumber, client: a.client ? clean(a.client, 120) : undefined, createdAt: Date.now() });
+    await pushFolder(ctx, "project", id); // Dec 9: a new project gets its folder in Dropbox
+    return id;
   },
 });
 
@@ -195,7 +202,11 @@ export const createVideo = mutation({
     const title = clean(a.title, 160);
     if (!title) throw new ConvexError("Give the video a title.");
     if (!(await ctx.db.get(a.projectId))) throw new ConvexError("That project no longer exists.");
-    return (await insertVideo(ctx, { projectId: a.projectId, title })).videoId;
+    const bad = await folderNameProblem(ctx, "video", { name: title, projectId: a.projectId });
+    if (bad) throw new ConvexError(bad);
+    const { videoId } = await insertVideo(ctx, { projectId: a.projectId, title });
+    await pushFolder(ctx, "video", videoId); // Dec 9: a new video gets its folder (Project/Video/) in Dropbox
+    return videoId;
   },
 });
 
@@ -210,7 +221,12 @@ export async function renameVideoCore(ctx: MutationCtx, videoId: Id<"videos">, a
     const title = clean(a.title, 1000);
     if (!title) throw new ConvexError("Give the video a title.");
     if (title.length > 160) throw new ConvexError("Keep the title to 160 characters or fewer.");
-    if (title !== vid.title) patch.title = title;
+    if (title !== vid.title) {
+      // Dec 9: the video's Dropbox folder is renamed with it.
+      const bad = await folderNameProblem(ctx, "video", { name: title, selfId: vid._id, projectId: vid.projectId });
+      if (bad) throw new ConvexError(bad);
+      patch.title = title;
+    }
   }
   if (a.shortTitle !== undefined) {
     const s = a.shortTitle.trim();
@@ -221,6 +237,7 @@ export async function renameVideoCore(ctx: MutationCtx, videoId: Id<"videos">, a
   }
   if (!patch.title && !patch.shortTitle) return { changed: false as const, title: vid.title, shortTitle: vid.shortTitle ?? null, was: vid.title };
   await ctx.db.patch(videoId, { ...patch, updatedAt: Date.now() });
+  if (patch.title) await pushFolder(ctx, "video", videoId);
   return { changed: true as const, title: patch.title ?? vid.title, shortTitle: patch.shortTitle ?? vid.shortTitle ?? null, was: vid.title, shortWas: vid.shortTitle ?? null };
 }
 

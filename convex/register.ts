@@ -1,5 +1,6 @@
 // The video register (Phase R2, Oct 22): the Register page, New video, file names for the next render,
 // and the read-only feed the Google Sheet copy pulls every 10 minutes.
+import { folderNameProblem, pushFolder } from "./dropboxOut";
 import { action, httpAction } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -95,7 +96,9 @@ async function projectFor(ctx: MutationCtx, a: { projectId?: Id<"projects">; pro
   }
   const split = splitJob(name);
   const jobNumber = a.jobNumber ? clean(a.jobNumber, 40) : split.jobNumber;
-  return await ctx.db.insert("projects", { name: split.name, ...(jobNumber ? { jobNumber } : {}), ...(client ? { client } : {}), createdAt: Date.now() });
+  const id = await ctx.db.insert("projects", { name: split.name, ...(jobNumber ? { jobNumber } : {}), ...(client ? { client } : {}), createdAt: Date.now() });
+  await pushFolder(ctx, "project", id); // Dec 9: a new project gets its folder in Dropbox
+  return id;
 }
 
 async function register(ctx: MutationCtx, a: { title: string; shortTitle?: string; projectId?: Id<"projects">; projectName?: string; jobNumber?: string; client?: string; noMove?: boolean }, team = false) {
@@ -105,7 +108,10 @@ async function register(ctx: MutationCtx, a: { title: string; shortTitle?: strin
   const bad = shortTitleError(shortTitle);
   if (bad) throw new ConvexError(bad);
   const projectId = await projectFor(ctx, a, team);
+  const clash = await folderNameProblem(ctx, "video", { name: title, projectId });
+  if (clash) throw new ConvexError(clash);
   const made = await insertVideo(ctx, { projectId, title, shortTitle });
+  await pushFolder(ctx, "video", made.videoId); // Dec 9: a new video gets its folder (Project/Video/) in Dropbox
   const p = await ctx.db.get(projectId);
   return { ...made, numberText: pad5(made.number), project: p?.name ?? "", client: p?.client ?? null, link: `${site()}/v/${made.videoId}` };
 }

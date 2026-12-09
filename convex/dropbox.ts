@@ -177,7 +177,7 @@ async function rawCall(token: string, path: string, body: unknown) {
   return { status: res.status, json, text };
 }
 
-class DropboxError extends Error {
+export class DropboxError extends Error {
   constructor(public status: number, public summary: string) { super(`Dropbox ${status}: ${summary}`); }
 }
 
@@ -234,7 +234,7 @@ export const patchConnection = internalMutation({
   handler: async (ctx, { patch }) => {
     const row = await ctx.db.query("dropbox").first();
     if (!row) return;
-    const allowed = ["accessToken", "accessExpiresAt", "cursor", "lastSyncAt", "lastError", "idsAt"];
+    const allowed = ["accessToken", "accessExpiresAt", "cursor", "lastSyncAt", "lastError", "idsAt", "foldersMadeAt"];
     const p: Record<string, unknown> = {};
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     await ctx.db.patch(row._id, p);
@@ -292,7 +292,7 @@ export const temporaryLink = internalAction({
   handler: async (ctx, { path }): Promise<string> => (await dbx(ctx, "/files/get_temporary_link", { path })).link as string,
 });
 
-async function dbx(ctx: ActionCtx, path: string, body: unknown): Promise<any> {
+export async function dbx(ctx: ActionCtx, path: string, body: unknown): Promise<any> {
   let r = await rawCall(await accessToken(ctx), path, body);
   if (r.status === 401) r = await rawCall(await accessToken(ctx, true), path, body);
   if (r.status !== 200) throw new DropboxError(r.status, r.json?.error_summary ?? r.text.slice(0, 200));
@@ -660,6 +660,11 @@ export const sync = internalAction({
           page = await dbx(ctx, "/files/list_folder/continue", { cursor: page.cursor });
         }
         await ctx.runMutation(internal.dropbox.patchConnection, { patch: { idsAt: Date.now() } });
+      }
+      // "Make the folders" (Heston): once, the videos already on the portal get their folders (see dropboxOut.ts).
+      if (conn.cursor && !conn.foldersMadeAt) {
+        await ctx.runMutation(internal.dropbox.patchConnection, { patch: { foldersMadeAt: Date.now() } }); // started: never twice
+        await ctx.scheduler.runAfter(5000, internal.dropboxOut.makeAll, {});
       }
       let cursor = conn.cursor;
       let r: any = cursor ? await dbx(ctx, "/files/list_folder/continue", { cursor }).catch((e) => {
