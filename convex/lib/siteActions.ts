@@ -584,7 +584,8 @@ export const ACTIONS: Record<string, Entry> = {
     shows: async (ctx, a) => {
       const c = await get(ctx, "clients", a.clientId);
       return [
-        { label: "Client", value: String(c?.name ?? "Not here") },
+        { label: a.id ? "Changes a record of" : "Client", value: String(c?.name ?? "Not here") },
+        ...(a.projectId ? [{ label: "Project", value: String((await get(ctx, "projects", a.projectId))?.name ?? "Not here") }] : []),
         { label: "Invoice", value: `${a.number ? `${String(a.number)} · ` : ""}${String(a.title ?? "")}, invoiced ${String(a.issuedOn ?? "")}` },
         { label: "Total", value: usd(a.totalCents) },
         { label: "Paid", value: Number(a.paidCents ?? 0) > 0 ? `${usd(a.paidCents)} on ${String(a.paidOn ?? "")}${a.method ? ` (${String(a.method)})` : ""}` : "Nothing" },
@@ -592,7 +593,7 @@ export const ACTIONS: Record<string, Entry> = {
       ];
     },
   }),
-  "pastInvoices.remove": del("money", pastInvoices.remove, "Remove a recorded invoice from outside the portal"),
+  "pastInvoices.remove": del("money", pastInvoices.remove, "Remove a recorded invoice from outside the portal", "It comes off the client's Billed and Paid and Reports. Nothing in Stripe changes."),
   "invoices.finalOptions": r("money", invoices.finalOptions, "What a project's final invoice would hold"),
   "invoices.saveDraft": c("money", invoices.saveDraft, "Make or change a draft invoice (nothing is sent)"),
   "invoices.draftFinal": c("money", invoices.draftFinal, "Draft a project's final invoice (nothing is sent)"),
@@ -631,8 +632,24 @@ export const ACTIONS: Record<string, Entry> = {
   }),
   // Dec 9 (Heston): a check, cash or a bank transfer. No money moves, but it can't be undone and a final invoice paid
   // opens the final files to the client, so it's always an ask Heston confirms on the site.
-  "invoices.markPaidOutside": ask("money", invoices.markPaidOutside, "Mark a sent invoice as paid outside Stripe (check, cash, bank transfer)", "Stripe marks it paid and takes no payment. It can't be undone. Paid in full, a final invoice opens the project's final files to the client.", {
-    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Paid by", value: `${String(a.method ?? "")}, on ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "No email or receipt" }],
+  "invoices.markPaidOutside": ask("money", invoices.markPaidOutside, "Mark a sent invoice as paid outside Stripe (check, cash, bank transfer)", "Stripe marks it paid and takes no payment. It can't be undone. No receipt is emailed, but being paid does what any paid invoice does (a final invoice opens the project's final files and tells the client).", {
+    onPage: true, shows: async (ctx, a) => {
+      const i = await get(ctx, "invoices", a.invoiceId);
+      const p = i?.projectId ? await get(ctx, "projects", i.projectId) : null;
+      return [...(await invoiceLines(ctx, a.invoiceId)),
+        ...(i ? [{ label: "Total", value: usd(i.totalCents) }, { label: "Already paid", value: usd(i.amountPaidCents) }, { label: "Recorded as paid now", value: usd(i.amountRemainingCents) }] : []),
+        { label: "Paid by", value: `${String(a.method ?? "")}, on ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` },
+        { label: "Reaches the client", value: [
+          "No receipt or payment email",
+          i?.kind === "final" && p ? `the final files of ${String(p.name ?? "the project")} open to them, with a “Final files ready” Inbox note (and the raw-footage offer email, if that's on and this is the first delivery)` : null,
+          i?.quiet ? "it shows on their Payments page (it was made without emailing)" : null,
+        ].filter(Boolean).join("; ") },
+      ];
+    },
+  }),
+  "invoices.checkOutside": c("money", invoices.checkOutside, "Check with Stripe whether a waiting 'paid outside Stripe' record went through (it settles what Heston already confirmed, or clears a stuck one)"),
+  "invoices.editPaidOutside": ask("money", invoices.editPaidOutside, "Correct the day, method or note of a payment recorded outside Stripe", "The income moves to the corrected day in Overview and Reports. Nothing changes in Stripe and nothing is sent.", {
+    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Becomes", value: `${String(a.method ?? "")}, paid ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "Nothing" }],
   }),
   "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
     // Re-review L-d: the numbers as the site will keep them.

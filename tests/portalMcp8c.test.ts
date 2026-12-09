@@ -110,7 +110,7 @@ describe("Phase 8c · money through the connector", () => {
     }
     // The money-area changes Claude makes directly: exactly these (none moves money, charges, refunds or reaches anyone).
     expect(Object.entries(ACTIONS).filter(([, e]) => e.area === "money" && e.mode === "change").map(([k]) => k).sort())
-      .toEqual(["footage.recordDrive", "invoices.draftFinal", "invoices.saveDraft", "quotes.answerMove", "quotes.later", "quotes.save", "quotes.stopLink"]);
+      .toEqual(["footage.recordDrive", "invoices.checkOutside", "invoices.draftFinal", "invoices.saveDraft", "quotes.answerMove", "quotes.later", "quotes.save", "quotes.stopLink"]); // Dec 9: checkOutside only reads Stripe back for a record Heston already confirmed
     const vendorId = await x.w.heston.mutation(api.vendors.add, { name: "Jordan Ellis", email: "jordan@ellisfilms.com", roles: ["Shooter"], rates: [], invite: false }) as Id<"vendors">;
     const bookingId = await x.w.heston.mutation(api.bookings.create, { vendorId, projectId: x.w.p, role: "Shooter", start: "2030-01-01", end: "2030-01-01", cents: 100_000, unit: "day" }) as Id<"vendorBookings">;
     const invoiceId = await x.w.t.run(async (ctx) => {

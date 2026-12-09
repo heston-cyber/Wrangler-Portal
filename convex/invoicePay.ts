@@ -16,7 +16,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { switchedOff } from "./emails";
-import { displayStatus, outsidePayment, shownPayments, totals } from "./invoices";
+import { claimHolds, displayStatus, outsideOutcome, outsidePayment, shownPayments, totals } from "./invoices";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { randomToken } from "./lib/hash";
 import { SITE, siteHost } from "./lib/site";
@@ -69,7 +69,7 @@ async function clientView(ctx: QueryCtx, i: Doc<"invoices">) {
     payments: shownPayments(i), paidOutside: !!outsidePayment(i), // Dec 9: a payment recorded outside Stripe shows as a row; its receipt doesn't say Stripe took it
     lastFailure: status === "failed" ? i.lastFailure?.message ?? null : null,
     // Pay shows only while Stripe can take it: the invoice is open, nothing is clearing, and the business is still connected.
-    canPay: i.status === "open" && !i.processing && i.amountRemainingCents > 0 && !!connected,
+    canPay: i.status === "open" && !i.processing && i.amountRemainingCents > 0 && !!connected && !claimHolds(i), // Dec 9: not while it's being recorded as paid outside Stripe
     hostedUrl: i.status === "open" && connected ? i.stripe?.hostedUrl ?? null : null,
     pdfUrl: i.stripe?.pdfUrl ?? null,
     testMode: i.stripe ? !i.stripe.livemode : false,
@@ -150,7 +150,7 @@ export const payTarget = internalQuery({
     const biz = i.businessId ? await ctx.db.get(i.businessId) : null;
     return {
       invoiceId: i._id, accountId: i.stripe.accountId, stripeId: i.stripe.invoiceId, businessId: i.businessId ?? null, syncedAt: i.syncedAt ?? 0,
-      open: i.status === "open" && !i.processing && i.amountRemainingCents > 0,
+      open: i.status === "open" && !i.processing && i.amountRemainingCents > 0 && !claimHolds(i), // Dec 9 (review H1): no payment starts while it's being recorded as paid outside Stripe
       connected: biz?.stripe?.status === "connected" && biz.stripe.accountId === i.stripe.accountId,
       walletsReady: !!(biz?.stripe?.domain?.ok && biz.stripe.domain.name === siteHost()),
     };
@@ -218,7 +218,9 @@ export function paymentsFrom(list: StripeResult[]): { payments: NonNullable<Doc<
     if (!pi || typeof pi !== "object") continue;
     const at = Number(ip.status_transitions?.paid_at ?? pi.created ?? ip.created ?? 0) * 1000;
     const method = methodLabel(pi.payment_method ?? pi.last_payment_error?.payment_method);
-    if (ip.status === "paid" || pi.status === "succeeded") {
+    // Dec 9 (review M5): a row counts as paid when its payment went through; one whose payment was never made (an
+    // invoice paid outside Stripe leaves its own unpaid) doesn't, whatever the row itself says.
+    if (pi.status === "succeeded" || (ip.status === "paid" && !["canceled", "requires_payment_method", "requires_confirmation", "requires_action"].includes(String(pi.status)))) {
       // Second 5e review: the charge says what's been refunded so far (a refund whose event came before the first sync).
       const ch = typeof pi.latest_charge === "object" && pi.latest_charge ? pi.latest_charge : null;
       const refunded = Number(ch?.amount_refunded ?? 0);
@@ -317,9 +319,13 @@ export const applyPayments = internalMutation({
     const startedProcessing = a.processing && !i.processing && i.status === "open";
     if (startedProcessing) history.push({ kind: "processing", at: now, detail: payments.find((p) => p.status === "processing")?.method });
     const moreRefunded = refundTotal > (i.refundedCents ?? 0);
+    // Dec 9: a waiting "paid outside Stripe" claim settles now that Stripe's own payments are known (or is dropped).
+    const outside = await outsideOutcome(ctx, i, payments.filter((p) => p.status === "paid").reduce((t, p) => t + p.cents, 0), now);
+    if (outside?.paidDetail) { for (let k = history.length - 1; k >= 0; k--) if (history[k].kind === "paid") { history[k] = { ...history[k], ...outside.paidDetail }; break; } }
+    if (outside?.note) history.push(outside.note);
     if (moreRefunded) history.push({ kind: "refunded", at: now, detail: `$${((refundTotal - (i.refundedCents ?? 0)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} refunded in Stripe` });
     await ctx.db.patch(i._id, {
-      payments, processing: i.status === "paid" ? false : a.processing,
+      payments, processing: i.status === "paid" ? false : a.processing, ...(outside?.patch ?? {}),
       ...(recorded ? { lastFailure: recorded } : {}), ...(moreRefunded ? { refundedCents: refundTotal } : {}),
       history: history.slice(-60), syncedAt: now, updatedAt: now,
     });

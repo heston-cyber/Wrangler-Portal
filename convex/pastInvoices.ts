@@ -80,6 +80,11 @@ export const save = mutation({
       paidOn: paid > 0 ? paidOn : undefined, method: paid > 0 ? a.method ?? undefined : undefined, note, updatedAt: now,
     };
     const what = `${number ?? title} for ${client.name}`;
+    // The same invoice recorded twice would count twice (review, Low 4): not another record's number, and not the
+    // number of an invoice the portal made for this client (that one is already counted).
+    const have = await ctx.db.query("pastInvoices").withIndex("by_client", (q) => q.eq("clientId", client._id)).collect();
+    if (number && have.some((r) => r._id !== a.id && r.number?.toLowerCase() === number.toLowerCase())) throw new ConvexError(`${number} is already recorded for ${client.name}.`);
+    if (number && (await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", client._id)).collect()).some((i) => (i.number ?? i.stripe?.number ?? "").toLowerCase() === number.toLowerCase())) throw new ConvexError(`${number} is an invoice the portal made, so it's already counted.`);
     if (a.id) {
       const cur = await ctx.db.get(a.id);
       if (!cur) throw new ConvexError("That record isn't here any more.");
@@ -88,9 +93,7 @@ export const save = mutation({
       await audit(ctx, { kind: "settings", text: `changed a recorded invoice from outside the portal (${what})`, where: "Clients", link: `/clients/${client._id}` });
       return a.id;
     }
-    const have = await ctx.db.query("pastInvoices").withIndex("by_client", (q) => q.eq("clientId", client._id)).collect();
     if (have.length >= MAX_PER_CLIENT) throw new ConvexError("That's the most recorded invoices one client can have.");
-    if (number && have.some((r) => r.number?.toLowerCase() === number.toLowerCase())) throw new ConvexError(`${number} is already recorded for ${client.name}.`);
     const id = await ctx.db.insert("pastInvoices", { ...fields, createdBy: me.name || me.email, createdAt: now });
     await audit(ctx, { kind: "settings", text: `recorded an invoice from outside the portal (${what})`, where: "Clients", link: `/clients/${client._id}` });
     return id;
