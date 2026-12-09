@@ -647,9 +647,9 @@ export const ACTIONS: Record<string, Entry> = {
       ];
     },
   }),
-  "invoices.checkOutside": c("money", invoices.checkOutside, "Check with Stripe whether a waiting 'paid outside Stripe' record went through (it settles what Heston already confirmed, or clears a stuck one)"),
+  // (Check with Stripe, for a record that's stuck waiting, is the site's own button: it reads Stripe, so it isn't a connector change.)
   "invoices.editPaidOutside": ask("money", invoices.editPaidOutside, "Correct the day, method or note of a payment recorded outside Stripe", "The income moves to the corrected day in Overview and Reports. Nothing changes in Stripe and nothing is sent.", {
-    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Becomes", value: `${String(a.method ?? "")}, paid ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "Nothing" }],
+    shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Becomes", value: `${String(a.method ?? "")}, paid ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "Nothing" }],
   }),
   "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
     // Re-review L-d: the numbers as the site will keep them.
