@@ -29,6 +29,7 @@ import * as creative from "../creative";
 import * as canvas from "../canvas";
 import * as delivery from "../delivery";
 import * as invoices from "../invoices";
+import * as pastInvoices from "../pastInvoices";
 import * as invoiceReminders from "../invoiceReminders";
 import * as quotes from "../quotes";
 import * as proposals from "../proposals";
@@ -172,6 +173,8 @@ const invoiceLines = async (ctx: QueryCtx, id: unknown) => {
     { label: "Kind", value: `${String(i.kind ?? "other")} invoice${p ? ` for the project ${String(p.name ?? "")}` : ""}` },
     ...(i.kind === "final" && p ? [{ label: "When paid", value: `Paid in full, it opens ${String(p.name ?? "the project")}'s final files to the client.` }] : []),
     { label: "Bill to", value: `${String(i.billTo?.name ?? "")}${i.billTo?.company ? ` (${i.billTo.company})` : ""} <${String(i.billTo?.email ?? "")}>` },
+    ...(i.billTo?.address ? [{ label: "Billing address", value: String(i.billTo.address).split("\n").join(", ") }] : []),
+    ...(i.billTo?.phone ? [{ label: "Phone", value: String(i.billTo.phone) }] : []),
     { label: "Lines", value: linesOf(i.lines) || "None" },
     ...(i.discountCents ? [{ label: "Discount", value: usd(i.discountCents) }] : []),
     ...(i.taxPercent ? [{ label: "Tax", value: `${i.taxPercent}%` }] : []),
@@ -576,6 +579,23 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.forProject": r("money", invoices.forProject, "A project's invoices"),
   "invoices.get": { ...r("money", invoices.get, "One invoice with its history and payments (its pay links stay on the site)"), hide: ["hostedUrl", "pdfUrl", "link", "url"] },
   "invoices.options": r("money", invoices.options, "Who and what a new invoice can be for"),
+  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client). Recording money received
+  // is an ask, as recording a vendor payment is: it changes a client's totals and the income in Reports.
+  "pastInvoices.list": r("money", pastInvoices.list, "A client's invoices recorded from outside the portal (an older Stripe account, a check)"),
+  "pastInvoices.save": ask("money", pastInvoices.save, "Record (or change) an invoice the portal never made, so a client's Billed and Paid are complete (amounts in cents; a record only)", "It's recorded on the client's page and counts in their Billed and Paid and in Reports' income on the day it was paid. No money moves and nothing is sent.", {
+    shows: async (ctx, a) => {
+      const c = await get(ctx, "clients", a.clientId);
+      return [
+        { label: a.id ? "Changes a record of" : "Client", value: String(c?.name ?? "Not here") },
+        ...(a.projectId ? [{ label: "Project", value: String((await get(ctx, "projects", a.projectId))?.name ?? "Not here") }] : []),
+        { label: "Invoice", value: `${a.number ? `${String(a.number)} · ` : ""}${String(a.title ?? "")}, invoiced ${String(a.issuedOn ?? "")}` },
+        { label: "Total", value: usd(a.totalCents) },
+        { label: "Paid", value: Number(a.paidCents ?? 0) > 0 ? `${usd(a.paidCents)} on ${String(a.paidOn ?? "")}${a.method ? ` (${String(a.method)})` : ""}` : "Nothing" },
+        { label: "Sends", value: "Nothing" },
+      ];
+    },
+  }),
+  "pastInvoices.remove": del("money", pastInvoices.remove, "Remove a recorded invoice from outside the portal", "It comes off the client's Billed and Paid and Reports. Nothing in Stripe changes."),
   "invoices.finalOptions": r("money", invoices.finalOptions, "What a project's final invoice would hold"),
   "invoices.saveDraft": c("money", invoices.saveDraft, "Make or change a draft invoice (nothing is sent)"),
   "invoices.draftFinal": c("money", invoices.draftFinal, "Draft a project's final invoice (nothing is sent)"),
@@ -611,6 +631,27 @@ export const ACTIONS: Record<string, Entry> = {
   }),
   "invoices.voidInvoice": ask("money", invoices.voidInvoice, "Void an invoice", "It's voided in Stripe: it can't be paid any more. Money already paid isn't refunded (the owner refunds on the site).", {
     onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Sends", value: "No email" }],
+  }),
+  // Dec 9 (Heston): a check, cash or a bank transfer. No money moves, but it can't be undone and a final invoice paid
+  // opens the final files to the client, so it's always an ask Heston confirms on the site.
+  "invoices.markPaidOutside": ask("money", invoices.markPaidOutside, "Mark a sent invoice as paid outside Stripe (check, cash, bank transfer)", "Stripe marks it paid and takes no payment. It can't be undone. No receipt is emailed, but being paid does what any paid invoice does (a final invoice opens the project's final files and tells the client).", {
+    onPage: true, shows: async (ctx, a) => {
+      const i = await get(ctx, "invoices", a.invoiceId);
+      const p = i?.projectId ? await get(ctx, "projects", i.projectId) : null;
+      return [...(await invoiceLines(ctx, a.invoiceId)),
+        ...(i ? [{ label: "Total", value: usd(i.totalCents) }, { label: "Already paid", value: usd(i.amountPaidCents) }, { label: "Recorded as paid now", value: usd(i.amountRemainingCents) }] : []),
+        { label: "Paid by", value: `${String(a.method ?? "")}, on ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` },
+        { label: "Reaches the client", value: [
+          "No receipt or payment email",
+          i?.kind === "final" && p ? `the final files of ${String(p.name ?? "the project")} open to them, with a “Final files ready” Inbox note (and the raw-footage offer email, if that's on and this is the first delivery)` : null,
+          i?.quiet ? "it shows on their Payments page (it was made without emailing)" : null,
+        ].filter(Boolean).join("; ") },
+      ];
+    },
+  }),
+  // (Check with Stripe, for a record that's stuck waiting, is the site's own button: it reads Stripe, so it isn't a connector change.)
+  "invoices.editPaidOutside": ask("money", invoices.editPaidOutside, "Correct the day, method or note of a payment recorded outside Stripe", "The income moves to the corrected day in Overview and Reports. Nothing changes in Stripe and nothing is sent.", {
+    shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Becomes", value: `${String(a.method ?? "")}, paid ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "Nothing" }],
   }),
   "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
     // Re-review L-d: the numbers as the site will keep them.
@@ -717,6 +758,7 @@ export const ACTIONS: Record<string, Entry> = {
   "clients.addPerson": ask("clients", clients.addPerson, "Add a person to a client", "Once they can sign in, they see the client's invoices, subscriptions and project pages."),
   "clients.updatePerson": c("clients", clients.updatePerson, "Change a client person's name or role"),
   "clients.revokeInvite": ask("clients", clients.revokeInvite, "Take back a portal invite", "They lose the portal at once."),
+  "clients.setBilling": c("clients", clients.setBilling, "A client's billing details: contact, email, address and phone (a new invoice's bill-to starts from them)"),
   "clients.setSettings": ask("clients", clients.setSettings, "A client's revision rounds or watermark", "The client's people see the change on their cuts at once."),
   "clients.invitePerson": ask("clients", clients.invitePerson, "Invite a client's person to the portal", "They get an invite to the portal."),
   "clients.invite": ask("clients", clients.invite, "Invite someone to the portal", "They get an invite to the portal."),
@@ -768,8 +810,8 @@ export const ACTIONS: Record<string, Entry> = {
   "business.settings": r("settings", business.settings, "Business settings: name, legal name, email name, reply-to, look"),
   "business.brand": r("settings", business.brand, "The business's look"),
   // 8d review H2: the business's details go on every client email and page (its reply-to above all): only its look is direct.
-  "business.updateSettings": c("settings", business.updateSettings, "Change the business's look (its details, emails and modules are an ask)", {
-    askWhen: (a) => (Object.keys(a).some((k) => a[k] !== undefined && !LOOK.has(k)) ? "The business's name, emails, reply-to, address, privacy link, modules and rounds go on every client email and page." : null),
+  "business.updateSettings": c("settings", business.updateSettings, "Change the business's look (its details and emails are an ask)", {
+    askWhen: (a) => (Object.keys(a).some((k) => a[k] !== undefined && !LOOK.has(k)) ? "The business's name, emails, reply-to, address, phone, privacy link and rounds go on every client email and page." : null),
   }),
   "brandKit.get": r("settings", brandKit.get, "The business's brand kit"),
   "brandKit.save": c("settings", brandKit.save, "Change a brand kit (a shared one is an ask)", { outside: sharedKit }),

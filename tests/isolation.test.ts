@@ -269,6 +269,7 @@ describe("two businesses", () => {
       ["get_note_images", { note_ids: [I.noteId] }], ["get_resolve_markers", { video_id: I.videoId, status: "all" }],
       ["get_transcript", { video_id: I.videoId }], ["reply_to_note", { note_id: I.noteId, text: "x" }],
       ["mark_notes", { note_ids: [I.noteId], status: "done" }], ["register_video", { title: "X", project: "P" }],
+      ["add_note", { video_id: I.videoId, text: "from a stranger", frame: 0 }], ["add_note", { video: "V", text: "from a stranger" }], ["move_note", { note_id: I.noteId, frame: 0 }], ["move_note", { note_id: I.noteId, from_frame: 0, to_frame: 1 }], // Dec 9
       ["add_to_register", { video_id: I.videoId, short_title: "X" }], ["next_render_name", { video_id: I.videoId }],
       ["rename_video", { video_id: I.videoId, title: "Renamed by a stranger", short_title: "Stranger" }], ["rename_video", { video: "V", title: "Renamed by a stranger" }],
       ["set_version_description", { video_id: I.videoId, description: "x", owner_ok: ok }],

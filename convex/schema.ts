@@ -461,7 +461,7 @@ export default defineSchema({
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
-    billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company)
+    billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company). Dec 9: the owner edits them too (client page), the address keeps its lines, and a phone
   }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]),
 
   // Playback problems the browser reported (Oct 21), so they can be diagnosed on devices Claude can't reach.
@@ -827,7 +827,8 @@ export default defineSchema({
     ownerName: v.optional(v.string()),     // "Heston Hill": who the emails say sent things
     emailFromName: v.optional(v.string()), // the From name on emails ("Wrangler Productions")
     replyTo: v.optional(v.string()),       // where clients' replies go (defaults to the owner's email)
-    address: v.optional(v.string()),       // Oct 30: shown on invoices, receipts and email footers (Stripe requires it on receipts)
+    address: v.optional(v.string()),       // Oct 30: shown on invoices, receipts and email footers (Stripe requires it on receipts). Dec 9: its lines are kept
+    phone: v.optional(v.string()),         // Dec 9 (Heston): printed on invoices, receipts and their PDFs (not on email footers)
     privacyUrl: v.optional(v.string()),    // the privacy policy link, same places
     logoFileId: v.optional(v.id("_storage")), // shown in the portal and on emails
     logoLightFileId: v.optional(v.id("_storage")), // the same logo for light backgrounds (emails, PDFs); Settings › Business, Oct 29
@@ -842,7 +843,7 @@ export default defineSchema({
     taxIdPending: v.optional(v.boolean()),
     accent: v.optional(v.string()),        // #rrggbb
     background: v.optional(v.string()),    // #rrggbb
-    // Which modules the business uses. Menu items only show when on (and only once something is in them).
+    // Old, unused (the module switches went Nov 2; Dec 9: no longer shown or saved). Kept so stored businesses still load.
     modules: v.optional(v.object({ review: v.boolean(), docs: v.boolean(), payments: v.boolean(), projects: v.optional(v.boolean()) })),
     teamRoles: v.optional(v.any()), // Phase 5e: each role's switches (Settings › Team › Roles; lib/perms.ts rolePerms)
     updatedAt: v.optional(v.number()),
@@ -1296,7 +1297,9 @@ export default defineSchema({
     subscriptionId: v.optional(v.id("subscriptions")), // Phase 2b: an invoice Stripe made for a subscription (charged automatically)
     title: v.string(),                                   // "Final invoice", "Deposit · WS-00018", "Extra shoot day"
     number: v.optional(v.string()),                      // D52: WRNGLR-0042, given when it's first sent
-    billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()) }),
+    // Dec 9 (Heston): address (its lines kept) and phone, from the client's billing details when the draft is made and
+    // changeable per invoice. Printed on the portal's page, PDF and receipt; not given to Stripe.
+    billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) }),
     lines: v.array(v.object({ id: v.string(), description: v.string(), qty: v.number(), unitCents: v.number(), item: v.optional(v.object({ productId: v.id("products"), priceId: v.string(), unitCents: v.number(), description: v.string() })) })), // item: Nov 21, from the product library
     discountCents: v.optional(v.number()),
     taxPercent: v.optional(v.number()),                 // e.g. 8.25
@@ -1328,6 +1331,13 @@ export default defineSchema({
     reminders: v.optional(v.array(v.object({ at: v.number(), kind: v.union(v.literal("before"), v.literal("overdue")), auto: v.boolean() }))),
     payments: v.optional(v.array(v.object({ id: v.string(), at: v.number(), method: v.string(), cents: v.number(), status: v.union(v.literal("paid"), v.literal("processing"), v.literal("failed")), refundedCents: v.optional(v.number()) }))),
     refundedCents: v.optional(v.number()),
+    // Dec 9 (Heston, approved 13:56): paid outside Stripe (a check, cash, a bank transfer). Stripe marks the invoice paid
+    // without taking anything (paid_out_of_band); what was paid that way is kept here, since Stripe's payments list
+    // doesn't carry it. pending: asked of Stripe and not confirmed yet. paidOn: the day the owner says it was paid.
+    paidOutside: v.optional(v.object({
+      method: v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("other")),
+      paidOn: v.string(), cents: v.number(), note: v.optional(v.string()), by: v.string(), at: v.number(), pending: v.optional(v.boolean()),
+    })),
     disputed: v.optional(v.object({ at: v.number(), status: v.string(), cents: v.optional(v.number()), reason: v.optional(v.string()), id: v.optional(v.string()) })),
     stripe: v.optional(v.object({
       accountId: v.string(), invoiceId: v.string(), customerId: v.string(),
@@ -1339,6 +1349,20 @@ export default defineSchema({
     sentAt: v.optional(v.number()), viewedAt: v.optional(v.number()), paidAt: v.optional(v.number()), voidedAt: v.optional(v.number()),
     createdAt: v.number(), updatedAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_client", ["clientId"]).index("by_stripe", ["stripe.invoiceId"]).index("by_updated", ["updatedAt"]).index("by_pay_token", ["payToken"]).index("by_bill_email", ["billTo.email"]),
+
+  // Dec 9 (Heston): an invoice the portal never made (an older Stripe account, a check before the portal), recorded so a
+  // client's Billed and Paid are complete. A record only: never in Stripe, never sent, never shown to the client.
+  pastInvoices: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    clientId: v.id("clients"), projectId: v.optional(v.id("projects")),
+    number: v.optional(v.string()), title: v.string(),
+    issuedOn: v.string(),                                // YYYY-MM-DD
+    totalCents: v.number(), paidCents: v.number(),
+    paidOn: v.optional(v.string()),                      // YYYY-MM-DD, when anything was paid
+    method: v.optional(v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("card"), v.literal("other"))),
+    note: v.optional(v.string()),
+    createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]),
 
   // Phase 2 Part B: every Stripe webhook event, once (a repeat delivery changes nothing).
   // Phase 5c (Nov 3): Site watch. Global (the portal's own health, not a business's records): one row per problem,

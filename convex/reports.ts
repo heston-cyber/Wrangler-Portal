@@ -21,7 +21,7 @@ import type { QueryCtx } from "./_generated/server";
 import { requireAll, seesValue } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
-import { displayStatus } from "./invoices";
+import { displayStatus, outsidePayment } from "./invoices";
 import { STAGES, ledgerCalc, ratesOf } from "./crm";
 
 type Stage = (typeof STAGES)[number];
@@ -56,7 +56,7 @@ function monthsOf(from: string, to: string) {
 /** Money received on an invoice: each payment on the day it was paid, less what was refunded from it; an invoice paid
  *  before the portal kept payments counts its amount paid on the day it was paid (as Payments › Overview does). */
 function receipts(i: Doc<"invoices">) {
-  const paid = (i.payments ?? []).filter((p) => p.status === "paid");
+  const paid: Array<{ at: number; cents: number; refundedCents?: number }> = [...(i.payments ?? []).filter((p) => p.status === "paid"), ...(outsidePayment(i) ? [outsidePayment(i)!] : [])]; // Dec 9: and one recorded outside Stripe
   if (paid.length) return paid.map((p) => ({ at: p.at, cents: p.cents - (p.refundedCents ?? 0) }));
   return i.amountPaidCents > 0 ? [{ at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents - (i.refundedCents ?? 0) }] : [];
 }
@@ -107,7 +107,7 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
   // ---------- revenue: received (and invoiced) by month ----------
   const months = monthsOf(a.from, a.to).map((m) => ({ month: m, paidCents: 0, invoicedCents: 0 }));
   const monthRow = new Map(months.map((m) => [m.month, m]));
-  const payments: Array<{ day: string; invoice: string; client: string | null; project: string | null; cents: number }> = [];
+  const payments: Array<{ day: string; invoice: string; client: string | null; project: string | null; cents: number; outside?: boolean }> = [];
   const touched = new Set<string>(); // projects with money in the range
   let revenue = 0;
   for (const i of invoices) {
@@ -129,6 +129,22 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
       const m = inRange(day) ? monthRow.get(day.slice(0, 7)) : undefined;
       if (m) m.invoicedCents += i.totalCents;
     }
+  }
+  // Dec 9 (Heston, approved): invoices recorded from outside the portal count as income on the day they were paid (and
+  // as invoiced on the day they were invoiced), marked as recorded from outside so they can be told apart.
+  let outsideCents = 0;
+  for (const r of await ctx.db.query("pastInvoices").collect()) {
+    const client = await nameOf(r.clientId, null);
+    const p = await projectOf(r.projectId);
+    if (r.paidOn && r.paidCents > 0 && inRange(r.paidOn)) {
+      revenue += r.paidCents; outsideCents += r.paidCents;
+      const m = monthRow.get(r.paidOn.slice(0, 7));
+      if (m) m.paidCents += r.paidCents;
+      payments.push({ day: r.paidOn, invoice: `${r.number ?? r.title} · outside the portal`, client, project: p ? label(p) : null, cents: r.paidCents, outside: true });
+      if (p) touched.add(p._id);
+    }
+    const m = inRange(r.issuedOn) ? monthRow.get(r.issuedOn.slice(0, 7)) : undefined;
+    if (m) m.invoicedCents += r.totalCents;
   }
 
   // ---------- vendor costs: vendor invoices paid in the range ----------
@@ -215,7 +231,7 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
       leadToJob: leads ? Math.round((jobs / leads) * 100) : null, jobs, leads,
     },
     months,
-    summary: { revenueCents: revenue, vendorCents, profitCents: revenue - vendorCents, jobsFinished: finished.length,
+    summary: { revenueCents: revenue, outsideCents, vendorCents, profitCents: revenue - vendorCents, jobsFinished: finished.length,
       averageJobCents: finished.length ? Math.round(finished.reduce((t, f) => t + f.cents, 0) / finished.length) : null },
     byProject,
     outstanding: { buckets, invoices: owed.slice(0, 200) },

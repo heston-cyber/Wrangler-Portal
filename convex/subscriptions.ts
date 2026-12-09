@@ -305,7 +305,7 @@ async function clientView(ctx: QueryCtx, s: Doc<"subscriptions">) {
     canSetup: !!connected && status !== "canceled",
     testMode: s.stripe ? !s.stripe.livemode : false, billTo: s.billTo,
     business: biz ? {
-      name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, privacyUrl: biz.privacyUrl ?? null,
+      name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, phone: biz.phone ?? null, privacyUrl: biz.privacyUrl ?? null,
       logoUrl: biz.logoFileId ? await ctx.storage.getUrl(biz.logoFileId) : null,
     } : { name: "", legalName: null, prefix: "", email: null, address: null, privacyUrl: null, logoUrl: null },
   };

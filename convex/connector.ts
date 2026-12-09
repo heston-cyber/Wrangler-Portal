@@ -307,6 +307,65 @@ export const replyAsClaude = internalMutation({
   },
 });
 
+/** Dec 9 (Heston): Claude adds a note of its own, pinned to a frame, a range or the whole video, signed "Claude". It's
+ *  private (only Heston's side sees it); Heston shares it with the client himself, with the note's Shared switch. */
+export const addNoteAsClaude = internalMutation({
+  args: { videoId: v.optional(v.string()), video: v.optional(v.string()), version: v.optional(v.number()), text: v.string(), frame: v.optional(v.number()), fromFrame: v.optional(v.number()), toFrame: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    const found = await findVideo(ctx, a.videoId, a.video);
+    if ("error" in found) return found;
+    const pv = await pickVersion(ctx, found.video._id, a.version);
+    if ("error" in pv) return { error: pv.error };
+    const text = a.text.trim().slice(0, 5000);
+    if (!text) return { error: "The note is empty." };
+    const ranged = a.fromFrame !== undefined || a.toFrame !== undefined;
+    if (ranged && a.frame !== undefined) return { error: "Pass frame for one frame, or from_frame and to_frame for a range, not both." };
+    const kind = ranged ? "range" as const : a.frame !== undefined ? "frame" as const : "general" as const;
+    const inFrame = ranged ? a.fromFrame : a.frame, outFrame = ranged ? a.toFrame : undefined;
+    const bad = placeError(pv.ver, kind, inFrame, outFrame);
+    if (bad) return { error: bad };
+    const now = Date.now();
+    const id = await ctx.db.insert("notes", {
+      versionId: pv.ver._id, videoId: found.video._id, kind, inFrame: kind === "general" ? undefined : inFrame, outFrame: kind === "range" ? outFrame : undefined,
+      text, status: "open", authorName: "Claude", authorKind: "owner", visibility: "private", createdAt: now, updatedAt: now,
+    });
+    await ctx.db.patch(found.video._id, { updatedAt: now });
+    return { note_id: id, video: found.video.title, version: pv.ver.number, type: kind === "general" ? "whole_video" : kind, in_frame: kind === "general" ? null : inFrame, out_frame: kind === "range" ? outFrame : null, visibility: "private (the owner shares it with the client on the site if they want to)" };
+  },
+});
+
+/** Why a frame or range doesn't fit a version, or null. */
+function placeError(ver: Doc<"versions">, kind: "frame" | "range" | "general", inFrame?: number, outFrame?: number): string | null {
+  const ok = (f?: number) => f !== undefined && Number.isInteger(f) && f >= 0 && f < 10_000_000;
+  if (kind === "general") return null;
+  if (!ok(inFrame) || (kind === "range" && !ok(outFrame))) return kind === "range" ? "A range needs from_frame and to_frame (whole numbers, 0 or more)." : "frame must be a whole number, 0 or more.";
+  if (kind === "range" && (outFrame as number) < (inFrame as number)) return "The range ends before it starts.";
+  const last = ver.frameCount ? ver.frameCount - 1 : null;
+  if (last !== null && (kind === "range" ? (outFrame as number) : (inFrame as number)) > last) return `That's past the end of v${ver.number} (its last frame is ${last}).`;
+  return null;
+}
+
+/** Dec 9 (Heston): move a note's frame or range (one saved on the wrong frame). Text notes only: a drawing or a voice
+ *  note stays on the frames it was made on. The stills of the old frames are dropped. */
+export const moveNote = internalMutation({
+  args: { noteId: v.string(), frame: v.optional(v.number()), fromFrame: v.optional(v.number()), toFrame: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    const id = ctx.db.normalizeId("notes", a.noteId);
+    const note = id ? await ctx.db.get(id) : null;
+    if (!note || !id) return { error: `No note with id ${a.noteId}.` };
+    if (note.kind === "general") return { error: "This note is about the whole video, so it has no place on the timeline to move." };
+    if (note.drawing || note.voice) return { error: `This note has a ${note.drawing ? "drawing" : "voice note"} made on its own frames, so it can't be moved.` };
+    const ver = await ctx.db.get(note.versionId);
+    if (!ver) return { error: "That note's version isn't here any more." };
+    const inFrame = note.kind === "range" ? a.fromFrame : a.frame, outFrame = note.kind === "range" ? a.toFrame : undefined;
+    if (note.kind === "range" ? a.frame !== undefined : (a.fromFrame !== undefined || a.toFrame !== undefined)) return { error: note.kind === "range" ? "This is a range note: pass from_frame and to_frame." : "This is a frame note: pass frame." };
+    const bad = placeError(ver, note.kind, inFrame, outFrame);
+    if (bad) return { error: bad };
+    await ctx.db.patch(id, { inFrame, outFrame: note.kind === "range" ? outFrame : undefined, still: undefined, stillIn: undefined, stillOut: undefined, updatedAt: Date.now() });
+    return { note_id: a.noteId, moved: true, was: { in_frame: note.inFrame ?? null, out_frame: note.outFrame ?? null }, now: { in_frame: inFrame, out_frame: note.kind === "range" ? outFrame : null } };
+  },
+});
+
 export const setStatuses = internalMutation({
   args: { noteIds: v.array(v.string()), status: v.union(v.literal("open"), v.literal("done")) },
   handler: async (ctx, { noteIds, status }) => {

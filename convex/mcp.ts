@@ -12,6 +12,7 @@ import { SITE_SLASH } from "./lib/site";
 
 export const INSTRUCTIONS = `Wrangler Review is the portal's video review site. Notes are pinned to exact frames of a rendered version: frame 0 is the render's first frame; out_frame is inclusive. Timecodes use the version's start timecode (usually 01:00:00:00).
 Typical flow when the owner says they left notes or revisions: find_videos (if you don't have the video) → get_notes (open notes on the latest version) → get_note_images for notes with drawings or when you need to see the frame → do the work → reply_to_note to say what you changed → mark_notes done.
+add_note writes a note of your own on a version (a frame, a range or the whole video); it's private to the owner, who shares it with the client themself. move_note moves a text note saved on the wrong frame or range.
 get_transcript gives what's said in the cut, pinned to frames; use it to find a line by its words or to read around a note.
 To put notes into DaVinci Resolve as markers, use get_resolve_markers and follow its placement rules: confirm the timeline's frame rate, start timecode and length match the render before placing anything; if they don't, stop and tell the owner.
 The register: every video made since Oct 22, 2026 has a five-digit number (never reused). Files and Resolve timelines are named NNNNN_ShortTitle_vN (e.g. 00001_LaunchFilm_v4). register_video adds a new video and gives its number and first file name; add_to_register numbers an older video; next_render_name gives the name for a video's next render; set_version_description asks the owner to confirm what changed in a version (it shows on share links). rename_video renames a video's title and/or short title (both together or neither; renders already made keep their file names). find_videos also finds a video by its number. A render saved anywhere inside Dropbox › Apps/Wrangler Review with its register name becomes that version of that video (the Wrangler Review presets play as rendered; other files are converted first); any other name is flagged on the site's Register page, never guessed.`;
@@ -67,6 +68,18 @@ export const TOOLS: Tool[] = [
     description: "Adds a reply to a note on the site, signed \"Claude\". Use it to say what you changed for that note, or to ask the owner a question about it.",
     inputSchema: { type: "object", properties: { note_id: { type: "string" }, text: { type: "string", minLength: 1 } }, required: ["note_id", "text"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "add_note", title: "Add a note",
+    description: "Adds a note of your own on a version (the latest unless you pass version), signed \"Claude\". Pin it with frame (one frame) or from_frame and to_frame (a range, to_frame inclusive); with neither it's about the whole video. Frames count from 0 at the render's first frame. The note is private: only the owner's side sees it, and the owner shares it with the client on the site if they want to. Use it when the owner asks you to write notes down, never to speak to a client.",
+    inputSchema: { type: "object", properties: { ...videoArgs, text: { type: "string", minLength: 1 }, frame: { type: "integer", minimum: 0 }, from_frame: { type: "integer", minimum: 0 }, to_frame: { type: "integer", minimum: 0 } }, required: ["text"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "move_note", title: "Move a note",
+    description: "Moves a note to another frame (frame) or range (from_frame and to_frame, inclusive), for one saved in the wrong place. Text notes only: a note with a drawing or a voice note stays on its own frames. Its text, author and replies don't change.",
+    inputSchema: { type: "object", properties: { note_id: { type: "string" }, frame: { type: "integer", minimum: 0 }, from_frame: { type: "integer", minimum: 0 }, to_frame: { type: "integer", minimum: 0 } }, required: ["note_id"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "mark_notes", title: "Mark notes done or open",
@@ -184,6 +197,7 @@ async function fetchImage(url: string): Promise<Content | null> {
 
 const str = (x: unknown) => (typeof x === "string" && x.trim() ? x : undefined);
 const int = (x: unknown) => (typeof x === "number" && Number.isInteger(x) && x > 0 ? x : undefined);
+const frameArg = (x: unknown) => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : undefined); // frame 0 is a frame
 
 export async function callTool(ctx: ActionCtx, name: string, args: Json): Promise<ToolResult> {
   try {
@@ -260,6 +274,20 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       const noteId = str(args.note_id), t = str(args.text);
       if (!noteId || !t) return fail("Pass note_id and text.");
       return ok(await ctx.runMutation(internal.connector.replyAsClaude, { noteId, text: t }));
+    }
+    if (name === "add_note") {
+      const t = str(args.text);
+      if (!t) return fail("Pass text.");
+      const res = await ctx.runMutation(internal.connector.addNoteAsClaude, { videoId: str(args.video_id), video: str(args.video), version: int(args.version), text: t, frame: frameArg(args.frame), fromFrame: frameArg(args.from_frame), toFrame: frameArg(args.to_frame) });
+      if ("error" in res) return fail(res.error as string, "candidates" in res && res.candidates ? { candidates: res.candidates } : undefined);
+      return ok(res as Json);
+    }
+    if (name === "move_note") {
+      const noteId = str(args.note_id);
+      if (!noteId) return fail("Pass note_id.");
+      const res = await ctx.runMutation(internal.connector.moveNote, { noteId, frame: frameArg(args.frame), fromFrame: frameArg(args.from_frame), toFrame: frameArg(args.to_frame) });
+      if ("error" in res) return fail(res.error as string);
+      return ok(res as Json);
     }
     if (name === "mark_notes") {
       const ids = Array.isArray(args.note_ids) ? (args.note_ids as unknown[]).filter((x): x is string => typeof x === "string") : [];

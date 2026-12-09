@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, ListRow, StatusChip, TextField } from "../../ui/wp";
+import { Button, ListRow, StatusChip, TextArea, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { navigate, linkProps } from "../../lib/router";
@@ -143,7 +143,7 @@ function EmailStep({ biz, ...p }: { biz: Biz } & StepProps) {
           <TextField label="From name" value={f.emailFromName} onChange={(e) => setF({ ...f, emailFromName: e.target.value })} maxLength={80} />
           <TextField label="Replies go to" type="email" value={f.replyTo} onChange={(e) => setF({ ...f, replyTo: e.target.value })} />
         </div>
-        <TextField label="Business address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Street, city, state ZIP" maxLength={200} />
+        <TextArea label="Business address" value={f.address} rows={3} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder={"Street\nCity, state ZIP"} maxLength={300} />
         <TextField label="Privacy policy link" type="url" value={f.privacyUrl} onChange={(e) => setF({ ...f, privacyUrl: e.target.value })} placeholder="https://" />
         <p className="wp-small secondary">Stripe needs the address and privacy link on receipts.</p>
       </div>

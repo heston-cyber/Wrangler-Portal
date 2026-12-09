@@ -4583,3 +4583,23 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
   .demo-sides { grid-template-columns: 1fr; }
   .demo-card { padding: 24px 18px; }
 }
+/* Dec 9 (Heston): a client's billing details, on their Settings tab. */
+.cp-billing { display: flex; flex-direction: column; gap: 12px; padding-bottom: 18px; }
+.cp-billing > p, .cp-billing > div { padding: 0 18px; }
+.cp-billing textarea { resize: vertical; }
+/* Dec 9 (Heston): the business's address lines and phone under its name on an invoice. */
+.inv-top .who .inv-addr { display: block; }
+.wp-biz textarea.input { resize: vertical; min-height: 84px; padding-block: 10px; line-height: 1.4; }
+/* Dec 9 (Heston): invoices recorded from outside the portal, on the client's page. */
+.past-inv { list-style: none; margin: 0; padding: 0 20px 16px; display: grid; }
+.past-inv li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.past-inv li:first-child { border-top: 0; padding-top: 0; }
+.past-inv .what, .past-inv .amt { display: grid; gap: 2px; min-width: 0; }
+.past-inv .amt { text-align: right; }
+.past-inv small { color: var(--text-secondary, rgba(255,255,255,.6)); font-size: 13px; overflow-wrap: anywhere; }
+.past-inv .acts { display: inline-flex; gap: 2px; }
+/* Dec 9 (Heston): moving a note's frame or range while editing it. */
+.note-move { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.note-move label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary, rgba(255,255,255,.6)); }
+.note-move input { width: 132px; font-variant-numeric: tabular-nums; }
+.note-move-err { margin: 6px 0 0; font-size: 13px; color: var(--danger, #ff6b6b); }

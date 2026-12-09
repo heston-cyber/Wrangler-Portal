@@ -170,6 +170,13 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   const startTc = version?.startTimecode ?? "01:00:00:00";
   const tc = useCallback((f: number) => frameTc(f, startTc, fps), [startTc, fps]);
   const startFrames = useMemo(() => { try { return tcToFrames(startTc, nominal(fps)); } catch { return 0; } }, [startTc, fps]);
+  // Dec 9 (Heston): a timecode on this version's clock (or a plain frame number) typed when moving a note → its frame.
+  const fromTc = useCallback((text: string): number | null => {
+    const s = text.trim();
+    if (/^\d{1,8}$/.test(s)) return Number(s);
+    if (!isValidTc(s)) return null;
+    try { const f = tcToFrames(s, nominal(fps)) - startFrames; return f >= 0 ? f : null; } catch { return null; }
+  }, [fps, startFrames]);
 
   // Source: Bunny's 1080p MP4 copy by default (full quality, exact frames); its stream as the fallback.
   // A review render (R3, source "file") plays the render itself from Bunny Storage; its 360p scrub copy is the fallback.
@@ -1020,7 +1027,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
             </div>
             <div className="sbody">
               {panel === "notes"
-                ? <NotesList notes={version ? notes : []} clock={player.clock} tc={tc} filter={filter} onJump={jump} focusId={focusId} focusTick={focusTick} onCopied={showToast} onSeekFrame={(f) => void player.seekToFrame(f)} />
+                ? <NotesList notes={version ? notes : []} clock={player.clock} tc={tc} fromTc={fromTc} filter={filter} onJump={jump} focusId={focusId} focusTick={focusTick} onCopied={showToast} onSeekFrame={(f) => void player.seekToFrame(f)} />
                 : panel === "versions"
                   ? <>
                       {owner && data.nextFileName && (
