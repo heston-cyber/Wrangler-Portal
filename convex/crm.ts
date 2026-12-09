@@ -19,6 +19,7 @@ import { nameKey, shownName } from "./lib/names";
 import { accessOf } from "./clients";
 import { ownerSide } from "./inbox";
 import type { Fields } from "./lib/wsBuilder";
+import { pastFor } from "./pastInvoices";
 
 export const STAGES = ["lead", "quoted", "contract_sent", "signed", "in_production", "delivered", "paid"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -200,9 +201,17 @@ export const deal = query({
 
 // ---------- companies and contacts ----------
 
-async function moneyFor(ctx: QueryCtx, invoices: Doc<"invoices">[]) {
+async function moneyFor(ctx: QueryCtx, invoices: Doc<"invoices">[], clientId: Id<"clients">) {
   const sent = invoices.filter((i) => !["draft", "sending", "void"].includes(i.status));
-  return { billedCents: sent.reduce((t, i) => t + i.totalCents, 0), paidCents: sent.reduce((t, i) => t + i.amountPaidCents - (i.refundedCents ?? 0), 0), outstandingCents: sent.filter((i) => i.status === "open").reduce((t, i) => t + i.amountRemainingCents, 0) };
+  // Dec 9 (Heston): invoices recorded from outside the portal count too, so a client's totals are complete.
+  const past = await pastFor(ctx, clientId);
+  const pastCents = { billed: past.reduce((t, r) => t + r.totalCents, 0), paid: past.reduce((t, r) => t + r.paidCents, 0) };
+  return {
+    billedCents: sent.reduce((t, i) => t + i.totalCents, 0) + pastCents.billed,
+    paidCents: sent.reduce((t, i) => t + i.amountPaidCents - (i.refundedCents ?? 0), 0) + pastCents.paid,
+    outstandingCents: sent.filter((i) => i.status === "open").reduce((t, i) => t + i.amountRemainingCents, 0) + (pastCents.billed - pastCents.paid),
+    outsideCents: pastCents, // how much of the above was recorded from outside the portal
+  };
 }
 
 /** Clients › Companies: every client record, with money from the portal's copy of Stripe and open deals. */
@@ -215,7 +224,7 @@ export const companies = query({
     const out = [];
     for (const c of clients.sort((a, b) => a.name.localeCompare(b.name))) {
       const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((p) => !p.removedAt).length;
-      const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect());
+      const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect(), c._id);
       out.push({ _id: c._id, name: c.name, people, deals: deals.filter((d) => d.clientId === c._id).length, ...m });
     }
     return out;
@@ -229,7 +238,7 @@ export const company = query({
     const id = ctx.db.normalizeId("clients", clientId);
     const c = id ? await ctx.db.get(id) : null;
     if (!c) return null;
-    const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect());
+    const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect(), c._id);
     const deals = (await ctx.db.query("deals").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((d) => !d.closedAt).map((d) => ({ _id: d._id, title: d.title, stage: d.stage, stageName: STAGE_NAME[d.stage], valueCents: d.valueCents ?? null }));
     const followUps = (await ctx.db.query("followUps").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((f) => !f.doneAt).sort((a, b) => a.due.localeCompare(b.due));
     return { _id: c._id, name: c.name, ...m, deals, followUps };
@@ -245,7 +254,7 @@ export const contact = query({
     const p = id ? await ctx.db.get(id) : null;
     if (!p) return null;
     const c = await ctx.db.get(p.clientId);
-    const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", p.clientId)).collect());
+    const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", p.clientId)).collect(), p.clientId);
     const followUps = (await ctx.db.query("followUps").withIndex("by_client", (q) => q.eq("clientId", p.clientId)).collect()).filter((f) => !f.doneAt && (!f.email || f.email === p.email));
     const deals = (await ctx.db.query("deals").withIndex("by_client", (q) => q.eq("clientId", p.clientId)).collect()).filter((d) => !d.closedAt && (!d.contactEmail || d.contactEmail === p.email)).map((d) => ({ _id: d._id, title: d.title, stageName: STAGE_NAME[d.stage] }));
     const items = (await ctx.db.query("inboxItems").collect()).filter((i) => i.email === p.email).sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((i) => ({ title: ownerSide({ kind: i.kind, title: i.title, text: "", link: null, linkLabel: null }, money).title, at: i.createdAt, read: !!i.readAt }));

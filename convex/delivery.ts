@@ -25,6 +25,7 @@ import { myProjects, portalPeople } from "./projects";
 import { resolveDownload } from "./library";
 import { audit } from "./lib/audit";
 import { defaultBusiness } from "./lib/business";
+import { billingPostal } from "./lib/postal";
 
 type Ctx = QueryCtx | MutationCtx;
 export type DeliverySettings = { termYears: number; priceCents: number; offerRenewal: boolean; reminders: boolean };
@@ -461,7 +462,7 @@ async function draftRenewal(ctx: MutationCtx, d: Doc<"deliveries">, p: Doc<"proj
   return await ctx.db.insert("invoices", {
     ...(d.businessId ? { businessId: d.businessId } : {}), projectId: p._id, ...(p.clientId ? { clientId: p.clientId } : {}), deliveryId: d._id,
     kind: "other", title: `Delivery, another year · ${label(p)}`.slice(0, 120),
-    billTo: { name: who.name, email: who.email.toLowerCase(), ...(client?.name ? { company: shownName(client.name) } : {}) },
+    billTo: { name: who.name, email: who.email.toLowerCase(), ...(client?.name ? { company: shownName(client.name) } : {}), ...(await billingPostal(ctx, p.clientId)) },
     lines: [{ id: "delivery", description: `Delivery: final files kept another year (until ${longDay(until)}) · ${label(p)}`.slice(0, 300), qty: 1, unitCents: priceCents }],
     dueDate: d.keptUntil! > soonest ? d.keptUntil! : soonest, status: "draft",
     totalCents: priceCents, amountPaidCents: 0, amountRemainingCents: priceCents,

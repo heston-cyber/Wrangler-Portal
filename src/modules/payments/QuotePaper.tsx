@@ -4,6 +4,7 @@
 import { BrandImg } from "../../ui/BrandImg";
 import { money, type Line } from "./common";
 import type { PdfData } from "./pdfDownload";
+import { addressOneLine } from "../../../convex/lib/postal";
 
 export type QuoteDoc = {
   business: { name: string; legalName: string | null; logoUrl?: string | null; logoLightUrl?: string | null; email?: string | null; address?: string | null; privacyUrl?: string | null };
@@ -43,7 +44,7 @@ export function QuotePaper({ q, showAccept = true }: { q: QuoteDoc; showAccept?:
       <footer className="inv-foot">
         {q.terms && <p className="memo">{q.terms}</p>}
         {showAccept && <p className="q-accept"><span aria-hidden>▣</span> Accept online: {q.acceptUrl ? <a href={q.acceptUrl}>{q.acceptUrl.replace(/^https?:\/\//, "")}</a> : `${location.host}/q/{token}`}</p>}
-        <p className="legal">{[`${b.name}${legal ? `, ${legal}` : ""}`, b.email, b.address].filter(Boolean).join(" · ")}{b.privacyUrl && <> · <a href={b.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
+        <p className="legal">{[`${b.name}${legal ? `, ${legal}` : ""}`, b.email, addressOneLine(b.address)].filter(Boolean).join(" · ")}{b.privacyUrl && <> · <a href={b.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
       </footer>
     </article>
   );

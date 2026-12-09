@@ -18,10 +18,25 @@ import { InvoicePaper, MoneyInput, dateLong, isoIn, money, newId, totals, type L
 type Kind = "deposit" | "final" | "other";
 type Draft = {
   clientId: string; projectId: string; person: string; kind: Kind; title: string;
-  billTo: { name: string; email: string; company?: string };
+  billTo: { name: string; email: string; company?: string; address?: string; phone?: string };
   lines: Line[]; discountCents?: number; taxPercent?: number; dueDate: string; memo: string;
 };
 const TITLE: Record<Kind, string> = { deposit: "Deposit", final: "Final invoice", other: "" };
+
+// Dec 9 (Heston): a draft's bill-to starts from the client's billing details (their page): the billing contact when
+// there is one (otherwise the person who signs), with the address and phone. All of it can be changed per invoice.
+type ClientOpt = { name: string; billing: { name: string | null; email: string | null; address: string | null; phone: string | null }; people: Array<{ name: string; email: string; role: string }> };
+const postal = (c: ClientOpt | null) => ({ ...(c?.billing.address ? { address: c.billing.address } : {}), ...(c?.billing.phone ? { phone: c.billing.phone } : {}) });
+function billFor(c: ClientOpt | null): { person: string; billTo: Draft["billTo"] } {
+  const signer = c?.people.find((p) => p.role === "signer") ?? c?.people[0];
+  const base = { ...(c ? { company: c.name } : {}), ...postal(c) };
+  if (!c?.billing.email) return { person: signer?.email ?? "", billTo: { name: signer?.name ?? "", email: signer?.email ?? "", ...base } };
+  // The billing contact. One of the client's people under their own name is picked in the list; anyone else (or a
+  // billing name like "Accounts Payable") is typed in, so the name and email on the invoice are always in view (L7).
+  const known = c.people.find((p) => p.email === c.billing.email);
+  if (known && (!c.billing.name || c.billing.name === known.name)) return { person: known.email, billTo: { name: known.name, email: known.email, ...base } };
+  return { person: "__other", billTo: { name: c.billing.name ?? known?.name ?? "", email: c.billing.email, ...base } };
+}
 
 
 export default function InvoiceEditor({ invoiceId, clientId: initClient, projectId: initProject }: { invoiceId?: string; clientId?: string | null; projectId?: string | null }) {
@@ -47,11 +62,11 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
       return;
     }
     const client = opts.clients.find((c) => c._id === initClient) ?? opts.clients.find((c) => c.projects.some((p) => p._id === initProject)) ?? null;
-    const person = client?.people.find((p) => p.role === "signer") ?? client?.people[0];
     const project = client?.projects.find((p) => p._id === initProject) ?? client?.projects[0];
+    const start = billFor(client);
     setD({
-      clientId: client?._id ?? "", projectId: project?._id ?? "", person: person?.email ?? "", kind: "final", title: TITLE.final,
-      billTo: { name: person?.name ?? "", email: person?.email ?? "", ...(client ? { company: client.name } : {}) },
+      clientId: client?._id ?? "", projectId: project?._id ?? "", person: start.person, kind: "final", title: TITLE.final,
+      billTo: start.billTo,
       lines: [{ id: newId(), description: project ? `Final payment · ${project.label}` : "", qty: 1, unitCents: 0 }],
       dueDate: isoIn(14), memo: "",
     });
@@ -76,12 +91,12 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
   const setLine = (id: string, p: Partial<Line>) => set({ lines: d.lines.map((l) => (l.id === id ? { ...l, ...p } : l)) });
   const pickClient = (id: string) => {
     const c = opts.clients.find((x) => x._id === id);
-    const person = c?.people.find((p) => p.role === "signer") ?? c?.people[0];
-    set({ clientId: id, projectId: c?.projects[0]?._id ?? "", person: person?.email ?? "", billTo: { name: person?.name ?? "", email: person?.email ?? "", ...(c ? { company: c.name } : {}) } });
+    const start = billFor(c ?? null);
+    set({ clientId: id, projectId: c?.projects[0]?._id ?? "", person: start.person, billTo: start.billTo });
   };
   const pickPerson = (email: string) => {
     const p = client?.people.find((x) => x.email === email);
-    set({ person: email, billTo: { name: p?.name ?? "", email, ...(client ? { company: client.name } : {}) } });
+    set({ person: email, billTo: { name: p?.name ?? "", email, ...(client ? { company: client.name } : {}), ...postal(client) } });
   };
   const project = client?.projects.find((p) => p._id === d.projectId) ?? null;
   const t = totals(d);
@@ -163,9 +178,13 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
                       {client?.people.map((p) => <option key={p.email} value={p.email}>{p.name}{p.role === "signer" ? " · signs documents" : ""}</option>)}
                       <option value="__other">Someone else…</option>
                     </select></label>
-                  {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their email" type="email" value={d.billTo.email} onChange={(e) => set({ billTo: { ...d.billTo, email: e.target.value } })} />}
+                  {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their email" type="email" value={d.billTo.email} onChange={(e) => set({ billTo: { ...d.billTo, email: e.target.value } })} hint={client?.billing.email && d.billTo.email.trim().toLowerCase() === client.billing.email ? `From ${client.name}'s billing details. Check it's where this invoice should go.` : undefined} />}
                 </div>
                 {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their name" value={d.billTo.name} onChange={(e) => set({ billTo: { ...d.billTo, name: e.target.value } })} />}
+                <div className="row2">
+                  <TextArea label="Billing address" value={d.billTo.address ?? ""} rows={3} maxLength={300} placeholder={"P.O. Box 123\nCity, ST 12345"} onChange={(e) => set({ billTo: { ...d.billTo, address: e.target.value } })} hint={client ? `Starts from ${client.name}'s billing details. A change here is for this invoice only.` : "Printed under their name on the invoice."} />
+                  <TextField label="Phone" type="tel" value={d.billTo.phone ?? ""} maxLength={40} onChange={(e) => set({ billTo: { ...d.billTo, phone: e.target.value } })} />
+                </div>
                 <div className="wp-field"><span className="wp-field-label">Type</span>
                   <Segmented label="Type" value={d.kind} onChange={(k) => set({ kind: k, title: d.title === TITLE[d.kind] || !d.title ? TITLE[k] : d.title })} items={[{ key: "deposit", label: "Deposit" }, { key: "final", label: "Final" }, { key: "other", label: "Other" }]} />
                 </div>

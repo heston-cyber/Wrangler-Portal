@@ -32,9 +32,10 @@ const dueAt = (iso: string) => Date.parse(`${iso}T15:00:00Z`);
 export const isOverdue = (iso: string, now = Date.now()) => now > Date.parse(`${iso}T23:59:59-06:00`);
 
 /** When the next automatic reminder goes, and which one; null when none will. */
-export function nextReminder(i: Pick<Doc<"invoices">, "status" | "processing" | "amountRemainingCents" | "dueDate" | "sentAt" | "reminders"> & { quiet?: boolean }, s: ReminderSettings | null | undefined, now = Date.now()): { at: number; kind: "before" | "overdue" } | null {
+export function nextReminder(i: Pick<Doc<"invoices">, "status" | "processing" | "amountRemainingCents" | "dueDate" | "sentAt" | "reminders"> & { quiet?: boolean; paidOutside?: Doc<"invoices">["paidOutside"] }, s: ReminderSettings | null | undefined, now = Date.now()): { at: number; kind: "before" | "overdue" } | null {
   if (!s?.on) return null;
   if (i.quiet) return null; // Nov 21 (D-h): made without emailing: no reminders until Email it
+  if (i.paidOutside?.pending && now - i.paidOutside.at < 10 * 60_000) return null; // Dec 9: being recorded as paid outside Stripe
   if (i.status !== "open" || i.processing || i.amountRemainingCents <= 0) return null;
   const due = dueAt(i.dueDate);
   const log = i.reminders ?? [];

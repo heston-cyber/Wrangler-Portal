@@ -62,30 +62,18 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
   "business.settings": {
    "accent": null,
    "accentCheck": null,
-   "address": null,
+   "address": "123 Film Row\nOklahoma City, OK 73102",
    "background": null,
    "emailFromName": null,
    "legalName": "Hill Creative LLC",
    "logoLightUrl": null,
    "logoUrl": null,
-   "modules": {
-    "docs": true,
-    "payments": false,
-    "projects": true,
-    "review": true
-   },
    "name": "Wrangler Productions",
    "ownerEmail": "heston@wranglerproductions.com",
    "ownerName": "Heston Hill",
@@ -97,7 +85,8 @@
     "corner": "br",
     "opacity": 0.35,
     "size": "small"
-   }
+   },
+   "phone": "(405) 555-0142"
   },
   "payments.settings": {
    "business": "Wrangler Productions",
@@ -1771,7 +1760,13 @@
      "off": false,
      "who": "link"
     }
-   ]
+   ],
+   "billing": {
+    "name": "Accounts Payable",
+    "email": null,
+    "address": "P.O. Box 12\nOklahoma City, OK 73101",
+    "phone": "(405) 555-0100"
+   }
   },
   "clients.people": [
    {
@@ -5441,7 +5436,13 @@
        "_id": "000000000000000000010022projects",
        "label": "26210 Arizona"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": "P.O. Box 12\nOklahoma City, OK 73101",
+      "phone": "(405) 555-0100"
+     }
     },
     {
      "_id": "0000000000000000000010006clients",
@@ -5452,7 +5453,13 @@
        "_id": "000000000000000000010023projects",
        "label": "26133 Backrooms"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     },
     {
      "_id": "0000000000000000000010003clients",
@@ -5479,7 +5486,13 @@
        "_id": "000000000000000000010020projects",
        "label": "26127 Harbor Coffee Launch"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     },
     {
      "_id": "0000000000000000000010004clients",
@@ -5496,7 +5509,13 @@
        "_id": "000000000000000000010021projects",
        "label": "26122 Spirit Days"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     }
    ],
    "nextNumber": "WRNGLR-0004",
@@ -10578,17 +10597,20 @@
    "billTo": {
     "company": "Harbor Coffee",
     "email": "maya@harborcoffee.com",
-    "name": "Maya Brooks"
+    "name": "Maya Brooks",
+    "address": "P.O. Box 12\nOklahoma City, OK 73101",
+    "phone": "(405) 555-0100"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -10676,7 +10698,8 @@
     "total": 300000
    },
    "updatedAt": 1792684800000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "invoices.get#000000000000000000010117invoices": {
    "_id": "000000000000000000010117invoices",
@@ -10688,14 +10711,15 @@
     "name": "Maya Brooks"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -10765,7 +10789,8 @@
     "total": 45000
    },
    "updatedAt": 1793203200000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "invoices.get#000000000000000000010118invoices": {
    "_id": "000000000000000000010118invoices",
@@ -10777,14 +10802,15 @@
     "name": "Maya Brooks"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -10849,7 +10875,8 @@
     "total": 1020000
    },
    "updatedAt": 1793278800000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "vendors.list": [
    {
@@ -16692,7 +16719,8 @@
     "vendorCents": 1240000,
     "profitCents": 5635000,
     "jobsFinished": 14,
-    "averageJobCents": 487500
+    "averageJobCents": 487500,
+    "outsideCents": 0
    },
    "byProject": [
     {
@@ -18373,7 +18401,43 @@
     "clients": 12,
     "vendors": 5
    }
-  }
+  },
+  "pastInvoices.list#0000000000000000000010003clients": [
+   {
+    "_id": "000000000000000000019001pastInvoices",
+    "clientId": "0000000000000000000010003clients",
+    "projectId": null,
+    "project": null,
+    "number": "LIABRZ8F-0006",
+    "title": "Payment 2 \u00b7 promo video",
+    "issuedOn": "2026-09-14",
+    "totalCents": 515000,
+    "paidCents": 515000,
+    "paidOn": "2026-09-30",
+    "method": "check",
+    "methodLabel": "Check",
+    "note": null,
+    "createdBy": "Heston Hill",
+    "createdAt": 1796000000000
+   },
+   {
+    "_id": "000000000000000000019002pastInvoices",
+    "clientId": "0000000000000000000010003clients",
+    "projectId": null,
+    "project": null,
+    "number": "LIABRZ8F-0005",
+    "title": "Payment 1 \u00b7 promo video",
+    "issuedOn": "2026-08-02",
+    "totalCents": 300000,
+    "paidCents": 100000,
+    "paidOn": "2026-08-20",
+    "method": "card",
+    "methodLabel": "Card",
+    "note": null,
+    "createdBy": "Heston Hill",
+    "createdAt": 1795000000000
+   }
+  ]
  },
  "client": {
   "users.me": {
@@ -18392,12 +18456,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -20448,12 +20506,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -21081,12 +21133,6 @@
     "background": null,
     "businessId": "0000000000000000010000businesses",
     "logoUrl": null,
-    "modules": {
-     "docs": true,
-     "payments": false,
-     "projects": true,
-     "review": true
-    },
     "name": "Wrangler Productions"
    }
   ],
@@ -21099,12 +21145,6 @@
    "legalName": "Hill Creative LLC",
    "logoLightUrl": null,
    "logoUrl": null,
-   "modules": {
-    "docs": true,
-    "payments": false,
-    "projects": true,
-    "review": true
-   },
    "name": "Wrangler Productions",
    "ownerEmail": "heston@wranglerproductions.com",
    "ownerName": "Heston Hill",
@@ -21116,7 +21156,8 @@
     "corner": "br",
     "opacity": 0.35,
     "size": "small"
-   }
+   },
+   "phone": null
   },
   "payments.settings": {
    "business": "Wrangler Productions",
@@ -21861,7 +21902,8 @@
    "csv": "Name,Kind,Serial,Bought,Price,Insurance value\nTotal,,,,,0.00\n",
    "filename": "gear-2026-10-29.csv",
    "totalCents": 0
-  }
+  },
+  "pastInvoices.list#0000000000000000000010003clients": []
  },
  "ids": {
   "prod": {

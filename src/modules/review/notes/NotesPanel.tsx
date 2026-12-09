@@ -10,6 +10,7 @@ import type { FrameClock } from "../player/useFramePlayer";
 import { Menu, MenuItem, MenuSep } from "../../../ui/kit";
 import { ago } from "../../../lib/format";
 import { useShareArgs, useViewer } from "../../../lib/viewer";
+import { errText } from "../../../lib/errText";
 
 export type NoteRow = FunctionReturnType<typeof api.notes.forVersion>[number];
 export type NoteFilter = { status: "open" | "done" | "all"; kinds: { frame: boolean; range: boolean; general: boolean }; sort: "timecode" | "newest" };
@@ -27,10 +28,11 @@ function useHereIds(clock: FrameClock, notes: NoteRow[]) {
   return useSyncExternalStore(clock.subscribe, key);
 }
 
-export function NotesList({ notes, clock, tc, filter, onJump, focusId, focusTick, onCopied, onSeekFrame }: {
+export function NotesList({ notes, clock, tc, fromTc, filter, onJump, focusId, focusTick, onCopied, onSeekFrame }: {
   notes: NoteRow[] | undefined;
   clock: FrameClock;
   tc: (f: number) => string;
+  fromTc?: (text: string) => number | null; // Dec 9: timecode (or a frame number) typed when moving a note
   filter: NoteFilter;
   onJump: (n: NoteRow) => void;
   focusId: string | null;
@@ -51,16 +53,17 @@ export function NotesList({ notes, clock, tc, filter, onJump, focusId, focusTick
       <EmptyState icon="note" title={list.length === 0 ? "No notes yet." : "No notes match this filter."} body={list.length === 0 ? "Pause on a frame and write below, press D to draw, or I and O to mark a range." : undefined} />
     );
   }
-  return <>{shown.map((n) => <NoteCard key={n._id} n={n} here={hereSet.has(n._id)} focused={focusId === n._id} focusTick={focusTick} tc={tc} onJump={onJump} onCopied={onCopied} onSeekFrame={onSeekFrame} />)}</>;
+  return <>{shown.map((n) => <NoteCard key={n._id} n={n} here={hereSet.has(n._id)} focused={focusId === n._id} focusTick={focusTick} tc={tc} fromTc={fromTc} onJump={onJump} onCopied={onCopied} onSeekFrame={onSeekFrame} />)}</>;
 }
 
-function NoteCard({ n, here, focused, focusTick, tc, onJump, onCopied, onSeekFrame }: { n: NoteRow; here: boolean; focused: boolean; focusTick: number; tc: (f: number) => string; onJump: (n: NoteRow) => void; onCopied: (what: string) => void; onSeekFrame?: (frame: number) => void }) {
+function NoteCard({ n, here, focused, focusTick, tc, fromTc, onJump, onCopied, onSeekFrame }: { n: NoteRow; here: boolean; focused: boolean; focusTick: number; tc: (f: number) => string; fromTc?: (text: string) => number | null; onJump: (n: NoteRow) => void; onCopied: (what: string) => void; onSeekFrame?: (frame: number) => void }) {
   const setStatus = useMutation(api.notes.setStatus);
   const setVisibility = useMutation(api.notes.setVisibility);
   const setReplyHidden = useMutation(api.notes.setReplyHidden);
   const replyM = useMutation(api.notes.reply);
   const removeM = useMutation(api.notes.remove);
   const editM = useMutation(api.notes.editText);
+  const moveM = useMutation(api.notes.editRange); // Dec 9: move a note's frame or range
   const shareArgs = useShareArgs();
   const { can } = useViewer();
   const owner = can === "owner";
@@ -75,6 +78,25 @@ function NoteCard({ n, here, focused, focusTick, tc, onJump, onCopied, onSeekFra
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(n.text);
+  // Dec 9 (Heston): a note's frame or range can be changed while editing it (text notes; one with a drawing or a voice
+  // note stays on the frames it was made on).
+  const movable = !!fromTc && n.kind !== "general" && !n.drawing && !n.voice;
+  const [inText, setInText] = useState("");
+  const [outText, setOutText] = useState("");
+  const [moveErr, setMoveErr] = useState<string | null>(null);
+  const startEdit = () => { setDraft(n.text); setInText(n.inFrame !== undefined && n.inFrame !== null ? tc(n.inFrame) : ""); setOutText(n.kind === "range" && n.outFrame !== undefined && n.outFrame !== null ? tc(n.outFrame) : ""); setMoveErr(null); setEditing(true); };
+  const saveEdit = async () => {
+    setMoveErr(null);
+    try {
+      if (movable) {
+        const a = fromTc!(inText), b = n.kind === "range" ? fromTc!(outText) : null;
+        if (a === null || a < 0 || (n.kind === "range" && (b === null || b < 0))) { setMoveErr("Type a timecode like 01:00:12:05, or a frame number."); return; }
+        if (a !== n.inFrame || (n.kind === "range" && b !== n.outFrame)) await moveM({ noteId: n._id, inFrame: a, ...(n.kind === "range" ? { outFrame: b as number } : {}), ...shareArgs });
+      }
+      if (draft !== n.text) await editText({ noteId: n._id, text: draft });
+      setEditing(false);
+    } catch (e) { setMoveErr(errText(e)); }
+  };
   const ref = useRef<HTMLElement>(null);
   // Picked from the bar, a link or a jump: bring it into view (again on every pick).
   useEffect(() => {
@@ -129,9 +151,14 @@ function NoteCard({ n, here, focused, focusTick, tc, onJump, onCopied, onSeekFra
       {editing ? (
         <div className="edit">
           <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void editText({ noteId: n._id, text: draft }).then(() => setEditing(false)); } if (e.key === "Escape") { setDraft(n.text); setEditing(false); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void saveEdit(); } if (e.key === "Escape") { setDraft(n.text); setEditing(false); } }} />
+          {movable && <div className="note-move">
+            <label><span>{n.kind === "range" ? "Start" : "Frame"}</span><input className="input sm" value={inText} onChange={(e) => setInText(e.target.value)} aria-label={n.kind === "range" ? "Range start" : "Frame"} spellCheck={false} /></label>
+            {n.kind === "range" && <label><span>End</span><input className="input sm" value={outText} onChange={(e) => setOutText(e.target.value)} aria-label="Range end" spellCheck={false} /></label>}
+          </div>}
+          {moveErr && <p className="note-move-err" role="alert">{moveErr}</p>}
           <div className="row">
-            <button className="btn primary sm" onClick={async () => { await editText({ noteId: n._id, text: draft }); setEditing(false); }}>Save</button>
+            <button className="btn primary sm" onClick={() => void saveEdit()}>Save</button>
             <button className="btn sm" onClick={() => { setDraft(n.text); setEditing(false); }}>Cancel</button>
           </div>
         </div>
@@ -200,7 +227,7 @@ function NoteCard({ n, here, focused, focusTick, tc, onJump, onCopied, onSeekFra
               {n.kind !== "general" && <MenuItem icon={<Copy size={16} />} onSelect={() => copy(when, "Timecode copied")}>Copy timecode</MenuItem>}
               <MenuItem icon={<Copy size={16} />} onSelect={() => copy(`${when} — ${n.text}`, "Note copied")}>Copy note</MenuItem>
               {owner && <MenuItem icon={shared ? <EyeOff size={16} /> : <Eye size={16} />} onSelect={() => void setVisibility({ noteId: n._id, visibility: shared ? "private" : "shared" })}>{shared ? "Make private" : "Share with clients"}</MenuItem>}
-              {mine && canComment && <MenuItem icon={<Pencil size={16} />} onSelect={() => { setDraft(n.text); setEditing(true); }}>Edit</MenuItem>}
+              {mine && canComment && <MenuItem icon={<Pencil size={16} />} onSelect={startEdit}>Edit</MenuItem>}
               {mine && canComment && <MenuSep />}
               {mine && canComment && <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setConfirming(true)}>Delete</MenuItem>}
             </Menu>
