@@ -134,7 +134,8 @@ describe("renaming through the connector", () => {
 
   test("R4 the connector's rules mention it", async () => {
     const { INSTRUCTIONS } = await import("../convex/mcp");
-    expect(INSTRUCTIONS).toContain("rename_video renames a video's title and/or short title");
+    // Dec 9: the register is paused; the rules now say a renamed video's Dropbox folder follows.
+    expect(INSTRUCTIONS).toContain("rename_video renames a video (its folder follows)");
   });
 });
 
