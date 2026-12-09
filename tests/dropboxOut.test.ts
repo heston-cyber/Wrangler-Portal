@@ -124,6 +124,7 @@ describe("R4: the portal's folders in Dropbox", () => {
     expect(dbx.list()).toEqual(["/Clients", "/Clients/Harbor Co", "/Clients/Harbor Co/26301 Launch Film", "/Clients/Harbor Co/26301 Launch Film/Teaser 30s"]);
     expect((await row("projects", pid)).dropboxFolder).toBe("/clients/harbor co/26301 launch film");
     expect((await row("videos", vid)).dropboxFolder).toBe("/clients/harbor co/26301 launch film/teaser 30s");
+    await expect(me.mutation(api.library.renameClient, { clientId: cid, name: "Harbor: Co" })).rejects.toThrow(/can't have any of these/);
     // Nothing was made twice and nothing was deleted: every call was a create or a move.
     expect(dbx.calls.every((c) => ["/files/create_folder_v2", "/files/move_v2", "/files/get_metadata"].includes(c.op))).toBe(true);
   }, 20_000);

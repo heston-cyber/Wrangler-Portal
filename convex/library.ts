@@ -91,8 +91,8 @@ export const overview = query({
 // "New client": a client with no projects yet. A name already used by a client (made here or on a project) is refused.
 /** Nov 19 (Heston, "take care of them"): rename a client company (Clients › the company › Rename). Used to take the
  *  "(website lead)" tag off a lead's company once Heston knows it's real. Refuses a name another company has (lookalikes
- *  included: several parts of the site pick a company by name). A company that follows a Dropbox folder is renamed by
- *  renaming the folder (the folder sync would put the old name back). Its projects and client shares follow by id. */
+ *  included: several parts of the site pick a company by name). Dec 9: a company that follows a Dropbox folder has its
+ *  folder renamed with it (until then it could only be renamed in Dropbox). Its projects and client shares follow by id. */
 export const renameClient = mutation({
   args: { clientId: v.string(), name: v.string() },
   handler: async (ctx, a) => {
