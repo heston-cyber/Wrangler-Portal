@@ -32,7 +32,7 @@ export function pdfData(kind: "invoice" | "receipt", i: {
     number: i.number ?? "", issued: long(i.sentAt ?? i.createdAt ?? Date.now()), due: longIso(i.dueDate),
     paidOn: i.paidAt ? long(i.paidAt) : last ? long(last.at) : null, method: last?.method ?? null,
     // Dec 9: paid outside Stripe (a check, cash, a bank transfer): the receipt doesn't say Stripe took the payment.
-    byStripe: paid.some((p) => p.id !== "outside"),
+    byStripe: !(paid.length > 0 && paid.every((p) => p.id === "outside")),
     billTo: i.billTo, project: i.project, lines: i.lines, discountCents: i.discountCents, taxPercent: i.taxPercent,
     totalCents: i.totalCents, amountPaidCents: i.amountPaidCents, memo: i.memo || null, payUrl: i.payUrl,
     payments: i.payments.filter((p) => p.status !== "failed").map((p) => ({ at: long(p.at), method: p.status === "processing" ? `${p.method} · processing` : p.method, cents: p.cents })),

@@ -71,7 +71,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "add_note", title: "Add a note",
-    description: "Adds a note of your own on a version (the latest unless you pass version), signed \"Claude\". Pin it with frame (one frame) or from_frame and to_frame (a range, to_frame inclusive); with neither it's about the whole video. Frames count from 0 at the render's first frame. The note is private: only Heston's side sees it, and Heston shares it with the client on the site if he wants to. Use it when Heston asks you to write notes down, never to speak to a client.",
+    description: "Adds a note of your own on a version (the latest unless you pass version), signed \"Claude\". Pin it with frame (one frame) or from_frame and to_frame (a range, to_frame inclusive); with neither it's about the whole video. Frames count from 0 at the render's first frame. The note is private: only the owner's side sees it, and the owner shares it with the client on the site if they want to. Use it when the owner asks you to write notes down, never to speak to a client.",
     inputSchema: { type: "object", properties: { ...videoArgs, text: { type: "string", minLength: 1 }, frame: { type: "integer", minimum: 0 }, from_frame: { type: "integer", minimum: 0 }, to_frame: { type: "integer", minimum: 0 } }, required: ["text"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },

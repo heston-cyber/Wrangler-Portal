@@ -330,7 +330,7 @@ export const addNoteAsClaude = internalMutation({
       text, status: "open", authorName: "Claude", authorKind: "owner", visibility: "private", createdAt: now, updatedAt: now,
     });
     await ctx.db.patch(found.video._id, { updatedAt: now });
-    return { note_id: id, video: found.video.title, version: pv.ver.number, type: kind === "general" ? "whole_video" : kind, in_frame: kind === "general" ? null : inFrame, out_frame: kind === "range" ? outFrame : null, visibility: "private (Heston shares it with the client on the site if he wants to)" };
+    return { note_id: id, video: found.video.title, version: pv.ver.number, type: kind === "general" ? "whole_video" : kind, in_frame: kind === "general" ? null : inFrame, out_frame: kind === "range" ? outFrame : null, visibility: "private (the owner shares it with the client on the site if they want to)" };
   },
 });
 
