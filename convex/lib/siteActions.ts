@@ -577,10 +577,21 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.forProject": r("money", invoices.forProject, "A project's invoices"),
   "invoices.get": { ...r("money", invoices.get, "One invoice with its history and payments (its pay links stay on the site)"), hide: ["hostedUrl", "pdfUrl", "link", "url"] },
   "invoices.options": r("money", invoices.options, "Who and what a new invoice can be for"),
-  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client); it changes a client's
-  // totals and Reports, and each change shows in Activity.
+  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client). Recording money received
+  // is an ask, as recording a vendor payment is: it changes a client's totals and the income in Reports.
   "pastInvoices.list": r("money", pastInvoices.list, "A client's invoices recorded from outside the portal (an older Stripe account, a check)"),
-  "pastInvoices.save": c("money", pastInvoices.save, "Record (or change) an invoice the portal never made, so a client's Billed and Paid are complete (amounts in cents; a record only)"),
+  "pastInvoices.save": ask("money", pastInvoices.save, "Record (or change) an invoice the portal never made, so a client's Billed and Paid are complete (amounts in cents; a record only)", "It's recorded on the client's page and counts in their Billed and Paid and in Reports' income on the day it was paid. No money moves and nothing is sent.", {
+    shows: async (ctx, a) => {
+      const c = await get(ctx, "clients", a.clientId);
+      return [
+        { label: "Client", value: String(c?.name ?? "Not here") },
+        { label: "Invoice", value: `${a.number ? `${String(a.number)} · ` : ""}${String(a.title ?? "")}, invoiced ${String(a.issuedOn ?? "")}` },
+        { label: "Total", value: usd(a.totalCents) },
+        { label: "Paid", value: Number(a.paidCents ?? 0) > 0 ? `${usd(a.paidCents)} on ${String(a.paidOn ?? "")}${a.method ? ` (${String(a.method)})` : ""}` : "Nothing" },
+        { label: "Sends", value: "Nothing" },
+      ];
+    },
+  }),
   "pastInvoices.remove": del("money", pastInvoices.remove, "Remove a recorded invoice from outside the portal"),
   "invoices.finalOptions": r("money", invoices.finalOptions, "What a project's final invoice would hold"),
   "invoices.saveDraft": c("money", invoices.saveDraft, "Make or change a draft invoice (nothing is sent)"),

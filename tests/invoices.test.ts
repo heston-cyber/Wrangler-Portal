@@ -508,5 +508,6 @@ describe("Dec 9: invoices recorded from outside the portal", () => {
     expect((await w.heston.query(api.pastInvoices.list, { clientId: w.harbor }))[0].totalCents).toBe(515000);
     const { ACTIONS } = await import("../convex/lib/siteActions");
     expect(ACTIONS["pastInvoices.remove"]).toMatchObject({ mode: "delete" });
+    expect(ACTIONS["pastInvoices.save"]).toMatchObject({ mode: "ask", area: "money" }); // recording money received asks, as a vendor payment does
   });
 });
