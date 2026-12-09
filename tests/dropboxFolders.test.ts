@@ -48,9 +48,11 @@ async function setup() {
 
 describe("folders make projects", () => {
   test("a client folder, a project inside it, a lone project with a job number; the rest ignored", async () => {
-    const { projects, clients, folders } = await setup();
-    const n = await folders(["/Clients", "/Projects", "/Clients/Floor Trader", "/Clients/Floor Trader/Backrooms", "/Projects/26122 Spirit Days", "/Random/Thing", "/_tests/r1", "/Clients/Floor Trader/Backrooms/renders"]);
-    expect(n).toBe(3); // client, project, project
+    const { t, projects, clients, folders } = await setup();
+    const n = await folders(["/Clients", "/Projects", "/Clients/Floor Trader", "/Clients/Floor Trader/Backrooms", "/Projects/26122 Spirit Days", "/Random/Thing", "/_tests/r1", "/Clients/Floor Trader/Backrooms/Teaser", "/Clients/Floor Trader/Backrooms/Teaser/audio", "/Clients/Floor Trader/Backrooms/_scratch"]);
+    expect(n).toBe(4); // client, project, project, and (Dec 9) the video its folder makes
+    // Dec 9: a folder inside a project's folder is a video; deeper folders and _scratch ones are the editor's own.
+    expect((await t.run((ctx) => ctx.db.query("videos").collect())).map((x) => [x.title, x.dropboxFolder])).toEqual([["Teaser", "/clients/floor trader/backrooms/teaser"]]);
     expect(await clients()).toEqual([{ name: "Floor Trader", folder: "/clients/floor trader" }]);
     expect(await projects()).toEqual(expect.arrayContaining([
       { name: "Backrooms", client: "Floor Trader", jobNumber: null, folder: "/clients/floor trader/backrooms" },
@@ -208,3 +210,105 @@ describe("a flagged render in a project folder", () => {
     expect(await t.run(async (ctx) => (await ctx.db.get(ids.pb))!.clientId)).toBe(prairie);
   });
 });
+
+// R3 (Dec 9, Heston): Dropbox → portal for a folder per video. Dropbox's own id for a folder is the same through a
+// rename or a move, so the portal follows it rather than guessing.
+describe("R3: video folders, and following a folder by Dropbox's id", () => {
+  const withIds = (t: Awaited<ReturnType<typeof setup>>["t"]) => (fs: Array<[string, string]>, gone: string[] = []) =>
+    t.mutation(internal.dropbox.recordFolders, { folders: fs.map(([d, id]) => ({ ...F(d), id })), gone: gone.map((g) => g.toLowerCase()) });
+  const videos = (t: Awaited<ReturnType<typeof setup>>["t"]) => t.run(async (ctx) => Promise.all((await ctx.db.query("videos").collect()).map(async (x) => ({ title: x.title, folder: x.dropboxFolder ?? null, project: (await ctx.db.get(x.projectId))!.name, ask: x.dropboxMoveAsk ? (await ctx.db.get(x.dropboxMoveAsk.projectId))!.name : null }))));
+
+  test("R3.1 a new folder makes the video (even empty); renamed, it renames the video; its versions stay", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Clients/Harbor", "id:c"], ["/Clients/Harbor/Launch", "id:p"], ["/Clients/Harbor/Launch/Teaser", "id:v"]]);
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: "/clients/harbor/launch/teaser", project: "Launch", ask: null }]);
+    const vid = (await t.run((ctx) => ctx.db.query("videos").first()))!;
+    await t.run((ctx) => ctx.db.insert("versions", { videoId: vid._id, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", startTimecode: "01:00:00:00", createdAt: 1 } as never));
+    // Renamed in Dropbox (no "gone" needed: the id says it's the same folder).
+    await fo([["/Clients/Harbor/Launch/Teaser 30s", "id:v"]]);
+    expect(await videos(t)).toEqual([{ title: "Teaser 30s", folder: "/clients/harbor/launch/teaser 30s", project: "Launch", ask: null }]);
+    expect((await t.run((ctx) => ctx.db.query("versions").collect())).map((x) => x.videoId)).toEqual([vid._id]);
+    // Seen again in a full re-list: nothing changes, nothing is duplicated.
+    expect(await fo([["/Clients/Harbor", "id:c"], ["/Clients/Harbor/Launch", "id:p"], ["/Clients/Harbor/Launch/Teaser 30s", "id:v"]])).toBe(0);
+    expect((await videos(t)).length).toBe(1);
+  });
+
+  test("R3.2 the portal's title is the truth: a folder already linked doesn't rename the video back on a re-list", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Projects/Launch", "id:p"], ["/Projects/Launch/Teaser", "id:v"]]);
+    const vid = (await t.run((ctx) => ctx.db.query("videos").first()))!;
+    await t.run((ctx) => ctx.db.patch(vid._id, { title: "The Big Teaser" })); // renamed on the portal (the folder follows in step 7c)
+    await fo([["/Projects/Launch", "id:p"], ["/Projects/Launch/Teaser", "id:v"]]);
+    expect((await videos(t))[0].title).toBe("The Big Teaser");
+  });
+
+  test("R3.3 a video's folder moved to another project of the same client moves the video; into another client's project it waits for a Confirm", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Clients/Harbor", "id:c1"], ["/Clients/Harbor/Launch", "id:p1"], ["/Clients/Harbor/Recap", "id:p2"], ["/Clients/Prairie", "id:c2"], ["/Clients/Prairie/Fair", "id:p3"], ["/Clients/Harbor/Launch/Teaser", "id:v"]]);
+    await fo([["/Clients/Harbor/Recap/Teaser", "id:v"]], ["/Clients/Harbor/Launch/Teaser"]);
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: "/clients/harbor/recap/teaser", project: "Recap", ask: null }]);
+    await fo([["/Clients/Prairie/Fair/Teaser", "id:v"]], ["/Clients/Harbor/Recap/Teaser"]);
+    // Still Harbor's on the portal (Prairie's people see nothing yet); the move is asked for.
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: "/clients/prairie/fair/teaser", project: "Recap", ask: "Fair" }]);
+    // Moved back: nothing left to confirm.
+    await fo([["/Clients/Harbor/Recap/Teaser", "id:v"]], ["/Clients/Prairie/Fair/Teaser"]);
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: "/clients/harbor/recap/teaser", project: "Recap", ask: null }]);
+  });
+
+  test("R3.4 a project's folder moved under another client's folder: its videos' folders follow; the client change waits for a Confirm", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Clients/Harbor", "id:c1"], ["/Clients/Prairie", "id:c2"], ["/Clients/Harbor/Launch", "id:p1"], ["/Clients/Harbor/Launch/Teaser", "id:v"]]);
+    await fo([["/Clients/Prairie/Launch", "id:p1"], ["/Clients/Prairie/Launch/Teaser", "id:v"]], ["/Clients/Harbor/Launch"]);
+    const p = (await t.run((ctx) => ctx.db.query("projects").first()))!;
+    expect(p).toMatchObject({ name: "Launch", client: "Harbor", dropboxFolder: "/clients/prairie/launch", dropboxMoveAsk: { client: "Prairie" } });
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: "/clients/prairie/launch/teaser", project: "Launch", ask: null }]);
+    // Moved back under its own client: the ask goes away.
+    await fo([["/Clients/Harbor/Launch", "id:p1"]], ["/Clients/Prairie/Launch"]);
+    expect((await t.run((ctx) => ctx.db.query("projects").first()))!.dropboxMoveAsk).toBeUndefined();
+  });
+
+  test("R3.5 a client's folder renamed: its projects' and videos' folders follow", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Clients/Harbor", "id:c1"], ["/Clients/Harbor/Launch", "id:p1"], ["/Clients/Harbor/Launch/Teaser", "id:v"]]);
+    await fo([["/Clients/Harbor Co", "id:c1"]]);
+    expect((await t.run((ctx) => ctx.db.query("clients").first()))!).toMatchObject({ name: "Harbor Co", dropboxFolder: "/clients/harbor co" });
+    expect((await t.run((ctx) => ctx.db.query("projects").first()))!).toMatchObject({ client: "Harbor Co", dropboxFolder: "/clients/harbor co/launch" });
+    expect((await videos(t))[0].folder).toBe("/clients/harbor co/launch/teaser");
+  });
+
+  test("R3.6 a deleted folder deletes nothing; the same folder coming back (a move seen in two halves) links again", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await fo([["/Projects/Launch", "id:p"], ["/Projects/Launch/Teaser", "id:v"]]);
+    await fo([], ["/Projects/Launch/Teaser"]);
+    expect(await videos(t)).toEqual([{ title: "Teaser", folder: null, project: "Launch", ask: null }]);
+    await fo([["/Projects/Launch/Teaser B", "id:v"]]);
+    expect(await videos(t)).toEqual([{ title: "Teaser B", folder: "/projects/launch/teaser b", project: "Launch", ask: null }]);
+  });
+
+  test("R3.7 folders that were already inside a project's folder before this stay plain folders, until a render is saved into one", async () => {
+    const { t } = await setup();
+    const fo = withIds(t);
+    await t.mutation(internal.dropbox.saveConnection, { accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
+    await folders_(t, ["/Clients/All 4 One", "/Clients/All 4 One/Arizona"]);
+    // The one-time read of ids: the project and client get theirs; the old subfolder is remembered as plain.
+    await t.mutation(internal.dropbox.recordIds, { known: [
+      { pathLower: "/clients/all 4 one", id: "id:c", folder: true }, { pathLower: "/clients/all 4 one/arizona", id: "id:p", folder: true },
+      { pathLower: "/clients/all 4 one/arizona/4mlc_26", id: "id:old", folder: true },
+    ] });
+    expect((await t.run((ctx) => ctx.db.query("projects").first()))!.dropboxId).toBe("id:p");
+    expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.plainFolders).toEqual(["id:old"]);
+    // A full re-list (or the folder being renamed) makes no video out of it; a brand new folder beside it does.
+    await fo([["/Clients/All 4 One/Arizona/4MLC_26", "id:old"], ["/Clients/All 4 One/Arizona/Recap", "id:new"]]);
+    expect((await videos(t)).map((x) => x.title)).toEqual(["Recap"]);
+  });
+});
+
+async function folders_(t: Awaited<ReturnType<typeof setup>>["t"], fs: string[]) {
+  await t.mutation(internal.dropbox.recordFolders, { folders: fs.map(F), gone: [] });
+}

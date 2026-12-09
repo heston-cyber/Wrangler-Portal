@@ -27,7 +27,8 @@ const SETTLE_MS = 60_000; // a file must sit unchanged this long before we look 
 const FAST_SETTLE_MS = 15_000;
 const fastLane = (pathDisplay: string) => {
   const p = placeFor(pathDisplay);
-  return p.ok && !!p.register && (p.ext === "mp4" || p.ext === "m4v");
+  // Dec 9: an MP4 directly inside a video's folder is a render too (the folder decides the video now).
+  return p.ok && (p.ext === "mp4" || p.ext === "m4v") && (!!p.register || fileSpot(pathDisplay.toLowerCase()).kind === "video");
 };
 const MAX_CHECKS = 180; // ~3 hours of "not finished yet" before giving up
 const LINK_SWEEP_MS = 3 * 3600_000; // any share link still around after this gets deleted regardless
@@ -350,6 +351,7 @@ export const recordFiles = internalMutation({
 export const recordIds = internalMutation({
   args: { known: v.array(v.object({ pathLower: v.string(), id: v.string(), folder: v.boolean(), contentHash: v.optional(v.string()) })) },
   handler: async (ctx, { known }) => {
+    const plain: string[] = [];
     for (const k of known) {
       if (!k.folder) {
         for (const f of await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", k.pathLower)).collect()) {
@@ -359,7 +361,14 @@ export const recordIds = internalMutation({
       }
       for (const c of await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!c.dropboxId) await ctx.db.patch(c._id, { dropboxId: k.id });
       for (const p of await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!p.dropboxId) await ctx.db.patch(p._id, { dropboxId: k.id });
-      for (const x of await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect()) if (!x.dropboxId) await ctx.db.patch(x._id, { dropboxId: k.id });
+      const linked = await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", k.pathLower)).collect();
+      for (const x of linked) if (!x.dropboxId) await ctx.db.patch(x._id, { dropboxId: k.id });
+      // A folder already inside a project's folder that no video follows: it was the editor's own tidiness.
+      if (!linked.length && videoFolderPlace(k.pathLower)) plain.push(k.id);
+    }
+    if (plain.length) {
+      const conn = await ctx.db.query("dropbox").first();
+      if (conn) await ctx.db.patch(conn._id, { plainFolders: [...new Set([...(conn.plainFolders ?? []), ...plain])].slice(0, 5000) });
     }
     return null;
   },
@@ -410,6 +419,7 @@ export const recordFolders = internalMutation({
     const goneLeft = new Set(gone.map((g) => g.toLowerCase()));
     const sameLevel = (a: string, b: string) => a.split("/").length === b.split("/").length && a.slice(0, a.lastIndexOf("/")) === b.slice(0, b.lastIndexOf("/"));
     const norm = nameKey; // review N1 (Nov 19): the same name rule as everywhere else (Mac folder names are NFD)
+    const plainIds = new Set((await ctx.db.query("dropbox").first())?.plainFolders ?? []);
 
     const ensureClient = async (name: string, folder: string, id?: string) => {
       // Dec 9: Dropbox's own id for the folder is the same through a rename, so a renamed client folder is known for
@@ -585,6 +595,8 @@ export const recordFolders = internalMutation({
         const old = inProject.find((x) => x.dropboxFolder === g);
         if (old) { goneLeft.delete(g); await moveTo(old, g); return; }
       }
+      // A folder that was already there before folders made videos stays just a folder (until a render lands in it).
+      if (id && plainIds.has(id)) return;
       const { videoId } = await insertVideo(ctx, { projectId: project._id, title: vp.video.slice(0, 200) });
       await ctx.db.patch(videoId, { dropboxFolder: vp.folder, ...(id ? { dropboxId: id } : {}) });
       changed++;
@@ -773,6 +785,44 @@ export const findOrCreateTarget = internalMutation({
   },
 });
 
+// Dec 9 (Heston): the folder decides the video. A video file directly inside a video's folder
+// (Clients/<Client>/<Project>/<Video>/ or Projects/<Project>/<Video>/) is that video's next version, whatever the file
+// is called: the video keeps the title it has on the portal. A file anywhere else isn't picked up, and says why.
+export const FOLDER_RULE = {
+  project: "It's loose in a project's folder. Put it in a folder named for its video (Project/Video/) and it becomes that video's next version.",
+  deep: "It's in a folder inside a video's folder. Only files directly in a video's folder are picked up.",
+  outside: "It isn't in a video's folder (Clients/Client/Project/Video/ or Projects/Project/Video/).",
+};
+export const folderTarget = internalMutation({
+  args: { fileId: v.id("dropFiles") },
+  handler: async (ctx, { fileId }): Promise<{ ok: true; videoId: Id<"videos">; projectId: Id<"projects">; version: number | null } | { ok: false; reason: string; wait?: boolean }> => {
+    const f = await ctx.db.get(fileId);
+    if (!f) return { ok: false, reason: "The file is gone." };
+    const spot = fileSpot(f.pathLower);
+    if (spot.kind !== "video") return { ok: false, reason: FOLDER_RULE[spot.kind] };
+    const fileName = f.pathDisplay.split("/").pop() ?? "";
+    let video = await ctx.db.query("videos").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", spot.videoFolder)).first();
+    if (!video) {
+      // The folder hasn't made its video yet (it was there before folders made videos, or the file came first).
+      const project = await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", spot.projectFolder)).first();
+      if (!project) return { ok: false, wait: true, reason: "Waiting for its project's folder to be picked up." };
+      const parts = f.pathDisplay.split("/").filter(Boolean);
+      const name = (parts[parts.length - 2] ?? "").trim().slice(0, 200);
+      if (!name) return { ok: false, reason: FOLDER_RULE.outside };
+      const inProject = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", project._id)).collect();
+      const byTitle = inProject.filter((x) => !x.dropboxFolder && nameKey(x.title) === nameKey(name));
+      if (byTitle.length > 1) return { ok: false, reason: `Two videos in this project are called ${name}. Rename one on the portal, then save the file again.` };
+      if (byTitle.length === 1) { await ctx.db.patch(byTitle[0]._id, { dropboxFolder: spot.videoFolder }); video = byTitle[0]; }
+      else {
+        const made = await insertVideo(ctx, { projectId: project._id, title: name });
+        await ctx.db.patch(made.videoId, { dropboxFolder: spot.videoFolder });
+        video = (await ctx.db.get(made.videoId))!;
+      }
+    }
+    return { ok: true, videoId: video._id, projectId: video.projectId, version: versionInName(fileName) };
+  },
+});
+
 export const addVersion = internalMutation({
   args: { fileId: v.id("dropFiles"), videoId: v.id("videos"), bunnyGuid: v.string(), fileName: v.string(), fileSize: v.number(), dropboxPath: v.string(), shareUrl: v.optional(v.string()), number: v.optional(v.number()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
@@ -956,22 +1006,25 @@ export const importFile = internalAction({
       }
       // R3: the name decides the video. Anything that doesn't match is flagged, never guessed.
       // C7: "Register & import" on a flagged file gives it a register name on the site without renaming the file.
+      // Dec 9 (Heston): the register is paused. A render still named for it (one in flight, or an old habit) goes to
+      // its number's video when that number exists and the version is free; everything else goes by its folder.
       const reg = f.registerAs ?? place.register;
+      const hit = reg ? await ctx.runQuery(internal.dropbox.registerTarget, { number: reg.number, version: reg.version ?? undefined }) : null;
+      const byNumber = reg && hit?.found && !hit.taken ? { videoId: hit.videoId, projectId: hit.projectId, version: reg.version } : null;
+      let byFolder: { videoId: Id<"videos">; projectId: Id<"projects">; version: number | null } | null = null;
+      if (!byNumber) {
+        const t = await ctx.runMutation(internal.dropbox.folderTarget, { fileId });
+        if (!t.ok) {
+          const checks = f.checks + 1;
+          await ctx.runMutation(internal.dropbox.patchFile, {
+            fileId, patch: t.wait && checks < 10 ? { status: "waiting", reason: t.reason, lastChangeAt: Date.now(), checks } : { status: "skipped", reason: t.wait ? FOLDER_RULE.outside : t.reason },
+          });
+          return { result: t.wait && checks < 10 ? "waiting for its folder" : `skipped: ${t.reason}` };
+        }
+        byFolder = t;
+      }
+      const to = (byNumber ?? byFolder)!;
       const fileName = f.registerAs ? `${String(f.registerAs.number).padStart(5, "0")}_${f.registerAs.shortTitle}_v${f.registerAs.version}.${place.ext}` : place.fileName;
-      if (!reg) {
-        await ctx.runMutation(internal.dropbox.flagFile, { fileId, reason: "Not a register name. Press Register & import to make it a new video in its folder's project, or name it like 00002_Title_v1 (Register › New video gives the name) and save it again." });
-        return { result: "flagged: not a register name" };
-      }
-      const num = String(reg.number).padStart(5, "0");
-      const hit = await ctx.runQuery(internal.dropbox.registerTarget, { number: reg.number, version: reg.version ?? undefined });
-      if (!hit.found) {
-        await ctx.runMutation(internal.dropbox.flagFile, { fileId, reason: `There's no video ${num} in the register. Add it with Register › New video, then save the render again with the name it gives.` });
-        return { result: "flagged: unknown number" };
-      }
-      if (hit.taken) {
-        await ctx.runMutation(internal.dropbox.flagFile, { fileId, reason: `v${reg.version} of ${num} is already on the site. Rename it ${num}_${hit.shortTitle || reg.shortTitle}_v${hit.next}.${place.ext} and save it again.` });
-        return { result: "flagged: version taken" };
-      }
       let tempLink: string | null = null;
       if (place.checkIndex) {
         const t = await dbx(ctx, "/files/get_temporary_link", { path: f.pathLower });
@@ -987,16 +1040,16 @@ export const importFile = internalAction({
           return { result: "not finished yet" };
         }
       }
-      const target = { videoId: hit.videoId };
+      const target = { videoId: to.videoId };
       // C7: the number wins over the folder; say so when they disagree, so a misfiled render is easy to spot.
-      const folderNote: string | null = await ctx.runQuery(internal.dropbox.folderNote, { pathLower: f.pathLower, pathDisplay: f.pathDisplay, projectId: hit.projectId });
+      const folderNote: string | null = byNumber ? await ctx.runQuery(internal.dropbox.folderNote, { pathLower: f.pathLower, pathDisplay: f.pathDisplay, projectId: to.projectId }) : null;
       // A review export (H.264 + AAC MP4, index at the front) is stored and played as it is.
       let why = "";
       if (tempLink && (place.ext === "mp4" || place.ext === "m4v")) {
         const chk = await checkReviewExport(httpRangeReader(tempLink), meta.size);
         if (chk.ok) {
           const r = await ctx.runMutation(internal.dropbox.addFileVersion, {
-            fileId, videoId: target.videoId, number: reg.version ?? undefined, fileName, fileSize: meta.size, dropboxPath: f.pathDisplay,
+            fileId, videoId: target.videoId, number: to.version ?? undefined, fileName, fileSize: meta.size, dropboxPath: f.pathDisplay,
             frames: chk.frames, fpsNum: chk.fpsNum, fpsDen: chk.fpsDen, width: chk.width, height: chk.height, seconds: chk.seconds, note: folderNote ?? undefined,
           });
           await ctx.scheduler.runAfter(0, internal.reviewFiles.copy, { versionId: r.versionId, dropboxPath: f.pathLower, size: meta.size, attempt: 0 });
@@ -1023,7 +1076,7 @@ export const importFile = internalAction({
       await bunnyCall(`/library/${lib}/videos/${guid}`, { method: "POST", body: JSON.stringify({ title: fileName }) }).catch(() => null);
       const { versionId } = await ctx.runMutation(internal.dropbox.addVersion, {
         fileId, videoId: target.videoId, bunnyGuid: guid, fileName, fileSize: f.size, dropboxPath: f.pathDisplay,
-        shareUrl: link.shared ? link.url : undefined, number: reg.version ?? undefined, note: `Converted by Bunny (not a review export: ${why})${folderNote ? ` · ${folderNote}` : ""}`,
+        shareUrl: link.shared ? link.url : undefined, number: to.version ?? undefined, note: `Converted by Bunny (not a review export: ${why})${folderNote ? ` · ${folderNote}` : ""}`,
       });
       await ctx.scheduler.runAfter(5000, internal.uploads.poll, { versionId });
       return { result: "imported" };

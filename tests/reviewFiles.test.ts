@@ -125,33 +125,27 @@ describe("what a review export is", () => {
   });
 });
 
-describe("names decide, nothing is guessed", () => {
-  test("not a register name, an unknown number, and a version already on the site are flagged with what to do", async () => {
+describe("the folder decides, nothing is guessed (Dec 9: the register is paused)", () => {
+  test("a file that isn't in a video's folder isn't picked up, whatever it's called, and says why", async () => {
     const { t, me, videoId } = await setup();
     const file = fx("moov-start-long-audio.mp4");
     const calls = fakeServices(file);
     const a = await drop(t, "Spirit Intro final.mp4", file.length);
-    expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toBe("flagged: not a register name");
+    expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toMatch(/^skipped: It isn't in a video's folder/);
+    // A register name whose number doesn't exist, or whose version is already there, goes by its folder too.
     const b = await drop(t, "00042_Mystery_v1.mp4", file.length);
-    expect((await t.action(internal.dropbox.importFile, { fileId: b })).result).toBe("flagged: unknown number");
+    expect((await t.action(internal.dropbox.importFile, { fileId: b })).result).toMatch(/^skipped/);
     await t.run(async (ctx) => { await ctx.db.insert("versions", { videoId, number: 1, status: "ready", bunnyGuid: "g1", fileName: "00001_SpiritIntro_v1.mp4", startTimecode: "01:00:00:00", createdAt: 0 } as never); });
     const c = await drop(t, "00001_SpiritIntro_v1.mp4", file.length);
-    expect((await t.action(internal.dropbox.importFile, { fileId: c })).result).toBe("flagged: version taken");
+    expect((await t.action(internal.dropbox.importFile, { fileId: c })).result).toMatch(/^skipped/);
     const rows = await t.run(async (ctx) => Promise.all([a, b, c].map((id) => ctx.db.get(id))));
-    expect(rows.map((r) => r!.status)).toEqual(["flagged", "flagged", "flagged"]);
-    expect(rows[0]!.reason).toMatch(/Not a register name/);
-    expect(rows[1]!.reason).toMatch(/no video 00042 in the register/);
-    expect(rows[2]!.reason).toMatch(/Rename it 00001_SpiritIntro_v2\.mp4/);
-    // Nothing was shared, sent to Bunny or stored.
+    expect(rows.map((r) => r!.status)).toEqual(["skipped", "skipped", "skipped"]);
+    for (const r of rows) expect(r!.reason).toMatch(/isn't in a video's folder \(Clients\/Client\/Project\/Video\/ or Projects\/Project\/Video\/\)/);
+    // Nothing was shared, sent to Bunny or stored, no video was made, and nothing waits to be registered.
     expect(calls.some((c) => /sharing|bunnycdn|storage/.test(c.url))).toBe(false);
     expect(putLog).toHaveLength(0);
-    // The Register page lists them; Try again re-checks one; renaming it in Dropbox takes it off the list.
-    expect((await me.query(api.dropbox.flagged, {})).map((f) => f.path)).toEqual(["/Renders/00001_SpiritIntro_v1.mp4", "/Renders/00042_Mystery_v1.mp4", "/Renders/Spirit Intro final.mp4"]);
-    expect(await me.mutation(api.dropbox.retryFlagged, { fileId: b })).toBe(true);
-    expect((await t.run((ctx) => ctx.db.get(b)))!.status).toBe("waiting");
-    await t.mutation(internal.dropbox.recordRemoved, { pathsLower: ["/renders/spirit intro final.mp4"] });
-    expect((await t.run((ctx) => ctx.db.get(a)))).toMatchObject({ status: "skipped", reason: "Renamed or removed in Dropbox." });
-    expect((await me.query(api.dropbox.flagged, {})).map((f) => f.path)).toEqual(["/Renders/00001_SpiritIntro_v1.mp4"]);
+    expect((await t.run((ctx) => ctx.db.query("videos").collect())).length).toBe(1);
+    expect(await me.query(api.dropbox.flagged, {})).toEqual([]);
   });
 });
 
@@ -249,4 +243,121 @@ describe("a review export", () => {
     expect((await t.action(internal.reviewFiles.copy, { versionId: ver._id, dropboxPath: "/x", size: file.length, attempt: 2 })).result).toMatch(/^failed/);
     expect((await t.run((ctx) => ctx.db.get(ver._id)))).toMatchObject({ status: "failed", error: expect.stringMatching(/Couldn't copy the render/) });
   });
+});
+
+// R2 (Dec 9, Heston): a folder per video. Clients/<Client>/<Project>/<Video>/ and Projects/<Project>/<Video>/.
+describe("R2: a file in a video's folder is that video's next version", () => {
+  const inFolder = async (t: ReturnType<typeof convexTest>, path: string, size: number, rev = "r1") => {
+    await t.mutation(internal.dropbox.recordFiles, { files: [{ pathLower: path.toLowerCase(), pathDisplay: path, rev, size }] });
+    return (await t.run((ctx) => ctx.db.query("dropFiles").order("desc").first()))!._id;
+  };
+  const F = (display: string) => ({ pathLower: display.toLowerCase(), pathDisplay: display });
+  const versions = (t: ReturnType<typeof convexTest>, videoId: string) => t.run(async (ctx) => (await ctx.db.query("versions").collect()).filter((x) => x.videoId === videoId).map((x) => x.number).sort((a, b) => a - b));
+
+  test("R2.1 whatever the file is called; the portal's title stays; _vN is honoured when it's free; a project holds many videos", async () => {
+    const { t, videoId } = await setup();
+    const file = fx("moov-start-long-audio.mp4");
+    fakeServices(file);
+    // The project made on the site is matched by its folder; the video already called Spirit Intro takes its folder.
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days"), F("/Projects/26122 Spirit Days/Spirit Intro"), F("/Projects/26122 Spirit Days/Recap")], gone: [] });
+    const vids = await t.run((ctx) => ctx.db.query("videos").collect());
+    expect(vids.map((x) => [x.title, x.dropboxFolder]).sort()).toEqual([["Recap", "/projects/26122 spirit days/recap"], ["Spirit Intro", "/projects/26122 spirit days/spirit intro"]]);
+    const recap = vids.find((x) => x.title === "Recap")!._id;
+
+    const a = await inFolder(t, "/Projects/26122 Spirit Days/Spirit Intro/Totally Different Name FINAL.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toBe("copying a review export");
+    const b = await inFolder(t, "/Projects/26122 Spirit Days/Spirit Intro/Cut_v5.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: b })).result).toBe("copying a review export");
+    const c = await inFolder(t, "/Projects/26122 Spirit Days/Spirit Intro/another.mp4", file.length);
+    await t.action(internal.dropbox.importFile, { fileId: c });
+    const d = await inFolder(t, "/Projects/26122 Spirit Days/Spirit Intro/again_v5.mp4", file.length); // v5 is taken: the next number
+    await t.action(internal.dropbox.importFile, { fileId: d });
+    expect(await versions(t, videoId)).toEqual([1, 5, 6, 7]);
+    // The other video in the same project gets its own versions.
+    const e = await inFolder(t, "/Projects/26122 Spirit Days/Recap/recap.mp4", file.length);
+    await t.action(internal.dropbox.importFile, { fileId: e });
+    expect(await versions(t, recap)).toEqual([1]);
+    // A file's name never renames the video, and no extra video was made.
+    const after = await t.run((ctx) => ctx.db.query("videos").collect());
+    expect(after.map((x) => x.title).sort()).toEqual(["Recap", "Spirit Intro"]);
+    // The same path saved again (a new revision) is the next version.
+    const f = await inFolder(t, "/Projects/26122 Spirit Days/Recap/recap.mp4", file.length, "r2");
+    vi.stubGlobal("fetch", ((orig) => async (i: string | URL | Request, init?: RequestInit) => {
+      const url = typeof i === "string" ? i : i instanceof URL ? i.toString() : i.url;
+      return url.endsWith("/files/get_metadata") ? new Response(JSON.stringify({ ".tag": "file", rev: "r2", size: file.length }), { status: 200, headers: { "content-type": "application/json" } }) : orig(i, init);
+    })(globalThis.fetch));
+    await t.action(internal.dropbox.importFile, { fileId: f });
+    expect(await versions(t, recap)).toEqual([1, 2]);
+  }, 30_000);
+
+  test("R2.2 loose in a project's folder, or deeper than a video's folder: not picked up, with the reason", async () => {
+    const { t } = await setup();
+    const file = fx("moov-start-long-audio.mp4");
+    const calls = fakeServices(file);
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days"), F("/Projects/26122 Spirit Days/Spirit Intro")], gone: [] });
+    const loose = await inFolder(t, "/Projects/26122 Spirit Days/loose.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: loose })).result).toMatch(/^skipped: It's loose in a project's folder/);
+    const deep = await inFolder(t, "/Projects/26122 Spirit Days/Spirit Intro/old/deep.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: deep })).result).toMatch(/^skipped: It's in a folder inside a video's folder/);
+    const scratch = await inFolder(t, "/Projects/26122 Spirit Days/_scratch/x.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: scratch })).result).toMatch(/^skipped: It isn't in a video's folder/);
+    expect((await t.run((ctx) => ctx.db.query("versions").collect())).length).toBe(0);
+    expect(calls.some((c) => /sharing|bunnycdn|storage/.test(c.url))).toBe(false);
+    // Settings › Dropbox lists them with why.
+    expect((await t.run(async (ctx) => (await ctx.db.query("dropFiles").collect()).map((r) => r.status)))).toEqual(["skipped", "skipped", "skipped"]);
+  });
+
+  test("R2.3 a file in a folder the portal hasn't made a video for makes the video; one whose project isn't known waits, then is left", async () => {
+    const { t } = await setup();
+    const file = fx("moov-start-long-audio.mp4");
+    fakeServices(file);
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days")], gone: [] });
+    const a = await inFolder(t, "/Projects/26122 Spirit Days/Teaser Cut/t.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toBe("copying a review export");
+    const teaser = (await t.run((ctx) => ctx.db.query("videos").collect())).find((x) => x.title === "Teaser Cut")!;
+    expect(teaser.dropboxFolder).toBe("/projects/26122 spirit days/teaser cut");
+    expect(await versions(t, teaser._id)).toEqual([1]);
+    const b = await inFolder(t, "/Projects/Nobody Knows/Vid/a.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: b })).result).toBe("waiting for its folder");
+    expect(await t.run((ctx) => ctx.db.get(b))).toMatchObject({ status: "waiting", checks: 1 });
+    await t.run((ctx) => ctx.db.patch(b, { checks: 9 }));
+    expect((await t.action(internal.dropbox.importFile, { fileId: b })).result).toMatch(/^skipped/);
+  }, 20_000);
+
+  test("R2.4 a render still named for the register goes to its number's video, wherever it's saved", async () => {
+    const { t, videoId } = await setup();
+    const file = fx("moov-start-long-audio.mp4");
+    fakeServices(file);
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days"), F("/Projects/26122 Spirit Days/Recap")], gone: [] });
+    const a = await inFolder(t, "/Projects/26122 Spirit Days/Recap/00001_SpiritIntro_v4.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toBe("copying a review export");
+    expect(await versions(t, videoId)).toEqual([4]);
+    // Its version is already there: the folder decides instead (the next version of the folder's video).
+    const b = await inFolder(t, "/Projects/26122 Spirit Days/Recap/00001_SpiritIntro_v4 copy.mp4", file.length);
+    await t.action(internal.dropbox.importFile, { fileId: b });
+    const recap = (await t.run((ctx) => ctx.db.query("videos").collect())).find((x) => x.title === "Recap")!._id;
+    expect(await versions(t, recap)).toEqual([1]);
+  }, 20_000);
+
+  test("R2.5 a file that only moved (its folder was renamed, or it was dragged elsewhere) isn't a new render", async () => {
+    const { t, videoId } = await setup();
+    const file = fx("moov-start-long-audio.mp4");
+    fakeServices(file);
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days"), F("/Projects/26122 Spirit Days/Spirit Intro")], gone: [] });
+    const old = "/Projects/26122 Spirit Days/Spirit Intro/cut.mp4";
+    await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F(old), rev: "r1", size: file.length, id: "id:file1", contentHash: "h1" }] });
+    const row = (await t.run((ctx) => ctx.db.query("dropFiles").first()))!._id;
+    await t.action(internal.dropbox.importFile, { fileId: row });
+    expect(await versions(t, videoId)).toEqual([1]);
+    // The folder is renamed in Dropbox: the same file arrives at a new path (and the old path as deleted).
+    const now = "/Projects/26122 Spirit Days/Spirit Intro 2026/cut.mp4";
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F(now), rev: "r1", size: file.length, id: "id:file1", contentHash: "h1" }] })).toBe(0);
+    await t.mutation(internal.dropbox.recordRemoved, { pathsLower: ["/projects/26122 spirit days/spirit intro"] });
+    const rows = await t.run((ctx) => ctx.db.query("dropFiles").collect());
+    expect(rows.map((r) => [r.pathDisplay, r.status])).toEqual([[now, "imported"]]);
+    expect((await t.run((ctx) => ctx.db.query("versions").first()))!.dropboxPath).toBe(now);
+    expect(await versions(t, videoId)).toEqual([1]);
+    // The same id with different content at a new path IS a new render (a copy that was re-exported).
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F("/Projects/26122 Spirit Days/Spirit Intro 2026/cut b.mp4"), rev: "r9", size: file.length + 1, id: "id:file1", contentHash: "h2" }] })).toBe(1);
+  }, 20_000);
 });

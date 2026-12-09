@@ -389,6 +389,9 @@ export default defineSchema({
     lastSyncAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
     idsAt: v.optional(v.number()), // Dec 9: when Dropbox's own ids were read for the files and folders already known
+    // Dec 9: folders that already sat inside a project's folder before folders made videos (Dropbox's ids). They're
+    // left alone (no video is made for "renders" or the like) until a render is saved into one.
+    plainFolders: v.optional(v.array(v.string())),
   }),
 
   // One-time "state" values for the Connect Dropbox sign-in.
