@@ -74,7 +74,7 @@
   "business.settings": {
    "accent": null,
    "accentCheck": null,
-   "address": null,
+   "address": "123 Film Row\nOklahoma City, OK 73102",
    "background": null,
    "emailFromName": null,
    "legalName": "Hill Creative LLC",
@@ -97,7 +97,8 @@
     "corner": "br",
     "opacity": 0.35,
     "size": "small"
-   }
+   },
+   "phone": "(405) 555-0142"
   },
   "payments.settings": {
    "business": "Wrangler Productions",
@@ -10608,17 +10609,20 @@
    "billTo": {
     "company": "Harbor Coffee",
     "email": "maya@harborcoffee.com",
-    "name": "Maya Brooks"
+    "name": "Maya Brooks",
+    "address": "P.O. Box 12\nOklahoma City, OK 73101",
+    "phone": "(405) 555-0100"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -10718,14 +10722,15 @@
     "name": "Maya Brooks"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -10807,14 +10812,15 @@
     "name": "Maya Brooks"
    },
    "business": {
-    "address": null,
+    "address": "123 Film Row\nOklahoma City, OK 73102",
     "email": null,
     "legalName": "Hill Creative LLC",
     "logoLightUrl": null,
     "logoUrl": null,
     "name": "Wrangler Productions",
     "prefix": "WRNGLR",
-    "privacyUrl": null
+    "privacyUrl": null,
+    "phone": "(405) 555-0142"
    },
    "client": {
     "_id": "0000000000000000000010003clients",
@@ -21146,7 +21152,8 @@
     "corner": "br",
     "opacity": 0.35,
     "size": "small"
-   }
+   },
+   "phone": null
   },
   "payments.settings": {
    "business": "Wrangler Productions",

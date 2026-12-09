@@ -211,7 +211,7 @@ function AccountSection({ me, show }: { me: { name: string | null; email: string
   );
 }
 
-type Biz = { name: string; legalName: string; emailFromName: string; replyTo: string; address: string; privacyUrl: string; accent: string; background: string };
+type Biz = { name: string; legalName: string; emailFromName: string; replyTo: string; address: string; phone: string; privacyUrl: string; accent: string; background: string };
 
 function BusinessSection({ show }: { show: (m: string) => void }) {
   const cur = useQuery(api.business.settings, {});
@@ -223,21 +223,21 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const { team } = usePerms(); // 5e review (answer c): a team member with Settings changes the look; the details are the owner's
   useEffect(() => {
-    if (cur && !f) setF({ name: cur.name, legalName: cur.legalName ?? "", emailFromName: cur.emailFromName ?? "", replyTo: cur.replyTo ?? "", address: cur.address ?? "", privacyUrl: cur.privacyUrl ?? "", accent: cur.accent ?? "", background: cur.background ?? "" });
+    if (cur && !f) setF({ name: cur.name, legalName: cur.legalName ?? "", emailFromName: cur.emailFromName ?? "", replyTo: cur.replyTo ?? "", address: cur.address ?? "", phone: cur.phone ?? "", privacyUrl: cur.privacyUrl ?? "", accent: cur.accent ?? "", background: cur.background ?? "" });
   }, [cur, f]);
-  const dirty = useMemo(() => !!(cur && f) && (f.name !== cur.name || f.legalName !== (cur.legalName ?? "") || f.emailFromName !== (cur.emailFromName ?? "") || f.replyTo !== (cur.replyTo ?? "") || f.address !== (cur.address ?? "") || f.privacyUrl !== (cur.privacyUrl ?? "") || f.accent.toUpperCase() !== (cur.accent ?? "") || f.background.toUpperCase() !== (cur.background ?? "")), [cur, f]);
+  const dirty = useMemo(() => !!(cur && f) && (f.name !== cur.name || f.legalName !== (cur.legalName ?? "") || f.emailFromName !== (cur.emailFromName ?? "") || f.replyTo !== (cur.replyTo ?? "") || f.address !== (cur.address ?? "") || f.phone !== (cur.phone ?? "") || f.privacyUrl !== (cur.privacyUrl ?? "") || f.accent.toUpperCase() !== (cur.accent ?? "") || f.background.toUpperCase() !== (cur.background ?? "")), [cur, f]);
   if (!cur || !f) return <SetHead title="Your business." sub="How your portal looks to clients and what it sends as." />;
   const set = (p: Partial<Biz>) => setF({ ...f, ...p });
   const onSave = async () => {
     setBusy("save"); setErr(null);
     try {
       await save(team ? { accent: f.accent || null, background: f.background || null }
-        : { name: f.name, legalName: f.legalName || null, emailFromName: f.emailFromName || null, replyTo: f.replyTo || null, address: f.address || null, privacyUrl: f.privacyUrl || null, accent: f.accent || null, background: f.background || null });
+        : { name: f.name, legalName: f.legalName || null, emailFromName: f.emailFromName || null, replyTo: f.replyTo || null, address: f.address || null, phone: f.phone || null, privacyUrl: f.privacyUrl || null, accent: f.accent || null, background: f.background || null });
       show("Saved");
     } catch (e) { setErr(errText(e)); }
     finally { setBusy(null); }
   };
-  const field = (label: string, k: "name" | "legalName" | "emailFromName" | "replyTo" | "address" | "privacyUrl", type = "text", ph = "") => (
+  const field = (label: string, k: "name" | "legalName" | "emailFromName" | "replyTo" | "address" | "phone" | "privacyUrl", type = "text", ph = "") => (
     <label className="wp-field"><span className="wp-field-label">{label}</span><input className="input" type={type} value={f[k]} placeholder={ph} readOnly={team} disabled={team} onChange={(e) => set({ [k]: e.target.value } as Partial<Biz>)} /></label>
   );
   const hex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
@@ -250,9 +250,11 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
           {field("Legal name", "legalName")}
           {field("Email from-name", "emailFromName", "text", f.name)}
           {field("Reply-to", "replyTo", "email", cur.ownerEmail ?? "")}
-          {field("Business address", "address", "text", "Street, city, state ZIP")}
+          {/* Dec 9 (Heston): the address keeps its lines, and the phone has its own field. */}
+          <label className="wp-field"><span className="wp-field-label">Business address</span><textarea className="input" rows={3} maxLength={300} value={f.address} placeholder={"Street\nCity, state ZIP"} readOnly={team} disabled={team} onChange={(e) => set({ address: e.target.value })} /></label>
+          {field("Phone", "phone", "tel")}
           {field("Privacy policy link", "privacyUrl", "url", "https://")}
-          <p className="wp-field-hint" style={{ margin: "-6px 0 0" }}>{team ? "Only the owner changes these. You can change the logo, colours and watermark." : "Shown on invoices, receipts and email footers. Stripe requires both on receipts."}</p>
+          <p className="wp-field-hint" style={{ margin: "-6px 0 0" }}>{team ? "Only the owner changes these. You can change the logo, colours and watermark." : "The address and privacy link are shown on invoices, receipts and email footers (Stripe requires both on receipts). The phone is printed on invoices and receipts only."}</p>
           <div className="wp-biz2">
             <LogoSlot label="Logo · on dark" url={cur.logoUrl} light={false} busy={busy === "dark"} onPick={async (file) => { setBusy("dark"); try { await uploadLogo(file, "dark"); } finally { setBusy(null); } }} onClear={() => void setLogo({ storageId: null })} />
             <LogoSlot label="Logo · on light" url={cur.logoLightUrl} light busy={busy === "light"} onPick={async (file) => { setBusy("light"); try { await uploadLogo(file, "light"); } finally { setBusy(null); } }} onClear={() => void setLogo({ storageId: null, which: "light" })} />

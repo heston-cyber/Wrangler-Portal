@@ -254,3 +254,31 @@ describe("Dec 9: billing details on invoices", () => {
     expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "500 Pier Ave, Tulsa, OK", phone: "(405) 555-0100" });
   });
 });
+
+describe("Dec 9: the business's address and phone", () => {
+  test("H3 · a three-line address comes back as three lines; the phone is on the invoice (owner's and client's view); an email footer keeps the address on one line", async () => {
+    const w = await world();
+    fakeStripe();
+    await w.heston.mutation(api.business.updateSettings, { address: " 123 Film Row \n Suite 4\n\nOklahoma   City, OK 73102 ", phone: " (405)  555-0142 " });
+    const s = await w.heston.query(api.business.settings, {});
+    expect(s.address).toBe("123 Film Row\nSuite 4\nOklahoma City, OK 73102");
+    expect(s.address.split("\n")).toHaveLength(3);
+    expect(s.phone).toBe("(405) 555-0142");
+
+    const id = await w.heston.mutation(api.invoices.saveDraft, draft(w));
+    expect((await w.heston.query(api.invoices.get, { invoiceId: id })).business).toMatchObject({ address: "123 Film Row\nSuite 4\nOklahoma City, OK 73102", phone: "(405) 555-0142" });
+    await w.heston.action(api.invoices.send, { invoiceId: id });
+    const token = (await w.t.run(async (ctx) => (await ctx.db.get(id as Id<"invoices">))!.payToken)) as string;
+    expect((await w.t.query(api.invoicePay.page, { token })).business).toMatchObject({ address: "123 Film Row\nSuite 4\nOklahoma City, OK 73102", phone: "(405) 555-0142" });
+
+    const { brandFrom } = await import("../convex/lib/mail");
+    const biz = await w.t.run(async (ctx) => (await ctx.db.get(w.A))!);
+    const brand = brandFrom(biz, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, isDefault: true });
+    expect(brand.address).toBe("123 Film Row, Suite 4, Oklahoma City, OK 73102");
+    expect(JSON.stringify(brand)).not.toContain("555-0142"); // the phone stays off email footers
+
+    // Clearing both; and only the owner's details: a null clears.
+    await w.heston.mutation(api.business.updateSettings, { address: null, phone: "" });
+    expect(await w.heston.query(api.business.settings, {})).toMatchObject({ address: null, phone: null });
+  });
+});

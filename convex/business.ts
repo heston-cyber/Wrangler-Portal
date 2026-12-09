@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation, query } from "./lib/function
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
+import { cleanAddress, cleanPhone } from "./lib/postal";
 import { requireMe, requireSignedIn, requireAll, viewerOf } from "./lib/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -86,7 +87,7 @@ async function settingsOf(ctx: QueryCtx, b: Doc<"businesses">) {
   const c = await businessContact(ctx, b._id);
   return {
     name: b.name, legalName: b.legalName ?? null, ownerName: b.ownerName ?? null, emailFromName: b.emailFromName ?? null,
-    replyTo: b.replyTo ?? null, address: b.address ?? null, privacyUrl: b.privacyUrl ?? null, ownerEmail: c.ownerEmail, accent: b.accent ?? null, background: b.background ?? null,
+    replyTo: b.replyTo ?? null, address: b.address ?? null, phone: b.phone ?? null, privacyUrl: b.privacyUrl ?? null, ownerEmail: c.ownerEmail, accent: b.accent ?? null, background: b.background ?? null,
     logoUrl: b.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null,
     logoLightUrl: b.logoLightFileId ? await ctx.storage.getUrl(b.logoLightFileId) : null, modules: { ...DEFAULT_MODULES, ...(b.modules ?? {}) },
     // Phase 2 Part A: revision rounds (D23b: 2) and the watermark look on review copies (D24).
@@ -111,7 +112,7 @@ export const updateSettings = mutation({
   args: {
     name: v.optional(v.string()), legalName: v.optional(v.union(v.string(), v.null())), ownerName: v.optional(v.union(v.string(), v.null())),
     emailFromName: v.optional(v.union(v.string(), v.null())), replyTo: v.optional(v.union(v.string(), v.null())),
-    address: v.optional(v.union(v.string(), v.null())), privacyUrl: v.optional(v.union(v.string(), v.null())),
+    address: v.optional(v.union(v.string(), v.null())), phone: v.optional(v.union(v.string(), v.null())), privacyUrl: v.optional(v.union(v.string(), v.null())),
     accent: v.optional(v.union(v.string(), v.null())), background: v.optional(v.union(v.string(), v.null())),
     modules: v.optional(v.object({ review: v.boolean(), docs: v.boolean(), payments: v.boolean(), projects: v.optional(v.boolean()) })),
     roundsDefault: v.optional(v.number()),
@@ -142,7 +143,9 @@ export const updateSettings = mutation({
     text("legalName", a.legalName, 160);
     text("ownerName", a.ownerName, 80);
     text("emailFromName", a.emailFromName, 80);
-    text("address", a.address, 200);
+    // Dec 9 (Heston): the address keeps its line breaks (it used to be squeezed onto one line), and a phone of its own.
+    if (a.address !== undefined) patch.address = cleanAddress(a.address) || undefined;
+    if (a.phone !== undefined) patch.phone = cleanPhone(a.phone) || undefined;
     if (a.privacyUrl !== undefined) {
       const u = (a.privacyUrl ?? "").trim();
       if (u && !/^https:\/\/[^\s]+\.[^\s]+$/i.test(u)) throw new ConvexError("The privacy policy link should start with https://");

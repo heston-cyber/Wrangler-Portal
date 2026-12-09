@@ -74,7 +74,7 @@ async function clientView(ctx: QueryCtx, i: Doc<"invoices">) {
     pdfUrl: i.stripe?.pdfUrl ?? null,
     testMode: i.stripe ? !i.stripe.livemode : false,
     business: biz ? {
-      name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, privacyUrl: biz.privacyUrl ?? null,
+      name: biz.name, legalName: biz.legalName ?? null, prefix: invoicePrefix(biz.name), email: biz.replyTo ?? null, address: biz.address ?? null, phone: biz.phone ?? null, privacyUrl: biz.privacyUrl ?? null,
       logoUrl: biz.logoFileId ? await ctx.storage.getUrl(biz.logoFileId) : null,
       logoLightUrl: biz.logoLightFileId ? await ctx.storage.getUrl(biz.logoLightFileId) : null, // for the PDFs
       ein: i.ein ?? null, // Nov 21 (Heston): the EIN the invoice was made with, on its page and receipt (security review #2)

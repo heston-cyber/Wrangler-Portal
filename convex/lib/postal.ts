@@ -20,3 +20,6 @@ export function cleanPhone(raw: string | null | undefined): string {
 
 /** An address's lines, for a page or a PDF. */
 export const addressLines = (a: string | null | undefined): string[] => String(a ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+
+/** An address on one line ("P.O. Box 12, Oklahoma City, OK 73101"), for a footer or an email. null when empty. */
+export const addressOneLine = (a: string | null | undefined): string | null => addressLines(a).join(", ") || null;
