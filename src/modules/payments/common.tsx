@@ -35,7 +35,7 @@ export const InvoiceChip = ({ status }: { status: InvoiceStatus }) => <StatusChi
 /** The invoice as the client sees it: on the New invoice preview, the owner's invoice page, the client's page. */
 export function InvoicePaper({ business, number, issued, due, billTo, project, lines, discountCents, taxPercent, amountPaidCents = 0, memo, payments }: {
   business: { name: string; legalName: string | null; logoUrl?: string | null; email?: string | null; address?: string | null; privacyUrl?: string | null; ein?: string | null }; number: string; issued: string; due: string;
-  billTo: { name: string; email: string; company?: string }; project?: string | null; lines: Line[]; discountCents?: number; taxPercent?: number;
+  billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project?: string | null; lines: Line[]; discountCents?: number; taxPercent?: number;
   amountPaidCents?: number; memo?: string; payments?: Array<{ at: string; method: string; cents: number }>;
 }) {
   const t = totals({ lines, discountCents, taxPercent });
@@ -47,7 +47,7 @@ export function InvoicePaper({ business, number, issued, due, billTo, project, l
         <div className="num"><span>Invoice</span><b>{number}</b></div>
       </header>
       <dl className="inv-meta">
-        <div className="bill"><dt>Bill to</dt><dd>{billTo.name || "—"}{billTo.company && <><br />{billTo.company}</>}{billTo.email && <><br />{billTo.email}</>}</dd></div>
+        <div className="bill"><dt>Bill to</dt><dd>{billTo.name || "—"}{billTo.company && <><br />{billTo.company}</>}{billTo.email && <><br />{billTo.email}</>}{(billTo.address ?? "").split("\n").filter((l) => l.trim()).map((l, n) => <span key={n}><br />{l}</span>)}{billTo.phone && <><br />{billTo.phone}</>}</dd></div>
         <div><dt>Issued</dt><dd>{issued}</dd></div>
         <div><dt>Due</dt><dd>{due}</dd></div>
         {project && <div className="proj"><dt>Project</dt><dd>{project}</dd></div>}

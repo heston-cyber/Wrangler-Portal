@@ -15,6 +15,7 @@ import { inviteCap } from "./lib/rate";
 import type { Doc, Id } from "./_generated/dataModel";
 import { signedThumbUrl, signStillUrl } from "./lib/media";
 import { docLabel } from "./lib/wsLayout";
+import { cleanAddress, cleanPhone } from "./lib/postal";
 
 const cleanEmail = (e: string) => e.trim().toLowerCase();
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
@@ -280,6 +281,8 @@ export const page = query({
     const items = await ctx.db.query("inboxItems").withIndex("by_client", (q) => q.eq("clientId", clientId)).collect();
     return {
       client: { _id: client._id, name: client.name },
+      // Dec 9: billing details (theirs from onboarding, or typed here); an invoice draft's bill-to starts from them.
+      billing: { name: client.billing?.name ?? null, email: client.billing?.email ?? null, address: client.billing?.address ?? null, phone: client.billing?.phone ?? null },
       settings: await (async () => { const b = client.businessId ? await ctx.db.get(client.businessId) : null; return { rounds: client.rounds ?? null, watermarkOff: !!client.watermarkOff, businessRounds: b?.roundsDefault ?? 2, businessRoundsOff: !!b?.roundsOff }; })(),
       people: await Promise.all(people.sort((a, b) => a.createdAt - b.createdAt).map(async (p) => ({ _id: p._id, email: p.email, name: p.name ?? null, role: p.role, access: await accessOf(ctx, p.email) }))),
       projects: projectRows,
@@ -304,6 +307,32 @@ export const setSettings = mutation({
     if (a.rounds !== undefined) patch.rounds = a.rounds === null ? undefined : clampRounds(a.rounds); // 0 = no rounds for this client
     if (a.watermarkOff !== undefined) patch.watermarkOff = a.watermarkOff || undefined;
     await ctx.db.patch(c._id, patch);
+    return null;
+  },
+});
+
+/** Dec 9 (Heston): a client's billing details, set from their page: who invoices are made out to, the billing email,
+ *  the address (its lines kept) and a phone. An invoice draft's bill-to starts from them; invoices already made keep
+ *  what they were made with. null clears a field. */
+export const setBilling = mutation({
+  args: { clientId: v.string(), name: v.optional(v.union(v.string(), v.null())), email: v.optional(v.union(v.string(), v.null())), address: v.optional(v.union(v.string(), v.null())), phone: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "clients");
+    const id = ctx.db.normalizeId("clients", a.clientId);
+    const c = id ? await ctx.db.get(id) : null;
+    if (!c) throw new ConvexError("This client doesn't exist any more.");
+    const next: NonNullable<Doc<"clients">["billing"]> = { ...(c.billing ?? {}) };
+    const put = (k: "name" | "email" | "address" | "phone", val: string) => { if (val) next[k] = val; else delete next[k]; };
+    if (a.name !== undefined) put("name", (a.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120));
+    if (a.email !== undefined) {
+      const email = (a.email ?? "").trim().toLowerCase().slice(0, 254);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("The billing email doesn't look right.");
+      put("email", email);
+    }
+    if (a.address !== undefined) put("address", cleanAddress(a.address));
+    if (a.phone !== undefined) put("phone", cleanPhone(a.phone));
+    await ctx.db.patch(c._id, { billing: Object.keys(next).length ? next : undefined });
+    await audit(ctx, { kind: "settings", text: `changed ${c.name}'s billing details`, where: "Clients", link: `/clients/${c._id}` });
     return null;
   },
 });

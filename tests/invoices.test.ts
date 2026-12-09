@@ -194,3 +194,63 @@ describe("Stripe's events", () => {
     expect(await post("evt_d", "invoice.payment_failed", "acct_A", { id: "in_1", status: "paid", total: 500000, amount_paid: 500000, amount_remaining: 0 })).toBe(200);
   });
 });
+
+// Dec 9 (Heston, approved 13:56): a client's billing details (contact, email, address with its lines, phone) are set on
+// the client's page; an invoice draft's bill-to carries an address and a phone, changeable per invoice; both print on
+// the portal's page, PDF and receipt. Stripe's own copy isn't given them.
+describe("Dec 9: billing details on invoices", () => {
+  test("H1 · a draft carries the address (its lines kept) and phone; changing them on one invoice doesn't change the client", async () => {
+    const w = await world();
+    fakeStripe();
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, name: "  Accounts   Payable ", email: "AP@Harbor.example", address: "  P.O. Box 12  \n\n Oklahoma   City, OK 73101 \r\n", phone: " (405)  555-0100 " });
+    const opts = await w.heston.query(api.invoices.options, {});
+    const billing = opts.clients.find((c: { _id: string }) => c._id === w.harbor).billing;
+    expect(billing).toEqual({ name: "Accounts Payable", email: "ap@harbor.example", address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toEqual(billing);
+
+    const id = await w.heston.mutation(api.invoices.saveDraft, draft(w, { billTo: { name: "Accounts Payable", email: "ap@harbor.example", company: "Harbor Coffee", address: billing.address, phone: billing.phone } }));
+    expect((await w.heston.query(api.invoices.get, { invoiceId: id })).billTo).toEqual({ name: "Accounts Payable", email: "ap@harbor.example", company: "Harbor Coffee", address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+
+    // This invoice only: a different address, no phone.
+    await w.heston.mutation(api.invoices.saveDraft, { invoiceId: id, ...draft(w, { billTo: { name: "Accounts Payable", email: "ap@harbor.example", company: "Harbor Coffee", address: "1 Dock St\nSuite 4\nTulsa, OK 74103", phone: "  " } }) });
+    const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
+    expect(inv.billTo.address).toBe("1 Dock St\nSuite 4\nTulsa, OK 74103");
+    expect(inv.billTo.phone).toBeUndefined();
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing.address).toBe("P.O. Box 12\nOklahoma City, OK 73101");
+
+    // Limits: five lines, 300 characters, a phone on one line; a bad billing email is refused; null clears a field.
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "a\nb\nc\nd\ne\nf\ng", phone: "405\n555" });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "a\nb\nc\nd\ne", phone: "405 555", name: "Accounts Payable" });
+    await expect(w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, email: "not an email" })).rejects.toThrow(/billing email/);
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, phone: null, address: null });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toEqual({ name: "Accounts Payable", email: "ap@harbor.example", address: null, phone: null });
+    // Another business's owner can't reach this client.
+    await expect(w.boss.mutation(api.clients.setBilling, { clientId: w.harbor, phone: "1" })).rejects.toThrow();
+  });
+
+  test("H2 · an invoice already sent keeps the bill-to it was sent with, the client sees it on their page, and Stripe isn't given it", async () => {
+    const w = await world();
+    const calls = fakeStripe();
+    const billTo = { name: "Maya Brooks", email: "maya@harbor.example", company: "Harbor Coffee", address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" };
+    const id = await w.heston.mutation(api.invoices.saveDraft, draft(w, { billTo }));
+    await w.heston.action(api.invoices.send, { invoiceId: id });
+    const sent = calls.map((c) => JSON.stringify(c.form)).join(" ");
+    expect(sent).not.toContain("P.O. Box 12");
+    expect(sent).not.toContain("555-0100");
+
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "9 New Rd\nNorman, OK 73019", phone: "(405) 555-0199" });
+    const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
+    expect(inv.billTo).toEqual(billTo);
+    const token = (await w.t.run(async (ctx) => (await ctx.db.get(id as Id<"invoices">))!.payToken)) as string;
+    expect((await w.t.query(api.invoicePay.page, { token })).billTo).toEqual(billTo);
+  });
+
+  test("H1b · the client's own Your company form (one line, no phone) keeps the owner's lines and phone when it's sent back unchanged", async () => {
+    const w = await world();
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+    await w.maya.mutation(api.clientOnboard.company, { billingName: "Maya Brooks", billingEmail: "maya@harbor.example", address: "P.O. Box 12 Oklahoma City, OK 73101" });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toEqual({ name: "Maya Brooks", email: "maya@harbor.example", address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+    await w.maya.mutation(api.clientOnboard.company, { billingName: "Maya Brooks", billingEmail: "maya@harbor.example", address: "500 Pier Ave, Tulsa, OK" });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "500 Pier Ave, Tulsa, OK", phone: "(405) 555-0100" });
+  });
+});

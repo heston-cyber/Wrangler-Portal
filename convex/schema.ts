@@ -459,7 +459,7 @@ export default defineSchema({
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
-    billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company)
+    billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company). Dec 9: the owner edits them too (client page), the address keeps its lines, and a phone
   }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]),
 
   // Playback problems the browser reported (Oct 21), so they can be diagnosed on devices Claude can't reach.
@@ -1254,7 +1254,9 @@ export default defineSchema({
     subscriptionId: v.optional(v.id("subscriptions")), // Phase 2b: an invoice Stripe made for a subscription (charged automatically)
     title: v.string(),                                   // "Final invoice", "Deposit · WS-00018", "Extra shoot day"
     number: v.optional(v.string()),                      // D52: WRNGLR-0042, given when it's first sent
-    billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()) }),
+    // Dec 9 (Heston): address (its lines kept) and phone, from the client's billing details when the draft is made and
+    // changeable per invoice. Printed on the portal's page, PDF and receipt; not given to Stripe.
+    billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) }),
     lines: v.array(v.object({ id: v.string(), description: v.string(), qty: v.number(), unitCents: v.number(), item: v.optional(v.object({ productId: v.id("products"), priceId: v.string(), unitCents: v.number(), description: v.string() })) })), // item: Nov 21, from the product library
     discountCents: v.optional(v.number()),
     taxPercent: v.optional(v.number()),                 // e.g. 8.25

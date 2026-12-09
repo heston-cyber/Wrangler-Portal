@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Avatar, Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextField, Toggle } from "../../ui/wp";
+import { Avatar, Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -260,7 +260,41 @@ function TheirInbox({ page, events, business, show, onAdd }: { page: Page; event
 }
 
 // ---------- Settings tab (Phase 2 Part A, frame 145:1521) ----------
-function ClientSettings({ clientId, name, settings, show }: { clientId: Id<"clients">; name: string; settings: { rounds: number | null; watermarkOff: boolean; businessRounds: number; businessRoundsOff: boolean }; show: (m: string) => void }) {
+type Billing = { name: string | null; email: string | null; address: string | null; phone: string | null };
+
+/** Dec 9 (Heston): the client's billing details. A new invoice's bill-to starts from them; invoices already made keep
+ *  theirs. The client can fill in the name, email and address themselves when they set up their account. */
+function BillingPanel({ clientId, name, billing, show }: { clientId: Id<"clients">; name: string; billing: Billing; show: (m: string) => void }) {
+  const save = useMutation(api.clients.setBilling);
+  const from = (b: Billing) => ({ name: b.name ?? "", email: b.email ?? "", address: b.address ?? "", phone: b.phone ?? "" });
+  const [f, setF] = useState(from(billing));
+  const [busy, setBusy] = useState(false);
+  const was = from(billing);
+  const changed = (Object.keys(f) as Array<keyof typeof f>).some((k) => f[k].trim() !== was[k]);
+  const go = async () => {
+    setBusy(true);
+    try { await save({ clientId, name: f.name, email: f.email, address: f.address, phone: f.phone }); show("Billing details saved."); }
+    catch (e) { show(errText(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="panel cp-billing">
+      <span className="wp-eyebrow">Billing details</span>
+      <p className="secondary" style={{ margin: 0 }}>A new invoice for {name} starts with these. Invoices already made keep what they were made with.</p>
+      <div className="row2">
+        <TextField label="Billing contact" value={f.name} maxLength={120} placeholder="Accounts Payable" onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <TextField label="Billing email" type="email" value={f.email} maxLength={254} placeholder="billing@company.com" onChange={(e) => setF({ ...f, email: e.target.value })} />
+      </div>
+      <div className="row2">
+        <TextArea label="Billing address" value={f.address} rows={3} maxLength={300} placeholder={"P.O. Box 123\nCity, ST 12345"} onChange={(e) => setF({ ...f, address: e.target.value })} />
+        <TextField label="Phone" type="tel" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      </div>
+      {changed && <div><Button size="sm" variant="primary" loading={busy} onClick={() => void go()}>Save billing details</Button></div>}
+    </div>
+  );
+}
+
+function ClientSettings({ clientId, name, settings, billing, show }: { clientId: Id<"clients">; name: string; settings: { rounds: number | null; watermarkOff: boolean; businessRounds: number; businessRoundsOff: boolean }; billing: Billing; show: (m: string) => void }) {
   const save = useMutation(api.clients.setSettings);
   type Mode = "default" | "custom" | "off";
   const [mode, setMode] = useState<Mode>(settings.rounds === 0 ? "off" : settings.rounds ? "custom" : "default");
@@ -291,6 +325,7 @@ function ClientSettings({ clientId, name, settings, show }: { clientId: Id<"clie
         <div className="prow"><span className="pl">Review copies</span><span className="pr"><Toggle label="Watermark" checked={on} onChange={(v) => void save({ clientId, watermarkOff: !v }).catch(err)} /><span className="wmtxt">{on ? `On · ${name} sees your watermark on review copies` : `Off · review copies for ${name} have no watermark`}</span></span></div>
         <div className="prow"><span className="pl">Look</span><span className="pr">Set in Settings › Business<a className="linkbtn" {...linkProps("/settings/business")}>Open<Icon name="arrow-right" size={14} /></a></span></div>
       </div>
+      <BillingPanel clientId={clientId} name={name} billing={billing} show={show} />
       <SubFailRow clientId={clientId} name={name} show={show} />
     </div>
   );
@@ -439,7 +474,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
         {tab === "documents" && <Card label="Documents"><DocRows page={page} /></Card>}
         {tab === "inbox" && <TheirInbox page={page} events={events} business={business} show={show} onAdd={() => setAdding(true)} />}
         {tab === "brand" && <><p className="wp-body cp-kitnote">{name}'s brand, for decks made in their look. The questionnaire fills it; you can edit it any time.</p><BrandKitEditor clientId={clientId} show={show} /></>}
-        {tab === "settings" && <ClientSettings clientId={clientId} name={name} settings={page.settings} show={show} />}
+        {tab === "settings" && <ClientSettings clientId={clientId} name={name} settings={page.settings} billing={page.billing} show={show} />}
       </div>
       {sharing && <ShareDialog target={{ kind: "client", client: name }} label={name} onClose={() => setSharing(false)} show={show} />}
       {adding && <AddPerson clientId={clientId} client={name} onClose={() => setAdding(false)} show={show} />}

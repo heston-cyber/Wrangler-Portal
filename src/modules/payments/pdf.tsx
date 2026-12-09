@@ -8,7 +8,7 @@ export type PdfData = {
   kind: "invoice" | "receipt" | "quote"; // Phase 3b: a quote in the invoice layout (721:7878), titled QUOTE
   business: { name: string; legalName: string | null; email: string | null; logoLightUrl: string | null; address?: string | null; privacyUrl?: string | null; ein?: string | null };
   number: string; issued: string; due: string; paidOn?: string | null; method?: string | null;
-  billTo: { name: string; email: string; company?: string }; project?: string | null;
+  billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project?: string | null;
   lines: Line[]; discountCents?: number; taxPercent?: number; totalCents: number; amountPaidCents: number;
   memo?: string | null; payUrl?: string | null;
   payments?: Array<{ at: string; method: string; cents: number }>;
@@ -80,6 +80,8 @@ export function InvoicePdf({ d, size }: { d: PdfData; size: "LETTER" | "A4" }) {
               <Text>{d.billTo.name}</Text>
               {d.billTo.company ? <Text>{d.billTo.company}</Text> : null}
               <Text>{d.billTo.email}</Text>
+              {(d.billTo.address ?? "").split("\n").filter((l) => l.trim()).map((l, n) => <Text key={n}>{l}</Text>)}
+              {d.billTo.phone ? <Text>{d.billTo.phone}</Text> : null}
             </View>
           </View>
           <View style={s.facts}>

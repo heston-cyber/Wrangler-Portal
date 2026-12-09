@@ -124,7 +124,12 @@ export const company = mutation({
     const { p, c } = await mustMine(ctx);
     const email = plain(a.billingEmail, 254).toLowerCase();
     if (email && !EMAIL.test(email)) throw new ConvexError("Type a billing email, or leave it empty.");
-    const billing = { ...(plain(a.billingName, 80) ? { name: plain(a.billingName, 80) } : {}), ...(email ? { email } : {}), ...(plain(a.address, 200) ? { address: plain(a.address, 200) } : {}) };
+    // Dec 9: the owner can set these too (client page), with an address of several lines and a phone. This form has one
+    // line and no phone, so an address it sends back unchanged keeps the owner's lines, and the phone is kept.
+    const flat = (x: string) => x.replace(/\s+/g, "");
+    const typed = plain(a.address, 200);
+    const address = typed && c.billing?.address && flat(typed) === flat(c.billing.address) ? c.billing.address : typed;
+    const billing = { ...(plain(a.billingName, 80) ? { name: plain(a.billingName, 80) } : {}), ...(email ? { email } : {}), ...(address ? { address } : {}), ...(c.billing?.phone ? { phone: c.billing.phone } : {}) };
     const patch: Partial<Doc<"clients">> = { billing };
     if (a.colors) {
       const colors = a.colors.map((x) => x.trim().toUpperCase()).filter((x) => HEX.test(x)).slice(0, 6);

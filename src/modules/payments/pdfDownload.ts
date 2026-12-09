@@ -21,7 +21,7 @@ const longIso = (iso: string) => long(Date.parse(`${iso}T12:00:00`));
 /** The PDF's data from what the invoice pages already have. */
 export function pdfData(kind: "invoice" | "receipt", i: {
   business: { name: string; legalName: string | null; email?: string | null; logoLightUrl?: string | null; address?: string | null; privacyUrl?: string | null; ein?: string | null } | null;
-  number: string | null; sentAt: number | null; createdAt?: number; dueDate: string; billTo: { name: string; email: string; company?: string }; project: string | null;
+  number: string | null; sentAt: number | null; createdAt?: number; dueDate: string; billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project: string | null;
   lines: PdfData["lines"]; discountCents: number; taxPercent: number; totalCents: number; amountPaidCents: number; memo: string; paidAt: number | null;
   payments: Array<{ at: number; method: string; cents: number; status: string }>; payUrl: string | null;
 }): PdfData {

@@ -1771,7 +1771,13 @@
      "off": false,
      "who": "link"
     }
-   ]
+   ],
+   "billing": {
+    "name": "Accounts Payable",
+    "email": null,
+    "address": "P.O. Box 12\nOklahoma City, OK 73101",
+    "phone": "(405) 555-0100"
+   }
   },
   "clients.people": [
    {
@@ -5441,7 +5447,13 @@
        "_id": "000000000000000000010022projects",
        "label": "26210 Arizona"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": "P.O. Box 12\nOklahoma City, OK 73101",
+      "phone": "(405) 555-0100"
+     }
     },
     {
      "_id": "0000000000000000000010006clients",
@@ -5452,7 +5464,13 @@
        "_id": "000000000000000000010023projects",
        "label": "26133 Backrooms"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     },
     {
      "_id": "0000000000000000000010003clients",
@@ -5479,7 +5497,13 @@
        "_id": "000000000000000000010020projects",
        "label": "26127 Harbor Coffee Launch"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     },
     {
      "_id": "0000000000000000000010004clients",
@@ -5496,7 +5520,13 @@
        "_id": "000000000000000000010021projects",
        "label": "26122 Spirit Days"
       }
-     ]
+     ],
+     "billing": {
+      "name": null,
+      "email": null,
+      "address": null,
+      "phone": null
+     }
     }
    ],
    "nextNumber": "WRNGLR-0004",

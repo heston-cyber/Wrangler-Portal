@@ -280,7 +280,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "clients.invitePerson": CLIENTS,
     "clientOnboard.requests": CLIENTS, "clientOnboard.decide": CLIENTS, // Phase 7 step 3 (D112)
     "clients.page": CLIENTS,
-    "clients.setSettings": CLIENTS,
+    "clients.setSettings": CLIENTS, "clients.setBilling": CLIENTS,
     "clients.directory": CLIENTS,
     "crm.rates": BUDGETS,
     "crm.saveRates": BUDGETS,

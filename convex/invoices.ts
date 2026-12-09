@@ -6,6 +6,7 @@ import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
+import { cleanAddress, cleanPhone } from "./lib/postal";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -216,6 +217,8 @@ export const options = query({
       const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((p) => !p.removedAt);
       out.push({
         _id: c._id, name: c.name,
+        // Dec 9: the client's billing details, to start a draft's bill-to from (changeable per invoice).
+        billing: { name: c.billing?.name ?? null, email: c.billing?.email ?? null, address: c.billing?.address ?? null, phone: c.billing?.phone ?? null },
         people: people.map((p) => ({ name: p.name ?? p.email, email: p.email, role: p.role })),
         projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
       });
@@ -235,12 +238,12 @@ const lineArg = v.object({ id: v.string(), description: v.string(), qty: v.numbe
 const draftArgs = {
   clientId: v.optional(v.string()), projectId: v.optional(v.string()),
   kind: v.union(v.literal("deposit"), v.literal("final"), v.literal("other")), title: v.string(),
-  billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()) }),
+  billTo: v.object({ name: v.string(), email: v.string(), company: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) }),
   lines: v.array(lineArg), discountCents: v.optional(v.number()), taxPercent: v.optional(v.number()),
   dueDate: v.string(), memo: v.optional(v.string()),
 };
 
-function cleanDraft(a: { title: string; billTo: { name: string; email: string; company?: string }; lines: Array<{ id: string; description: string; qty: number; unitCents: number; item?: LibItem }>; discountCents?: number; taxPercent?: number; dueDate: string; memo?: string }) {
+function cleanDraft(a: { title: string; billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; lines: Array<{ id: string; description: string; qty: number; unitCents: number; item?: LibItem }>; discountCents?: number; taxPercent?: number; dueDate: string; memo?: string }) {
   const lines = a.lines.slice(0, 50).map((l) => ({
     id: l.id.slice(0, 40) || Math.random().toString(36).slice(2, 10),
     description: l.description.trim().slice(0, 300),
@@ -251,7 +254,8 @@ function cleanDraft(a: { title: string; billTo: { name: string; email: string; c
   if (!/^\d{4}-\d{2}-\d{2}$/.test(a.dueDate)) throw new ConvexError("Pick a due date.");
   return {
     title: a.title.trim().slice(0, 120) || "Invoice",
-    billTo: { name: a.billTo.name.trim().slice(0, 120), email: a.billTo.email.trim().toLowerCase().slice(0, 200), ...(a.billTo.company ? { company: a.billTo.company.trim().slice(0, 120) } : {}) },
+    billTo: { name: a.billTo.name.trim().slice(0, 120), email: a.billTo.email.trim().toLowerCase().slice(0, 200), ...(a.billTo.company ? { company: a.billTo.company.trim().slice(0, 120) } : {}),
+      ...(cleanAddress(a.billTo.address) ? { address: cleanAddress(a.billTo.address) } : {}), ...(cleanPhone(a.billTo.phone) ? { phone: cleanPhone(a.billTo.phone) } : {}) },
     lines,
     discountCents: a.discountCents ? Math.max(0, Math.round(a.discountCents)) : undefined,
     taxPercent: a.taxPercent ? Math.max(0, Math.min(30, Math.round(a.taxPercent * 1000) / 1000)) : undefined,
