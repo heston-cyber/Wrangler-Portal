@@ -367,6 +367,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "notes.forVersion": REVIEW,
     "notes.create": REVIEW,
     "notes.editText": REVIEW,
+    "notes.editRange": REVIEW,
     "notes.setStatus": REVIEW,
     "notes.setVisibility": REVIEW,
     "notes.setReplyHidden": REVIEW,
