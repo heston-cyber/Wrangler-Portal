@@ -50,7 +50,7 @@ function fakeDropbox(start: string[] = []) {
   return { folders, calls, list: () => [...folders.values()].map((f) => f.display).sort() };
 }
 
-async function setup(connected = true) {
+async function setup(connected = true, twoWay = true) {
   const t = convexTest(schema, modules);
   const ownerSub = await t.run(async (ctx) => {
     const owner = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner" });
@@ -58,6 +58,7 @@ async function setup(connected = true) {
   });
   if (connected) await t.mutation(internal.dropbox.saveConnection, { accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
   const me = t.withIdentity({ subject: ownerSub });
+  if (connected && twoWay) expect(await me.mutation(api.dropbox.setTwoWay, { on: true })).toBe(true); // the owner's switch
   const row = <T extends "clients" | "projects" | "videos">(table: T, id: string) => t.run(async (ctx) => (await ctx.db.get(id as Id<T>))!);
   const scheduled = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((s) => s.name));
   return { t, me, row, scheduled };
@@ -205,14 +206,59 @@ describe("R4: the portal's folders in Dropbox", () => {
     expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.foldersMadeAt).toBeTypeOf("number");
   }, 20_000);
 
-  test("R4.7 without Dropbox connected nothing is checked, scheduled or called", async () => {
-    const { me, scheduled } = await setup(false);
+  test.each([["without Dropbox connected", false], ["with Dropbox connected but Folders follow the portal off (how it starts)", true]])("R4.7 %s nothing is checked, scheduled or called", async (_n, connected) => {
+    const { me, scheduled } = await setup(connected, false);
     const dbx = fakeDropbox();
     const pid = await me.mutation(api.library.createProject, { name: "Launch" });
     const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Cut 1/2?" }); // any title is fine with no folder to carry it
     await me.mutation(api.library.renameVideo, { videoId: vid, title: "Cut: final" });
     expect((await scheduled()).filter((n) => n.startsWith("dropboxOut"))).toEqual([]);
     expect(dbx.calls).toEqual([]);
+  });
+});
+
+// R6 (Dec 9, Heston: "download links that are live need to remain unaffected"): what the portal remembers by its
+// Dropbox path follows a renamed or moved folder, from either side.
+describe("R6: download links and originals keep pointing at the files", () => {
+  test("R6.1 a project renamed on the portal: its final files, a version's original and the drop list follow the folder", async () => {
+    const { t, me } = await setup();
+    fakeDropbox();
+    const pid = await me.mutation(api.library.createProject, { name: "UTT Promo", client: "United Turf & Track" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: pid, title: "Promo" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const ids = await t.run(async (ctx) => {
+      const ver = await ctx.db.insert("versions", { videoId: vid, number: 1, status: "ready", bunnyGuid: "g", fileName: "promo.mov", fileSize: 10, startTimecode: "01:00:00:00", createdAt: 1, dropboxPath: "/Clients/United Turf & Track/UTT Promo/Promo/promo.mov" } as never);
+      const final = await ctx.db.insert("deliveryFiles", { projectId: pid, kind: "dropbox", dropboxPath: "/clients/united turf & track/utt promo/finals/master.mov", name: "master.mov", note: "Dropbox", createdAt: 1 } as never);
+      const drop = await ctx.db.insert("dropFiles", { pathLower: "/clients/united turf & track/utt promo/promo/promo.mov", pathDisplay: "/Clients/United Turf & Track/UTT Promo/Promo/promo.mov", rev: "r1", size: 10, status: "imported", versionId: ver, firstSeenAt: 1, lastChangeAt: 1, checks: 0 });
+      const other = await ctx.db.insert("deliveryFiles", { projectId: pid, kind: "dropbox", dropboxPath: "/clients/united turf & track/utt promo 2/x.mov", name: "x.mov", note: "Dropbox", createdAt: 1 } as never);
+      return { ver, final, drop, other };
+    });
+    await me.mutation(api.library.renameProject, { projectId: pid, name: "UTT Promo 2026" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const after = await t.run(async (ctx) => ({ ver: (await ctx.db.get(ids.ver))!.dropboxPath, final: (await ctx.db.get(ids.final))!.dropboxPath, drop: (await ctx.db.get(ids.drop))!.pathLower, other: (await ctx.db.get(ids.other))!.dropboxPath }));
+    expect(after).toEqual({
+      ver: "/clients/united turf & track/utt promo 2026/Promo/promo.mov",
+      final: "/clients/united turf & track/utt promo 2026/finals/master.mov",
+      drop: "/clients/united turf & track/utt promo 2026/promo/promo.mov",
+      other: "/clients/united turf & track/utt promo 2/x.mov", // a folder that only starts the same isn't touched
+    });
+    // When Dropbox then reports the file at its new path, it isn't a new render.
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ pathLower: after.drop!, pathDisplay: "/Clients/United Turf & Track/UTT Promo 2026/Promo/promo.mov", rev: "r1", size: 10 }] })).toBe(0);
+    expect((await t.run((ctx) => ctx.db.query("dropFiles").collect())).length).toBe(1);
+  }, 20_000);
+
+  test("R6.2 a project's folder renamed in Dropbox: the same", async () => {
+    const { t } = await setup(true, false);
+    await t.mutation(internal.dropbox.recordFolders, { folders: [{ pathLower: "/projects/utt internal preview", pathDisplay: "/Projects/UTT Internal Preview", id: "id:p" }, { pathLower: "/projects/utt internal preview/cut", pathDisplay: "/Projects/UTT Internal Preview/Cut", id: "id:v" }], gone: [] });
+    const ids = await t.run(async (ctx) => {
+      const p = (await ctx.db.query("projects").first())!, vid = (await ctx.db.query("videos").first())!;
+      const ver = await ctx.db.insert("versions", { videoId: vid._id, number: 1, status: "ready", bunnyGuid: "g", fileName: "cut.mov", fileSize: 10, startTimecode: "01:00:00:00", createdAt: 1, dropboxPath: "/Projects/UTT Internal Preview/Cut/cut.mov" } as never);
+      const final = await ctx.db.insert("deliveryFiles", { projectId: p._id, kind: "dropbox", dropboxPath: "/projects/utt internal preview/master.mov", name: "master.mov", note: "Dropbox", createdAt: 1 } as never);
+      return { ver, final };
+    });
+    await t.mutation(internal.dropbox.recordFolders, { folders: [{ pathLower: "/projects/utt preview", pathDisplay: "/Projects/UTT Preview", id: "id:p" }], gone: ["/projects/utt internal preview"] });
+    expect(await t.run(async (ctx) => [(await ctx.db.get(ids.ver))!.dropboxPath, (await ctx.db.get(ids.final))!.dropboxPath])).toEqual(["/projects/utt preview/Cut/cut.mov", "/projects/utt preview/master.mov"]);
   });
 });
 

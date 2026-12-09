@@ -14,13 +14,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { nameKey } from "./lib/names";
 import { folderNameError, projectFolderName, safeFolderName } from "./lib/dropboxPath";
 import { dbx, DropboxError } from "./dropbox";
+import { repathStored } from "./lib/dropboxRepath";
 
 const kindArg = v.union(v.literal("client"), v.literal("project"), v.literal("video"));
 export type FolderKind = "client" | "project" | "video";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Is this business's Dropbox connected? (Without it, names are free and nothing is pushed.) */
-export const dropboxOn = async (ctx: QueryCtx) => !!(await ctx.db.query("dropbox").first());
+/** Is this business's Dropbox connected with "Folders follow the portal" switched on (Settings › Dropbox)? Without
+ *  it names are free and the portal never makes, renames or moves anything in Dropbox. */
+export const dropboxOn = async (ctx: QueryCtx) => !!(await ctx.db.query("dropbox").first())?.twoWay;
 
 /**
  * Why a new name can't be used while Dropbox is connected, or null. The folder has to be able to carry the name, and
@@ -104,6 +106,7 @@ export const linked = internalMutation({
     const old = row.dropboxFolder;
     await ctx.db.patch(row._id as never, { dropboxFolder: a.folder, ...(a.dropboxId ? { dropboxId: a.dropboxId } : {}) } as never);
     if (old && old !== a.folder) {
+      await repathStored(ctx, old, a.folder); // download links and the drop list keep pointing at the files
       const inside = (f: string | undefined) => (f && f.startsWith(old + "/") ? a.folder + f.slice(old.length) : null);
       if (a.kind === "client") for (const p of await ctx.db.query("projects").collect()) { const to = inside(p.dropboxFolder); if (to) await ctx.db.patch(p._id, { dropboxFolder: to }); }
       if (a.kind !== "video") for (const x of await ctx.db.query("videos").collect()) { const to = inside(x.dropboxFolder); if (to) await ctx.db.patch(x._id, { dropboxFolder: to }); }

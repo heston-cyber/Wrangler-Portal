@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Check, Copy, ListOrdered, Plus, RotateCw, Rows3, Search, TriangleAlert, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { shortTitleError, shortTitleFrom } from "../../../convex/lib/register";
+import { REGISTER_ON, shortTitleError, shortTitleFrom } from "../../../convex/lib/register";
 import { SettingsFrame, SetHead } from "../settings/Frame";
 import { Icon } from "../../ui/Icon";
 import { Button, EmptyState } from "../../ui/wp";
@@ -225,7 +225,7 @@ function RegisterFlagged({ file, videos, show, onClose }: { file: { _id: Id<"dro
   );
 }
 
-type Made = { videoId: Id<"videos">; numberText: string; fileName: string; project: string; client: string | null };
+type Made = { videoId: Id<"videos">; numberText: string; fileName: string; project: string; client: string | null; title: string };
 
 export function NewVideo({ onClose, show, projectId: initialProject }: { onClose: () => void; show: (m: string) => void; projectId?: Id<"projects"> }) {
   const overview = useQuery(api.library.overview);
@@ -251,14 +251,15 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
     e.preventDefault();
     setError(null);
     if (!title.trim()) { setError("Give the video a title."); return; }
-    if (shortBad) { setError(shortBad); return; }
+    if (REGISTER_ON && shortBad) { setError(shortBad); return; }
     if (isNew && !newName.trim()) { setError("Name the new project."); return; }
     setBusy(true);
     try {
+      const st = REGISTER_ON ? { shortTitle } : {}; // paused: the backend makes one quietly from the title
       const r = await create(isNew
-        ? { title, shortTitle, projectName: newName, jobNumber: job || undefined, client: client.trim() || undefined }
-        : { title, shortTitle, projectId: chosen as Id<"projects"> });
-      setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.project, client: r.client });
+        ? { title, ...st, projectName: newName, jobNumber: job || undefined, client: client.trim() || undefined }
+        : { title, ...st, projectId: chosen as Id<"projects"> });
+      setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.projectFolder || r.project, client: r.client, title: title.trim() });
     } catch (err) {
       setError(errText(err));
     } finally { setBusy(false); }
@@ -271,20 +272,37 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
         <div style={{ display: "grid", gap: 18 }}>
           <div className="dhead">
             <div style={{ display: "grid", gap: 6 }}>
-              <span className="eyebrow">Registered</span>
-              <h2 className="headline"><span className="mono">{made.numberText}</span>. <span className="rest">Render v1 with this name.</span></h2>
+              <span className="eyebrow">{REGISTER_ON ? "Registered" : "Video made"}</span>
+              {REGISTER_ON
+                ? <h2 className="headline"><span className="mono">{made.numberText}</span>. <span className="rest">Render v1 with this name.</span></h2>
+                : <h2 className="headline">{made.title}. <span className="rest">Render v1 into its folder.</span></h2>}
             </div>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
           </div>
-          <div className="keyline rect">
-            <span className="rlabel">File name (and Resolve timeline name)</span>
-            <FileName name={`${made.fileName}.mp4`} show={show} />
-          </div>
-          <ul className="caption secondary madelist">
-            <li>Name the Resolve timeline <code className="mono">{made.fileName}</code>.</li>
-            <li>Render with the <b>Wrangler Review</b> preset that fits the timeline (16x9, Scope or Vertical).</li>
-            <li>Save it in Dropbox › <code className="mono">{folder}</code> (any folder inside the drop folder works: the number puts it on this video).</li>
-          </ul>
+          {REGISTER_ON ? (
+            <>
+              <div className="keyline rect">
+                <span className="rlabel">File name (and Resolve timeline name)</span>
+                <FileName name={`${made.fileName}.mp4`} show={show} />
+              </div>
+              <ul className="caption secondary madelist">
+                <li>Name the Resolve timeline <code className="mono">{made.fileName}</code>.</li>
+                <li>Render with the <b>Wrangler Review</b> preset that fits the timeline (16x9, Scope or Vertical).</li>
+                <li>Save it in Dropbox › <code className="mono">{folder}</code> (any folder inside the drop folder works: the number puts it on this video).</li>
+              </ul>
+            </>
+          ) : (
+            <>
+              <div className="keyline rect">
+                <span className="rlabel">Its folder in Dropbox (made within a minute)</span>
+                <FileName name={`${folder}${made.title}/`} show={show} />
+              </div>
+              <ul className="caption secondary madelist">
+                <li>Render with the <b>Wrangler Review</b> preset that fits the timeline (16x9, Scope or Vertical).</li>
+                <li>Save the file in that folder under any name: each file saved there is the video's next version.</li>
+              </ul>
+            </>
+          )}
           <div className="dfoot">
             <button className="btn" onClick={onClose}>Done</button>
             <button className="btn primary" onClick={() => { onClose(); navigate(`/v/${made.videoId}`); }}><Check size={15} />Open the video</button>
@@ -299,19 +317,21 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
       <form onSubmit={submit} style={{ display: "grid", gap: 18 }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}>
-            <span className="eyebrow">Register</span>
-            <h2 className="headline">New video. <span className="rest">It gets the next number and its file name.</span></h2>
+            <span className="eyebrow">{REGISTER_ON ? "Register" : "Review"}</span>
+            <h2 className="headline">New video. <span className="rest">{REGISTER_ON ? "It gets the next number and its file name." : "It gets its own folder in Dropbox to render into."}</span></h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         <div className="row2">
           <label className="field"><span className="label">Title</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="LC Arizona" autoFocus /></label>
-          <label className="field">
-            <span className="label">Short title (file names)</span>
-            <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LCArizona" spellCheck={false} aria-invalid={Boolean(shortBad)} />
-          </label>
+          {REGISTER_ON && (
+            <label className="field">
+              <span className="label">Short title (file names)</span>
+              <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LCArizona" spellCheck={false} aria-invalid={Boolean(shortBad)} />
+            </label>
+          )}
         </div>
-        <p className="caption secondary" style={{ margin: "-8px 0 0" }}>First file: <code className="mono">NNNNN_{shortTitle || "ShortTitle"}_v1.mp4</code></p>
+        {REGISTER_ON && <p className="caption secondary" style={{ margin: "-8px 0 0" }}>First file: <code className="mono">NNNNN_{shortTitle || "ShortTitle"}_v1.mp4</code></p>}
         <label className="field">
           <span className="label">Project</span>
           <select className="input" value={chosen} onChange={(e) => setProjectId(e.target.value)}>
@@ -335,7 +355,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot">
           <button className="btn" type="button" onClick={onClose}>Cancel</button>
-          <button className="btn primary" type="submit" disabled={busy}><Plus size={15} />{busy ? "Registering…" : "Register video"}</button>
+          <button className="btn primary" type="submit" disabled={busy}><Plus size={15} />{REGISTER_ON ? (busy ? "Registering…" : "Register video") : busy ? "Making…" : "Make video"}</button>
         </div>
       </form>
     </Modal>

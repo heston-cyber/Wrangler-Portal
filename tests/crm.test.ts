@@ -196,7 +196,7 @@ describe("D56 a lead's company at its first estimate", () => {
 
 // Nov 19 (Heston, "take care of them"): Clients › the company › Rename takes a website lead's "(website lead)" tag off.
 describe("Renaming a client", () => {
-  test("its people, projects, shares and invoices stay with it; a taken or lookalike name is refused; a Dropbox client is renamed here too", async () => {
+  test("its people, projects, shares and invoices stay with it; a taken or lookalike name is refused; a Dropbox client renames by its folder", async () => {
     const w = await world();
     const dealId = await w.t.run((ctx) => ctx.db.insert("deals", { businessId: w.A, title: "Lead", stage: "lead", source: "website", lead: { name: "Dana Fox", email: "dana@okie.example", company: "Okie Roasters", fields: [], at: 0 }, history: [], createdAt: 0, updatedAt: 0 } as never)) as Id<"deals">;
     await w.heston.mutation(api.crm.saveEstimate, { dealId, title: "Brand film", scope: "", input: { unit: "days", amount: 1 } });
@@ -215,10 +215,10 @@ describe("Renaming a client", () => {
     for (const taken of ["Harbor Coffee", "harbor  coffee", "Hаrbor Coffee", "Harbor​ Coffee"]) {
       await expect(w.heston.mutation(api.library.renameClient, { clientId: c._id, name: taken })).rejects.toThrow(/already a client called/);
     }
-    // Dec 9 (Heston): a client that follows a Dropbox folder can be renamed here too; its folder is renamed with it
-    // (tests/dropboxOut.test.ts R4.2). It used to be refused and renamed in Dropbox only.
+    // A client that follows a Dropbox folder is renamed there (with "Folders follow the portal" on, Dec 9, it's renamed
+    // here and the folder follows: tests/dropboxOut.test.ts R4.2).
     await w.t.run((ctx) => ctx.db.patch(w.harbor, { dropboxFolder: "/clients/harbor coffee" } as never));
-    expect(await w.heston.mutation(api.library.renameClient, { clientId: w.harbor, name: "Harbor & Co" })).toBe("Harbor & Co");
+    await expect(w.heston.mutation(api.library.renameClient, { clientId: w.harbor, name: "Harbor & Co" })).rejects.toThrow(/Dropbox/);
     // A client can't rename their company this way; another business's owner can't see it.
     await expect(w.maya.mutation(api.library.renameClient, { clientId: c._id, name: "Mine now" })).rejects.toThrow();
     await expect(w.boss.mutation(api.library.renameClient, { clientId: c._id, name: "Mine now" })).rejects.toThrow(/isn't here/);

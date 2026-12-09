@@ -91,8 +91,9 @@ export const overview = query({
 // "New client": a client with no projects yet. A name already used by a client (made here or on a project) is refused.
 /** Nov 19 (Heston, "take care of them"): rename a client company (Clients › the company › Rename). Used to take the
  *  "(website lead)" tag off a lead's company once Heston knows it's real. Refuses a name another company has (lookalikes
- *  included: several parts of the site pick a company by name). Dec 9: a company that follows a Dropbox folder has its
- *  folder renamed with it (until then it could only be renamed in Dropbox). Its projects and client shares follow by id. */
+ *  included: several parts of the site pick a company by name). A company that follows a Dropbox folder is renamed by
+ *  renaming the folder, unless "Folders follow the portal" is on (Dec 9): then its folder is renamed with it. Its
+ *  projects and client shares follow by id. */
 export const renameClient = mutation({
   args: { clientId: v.string(), name: v.string() },
   handler: async (ctx, a) => {
@@ -104,8 +105,13 @@ export const renameClient = mutation({
     if (name.length < 2) throw new ConvexError("Give the client a name.");
     if (nameKey(name) === "no client") throw new ConvexError("Pick another name.");
     if (name === c.name) return name;
-    // Dec 9 (Heston): the folder follows the portal now (it used to be the other way only), so the name has to fit one.
-    if (c.dropboxFolder) { const bad = await folderNameProblem(ctx, "client", { name, selfId: c._id }); if (bad) throw new ConvexError(bad); }
+    // Dec 9 (Heston): with "Folders follow the portal" on, the folder is renamed with the client (the name has to fit
+    // one). With it off, as before: the folder sync would put the old name back, so it's renamed in Dropbox.
+    if (c.dropboxFolder) {
+      if (!(await dropboxOn(ctx))) throw new ConvexError("This client follows its Dropbox folder. Rename the folder in Dropbox (Clients), and the portal follows within a minute. Or turn on Folders follow the portal in Settings › Dropbox.");
+      const bad = await folderNameProblem(ctx, "client", { name, selfId: c._id });
+      if (bad) throw new ConvexError(bad);
+    }
     const key = nameKey(name);
     const others = (await ctx.db.query("clients").collect()).filter((x) => x._id !== c._id && nameKey(x.name) === key);
     const onProjects = (await ctx.db.query("projects").collect()).some((p) => p.clientId !== c._id && nameKey(p.client ?? "") === key);

@@ -18,6 +18,8 @@ import { signUrl } from "./lib/media";
 import { NEW_VERSION_DELAY_MS } from "./emails";
 import { mayMoveProject, moveProjectByName, moveProjectCore } from "./homes";
 import { pushFolder } from "./dropboxOut";
+import { repathStored } from "./lib/dropboxRepath";
+import { audit } from "./lib/audit";
 import { moveVideoCore } from "./library";
 import { SITE, SITE_SLASH } from "./lib/site";
 import { businessFor, defaultBusiness } from "./lib/business";
@@ -81,6 +83,7 @@ export const status = query({
       // Dec 9: folders the portal couldn't bring into step in Dropbox, and moves made in Dropbox that wait for a yes.
       outOfStep: (conn?.outErrors ?? []).map((e) => ({ kind: e.kind, id: e.id, name: e.name, text: e.text, at: e.at })),
       moveAsks: conn ? await moveAsks(ctx) : [],
+      twoWay: !!conn?.twoWay,
     };
   },
 });
@@ -99,6 +102,20 @@ async function moveAsks(ctx: QueryCtx) {
   }
   return out.sort((a, b) => b.at - a.at);
 }
+
+/** Settings › Dropbox: "Folders follow the portal". Off, the portal never makes, renames or moves a folder in Dropbox
+ *  (renders are still picked up from video folders, and folders made or moved in Dropbox are still followed). */
+export const setTwoWay = mutation({
+  args: { on: v.boolean() },
+  handler: async (ctx, { on }) => {
+    await requireOwner(ctx);
+    const conn = await ctx.db.query("dropbox").first();
+    if (!conn) throw new ConvexError("Connect Dropbox first.");
+    await ctx.db.patch(conn._id, { twoWay: on });
+    await audit(ctx, { kind: "settings", text: `turned ${on ? "on" : "off"} "Folders follow the portal" for Dropbox`, where: "Settings › Dropbox", link: "/settings/dropbox" });
+    return on;
+  },
+});
 
 /** Settings › Dropbox: try a folder the portal couldn't rename, move or make again. */
 export const retryFolder = mutation({
@@ -532,6 +549,7 @@ export const recordFolders = internalMutation({
     // Dec 9: a project's folder went somewhere else (renamed, or its client's folder was): its videos' folders went too.
     const repathVideos = async (projectId: Id<"projects">, oldFolder: string, newFolder: string) => {
       if (oldFolder === newFolder) return;
+      await repathStored(ctx, oldFolder, newFolder); // final files, originals and the drop list keep pointing at the files
       for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
         if (vid.dropboxFolder && vid.dropboxFolder.startsWith(oldFolder + "/")) await ctx.db.patch(vid._id, { dropboxFolder: newFolder + vid.dropboxFolder.slice(oldFolder.length) });
       }
@@ -627,6 +645,7 @@ export const recordFolders = internalMutation({
       if (!project) return;
       const base = (path: string) => path.split("/").pop() ?? "";
       const moveTo = async (vid: Doc<"videos">, old: string | undefined) => {
+        if (old) await repathStored(ctx, old, vp.folder);
         const patch: Record<string, unknown> = { dropboxFolder: vp.folder, ...(id ? { dropboxId: id } : {}) };
         if (!old || nameKey(base(old)) !== nameKey(base(vp.folder))) patch.title = vp.video.slice(0, 200);
         if (vid.projectId !== project._id) {
@@ -719,7 +738,7 @@ export const sync = internalAction({
         await ctx.runMutation(internal.dropbox.patchConnection, { patch: { idsAt: Date.now() } });
       }
       // "Make the folders" (Heston): once, the videos already on the portal get their folders (see dropboxOut.ts).
-      if (conn.cursor && !conn.foldersMadeAt) {
+      if (conn.cursor && conn.twoWay && !conn.foldersMadeAt) {
         await ctx.runMutation(internal.dropbox.patchConnection, { patch: { foldersMadeAt: Date.now() } }); // started: never twice
         await ctx.scheduler.runAfter(5000, internal.dropboxOut.makeAll, {});
       }
@@ -881,6 +900,12 @@ export const folderTarget = internalMutation({
         video = (await ctx.db.get(made.videoId))!;
       }
     }
+    // The same render again (its folder was renamed or it was dragged around, and Dropbox's id didn't carry over):
+    // never a second version of it, and no "new cut" email.
+    // (The same path saved again is a new render: Dropbox only reports that when what's in the file changed.)
+    const twin = (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", video!._id)).collect()).find((x) => x.fileName === fileName && x.fileSize === f.size && x.status !== "failed");
+    const twinAt = twin ? await ctx.db.query("dropFiles").withIndex("by_version", (q) => q.eq("versionId", twin._id)).first() : null;
+    if (twin && twinAt?.pathLower !== f.pathLower) return { ok: false, reason: `Already on the portal as v${twin.number} (the same file, moved).` };
     return { ok: true, videoId: video._id, projectId: video.projectId, version: versionInName(fileName) };
   },
 });

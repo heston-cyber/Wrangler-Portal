@@ -34,7 +34,7 @@ import { Menu, MenuItem, MenuLabel, MenuSep, Modal, Spinner, useContextMenu, use
 import { revealInFinder } from "../../lib/finder";
 import { Button, ButtonLink, DialogHeader, EmptyState } from "../../ui/wp";
 import { FileName, copyText } from "./Register";
-import { shortTitleFrom } from "../../../convex/lib/register";
+import { REGISTER_ON, shortTitleFrom } from "../../../convex/lib/register";
 import { RenameVideo } from "./RenameVideo";
 import { FinalBadge } from "./VideoRows";
 import { ApproveFinal } from "./ApproveFinal";
@@ -784,7 +784,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
         {data.project && (owner
           ? <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(`/projects/${data.project._id}`)} onContextMenu={(e) => revealMenu(e, data.projectFolder, "this project's folder")}>{projectLabel(data.project)}</a><Sep /></span>
           : <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)}>{projectLabel(data.project)}</a><Sep /></span>)}
-        {data.number && <span className="chip num mono hide-sm" title="Register number">{String(data.number).padStart(5, "0")}</span>}
+        {REGISTER_ON && data.number && <span className="chip num mono hide-sm" title="Register number">{String(data.number).padStart(5, "0")}</span>}
         <span className="here" onContextMenu={owner ? (e) => revealMenu(e, versionPath, "this video") : undefined}>{data.title}</span>
         <FinalBadge final={data.final} />
         {owner && verApprovals.length > 0 && <span className="wp-status success hide-sm" title={verApprovals.map((a) => `${a.name} · ${new Date(a.at).toLocaleString()}`).join("\n")}>Approved by {verApprovals.map((a) => a.name).join(", ")} · v{version!.number}</span>}
@@ -803,7 +803,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           <MenuItem icon={<Share2 size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>
           <MenuItem icon={<Upload size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>
           <MenuItem icon={<Pencil size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
-          {!data.number && <MenuItem icon={<ListOrdered size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
+          {REGISTER_ON && !data.number && <MenuItem icon={<ListOrdered size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
           {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<CircleCheckBig size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}
           {data.nextFileName && <MenuItem icon={<Copy size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>}
           <MenuItem icon={<Timer size={16} />} onSelect={() => setDialog("starttc")} disabled={!version}>Start timecode…</MenuItem>

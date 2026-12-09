@@ -357,6 +357,13 @@ describe("R2: a file in a video's folder is that video's next version", () => {
     expect(rows.map((r) => [r.pathDisplay, r.status])).toEqual([[now, "imported"]]);
     expect((await t.run((ctx) => ctx.db.query("versions").first()))!.dropboxPath).toBe(now);
     expect(await versions(t, videoId)).toEqual([1]);
+    // With no id to go by (a file from before ids were kept): the same name and size in the same video's folder is the
+    // same render, so it's never imported a second time and no "new cut" email goes out.
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days/Spirit Intro 2026")], gone: ["/projects/26122 spirit days/spirit intro"] });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("dropFiles").collect()) await ctx.db.delete(r._id); });
+    const again = await inFolder(t, now, file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: again })).result).toMatch(/^skipped: Already on the portal as v1/);
+    expect(await versions(t, videoId)).toEqual([1]);
     // The same id with different content at a new path IS a new render (a copy that was re-exported).
     expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F("/Projects/26122 Spirit Days/Spirit Intro 2026/cut b.mp4"), rev: "r9", size: file.length + 1, id: "id:file1", contentHash: "h2" }] })).toBe(1);
   }, 20_000);

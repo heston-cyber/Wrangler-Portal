@@ -1,7 +1,7 @@
 // Settings › Dropbox drop folder: connect, see recent drops, and how to render into it.
 import { DEFAULT_ROOT, dropboxRoot, setDropboxRoot } from "../../lib/finder";
 import { useEffect, useState } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { ArrowUpRight, FolderInput, RotateCw } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { ago } from "../../lib/format";
@@ -17,14 +17,25 @@ const STATUS: Record<string, string> = {
   failed: "Failed",
   flagged: "Needs a new name",
 };
+const KIND: Record<string, string> = { client: "Client", project: "Project", video: "Video" };
 
 export function DropboxSettings({ show }: { show: (m: string) => void }) {
   const s = useQuery(api.dropbox.status, {});
   const authUrl = useAction(api.dropbox.authUrl);
   const disconnect = useAction(api.dropbox.disconnect);
   const syncNow = useAction(api.dropbox.syncNow);
+  const retryFolder = useMutation(api.dropbox.retryFolder);
+  const answerMove = useMutation(api.dropbox.answerMove);
+  const setTwoWay = useMutation(api.dropbox.setTwoWay);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [answering, setAnswering] = useState<string | null>(null);
+  const answer = async (m: { kind: "project" | "video"; id: string; name: string }, yes: boolean) => {
+    setAnswering(m.id);
+    try { await answerMove({ kind: m.kind, id: m.id, yes }); show(yes ? `${m.name} moved` : s?.twoWay ? `${m.name} stays; its folder is going back` : `${m.name} stays where it is on the portal`); }
+    catch (e) { show(errText(e)); }
+    finally { setAnswering(null); }
+  };
 
   // Back from Dropbox's approval page.
   useEffect(() => {
@@ -46,7 +57,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
     <>
       <div style={{ display: "grid", gap: 8 }} id="dropbox">
         <span className="eyebrow">Dropbox drop folder</span>
-        <h1 className="headline">Render straight to review. <span className="rest">A render saved in Dropbox with its register name becomes that video's next version.</span></h1>
+        <h1 className="headline">Render straight to review. <span className="rest">A render saved in a video's Dropbox folder becomes that video's next version.</span></h1>
       </div>
 
       <div className="panel">
@@ -74,6 +85,21 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
           </div>
         )}
         {s?.lastError && <div className="prow"><span className="pl error" style={{ fontSize: 13 }}>Last check failed: {s.lastError}</span></div>}
+        {s?.connected && (
+          <div className="prow">
+            <span className="pl">Folders follow the portal
+              <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>
+                {s.twoWay
+                  ? "On: a client, project or video renamed or moved here has its Dropbox folder renamed or moved, and new projects and videos get folders. Nothing in Dropbox is ever deleted."
+                  : "Off: the portal never makes, renames or moves a folder in Dropbox. Turning it on also makes a folder for every video already here (it adds folders; it moves and renames nothing)."}
+              </span>
+            </span>
+            <span className="pr">
+              <span className="rtag">{s.twoWay ? "On" : "Off"}</span>
+              <button className="btn sm" onClick={async () => { try { const on = await setTwoWay({ on: !s.twoWay }); show(on ? "On. Folders for the videos already here are being made." : "Off. The portal won't change folders in Dropbox."); } catch (e) { show(errText(e)); } }}>{s.twoWay ? "Turn off" : "Turn on"}</button>
+            </span>
+          </div>
+        )}
         <div className="prow">
           <span className="pl">Dropbox on this Mac <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>For Reveal in Finder (it copies the path for Finder's ⌘⇧G). Kept in this browser. To get it: in Finder, right-click your Dropbox folder, hold Option, choose Copy “Dropbox” as Pathname, and paste it here.</span></span>
           <span className="pr"><input className="input mono" style={{ minWidth: 260 }} defaultValue={dropboxRoot()} placeholder={DEFAULT_ROOT} aria-label="Dropbox folder on this Mac"
@@ -85,6 +111,39 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
           <span className="pr"><span className="rtag">{s?.transcripts ? "On" : "Off"}</span></span>
         </div>
       </div>
+
+      {s?.connected && s.moveAsks.length > 0 && (
+        <div className="panel">
+          <div className="prow"><span className="pl"><b>Moved in Dropbox</b> <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>These folders were moved to another client in Dropbox. The portal hasn't moved them yet: moving one lets the other client's people see its cuts.</span></span></div>
+          {s.moveAsks.map((m) => (
+            <div className="prow droprow" key={m.id}>
+              <span className="pl">
+                <b>{m.name}</b>
+                <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>{KIND[m.kind]} · from {m.from} to {m.to} · {ago(m.at)}</span>
+              </span>
+              <span className="pr">
+                <button className="btn sm" disabled={answering === m.id} onClick={() => void answer(m, false)}>{s.twoWay ? "Put the folder back" : "Leave it where it is here"}</button>
+                <button className="btn primary sm" disabled={answering === m.id} onClick={() => void answer(m, true)}>Move it</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {s?.connected && s.outOfStep.length > 0 && (
+        <div className="panel">
+          <div className="prow"><span className="pl"><b>Out of step with Dropbox</b> <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>The portal couldn't rename, move or make these folders. Nothing was lost; the portal's name stands.</span></span></div>
+          {s.outOfStep.map((e) => (
+            <div className="prow droprow" key={e.id}>
+              <span className="pl">
+                <b>{e.name}</b>
+                <span className="secondary error" style={{ display: "block", fontSize: 12.5 }}>{KIND[e.kind]} · {e.text} · {ago(e.at)}</span>
+              </span>
+              <span className="pr"><button className="btn sm" onClick={async () => { await retryFolder({ kind: e.kind, id: e.id }); show("Trying again"); }}><RotateCw size={14} />Try again</button></span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {s?.connected && (
         <div className="panel">
@@ -107,13 +166,14 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
       )}
 
       <div className="panel setup">
-        <div className="prow"><span className="pl"><b>How to render into it</b> <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>The file name decides the video. Folders make projects: <code className="mono">Clients/‹Client›/‹Project›/</code> or <code className="mono">Projects/‹Project›/</code>.</span></span></div>
+        <div className="prow"><span className="pl"><b>How to render into it</b> <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>The folder decides the video: <code className="mono">Clients/‹Client›/‹Project›/‹Video›/</code> or <code className="mono">Projects/‹Project›/‹Video›/</code>.</span></span></div>
         <ol className="steps">
-          <li>Get the name from the <b>Register</b>: <b>New video</b> for a new one (it gets the next number), or <b>Copy next render name</b> on a video, e.g. <code className="mono">00002_SpiritIntro_v1</code>. Name the Resolve timeline the same.</li>
-          <li>In Resolve's Deliver page, pick the <b>Wrangler Review</b> preset that fits (16x9, Scope or Vertical), set <b>Location</b> to <b>Apps › Wrangler Review</b> (any folder in it) and use that name for the file.</li>
+          <li>Every video has its own folder inside its project's folder. Make a folder in Dropbox and the video appears here (even empty); with <b>Folders follow the portal</b> on, a video made here gets its folder in Dropbox.</li>
+          <li>In Resolve's Deliver page, pick the <b>Wrangler Review</b> preset that fits (16x9, Scope or Vertical) and set <b>Location</b> to the video's folder. Any file name works: each file saved there is the video's next version. A name ending in <code className="mono">_v3</code> becomes version 3 when that number is free.</li>
           <li>A render made with a Wrangler Review preset plays on the site about a minute after Dropbox finishes, exactly as rendered. Anything else (ProRes, a .mov, an MP4 with the index at the end) is converted by Bunny first, which takes longer.</li>
-          <li>A name that isn't in the register, or a version that's already on the site, is flagged on the Register page with what to rename it. Nothing is guessed. Your original stays in Dropbox. A flagged render sitting in a project folder can be registered and imported from there in one go.</li>
-          <li>New folders make projects: <code className="mono">Clients › Floor Trader › Backrooms</code> makes the client and the project the minute the folder appears (even empty); <code className="mono">Projects › 26122 Spirit Days</code> makes a project with job 26122 and no client. Renaming a folder renames the project; deleting one never deletes anything here. Anything else at the top level is left alone.</li>
+          <li>A file that isn't directly inside a video's folder (loose in the project's folder, or in a folder deeper down) isn't picked up; Recent drops says why. Your original always stays in Dropbox.</li>
+          <li>Rename or move a folder in Dropbox and the portal follows within a minute. With <b>Folders follow the portal</b> on it works the other way too: rename or move a client, project or video here and its folder is renamed or moved. Download links keep working through a rename. The video's title on the portal is its name: a file's name never changes it. Deleting never crosses over, either way. A folder moved to another client waits above for your yes.</li>
+          <li>A project folder named <code className="mono">26122 Spirit Days</code> gives the project job 26122. Folders starting with <code className="mono">_</code> and anything else at the top level are left alone.</li>
         </ol>
       </div>
 

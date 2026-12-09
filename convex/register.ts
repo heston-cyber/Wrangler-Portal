@@ -105,7 +105,8 @@ async function projectFor(ctx: MutationCtx, a: { projectId?: Id<"projects">; pro
 async function register(ctx: MutationCtx, a: { title: string; shortTitle?: string; projectId?: Id<"projects">; projectName?: string; jobNumber?: string; client?: string; noMove?: boolean }, team = false) {
   const title = clean(a.title, 160);
   if (!title) throw new ConvexError("Give the video a title.");
-  const shortTitle = (a.shortTitle ?? "").trim() || shortTitleFrom(title);
+  // Dec 9: with the register paused nobody types a short title; a title with nothing usable in it still makes a video.
+  const shortTitle = (a.shortTitle ?? "").trim() || shortTitleFrom(title) || "Video";
   const bad = shortTitleError(shortTitle);
   if (bad) throw new ConvexError(bad);
   const projectId = await projectFor(ctx, a, team);
