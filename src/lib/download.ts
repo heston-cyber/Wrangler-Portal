@@ -50,6 +50,46 @@ async function pump(url: string, onChunk: (c: Uint8Array) => Promise<void>, onBy
 const MIME: Record<string, string> = { mp4: "video/mp4", m4v: "video/x-m4v", mov: "video/quicktime", mxf: "application/mxf", mkv: "video/x-matroska", avi: "video/x-msvideo", webm: "video/webm" };
 const mimeOf = (name: string) => MIME[(/\.([A-Za-z0-9]+)$/.exec(name)?.[1] ?? "").toLowerCase()] ?? "application/octet-stream";
 
+// Dec 9 (Heston: "The download fails on iPhone Chrome"). Without the save box (every iPhone browser, Safari, Firefox,
+// older Android Chrome) the bytes can only be gathered in memory, and a phone can't hold a 1 GB cut: the tab dies.
+// Those browsers hand the file to their own download manager instead, which writes straight to storage.
+
+/** Can this browser stream a download to disk from the page (the save box)? */
+export const canStreamToDisk = () => typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
+
+/** A phone or tablet (an iPad says it's a Mac, but has a touch screen). */
+export const isHandheld = () => {
+  const n = navigator as Navigator & { maxTouchPoints?: number };
+  return /iPhone|iPad|iPod|Android/i.test(n.userAgent) || (/Macintosh/i.test(n.userAgent) && (n.maxTouchPoints ?? 0) > 1);
+};
+
+/** The most a page should gather in memory before handing a file over: little on a phone, more on a computer. */
+export const MEMORY_LIMIT = () => (isHandheld() ? 150e6 : 700e6);
+
+export type NativeLink = { url: string; attachment?: boolean };
+/**
+ * A download for a browser with no save box. A tab is opened at once (so the tap still counts), then:
+ *  - the link comes back as a real download: the tab is sent to it and the browser's download manager takes over;
+ *  - it doesn't, and the file is small enough: it's gathered here and saved, as before;
+ *  - it doesn't, and the file is big: the tab shows the file, to be saved from there.
+ * Returns what happened, for the message.
+ */
+export async function downloadWithoutSaveBox(link: () => Promise<NativeLink>, name: string, total: number | null, onProgress: (p: Progress) => void): Promise<"browser" | "saved" | "opened"> {
+  const tab = window.open("", "_blank");
+  try { tab?.document.write('<meta name="viewport" content="width=device-width"><p style="font:16px -apple-system,system-ui,sans-serif;padding:24px;color:#444">Starting your download… You can close this tab once it has started.</p>'); } catch { /* the tab is fine without the words */ }
+  let got: NativeLink;
+  try { got = await link(); } catch (e) { tab?.close(); throw e; }
+  const go = (url: string) => { if (tab && !tab.closed) tab.location.replace(url); else window.location.assign(url); };
+  if (got.attachment) { go(got.url); return "browser"; }
+  if (total !== null && total > 0 && total <= MEMORY_LIMIT()) {
+    tab?.close();
+    await downloadOne(got.url, name, total, onProgress);
+    return "saved";
+  }
+  go(got.url);
+  return "opened";
+}
+
 /** Saves one file. `onProgress` gets bytes so far and the total when known. Returns false when the user cancelled the save box. */
 export async function downloadOne(url: string | (() => Promise<string>), name: string, total: number | null, onProgress: (p: Progress) => void): Promise<boolean> {
   let sink: Sink;

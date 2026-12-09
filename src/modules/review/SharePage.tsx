@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, downloadOne, downloadZip, type Progress } from "../../lib/download";
+import { bytesText, canStreamToDisk, downloadOne, downloadWithoutSaveBox, downloadZip, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -52,7 +52,15 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const linkFor = (versionId: string) => async () => (await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) } })).url;
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
-    try { const ok = await downloadOne(linkFor(f.versionId), f.name, f.bytes, setBusy); if (ok) show("Downloaded"); }
+    try {
+      // Dec 9: no save box (phones, Safari, Firefox): the browser's own download manager takes the file.
+      if (!canStreamToDisk()) {
+        const how = await downloadWithoutSaveBox(async () => await downloadLink({ versionId: f.versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, attach: true }), f.name, f.bytes, setBusy);
+        show(how === "browser" ? "Your browser is downloading it. Look in its downloads." : how === "saved" ? "Downloaded" : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
+        return;
+      }
+      const ok = await downloadOne(linkFor(f.versionId), f.name, f.bytes, setBusy); if (ok) show("Downloaded");
+    }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }
