@@ -71,9 +71,10 @@ test("D152.1 the page says what Download gives (type, size, a name from the titl
   const token = await w.share(true);
   const vid = (await w.t.query(api.library.video, { videoId: w.ids.video, share: guest(token) }))!;
   const by = (n: number) => vid.versions.find((v) => v.number === n)!.download;
-  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov" });
-  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4" });
-  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4" }); // the upload's own name is never shown (L2)
+  // Dec 9: `hd` says a 1080p copy can be picked instead of the original (D152.7).
+  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true });
+  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false });
+  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false }); // the upload's own name is never shown (L2)
   const open = JSON.stringify(await w.t.query(api.shares.open, { token }));
   expect(open).not.toContain("/original");
   expect(open).not.toContain("upload.mov");
@@ -138,3 +139,35 @@ test("D152.5 final files: the same file; a Bunny link ends with the delivery win
   expect(await w.t.query(internal.projects.versionExt, { versionId: w.ids.v1 })).toBe("mov");
   expect(await w.t.query(internal.projects.versionExt, { versionId: w.ids.v2 })).toBe("mp4");
 });
+
+// Dec 9 (Heston: "when downloads are enabled, you can choose what quality to download" · "Original (4k) and 1080p.
+// That's it."). 1080p is offered only when the portal holds a 1080p copy that isn't the original itself.
+test("D152.7 a 1080p copy can be picked instead of the original, by the same check; never where the original is the 1080p copy", async () => {
+  const w = await setup();
+  process.env.BUNNY_SCRUB_CDN = "vz-scrub.b-cdn.net";
+  const share = guest(await w.share(true));
+  // v1 (a master in Dropbox, with a 1080p MP4 copy): either.
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "1080p" })).toEqual({ url: `https://${STREAM}/guid-1/play_1080p.mp4`, name: "4MLC_26_v1_1080p.mp4", fallback: false });
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "original" })).toMatchObject({ url: "https://dl.dropboxusercontent.com/master.mov", name: "4MLC_26_v1.mov" });
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share })).toMatchObject({ name: "4MLC_26_v1.mov" }); // as before when nothing is picked
+  // v3 (a browser upload whose download already is the 1080p copy) and v2 (a 1080p render): no second choice.
+  for (const versionId of [w.ids.v2, w.ids.v3]) await expect(w.t.action(api.library.downloadLink, { versionId, share, quality: "1080p" })).rejects.toThrow(/no 1080p copy/);
+  // A 4K render stored as it is, with its 1080p playback copy: either; the 1080p link is to that one file.
+  await w.t.run((ctx) => ctx.db.patch(w.ids.v2, { width: 4096, height: 1716, scrubGuid: "scrub-2", scrubStatus: "ready", scrubHeights: [360, 1080] } as never));
+  expect((await w.t.query(api.library.video, { videoId: w.ids.video, share }))!.versions.find((v) => v.number === 2)!.download).toMatchObject({ hd: true, name: "4MLC_26_v2.mp4" });
+  process.env.BUNNY_STREAM_TOKEN_KEY = "test-key";
+  const hd = await w.t.action(api.library.downloadLink, { versionId: w.ids.v2, share, quality: "1080p" });
+  expect(hd.name).toBe("4MLC_26_v2_1080p.mp4");
+  expect(hd.url).toMatch(/^https:\/\/vz-scrub\.b-cdn\.net\/scrub-2\/play_1080p\.mp4/);
+  expect(hd.url).not.toContain("token_path");
+  // The same gate as the original: downloads off, an off link, a stranger, another business.
+  const off = guest(await w.share(false));
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share: off, quality: "1080p" })).rejects.toThrow(/Downloads aren't on/);
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, quality: "1080p" })).rejects.toThrow(/Sign in first/);
+  await expect(w.boss.action(api.library.downloadLink, { versionId: w.ids.v1, quality: "1080p" })).rejects.toThrow();
+  // A link that shows only the latest version gives no 1080p of an older one.
+  const latestOnly = guest(await w.share(true, false));
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share: latestOnly, quality: "1080p" })).rejects.toThrow(/Downloads aren't on/);
+  delete process.env.BUNNY_SCRUB_CDN;
+});
+

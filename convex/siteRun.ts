@@ -113,7 +113,9 @@ export const change = rawInternalMutation({
     if (why) throw new ConvexError(`${why} Ask Heston, then site_ask.`);
     const seen: Outbound[] = [];
     const result = await act.fn._handler(recording(as as MutationCtx, seen), a);
-    if (seen.length) throw new ConvexError({ blocked: true, outbound: summarize(seen) });
+    // Dec 9: what this action is allowed to make directly (a plain review link) doesn't count; anything else still does.
+    const sent = seen.filter((o) => !(act.quiet ?? []).includes(o.what));
+    if (sent.length) throw new ConvexError({ blocked: true, outbound: summarize(sent) });
     return scrub(result ?? null, act.hide);
   },
 });

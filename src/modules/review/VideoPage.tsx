@@ -53,6 +53,12 @@ import { usePerms } from "../../lib/teamAccess";
 import { QUALITY_PREF_KEY, defaultQuality, noticeKey, noticeText, qualityOptions, switchTo, type QualityId } from "./player/quality";
 import { errText } from "../../lib/errText";
 
+/** "Original (1.2 GB)": the first choice in a download menu (Dec 9). */
+function originalLabel(d: { bytes: number | null }) {
+  const b = d.bytes ?? 0;
+  return b > 0 ? `Original (${b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`})` : "Original";
+}
+
 export default function VideoPage({ videoId, versionNumber, noteId }: { videoId: Id<"videos">; versionNumber: number | null; noteId: string | null }) {
   const viewer = useViewer();
   const shareArgs = useShareArgs();
@@ -658,14 +664,17 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   const canDownload = !!version?.download && (owner || viewer.downloads);
   // A plain link to another domain only plays the file, so it's fetched and saved here (lib/download), with progress.
   const [dl, setDl] = useState<{ pct: number } | null>(null);
-  async function downloadFile() {
+  // Dec 9 (Heston): Original, or the 1080p copy when there is one (version.download.hd).
+  async function downloadFile(quality: "original" | "1080p" = "original") {
     if (!version?.download || dl) return;
     const v = version;
-    let got: { url: string; fallback: boolean } | null = null;
-    const link = async () => { got = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs }); return got.url; };
+    const hd = quality === "1080p";
+    let got: { url: string; name: string; fallback: boolean } | null = null;
+    const link = async () => { got = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...(hd ? { quality } : {}) }); return got.url; };
     setDl({ pct: 0 });
     try {
-      const ok = await downloadOne(link, v.download!.name, v.download!.bytes ?? null, (p) => setDl({ pct: p.total ? Math.round((100 * p.done) / p.total) : 0 }));
+      const name = hd ? v.download!.name.replace(/\.[A-Za-z0-9]{2,5}$/, "_1080p.mp4") : v.download!.name;
+      const ok = await downloadOne(link, name, hd ? null : v.download!.bytes ?? null, (p) => setDl({ pct: p.total ? Math.round((100 * p.done) / p.total) : 0 }));
       const g = got as { url: string; fallback: boolean } | null;
       if (ok) showToast(g?.fallback ? "Downloaded the MP4 copy: the master isn't in Dropbox any more." : "Downloaded");
     } catch (e) {
@@ -774,7 +783,13 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           {viewer.kind === "client" && version && (viewer.canApprove || myApproval) && (myApproval
             ? <Button size="sm" disabled title={`You approved v${version.number}`}>Approved ✓</Button>
             : <Button variant="primary" size="sm" onClick={() => setApproving(true)}>Approve v{version.number}</Button>)}
-          {!owner && canDownload && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Download size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
+          {!owner && canDownload && !version?.download?.hd && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Download size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
+          {!owner && canDownload && version?.download?.hd && (
+            <Menu label="Download" trigger={(p) => <button {...p} className="btn sm" disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Download size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}>
+              <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")}>{originalLabel(version.download)}</MenuItem>
+              <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")}>1080p</MenuItem>
+            </Menu>
+          )}
           {!noNotes && <button className={`icon-btn md hide-sm${panel ? " on" : ""}`} onClick={openPanel} aria-label={panel ? "Hide panel" : "Show panel"} title={panel ? "Hide panel" : "Show panel"}><PanelRight size={16} /></button>}
         </>
       }>
@@ -792,16 +807,23 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
         {version && (noNotes ? <span className="chip" title="Version">v{version.number}</span> : <button className="chip" onClick={() => setPanel("versions")} title="Versions">v{version.number}{data.versions.length > 1 ? ` of ${data.versions.length}` : ""}</button>)}
         {st && <span className={`chip ${st.tone}`}>{st.busy && <Spinner />}{st.text}</span>}
         {tr?.busy && <span className="chip warn"><Spinner />{tr.text}</span>}
+        {owner && dl && <span className="chip"><Spinner />{dl.pct ? `Downloading ${dl.pct}%` : "Downloading…"}</span>}
         {!owner && viewer.can === "view" && <span className="chip fill hide-sm" title="This link is view only">View only</span>}
         {!owner ? (
           <Menu label="Options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Options"><Ellipsis size={16} /></button>}>
-            {canDownload && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile()}>Download this version</MenuItem>}
+            {canDownload && !version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile()}>Download this version</MenuItem>}
+            {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")}>Download · {originalLabel(version.download)}</MenuItem>}
+            {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")}>Download · 1080p</MenuItem>}
             <MenuItem icon={<Keyboard size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
           </Menu>
         ) : (
         <Menu label="Video options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Video options"><Ellipsis size={16} /></button>}>
           <MenuItem icon={<Share2 size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>
           <MenuItem icon={<Upload size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>
+          {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
+          {canDownload && !version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile()} disabled={!!dl}>Download this version</MenuItem>}
+          {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>Download · {originalLabel(version.download)}</MenuItem>}
+          {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>Download · 1080p</MenuItem>}
           <MenuItem icon={<Pencil size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
           {!data.number && <MenuItem icon={<ListOrdered size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
           {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<CircleCheckBig size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}

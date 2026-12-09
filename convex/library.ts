@@ -9,7 +9,7 @@ import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
-import { downloadFileUrl, downloadInfo, downloadName, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
+import { downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
 import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
@@ -277,7 +277,8 @@ export const video = query({
       out.push({
         ...slim,
         dropboxPath: owner ? x.dropboxPath ?? null : null,
-        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }) } : null,
+        // Dec 9: `hd` says a 1080p copy can be picked instead of the original.
+        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x) } : null,
         noteCount: notes.filter((n) => n.versionId === x._id).length,
         openCount: notes.filter((n) => n.versionId === x._id && n.status === "open").length,
         transcript: (trs.get(x._id) ?? null) as "pending" | "running" | "done" | "failed" | null,
@@ -668,9 +669,10 @@ export const versionsForStorage = internalQuery({
 
 /** May the caller download this version? Runs behind the business guard: the owner of its business, or a share that
  *  shows this version and allows downloads. Gives what the file is, never where it lives. */
+const qualityArg = v.optional(v.union(v.literal("original"), v.literal("1080p")));
 export const downloadCheck = query({
-  args: { versionId: v.id("versions"), share: shareArg },
-  handler: async (ctx, { versionId, share }) => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
+  handler: async (ctx, { versionId, share, quality }) => {
     const x = await ctx.db.get(versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) throw new ConvexError("That file isn't available.");
@@ -679,8 +681,19 @@ export const downloadCheck = query({
     if (!owner && (!access.share?.downloads || !(await versionShown(ctx, access.share, x)))) throw new ConvexError("Downloads aren't on for this link.");
     const d = downloadInfo(x);
     if (!d) throw new ConvexError("That file isn't ready yet.");
+    // Dec 9: the 1080p copy, by the same check as the original (downloads on, and this version shown).
+    if (quality === "1080p") {
+      if (!has1080Copy(x)) throw new ConvexError("There's no 1080p copy of this version. Download the original instead.");
+      return { from: "hd" as const, ext: "mp4", name: downloadName(x, "mp4", { owner, title: vid.title }).replace(/\.mp4$/, "_1080p.mp4") };
+    }
     return { from: d.from, ext: d.ext, name: downloadName(x, d.ext, { owner, title: vid.title }) };
   },
+});
+
+/** Trusted: the link to a version's 1080p copy (only after downloadCheck said yes). */
+export const downloadHd = internalQuery({
+  args: { versionId: v.id("versions") },
+  handler: async (ctx, { versionId }) => { const x = await ctx.db.get(versionId); return x ? await hd1080Url(x) : null; },
 });
 
 /** Trusted: where a version's file is (only after downloadCheck said yes). */
@@ -706,9 +719,14 @@ export const downloadSource = internalQuery({
 /** The link Download fetches: made per click, after the check. A master from Dropbox gets a 4-hour Dropbox link; if
  *  it isn't in Dropbox any more, the largest MP4 copy instead (and `fallback` says so). */
 export const downloadLink = action({
-  args: { versionId: v.id("versions"), share: shareArg },
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
   handler: async (ctx, a): Promise<{ url: string; name: string; fallback: boolean }> => {
     const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
+    if (c.from === "hd") {
+      const url: string | null = await ctx.runQuery(internal.library.downloadHd, { versionId: a.versionId });
+      if (!url) throw new ConvexError("That file isn't available.");
+      return { url, name: c.name, fallback: false };
+    }
     return await resolveDownload(ctx, a.versionId, c.name);
   },
 });

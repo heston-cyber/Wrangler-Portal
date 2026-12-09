@@ -86,6 +86,9 @@ export type Entry = {
   outside?: (ctx: QueryCtx, a: Args) => Promise<string | null>;
   /** Fields of the answer that never leave (beyond the W-9, tax, bank and secret ones every answer drops). */
   hide?: string[];
+  /** Dec 9: kinds of thing (the guard's own names, e.g. "Review link") this change may make directly, because the
+   *  owner asked for that. Anything else it would send still stops it. */
+  quiet?: string[];
   /** Never through the connector with these arguments (the reason). */
   refuse?: (a: Args) => string | null;
   /** Shown on the Confirm page: what this does beyond what's listed as sent. */
@@ -104,6 +107,19 @@ const get = async (ctx: QueryCtx, table: string, id: unknown) => {
   return nid ? ((await ctx.db.get(nid)) as Record<string, any> | null) : null;
 };
 /** Review H3: a board with people on it or its view link on is seen outside the business. */
+/** Dec 9: a change that opens a review link up further waits for a yes; one that only tightens it doesn't. */
+const shareLoosens = async (ctx: QueryCtx, a: Args) => {
+  const s = await get(ctx, "shares", a.shareId);
+  if (!s) return null;
+  const more: string[] = [];
+  if (a.access === "comment" && s.access !== "comment") more.push("people with it can leave notes");
+  if (a.downloads === true && !s.downloads) more.push("people with it can download the cuts");
+  if (a.allVersions === true && !s.allVersions) more.push("it shows every version, not just the latest");
+  if (a.passcode === null && s.passcodeHash) more.push("it no longer needs its passcode");
+  if (s.expiresAt && (a.expiresAt === null || (typeof a.expiresAt === "number" && a.expiresAt > (s.expiresAt as number)))) more.push("it stays open longer");
+  if (a.emailNewVersions === true && !s.emailNewVersions) more.push("the people on it get an email for each new cut");
+  return more.length ? `This opens the link up: ${more.join("; ")}.` : null;
+};
 const sharedBoard = async (ctx: QueryCtx, a: Args) => {
   const c = await get(ctx, "canvases", a.canvasId);
   if (!c) return null;
@@ -776,16 +792,22 @@ export const ACTIONS: Record<string, Entry> = {
   "testimonials.list": r("clients", testimonials.list, "Testimonials"),
   "testimonials.markRead": c("clients", testimonials.markRead, "Mark a testimonial read"),
   "testimonials.saveAgain": c("clients", testimonials.saveAgain, "Save a testimonial to the vault again"),
-  "shares.list": { ...r("clients", shares.list, "Review links (their addresses stay on the site)"), hide: ["url"] },
-  "shares.forTarget": { ...r("clients", shares.forTarget, "The review links for a client, project or video (their addresses stay on the site)"), hide: ["url"] },
+  // Dec 9 (the owner, "It's okay that they show" / "Direct"): a review link's address comes back, so Claude can hand it
+  // over to paste. Making a plain link, turning one off or on, tightening one and deleting one are direct; a link that
+  // emails people, and loosening a link, still ask. The passcode itself never comes back (only whether there is one).
+  "shares.list": r("clients", shares.list, "Review links, with their addresses (url) to hand over; never the passcode"),
+  "shares.forTarget": r("clients", shares.forTarget, "The review links for a client, project or video, with their addresses (url)"),
   "shares.activity": r("clients", shares.activity, "Who opened and watched a review link"),
-  "shares.create": ask("clients", shares.create, "Make a review link", "Whoever it's for (or anyone with the link) can open the cuts."),
-  "shares.update": ask("clients", shares.update, "Change a review link's access", "Who can comment or download, and which versions they see, changes at once."),
-  "shares.setOff": c("clients", shares.setOff, "Turn a review link off or on (on is an ask)", { askWhen: (a) => (a.off === false ? "Turning the link back on opens the cuts again to everyone it had." : null) }),
+  "shares.create": c("clients", shares.create, "Make a review link and get its address (url). who: \"link\" (anyone with the address) is direct; who: \"invited\" emails each person, so it's an ask", {
+    askWhen: (a) => (a.who === "invited" ? "Each person invited gets an email with the link." : null),
+    quiet: ["Review link"], // a link nobody has been sent reaches no one until the owner pastes it somewhere
+  }),
+  "shares.update": c("clients", shares.update, "Change a review link's access (tightening is direct; loosening is an ask)", { outside: shareLoosens }),
+  "shares.setOff": c("clients", shares.setOff, "Turn a review link off, or back on"),
   "shares.addMember": ask("clients", shares.addMember, "Add someone to a review link", "They get an email with the link."),
   "shares.resendInvite": ask("clients", shares.resendInvite, "Send a review link's email again", "They get the email again."),
   "shares.removeMember": ask("clients", shares.removeMember, "Take someone off a review link", "They lose the cuts at once."),
-  "shares.remove": del("clients", shares.remove, "Delete a review link (it stops working)"),
+  "shares.remove": c("clients", shares.remove, "Delete a review link for good (it stops working for everyone; direct, as the owner asked on Dec 9)"),
   "briefs.settings": r("clients", briefs.settings, "The kickoff brief's questions"),
   "briefs.forProject": r("clients", briefs.forProject, "A project's kickoff brief"),
   "briefs.forEstimate": r("clients", briefs.forEstimate, "A kickoff brief's answers for an estimate"),
