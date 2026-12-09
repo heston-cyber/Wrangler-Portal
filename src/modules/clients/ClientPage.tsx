@@ -17,6 +17,8 @@ import { INBOX_ICON, dayWord, firstName, itemDetail, monthDay, type InboxKind } 
 import { money } from "../payments/common";
 import { AddFollowUp, FollowUpRow } from "../crm/common";
 import { BrandKitEditor } from "../settings/BrandKit";
+import { PastInvoicesCard } from "./PastInvoices";
+import { usePerms } from "../../lib/teamAccess";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.clients.page>>>;
 type Person = Page["people"][number];
@@ -371,8 +373,8 @@ function MoneyTiles({ crm }: { crm: Crm | undefined }) {
   const open = crm.outstandingCents > 0;
   return (
     <div className="pov-stats crm-money">
-      <div className="pov-stat"><span className="lbl">Billed</span><b>{money(crm.billedCents)}</b><span className="sub">all invoices sent</span></div>
-      <div className="pov-stat"><span className="lbl">Paid</span><b>{money(crm.paidCents)}</b><span className="sub">received through Stripe</span></div>
+      <div className="pov-stat"><span className="lbl">Billed</span><b>{money(crm.billedCents)}</b><span className="sub">{crm.outsideCents.billed > 0 ? `${money(crm.outsideCents.billed)} of it outside the portal` : "all invoices sent"}</span></div>
+      <div className="pov-stat"><span className="lbl">Paid</span><b>{money(crm.paidCents)}</b><span className="sub">{crm.outsideCents.paid > 0 ? `${money(crm.outsideCents.paid)} of it outside the portal` : "received through Stripe"}</span></div>
       <div className="pov-stat"><span className="lbl">Outstanding</span><b>{money(crm.outstandingCents)}</b><span className="sub">{open ? "on open invoices" : "nothing due"}</span></div>
     </div>
   );
@@ -421,6 +423,8 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
   const events = useQuery(api.inbox.forClient, { clientId });
   const biz = useQuery(api.business.settings, {});
   const crm = useQuery(api.crm.company, { clientId }) ?? undefined;
+  const { perms: myPerms, loading: permsLoading } = usePerms();
+  const canPay = !permsLoading && !!myPerms.payments; // Dec 9: invoices recorded from outside the portal are Payments'
   const [following, setFollowing] = useState(false);
   const [toast, show] = useToast();
   const [sharing, setSharing] = useState(false);
@@ -470,6 +474,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
             <div className="col">
               <DealsCard crm={crm} clientId={clientId} />
               <PitchesCard clientId={clientId} />
+              {canPay && <PastInvoicesCard clientId={clientId} name={name} projects={page.projects.map((p) => ({ _id: p._id as string, label: p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name }))} show={show} />}
               <Card className="cp-projects" label="Projects" head={<SectionHead label="Projects" count={page.projects.length} action={<ButtonLink size="sm" variant="ghost" to="/projects" icon="plus">New project</ButtonLink>} />}><ProjectRows page={page} max={4} /></Card>
               <Card className="cp-shared" label="Shared with them" head={<SectionHead label="Shared with them" count={page.shared.length} action={<Button size="sm" variant="ghost" onClick={() => setSharing(true)} iconEnd="chevron-right">Share a cut</Button>} />}><SharedRows page={page} max={5} /></Card>
               <Card className="cp-docs" label="Documents" head={<SectionHead label="Documents" count={page.documents.length} action={<ButtonLink size="sm" variant="ghost" to="/sign/new" icon="plus">New document</ButtonLink>} />}><DocRows page={page} max={5} /></Card>

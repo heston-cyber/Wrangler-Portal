@@ -1308,6 +1308,20 @@ export default defineSchema({
     createdAt: v.number(), updatedAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_client", ["clientId"]).index("by_stripe", ["stripe.invoiceId"]).index("by_updated", ["updatedAt"]).index("by_pay_token", ["payToken"]).index("by_bill_email", ["billTo.email"]),
 
+  // Dec 9 (Heston): an invoice the portal never made (an older Stripe account, a check before the portal), recorded so a
+  // client's Billed and Paid are complete. A record only: never in Stripe, never sent, never shown to the client.
+  pastInvoices: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    clientId: v.id("clients"), projectId: v.optional(v.id("projects")),
+    number: v.optional(v.string()), title: v.string(),
+    issuedOn: v.string(),                                // YYYY-MM-DD
+    totalCents: v.number(), paidCents: v.number(),
+    paidOn: v.optional(v.string()),                      // YYYY-MM-DD, when anything was paid
+    method: v.optional(v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("card"), v.literal("other"))),
+    note: v.optional(v.string()),
+    createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]),
+
   // Phase 2 Part B: every Stripe webhook event, once (a repeat delivery changes nothing).
   // Phase 5c (Nov 3): Site watch. Global (the portal's own health, not a business's records): one row per problem,
   // seen by the portal's admins only (ALLOWED_EMAILS). Holds counts and error text with email addresses masked.

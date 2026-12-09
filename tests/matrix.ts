@@ -85,6 +85,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "projects.mine": {}, "projects.forClient": { projectId: ids.projectId }, "projects.deliveryLink": { fileId: ids.deliveryFileId },
     "payments.settings": {}, "payments.connect": {}, "payments.refresh": {}, "payments.disconnect": {},
     "invoices.list": {}, "invoices.overview": {}, "invoices.finalOptions": { projectId: ids.projectId }, "invoices.draftFinal": { projectId: ids.projectId, documentId: ids.docId }, "invoices.forProject": { projectId: ids.projectId }, "invoices.get": { invoiceId: ids.invoiceId }, "invoices.options": {},
+    "pastInvoices.list": { clientId: ids.clientRecId }, "pastInvoices.save": { clientId: ids.clientRecId, title: "Payment 2", issuedOn: "2026-09-14", totalCents: 515000, paidCents: 515000, paidOn: "2026-09-30", method: "check" }, "pastInvoices.remove": { id: "nope" },
     "invoices.saveDraft": { kind: "other", title: "T", billTo: { name: "A", email: "a@b.co" }, lines: [], dueDate: "2030-01-01" }, "invoices.deleteDraft": { invoiceId: ids.invoiceId },
     "subscriptions.start": { clientId: ids.clientRecId, planId: ids.planId, billTo: { name: "A", email: "a@b.co" }, startDate: "2030-01-01", firstInvoice: "now", postInbox: false },
     "subscriptions.list": {}, "subscriptions.get": { subscriptionId: "nope" }, "subscriptions.page": { token: "nope-nope-nope-nope" }, "subscriptions.mine": {},

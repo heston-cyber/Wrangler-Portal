@@ -435,3 +435,78 @@ describe("Dec 9: paid outside Stripe", () => {
     expect(ACTIONS["invoices.markPaidOutside"]).toMatchObject({ mode: "ask", area: "money" });
   });
 });
+
+// Dec 9 (Heston, approved 13:56): an invoice the portal never made (an older Stripe account, a check) is recorded on the
+// client's page so their totals are complete. A record only.
+describe("Dec 9: invoices recorded from outside the portal", () => {
+  const past = { number: "LIABRZ8F-0006", title: "Payment 2 · promo video", issuedOn: "2026-09-14", totalCents: 515000, paidCents: 515000, paidOn: "2026-09-30", method: "check" as const };
+
+  test("H5 · it counts in the client's Billed and Paid and in Reports on the day it was paid, never reaches Stripe, and can't be sent or paid", async () => {
+    const w = await world();
+    const calls = fakeStripe();
+    const before = await w.heston.query(api.crm.company, { clientId: w.harbor });
+    expect(before).toMatchObject({ billedCents: 0, paidCents: 0, outstandingCents: 0, outsideCents: { billed: 0, paid: 0 } });
+
+    const id = await w.heston.mutation(api.pastInvoices.save, { clientId: w.harbor, projectId: w.p, ...past, note: "  Check   #2231 " });
+    await w.heston.mutation(api.pastInvoices.save, { clientId: w.harbor, number: "LIABRZ8F-0005", title: "Payment 1", issuedOn: "2026-08-02", totalCents: 300000, paidCents: 100000, paidOn: "2026-08-20", method: "card" });
+    expect(calls).toHaveLength(0); // nothing is made in Stripe
+    const rows = await w.heston.query(api.pastInvoices.list, { clientId: w.harbor });
+    expect(rows.map((r: { number: string }) => r.number)).toEqual(["LIABRZ8F-0006", "LIABRZ8F-0005"]);
+    expect(rows[0]).toMatchObject({ totalCents: 515000, paidCents: 515000, paidOn: "2026-09-30", methodLabel: "Check", note: "Check #2231", project: "26127 Launch", createdBy: "Heston" });
+
+    expect(await w.heston.query(api.crm.company, { clientId: w.harbor })).toMatchObject({ billedCents: 815000, paidCents: 615000, outstandingCents: 200000, outsideCents: { billed: 815000, paid: 615000 } });
+    // Reports: income on the day it was paid, marked as recorded from outside.
+    const r = await w.heston.query(api.reports.page, { from: "2026-09-01", to: "2026-09-30", tz: "America/Chicago" });
+    expect(r.summary).toMatchObject({ revenueCents: 515000, outsideCents: 515000 });
+    expect(r.detail.payments).toEqual([{ day: "2026-09-30", invoice: "LIABRZ8F-0006 · outside the portal", client: "Harbor Coffee", project: "26127 Launch", cents: 515000, outside: true }]);
+    expect(r.months.find((m: { month: string }) => m.month === "2026-09")).toMatchObject({ paidCents: 515000, invoicedCents: 515000 });
+    expect((await w.heston.query(api.reports.page, { from: "2026-10-01", to: "2026-10-31", tz: "America/Chicago" })).summary.revenueCents).toBe(0);
+
+    // It isn't an invoice: not on the invoice list, not on the client's own Payments page, nothing to send or pay.
+    expect(await w.heston.query(api.invoices.list, {})).toEqual([]);
+    expect(JSON.stringify(await w.maya.query(api.invoicePay.mine, {}))).not.toContain("LIABRZ8F");
+    await expect(w.heston.action(api.invoices.send, { invoiceId: id as never })).rejects.toThrow();
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id as never, method: "check", paidOn: "2026-09-30" })).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+
+    // Changing and removing it.
+    await w.heston.mutation(api.pastInvoices.save, { id, clientId: w.harbor, ...past, paidCents: 0, paidOn: null, method: null });
+    expect(await w.heston.query(api.crm.company, { clientId: w.harbor })).toMatchObject({ billedCents: 815000, paidCents: 100000, outstandingCents: 715000 });
+    await w.heston.mutation(api.pastInvoices.remove, { id });
+    expect(await w.heston.query(api.crm.company, { clientId: w.harbor })).toMatchObject({ billedCents: 300000, paidCents: 100000 });
+    expect(await w.heston.mutation(api.pastInvoices.remove, { id })).toBeNull(); // already gone
+  });
+
+  test("H5b · what's refused: no total, paid more than the total, a day in the future, paid with no day, another client's project, the same number twice", async () => {
+    const w = await world();
+    const save = (x: Record<string, unknown>) => w.heston.mutation(api.pastInvoices.save, { clientId: w.harbor, ...past, ...x });
+    await expect(save({ totalCents: 0 })).rejects.toThrow(/total/);
+    await expect(save({ totalCents: 100, paidCents: 101 })).rejects.toThrow(/more than the total/);
+    await expect(save({ paidCents: -5 })).rejects.toThrow(/less than zero/);
+    await expect(save({ issuedOn: "2099-01-01" })).rejects.toThrow(/future/);
+    await expect(save({ paidOn: "2099-01-01" })).rejects.toThrow(/future/);
+    await expect(save({ paidOn: null })).rejects.toThrow(/day it was paid/);
+    await expect(save({ issuedOn: "2026-02-30" })).rejects.toThrow(/invoiced/);
+    await expect(save({ title: "   " })).rejects.toThrow(/what it was for/);
+    const elsewhere = await w.t.run(async (ctx) => { const c = await ctx.db.insert("clients", { businessId: w.A, name: "Dockside", createdAt: 0 }); return await ctx.db.insert("projects", { businessId: w.A, name: "Other", client: "Dockside", clientId: c, createdAt: 0 }); });
+    await expect(save({ projectId: elsewhere })).rejects.toThrow(/isn't one of this client's/);
+    await save({});
+    await expect(save({})).rejects.toThrow(/already recorded/);
+  });
+
+  test("H6b · only the owner or a team member with Payments; another business sees and changes nothing", async () => {
+    const w = await world();
+    const id = await w.heston.mutation(api.pastInvoices.save, { clientId: w.harbor, ...past });
+    await expect(w.maya.query(api.pastInvoices.list, { clientId: w.harbor })).rejects.toThrow();
+    await expect(w.maya.mutation(api.pastInvoices.save, { clientId: w.harbor, ...past, number: "X-1" })).rejects.toThrow();
+    await expect(w.t.query(api.pastInvoices.list, { clientId: w.harbor })).rejects.toThrow();
+    expect(await w.boss.query(api.pastInvoices.list, { clientId: w.harbor })).toEqual([]);
+    await expect(w.boss.mutation(api.pastInvoices.save, { clientId: w.harbor, ...past, number: "X-2" })).rejects.toThrow();
+    await expect(w.boss.mutation(api.pastInvoices.save, { id, clientId: w.harbor, ...past, totalCents: 1 })).rejects.toThrow();
+    expect(await w.boss.mutation(api.pastInvoices.remove, { id })).toBeNull();
+    expect(await w.heston.query(api.pastInvoices.list, { clientId: w.harbor })).toHaveLength(1);
+    expect((await w.heston.query(api.pastInvoices.list, { clientId: w.harbor }))[0].totalCents).toBe(515000);
+    const { ACTIONS } = await import("../convex/lib/siteActions");
+    expect(ACTIONS["pastInvoices.remove"]).toMatchObject({ mode: "delete" });
+  });
+});

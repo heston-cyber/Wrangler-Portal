@@ -150,6 +150,7 @@ export default function ReportsPage() {
                   <Card className="rp-o-sum" label={yearSoFar ? "The year so far" : "This range"} head={<SectionHead label={yearSoFar ? "The year so far" : "This range"} />}>
                     <dl className="rp-sum">
                       <dt className="strong">Revenue</dt><dd className="strong">{usd(r.summary.revenueCents)}</dd>
+                      {r.summary.outsideCents > 0 && <><dt>of it recorded from outside the portal</dt><dd>{usd(r.summary.outsideCents)}</dd></>}
                       <dt>Vendor costs</dt><dd>{usd(r.summary.vendorCents)}</dd>
                       <dt className="strong">Profit</dt><dd className="strong">{usd(r.summary.profitCents)}</dd>
                       <dt>Jobs finished</dt><dd>{r.summary.jobsFinished}</dd>

@@ -520,7 +520,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "invoices.overview": PAYMENTS,
     "invoices.forProject": PAYMENTS,
     "invoices.get": PAYMENTS,
-    "invoices.options": PAYMENTS,
+    "invoices.options": PAYMENTS, "pastInvoices.list": PAYMENTS, "pastInvoices.save": PAYMENTS, "pastInvoices.remove": PAYMENTS,
     "invoices.saveDraft": PAYMENTS,
     "invoices.deleteDraft": PAYMENTS,
     "invoices.send": PAYMENTS,

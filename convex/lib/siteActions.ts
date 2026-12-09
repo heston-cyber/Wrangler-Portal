@@ -29,6 +29,7 @@ import * as creative from "../creative";
 import * as canvas from "../canvas";
 import * as delivery from "../delivery";
 import * as invoices from "../invoices";
+import * as pastInvoices from "../pastInvoices";
 import * as invoiceReminders from "../invoiceReminders";
 import * as quotes from "../quotes";
 import * as proposals from "../proposals";
@@ -576,6 +577,11 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.forProject": r("money", invoices.forProject, "A project's invoices"),
   "invoices.get": { ...r("money", invoices.get, "One invoice with its history and payments (its pay links stay on the site)"), hide: ["hostedUrl", "pdfUrl", "link", "url"] },
   "invoices.options": r("money", invoices.options, "Who and what a new invoice can be for"),
+  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client); it changes a client's
+  // totals and Reports, and each change shows in Activity.
+  "pastInvoices.list": r("money", pastInvoices.list, "A client's invoices recorded from outside the portal (an older Stripe account, a check)"),
+  "pastInvoices.save": c("money", pastInvoices.save, "Record (or change) an invoice the portal never made, so a client's Billed and Paid are complete (amounts in cents; a record only)"),
+  "pastInvoices.remove": del("money", pastInvoices.remove, "Remove a recorded invoice from outside the portal"),
   "invoices.finalOptions": r("money", invoices.finalOptions, "What a project's final invoice would hold"),
   "invoices.saveDraft": c("money", invoices.saveDraft, "Make or change a draft invoice (nothing is sent)"),
   "invoices.draftFinal": c("money", invoices.draftFinal, "Draft a project's final invoice (nothing is sent)"),

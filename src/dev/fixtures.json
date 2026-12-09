@@ -16719,7 +16719,8 @@
     "vendorCents": 1240000,
     "profitCents": 5635000,
     "jobsFinished": 14,
-    "averageJobCents": 487500
+    "averageJobCents": 487500,
+    "outsideCents": 0
    },
    "byProject": [
     {
@@ -18400,7 +18401,43 @@
     "clients": 12,
     "vendors": 5
    }
-  }
+  },
+  "pastInvoices.list#0000000000000000000010003clients": [
+   {
+    "_id": "000000000000000000019001pastInvoices",
+    "clientId": "0000000000000000000010003clients",
+    "projectId": null,
+    "project": null,
+    "number": "LIABRZ8F-0006",
+    "title": "Payment 2 \u00b7 promo video",
+    "issuedOn": "2026-09-14",
+    "totalCents": 515000,
+    "paidCents": 515000,
+    "paidOn": "2026-09-30",
+    "method": "check",
+    "methodLabel": "Check",
+    "note": null,
+    "createdBy": "Heston Hill",
+    "createdAt": 1796000000000
+   },
+   {
+    "_id": "000000000000000000019002pastInvoices",
+    "clientId": "0000000000000000000010003clients",
+    "projectId": null,
+    "project": null,
+    "number": "LIABRZ8F-0005",
+    "title": "Payment 1 \u00b7 promo video",
+    "issuedOn": "2026-08-02",
+    "totalCents": 300000,
+    "paidCents": 100000,
+    "paidOn": "2026-08-20",
+    "method": "card",
+    "methodLabel": "Card",
+    "note": null,
+    "createdBy": "Heston Hill",
+    "createdAt": 1795000000000
+   }
+  ]
  },
  "client": {
   "users.me": {
@@ -21865,7 +21902,8 @@
    "csv": "Name,Kind,Serial,Bought,Price,Insurance value\nTotal,,,,,0.00\n",
    "filename": "gear-2026-10-29.csv",
    "totalCents": 0
-  }
+  },
+  "pastInvoices.list#0000000000000000000010003clients": []
  },
  "ids": {
   "prod": {
