@@ -19,6 +19,7 @@ import { Button, ButtonLink, EmptyState } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import elbow from "../../assets/portal/light-elbow.jpg";
 import VideoPage from "./VideoPage";
+import { errText } from "../../lib/errText";
 
 type OpenResult = NonNullable<ReturnType<typeof useQuery<typeof api.shares.open>>>;
 
@@ -52,13 +53,13 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
     try { const ok = await downloadOne(linkFor(f.versionId), f.name, f.bytes, setBusy); if (ok) show("Downloaded"); }
-    catch (e) { show("Download didn't work: " + ((e as Error).message || "")); }
+    catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }
   async function saveAll(files: Array<{ versionId: string; name: string; bytes: number | null }>, zipName: string) {
     if (busy || !files.length) return;
     try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show("Downloaded"); }
-    catch (e) { show("Download didn't work: " + ((e as Error).message || "")); }
+    catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }
   const state = res?.state;

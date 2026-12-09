@@ -7,6 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
 import { sizeText } from "../../lib/format";
+import { errText } from "../../lib/errText";
 
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
@@ -44,7 +45,7 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
       onDone(r.deleted.length ? `Final v${r.kept}. Deleted ${list(r.deleted)}${r.freedBytes ? `, freed ${sizeText(r.freedBytes)}` : ""}.` : `v${r.kept} marked final.`);
       onClose();
     } catch (e) {
-      setError((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]);
+      setError(errText(e));
       setBusy(false); setArmed(false);
     }
   }

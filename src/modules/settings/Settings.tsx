@@ -234,7 +234,7 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
       await save(team ? { accent: f.accent || null, background: f.background || null }
         : { name: f.name, legalName: f.legalName || null, emailFromName: f.emailFromName || null, replyTo: f.replyTo || null, address: f.address || null, privacyUrl: f.privacyUrl || null, accent: f.accent || null, background: f.background || null });
       show("Saved");
-    } catch (e) { setErr((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    } catch (e) { setErr(errText(e)); }
     finally { setBusy(null); }
   };
   const field = (label: string, k: "name" | "legalName" | "emailFromName" | "replyTo" | "address" | "privacyUrl", type = "text", ph = "") => (
@@ -286,7 +286,7 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
       const { storageId } = (await r.json()) as { storageId: Id<"_storage"> };
       await setLogo({ storageId, which });
       show("Logo saved");
-    } catch (e) { show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    } catch (e) { show(errText(e)); }
   }
 }
 
@@ -298,16 +298,16 @@ function RoundsAndWatermark({ cur, show }: { cur: BizSettings; show: (m: string)
   const [rounds, setRounds] = useState<string | null>(null);
   const w = cur.watermark;
   const { team } = usePerms();
-  const setW = (p: Partial<typeof w>) => void save({ watermark: { ...w, ...p } }).catch((e) => show(String((e as Error).message)));
+  const setW = (p: Partial<typeof w>) => void save({ watermark: { ...w, ...p } }).catch((e) => show(errText(e)));
   return (
     <div className="wp-bizextra">
       {!team && <div className="panel">
         <span className="wp-eyebrow">Revision rounds</span>
-        <div className="prow"><span className="pl">Use them</span><span className="pr"><Toggle label="Revision rounds" checked={!cur.roundsOff} onChange={(on) => void save({ roundsOff: !on }).then(() => show(on ? "Revision rounds are on." : "Revision rounds are off."), (e) => show(String((e as Error).message)))} /><span className="wmtxt">{cur.roundsOff ? "Off · no round chips, last-round notices or change-order prompts" : "On · each version counts as a round"}</span></span></div>
+        <div className="prow"><span className="pl">Use them</span><span className="pr"><Toggle label="Revision rounds" checked={!cur.roundsOff} onChange={(on) => void save({ roundsOff: !on }).then(() => show(on ? "Revision rounds are on." : "Revision rounds are off."), (e) => show(errText(e)))} /><span className="wmtxt">{cur.roundsOff ? "Off · no round chips, last-round notices or change-order prompts" : "On · each version counts as a round"}</span></span></div>
         {!cur.roundsOff && <>
         <div className="prow"><span className="pl">Default</span><span className="pr">{rounds === null ? <><span>{cur.roundsDefault} {cur.roundsDefault === 1 ? "round" : "rounds"} per video</span><button type="button" className="linkbtn" onClick={() => setRounds(String(cur.roundsDefault))}>Change<Icon name="edit" size={14} /></button></> : (
           <><input className="input sm" type="number" min={1} max={20} value={rounds} onChange={(e) => setRounds(e.target.value)} aria-label="Rounds per video" autoFocus style={{ width: 80 }} />
-            <Button size="sm" variant="primary" onClick={async () => { const n = Number(rounds); if (!Number.isFinite(n) || n < 1) { show("1 or more."); return; } try { await save({ roundsDefault: n }); setRounds(null); show("Saved."); } catch (e) { show(String((e as Error).message).replace(/^.*ConvexError: /, "").split("\n")[0]); } }}>Save</Button>
+            <Button size="sm" variant="primary" onClick={async () => { const n = Number(rounds); if (!Number.isFinite(n) || n < 1) { show("1 or more."); return; } try { await save({ roundsDefault: n }); setRounds(null); show("Saved."); } catch (e) { show(errText(e)); } }}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setRounds(null)}>Cancel</Button></>
         )}</span></div>
         <div className="prow"><span className="pl">How it counts</span><span className="pr">Each version you upload is a round: v1 is round 1, v2 is round 2.</span></div>
@@ -379,7 +379,7 @@ function SheetCopy({ show }: { show: (m: string) => void }) {
   const make = async () => {
     setBusy(true);
     try { setScript(sheetScript((await makeKey({})).key)); }
-    catch (e) { show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    catch (e) { show(errText(e)); }
     finally { setBusy(false); }
   };
   return (

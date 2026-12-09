@@ -17,6 +17,7 @@ import { Check, CheckSquare, Copy, ExternalLink, Share2, X } from "lucide-react"
 import { navigate } from "../lib/router";
 import { linkProps } from "../lib/router";
 import { ContextMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
+import { errText } from "../lib/errText";
 
 export type ItemAction = {
   /** the same key on every item that has this action: select-several offers it when every selected item has it */
@@ -379,7 +380,7 @@ function Toastish({ text, onGone }: { text: string; onGone: () => void }) {
 // ---------- helpers ----------
 const abs = (href: string) => (/^https?:/.test(href) ? href : `${location.origin}${href.startsWith("/") ? "" : "/"}${href}`);
 const singular = (name: string) => (name.endsWith("ies") ? `${name.slice(0, -3)}y` : name.endsWith("s") ? name.slice(0, -1) : name);
-export const errLine = (e: unknown) => String((e as Error)?.message ?? e).replace(/^.*ConvexError: /, "").replace(/^\[.*?\]\s*/, "").split("\n")[0];
+export const errLine = (e: unknown) => errText(e); // Dec 9: the server's own words, on live too (src/lib/errText.ts)
 
 async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }

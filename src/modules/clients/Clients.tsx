@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { UserPlus, UserX } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { ago } from "../../lib/format";
+import { errText } from "../../lib/errText";
 
 export function ClientsSettings({ show }: { show: (m: string) => void }) {
   const invites = useQuery(api.clients.listInvites, {});
@@ -17,7 +18,7 @@ export function ClientsSettings({ show }: { show: (m: string) => void }) {
     if (!email.trim()) return;
     setBusy(true);
     try { const r = await invite({ email, name: name || undefined }); show(r.already ? "Already invited" : "Invited"); setEmail(""); setName(""); }
-    catch (e) { show((e as Error).message.replace(/^.*ConvexError: /, "").split("\n")[0]); }
+    catch (e) { show(errText(e)); }
     finally { setBusy(false); }
   };
   return (
