@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, Card, SectionHead, SkeletonRows } from "../../ui/wp";
+import { Button, Card, SectionHead, Segmented, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -41,6 +41,7 @@ const HIST: Record<string, { icon: IconName; text: (d?: string) => string }> = {
 export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const i = useQuery(api.invoices.get, { invoiceId });
   const voidIt = useAction(api.invoices.voidInvoice);
+  const markPaid = useAction(api.invoices.markPaidOutside); // Dec 9: a check, cash or a bank transfer
   const clientLink = useMutation(api.invoicePay.ownerLink);
   const remind = useMutation(api.invoiceReminders.sendReminder);
   const emailIt = useMutation(api.invoices.emailIt); // Nov 21: one made without emailing
@@ -85,6 +86,8 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const [toast, show] = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const todayCentral = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const [outside, setOutside] = useState<null | { method: "check" | "cash" | "bank" | "other"; paidOn: string; note: string }>(null);
   if (i === undefined) return <><TopBar><a {...linkProps("/payments/invoices")}>Invoices</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div></>;
   if (i === null) return <><TopBar><a {...linkProps("/payments/invoices")}>Invoices</a></TopBar><div className="wp-page"><p className="secondary">This invoice isn't here.</p></div></>;
   if (i.status === "draft" || i.status === "sending") return <InvoiceEditor invoiceId={invoiceId} />;
@@ -94,6 +97,8 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const sub = [i.client?.name, i.project?.label, s === "paid" && i.paidAt ? `paid ${dateShort(i.paidAt)}` : s === "void" ? "void" : `due ${dateShort(i.dueDate)}`].filter(Boolean).join(" · ");
   const stripeLink = i.stripe ? `https://dashboard.stripe.com/${i.stripe.livemode ? "" : "test/"}invoices/${i.stripe.invoiceId}` : null;
   const canVoid = s === "due" || s === "overdue" || s === "failed";
+  // Dec 9: paid by check, cash or a bank transfer. Any sent, unpaid invoice with nothing on its way (not a subscription's).
+  const canMarkPaid = (s === "due" || s === "overdue" || s === "failed" || s === "partly_paid") && i.kind !== "subscription" && !i.paidOutside?.pending;
   const quiet = i.notEmailed && s !== "paid" && s !== "void" && s !== "uncollectible"; // made without emailing, still to pay
   return (
     <>
@@ -120,8 +125,11 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                 {i.status === "paid" && <Button variant="ghost" icon="download" loading={pdfBusy === "receipt"} onClick={() => void pdf("receipt")}>Download receipt</Button>}
                 <Button variant="ghost" iconEnd="external" onClick={() => void openClientPage()}>Client's invoice page</Button>
                 {stripeLink && <a className="btn ghost" href={stripeLink} target="_blank" rel="noopener noreferrer">Open in Stripe<Icon name="external" size={14} className="end" /></a>}
+                {canMarkPaid && <Button variant="ghost" icon="check-circle" onClick={() => setOutside({ method: "check", paidOn: todayCentral(), note: "" })}>Mark as paid…</Button>}
                 {canVoid && <Button variant="ghost" onClick={() => setAsking(true)}>Void invoice</Button>}
               </div>
+              {i.paidOutside?.pending && <p className="inv-remline">Being recorded as paid outside Stripe. If this is still here in a few minutes, open the invoice in Stripe to check it.</p>}
+              {i.paidOutside && !i.paidOutside.pending && <p className="inv-remline">Paid outside Stripe · {i.paidOutside.label.toLowerCase()} · {dateLong(i.paidOutside.paidOn)} · recorded by {i.paidOutside.by}{i.paidOutside.note ? ` · ${i.paidOutside.note}` : ""}</p>}
               {i.reminders.canSend && <p className="inv-remline">{[
                 i.reminders.last ? `Last reminder: ${when(i.reminders.last)}` : null,
                 i.reminders.auto ? (i.reminders.next ? `next: ${dateShort(i.reminders.next)} (automatic)` : "no more automatic reminders") : "Automatic reminders are off",
@@ -139,6 +147,32 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           </div>
         </div>
       </div>
+      {outside && (
+        <Modal onClose={() => setOutside(null)} label="Mark as paid" width={560}>
+          <div style={{ display: "grid", gap: 18 }}>
+            <div className="dhead">
+              <div style={{ display: "grid", gap: 6 }}>
+                <span className="eyebrow">Invoice {number}</span>
+                <h2 className="headline">Mark this invoice as paid?</h2>
+                <p className="secondary" style={{ margin: 0 }}>For a payment {first} made outside Stripe. Stripe marks the invoice paid and takes no payment, and {first} can't pay it online any more. No receipt is emailed.{i.kind === "final" && i.project ? " Paid in full, it opens the project's final files to the client." : ""} This can't be undone.</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setOutside(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+            </div>
+            <div className="wp-field"><span className="wp-field-label">How it was paid</span>
+              <Segmented label="How it was paid" value={outside.method} onChange={(k) => setOutside({ ...outside, method: k })} items={[{ key: "check", label: "Check" }, { key: "cash", label: "Cash" }, { key: "bank", label: "Bank transfer" }, { key: "other", label: "Other" }]} />
+            </div>
+            <div className="row2">
+              <TextField label="Day it was paid" type="date" value={outside.paidOn} max={todayCentral()} onChange={(e) => setOutside({ ...outside, paidOn: e.target.value })} />
+              <TextField label="Note (only you see it)" value={outside.note} maxLength={200} placeholder="Check #1042" onChange={(e) => setOutside({ ...outside, note: e.target.value })} />
+            </div>
+            <dl className="pay-rows boxed"><dt>Total</dt><dd>{money(i.totalCents)}</dd><dt>Already paid</dt><dd>{money(i.amountPaidCents)}</dd><dt><b>Recorded as paid now</b></dt><dd><b>{money(i.amountRemainingCents)}</b></dd><dt><b>Status after</b></dt><dd><b>Paid</b></dd></dl>
+            <div className="dfoot">
+              <Button variant="ghost" onClick={() => setOutside(null)}>Cancel</Button>
+              <Button variant="primary" loading={busy} disabled={!outside.paidOn} onClick={async () => { setBusy(true); try { await markPaid({ invoiceId: invoiceId as Id<"invoices">, method: outside.method, paidOn: outside.paidOn, note: outside.note.trim() || undefined }); setOutside(null); show("Marked as paid."); } catch (e) { show(errText(e)); } setBusy(false); }}>Mark as paid</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {asking && (
         <Modal onClose={() => setAsking(false)} label="Void invoice" width={560}>
           <div style={{ display: "grid", gap: 18 }}>

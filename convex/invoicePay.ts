@@ -16,7 +16,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { switchedOff } from "./emails";
-import { displayStatus, totals } from "./invoices";
+import { displayStatus, outsidePayment, shownPayments, totals } from "./invoices";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { randomToken } from "./lib/hash";
 import { SITE, siteHost } from "./lib/site";
@@ -66,7 +66,7 @@ async function clientView(ctx: QueryCtx, i: Doc<"invoices">) {
     billTo: i.billTo, project: project ? label(project) : null, lines: i.lines.map((l) => ({ id: l.id, description: l.description, qty: l.qty, unitCents: l.unitCents })), discountCents: i.discountCents ?? 0, taxPercent: i.taxPercent ?? 0,
     memo: i.memo ?? "", dueDate: i.dueDate, sentAt: i.issuedAt ?? i.sentAt ?? i.createdAt, paidAt: i.paidAt ?? null, voidedAt: i.voidedAt ?? null,
     subtotalCents: t.subtotal, totalCents: i.totalCents, amountPaidCents: i.amountPaidCents, amountRemainingCents: i.amountRemainingCents,
-    payments: (i.payments ?? []).filter((p) => p.status !== "failed"),
+    payments: shownPayments(i), paidOutside: !!outsidePayment(i), // Dec 9: a payment recorded outside Stripe shows as a row; its receipt doesn't say Stripe took it
     lastFailure: status === "failed" ? i.lastFailure?.message ?? null : null,
     // Pay shows only while Stripe can take it: the invoice is open, nothing is clearing, and the business is still connected.
     canPay: i.status === "open" && !i.processing && i.amountRemainingCents > 0 && !!connected,

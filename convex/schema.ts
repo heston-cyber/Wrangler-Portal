@@ -1289,6 +1289,13 @@ export default defineSchema({
     reminders: v.optional(v.array(v.object({ at: v.number(), kind: v.union(v.literal("before"), v.literal("overdue")), auto: v.boolean() }))),
     payments: v.optional(v.array(v.object({ id: v.string(), at: v.number(), method: v.string(), cents: v.number(), status: v.union(v.literal("paid"), v.literal("processing"), v.literal("failed")), refundedCents: v.optional(v.number()) }))),
     refundedCents: v.optional(v.number()),
+    // Dec 9 (Heston, approved 13:56): paid outside Stripe (a check, cash, a bank transfer). Stripe marks the invoice paid
+    // without taking anything (paid_out_of_band); what was paid that way is kept here, since Stripe's payments list
+    // doesn't carry it. pending: asked of Stripe and not confirmed yet. paidOn: the day the owner says it was paid.
+    paidOutside: v.optional(v.object({
+      method: v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("other")),
+      paidOn: v.string(), cents: v.number(), note: v.optional(v.string()), by: v.string(), at: v.number(), pending: v.optional(v.boolean()),
+    })),
     disputed: v.optional(v.object({ at: v.number(), status: v.string(), cents: v.optional(v.number()), reason: v.optional(v.string()), id: v.optional(v.string()) })),
     stripe: v.optional(v.object({
       accountId: v.string(), invoiceId: v.string(), customerId: v.string(),

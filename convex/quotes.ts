@@ -25,6 +25,7 @@ import { corsHeaders } from "./signing";
 import { fillAgreement, moveCardFor, newAgreementDraft } from "./crm";
 import { shownName } from "./lib/names";
 import { addPeople, adoptLegacy, answer, forWho, newCopiedLink, noteOpen, parseTo, peopleOf, resolve, rowsOf, signerOf, stateFor, stopPerson } from "./lib/offers";
+import { billingPostal } from "./lib/postal";
 
 const DAY = 86_400_000;
 export const quoteLink = (token: string) => `${SITE()}/q/${token}`;
@@ -370,7 +371,7 @@ export const makeInvoice = internalMutation({
     const id = await ctx.db.insert("invoices", {
       ...(q.clientId ? { clientId: q.clientId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}),
       kind: what === "deposit" ? "deposit" : "other", title: `${what === "deposit" ? "Deposit" : "Invoice"} · ${q.title}`.slice(0, 120),
-      billTo: { name: billed.name, email: billed.email, ...(billed.company ? { company: billed.company } : {}) }, lines,
+      billTo: { name: billed.name, email: billed.email, ...(billed.company ? { company: billed.company } : {}), ...(await billingPostal(ctx, q.clientId)) }, lines,
       ...(what === "full" && t.discount ? { discountCents: t.discount } : {}), ...(what === "full" && q.taxPercent ? { taxPercent: q.taxPercent } : {}),
       dueDate: due, status: "draft", totalCents: total, amountPaidCents: 0, amountRemainingCents: total,
       history: [{ kind: "created", at: now, by: by(me), detail: `from quote ${q.number}` }], createdAt: now, updatedAt: now, createdBy: by(me),

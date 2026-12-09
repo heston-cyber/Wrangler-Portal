@@ -10698,7 +10698,8 @@
     "total": 300000
    },
    "updatedAt": 1792684800000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "invoices.get#000000000000000000010117invoices": {
    "_id": "000000000000000000010117invoices",
@@ -10788,7 +10789,8 @@
     "total": 45000
    },
    "updatedAt": 1793203200000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "invoices.get#000000000000000000010118invoices": {
    "_id": "000000000000000000010118invoices",
@@ -10873,7 +10875,8 @@
     "total": 1020000
    },
    "updatedAt": 1793278800000,
-   "viewedAt": null
+   "viewedAt": null,
+   "paidOutside": null
   },
   "vendors.list": [
    {

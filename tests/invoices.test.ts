@@ -8,6 +8,7 @@ import { signForTest } from "../convex/lib/stripeApi";
 import { totals } from "../convex/invoices";
 
 const api = anyApi;
+const internal = anyApi;
 const modules = import.meta.glob("../convex/**/*.ts");
 const SECRET = "whsec_inv";
 
@@ -20,7 +21,7 @@ beforeAll(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 type Call = { method: string; path: string; form: Record<string, string>; account: string | null };
-function fakeStripe(opts: { totalOverride?: number } = {}) {
+function fakeStripe(opts: { totalOverride?: number; oob?: "zero" | "total" | "refuse" | "lost" } = {}) {
   const calls: Call[] = [];
   const invoices = new Map<string, { id: string; total: number; status: string; number?: string; customer: string }>();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -34,13 +35,23 @@ function fakeStripe(opts: { totalOverride?: number } = {}) {
     if (path === "tax_rates") return ok({ id: "txr_1" });
     if (path === "invoices") { const inv = { id: `in_${invoices.size + 1}`, total: 0, status: "draft", customer: form.customer }; invoices.set(inv.id, inv); return ok(inv); }
     if (path === "invoiceitems") { const inv = invoices.get(form.invoice)!; inv.total += Number(form.amount); return ok({ id: "ii" }); }
-    const m = /^invoices\/(in_\d+)(\/(finalize|void))?$/.exec(path);
+    if (path === "invoice_payments") return ok({ data: [] });
+    const m = /^invoices\/(in_\d+)(\/(finalize|void|pay))?$/.exec(path);
     if (m) {
       const inv = invoices.get(m[1])!;
       if (form.number) inv.number = form.number;
       if (m[3] === "finalize") inv.status = "open";
       if (m[3] === "void") inv.status = "void";
+      // Dec 9: paid outside Stripe. Stripe marks it paid and takes nothing; what it reports as paid isn't relied on
+      // (zero: nothing; total: the whole amount). refuse: Stripe says no. lost: it happens, but the answer never arrives.
+      if (m[3] === "pay") {
+        if (form.paid_out_of_band !== "true") return new Response(JSON.stringify({ error: { message: "a charge would be attempted" } }), { status: 400 });
+        if (opts.oob === "refuse") return new Response(JSON.stringify({ error: { message: "no" } }), { status: 400 });
+        inv.status = "paid";
+        if (opts.oob === "lost") throw new Error("socket hang up");
+      }
       const total = opts.totalOverride ?? inv.total;
+      if (inv.status === "paid") return ok({ ...inv, total, amount_paid: opts.oob === "total" ? total : 0, amount_remaining: 0, paid_out_of_band: true, status_transitions: { paid_at: Math.floor(Date.now() / 1000) }, livemode: false, hosted_invoice_url: `https://invoice.stripe.com/${inv.id}`, invoice_pdf: `https://pay.stripe.com/${inv.id}.pdf` });
       return ok({ ...inv, total, amount_paid: 0, amount_remaining: total, livemode: false, hosted_invoice_url: `https://invoice.stripe.com/${inv.id}`, invoice_pdf: `https://pay.stripe.com/${inv.id}.pdf` });
     }
     return new Response(JSON.stringify({ error: { message: `unexpected ${path}` } }), { status: 400 });
@@ -218,8 +229,8 @@ describe("Dec 9: billing details on invoices", () => {
     expect(inv.billTo.phone).toBeUndefined();
     expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing.address).toBe("P.O. Box 12\nOklahoma City, OK 73101");
 
-    // Limits: five lines, 300 characters, a phone on one line; a bad billing email is refused; null clears a field.
-    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "a\nb\nc\nd\ne\nf\ng", phone: "405\n555" });
+    // A phone stays on one line; other fields are left alone; a bad billing email is refused; null clears a field.
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "a\nb\nc\nd\ne", phone: "405\n555" });
     expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "a\nb\nc\nd\ne", phone: "405 555", name: "Accounts Payable" });
     await expect(w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, email: "not an email" })).rejects.toThrow(/billing email/);
     await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, phone: null, address: null });
@@ -245,13 +256,34 @@ describe("Dec 9: billing details on invoices", () => {
     expect((await w.t.query(api.invoicePay.page, { token })).billTo).toEqual(billTo);
   });
 
-  test("H1b · the client's own Your company form (one line, no phone) keeps the owner's lines and phone when it's sent back unchanged", async () => {
+  test("H1b · the client's own Your company form keeps lines too: an edit there doesn't glue the owner's lines together, and the phone is kept", async () => {
     const w = await world();
     await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
-    await w.maya.mutation(api.clientOnboard.company, { billingName: "Maya Brooks", billingEmail: "maya@harbor.example", address: "P.O. Box 12 Oklahoma City, OK 73101" });
-    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toEqual({ name: "Maya Brooks", email: "maya@harbor.example", address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
-    await w.maya.mutation(api.clientOnboard.company, { billingName: "Maya Brooks", billingEmail: "maya@harbor.example", address: "500 Pier Ave, Tulsa, OK" });
-    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "500 Pier Ave, Tulsa, OK", phone: "(405) 555-0100" });
+    // What the client's form holds is the address with its lines (review M1: a one-line field dropped the break).
+    const maya = await w.maya.query(api.clientOnboard.state, {});
+    expect(maya.billing.address).toBe("P.O. Box 12\nOklahoma City, OK 73101");
+    // They fix the ZIP and save: still two lines, and the owner's phone stays.
+    await w.maya.mutation(api.clientOnboard.company, { billingName: "Maya Brooks", billingEmail: "maya@harbor.example", address: maya.billing.address.replace("73101", "73102") });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toEqual({ name: "Maya Brooks", email: "maya@harbor.example", address: "P.O. Box 12\nOklahoma City, OK 73102", phone: "(405) 555-0100" });
+    // Too long or too many lines is said, never cut (review L4); odd characters never print (L3).
+    await expect(w.maya.mutation(api.clientOnboard.company, { address: "a\nb\nc\nd\ne\nf" })).rejects.toThrow(/5 lines/);
+    await expect(w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "x".repeat(301) })).rejects.toThrow(/under 300/);
+    await expect(w.heston.mutation(api.business.updateSettings, { address: "1\n2\n3\n4\n5\n6" })).rejects.toThrow(/5 lines/);
+    await expect(w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, email: `${"a".repeat(250)}@harbor.example` })).rejects.toThrow(/billing email/);
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "1 Dock\u202e St\u0000\u200b\n<b>Tulsa</b>", phone: "405\u0007 555" });
+    expect((await w.heston.query(api.clients.page, { clientId: w.harbor })).billing).toMatchObject({ address: "1 Dock St\nb Tulsa /b", phone: "405 555" });
+  });
+
+  test("H1c · a draft made for the client any other way starts with their billing address and phone too (a project's final invoice)", async () => {
+    const w = await world();
+    await w.heston.mutation(api.clients.setBilling, { clientId: w.harbor, address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+    const { billingPostal } = await import("../convex/lib/postal");
+    expect(await w.t.run(async (ctx) => billingPostal(ctx, w.harbor))).toEqual({ address: "P.O. Box 12\nOklahoma City, OK 73101", phone: "(405) 555-0100" });
+    expect(await w.t.run(async (ctx) => billingPostal(ctx, null))).toEqual({});
+    // Every place that makes a draft for a client uses it.
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["convex/quotes.ts", "convex/footage.ts", "convex/delivery.ts"]) expect(readFileSync(f, "utf8")).toMatch(/await billingPostal\(ctx, /);
+    expect(readFileSync("convex/invoices.ts", "utf8").match(/await billingPostal\(ctx, /g)).toHaveLength(2);
   });
 });
 
@@ -280,5 +312,126 @@ describe("Dec 9: the business's address and phone", () => {
     // Clearing both; and only the owner's details: a null clears.
     await w.heston.mutation(api.business.updateSettings, { address: null, phone: "" });
     expect(await w.heston.query(api.business.settings, {})).toMatchObject({ address: null, phone: null });
+  });
+});
+
+// Dec 9 (Heston, approved 13:56): a sent invoice paid by check, cash or a bank transfer is marked paid outside Stripe.
+// Stripe marks it paid and takes nothing (paid_out_of_band); no money moves. Money code: Stripe test mode first.
+describe("Dec 9: paid outside Stripe", () => {
+  const sent = async (w: Awaited<ReturnType<typeof world>>, extra: Record<string, unknown> = {}) => {
+    const id = await w.heston.mutation(api.invoices.saveDraft, draft(w, extra));
+    await w.heston.action(api.invoices.send, { invoiceId: id });
+    return id as Id<"invoices">;
+  };
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+
+  for (const shape of ["zero", "total"] as const) {
+    test(`H4 · marking it paid makes one Stripe call, moves no money and shows as paid with its method (Stripe reports ${shape} paid)`, async () => {
+      const w = await world();
+      const calls = fakeStripe({ oob: shape });
+      const id = await sent(w);
+      const before = calls.length;
+      await w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: "2026-12-01", note: "  Check   #1042 " });
+      const made = calls.slice(before);
+      expect(made.map((c) => `${c.method} ${c.path}`)).toEqual(["POST invoices/in_1/pay"]);
+      expect(made[0].form).toEqual({ paid_out_of_band: "true" }); // nothing charged: no payment method, no amount
+      expect(made[0].account).toBe("acct_A");
+      expect(calls.some((c) => /payment_intents|charges|refunds|transfers|payouts/.test(c.path))).toBe(false);
+
+      const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
+      expect(inv).toMatchObject({ status: "paid", totalCents: 500000, amountPaidCents: 500000, amountRemainingCents: 0 });
+      expect(inv.paidOutside).toEqual({ method: "check", label: "Check", paidOn: "2026-12-01", cents: 500000, note: "Check #1042", by: "Heston", pending: false });
+      expect(inv.payments).toEqual([{ id: "outside", at: Date.parse("2026-12-01T12:00:00-06:00"), method: "Check", cents: 500000, status: "paid" }]);
+      expect(inv.paidAt).toBe(Date.parse("2026-12-01T12:00:00-06:00"));
+      expect(inv.history.filter((h: { kind: string }) => h.kind === "paid")).toHaveLength(1);
+      expect(inv.history.find((h: { kind: string }) => h.kind === "paid")).toMatchObject({ by: "Heston", detail: "Paid in full · check, outside Stripe (paid 2026-12-01)" });
+      // The client's page: paid, with the method; never who recorded it or the note.
+      const token = (await w.t.run(async (ctx) => (await ctx.db.get(id))!.payToken)) as string;
+      const page = await w.t.query(api.invoicePay.page, { token });
+      expect(page).toMatchObject({ status: "paid", canPay: false, amountRemainingCents: 0, paidOutside: true });
+      expect(page.payments).toEqual([{ id: "outside", at: Date.parse("2026-12-01T12:00:00-06:00"), method: "Check", cents: 500000, status: "paid" }]);
+      expect(JSON.stringify(page)).not.toContain("1042");
+      // A final invoice paid in full opens the project's final files, as any paid final invoice does.
+      expect((await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.deliveryUnlockedAt))).toBeTruthy();
+
+      // Twice: it records once. The second ask is refused, Stripe isn't asked again, and nothing doubles.
+      const n = calls.length;
+      await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "cash", paidOn: "2026-12-02" })).rejects.toThrow(/already paid/);
+      expect(calls.length).toBe(n);
+      // The webhook's copy arriving afterwards (Stripe's own numbers) changes nothing.
+      await w.t.mutation(internal.invoices.applyStripeInvoice, { accountId: "acct_A", invoice: { id: "in_1", status: "paid", total: 500000, amount_paid: shape === "total" ? 500000 : 0, amount_remaining: 0, number: "WRNGLR-0001" }, eventType: "invoice.paid" });
+      await w.t.mutation(internal.invoicePay.applyPayments, { accountId: "acct_A", stripeId: "in_1", payments: [], failure: null, processing: false });
+      const again = await w.heston.query(api.invoices.get, { invoiceId: id });
+      expect(again).toMatchObject({ status: "paid", amountPaidCents: 500000, amountRemainingCents: 0, paidAt: Date.parse("2026-12-01T12:00:00-06:00") });
+      expect(again.payments).toHaveLength(1);
+      expect(again.history.filter((h: { kind: string }) => h.kind === "paid")).toHaveLength(1);
+      // It counts as money received on the day it was paid (Payments › Overview).
+      const emails = await w.t.run(async (ctx) => (await ctx.db.query("emailLog").collect()).filter((e) => /receipt|paid/i.test(e.kind ?? "")));
+      expect(emails).toHaveLength(0); // no receipt or "paid" email went anywhere
+    });
+  }
+
+  test("H4b · the webhook first: the invoice is still recorded as paid outside Stripe, once", async () => {
+    const w = await world();
+    fakeStripe({ oob: "zero" });
+    const id = await sent(w);
+    // The claim is made, then Stripe's event lands before the action's own answer is applied.
+    await w.heston.mutation(internal.invoices.outsideClaim, { invoiceId: id, method: "bank", paidOn: today });
+    expect((await w.heston.query(api.invoices.get, { invoiceId: id })).paidOutside).toMatchObject({ pending: true });
+    expect((await w.heston.query(api.invoices.get, { invoiceId: id })).payments).toEqual([]); // not shown as paid while pending
+    await w.t.mutation(internal.invoices.applyStripeInvoice, { accountId: "acct_A", invoice: { id: "in_1", status: "paid", total: 500000, amount_paid: 0, amount_remaining: 0 }, eventType: "invoice.paid" });
+    const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
+    expect(inv).toMatchObject({ status: "paid", amountPaidCents: 500000, amountRemainingCents: 0, paidOutside: { method: "bank", label: "Bank transfer", pending: false } });
+    expect(inv.history.filter((h: { kind: string }) => h.kind === "paid")).toHaveLength(1);
+    expect(inv.history.find((h: { kind: string }) => h.kind === "paid").detail).toMatch(/bank transfer, outside Stripe/);
+  });
+
+  test("H4c · Stripe says no: nothing changes; a lost answer is settled by Stripe's own copy", async () => {
+    const w = await world();
+    fakeStripe({ oob: "refuse" });
+    const id = await sent(w);
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: today })).rejects.toThrow(/didn't mark it as paid/);
+    expect(await w.heston.query(api.invoices.get, { invoiceId: id })).toMatchObject({ status: "due", amountPaidCents: 0, amountRemainingCents: 500000, paidOutside: null });
+
+    const w2 = await world();
+    fakeStripe({ oob: "lost" });
+    const id2 = await sent(w2);
+    await w2.heston.action(api.invoices.markPaidOutside, { invoiceId: id2, method: "check", paidOn: today });
+    expect(await w2.heston.query(api.invoices.get, { invoiceId: id2 })).toMatchObject({ status: "paid", amountPaidCents: 500000, amountRemainingCents: 0, paidOutside: { pending: false } });
+  });
+
+  test("H4d · only a sent, unpaid invoice with nothing on its way; a real day, not in the future; the rest of a part-paid invoice", async () => {
+    const w = await world();
+    fakeStripe({ oob: "zero" });
+    const draftId = await w.heston.mutation(api.invoices.saveDraft, draft(w));
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: draftId, method: "check", paidOn: today })).rejects.toThrow(/draft can't be marked paid/);
+    const id = await sent(w);
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: tomorrow })).rejects.toThrow(/future/);
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: "2026-02-31x" })).rejects.toThrow(/Pick the day/);
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "wire" as never, paidOn: today })).rejects.toThrow();
+    await w.t.run(async (ctx) => { await ctx.db.patch(id, { processing: true }); });
+    await expect(w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: today })).rejects.toThrow(/on its way/);
+    // Part paid by card ($1,000), the rest ($4,000) by check: both payments show, and the total paid is the invoice's.
+    await w.t.run(async (ctx) => { await ctx.db.patch(id, { processing: false, amountPaidCents: 100000, amountRemainingCents: 400000, payments: [{ id: "pi_1", at: Date.parse("2026-11-20T12:00:00-06:00"), method: "Visa •••• 4242", cents: 100000, status: "paid" }] }); });
+    await w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: "2026-12-01" });
+    const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
+    expect(inv).toMatchObject({ status: "paid", amountPaidCents: 500000, amountRemainingCents: 0, paidOutside: { cents: 400000 } });
+    expect(inv.payments.map((p: { method: string; cents: number }) => [p.method, p.cents])).toEqual([["Visa •••• 4242", 100000], ["Check", 400000]]);
+  });
+
+  test("H6 · only the owner or a team member with Payments; another business, a client and nobody are refused before Stripe is asked", async () => {
+    const w = await world();
+    const calls = fakeStripe({ oob: "zero" });
+    const id = await sent(w);
+    const n = calls.length;
+    await expect(w.boss.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: today })).rejects.toThrow();
+    await expect(w.maya.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: today })).rejects.toThrow();
+    await expect(w.t.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: today })).rejects.toThrow();
+    expect(calls.length).toBe(n);
+    expect(await w.heston.query(api.invoices.get, { invoiceId: id })).toMatchObject({ status: "due", paidOutside: null });
+    // The connector can only ask: it's an ask on the Confirm page, never a direct change.
+    const { ACTIONS } = await import("../convex/lib/siteActions");
+    expect(ACTIONS["invoices.markPaidOutside"]).toMatchObject({ mode: "ask", area: "money" });
   });
 });

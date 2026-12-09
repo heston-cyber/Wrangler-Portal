@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { StatusChip } from "../../ui/wp";
 import { BrandImg } from "../../ui/BrandImg";
-import { addressLines, addressOneLine } from "../../../convex/lib/postal";
+import { addressLines } from "../../../convex/lib/postal";
 
 export type InvoiceStatus = "draft" | "sending" | "due" | "overdue" | "partly_paid" | "processing" | "failed" | "paid" | "void" | "uncollectible";
 // item: Nov 21, the product-library item the line was picked as (an unchanged line bills Stripe's price)
@@ -70,7 +70,7 @@ export function InvoicePaper({ business, number, issued, due, billTo, project, l
       )}
       <footer className="inv-foot">
         {memo && <p className="memo">{memo}</p>}
-        <p className="legal">{[`${business.name}${business.legalName ? `, ${legal}` : ""}`, business.email, addressOneLine(business.address)].filter(Boolean).join(" · ")}{business.privacyUrl && <> · <a href={business.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
+        <p className="legal">{[`${business.name}${business.legalName ? `, ${legal}` : ""}`, business.email].filter(Boolean).join(" · ")}{business.privacyUrl && <> · <a href={business.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></>}</p>
       </footer>
     </article>
   );

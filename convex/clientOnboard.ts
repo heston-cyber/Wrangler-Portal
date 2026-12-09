@@ -22,6 +22,7 @@ import { bump, inviteCap } from "./lib/rate";
 import { audit } from "./lib/audit";
 import { EMPTY_KIT, type Kit } from "./brandKit";
 import { ownerNames } from "./auth";
+import { addressError, cleanAddress } from "./lib/postal";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
 const plain = (s: string | undefined, max: number) => (s ?? "").replace(/[\u0000-\u001f\u007f<>{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -124,11 +125,12 @@ export const company = mutation({
     const { p, c } = await mustMine(ctx);
     const email = plain(a.billingEmail, 254).toLowerCase();
     if (email && !EMAIL.test(email)) throw new ConvexError("Type a billing email, or leave it empty.");
-    // Dec 9: the owner can set these too (client page), with an address of several lines and a phone. This form has one
-    // line and no phone, so an address it sends back unchanged keeps the owner's lines, and the phone is kept.
-    const flat = (x: string) => x.replace(/\s+/g, "");
-    const typed = plain(a.address, 200);
-    const address = typed && c.billing?.address && flat(typed) === flat(c.billing.address) ? c.billing.address : typed;
+    // Dec 9: the owner sets these too (client page), with an address of several lines and a phone. Review M1: this
+    // form takes several lines as well (it used to be one line, which glued the owner's lines together on an edit),
+    // and the phone, which this form doesn't have, is kept.
+    const bad = addressError(a.address);
+    if (bad) throw new ConvexError(bad);
+    const address = cleanAddress(a.address);
     const billing = { ...(plain(a.billingName, 80) ? { name: plain(a.billingName, 80) } : {}), ...(email ? { email } : {}), ...(address ? { address } : {}), ...(c.billing?.phone ? { phone: c.billing.phone } : {}) };
     const patch: Partial<Doc<"clients">> = { billing };
     if (a.colors) {

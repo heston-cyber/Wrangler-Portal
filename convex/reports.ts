@@ -21,7 +21,7 @@ import type { QueryCtx } from "./_generated/server";
 import { requireAll, seesValue } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
-import { displayStatus } from "./invoices";
+import { displayStatus, outsidePayment } from "./invoices";
 import { STAGES, ledgerCalc, ratesOf } from "./crm";
 
 type Stage = (typeof STAGES)[number];
@@ -56,7 +56,7 @@ function monthsOf(from: string, to: string) {
 /** Money received on an invoice: each payment on the day it was paid, less what was refunded from it; an invoice paid
  *  before the portal kept payments counts its amount paid on the day it was paid (as Payments › Overview does). */
 function receipts(i: Doc<"invoices">) {
-  const paid = (i.payments ?? []).filter((p) => p.status === "paid");
+  const paid: Array<{ at: number; cents: number; refundedCents?: number }> = [...(i.payments ?? []).filter((p) => p.status === "paid"), ...(outsidePayment(i) ? [outsidePayment(i)!] : [])]; // Dec 9: and one recorded outside Stripe
   if (paid.length) return paid.map((p) => ({ at: p.at, cents: p.cents - (p.refundedCents ?? 0) }));
   return i.amountPaidCents > 0 ? [{ at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents - (i.refundedCents ?? 0) }] : [];
 }

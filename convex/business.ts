@@ -4,7 +4,7 @@ import { internalMutation, internalQuery, mutation, query } from "./lib/function
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
-import { cleanAddress, cleanPhone } from "./lib/postal";
+import { addressError, cleanAddress, cleanPhone } from "./lib/postal";
 import { requireMe, requireSignedIn, requireAll, viewerOf } from "./lib/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -145,7 +145,7 @@ export const updateSettings = mutation({
     text("ownerName", a.ownerName, 80);
     text("emailFromName", a.emailFromName, 80);
     // Dec 9 (Heston): the address keeps its line breaks (it used to be squeezed onto one line), and a phone of its own.
-    if (a.address !== undefined) patch.address = cleanAddress(a.address) || undefined;
+    if (a.address !== undefined) { const bad = addressError(a.address); if (bad) throw new ConvexError(bad); patch.address = cleanAddress(a.address) || undefined; }
     if (a.phone !== undefined) patch.phone = cleanPhone(a.phone) || undefined;
     if (a.privacyUrl !== undefined) {
       const u = (a.privacyUrl ?? "").trim();

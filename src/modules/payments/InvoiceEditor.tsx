@@ -29,10 +29,13 @@ type ClientOpt = { name: string; billing: { name: string | null; email: string |
 const postal = (c: ClientOpt | null) => ({ ...(c?.billing.address ? { address: c.billing.address } : {}), ...(c?.billing.phone ? { phone: c.billing.phone } : {}) });
 function billFor(c: ClientOpt | null): { person: string; billTo: Draft["billTo"] } {
   const signer = c?.people.find((p) => p.role === "signer") ?? c?.people[0];
-  const email = c?.billing.email ?? signer?.email ?? "";
-  const known = c?.people.find((p) => p.email === email);
-  const name = c?.billing.email ? (c.billing.name ?? known?.name ?? "") : (signer?.name ?? "");
-  return { person: known ? known.email : email ? "__other" : (signer?.email ?? ""), billTo: { name, email, ...(c ? { company: c.name } : {}), ...postal(c) } };
+  const base = { ...(c ? { company: c.name } : {}), ...postal(c) };
+  if (!c?.billing.email) return { person: signer?.email ?? "", billTo: { name: signer?.name ?? "", email: signer?.email ?? "", ...base } };
+  // The billing contact. One of the client's people under their own name is picked in the list; anyone else (or a
+  // billing name like "Accounts Payable") is typed in, so the name and email on the invoice are always in view (L7).
+  const known = c.people.find((p) => p.email === c.billing.email);
+  if (known && (!c.billing.name || c.billing.name === known.name)) return { person: known.email, billTo: { name: known.name, email: known.email, ...base } };
+  return { person: "__other", billTo: { name: c.billing.name ?? known?.name ?? "", email: c.billing.email, ...base } };
 }
 
 
@@ -175,7 +178,7 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
                       {client?.people.map((p) => <option key={p.email} value={p.email}>{p.name}{p.role === "signer" ? " · signs documents" : ""}</option>)}
                       <option value="__other">Someone else…</option>
                     </select></label>
-                  {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their email" type="email" value={d.billTo.email} onChange={(e) => set({ billTo: { ...d.billTo, email: e.target.value } })} />}
+                  {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their email" type="email" value={d.billTo.email} onChange={(e) => set({ billTo: { ...d.billTo, email: e.target.value } })} hint={client?.billing.email && d.billTo.email.trim().toLowerCase() === client.billing.email ? `From ${client.name}'s billing details. Check it's where this invoice should go.` : undefined} />}
                 </div>
                 {(!client?.people.some((p) => p.email === d.person)) && <TextField label="Their name" value={d.billTo.name} onChange={(e) => set({ billTo: { ...d.billTo, name: e.target.value } })} />}
                 <div className="row2">

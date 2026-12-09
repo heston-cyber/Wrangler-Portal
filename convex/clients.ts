@@ -15,7 +15,7 @@ import { inviteCap } from "./lib/rate";
 import type { Doc, Id } from "./_generated/dataModel";
 import { signedThumbUrl, signStillUrl } from "./lib/media";
 import { docLabel } from "./lib/wsLayout";
-import { cleanAddress, cleanPhone } from "./lib/postal";
+import { addressError, cleanAddress, cleanPhone } from "./lib/postal";
 
 const cleanEmail = (e: string) => e.trim().toLowerCase();
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
@@ -325,11 +325,11 @@ export const setBilling = mutation({
     const put = (k: "name" | "email" | "address" | "phone", val: string) => { if (val) next[k] = val; else delete next[k]; };
     if (a.name !== undefined) put("name", (a.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120));
     if (a.email !== undefined) {
-      const email = (a.email ?? "").trim().toLowerCase().slice(0, 254);
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("The billing email doesn't look right.");
+      const email = (a.email ?? "").trim().toLowerCase();
+      if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new ConvexError("The billing email doesn't look right."); // review L5: never cut to fit
       put("email", email);
     }
-    if (a.address !== undefined) put("address", cleanAddress(a.address));
+    if (a.address !== undefined) { const bad = addressError(a.address); if (bad) throw new ConvexError(bad); put("address", cleanAddress(a.address)); }
     if (a.phone !== undefined) put("phone", cleanPhone(a.phone));
     await ctx.db.patch(c._id, { billing: Object.keys(next).length ? next : undefined });
     await audit(ctx, { kind: "settings", text: `changed ${c.name}'s billing details`, where: "Clients", link: `/clients/${c._id}` });

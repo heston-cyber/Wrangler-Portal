@@ -26,6 +26,7 @@ import { footageOfferMail, ownerFootageAlertMail, ownerFootageEndedMail, ownerFo
 import { deliverOnce } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { myProjects, portalPeople } from "./projects";
+import { billingPostal } from "./lib/postal";
 
 type Ctx = QueryCtx | MutationCtx;
 export type FootageSettings = { on: boolean; priceCents: number; keepDays: number };
@@ -207,7 +208,7 @@ async function draftYear(ctx: MutationCtx, r: Doc<"footageStorage">, p: Doc<"pro
   return await ctx.db.insert("invoices", {
     ...(r.businessId ? { businessId: r.businessId } : {}), projectId: p._id, ...(p.clientId ? { clientId: p.clientId } : {}), storageId: r._id,
     kind: "other", title: `Raw footage storage · ${label(p)}`.slice(0, 120),
-    billTo: { name: billTo.name, email: billTo.email.toLowerCase(), ...(billTo.company ? { company: billTo.company } : {}) },
+    billTo: { name: billTo.name, email: billTo.email.toLowerCase(), ...(billTo.company ? { company: billTo.company } : {}), ...(await billingPostal(ctx, p.clientId)) },
     lines, dueDate: dueBy > soonest ? dueBy : soonest, status: "draft",
     totalCents: r.priceCents, amountPaidCents: 0, amountRemainingCents: r.priceCents,
     history: [{ kind: "created", at: now, detail: until ? `raw footage storage until ${longDay(until)}` : "raw footage storage, one year from the date paid" }], createdAt: now, updatedAt: now,

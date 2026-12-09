@@ -612,6 +612,11 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.voidInvoice": ask("money", invoices.voidInvoice, "Void an invoice", "It's voided in Stripe: it can't be paid any more. Money already paid isn't refunded (Heston refunds on the site).", {
     onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Sends", value: "No email" }],
   }),
+  // Dec 9 (Heston): a check, cash or a bank transfer. No money moves, but it can't be undone and a final invoice paid
+  // opens the final files to the client, so it's always an ask Heston confirms on the site.
+  "invoices.markPaidOutside": ask("money", invoices.markPaidOutside, "Mark a sent invoice as paid outside Stripe (check, cash, bank transfer)", "Stripe marks it paid and takes no payment. It can't be undone. Paid in full, a final invoice opens the project's final files to the client.", {
+    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Paid by", value: `${String(a.method ?? "")}, on ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "No email or receipt" }],
+  }),
   "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
     // Re-review L-d: the numbers as the site will keep them.
     shows: async (_ctx, a) => {

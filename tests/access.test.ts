@@ -529,7 +529,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "invoices.emailIt": PAYMENTS,
     "invoices.finalOptions": PAYMENTS,
     "invoices.draftFinal": PAYMENTS,
-    "invoices.voidInvoice": PAYMENTS,
+    "invoices.voidInvoice": PAYMENTS, "invoices.markPaidOutside": PAYMENTS,
     "payments.settings": PAYMENTS,
     "plans.list": PAYMENTS,
     "plans.get": PAYMENTS,

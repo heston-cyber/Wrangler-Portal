@@ -2,7 +2,7 @@
 // shows exactly what one of their people sees. Phase 3 (P3 / Owner / Company, 262:32550) makes it the company page:
 // Add follow-up and New estimate in the header, billed · paid · outstanding, and Deals and Follow-ups on Overview.
 import { errLine } from "../../ui/hold";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -270,10 +270,22 @@ function BillingPanel({ clientId, name, billing, show }: { clientId: Id<"clients
   const [f, setF] = useState(from(billing));
   const [busy, setBusy] = useState(false);
   const was = from(billing);
-  const changed = (Object.keys(f) as Array<keyof typeof f>).some((k) => f[k].trim() !== was[k]);
+  const tidy = (x: string) => x.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+  const keys = Object.keys(f) as Array<keyof typeof f>;
+  // Review (Dec 9) L6: a field changed elsewhere (the client's own form) shows here unless it's being edited, and Save
+  // sends only the fields changed here, so it never puts an older value back.
+  const seen = useRef(was);
+  useEffect(() => {
+    const prev = seen.current;
+    seen.current = was;
+    setF((cur) => { const next = { ...cur }; for (const k of keys) if (tidy(cur[k]) === prev[k] && was[k] !== prev[k]) next[k] = was[k]; return next; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [was.name, was.email, was.address, was.phone]);
+  const changedKeys = keys.filter((k) => tidy(f[k]) !== was[k]);
+  const changed = changedKeys.length > 0;
   const go = async () => {
     setBusy(true);
-    try { await save({ clientId, name: f.name, email: f.email, address: f.address, phone: f.phone }); show("Billing details saved."); }
+    try { await save({ clientId, ...Object.fromEntries(changedKeys.map((k) => [k, f[k]])) }); show("Billing details saved."); }
     catch (e) { show(errText(e)); }
     setBusy(false);
   };

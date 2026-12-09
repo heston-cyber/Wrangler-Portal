@@ -252,7 +252,7 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
           {field("Reply-to", "replyTo", "email", cur.ownerEmail ?? "")}
           {/* Dec 9 (Heston): the address keeps its lines, and the phone has its own field. */}
           <label className="wp-field"><span className="wp-field-label">Business address</span><textarea className="input" rows={3} maxLength={300} value={f.address} placeholder={"Street\nCity, state ZIP"} readOnly={team} disabled={team} onChange={(e) => set({ address: e.target.value })} /></label>
-          {field("Phone", "phone", "tel")}
+          <label className="wp-field"><span className="wp-field-label">Phone</span><input className="input" type="tel" maxLength={40} value={f.phone} readOnly={team} disabled={team} onChange={(e) => set({ phone: e.target.value })} /></label>
           {field("Privacy policy link", "privacyUrl", "url", "https://")}
           <p className="wp-field-hint" style={{ margin: "-6px 0 0" }}>{team ? "Only the owner changes these. You can change the logo, colours and watermark." : "The address and privacy link are shown on invoices, receipts and email footers (Stripe requires both on receipts). The phone is printed on invoices and receipts only."}</p>
           <div className="wp-biz2">

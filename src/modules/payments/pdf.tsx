@@ -8,7 +8,7 @@ import { addressLines, addressOneLine } from "../../../convex/lib/postal";
 export type PdfData = {
   kind: "invoice" | "receipt" | "quote"; // Phase 3b: a quote in the invoice layout (721:7878), titled QUOTE
   business: { name: string; legalName: string | null; email: string | null; logoLightUrl: string | null; address?: string | null; phone?: string | null; privacyUrl?: string | null; ein?: string | null };
-  number: string; issued: string; due: string; paidOn?: string | null; method?: string | null;
+  number: string; issued: string; due: string; paidOn?: string | null; method?: string | null; byStripe?: boolean;
   billTo: { name: string; email: string; company?: string; address?: string; phone?: string }; project?: string | null;
   lines: Line[]; discountCents?: number; taxPercent?: number; totalCents: number; amountPaidCents: number;
   memo?: string | null; payUrl?: string | null;
@@ -132,8 +132,8 @@ export function InvoicePdf({ d, size }: { d: PdfData; size: "LETTER" | "A4" }) {
         <View style={s.foot} fixed>
           <View style={{ gap: 3 }}>
             <Text>{d.business.name}{legal ? `, ${legal}` : ""}</Text>
-            {[addressOneLine(d.business.address), d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).length ? <Text>{[addressOneLine(d.business.address), d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).join(" · ")}</Text> : null}
-            {receipt ? <Text>Payment processed by Stripe.</Text> : null}
+            {[quote ? addressOneLine(d.business.address) : null, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).length ? <Text>{[quote ? addressOneLine(d.business.address) : null, d.business.email, d.business.privacyUrl ? `Privacy policy: ${d.business.privacyUrl.replace(/^https?:\/\//, "")}` : null].filter(Boolean).join(" · ")}</Text> : null}
+            {receipt && d.byStripe !== false ? <Text>Payment processed by Stripe.</Text> : null}
           </View>
           <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
         </View>
