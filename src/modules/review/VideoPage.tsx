@@ -41,7 +41,7 @@ import { ApproveFinal } from "./ApproveFinal";
 import { useLibrarySettings } from "../../lib/details";
 import { ShareDialog } from "./Share";
 import { useShareArgs, useViewer } from "../../lib/viewer";
-import { downloadOne } from "../../lib/download";
+import { canStreamToDisk, downloadOne, downloadWithoutSaveBox } from "../../lib/download";
 import { makePoster } from "./player/poster";
 import { useWatchBeat } from "./player/useWatchBeat";
 import { ViewsChip, ViewsDialog } from "./Views";
@@ -669,17 +669,28 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
     if (!version?.download || dl) return;
     const v = version;
     const hd = quality === "1080p";
-    let got: { url: string; name: string; fallback: boolean } | null = null;
-    const link = async () => { got = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...(hd ? { quality } : {}) }); return got.url; };
+    const pick = hd ? { quality } : {};
+    const name = hd ? v.download!.name.replace(/\.[A-Za-z0-9]{2,5}$/, "_1080p.mp4") : v.download!.name;
+    const bytes = hd ? null : v.download!.bytes ?? null;
+    let got: { url: string; fallback: boolean } | null = null;
+    const link = async () => { got = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick }); return got.url; };
+    const progress = (p: { done: number; total: number }) => setDl({ pct: p.total ? Math.round((100 * p.done) / p.total) : 0 });
     setDl({ pct: 0 });
     try {
-      const name = hd ? v.download!.name.replace(/\.[A-Za-z0-9]{2,5}$/, "_1080p.mp4") : v.download!.name;
-      const ok = await downloadOne(link, name, hd ? null : v.download!.bytes ?? null, (p) => setDl({ pct: p.total ? Math.round((100 * p.done) / p.total) : 0 }));
+      // Dec 9: no save box (phones, Safari, Firefox): the browser's own download manager takes the file.
+      if (!canStreamToDisk()) {
+        const how = await downloadWithoutSaveBox(async () => { const r = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick, attach: true }); got = r; return r; }, name, bytes, progress);
+        const copy = (got as { fallback?: boolean } | null)?.fallback ? " (the MP4 copy: the master isn't in Dropbox any more)" : "";
+        showToast(how === "browser" ? `Your browser is downloading it${copy}. Look in its downloads.` : how === "saved" ? `Downloaded${copy}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
+        return;
+      }
+      const ok = await downloadOne(link, name, bytes, progress);
       const g = got as { url: string; fallback: boolean } | null;
       if (ok) showToast(g?.fallback ? "Downloaded the MP4 copy: the master isn't in Dropbox any more." : "Downloaded");
     } catch (e) {
       const g = got as { url: string; fallback: boolean } | null;
-      if (g?.url) { window.open(g.url, "_blank", "noopener"); showToast("Opened the file in a new tab; save it from there."); }
+      // (With no save box the tab was already tried, and a tab opened this long after the tap would be blocked.)
+      if (g?.url && canStreamToDisk()) { window.open(g.url, "_blank", "noopener"); showToast("Opened the file in a new tab; save it from there."); }
       else showToast(errText(e, "Download didn't work."));
     } finally {
       setDl(null);
