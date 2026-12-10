@@ -48,7 +48,7 @@ beforeEach(() => {
     return new Response("{}", { status: 500 });
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); delete process.env.BUNNY_STREAM_TOKEN_KEY; });
+afterEach(() => { vi.unstubAllGlobals(); delete process.env.BUNNY_STREAM_TOKEN_KEY; delete process.env.BUNNY_SCRUB_CDN; delete process.env.BUNNY_SCRUB_TOKEN_KEY; });
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -169,10 +169,13 @@ test("D152.7 a 1080p copy can be picked instead of the original, by the same che
   await w.t.run((ctx) => ctx.db.patch(w.ids.v2, { width: 4096, height: 1716, scrubGuid: "scrub-2", scrubStatus: "ready", scrubHeights: [360, 1080] } as never));
   expect((await w.t.query(api.library.video, { videoId: w.ids.video, share }))!.versions.find((v) => v.number === 2)!.download).toMatchObject({ hd: true, name: "4MLC_26_v2.mp4" });
   process.env.BUNNY_STREAM_TOKEN_KEY = "test-key";
+  process.env.BUNNY_SCRUB_TOKEN_KEY = "scrub-key";
   const hd = await w.t.action(api.library.downloadLink, { versionId: w.ids.v2, share, quality: "1080p" });
   expect(hd.name).toBe("4MLC_26_v2_1080p.mp4");
-  expect(hd.url).toMatch(/^https:\/\/vz-scrub\.b-cdn\.net\/scrub-2\/play_1080p\.mp4/);
+  expect(hd.url).toMatch(/^https:\/\/vz-scrub\.b-cdn\.net\/scrub-2\/play_1080p\.mp4\?token=HS256-[\w-]+&expires=\d+$/); // signed for that one file
   expect(hd.url).not.toContain("token_path");
+  // The owner's own 1080p copy carries the upload's name, as the original does.
+  expect((await w.me.action(api.library.downloadLink, { versionId: w.ids.v2, quality: "1080p" })).name).toBe("4MLC_26_v2_1080p.mp4");
   // The same gate as the original: downloads off, an off link, a stranger, another business.
   const off = guest(await w.share(false));
   await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share: off, quality: "1080p" })).rejects.toThrow(/Downloads aren't on/);
@@ -186,7 +189,8 @@ test("D152.7 a 1080p copy can be picked instead of the original, by the same che
   const phone = await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "1080p", attach: true });
   expect(phone).toMatchObject({ name: "4MLC_26_v1_1080p.mp4", fallback: false, attachment: true });
   expect(phone.url).toMatch(new RegExp(`^https://${STREAM}/guid-1/play_1080p\\.mp4\\?token=HS256-[\\w-]+&download=1&expires=\\d+$`));
-  delete process.env.BUNNY_SCRUB_CDN;
+  const life = Number(new URL(phone.url).searchParams.get("expires")) - Date.now() / 1000;
+  expect([life > 5.9 * 3600, life < 6.1 * 3600]).toEqual([true, true]);
 });
 
 // Dec 9 (Heston: "The download fails on iPhone Chrome. Fix the mobile now."). A browser with no save box asks for a

@@ -4,8 +4,8 @@
 //   change  done directly (Activity says "Claude"); if the run would send anything to anyone it's undone, and Claude
 //           is told to ask (siteGuard.ts)
 //   ask     always a request Heston confirms on the site: it reaches someone even when no email goes (a shoot on the
-//           client's portal, a link opened to anyone, a booking offered)
-//   delete  always a request Heston confirms
+//           client's portal, a booking offered)
+//   delete  always a request Heston confirms (a review link is the one thing deleted directly, at his asking, Dec 9)
 // Not here on purpose: signing (releases are signed in person, contracts through Sign's own tools), money (8c), W-9s and
 // tax details, moving work to another client (Heston does that on the site), and the client's, vendor's and guest's own
 // pages. 8c and 8d add the rest of the site to this same list.
@@ -106,20 +106,25 @@ const get = async (ctx: QueryCtx, table: string, id: unknown) => {
   const nid = ctx.db.normalizeId(table as never, id);
   return nid ? ((await ctx.db.get(nid)) as Record<string, any> | null) : null;
 };
-/** Review H3: a board with people on it or its view link on is seen outside the business. */
-/** Dec 9: a change that opens a review link up further waits for a yes; one that only tightens it doesn't. */
+/** Dec 9: a change that opens a review link up further waits for a yes; one that only tightens it doesn't. What the
+ *  link really gives is compared before and after (review L3: a link shows every version only when it also takes
+ *  notes). A passcode taken off, emptied or swapped for another is never "tightening" (review H1, L4). */
 const shareLoosens = async (ctx: QueryCtx, a: Args) => {
   const s = await get(ctx, "shares", a.shareId);
   if (!s) return null;
+  const gives = (x: { access: unknown; allVersions: unknown; downloads: unknown }) => ({ notes: x.access === "comment", every: x.allVersions === true && x.access === "comment", downloads: x.downloads === true });
+  const was = gives(s as never);
+  const now = gives({ access: a.access ?? s.access, allVersions: a.allVersions ?? s.allVersions, downloads: a.downloads ?? s.downloads });
   const more: string[] = [];
-  if (a.access === "comment" && s.access !== "comment") more.push("people with it can leave notes");
-  if (a.downloads === true && !s.downloads) more.push("people with it can download the cuts");
-  if (a.allVersions === true && !s.allVersions) more.push("it shows every version, not just the latest");
-  if (a.passcode === null && s.passcodeHash) more.push("it no longer needs its passcode");
+  if (now.notes && !was.notes) more.push("people with it can leave notes");
+  if (now.downloads && !was.downloads) more.push("people with it can download the cuts");
+  if (now.every && !was.every) more.push("it shows every version, not just the latest");
+  if (a.passcode !== undefined && s.passcodeHash) more.push(typeof a.passcode === "string" && a.passcode.trim() ? "its passcode changes" : "it no longer needs its passcode");
   if (s.expiresAt && (a.expiresAt === null || (typeof a.expiresAt === "number" && a.expiresAt > (s.expiresAt as number)))) more.push("it stays open longer");
   if (a.emailNewVersions === true && !s.emailNewVersions) more.push("the people on it get an email for each new cut");
   return more.length ? `This opens the link up: ${more.join("; ")}.` : null;
 };
+/** Review H3: a board with people on it or its view link on is seen outside the business. */
 const sharedBoard = async (ctx: QueryCtx, a: Args) => {
   const c = await get(ctx, "canvases", a.canvasId);
   if (!c) return null;
