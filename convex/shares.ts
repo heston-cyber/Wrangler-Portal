@@ -128,6 +128,11 @@ export const update = mutation({
       patch.passcodeHash = pass ? await passcodeHash(s.token, pass) : undefined;
     }
     await ctx.db.patch(a.shareId, patch);
+    // Dec 9 (step 8 review L2): the connector changes links directly now, so Activity names the link and the change.
+    const bits = [a.access !== undefined && a.access !== s.access ? (a.access === "comment" ? "notes on" : "view only") : "", a.downloads !== undefined && a.downloads !== s.downloads ? `downloads ${a.downloads ? "on" : "off"}` : "",
+      a.allVersions !== undefined && a.allVersions !== s.allVersions ? (a.allVersions ? "every version" : "latest version only") : "", a.passcode !== undefined ? (patch.passcodeHash ? "passcode set" : "passcode removed") : "",
+      a.expiresAt !== undefined ? (a.expiresAt === null ? "no expiry" : `expires ${new Date(a.expiresAt).toISOString().slice(0, 10)}`) : "", a.emailNewVersions !== undefined && a.emailNewVersions !== s.emailNewVersions ? `new-cut emails ${a.emailNewVersions ? "on" : "off"}` : ""].filter(Boolean);
+    if (bits.length) await audit(ctx, { kind: "settings", text: `changed the review link for ${(await labelOf(ctx, s)).label}: ${bits.join(", ")}`, where: "Review › Shares" });
   },
 });
 
@@ -138,6 +143,7 @@ export const setOff = mutation({
     const s = await ctx.db.get(shareId);
     if (!s) throw new ConvexError("That share is gone.");
     await ctx.db.patch(shareId, { offAt: off ? Date.now() : undefined });
+    if (!!s.offAt !== off) await audit(ctx, { kind: "settings", text: `turned the review link for ${(await labelOf(ctx, s)).label} ${off ? "off" : "back on"}`, where: "Review › Shares" });
   },
 });
 
@@ -145,7 +151,9 @@ export const remove = mutation({
   args: { shareId: v.id("shares") },
   handler: async (ctx, { shareId }) => {
     await requireAll(ctx, "review");
-    if (!(await ctx.db.get(shareId))) return;
+    const s = await ctx.db.get(shareId);
+    if (!s) throw new ConvexError("That share is gone."); // (step 8 review L1: said, as off and change say it)
+    await audit(ctx, { kind: "settings", text: `deleted the review link for ${(await labelOf(ctx, s)).label}`, where: "Review › Shares" });
     for (const m of await membersOf(ctx, shareId)) await ctx.db.delete(m._id);
     for (const a of await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", shareId)).collect()) await ctx.db.delete(a._id);
     await ctx.db.delete(shareId);

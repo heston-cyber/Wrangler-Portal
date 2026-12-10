@@ -9,7 +9,7 @@ import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
-import { downloadFileUrl, downloadInfo, downloadName, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
+import { downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
 import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
@@ -278,7 +278,8 @@ export const video = query({
       out.push({
         ...slim,
         dropboxPath: owner ? x.dropboxPath ?? null : null,
-        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }) } : null,
+        // Dec 9: `hd` says a 1080p copy can be picked instead of the original.
+        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x) } : null,
         noteCount: notes.filter((n) => n.versionId === x._id).length,
         openCount: notes.filter((n) => n.versionId === x._id && n.status === "open").length,
         transcript: (trs.get(x._id) ?? null) as "pending" | "running" | "done" | "failed" | null,
@@ -669,9 +670,10 @@ export const versionsForStorage = internalQuery({
 
 /** May the caller download this version? Runs behind the business guard: the owner of its business, or a share that
  *  shows this version and allows downloads. Gives what the file is, never where it lives. */
+const qualityArg = v.optional(v.union(v.literal("original"), v.literal("1080p")));
 export const downloadCheck = query({
-  args: { versionId: v.id("versions"), share: shareArg },
-  handler: async (ctx, { versionId, share }) => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
+  handler: async (ctx, { versionId, share, quality }) => {
     const x = await ctx.db.get(versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) throw new ConvexError("That file isn't available.");
@@ -680,8 +682,19 @@ export const downloadCheck = query({
     if (!owner && (!access.share?.downloads || !(await versionShown(ctx, access.share, x)))) throw new ConvexError("Downloads aren't on for this link.");
     const d = downloadInfo(x);
     if (!d) throw new ConvexError("That file isn't ready yet.");
+    // Dec 9: the 1080p copy, by the same check as the original (downloads on, and this version shown).
+    if (quality === "1080p") {
+      if (!has1080Copy(x)) throw new ConvexError("There's no 1080p copy of this version. Download the original instead.");
+      return { from: "hd" as const, ext: "mp4", name: downloadName(x, "mp4", { owner, title: vid.title }).replace(/\.mp4$/, "_1080p.mp4") };
+    }
     return { from: d.from, ext: d.ext, name: downloadName(x, d.ext, { owner, title: vid.title }) };
   },
+});
+
+/** Trusted: the link to a version's 1080p copy (only after downloadCheck said yes). */
+export const downloadHd = internalQuery({
+  args: { versionId: v.id("versions"), expiresAt: v.optional(v.number()), attach: v.optional(v.boolean()) },
+  handler: async (ctx, { versionId, expiresAt, attach }) => { const x = await ctx.db.get(versionId); return x ? await hd1080Url(x, expiresAt, attach) : null; },
 });
 
 /** Trusted: where a version's file is (only after downloadCheck said yes). */
@@ -711,12 +724,18 @@ export const downloadSource = internalQuery({
 // browser now asks with `attach`: the link is marked as a download, and the answer says whether the file really comes
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
-  args: { versionId: v.id("versions"), share: shareArg, attach: v.optional(v.boolean()) },
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()) },
   handler: async (ctx, { attach, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
-    if (!attach) return await resolveDownload(ctx, a.versionId, c.name);
-    const r = await resolveDownload(ctx, a.versionId, c.name, Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS, true);
-    return { ...r, attachment: await comesAsDownload(r.url) };
+    const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
+    let r: { url: string; name: string; fallback: boolean };
+    if (c.from === "hd") {
+      // The 1080p copy (the same check let it through); marked as a download for a browser with no save box.
+      const url: string | null = await ctx.runQuery(internal.library.downloadHd, { versionId: a.versionId, ...(attach ? { attach: true, expiresAt: until } : {}) });
+      if (!url) throw new ConvexError("That file isn't available.");
+      r = { url, name: c.name, fallback: false };
+    } else r = await resolveDownload(ctx, a.versionId, c.name, until, attach);
+    return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
 });
 

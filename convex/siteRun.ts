@@ -66,8 +66,12 @@ async function locked(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, a: unk
   return false;
 }
 const BUSY = "A send Heston just confirmed uses this. Try again in a minute, once it has gone out.";
+/** Dec 9 (step 8 review M1): when something in the arguments is another business's record, the state-aware check
+ *  can't be run, so the change isn't made directly: it has to be asked for. (It used to be skipped, which let any
+ *  text holding such an id, a passcode say, carry a change past its check.) */
+const NOT_MINE = "Something named here isn't this business's, so this can't be done directly.";
 const outsideOf = async (ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, act: Entry, a: Record<string, unknown>) =>
-  act.askWhen?.(a) ?? (act.outside && (await allMine(ctx, biz, a)) ? await act.outside(ctx as QueryCtx, a) : null);
+  act.askWhen?.(a) ?? (act.outside ? ((await allMine(ctx, biz, a)) ? await act.outside(ctx as QueryCtx, a) : NOT_MINE) : null);
 
 const runArgs = { asBusiness: v.optional(v.id("businesses")), action: v.string(), args: v.any() };
 
@@ -113,7 +117,9 @@ export const change = rawInternalMutation({
     if (why) throw new ConvexError(`${why} Ask Heston, then site_ask.`);
     const seen: Outbound[] = [];
     const result = await act.fn._handler(recording(as as MutationCtx, seen), a);
-    if (seen.length) throw new ConvexError({ blocked: true, outbound: summarize(seen) });
+    // Dec 9: what this action is allowed to make directly (a plain review link) doesn't count; anything else still does.
+    const sent = seen.filter((o) => !(act.quiet ?? []).includes(o.what));
+    if (sent.length) throw new ConvexError({ blocked: true, outbound: summarize(sent) });
     return scrub(result ?? null, act.hide);
   },
 });

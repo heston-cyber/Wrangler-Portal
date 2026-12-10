@@ -47,7 +47,7 @@ describe("Phase 8d · the rest of the site", () => {
 
   test("T8d.2 messages, invites, review links, team access, calendar invites and a watermark turned off all ask", async () => {
     const x = await setup();
-    for (const action of ["messages.send", "clients.invite", "clients.invitePerson", "shares.create", "shares.update", "shares.addMember", "team.invite", "team.setRole", "team.setPerm", "team.assign", "team.remove", "briefs.send", "fileRequests.sendDraft", "subscriptions.setFailRule"]) {
+    for (const action of ["messages.send", "clients.invite", "clients.invitePerson", "shares.addMember", "team.invite", "team.setRole", "team.setPerm", "team.assign", "team.remove", "briefs.send", "fileRequests.sendDraft", "subscriptions.setFailRule"]) {
       expect((await x.a("site_change", { action, args: {} })).text, action).toMatch(/needs Heston/);
     }
     for (const [action, args] of [["calendar.save", { calendarId: "c", calendarName: "Cal", inviteVendors: false, inviteClient: true }], ["clients.setSettings", { clientId: x.w.harbor, watermarkOff: true }], ["clients.revokeInvite", {}], ["shares.removeMember", {}], ["delivery.saveSettings", {}], ["calls.saveSettings", {}], ["siteWatch.setPaused", { paused: true }]] as const) {
@@ -55,7 +55,87 @@ describe("Phase 8d · the rest of the site", () => {
     }
     expect((await x.a("site_change", { action: "calls.setPaused", args: { paused: false } })).text).toMatch(/lets anyone with the link book/);
     expect((await x.a("site_change", { action: "notifications.setOwner", args: { key: "x", on: false } })).text).toMatch(/stops getting/);
-    expect((await x.a("site_change", { action: "shares.setOff", args: { shareId: "x", off: false } })).text).toMatch(/opens the cuts again|args/);
+  });
+
+  // Dec 9 (Heston): "I also want to be able to create and share review cuts with the connector. Able to also take the
+  // share link and copy and paste it. Also able to create, delete, edit and disable links." · "It's okay that they
+  // show" · "Direct".
+  test("T8e.1 review links: a plain link is made directly and its address comes back; inviting people asks", async () => {
+    const x = await setup();
+    const vid = await x.w.t.run(async (ctx) => ctx.db.insert("videos", { projectId: x.w.p, title: "Launch film", createdAt: 1, updatedAt: 1 }));
+    const base = { target: { kind: "video", videoId: vid }, access: "view", allVersions: false, downloads: false, emailNewVersions: false };
+    const made = await x.a("site_change", { action: "shares.create", args: { ...base, who: "link", passcode: "harbor-2026" } });
+    expect(made.error, made.text).toBe(false);
+    const r = made.data.result as { shareId: string; url: string; token: unknown };
+    expect(r.url).toMatch(/\/s\/[A-Za-z0-9_-]{10,}$/);
+    expect(JSON.stringify(made.data)).not.toContain("harbor-2026"); // the passcode never comes back
+    // Reading the links gives the address, whether there's a passcode, and never the passcode or its hash.
+    const list = await x.a("site_read", { action: "shares.forTarget", args: { target: base.target } });
+    expect(list.data.result[0]).toMatchObject({ url: r.url, hasPasscode: "(on file)", state: "on", downloads: false });
+    expect(JSON.stringify(list.data)).not.toMatch(/harbor-2026|passcodeHash/);
+    expect((await x.a("site_read", { action: "shares.list", args: {} })).data.result.some((s: { url: string }) => s.url === r.url)).toBe(true);
+    // who: "link" never emails or adds anyone, even if addresses are passed along with it.
+    const withEmails = await x.a("site_change", { action: "shares.create", args: { ...base, who: "link", emails: ["maya@harborcoffee.com"] } });
+    expect(withEmails.error, withEmails.text).toBe(false);
+    expect(await x.w.t.run(async (ctx) => (await ctx.db.query("shareMembers").collect()).length)).toBe(0);
+    await x.a("site_change", { action: "shares.remove", args: { shareId: (withEmails.data.result as { shareId: string }).shareId } });
+    // A link that emails people is still an ask: nothing is made and nobody is emailed.
+    const invited = await x.a("site_change", { action: "shares.create", args: { ...base, who: "invited", emails: ["maya@harborcoffee.com"] } });
+    expect(invited.text).toMatch(/Each person invited gets an email with the link\. Ask Heston, then site_ask\./);
+    expect((await x.w.t.run((ctx) => ctx.db.query("shares").collect())).filter((s) => s.videoId === vid).length).toBe(1);
+  });
+
+  test("T8e.2 review links: off, back on, tightening and deleting are direct; opening one up asks", async () => {
+    const x = await setup();
+    const vid = await x.w.t.run(async (ctx) => ctx.db.insert("videos", { projectId: x.w.p, title: "Launch film", createdAt: 1, updatedAt: 1 }));
+    const made = await x.a("site_change", { action: "shares.create", args: { target: { kind: "video", videoId: vid }, access: "comment", who: "link", allVersions: true, downloads: true, emailNewVersions: false } });
+    const shareId = (made.data.result as { shareId: string }).shareId;
+    const row = () => x.w.t.run((ctx) => ctx.db.get(shareId as never)) as Promise<Record<string, unknown> | null>;
+    // Off and back on.
+    expect((await x.a("site_change", { action: "shares.setOff", args: { shareId, off: true } })).error).toBe(false);
+    expect((await row())!.offAt).toBeTypeOf("number");
+    expect((await x.a("site_change", { action: "shares.setOff", args: { shareId, off: false } })).error).toBe(false);
+    expect((await row())!.offAt).toBeUndefined();
+    // Tightening: direct.
+    const tight = await x.a("site_change", { action: "shares.update", args: { shareId, access: "view", downloads: false, allVersions: false, passcode: "harbor-2026" } });
+    expect(tight.error, tight.text).toBe(false);
+    expect(await row()).toMatchObject({ access: "view", downloads: false, allVersions: false });
+    // Opening it up: each of these waits for a yes, and nothing changes meanwhile.
+    // (Review H1, L3, L4: an emptied or swapped passcode is never "tightening"; "every version" only counts once
+    // the link takes notes, which is when a link really shows every version.)
+    for (const args of [{ access: "comment" }, { downloads: true }, { access: "comment", allVersions: true }, { passcode: null }, { passcode: "" }, { passcode: "   " }, { passcode: "another-one-2026" }, { emailNewVersions: true }]) {
+      const r = await x.a("site_change", { action: "shares.update", args: { shareId, ...args } });
+      expect(r.text, JSON.stringify(args)).toMatch(/This opens the link up: .+ Ask Heston, then site_ask\./);
+    }
+    // "Every version" on a view-only link changes nothing a viewer sees, so it isn't held up.
+    expect((await x.a("site_change", { action: "shares.update", args: { shareId, allVersions: true } })).error).toBe(false);
+    expect((await x.a("site_change", { action: "shares.update", args: { shareId, allVersions: false } })).error).toBe(false);
+    // Review M1: text that happens to hold another business's record id doesn't carry a change past its check.
+    const theirs = await x.w.boss.mutation(api.library.createProject, { name: "Theirs" }) as string;
+    const sneaky = await x.a("site_change", { action: "shares.update", args: { shareId, downloads: true, access: "comment", allVersions: true, passcode: theirs } });
+    expect(sneaky.text).toMatch(/isn't this business's, so this can't be done directly\. Ask Heston, then site_ask\./);
+    expect(await row()).toMatchObject({ access: "view", downloads: false, allVersions: false, emailNewVersions: false });
+    const hash = (await row())!.passcodeHash;
+    expect(hash).toBeTypeOf("string");
+    expect(await x.w.t.run(async (ctx) => (await ctx.db.get(shareId as never) as { passcodeHash?: string }).passcodeHash)).toBe(hash);
+    // Deleting: direct (Heston's own exception to "every delete asks").
+    expect((await x.a("site_change", { action: "shares.remove", args: { shareId } })).error).toBe(false);
+    expect(await row()).toBeNull();
+    // Review L2: Activity names the link and what was done to it, since no Confirm page records it any more.
+    const lines = (await x.w.t.run((ctx) => ctx.db.query("auditLog").collect())).map((l) => String((l as { text?: string }).text ?? ""));
+    for (const want of [/turned the review link for Launch film off/, /turned the review link for Launch film back on/, /changed the review link for Launch film: view only, downloads off, latest version only, passcode set/, /deleted the review link for Launch film/]) expect(lines.some((t) => want.test(t)), String(want)).toBe(true);
+    // Another business's key can't see, change or delete a link here.
+    const again = await x.a("site_change", { action: "shares.create", args: { target: { kind: "video", videoId: vid }, access: "view", who: "link", allVersions: false, downloads: false, emailNewVersions: false } });
+    const id2 = (again.data.result as { shareId: string }).shareId;
+    const keyB = (await x.w.boss.action(api.portalKeys.createKey, {})).key as string;
+    const b = x.as(keyB);
+    expect(JSON.stringify((await b("site_read", { action: "shares.list", args: {} })).data ?? {})).not.toContain(id2);
+    expect((await b("site_change", { action: "shares.remove", args: { shareId: id2 } })).text).toMatch(/That share is gone/); // review L1: said, not a quiet "done"
+    expect((await b("site_change", { action: "shares.setOff", args: { shareId: id2, off: true } })).text).toMatch(/That share is gone/);
+    expect((await b("site_change", { action: "shares.update", args: { shareId: id2, downloads: false } })).text).toMatch(/isn't this business's, so this can't be done directly/);
+    expect((await b("site_ask", { action: "shares.update", args: { shareId: id2, downloads: false }, heston_ok: "yes, do it" })).text).toMatch(/That share is gone/);
+    expect(await x.w.t.run((ctx) => ctx.db.get(id2 as never))).toMatchObject({ _id: id2 });
+    expect((await x.w.t.run((ctx) => ctx.db.get(id2 as never)) as { offAt?: number }).offAt).toBeUndefined();
   });
 
   test("T8d.3 a first send of a proposal or briefing stays on the site; asks with no one to send to are refused", async () => {
