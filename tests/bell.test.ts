@@ -133,4 +133,36 @@ describe("Phase 5e · Notification centre", () => {
     expect(await w.t.mutation(internal.bell.purge, {})).toBe(1);
     expect((await w.heston.query(api.bell.feed, {})).rows.map((r: { title: string }) => r.title)).toEqual(["new"]);
   });
+  // Dec 14 (found by the step 9 review): the bell used to open the first portal address anywhere in an owner email's
+  // words, so a lead's or client's own message could choose the page. It opens the mail's own button now.
+  test("N6 the bell opens the mail's own button, never an address in words someone typed", async () => {
+    const site = "https://app.wranglerportal.com";
+    const { ownerMessageMail, ownerFilesMail } = await import("../convex/lib/mails");
+    const { brandFrom } = await import("../convex/lib/mail");
+    const { deliverOnce } = await import("../convex/invoiceReminders");
+    const b = brandFrom(null, { ownerEmail: "h@x", logoUrl: null, isDefault: true });
+    stub();
+    const posted: Array<{ link?: string }> = [];
+    // A stand-in for the action's ctx: the bell post is caught, the email's claim is granted.
+    const ctx = { runMutation: async (_ref: unknown, args: Record<string, unknown>) => { if ("title" in args) { posted.push(args as { link?: string }); return null; } return "to" in args ? true : null; } };
+
+    const hostile = ownerMessageMail(b, { who: "A lead", about: "A new enquiry", text: `Hello! ${site}/settings/team and ${site}//evil.example/p`, files: 0, more: 0, link: `${site}/messages?thread=t1` });
+    expect(bellLink(hostile.text, site)).toBe("/settings/team"); // what the old way would have opened
+    expect(hostile.link).toBe(`${site}/messages?thread=t1`);
+    await deliverOnce(ctx, "k1", "message_owner", "h@x", hostile, "r@x", null);
+    expect(posted[0].link).toBe("/messages?thread=t1");
+
+    // A mail with a button never falls back to its words, even when the button goes somewhere else entirely.
+    await deliverOnce(ctx, "k2", "message_owner", "h@x", { ...hostile, link: "https://elsewhere.example/x" }, "r@x", null);
+    expect(posted[1].link).toBeUndefined();
+    // A caller that names the page wins over both.
+    await deliverOnce(ctx, "k3", "message_owner", "h@x", hostile, "r@x", null, { link: "/v/abc" });
+    expect(posted[2].link).toBe("/v/abc");
+    // Every other owner email keeps opening where it did: its button is its first portal address.
+    const files = ownerFilesMail(b, { who: "Maya Brooks", count: 2, title: "Logos", project: "26127 Launch", folder: "/Projects/26127 Launch/Uploads", link: `${site}/projects/p1` });
+    expect(files.link ? bellLink(files.link, site) : null).toBe(bellLink(files.text, site));
+    // A mail with no button at all still opens the first portal address in its text, as before.
+    await deliverOnce(ctx, "k4", "message_owner", "h@x", { from: "a@b", subject: "s", html: "", text: `See ${site}/payments` }, "r@x", null);
+    expect(posted[3].link).toBe("/payments");
+  });
 });
