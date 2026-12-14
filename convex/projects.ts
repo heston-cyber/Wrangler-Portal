@@ -19,6 +19,7 @@ import { resolveDownload } from "./library";
 import { docLabel } from "./lib/wsLayout";
 import { crmProject } from "./crm";
 import { deliveredBefore, offerOnDelivery } from "./footage";
+import { cutStillThere, fileStillThere } from "./lib/audience";
 
 export const STAGES = ["discovery", "strategy", "production", "polish", "delivery"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -411,6 +412,9 @@ export const canDownload = internalQuery({
     const f = await ctx.db.get(fileId);
     const p = f ? await ctx.db.get(f.projectId) : null;
     if (!f || !p) throw new ConvexError("That file isn't available.");
+    // Heston (Dec 14): a cut whose video went to another client isn't this project's final file any more.
+    if (f.kind === "version" && !(await cutStillThere(ctx, p, f.versionId))) throw new ConvexError("That file isn't available.");
+    if (f.kind === "dropbox" && !(await fileStillThere(ctx, p, f.dropboxPath))) throw new ConvexError("That file isn't available."); // third review T-M1
     const now = Date.now();
     let until = now + 4 * 3_600_000;
     if (me.kind === "client") {

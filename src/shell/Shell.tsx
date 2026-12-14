@@ -774,7 +774,7 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
   const rows: { to?: string; icon: IconName; title: string; sub?: string; onClick?: () => void }[] = side === "owner"
     ? [
       ...rest.map((it) => ({ to: it.to, icon: it.icon, title: it.label, sub: TOOL_SUB[it.to] })),
-      { to: "/settings", icon: "settings", title: "Settings", sub: "Business, Register, Dropbox, connectors…" },
+      { to: "/settings", icon: "settings", title: "Settings", sub: "Business, Dropbox, connectors…" },
       { to: "/settings/account", icon: "user", title: "Account", sub: `${me.name ?? ""}${me.name ? " · " : ""}${me.email}` },
       ...(admin ? [{ to: "/admin", icon: "building" as IconName, title: "Platform admin", sub: "Businesses on WranglerPortal · only you" }] : []),
       { icon: "sign-out", title: "Sign out", onClick: signOut },

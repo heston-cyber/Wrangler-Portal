@@ -15,6 +15,7 @@ import { useRoundGate } from "../projects/RoundGate";
 import { ShareDialog } from "./Share";
 import { RenameVideo } from "./RenameVideo";
 import { DEFAULT_FIELDS, fieldText, pad5, statusText, type FieldKey } from "../../lib/details";
+import { REGISTER_ON } from "../../../convex/lib/register";
 import { errText } from "../../lib/errText";
 
 export type Overview = FunctionReturnType<typeof api.library.overview>;
@@ -70,7 +71,7 @@ export function VideoRow({ x, meta, projectName, project, fields = DEFAULT_FIELD
       {selecting && <SelectBox on={picked} onClick={() => select!.toggle(x._id)} label={`Select ${x.title}`} />}
       <a className="vrow" {...link} aria-selected={selecting ? picked : undefined}>
         <Thumb src={x.latest?.thumbUrl ?? null} />
-        {fields.includes("number") && x.number ? <span className="wp-tag mono" title="Register number">{pad5(x.number)}</span> : null}
+        {REGISTER_ON && fields.includes("number") && x.number ? <span className="wp-tag mono" title="Register number">{pad5(x.number)}</span> : null}
         <span className="vtext">
           <span className="t">
             <b>{x.title}</b>
@@ -125,7 +126,7 @@ export function useVideoOptions(x: VideoItem) {
               <h2 className="headline">Delete {x.title}? <span className="rest">This can't be undone.</span></h2>
               <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><X size={18} /></button>
             </div>
-            <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {x.versionCount} {x.versionCount === 1 ? "version" : "versions"} and {x.noteCount} {x.noteCount === 1 ? "note" : "notes"} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched{x.number ? `; the register keeps number ${pad5(x.number)} as used` : ""}.</p>
+            <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {x.versionCount} {x.versionCount === 1 ? "version" : "versions"} and {x.noteCount} {x.noteCount === 1 ? "note" : "notes"} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched{REGISTER_ON && x.number ? `; the register keeps number ${pad5(x.number)} as used` : ""}.</p>
             {error && <p className="error">{error}</p>}
             <div className="dfoot">
               <button className="btn" onClick={() => setDialog(null)}>Cancel</button>
@@ -179,7 +180,7 @@ export function VideoCard({ x, meta, projectName, project, fields = DEFAULT_FIEL
           <Thumb src={x.latest?.thumbUrl ?? null} className="" />
         </div>
         <div className="cbody">
-          <span className="rlabel">{fields.includes("number") && x.number ? `${pad5(x.number)} · ` : ""}{projectName ? `${projectName} · ` : ""}{x.latest ? `v${x.latest.number}` : "No versions"}</span>
+          <span className="rlabel">{REGISTER_ON && fields.includes("number") && x.number ? `${pad5(x.number)} · ` : ""}{projectName ? `${projectName} · ` : ""}{x.latest ? `v${x.latest.number}` : "No versions"}</span>
           <div className="rbold ctitle">{x.title}</div>
           <div className="rtags">
             {x.final && <span className="rtag final">Final · v{x.final.version}</span>}
