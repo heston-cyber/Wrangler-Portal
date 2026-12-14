@@ -5,7 +5,10 @@ import { type Block, type MailBrand, clientFooter, fromLine, renderMail } from "
 import { SITE, SITE_HOST } from "./site";
 import { dateRange } from "./bookings";
 
-export type Mail = { from: string; subject: string; html: string; text: string };
+/** `link` is the mail's own button (its first one): where it sends the reader. The owner's bell opens there too
+ *  (Dec 14: it used to take the first portal address anywhere in the words, which a client's or lead's own message
+ *  could supply). */
+export type Mail = { from: string; subject: string; html: string; text: string; link?: string };
 const first = (name: string | null | undefined) => (name ?? "").trim().split(/\s+/)[0] || "";
 const hi = (name: string | null | undefined): Block => ({ t: "p", text: first(name) ? `Hi ${first(name)},` : "Hi," });
 const hello = (name: string | null | undefined): Block => ({ t: "p", text: first(name) ? `Hi ${first(name)},` : "Hello," }); // D149 (Q98)
@@ -15,7 +18,7 @@ const poss = (name: string) => (/s$/i.test(name.trim()) ? `${name.trim()}’` : 
 const byline = (b: MailBrand, full = false) => (b.ownerName ? `${full ? b.ownerName : first(b.ownerName)} at ${b.name}` : b.name);
 const SIGN_HOST = "sign.wranglerportal.com";
 const mk = (b: MailBrand, address: "review" | "contracts" | "updates", subject: string, blocks: Block[], footer: Block[], preheader?: string): Mail =>
-  ({ from: fromLine(b, address), subject, ...renderMail(b, blocks, { footer, preheader }) });
+  ({ from: fromLine(b, address), subject, ...renderMail(b, blocks, { footer, preheader }), ...((): { link?: string } => { const btn = blocks.find((x) => x.t === "button"); return btn && btn.t === "button" ? { link: btn.href } : {}; })() });
 
 // ---------- 01 · 02: sign-in code and password reset ----------
 export function signInCodeMail(b: MailBrand, d: { code: string; minutes: number }): Mail {

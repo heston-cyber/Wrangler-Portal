@@ -156,14 +156,17 @@ export const mailData = internalQuery({
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string }, replyTo: string, businessId?: Id<"businesses"> | null, bell?: { link?: string | null; projectId?: Id<"projects"> | null }) {
+export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string; link?: string }, replyTo: string, businessId?: Id<"businesses"> | null, bell?: { link?: string | null; projectId?: Id<"projects"> | null }) {
   // Nov 2: an email the person switched off (Settings › Notifications) isn't sent, and isn't logged as sent.
   const biz = businessId ?? (ctx as { asBusiness?: Id<"businesses"> }).asBusiness ?? null; // the business this run acts for
   // Phase 5e step 4 (D146): every email to the owner also lands in the bell, even when its email is switched off.
   const bellKind = EMAIL_TO_BELL[kind];
-  // Dec 14 (step 9 review M2, L6): a caller that knows the page says so (the email's text may hold words a guest typed),
-  // and names the project so an Editor assigned to it hears.
-  if (bellKind) await ctx.runMutation(internal.bell.post, { kind: bellKind, title: m.subject, key, ...(biz ? { businessId: biz } : {}), ...((): { link?: string } => { const l = bell?.link ?? bellLink(m.text, SITE()); return l ? { link: l } : {}; })(), ...(bell?.projectId ? { projectId: bell.projectId } : {}) });
+  // Where the bell item opens (Dec 14): the page the caller names, else the mail's own button, never an address found
+  // in the mail's words when it has a button (those words can be a client's, a lead's or a guest's). Only a mail with
+  // no button at all still falls back to the first portal address in its text. The caller can also name the project,
+  // so an Editor assigned to it hears.
+  const bellTo = bell?.link ?? (m.link !== undefined ? bellLink(m.link, SITE()) : bellLink(m.text, SITE()));
+  if (bellKind) await ctx.runMutation(internal.bell.post, { kind: bellKind, title: m.subject, key, ...(biz ? { businessId: biz } : {}), ...(bellTo ? { link: bellTo } : {}), ...(bell?.projectId ? { projectId: bell.projectId } : {}) });
   const c = await ctx.runMutation(internal.invoicePay.claimEmail, { key, to, kind, ...(biz ? { businessId: biz } : {}) });
   if (c === "off") return "off";
   if (!c) return "already";
