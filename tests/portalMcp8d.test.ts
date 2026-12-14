@@ -81,7 +81,7 @@ describe("Phase 8d · the rest of the site", () => {
     await x.a("site_change", { action: "shares.remove", args: { shareId: (withEmails.data.result as { shareId: string }).shareId } });
     // A link that emails people is still an ask: nothing is made and nobody is emailed.
     const invited = await x.a("site_change", { action: "shares.create", args: { ...base, who: "invited", emails: ["maya@harborcoffee.com"] } });
-    expect(invited.text).toMatch(/Each person invited gets an email with the link\. Ask Heston, then site_ask\./);
+    expect(invited.text).toMatch(/Each person invited gets an email with the link\. Ask the owner, then site_ask\./);
     expect((await x.w.t.run((ctx) => ctx.db.query("shares").collect())).filter((s) => s.videoId === vid).length).toBe(1);
   });
 
@@ -105,7 +105,7 @@ describe("Phase 8d · the rest of the site", () => {
     // the link takes notes, which is when a link really shows every version.)
     for (const args of [{ access: "comment" }, { downloads: true }, { access: "comment", allVersions: true }, { passcode: null }, { passcode: "" }, { passcode: "   " }, { passcode: "another-one-2026" }, { emailNewVersions: true }]) {
       const r = await x.a("site_change", { action: "shares.update", args: { shareId, ...args } });
-      expect(r.text, JSON.stringify(args)).toMatch(/This opens the link up: .+ Ask Heston, then site_ask\./);
+      expect(r.text, JSON.stringify(args)).toMatch(/This opens the link up: .+ Ask the owner, then site_ask\./);
     }
     // "Every version" on a view-only link changes nothing a viewer sees, so it isn't held up.
     expect((await x.a("site_change", { action: "shares.update", args: { shareId, allVersions: true } })).error).toBe(false);
@@ -113,7 +113,7 @@ describe("Phase 8d · the rest of the site", () => {
     // Review M1: text that happens to hold another business's record id doesn't carry a change past its check.
     const theirs = await x.w.boss.mutation(api.library.createProject, { name: "Theirs" }) as string;
     const sneaky = await x.a("site_change", { action: "shares.update", args: { shareId, downloads: true, access: "comment", allVersions: true, passcode: theirs } });
-    expect(sneaky.text).toMatch(/isn't this business's, so this can't be done directly\. Ask Heston, then site_ask\./);
+    expect(sneaky.text).toMatch(/isn't this business's, so this can't be done directly\. Ask the owner, then site_ask\./);
     expect(await row()).toMatchObject({ access: "view", downloads: false, allVersions: false, emailNewVersions: false });
     const hash = (await row())!.passcodeHash;
     expect(hash).toBeTypeOf("string");
