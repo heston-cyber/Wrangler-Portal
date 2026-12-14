@@ -58,7 +58,7 @@ export function fieldText(key: FieldKey, x: Item, p: Project | undefined): strin
     case "length": return x.latest ? lengthText(x.latest.frameCount, fpsOf(x)) : null;
     case "format": return x.latest?.width && x.latest.height ? `${x.latest.width}×${x.latest.height} · ${fpsLabel(x)}` : null;
     case "notes": return x.noteCount ? (x.openNotes ? `${x.openNotes} open of ${x.noteCount}` : `${x.noteCount} done`) : null;
-    case "downloads": return x.downloads ? `${x.downloads >= 200 ? "200+" : x.downloads} ${x.downloads === 1 ? "download" : "downloads"}` : null;
+    case "downloads": return x.downloads ? `${x.downloads >= 100 ? "99+" : x.downloads} ${x.downloads === 1 ? "download" : "downloads"}` : null;
     case "activity": return ago(x.updatedAt);
     case "firstUpload": return x.firstUploadAt ? day(x.firstUploadAt) : null;
     case "storage": return x.storageBytes ? sizeText(x.storageBytes) : null;

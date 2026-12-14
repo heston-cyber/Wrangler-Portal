@@ -117,7 +117,6 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
             <div className="sharechecks">
               {access === "comment" ? <Toggle on={allVersions} onChange={setAllVersions} label="Show all versions" hint="off shows only the latest" /> : <span className="caption" style={{ margin: 0 }}>View only: just the player, latest version only. No notes, versions or transcript.</span>}
               <Toggle on={downloads} onChange={setDownloads} label="Allow downloads" hint="the full-resolution file" />
-          {downloads && <Toggle on={tellMe} onChange={setTellMe} label="Tell me when someone downloads" hint="the bell, and an email after their last download" />}
               {downloads && <Toggle on={tellMe} onChange={setTellMe} label="Tell me when someone downloads" hint="the bell, and an email after their last download" />}
               <Toggle on={emailNew} onChange={setEmailNew} label="Email them when a new version lands" hint={who === "link" ? "invited shares only" : undefined} />
               <ExpiryPick value={exp} onChange={setExp} />
@@ -251,6 +250,7 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
         <div className="sharechecks">
           {access === "comment" ? <Toggle on={allVersions} onChange={setAllVersions} label="Show all versions" hint="off shows only the latest" /> : <span className="caption" style={{ margin: 0 }}>View only: just the player, latest version only. No notes, versions or transcript.</span>}
           <Toggle on={downloads} onChange={setDownloads} label="Allow downloads" hint="the full-resolution file" />
+          {downloads && <Toggle on={tellMe} onChange={setTellMe} label="Tell me when someone downloads" hint="the bell, and an email after their last download" />}
           <Toggle on={emailNew} onChange={setEmailNew} label="Email them when a new version lands" hint={s.who === "link" ? "invited shares only" : undefined} />
           <ExpiryPick value={exp} onChange={setExp} keepAt={s.expiresAt ?? null} />
         </div>

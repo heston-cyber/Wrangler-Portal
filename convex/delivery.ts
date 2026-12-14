@@ -379,7 +379,7 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
   if (owner) return { x, projectId: p._id, businessId: p.businessId ?? null, download: true, by: { viewer: "owner", who: owner.name, whoKey: "owner" } };
   const me = await requireSignedIn(ctx as QueryCtx);
   if (me.kind !== "client" || !x.published || !live(d) || !(await myProjects(ctx as QueryCtx, me.email)).has(p._id)) throw new ConvexError("That file isn't available.");
-  return { x, projectId: p._id, businessId: p.businessId ?? null, download: true, by: { viewer: "client", who: `${me.name} · ${me.email}`, whoKey: `p:${p._id}:u:${me.userId}` } };
+  return { x, projectId: p._id, businessId: p.businessId ?? null, download: true, by: { viewer: "client", who: `${me.name} · ${me.email}`, whoKey: `u:${me.userId}` } };
 }
 
 export const assetFor = internalQuery({

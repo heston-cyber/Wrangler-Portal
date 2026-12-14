@@ -13,9 +13,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { addDownload, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow } from "./lib/downloadRows";
-import { requireFor } from "./lib/access";
+import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf } from "./lib/downloadRows";
+import { requireFor, viewerOf } from "./lib/access";
 import { accessToVideo, authorOf, limitKey, shareArg, versionShown } from "./lib/viewer";
+import { defaultBusiness } from "./lib/business";
 import { labelOf, notifiesDownloads } from "./lib/shareAccess";
 import { businessContact } from "./lib/business";
 import { SITE } from "./lib/email";
@@ -36,12 +37,19 @@ export const record = internalMutation({
     if (!x || !vid) return null;
     const access = await accessToVideo(ctx, vid._id, a.share);
     if (access.kind !== "owner" && (!access.share?.downloads || !(await versionShown(ctx, access.share, x)))) return null;
+    const base = { what: "cut" as const, videoId: vid._id, versionId: x._id, version: x.number, quality: a.quality ?? ("original" as const), name: a.name, projectId: vid.projectId, ...(vid.businessId ? { businessId: vid.businessId } : {}) };
+    // Review L3: someone on this business's own team who came in through a link (an Editor on another project, say)
+    // is the owner side too: kept, never counted, never announced.
+    const me = await viewerOf(ctx);
+    const staff = me.kind === "owner" || me.kind === "team" ? me : null;
+    const bizOf = vid.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    if (access.kind === "owner" || (staff && staff.businessId === bizOf)) return await addDownload(ctx, { ...base, viewer: "owner", who: access.kind === "owner" ? access.name : staff!.name, whoKey: "owner" }, false);
     return await addDownload(ctx, {
-      what: "cut", videoId: vid._id, versionId: x._id, version: x.number, quality: a.quality ?? "original", name: a.name,
-      ...(access.share ? { shareId: access.share._id } : {}), projectId: vid.projectId,
-      viewer: access.kind, who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access), whoKey: limitKey(access),
-      ...(vid.businessId ? { businessId: vid.businessId } : {}),
-    }, access.share ? notifiesDownloads(access.share) : false);
+      ...base, shareId: access.share._id, viewer: access.kind,
+      who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access),
+      // Review L5: an invited client is one person whichever link they came through; a guest is a browser on a link.
+      whoKey: access.kind === "client" ? `u:${access.userId}` : limitKey(access),
+    }, notifiesDownloads(access.share));
   },
 });
 
@@ -79,24 +87,23 @@ async function rowsOut(ctx: QueryCtx, rows: Doc<"downloads">[]): Promise<Downloa
   return out;
 }
 
-/** The owner's view of a video's downloads: how many, by how many people, and each one (newest first). */
+/** The owner's view of a video's downloads: how many, by how many people, and each one (newest first, the latest 500). */
 export const forVideo = query({
   args: { videoId: v.id("videos") },
   handler: async (ctx, { videoId }) => {
     await requireFor(ctx, "review", videoId);
-    const all = await ctx.db.query("downloads").withIndex("by_video", (q) => q.eq("videoId", videoId)).order("desc").take(500);
-    const mine = all.filter((r) => r.viewer !== "owner");
-    const rows = await rowsOut(ctx, mine);
-    return { downloads: rows.length, people: new Set(mine.map((r) => r.whoKey)).size, last: rows[0] ? { who: rows[0].who, at: rows[0].at } : null, rows };
+    const all = await countedOf(ctx.db, videoId).take(500);
+    const rows = await rowsOut(ctx, all);
+    return { downloads: rows.length, people: new Set(all.map((r) => r.whoKey)).size, last: rows[0] ? { who: rows[0].who, at: rows[0].at } : null, rows };
   },
 });
 
-/** The owner's view of a project's final-file downloads (newest first). */
+/** The owner's view of a project's final-file downloads (newest first, the latest 500). */
 export const forProject = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     await requireFor(ctx, "projects", projectId);
-    const all = (await ctx.db.query("downloads").withIndex("by_project", (q) => q.eq("projectId", projectId)).order("desc").take(500)).filter((r) => r.what === "final" && r.viewer !== "owner");
+    const all = await finalsOf(ctx.db, projectId).take(500);
     const rows = await rowsOut(ctx, all);
     return { downloads: rows.length, people: new Set(all.map((r) => r.whoKey)).size, rows };
   },
@@ -108,8 +115,8 @@ const groupArgs = { shareId: v.optional(v.id("shares")), projectId: v.optional(v
 const pendingOf = async (ctx: QueryCtx | MutationCtx, a: { shareId?: Id<"shares">; projectId?: Id<"projects"> }) => {
   const rows = a.shareId
     ? await ctx.db.query("downloads").withIndex("by_share", (q) => q.eq("shareId", a.shareId)).order("desc").take(300)
-    : a.projectId ? (await ctx.db.query("downloads").withIndex("by_project", (q) => q.eq("projectId", a.projectId)).order("desc").take(300)).filter((r) => r.what === "final" && !r.shareId) : [];
-  return rows.filter((r) => r.notifiedAt === undefined && r.viewer !== "owner");
+    : a.projectId ? await finalsOf(ctx.db, a.projectId).take(300) : [];
+  return rows.filter((r) => r.notifiedAt === undefined && r.counts);
 };
 
 export const notifyData = internalQuery({
@@ -120,23 +127,28 @@ export const notifyData = internalQuery({
     const share = a.shareId ? await ctx.db.get(a.shareId) : null;
     const project = a.projectId ? await ctx.db.get(a.projectId) : rows[0].projectId ? await ctx.db.get(rows[0].projectId) : null;
     const businessId = rows[0].businessId ?? share?.businessId ?? project?.businessId ?? null;
-    // Switched off on the link since: these count as told, so they don't pile up for a later email.
+    // Switched off on the link since (or the link is gone): these count as told, so they don't pile up for later.
     const off = a.shareId ? !share || !notifiesDownloads(share) : !FINALS_NOTIFY;
     const lines: Array<{ who: string; text: string }> = [];
+    const titles = new Map<string, string | null>();
     for (const r of [...rows].reverse()) {
-      const vid = r.videoId ? await ctx.db.get(r.videoId) : null;
-      lines.push({ who: r.who, text: r.what === "final" ? r.name : `${vid?.title ?? r.name}${r.version ? ` v${r.version}` : ""} · ${r.quality === "1080p" ? "1080p" : "Original"}` });
+      if (r.videoId && !titles.has(r.videoId)) titles.set(r.videoId, (await ctx.db.get(r.videoId))?.title ?? null);
+      const title = r.videoId ? titles.get(r.videoId) ?? null : null;
+      // A cut whose video has gone since is named by its file (which already says the version and the quality).
+      lines.push({ who: r.who, text: r.what === "final" || !title ? r.name : `${title}${r.version ? ` v${r.version}` : ""} · ${r.quality === "1080p" ? "1080p" : "Original"}` });
     }
     const first = rows[rows.length - 1];
+    // Where the notice opens: the video when it's all one video (and still there), else the links list; a final
+    // file's own page. Worked out here, never read back out of the email's words (review M2).
     const firstVideo = rows.find((r) => r.videoId)?.videoId ?? null;
-    const oneVideo = rows.every((r) => r.videoId && r.videoId === firstVideo);
+    const oneVideo = !!firstVideo && rows.every((r) => r.videoId === firstVideo) && !!titles.get(firstVideo);
     const link = a.shareId
-      ? (oneVideo && firstVideo ? `/v/${firstVideo}` : "/settings/shares")
-      : `${first.fileKey && ctx.db.normalizeId("deliveryAssets", first.fileKey) ? "/delivery" : "/projects"}/${a.projectId}`;
+      ? (oneVideo ? `/v/${firstVideo}` : "/settings/shares")
+      : !project ? "/delivery" : `${first.fileKey && ctx.db.normalizeId("deliveryAssets", first.fileKey) ? "/delivery" : "/projects"}/${a.projectId}`;
     return {
-      ids: rows.map((r) => r._id), newest: rows[0].at, last: rows[0]._id, off, lines, link, final: !a.shareId,
-      where: share ? (await labelOf(ctx, share)).label : projectLabel(project),
-      projectId: rows.find((r) => r.projectId)?.projectId ?? null,
+      ids: rows.map((r) => r._id), newest: rows[0].at, oldest: first.at, last: rows[0]._id, off, lines, link, final: !a.shareId,
+      where: share ? (await labelOf(ctx, share)).label : project ? projectLabel(project) : "a deleted project",
+      projectId: project?._id ?? null,
       businessId, brand: await mailBrandOf(ctx, businessId ?? undefined), owner: (await businessContact(ctx, businessId)).ownerEmail,
     };
   },
@@ -147,17 +159,34 @@ export const markNotified = internalMutation({
   handler: async (ctx, { ids }) => { const now = Date.now(); for (const id of ids) if (await ctx.db.get(id)) await ctx.db.patch(id, { notifiedAt: now }); },
 });
 
-/** Runs 10 minutes after each download. If a newer one landed in the meantime, a later run handles the whole sitting.
- *  The bell hears even when the email is switched off (D146), as with every email to the owner. */
+/** A sitting that never pauses is told after this long anyway. */
+const LONGEST_SITTING_MS = 60 * 60_000;
+
+/** Runs 10 minutes after the first download of a sitting. If newer ones have landed since, it books itself again for
+ *  10 minutes after the newest (one job per sitting; review M3). The bell hears even when the email is switched off
+ *  (D146), as with every email to the owner. If the email can't be sent it tries twice more, then lets the bell stand. */
 export const notify = internalAction({
-  args: groupArgs,
-  handler: async (ctx, a): Promise<{ sent: number; reason?: string; downloads?: number }> => {
+  args: { ...groupArgs, attempt: v.optional(v.number()) },
+  handler: async (ctx, { attempt, ...a }): Promise<{ sent: number; reason?: string; downloads?: number }> => {
     const d = await ctx.runQuery(internal.downloads.notifyData, a);
     if (!d) return { sent: 0, reason: "nothing new" };
-    if (Date.now() - d.newest < DOWNLOAD_DELAY_MS - 5_000) return { sent: 0, reason: "still downloading" };
+    const wait = d.newest + DOWNLOAD_DELAY_MS - Date.now();
+    if (wait > 5_000 && Date.now() - d.oldest < LONGEST_SITTING_MS) {
+      await ctx.scheduler.runAfter(wait, internal.downloads.notify, a);
+      return { sent: 0, reason: "still downloading" };
+    }
     if (d.off) { await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids }); return { sent: 0, reason: "switched off on the link", downloads: d.ids.length }; }
     const m = ownerDownloadMail(d.brand, { lines: d.lines, where: d.where, final: d.final, link: `${SITE()}${d.link}` });
-    const r = await deliverOnce(ctx, `download:${a.shareId ?? a.projectId}:${d.last}`, "download", d.owner, m, d.brand.replyTo, d.businessId);
+    let r: string;
+    try {
+      // Final files are Projects' (the bell's "uploads" kind); cuts are Review's ("notes").
+      r = await deliverOnce(ctx, `download:${a.shareId ?? a.projectId}:${d.last}`, d.final ? "download_final" : "download", d.owner, m, d.brand.replyTo, d.businessId, { link: d.link, projectId: d.projectId });
+    } catch (e) {
+      console.error("download notice", String((e as Error).message).slice(0, 120));
+      if ((attempt ?? 0) < 2) { await ctx.scheduler.runAfter(DOWNLOAD_DELAY_MS, internal.downloads.notify, { ...a, attempt: (attempt ?? 0) + 1 }); return { sent: 0, reason: "email failed, trying again", downloads: d.ids.length }; }
+      await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids });
+      return { sent: 0, reason: "email failed", downloads: d.ids.length };
+    }
     await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids });
     return { sent: r === "sent" || r === "held" ? 1 : 0, ...(r === "off" ? { reason: "switched off" } : {}), downloads: d.ids.length };
   },

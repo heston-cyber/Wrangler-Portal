@@ -322,3 +322,144 @@ test("T9.6 another business: its downloads are its own (and its owner's notice);
   const bell = await w.t.run(async (ctx) => (await ctx.db.query("bellItems").collect()).map((x) => [x.businessId, x.title]));
   expect(bell.sort()).toEqual([[w.A, "Pat (guest) downloaded Brand Film v2 · Original"], [ids.B, "Rae (guest) downloaded Their Film v1 · Original"]].sort());
 });
+
+// ---------- after the independent review (Dec 14) ----------
+
+const jobs = (w: Awaited<ReturnType<typeof setup>>["w"]) => w.t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name === "downloads:notify" && j.state.kind === "pending").length);
+const hour = () => Math.floor(Date.now() / 3_600_000);
+
+test("T9.7 (review M3) a guest changing their browser key can't run up rows or jobs: one job per sitting, a cap per link, a cap per person", async () => {
+  const { w, ids, share, rows } = await setup();
+  const { shareId, token } = await share();
+  for (let i = 0; i < 40; i++) await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Pat", `gk-${i}`) });
+  expect(await rows()).toHaveLength(40);
+  expect(await jobs(w)).toBe(1); // not one per download
+  // The link's hourly allowance is spent: the file still comes, nothing more is written.
+  await w.t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === `downloadsGroup:s:${shareId}:${hour()}`)!; await ctx.db.patch(r._id, { count: 600 }); });
+  expect((await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Pat", "gk-new") })).url).toContain("guid-2");
+  expect(await rows()).toHaveLength(40);
+  // Another link has its own allowance; one person on it has theirs (120 an hour).
+  const two = await share();
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(two.token, "Lee", "gk-lee") });
+  expect(await rows()).toHaveLength(41);
+  await w.t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === `downloads:${two.shareId}:g:gk-lee:${hour()}`)!; await ctx.db.patch(r._id, { count: 120 }); });
+  await w.t.action(api.library.downloadLink, { versionId: ids.v1, share: guest(two.token, "Lee", "gk-lee") });
+  expect(await rows()).toHaveLength(41);
+  expect(await jobs(w)).toBe(2); // one for each link's sitting
+});
+
+test("T9.8 (review M2) words a guest types never decide where the notice opens", async () => {
+  const { w, ids, share, later } = await setup();
+  const { token } = await share();
+  await later(() => w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, `${SITE_URL}//evil.example/p`, "gk-x") }));
+  expect(mails).toHaveLength(1);
+  const bell = await w.t.run(async (ctx) => (await ctx.db.query("bellItems").collect()).map((x) => x.link));
+  expect(bell).toEqual([`/v/${ids.video}`]);
+  // And for every other owner email: a path that starts "//" is never taken as this site's page.
+  const { bellLink } = await import("../convex/lib/bell");
+  expect(bellLink(`${SITE_URL}//evil.example/p started a download. Open ${SITE_URL}/v/abc`, SITE_URL)).toBe("/v/abc");
+  expect(bellLink(`${SITE_URL}//evil.example/p`, SITE_URL)).toBeNull();
+});
+
+test("T9.9 (review L3, L5) the team through a link is the owner side; a client is one person on every link; a client of two businesses", async () => {
+  const { w, ids, share, rows, flush, later } = await setup();
+  const { token } = await share();
+  const ed = await w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email: "ed@studio.example", name: "Ed", role: "team" });
+    await ctx.db.insert("memberships", { businessId: w.A, email: "ed@studio.example", userId: u, role: "team", teamRole: "editor", perms: { review: true, projects: true }, createdAt: 1 } as never);
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  // An Editor who isn't on this project opens the client's link and downloads: kept, not counted, nobody told.
+  await later(() => w.t.withIdentity({ subject: ed }).action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Ed", "gk-ed") }));
+  expect((await rows()).map((r) => [r.viewer, r.who, r.counts, r.shareId ?? null, r.notifiedAt !== undefined])).toEqual([["owner", "Ed", false, null, true]]);
+  expect(mails).toHaveLength(0);
+  expect((await w.heston.query(api.downloads.forVideo, { videoId: ids.video })).downloads).toBe(0);
+  // Another business's owner, signed in, can't use this business's link at all (as before): nothing is written.
+  await expect(w.boss.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Boss", "gk-boss") })).rejects.toThrow();
+  expect((await rows()).filter((r) => r.counts)).toEqual([]);
+  // Maya, a client of the other business too, through two invited links, and a final file that is the same cut: one person.
+  await w.t.run(async (ctx) => { const maya = (await ctx.db.query("users").collect()).find((u) => u.email === "maya@harbor.example")!._id; await ctx.db.insert("memberships", { businessId: ids.B, email: "maya@harbor.example", userId: maya, role: "client", createdAt: 0 }); });
+  const inv = { access: "view" as const, who: "invited" as const, allVersions: true, downloads: true, emailNewVersions: false, emails: ["maya@harbor.example"] };
+  const a = await w.heston.mutation(api.shares.create, { target: { kind: "video", videoId: ids.video }, ...inv });
+  const b = await w.heston.mutation(api.shares.create, { target: { kind: "project", projectId: w.p }, ...inv });
+  await w.heston.mutation(api.projects.addDeliveryFile, { projectId: w.p, file: { kind: "version", versionId: ids.v2 } });
+  await w.heston.mutation(api.projects.setDelivery, { projectId: w.p, unlocked: true });
+  await flush(); mails.length = 0;
+  await w.maya.action(api.library.downloadLink, { versionId: ids.v2, share: { token: a.token } });
+  await w.maya.action(api.library.downloadLink, { versionId: ids.v2, share: { token: b.token } });
+  await w.maya.action(api.projects.deliveryLink, { fileId: (await w.t.run((ctx) => ctx.db.query("deliveryFiles").first()))!._id });
+  const mine = (await rows()).filter((r) => r.viewer === "client");
+  expect(mine.map((r) => [r.what, r.businessId, r.notifiedAt === undefined])).toEqual([["cut", w.A, true], ["final", w.A, true]]); // the same cut through her second link, at once, is the same download
+  expect(await w.heston.query(api.downloads.forVideo, { videoId: ids.video })).toMatchObject({ downloads: 2, people: 1 }); // Maya: the cut, and the final file that is that cut
+});
+
+test("T9.10 (review) the email can't be sent: tried again, then the bell stands; a link or video deleted before the notice", async () => {
+  const { w, ids, share, rows, age } = await setup();
+  const { shareId, token } = await share();
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token) });
+  await age(11);
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => (String(input).includes("api.resend.com") ? new Response("down", { status: 500 }) : real(input as never, init)));
+  expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 0, reason: "email failed, trying again" });
+  expect((await rows())[0].notifiedAt).toBeUndefined(); // still waiting
+  expect(await w.t.action(internal.downloads.notify, { shareId, attempt: 2 })).toMatchObject({ sent: 0, reason: "email failed" });
+  expect((await rows())[0].notifiedAt).toBeDefined(); // given up: the bell has it
+  expect(await w.t.run(async (ctx) => (await ctx.db.query("bellItems").collect()).length)).toBe(1);
+  vi.stubGlobal("fetch", real);
+  // Sent on the second try when the mail service is back.
+  await w.t.action(api.library.downloadLink, { versionId: ids.v1, share: guest(token) });
+  await age(11);
+  expect(await w.t.action(internal.downloads.notify, { shareId, attempt: 1 })).toMatchObject({ sent: 1, downloads: 1 });
+  // The video deleted before the notice: the file's own name, and the links list to open.
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Lee", "gk-lee") });
+  await age(11);
+  await w.t.run((ctx) => ctx.db.delete(ids.video));
+  mails.length = 0;
+  expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 1 });
+  expect(mails[0].subject).toBe("Lee (guest) downloaded Brand Film_v2.mp4");
+  expect(mails[0].text).toContain(`${SITE_URL}/settings/shares`);
+  // The link deleted before the notice: nobody is told, nothing is left waiting.
+  const gone = await w.heston.mutation(api.shares.create, { target: { kind: "project", projectId: w.p }, access: "view", who: "link", allVersions: true, downloads: true, emailNewVersions: false });
+  await w.t.run(async (ctx) => { await ctx.db.insert("downloads", { businessId: w.A, what: "cut", shareId: gone.shareId, projectId: w.p, name: "x.mp4", viewer: "guest", counts: true, who: "Pat (guest)", whoKey: "k", at: Date.now() - 11 * 60_000 }); await ctx.db.delete(gone.shareId); });
+  expect(await w.t.action(internal.downloads.notify, { shareId: gone.shareId })).toMatchObject({ sent: 0, reason: "switched off on the link" });
+  expect((await rows()).every((r) => r.notifiedAt !== undefined)).toBe(true);
+});
+
+test("T9.11 (review L1) the counts hold when the owner's own rows, or the project's cuts, are the newest by far", async () => {
+  const { w, ids, share } = await setup();
+  const { shareId, token } = await share();
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token) });
+  await w.heston.mutation(api.projects.addDeliveryFile, { projectId: w.p, file: { kind: "dropbox", path: "/Projects/26127 Launch/Hero.mp4", name: "Hero.mp4" } });
+  await w.heston.mutation(api.projects.setDelivery, { projectId: w.p, unlocked: true });
+  await w.maya.action(api.projects.deliveryLink, { fileId: (await w.t.run((ctx) => ctx.db.query("deliveryFiles").first()))!._id });
+  await w.t.run(async (ctx) => {
+    const base = { businessId: w.A, what: "cut" as const, videoId: ids.video, versionId: ids.v2, version: 2, projectId: w.p, name: "x.mp4" };
+    for (let i = 0; i < 520; i++) await ctx.db.insert("downloads", { ...base, viewer: "owner", counts: false, who: "Heston", whoKey: "owner", at: Date.now() + i, notifiedAt: 1 });
+    for (let i = 0; i < 510; i++) await ctx.db.insert("downloads", { ...base, shareId, viewer: "guest", counts: true, who: "Bo (guest)", whoKey: `k${i}`, at: Date.now() + 1000 + i, notifiedAt: 1 });
+  });
+  expect((await w.heston.query(api.library.overview, {})).videos.find((x) => x._id === ids.video)!.downloads).toBe(100); // "99+"
+  expect((await w.heston.query(api.downloads.forVideo, { videoId: ids.video })).downloads).toBe(500); // the latest 500, none of them the owner's
+  expect(await w.heston.query(api.downloads.forProject, { projectId: w.p })).toMatchObject({ downloads: 1, people: 1 }); // the final file, not buried by the cuts
+  expect(await w.t.action(internal.downloads.notify, { projectId: w.p, asBusiness: w.A })).toMatchObject({ reason: "still downloading" }); // its notice is found too
+});
+
+test("T9.12 (review) the delivery page's Download: a link switched off, an ended delivery, another delivery's file", async () => {
+  const { w, rows } = await setup();
+  await w.t.run((ctx) => ctx.db.patch(w.p, { dropboxFolder: "/Projects/26127 Launch" }));
+  const deliveryId = await w.heston.mutation(api.delivery.ensure, { projectId: w.p });
+  const g = await w.heston.query(api.delivery.get, { projectId: w.p });
+  await w.heston.mutation(api.delivery.addFiles, { itemId: g!.delivery!.items[0]._id, files: [{ kind: "dropbox", path: "/projects/26127 launch/final.mp4", name: "Final.mp4" }] });
+  await w.heston.mutation(api.delivery.publish, { deliveryId, tell: false });
+  const final = (await w.heston.query(api.delivery.get, { projectId: w.p }))!.delivery!.items[0].assets[0]._id as Id<"deliveryAssets">;
+  const link = await w.maya.mutation(api.delivery.makeLink, { deliveryId, downloads: true });
+  const linkId = (await w.t.run((ctx) => ctx.db.query("deliveryLinks").first()))!._id;
+  await w.maya.mutation(api.delivery.setLink, { linkId, on: false });
+  await expect(w.t.mutation(api.delivery.downloaded, { assetId: final, token: link.token })).rejects.toThrow(/isn't available/);
+  await w.maya.mutation(api.delivery.setLink, { linkId, on: true });
+  await expect(w.t.mutation(api.delivery.downloaded, { assetId: final, token: "x".repeat(20) })).rejects.toThrow(/isn't available/);
+  // The delivery ended: the client and the link get nothing, and nothing is written.
+  await w.t.run((ctx) => ctx.db.patch(deliveryId as Id<"deliveries">, { state: "ended" }));
+  await expect(w.t.mutation(api.delivery.downloaded, { assetId: final, token: link.token })).rejects.toThrow(/isn't available/);
+  await expect(w.maya.mutation(api.delivery.downloaded, { assetId: final })).rejects.toThrow(/isn't available/);
+  expect(await rows()).toHaveLength(0);
+});

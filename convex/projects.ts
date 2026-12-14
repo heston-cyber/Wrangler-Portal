@@ -419,7 +419,7 @@ export const canDownload = internalQuery({
       until = Math.min(until, d.expiresAt!);
     }
     // Dec 14 (step 9): who this is, for the download list (the owner side's own are kept but never counted).
-    const by = me.kind === "client" ? { viewer: "client" as const, who: `${me.name} · ${me.email}`, whoKey: `p:${p._id}:u:${me.userId}` } : { viewer: "owner" as const, who: me.name, whoKey: "owner" };
+    const by = me.kind === "client" ? { viewer: "client" as const, who: `${me.name} · ${me.email}`, whoKey: `u:${me.userId}` } : { viewer: "owner" as const, who: me.name, whoKey: "owner" };
     return { kind: f.kind, path: f.dropboxPath ?? null, versionId: f.versionId ?? null, name: f.name, until, businessId: p.businessId ?? null, projectId: p._id, by };
   },
 });
