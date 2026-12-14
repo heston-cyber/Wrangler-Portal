@@ -156,6 +156,22 @@ export function downloadInfo(x: Doc<"versions">): { from: DownloadFrom; ext: str
   return null;
 }
 
+// Dec 9 (Heston): when downloads are on, a 1080p copy can be picked instead of the original ("Original (4K) and
+// 1080p. That's it."). It's offered only when the portal holds a 1080p copy that isn't the original itself: the copy
+// made for playback of a render bigger than 1080p, or the 1080p MP4 of a master that lives in Dropbox.
+export function has1080Copy(x: Doc<"versions">): boolean {
+  if (x.status !== "ready") return false;
+  if (isFile(x)) return isBig(x.width, x.height) && (x.scrubHeights ?? []).includes(1080) && !!x.scrubGuid && !!scrubCdn();
+  if (!x.bunnyGuid || !(x.mp4Heights ?? []).includes(1080)) return false;
+  return !!x.dropboxPath || bestCopy(x) > 1080;
+}
+/** A Bunny link to a version's 1080p copy only (never a folder). `expiresAt` in unix seconds. */
+export async function hd1080Url(x: Doc<"versions">, expiresAt = stepExpiry(), attach = false): Promise<string | null> {
+  if (!has1080Copy(x)) return null;
+  const mark = attach ? "?download=1" : ""; // for a browser with no save box (see downloadFileUrl)
+  return isFile(x) ? await signUrl(`https://${scrubCdn()}/${x.scrubGuid}/play_1080p.mp4${mark}`, { expiresAt }) : await signUrl(`https://${streamCdn()}/${x.bunnyGuid}/play_1080p.mp4${mark}`, { expiresAt });
+}
+
 /** The saved file's name: the owner gets the name as uploaded; anyone else the video's title (Oct 23 review: clients
  *  never see upload names; review fix L2). */
 export function downloadName(x: Pick<Doc<"versions">, "fileName" | "number">, ext: string, opts: { owner: boolean; title: string }) {
@@ -164,10 +180,13 @@ export function downloadName(x: Pick<Doc<"versions">, "fileName" | "number">, ex
 }
 
 /** A Bunny link to one file only (never a folder), for a "file" or "copy" download. `expiresAt` in unix seconds. */
-export async function downloadFileUrl(x: Doc<"versions">, from: "file" | "copy", expiresAt = stepExpiry()): Promise<string | null> {
-  if (from === "file") return x.fileUrl ? await signUrl(x.fileUrl, { expiresAt }) : null;
+export async function downloadFileUrl(x: Doc<"versions">, from: "file" | "copy", expiresAt = stepExpiry(), attach = false): Promise<string | null> {
+  // Dec 9 (phones): `attach` marks the link "download=1" (inside what's signed). A Bunny edge rule on that mark makes
+  // the CDN send the file as a download, so a phone's own download manager can take it instead of the page.
+  const mark = (u: string) => (attach ? `${u}${u.includes("?") ? "&" : "?"}download=1` : u);
+  if (from === "file") return x.fileUrl ? await signUrl(mark(x.fileUrl), { expiresAt }) : null;
   const h = bestCopy(x);
-  return h && x.bunnyGuid ? await signUrl(`https://${streamCdn()}/${x.bunnyGuid}/play_${h}p.mp4`, { expiresAt }) : null;
+  return h && x.bunnyGuid ? await signUrl(mark(`https://${streamCdn()}/${x.bunnyGuid}/play_${h}p.mp4`), { expiresAt }) : null;
 }
 
 /** A version's picture for an email: signed for 60 days, since an email is opened long after it's sent. */

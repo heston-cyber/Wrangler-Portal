@@ -71,6 +71,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "prefs.mine": { pages: ["video"], args: () => ({}) },
   "shares.coveringVideo": { pages: ["owner"], args: () => "skip" }, // VideoPage skips it unless the owner is looking
   "views.forVideo": { pages: ["owner"], args: () => "skip" }, // the Views chip only renders for the owner
+  "downloads.forVideo": { pages: ["owner"], args: () => "skip" }, // step 9: beside the views, in the same chip and panel (owner only)
+  "downloads.forProject": { pages: ["owner"], args: () => "skip" }, // step 9: the Downloads card on the owner's delivery pages
   "library.overview": { pages: ["owner"], args: () => "skip" },
   "approvals.forVideo": { pages: ["video"], args: (i, s) => ({ videoId: i.videoId, share: s ?? undefined }) }, // client approval (Phase 1)
   "business.settings": { pages: ["owner"], args: () => "skip" }, // Settings › Business (owner only)

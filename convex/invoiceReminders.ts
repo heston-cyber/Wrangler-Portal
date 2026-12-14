@@ -156,12 +156,14 @@ export const mailData = internalQuery({
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string }, replyTo: string, businessId?: Id<"businesses"> | null) {
+export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string }, replyTo: string, businessId?: Id<"businesses"> | null, bell?: { link?: string | null; projectId?: Id<"projects"> | null }) {
   // Nov 2: an email the person switched off (Settings › Notifications) isn't sent, and isn't logged as sent.
   const biz = businessId ?? (ctx as { asBusiness?: Id<"businesses"> }).asBusiness ?? null; // the business this run acts for
   // Phase 5e step 4 (D146): every email to the owner also lands in the bell, even when its email is switched off.
   const bellKind = EMAIL_TO_BELL[kind];
-  if (bellKind) await ctx.runMutation(internal.bell.post, { kind: bellKind, title: m.subject, key, ...(biz ? { businessId: biz } : {}), ...((): { link?: string } => { const l = bellLink(m.text, SITE()); return l ? { link: l } : {}; })() });
+  // Dec 14 (step 9 review M2, L6): a caller that knows the page says so (the email's text may hold words a guest typed),
+  // and names the project so an Editor assigned to it hears.
+  if (bellKind) await ctx.runMutation(internal.bell.post, { kind: bellKind, title: m.subject, key, ...(biz ? { businessId: biz } : {}), ...((): { link?: string } => { const l = bell?.link ?? bellLink(m.text, SITE()); return l ? { link: l } : {}; })(), ...(bell?.projectId ? { projectId: bell.projectId } : {}) });
   const c = await ctx.runMutation(internal.invoicePay.claimEmail, { key, to, kind, ...(biz ? { businessId: biz } : {}) });
   if (c === "off") return "off";
   if (!c) return "already";

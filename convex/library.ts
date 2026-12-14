@@ -10,12 +10,14 @@ import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
-import { downloadFileUrl, downloadInfo, downloadName, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
+import { downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
 import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
 import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
+import { SITE_SLASH } from "./lib/site";
+import { downloadCount } from "./lib/downloadRows";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -62,6 +64,7 @@ export const overview = query({
         versionCount: versions.length,
         noteCount: notes.length,
         openNotes: latest ? notes.filter((n) => n.status === "open" && n.versionId === latest._id).length : 0,
+        downloads: await downloadCount(ctx, vid._id), // Dec 14 (step 9): by anyone but the owner side
         latest: latest && {
           number: latest.number, status: latest.status, bunnyGuid: latest.bunnyGuid, thumbUrl: (await signStillUrl(latest.posterUrl)) ?? (await signedThumbUrl(latest)), encodeProgress: latest.encodeProgress ?? 0, isFile: latest.source === "file",
           frameCount: latest.frameCount ?? null, fpsNum: latest.fpsNum ?? 24000, fpsDen: latest.fpsDen ?? 1001,
@@ -278,7 +281,8 @@ export const video = query({
       out.push({
         ...slim,
         dropboxPath: owner ? x.dropboxPath ?? null : null,
-        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }) } : null,
+        // Dec 9: `hd` says a 1080p copy can be picked instead of the original.
+        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x) } : null,
         noteCount: notes.filter((n) => n.versionId === x._id).length,
         openCount: notes.filter((n) => n.versionId === x._id && n.status === "open").length,
         transcript: (trs.get(x._id) ?? null) as "pending" | "running" | "done" | "failed" | null,
@@ -671,9 +675,10 @@ export const versionsForStorage = internalQuery({
 
 /** May the caller download this version? Runs behind the business guard: the owner of its business, or a share that
  *  shows this version and allows downloads. Gives what the file is, never where it lives. */
+const qualityArg = v.optional(v.union(v.literal("original"), v.literal("1080p")));
 export const downloadCheck = query({
-  args: { versionId: v.id("versions"), share: shareArg },
-  handler: async (ctx, { versionId, share }) => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
+  handler: async (ctx, { versionId, share, quality }) => {
     const x = await ctx.db.get(versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) throw new ConvexError("That file isn't available.");
@@ -682,14 +687,25 @@ export const downloadCheck = query({
     if (!owner && (!access.share?.downloads || !(await versionShown(ctx, access.share, x)))) throw new ConvexError("Downloads aren't on for this link.");
     const d = downloadInfo(x);
     if (!d) throw new ConvexError("That file isn't ready yet.");
+    // Dec 9: the 1080p copy, by the same check as the original (downloads on, and this version shown).
+    if (quality === "1080p") {
+      if (!has1080Copy(x)) throw new ConvexError("There's no 1080p copy of this version. Download the original instead.");
+      return { from: "hd" as const, ext: "mp4", name: downloadName(x, "mp4", { owner, title: vid.title }).replace(/\.mp4$/, "_1080p.mp4") };
+    }
     return { from: d.from, ext: d.ext, name: downloadName(x, d.ext, { owner, title: vid.title }) };
   },
 });
 
+/** Trusted: the link to a version's 1080p copy (only after downloadCheck said yes). */
+export const downloadHd = internalQuery({
+  args: { versionId: v.id("versions"), expiresAt: v.optional(v.number()), attach: v.optional(v.boolean()) },
+  handler: async (ctx, { versionId, expiresAt, attach }) => { const x = await ctx.db.get(versionId); return x ? await hd1080Url(x, expiresAt, attach) : null; },
+});
+
 /** Trusted: where a version's file is (only after downloadCheck said yes). */
 export const downloadSource = internalQuery({
-  args: { versionId: v.id("versions"), expiresAt: v.optional(v.number()) },
-  handler: async (ctx, { versionId, expiresAt }) => {
+  args: { versionId: v.id("versions"), expiresAt: v.optional(v.number()), attach: v.optional(v.boolean()) },
+  handler: async (ctx, { versionId, expiresAt, attach }) => {
     const x = await ctx.db.get(versionId);
     if (!x) return null;
     const d = downloadInfo(x);
@@ -698,8 +714,8 @@ export const downloadSource = internalQuery({
     const project = vid ? await ctx.db.get(vid.projectId) : null;
     return {
       from: d.from,
-      url: d.from === "dropbox" ? null : await downloadFileUrl(x, d.from, expiresAt),
-      copyUrl: d.from === "dropbox" ? await downloadFileUrl(x, "copy", expiresAt) : null, // if the master has left Dropbox
+      url: d.from === "dropbox" ? null : await downloadFileUrl(x, d.from, expiresAt, attach),
+      copyUrl: d.from === "dropbox" ? await downloadFileUrl(x, "copy", expiresAt, attach) : null, // if the master has left Dropbox
       path: d.from === "dropbox" ? x.dropboxPath ?? null : null,
       businessId: project?.businessId ?? vid?.businessId ?? null,
     };
@@ -708,17 +724,52 @@ export const downloadSource = internalQuery({
 
 /** The link Download fetches: made per click, after the check. A master from Dropbox gets a 4-hour Dropbox link; if
  *  it isn't in Dropbox any more, the largest MP4 copy instead (and `fallback` says so). */
+// Dec 9 (Heston: "The download fails on iPhone Chrome"): a browser with no save box (every iPhone browser, Safari,
+// Firefox, older Android Chrome) used to hold the whole file in memory, which a phone can't do for a 1 GB cut. Such a
+// browser now asks with `attach`: the link is marked as a download, and the answer says whether the file really comes
+// back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
-  args: { versionId: v.id("versions"), share: shareArg },
-  handler: async (ctx, a): Promise<{ url: string; name: string; fallback: boolean }> => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()) },
+  handler: async (ctx, { attach, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
-    return await resolveDownload(ctx, a.versionId, c.name);
+    const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
+    let r: { url: string; name: string; fallback: boolean };
+    if (c.from === "hd") {
+      // The 1080p copy (the same check let it through); marked as a download for a browser with no save box.
+      const url: string | null = await ctx.runQuery(internal.library.downloadHd, { versionId: a.versionId, ...(attach ? { attach: true, expiresAt: until } : {}) });
+      if (!url) throw new ConvexError("That file isn't available.");
+      r = { url, name: c.name, fallback: false };
+    } else r = await resolveDownload(ctx, a.versionId, c.name, until, attach);
+    // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
+    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : {}), name: r.name }); }
+    catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
+    return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
 });
 
+/** Does this link come back marked as a download (Content-Disposition: attachment)? Asked from here because a page
+ *  can't read that header from another site. One byte is asked for, as the site itself (the CDN only answers the
+ *  site's own address; review H1); any trouble counts as no. */
+async function comesAsDownload(url: string): Promise<boolean> {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
+  try {
+    const site = SITE_SLASH();
+    const res = await fetch(url, { headers: { Range: "bytes=0-0", Referer: site, Origin: new URL(site).origin }, ...(ctl ? { signal: ctl.signal } : {}) });
+    const cd = res.headers.get("content-disposition") ?? "";
+    await res.body?.cancel().catch(() => null);
+    return res.ok && /^\s*attachment/i.test(cd);
+  } catch { return false; }
+  finally { if (timer) clearTimeout(timer); }
+}
+
+/** How long a link handed to a browser's own download manager lasts (review L2): it shows in the address bar and the
+ *  downloads list, so it's kept short, but long enough for a big file on a slow connection to finish or pick up again. */
+const ATTACH_LINK_SECONDS = 6 * 3600;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number): Promise<{ url: string; name: string; fallback: boolean }> {
-  const s: { from: string; url: string | null; copyUrl: string | null; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}) });
+export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean): Promise<{ url: string; name: string; fallback: boolean }> {
+  const s: { from: string; url: string | null; copyUrl: string | null; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}), ...(attach ? { attach } : {}) });
   if (!s) throw new ConvexError("That file isn't available.");
   if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false }; }
   try {

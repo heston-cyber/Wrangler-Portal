@@ -21,6 +21,7 @@ export const BUSINESS_TABLES = [
   "dataExports", // Phase 5e step 6
   "colleagueRequests", // Phase 7 step 3 (D112)
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
+  "downloads", // Dec 14 (step 9): who downloaded what
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

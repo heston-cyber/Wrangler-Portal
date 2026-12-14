@@ -13,7 +13,7 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireAll, requireSignedIn } from "./lib/access";
+import { requireAll, requireSignedIn, viewerOf } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
@@ -23,6 +23,7 @@ import { postToInbox } from "./lib/inbox";
 import { businessOf } from "./lib/inbox";
 import { myProjects, portalPeople } from "./projects";
 import { resolveDownload } from "./library";
+import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
 import { audit } from "./lib/audit";
 import { defaultBusiness } from "./lib/business";
 import { billingPostal } from "./lib/postal";
@@ -358,27 +359,53 @@ const live = (d: Doc<"deliveries">) => d.state === "published" && (!d.keptUntil 
 
 // ---------- links to a file (play, download): the owner, a client who can see it, or a shared link ----------
 
+type AssetBy = { viewer: "owner" | "client" | "guest"; who: string; whoKey: string };
+/** May the caller have this file, and who are they? The owner side, a client who can see it, or a shared link. */
+async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?: string }): Promise<{ x: Doc<"deliveryAssets">; projectId: Id<"projects">; businessId: Id<"businesses"> | null; download: boolean; by: AssetBy }> {
+  const x = await ctx.db.get(a.assetId);
+  const d = x ? await ctx.db.get(x.deliveryId) : null;
+  if (!x || !d) throw new ConvexError("That file isn't available.");
+  const p = await ctx.db.get(d.projectId);
+  if (!p) throw new ConvexError("That file isn't available.");
+  if (a.token) {
+    const l = await linkByToken(ctx, a.token);
+    if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
+    focusBusiness(ctx, d.businessId);
+    // Second review N2: the owner or the team looking at a client's link while signed in is the owner side (kept,
+    // never counted or announced). Anyone else on a shared link has no name: "someone with the link" (Dec 14, step 9).
+    const me = await viewerOf(ctx as QueryCtx);
+    const staff = (me.kind === "owner" || me.kind === "team") && me.businessId === (d.businessId ?? (await defaultBusiness(ctx as QueryCtx))?._id ?? null) ? me : null;
+    return { x, projectId: p._id, businessId: d.businessId ?? null, download: l.link.downloads, by: staff ? { viewer: "owner", who: staff.name, whoKey: "owner" } : { viewer: "guest", who: "Someone with a shared link", whoKey: `dl:${l.link._id}` } };
+  }
+  let owner: { name: string } | null = null;
+  try { owner = await requireAll(ctx as QueryCtx, "projects"); } catch { owner = null; }
+  if (owner) return { x, projectId: p._id, businessId: p.businessId ?? null, download: true, by: { viewer: "owner", who: owner.name, whoKey: "owner" } };
+  const me = await requireSignedIn(ctx as QueryCtx);
+  if (me.kind !== "client" || !x.published || !live(d) || !(await myProjects(ctx as QueryCtx, me.email)).has(p._id)) throw new ConvexError("That file isn't available.");
+  return { x, projectId: p._id, businessId: p.businessId ?? null, download: true, by: { viewer: "client", who: `${me.name} · ${me.email}`, whoKey: `u:${me.userId}` } };
+}
+
 export const assetFor = internalQuery({
   args: { assetId: v.id("deliveryAssets"), token: v.optional(v.string()) },
   handler: async (ctx, a) => {
-    const x = await ctx.db.get(a.assetId);
-    const d = x ? await ctx.db.get(x.deliveryId) : null;
-    if (!x || !d) throw new ConvexError("That file isn't available.");
-    const p = await ctx.db.get(d.projectId);
-    if (!p) throw new ConvexError("That file isn't available.");
-    if (a.token) {
-      const l = await linkByToken(ctx, a.token);
-      if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
-      focusBusiness(ctx, d.businessId);
-      return { x, businessId: d.businessId ?? null, download: l.link.downloads };
-    }
-    let owner = true;
-    try { await requireAll(ctx, "projects"); } catch { owner = false; }
-    if (!owner) {
-      const me = await requireSignedIn(ctx);
-      if (me.kind !== "client" || !x.published || !live(d) || !(await myProjects(ctx, me.email)).has(p._id)) throw new ConvexError("That file isn't available.");
-    }
-    return { x, businessId: p.businessId ?? null, download: true };
+    const f = await assetAccess(ctx, a);
+    return { x: f.x, businessId: f.businessId, download: f.download };
+  },
+});
+
+/** Dec 14 (step 9): the page says a Download was pressed (the file's address is the same one it plays from, so the
+ *  server can't tell a download from a play by itself). Same check as the file's address; written only when this
+ *  caller may download it. The owner side's own are kept but never counted. */
+export const downloaded = mutation({
+  args: { assetId: v.id("deliveryAssets"), token: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const f = await assetAccess(ctx, a);
+    if (!f.download) return null;
+    const p = await ctx.db.get(f.projectId);
+    if (!p) return null;
+    focusBusiness(ctx, p.businessId); // a client of two businesses: this row and its notice are this project's business's
+    await addDownload(ctx, await finalRow(ctx, p, { fileKey: f.x._id, name: f.x.name, ...(f.x.source === "version" && f.x.versionId ? { versionId: f.x.versionId } : {}), ...f.by }), FINALS_NOTIFY);
+    return null;
   },
 });
 

@@ -132,6 +132,8 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   "work.forClient", "work.clientDone",
   // 5n: their Delivery (published files on projects they can open), a file's link, the renewal answer, their own share links (delivery.test.ts)
   "delivery.forClient", "delivery.assetUrl", "delivery.clientAnswer", "delivery.makeLink", "delivery.setLink",
+  // Step 9 (Dec 14): the page saying Download was pressed on a file they can already reach (the same check as its link; downloadTracking.test.ts)
+  "delivery.downloaded",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
 // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company (their own row and company);
@@ -397,6 +399,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "production.shoots": PRODUCTION,
     "production.projectsForShoot": PRODUCTION,
     "projects.page": PROJECTS,
+    "downloads.forProject": PROJECTS, // step 9: who downloaded a project's final files
     "projects.setStage": PROJECTS,
     "projects.setDone": PROJECTS,
     "projects.setNextStep": PROJECTS,
@@ -499,6 +502,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "vendors.invite": PRODUCTION,
     "views.beat": REVIEW,
     "views.forVideo": REVIEW,
+    "downloads.forVideo": REVIEW, // step 9 (Dec 14): who downloaded a video's cuts, as its views
     "waveforms.forVersion": REVIEW,
   },
   editor: {
@@ -603,7 +607,7 @@ const WORK_OWN = "Work › My tasks: the tasks given to them (open, change the s
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.mine"] = WORK_OWN;
 for (const f of ["all", "forProject", "get", "people", "create", "update", "done", "place", "remove", "comment", "removeComment", "attachUrl", "attach", "detach", "lists", "createList", "saveList", "duplicateList", "removeList", "itemToTask", "moveItem", "templates", "saveTemplate", "removeTemplate", "useTemplate", "todoistProjects", "todoistImport"]) TEAM.producer[`work.${f}`] = PROJECTS;
 // 5n Delivery: Projects'; its term and price (Settings › Payments) and Renewed are Payments' (delivery.test.ts).
-for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", "addFiles", "editAsset", "removeAsset", "publish", "assetUrl"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
+for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", "addFiles", "editAsset", "removeAsset", "publish", "assetUrl", "downloaded"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;

@@ -18,6 +18,7 @@ import Projects from "../review/Projects";
 import { ProjectInvoices } from "../payments/InvoicesPage";
 import { LedgerTab } from "../crm/Ledger";
 import { CrewCard } from "../vendors/Bookings";
+import { DownloadsCard } from "../delivery/Delivery";
 import { ShotListCard } from "../production/ShotLists";
 import { ShootsCard } from "./Shoots";
 import { RequestsCard } from "./Requests";
@@ -351,6 +352,7 @@ function Delivery({ page, show, onAddFiles }: { page: Page; show: (m: string) =>
               </span>} />
           ))}
       </Card>
+      <DownloadsCard projectId={page._id} />
       <Card label="Links" head={<SectionHead label="Links" />}>
         <dl className="cp-see pj-links">
           <dt>Link lasts</dt>

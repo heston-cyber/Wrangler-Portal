@@ -398,9 +398,15 @@ export const forClient = query({
 export const deliveryLink = action({
   args: { fileId: v.id("deliveryFiles") },
   handler: async (ctx, { fileId }): Promise<{ url: string; name: string }> => {
-    const f: { kind: "dropbox" | "version"; path: string | null; versionId: Id<"versions"> | null; name: string; until: number; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.projects.canDownload, { fileId });
+    const f: { kind: "dropbox" | "version"; path: string | null; versionId: Id<"versions"> | null; name: string; until: number; businessId: Id<"businesses"> | null; projectId: Id<"projects">; by: { viewer: "owner" | "client"; who: string; whoKey: string } } = await ctx.runQuery(internal.projects.canDownload, { fileId });
+    // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
+    const noted = async () => {
+      try { await ctx.runMutation(internal.downloads.recordFinal, { projectId: f.projectId, fileKey: fileId, name: f.name, ...(f.versionId ? { versionId: f.versionId } : {}), ...f.by }); }
+      catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
+    };
     if (f.kind === "dropbox") {
       const url: string = await ctx.runAction(internal.dropbox.temporaryLink, { path: f.path!, ...(f.businessId ? { asBusiness: f.businessId } : {}) });
+      await noted();
       return { url, name: f.name };
     }
     // D152: the render itself, or the master from Dropbox (never a Stream link: review fix H1). Review fix L1: a Bunny
@@ -408,6 +414,7 @@ export const deliveryLink = action({
     const ext: string | null = await ctx.runQuery(internal.projects.versionExt, { versionId: f.versionId! });
     if (!ext) throw new ConvexError("That file isn't available.");
     const r = await resolveDownload(ctx, f.versionId!, f.name.replace(/\.[^.]+$/, "") + `.${ext}`, Math.floor(f.until / 1000));
+    await noted();
     return { url: r.url, name: r.name };
   },
 });
@@ -425,7 +432,9 @@ export const canDownload = internalQuery({
       if (!d.open || !(await myProjects(ctx, me.email)).has(p._id)) throw new ConvexError("The final files aren't open yet.");
       until = Math.min(until, d.expiresAt!);
     }
-    return { kind: f.kind, path: f.dropboxPath ?? null, versionId: f.versionId ?? null, name: f.name, until, businessId: p.businessId ?? null };
+    // Dec 14 (step 9): who this is, for the download list (the owner side's own are kept but never counted).
+    const by = me.kind === "client" ? { viewer: "client" as const, who: `${me.name} · ${me.email}`, whoKey: `u:${me.userId}` } : { viewer: "owner" as const, who: me.name, whoKey: "owner" };
+    return { kind: f.kind, path: f.dropboxPath ?? null, versionId: f.versionId ?? null, name: f.name, until, businessId: p.businessId ?? null, projectId: p._id, by };
   },
 });
 export const versionExt = internalQuery({

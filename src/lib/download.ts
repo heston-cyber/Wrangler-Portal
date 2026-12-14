@@ -50,6 +50,63 @@ async function pump(url: string, onChunk: (c: Uint8Array) => Promise<void>, onBy
 const MIME: Record<string, string> = { mp4: "video/mp4", m4v: "video/x-m4v", mov: "video/quicktime", mxf: "application/mxf", mkv: "video/x-matroska", avi: "video/x-msvideo", webm: "video/webm" };
 const mimeOf = (name: string) => MIME[(/\.([A-Za-z0-9]+)$/.exec(name)?.[1] ?? "").toLowerCase()] ?? "application/octet-stream";
 
+// Dec 9 (Heston: "The download fails on iPhone Chrome"). Without the save box (every iPhone browser, Safari, Firefox,
+// older Android Chrome) the bytes can only be gathered in memory, and a phone can't hold a 1 GB cut: the tab dies.
+// Those browsers hand the file to their own download manager instead, which writes straight to storage.
+
+/** Can this browser stream a download to disk from the page (the save box)? */
+export const canStreamToDisk = () => typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
+
+/** A phone or tablet (an iPad says it's a Mac, but has a touch screen; Android's "desktop site" still says mobile). */
+export const isHandheld = () => {
+  const n = navigator as Navigator & { maxTouchPoints?: number; userAgentData?: { mobile?: boolean } };
+  return /iPhone|iPad|iPod|Android/i.test(n.userAgent) || n.userAgentData?.mobile === true || (/Macintosh/i.test(n.userAgent) && (n.maxTouchPoints ?? 0) > 1);
+};
+
+/** The most a phone's page should gather in memory before handing a file over. */
+export const PHONE_MEMORY_LIMIT = 150e6;
+
+export type NativeLink = { url: string; attachment?: boolean; fallback?: boolean };
+/**
+ * A download for a browser with no save box. `link` asks for a link marked as a download and says whether the file
+ * really comes back as one (`attachment`).
+ *  - It does: the browser's own download manager takes it. On a phone a tab is opened at the tap (so the tap still
+ *    counts) and sent to the link; on a computer the page goes to the link, which a real download never leaves.
+ *  - It doesn't, on a computer: gathered in the page and saved, exactly as before.
+ *  - It doesn't, on a phone: a small file is gathered and saved; a big one is shown in the tab, to save from there.
+ * The page itself is never sent to a file that would play instead of download (a half-written note would be lost).
+ * Returns what happened, for the message.
+ */
+export async function downloadWithoutSaveBox(link: () => Promise<NativeLink>, name: string, total: number | null, onProgress: (p: Progress) => void): Promise<"browser" | "saved" | "opened"> {
+  const phone = isHandheld();
+  const tab = phone ? window.open("", "_blank") : null;
+  if (tab) {
+    try { tab.opener = null; } catch { /* some browsers won't let it be cleared */ }
+    try { tab.document.write('<meta name="viewport" content="width=device-width"><p style="font:16px -apple-system,system-ui,sans-serif;padding:24px;color:#444">Starting your download… You can close this tab once it has started.</p>'); } catch { /* the tab is fine without the words */ }
+  }
+  const tabOpen = () => !!tab && !tab.closed;
+  let got: NativeLink;
+  try { got = await link(); } catch (e) { tab?.close(); throw e; }
+  if (got.attachment) {
+    if (tabOpen()) tab!.location.replace(got.url); else window.location.assign(got.url); // a real download: the page stays
+    return "browser";
+  }
+  if (!phone) { await downloadOne(got.url, name, total, onProgress); return "saved"; }
+  if (total !== null && total > 0 && total <= PHONE_MEMORY_LIMIT) {
+    try { await downloadOne(got.url, name, total, onProgress); tab?.close(); return "saved"; }
+    catch (e) { if (!tabOpen()) throw e; } // it couldn't be saved here: the tab shows it instead
+  }
+  if (tabOpen()) { tab!.location.replace(got.url); return "opened"; }
+  throw new Error("Your browser blocked the new tab the file opens in. Allow pop-ups for this site, then tap Download again and leave the new tab open.");
+}
+
+/** On a phone with no save box, a set of files can't be zipped here (it would all be held in memory): why, or null. */
+export function zipProblem(files: Array<{ bytes: number | null }>): string | null {
+  if (canStreamToDisk() || !isHandheld()) return null;
+  const total = files.every((f) => f.bytes) ? files.reduce((a, f) => a + (f.bytes ?? 0), 0) : Infinity;
+  return total <= PHONE_MEMORY_LIMIT ? null : "On a phone, download one at a time: open a cut and tap Download.";
+}
+
 /** Saves one file. `onProgress` gets bytes so far and the total when known. Returns false when the user cancelled the save box. */
 export async function downloadOne(url: string | (() => Promise<string>), name: string, total: number | null, onProgress: (p: Progress) => void): Promise<boolean> {
   let sink: Sink;

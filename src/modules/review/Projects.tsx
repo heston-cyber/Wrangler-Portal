@@ -15,7 +15,7 @@ import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useToast } from "../../ui/ki
 import { NewVideo } from "./Register";
 import { dayBucket, projectLabel } from "../../lib/format";
 import { SelectBar, VideoCard, VideoRow, openedMeta, useSelection, type Overview, type VideoItem } from "./VideoRows";
-import { bytesText, downloadZip } from "../../lib/download";
+import { bytesText, downloadZip, zipProblem } from "../../lib/download";
 import { FILTERS, SORTS, passes, sorter as sortBy, useLibrarySettings, type FilterKey, type SortKey } from "../../lib/details";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
@@ -121,6 +121,8 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
   const pickedSize = pickedFiles.length && pickedFiles.every((f) => f.bytes) ? bytesText(pickedFiles.reduce((a, f) => a + (f.bytes ?? 0), 0)) : null;
   async function downloadSelected() {
     if (!pickedFiles.length) { showToast("Nothing playable is selected."); return; }
+    const no = zipProblem(pickedFiles); // Dec 9: a phone can't hold a set of cuts in memory to zip them
+    if (no) { showToast(no); return; }
     try {
       const name = project ? `${projectLabel(project)}.zip` : client ? `${client}.zip` : "Wrangler Review.zip";
       const ok = await downloadZip(pickedFiles, name, (p) => setSelBusy(`${p.total ? Math.round((100 * p.done) / p.total) + "%" : bytesText(p.done)} · ${p.files} of ${p.ofFiles}`));

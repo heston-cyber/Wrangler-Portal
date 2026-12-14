@@ -14,6 +14,9 @@ const STREAM = "vz-3ba0610b-f90.b-cdn.net";
 
 let dropboxCalls: Array<{ url: string; body: unknown }> = [];
 let masterGone = false;
+// Dec 9: what each file host answers when asked for one byte (D152.8): does it come back marked as a download?
+let cdnRuleOn = false;
+let probes: Array<{ url: string; range: string | null; referer: string | null }> = [];
 beforeAll(() => {
   process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
   process.env.BUNNY_STILLS_CDN = "wrangler-review-stills.b-cdn.net";
@@ -23,7 +26,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   delete process.env.BUNNY_STREAM_TOKEN_KEY;
-  dropboxCalls = []; masterGone = false;
+  dropboxCalls = []; masterGone = false; cdnRuleOn = false; probes = [];
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -32,10 +35,20 @@ beforeEach(() => {
       dropboxCalls.push({ url, body: JSON.parse(String(init?.body)) });
       return masterGone ? json({ error_summary: "path/not_found/" }, 409) : json({ link: "https://dl.dropboxusercontent.com/master.mov" });
     }
+    if (/^https:\/\/(dl\.dropboxusercontent\.com|wrangler-review-stills\.b-cdn\.net|vz-)/.test(url)) {
+      const h = new Headers(init?.headers);
+      probes.push({ url, range: h.get("range"), referer: h.get("referer") });
+      const dropbox = url.includes("dropboxusercontent");
+      // The CDN only answers the site's own address (allowed referrers): asked as nobody, it refuses (review H1).
+      if (!dropbox && !h.get("referer")) return new Response("forbidden", { status: 403 });
+      // Dropbox's links always come as a download; Bunny's only where the edge rule sees download=1.
+      const attach = dropbox || (cdnRuleOn && /[?&]download=1(&|$)/.test(url));
+      return new Response("x", { status: 206, headers: { "content-type": "video/mp4", ...(attach ? { "content-disposition": "attachment" } : {}) } });
+    }
     return new Response("{}", { status: 500 });
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); delete process.env.BUNNY_STREAM_TOKEN_KEY; });
+afterEach(() => { vi.unstubAllGlobals(); delete process.env.BUNNY_STREAM_TOKEN_KEY; delete process.env.BUNNY_SCRUB_CDN; delete process.env.BUNNY_SCRUB_TOKEN_KEY; });
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -71,9 +84,10 @@ test("D152.1 the page says what Download gives (type, size, a name from the titl
   const token = await w.share(true);
   const vid = (await w.t.query(api.library.video, { videoId: w.ids.video, share: guest(token) }))!;
   const by = (n: number) => vid.versions.find((v) => v.number === n)!.download;
-  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov" });
-  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4" });
-  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4" }); // the upload's own name is never shown (L2)
+  // Dec 9: `hd` says a 1080p copy can be picked instead of the original (D152.7).
+  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true });
+  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false });
+  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false }); // the upload's own name is never shown (L2)
   const open = JSON.stringify(await w.t.query(api.shares.open, { token }));
   expect(open).not.toContain("/original");
   expect(open).not.toContain("upload.mov");
@@ -138,3 +152,93 @@ test("D152.5 final files: the same file; a Bunny link ends with the delivery win
   expect(await w.t.query(internal.projects.versionExt, { versionId: w.ids.v1 })).toBe("mov");
   expect(await w.t.query(internal.projects.versionExt, { versionId: w.ids.v2 })).toBe("mp4");
 });
+
+// Dec 9 (Heston: "when downloads are enabled, you can choose what quality to download" · "Original (4k) and 1080p.
+// That's it."). 1080p is offered only when the portal holds a 1080p copy that isn't the original itself.
+test("D152.7 a 1080p copy can be picked instead of the original, by the same check; never where the original is the 1080p copy", async () => {
+  const w = await setup();
+  process.env.BUNNY_SCRUB_CDN = "vz-scrub.b-cdn.net";
+  const share = guest(await w.share(true));
+  // v1 (a master in Dropbox, with a 1080p MP4 copy): either.
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "1080p" })).toEqual({ url: `https://${STREAM}/guid-1/play_1080p.mp4`, name: "4MLC_26_v1_1080p.mp4", fallback: false });
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "original" })).toMatchObject({ url: "https://dl.dropboxusercontent.com/master.mov", name: "4MLC_26_v1.mov" });
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share })).toMatchObject({ name: "4MLC_26_v1.mov" }); // as before when nothing is picked
+  // v3 (a browser upload whose download already is the 1080p copy) and v2 (a 1080p render): no second choice.
+  for (const versionId of [w.ids.v2, w.ids.v3]) await expect(w.t.action(api.library.downloadLink, { versionId, share, quality: "1080p" })).rejects.toThrow(/no 1080p copy/);
+  // A 4K render stored as it is, with its 1080p playback copy: either; the 1080p link is to that one file.
+  await w.t.run((ctx) => ctx.db.patch(w.ids.v2, { width: 4096, height: 1716, scrubGuid: "scrub-2", scrubStatus: "ready", scrubHeights: [360, 1080] } as never));
+  expect((await w.t.query(api.library.video, { videoId: w.ids.video, share }))!.versions.find((v) => v.number === 2)!.download).toMatchObject({ hd: true, name: "4MLC_26_v2.mp4" });
+  process.env.BUNNY_STREAM_TOKEN_KEY = "test-key";
+  process.env.BUNNY_SCRUB_TOKEN_KEY = "scrub-key";
+  const hd = await w.t.action(api.library.downloadLink, { versionId: w.ids.v2, share, quality: "1080p" });
+  expect(hd.name).toBe("4MLC_26_v2_1080p.mp4");
+  expect(hd.url).toMatch(/^https:\/\/vz-scrub\.b-cdn\.net\/scrub-2\/play_1080p\.mp4\?token=HS256-[\w-]+&expires=\d+$/); // signed for that one file
+  expect(hd.url).not.toContain("token_path");
+  // The owner's own 1080p copy carries the upload's name, as the original does.
+  expect((await w.me.action(api.library.downloadLink, { versionId: w.ids.v2, quality: "1080p" })).name).toBe("4MLC_26_v2_1080p.mp4");
+  // The same gate as the original: downloads off, an off link, a stranger, another business.
+  const off = guest(await w.share(false));
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share: off, quality: "1080p" })).rejects.toThrow(/Downloads aren't on/);
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, quality: "1080p" })).rejects.toThrow(/Sign in first/);
+  await expect(w.boss.action(api.library.downloadLink, { versionId: w.ids.v1, quality: "1080p" })).rejects.toThrow();
+  // A link that shows only the latest version gives no 1080p of an older one.
+  const latestOnly = guest(await w.share(true, false));
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share: latestOnly, quality: "1080p" })).rejects.toThrow(/Downloads aren't on/);
+  // A browser with no save box picking 1080p: the copy's link is marked as a download too, and lasts hours.
+  cdnRuleOn = true;
+  const phone = await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, quality: "1080p", attach: true });
+  expect(phone).toMatchObject({ name: "4MLC_26_v1_1080p.mp4", fallback: false, attachment: true });
+  expect(phone.url).toMatch(new RegExp(`^https://${STREAM}/guid-1/play_1080p\\.mp4\\?token=HS256-[\\w-]+&download=1&expires=\\d+$`));
+  const life = Number(new URL(phone.url).searchParams.get("expires")) - Date.now() / 1000;
+  expect([life > 5.9 * 3600, life < 6.1 * 3600]).toEqual([true, true]);
+});
+
+// Dec 9 (Heston: "The download fails on iPhone Chrome. Fix the mobile now."). A browser with no save box asks for a
+// link its own download manager can take: marked download=1 (inside what's signed), with word on whether the file
+// really comes back as a download.
+test("D152.8 a browser with no save box gets a link marked as a download, and is told whether it comes back as one", async () => {
+  const w = await setup();
+  process.env.BUNNY_STREAM_TOKEN_KEY = "test-key";
+  const share = guest(await w.share(true));
+  // Asked the old way: the same link as ever, nothing probed, no new field.
+  const plain = await w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share });
+  expect(plain.url).not.toContain("download=1");
+  expect(Object.keys(plain).sort()).toEqual(["fallback", "name", "url"]);
+  expect(probes).toEqual([]);
+  // Before the CDN rule is added: the link is marked, and the answer says it won't come as a download.
+  const before = await w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share, attach: true });
+  expect(before.url).toMatch(new RegExp(`^https://${STREAM}/guid-3/play_1080p\\.mp4\\?token=HS256-[\\w-]+&download=1&expires=\\d+$`));
+  expect(before.attachment).toBe(false);
+  expect(probes).toEqual([{ url: before.url, range: "bytes=0-0", referer: expect.stringMatching(/^https:\/\/[^/]+\/$/) }]); // one byte of that same link, asked as the site
+  // Such a link shows in the phone's address bar and downloads list, so it lasts hours, not a day (review L2).
+  const life = Number(new URL(before.url).searchParams.get("expires")) - Date.now() / 1000;
+  expect(life).toBeGreaterThan(5.9 * 3600);
+  expect(life).toBeLessThan(6.1 * 3600);
+  // The mark is inside what's signed: the same file without it has a different token.
+  expect(new URL(before.url).searchParams.get("token")).not.toBe(new URL(plain.url).searchParams.get("token"));
+  // With the rule on: it comes as a download, for a stored render and for a copy.
+  cdnRuleOn = true;
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share, attach: true })).toMatchObject({ attachment: true, fallback: false, name: "4MLC_26_v3.mp4" });
+  const render = await w.t.action(api.library.downloadLink, { versionId: w.ids.v2, share, attach: true });
+  expect(render.url).toContain("/review/x/abc/4MLC_26_v2.mp4?");
+  expect(render.url).toContain("download=1");
+  expect(render.attachment).toBe(true);
+  // A master from Dropbox comes as a download without any mark; if it has left Dropbox, the copy is marked.
+  cdnRuleOn = false;
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, attach: true })).toEqual({ url: "https://dl.dropboxusercontent.com/master.mov", name: "4MLC_26_v1.mov", fallback: false, attachment: true });
+  masterGone = true; cdnRuleOn = true;
+  const copy = await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, attach: true });
+  expect(copy).toMatchObject({ fallback: true, attachment: true, name: "4MLC_26_v1.mp4" });
+  expect(copy.url).toContain("/guid-1/play_1080p.mp4?");
+  expect(copy.url).toContain("download=1");
+  // The same gate as ever, before anything is fetched: downloads off, nobody, another business's owner.
+  probes = []; dropboxCalls = [];
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share: guest(await w.share(false)), attach: true })).rejects.toThrow(/Downloads aren't on/);
+  await expect(w.t.action(api.library.downloadLink, { versionId: w.ids.v1, attach: true })).rejects.toThrow(/Sign in first/);
+  await expect(w.boss.action(api.library.downloadLink, { versionId: w.ids.v1, attach: true })).rejects.toThrow();
+  expect([probes, dropboxCalls]).toEqual([[], []]);
+  // A host that doesn't answer counts as "not a download" rather than failing the click.
+  vi.stubGlobal("fetch", async () => { throw new Error("network"); });
+  expect(await w.me.action(api.library.downloadLink, { versionId: w.ids.v3, attach: true })).toMatchObject({ attachment: false });
+});
+

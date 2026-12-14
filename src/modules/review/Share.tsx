@@ -51,6 +51,7 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
   const [allVersions, setAllVersions] = useState(true);
   const [downloads, setDownloads] = useState(false);
   const [emailNew, setEmailNew] = useState(true);
+  const [tellMe, setTellMe] = useState(true); // Dec 14 (step 9): tell me when someone downloads
   const [exp, setExp] = useState("never"); // Nov 18 (Heston): Never, 1 day, 2 days, 3 days, 1 week or 30 days
   const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,7 +66,7 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
     if (who === "invited" && !list.length) { setError("Add at least one email, or choose Anyone with the link."); return; }
     setBusy(true); setError(null);
     try {
-      const r = await create({ target, access, who, allVersions, downloads, emailNewVersions: emailNew, expiresAt: expiryOf(exp) ?? undefined, passcode: who === "link" && passcode.trim() ? passcode.trim() : undefined, emails: who === "invited" ? list : undefined });
+      const r = await create({ target, access, who, allVersions, downloads, emailNewVersions: emailNew, notifyDownloads: tellMe, expiresAt: expiryOf(exp) ?? undefined, passcode: who === "link" && passcode.trim() ? passcode.trim() : undefined, emails: who === "invited" ? list : undefined });
       setMade({ url: r.url, who, added: r.added });
       if (who === "link") void copyLink(r.url, show);
     } catch (ex) { setError(err(ex)); }
@@ -116,6 +117,7 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
             <div className="sharechecks">
               {access === "comment" ? <Toggle on={allVersions} onChange={setAllVersions} label="Show all versions" hint="off shows only the latest" /> : <span className="caption" style={{ margin: 0 }}>View only: just the player, latest version only. No notes, versions or transcript.</span>}
               <Toggle on={downloads} onChange={setDownloads} label="Allow downloads" hint="the full-resolution file" />
+              {downloads && <Toggle on={tellMe} onChange={setTellMe} label="Tell me when someone downloads" hint="the bell, and an email after their last download" />}
               <Toggle on={emailNew} onChange={setEmailNew} label="Email them when a new version lands" hint={who === "link" ? "invited shares only" : undefined} />
               <ExpiryPick value={exp} onChange={setExp} />
             </div>
@@ -160,7 +162,7 @@ export function ShareRow({ s, show, onEdit, compact }: { s: PublicShare; show: (
           {s.lastOpenedAt ? `Opened ${ago(s.lastOpenedAt)}${s.openCount > 1 ? ` · ${s.openCount} opens` : ""}` : "Not opened yet"}
           {s.expiresAt && s.state !== "expired" && <> · expires {new Date(s.expiresAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</>}
           {(!s.allVersions || s.access === "view") && <> · latest version only</>}
-          {s.downloads && <> · downloads on</>}
+          {s.downloads && <> · downloads on{s.notifyDownloads ? "" : ", no notice"}</>}
           {` · made ${ago(s.createdAt)}`}
         </span>
       </span>
@@ -169,7 +171,7 @@ export function ShareRow({ s, show, onEdit, compact }: { s: PublicShare; show: (
         <button className="icon-btn" title="Edit" aria-label="Edit share" onClick={onEdit}><Pencil size={15} /></button>
         <button className={`icon-btn${s.state === "off" ? "" : " on"}`} title={s.state === "off" ? "Switch on" : "Switch off"} aria-label={s.state === "off" ? "Switch on" : "Switch off"} onClick={async () => { await setOff({ shareId: s._id, off: s.state !== "off" }); show(s.state === "off" ? "Link on" : "Link off"); }}><Power size={15} /></button>
         {confirm
-          ? <><button className="btn sm primary" onClick={async () => { await remove({ shareId: s._id }); show("Link deleted"); }}>Delete</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
+          ? <><button className="btn sm primary" title="Deletes the link, its activity and its download records" onClick={async () => { await remove({ shareId: s._id }); show("Link deleted"); }}>Delete</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
           : <button className="icon-btn" title="Delete" aria-label="Delete share" onClick={() => setConfirm(true)}><Trash2 size={15} /></button>}
       </span>
     </div>
@@ -185,6 +187,7 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
   const [allVersions, setAllVersions] = useState(s.allVersions);
   const [downloads, setDownloads] = useState(s.downloads);
   const [emailNew, setEmailNew] = useState(s.emailNewVersions);
+  const [tellMe, setTellMe] = useState(s.notifyDownloads);
   const [exp, setExp] = useState(s.expiresAt ? "keep" : "never"); // Nov 18: keep its date, Never, or a choice from now
   const [passcode, setPasscode] = useState<string | null>(null); // null = unchanged
   const [newEmail, setNewEmail] = useState("");
@@ -193,7 +196,7 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setError(null);
     try {
-      await update({ shareId: s._id, access, allVersions, downloads, emailNewVersions: emailNew, ...(exp === "keep" ? {} : { expiresAt: expiryOf(exp) }) /* review L5: keeping it sends nothing */, ...(passcode !== null ? { passcode: passcode.trim() || null } : {}) });
+      await update({ shareId: s._id, access, allVersions, downloads, emailNewVersions: emailNew, notifyDownloads: tellMe, ...(exp === "keep" ? {} : { expiresAt: expiryOf(exp) }) /* review L5: keeping it sends nothing */, ...(passcode !== null ? { passcode: passcode.trim() || null } : {}) });
       show("Share saved"); onClose();
     } catch (ex) { setError(err(ex)); setBusy(false); }
   };
@@ -247,6 +250,7 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
         <div className="sharechecks">
           {access === "comment" ? <Toggle on={allVersions} onChange={setAllVersions} label="Show all versions" hint="off shows only the latest" /> : <span className="caption" style={{ margin: 0 }}>View only: just the player, latest version only. No notes, versions or transcript.</span>}
           <Toggle on={downloads} onChange={setDownloads} label="Allow downloads" hint="the full-resolution file" />
+          {downloads && <Toggle on={tellMe} onChange={setTellMe} label="Tell me when someone downloads" hint="the bell, and an email after their last download" />}
           <Toggle on={emailNew} onChange={setEmailNew} label="Email them when a new version lands" hint={s.who === "link" ? "invited shares only" : undefined} />
           <ExpiryPick value={exp} onChange={setExp} keepAt={s.expiresAt ?? null} />
         </div>
@@ -293,7 +297,7 @@ function ShareActivity({ shareId }: { shareId: Id<"shares"> }) {
     <div className="prow" style={{ paddingTop: 0, borderTop: 0, display: "block" }}>
       {rows.length === 0 ? <span className="caption">Nothing yet.</span> : (
         <ul className="sharelog">
-          {rows.map((r) => <li key={r._id}><span className="secondary">{ago(r.at)}</span> {r.who} {r.kind === "opened" ? "opened the link" : r.kind === "viewed" ? <>opened <b>{r.videoTitle ?? "a video"}</b></> : r.kind === "watched" && r.watch ? <>watched <b>{r.videoTitle ?? "a video"}</b> v{r.watch.version} {watchText(r.watch)}</> : <>left a note on <b>{r.videoTitle ?? "a video"}</b></>}</li>)}
+          {rows.map((r) => <li key={r._id}><span className="secondary">{ago(r.at)}</span> {r.who} {r.kind === "opened" ? "opened the link" : r.kind === "viewed" ? <>opened <b>{r.videoTitle ?? "a video"}</b></> : r.kind === "watched" && r.watch ? <>watched <b>{r.videoTitle ?? "a video"}</b> v{r.watch.version} {watchText(r.watch)}</> : r.kind === "downloaded" && r.download ? <>started a download of <b>{r.videoTitle ?? r.download.name}</b>{r.download.version ? ` v${r.download.version}` : ""} · {r.download.quality === "1080p" ? "1080p" : "Original"}</> : <>left a note on <b>{r.videoTitle ?? "a video"}</b></>}</li>)}
         </ul>
       )}
     </div>

@@ -12,6 +12,7 @@ import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, DialogHeader, Divider, EmptyState, ListRow, PageHeader, PillTabs, SectionHead, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
+import { ago } from "../../lib/format";
 
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -174,6 +175,7 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
                 {d.renewal && <p className="wp-small">{d.renewal.status === "kept" ? (d.renewalInvoiceId ? <>{d.renewal.by ?? "The client"} chose Keep it. Their invoice is drafted: <a {...linkProps(`/payments/invoices/${d.renewalInvoiceId}`)}>open it and send it</a>. Paid, it adds the year.</> : `${d.renewal.by ?? "The client"} chose Keep it. Send them the invoice, then mark it renewed.`) : d.renewal.status === "declined" ? `${d.renewal.by ?? "The client"} said No thanks.` : d.renewal.status === "offered" ? "Renewal offered in their Delivery." : d.renewal.status === "free" ? "Kept another year, free." : d.renewal.status === "ending" ? "Letting it end." : "Renewed."}</p>}
               </div>
             </Card>
+            <DownloadsCard projectId={g.project._id} />
             <Card label="Who sees it" head={<SectionHead label="Who sees it" count={d.people.length} />}>
               <div className="cr-pad"><p className="secondary wp-small">The people who can open this project, as in Review.</p>{d.people.map((e) => <div key={e} className="wp-small">{e}</div>)}{d.people.length === 0 && <p className="wp-small">Nobody yet: share the project with the client first.</p>}</div>
             </Card>
@@ -286,6 +288,22 @@ function Term({ d, onClose, show }: { d: NonNullable<Data["delivery"]>; onClose:
   );
 }
 
+/** Dec 14 (step 9): who downloaded the final files (the owner side's own aren't counted). */
+export function DownloadsCard({ projectId }: { projectId: Id<"projects"> }) {
+  const d = useQuery(api.downloads.forProject, { projectId });
+  if (!d) return null;
+  return (
+    <Card label="Downloads" head={<SectionHead label="Downloads" count={d.downloads} />}>
+      <div className="cr-pad">
+        {d.rows.length === 0 ? <p className="secondary wp-small">Nobody has downloaded a file yet.</p>
+          : d.rows.slice(0, 12).map((r, i) => <div key={i} className="wp-small"><b>{r.who}</b> · {r.name}<span className="secondary"> · {ago(r.at)}</span></div>)}
+        {d.rows.length > 12 && <p className="secondary wp-small">And {d.rows.length - 12} more.</p>}
+        <p className="secondary wp-small">Counted when someone asks for a file; the portal can't see whether it finished.</p>
+      </div>
+    </Card>
+  );
+}
+
 // ---------- files: a thumbnail, a player, a download ----------
 
 const urlCache = new Map<string, Promise<{ url: string; name: string; download: boolean }>>();
@@ -309,7 +327,8 @@ function Thumb({ assetId, name, token }: { assetId: string; name: string; token?
 }
 function DownloadItem({ assetId, label, token }: { assetId: string; label: string; token?: string }) {
   const get = useAction(api.delivery.assetUrl);
-  return <button role="menuitem" onClick={() => void get({ assetId: assetId as Id<"deliveryAssets">, ...(token ? { token } : {}) }).then((r) => { const a = document.createElement("a"); a.href = r.url; a.download = r.name; a.rel = "noopener"; a.click(); })}>{label}</button>;
+  const noted = useMutation(api.delivery.downloaded); // Dec 14 (step 9): for the owner's download list
+  return <button role="menuitem" onClick={() => void get({ assetId: assetId as Id<"deliveryAssets">, ...(token ? { token } : {}) }).then((r) => { const a = document.createElement("a"); a.href = r.url; a.download = r.name; a.rel = "noopener"; a.click(); void noted({ assetId: assetId as Id<"deliveryAssets">, ...(token ? { token } : {}) }).catch(() => null); })}>{label}</button>;
 }
 
 type ViewItem = { _id: string; kind: "videos" | "album"; title: string; coverId: string | null; assets: Array<{ _id: string; name: string; size: number | null; media: "video" | "photo" | "file" }> };
@@ -337,6 +356,7 @@ function Viewer({ item, start, downloads, token, onClose }: { item: ViewItem; st
   const [i, setI] = useState(start);
   const x = item.assets[i];
   const u = useAssetUrl(x._id, token);
+  const noted = useMutation(api.delivery.downloaded); // Dec 14 (step 9): for the owner's download list
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "ArrowRight") setI((n) => Math.min(item.assets.length - 1, n + 1)); if (e.key === "ArrowLeft") setI((n) => Math.max(0, n - 1)); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [item.assets.length]);
   let sx = 0;
   return (
@@ -348,7 +368,7 @@ function Viewer({ item, start, downloads, token, onClose }: { item: ViewItem; st
           <span className="t"><b>{x.name}</b><span className="secondary wp-small">{i + 1} of {item.assets.length}</span></span>
           <button className="icon-btn" aria-label="Next" disabled={i === item.assets.length - 1} onClick={() => setI(i + 1)}><Icon name="arrow-right" size={18} /></button>
           <span className="sp" />
-          {downloads && u && <a className="btn sm" href={u.url} download={u.name} rel="noopener"><Icon name="download" size={14} />Download {x.media === "photo" ? "this photo" : "original"}</a>}
+          {downloads && u && <a className="btn sm" href={u.url} download={u.name} rel="noopener" onClick={() => void noted({ assetId: x._id as Id<"deliveryAssets">, ...(token ? { token } : {}) }).catch(() => null)}><Icon name="download" size={14} />Download {x.media === "photo" ? "this photo" : "original"}</a>}
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
         </div>
         {item.kind === "album" && <div className="dl-film">{item.assets.map((a, k) => <button key={a._id} className={k === i ? "on" : ""} onClick={() => setI(k)}><Thumb assetId={a._id} name={a.name} token={token} /></button>)}</div>}
