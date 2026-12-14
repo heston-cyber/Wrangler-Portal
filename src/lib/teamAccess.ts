@@ -33,6 +33,28 @@ export function projectTabsFor(perms: Perms, stripe: boolean): { key: ProjectTab
   ];
 }
 
+/** D248 step 9 (S9 "Clients tree", 1253:169341): what the Clients tree lists under a project: the new project page's kinds,
+ *  each opening that kind (a tab, or the page's Linked items on that kind). It follows the page's own switches: Tasks,
+ *  To-do lists and Canvas need Projects, Invoices needs payments set up and Payments, Shoots needs Shoots. `key` is the
+ *  address's query. */
+export type TreeKind = { key: string; label: string; icon: "check" | "review" | "document" | "invoice" | "camera" | "work" | "creative" | "package" };
+export function treeKindsFor(perms: Perms, stripe: boolean): TreeKind[] {
+  const out: TreeKind[] = [];
+  if (perms.projects) out.push({ key: "tab=tasks", label: "Tasks", icon: "check" });
+  out.push({ key: "tab=cuts", label: "Cuts", icon: "review" }, { key: "tab=documents", label: "Documents", icon: "document" });
+  if (stripe && perms.payments) out.push({ key: "tab=invoices", label: "Invoices", icon: "invoice" });
+  if (perms.shoots) out.push({ key: "tab=shoots", label: "Shoots", icon: "camera" });
+  if (perms.projects) out.push({ key: "kind=todo", label: "To-do lists", icon: "work" }, { key: "kind=canvas", label: "Canvas", icon: "creative" });
+  out.push({ key: "tab=delivery", label: "Delivery", icon: "package" });
+  return out;
+}
+/** Which of those an address is on ("tab=cuts", "kind=canvas"), or "" for the project's own page. */
+export function treeKindHere(search: string): string {
+  const q = new URLSearchParams(search);
+  const tab = q.get("tab"), kind = q.get("kind");
+  return tab ? `tab=${tab}` : kind ? `kind=${kind}` : "";
+}
+
 const starts = (p: string, ...xs: string[]) => xs.some((x) => p === x || p.startsWith(`${x}/`) || p.startsWith(`${x}?`));
 
 /**

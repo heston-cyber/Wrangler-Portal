@@ -155,13 +155,13 @@ export function HomeChip({ client, onMove }: { client: { _id: string; name: stri
 
 // ---------- New project ----------
 
-function NewProject({ onClose, show }: { onClose: () => void; show: (t: string) => void }) {
+export function NewProject({ onClose, show, clientId }: { onClose: () => void; show: (t: string) => void; clientId?: string }) {
   const clients = useQuery(api.homes.clientChoices, {});
   const create = useMutation(api.library.createProject);
   const move = useMutation(api.homes.moveProject);
   const [name, setName] = useState("");
   const [job, setJob] = useState("");
-  const [client, setClient] = useState("");
+  const [client, setClient] = useState(clientId ?? ""); // D248 step 9: "New project" on a client starts under that client
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);

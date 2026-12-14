@@ -16,7 +16,7 @@ import { DEFAULT_TOOLS, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools 
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
-import { canAskClientsMenu, canOpen, projectTabsFor, usePerms } from "../lib/teamAccess";
+import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
 import { Menu, MenuItem, MenuSep, Modal, Thumb, swallowNextClick } from "../ui/kit";
 import { Icon, type IconName } from "../ui/Icon";
@@ -43,7 +43,7 @@ export type Item = { to: string; label: string; icon: IconName; match: (p: strin
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
 export type ClientTree = { _id: string; name: string; projects: { _id: string; label: string }[] }[];
-export type TreeTab = { key: string; label: string };
+export type TreeTab = TreeKind;
 const VIA = "wp.via"; // the project last opened from the Clients tree (this browser tab only): on its pages the tree stays open, not Projects
 const treeVia = () => { try { return sessionStorage.getItem(VIA); } catch { return null; } };
 /** A link inside the Clients tree (or a client's fold-out on the Clients page) to a project: remembers that you came through the client. */
@@ -324,8 +324,8 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
   // It is read in its own small part (ClientTreeFeed) so a refused or failed read only leaves Clients without its list.
   const askTree = side === "owner" && canAskClientsMenu({ perms, team, role, loading: permsLoading });
   const [clientTree, setClientTree] = useState<ClientTree>();
-  // what's inside a project: its page's own tabs (one list for both, lib/teamAccess.ts)
-  const projectTabs = useMemo<TreeTab[]>(() => projectTabsFor(perms, !!pay?.stripe), [perms, pay?.stripe]);
+  // what's inside a project: the project page's kinds (D248 step 9, lib/teamAccess.ts)
+  const projectTabs = useMemo<TreeTab[]>(() => treeKindsFor(perms, !!pay?.stripe), [perms, pay?.stripe]);
   // Phase 2: the client's Review layer lists their projects (each opens its project page), then any other shared
   // collection that isn't one of those projects.
   const myProjects = useQuery(api.projects.mine, side === "client" ? {} : "skip");
@@ -493,7 +493,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
             drawer={(overlay && !!drawer) || phoneMenu} tools={overlay} onClose={() => { setDrawer(false); setPhoneMenu(false); }} onSearch={onSearch} bell={bell}
             onHover={overlay && drawer === "peek" ? peek : !overlay && !pinned ? hoverDesk : undefined}
             deskMenu={overlay ? undefined : { pinned, state: pinned ? "pinned" : peeking ? "peek" : "rail", toggle: toggleDesk }}
-            tree={clientTree ? { clients: clientTree, tabs: projectTabs ?? [{ key: "overview", label: "Overview" }] } : undefined} />
+            tree={clientTree ? { clients: clientTree, tabs: projectTabs ?? [] } : undefined} />
         )}
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
@@ -508,11 +508,13 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
 
 /** D247: the Clients tree in the side menu. A client opens its page and unfolds to its projects; a project opens its page
  *  and unfolds to what's inside it (the project page's own tabs). */
+const initialsOf = (name: string) => name.split(/[\s&]+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "·";
+
+// D248 step 9 (S9 "Clients tree", 1253:169341): client (its initials) › project (a folder) › the project's kinds (each with its icon).
 function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabHere }: {
   tree: ClientTree; tabs: TreeTab[]; folds: Record<string, boolean>; fold: (id: string, on: boolean) => void; clientHere: string | null; projectHere: string | null; tabHere: string;
 }) {
   if (!tree.length) return <a className="wp-sub wp-tclient none" {...linkProps("/clients")}><span>No clients yet</span></a>;
-  const tabOn = tabs.some((t) => t.key === tabHere) ? tabHere : "overview";
   return (
     <>
       {tree.map((c) => {
@@ -520,7 +522,7 @@ function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabH
         return (
           <Fragment key={c._id}>
             <div className="wp-stagewrap wp-twrap l1">
-              <a className="wp-sub wp-tclient" aria-current={c._id === clientHere ? "page" : undefined} {...linkProps(`/clients/${c._id}`)} title={c.name}><span>{c.name}</span></a>
+              <a className="wp-sub wp-tclient" aria-current={c._id === clientHere ? "page" : undefined} {...linkProps(`/clients/${c._id}`)} title={c.name}><i className="wp-tbadge" aria-hidden>{initialsOf(c.name)}</i><span>{c.name}</span></a>
               {c.projects.length > 0 && (
                 <button type="button" className="layer-toggle stage-toggle" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${c.name}'s projects`} onClick={() => fold(c._id, !open)}>
                   <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
@@ -532,13 +534,15 @@ function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabH
               return (
                 <Fragment key={p._id}>
                   <div className="wp-stagewrap wp-twrap l2">
-                    <a className={`wp-sub wp-tproject${here ? " in" : ""}`} {...viaClientProps(p._id, `/projects/${p._id}`)} title={p.label}><span>{p.label}</span></a>
-                    <button type="button" className="layer-toggle stage-toggle" aria-expanded={inside} aria-label={`${inside ? "Close" : "Open"} ${p.label}`} onClick={() => fold(p._id, !inside)}>
-                      <Icon name={inside ? "chevron-down" : "chevron-right"} size={14} />
-                    </button>
+                    <a className={`wp-sub wp-tproject${here ? " in" : ""}`} aria-current={here && !tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}`)} title={p.label}><Icon name="folder" size={16} /><span>{p.label}</span></a>
+                    {tabs.length > 0 && (
+                      <button type="button" className="layer-toggle stage-toggle" aria-expanded={inside} aria-label={`${inside ? "Close" : "Open"} ${p.label}`} onClick={() => fold(p._id, !inside)}>
+                        <Icon name={inside ? "chevron-down" : "chevron-right"} size={14} />
+                      </button>
+                    )}
                   </div>
                   {inside && tabs.map((t) => (
-                    <a key={t.key} className="wp-sub wp-ttab" aria-current={here && t.key === tabOn ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}${t.key === "overview" ? "" : `?tab=${t.key}`}`)} title={`${p.label}: ${t.label}`}><span>{t.label}</span></a>
+                    <a key={t.key} className="wp-sub wp-ttab" aria-current={here && t.key === tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}?${t.key}`)} title={`${p.label}: ${t.label}`}><Icon name={t.icon} size={16} /><span>{t.label}</span></a>
                   ))}
                 </Fragment>
               );
@@ -707,7 +711,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
                 </button>
               )}
             </div>
-            {it.tree && tree && isOpen(it) && <ClientTreeRows tree={tree.clients} tabs={tree.tabs} folds={folds} fold={fold} clientHere={clientHere} projectHere={viaTree ? projectHere : null} tabHere={new URLSearchParams(search).get("tab") ?? "overview"} />}
+            {it.tree && tree && isOpen(it) && <ClientTreeRows tree={tree.clients} tabs={tree.tabs} folds={folds} fold={fold} clientHere={clientHere} projectHere={viaTree ? projectHere : null} tabHere={treeKindHere(search)} />}
             {it.layer && isOpen(it) && (
               <>
                 {it.layer.filter((s) => !s.group).map((s) => (

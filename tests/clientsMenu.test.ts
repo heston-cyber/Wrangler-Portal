@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
-import { canAskClientsMenu, projectTabsFor, type Perms } from "../src/lib/teamAccess";
+import { canAskClientsMenu, projectTabsFor, treeKindHere, treeKindsFor, type Perms } from "../src/lib/teamAccess";
 import { PERMS } from "../convex/lib/perms";
 
 const api = anyApi;
@@ -191,5 +191,23 @@ describe("D247 · the Clients menu tree", () => {
     expect(keys({ ...ALL, projects: false }, true)).not.toContain("tasks");
     expect(keys({ ...ALL, value: false }, true)).not.toContain("ledger");
     expect(keys({ ...ALL, clients: false }, true)).not.toContain("ledger");
+  });
+
+  test("D248 step 9: the tree lists the project page's kinds, each opening its tab, by the page's own switches", () => {
+    const ALL = Object.fromEntries(PERMS.map((p) => [p, true])) as Perms;
+    const labels = (perms: Perms, stripe: boolean) => treeKindsFor(perms, stripe).map((t) => t.label);
+    expect(labels(ALL, true)).toEqual(["Tasks", "Cuts", "Documents", "Invoices", "Shoots", "To-do lists", "Canvas", "Delivery"]); // S9 1253:169341
+    expect(labels(ALL, false)).not.toContain("Invoices");
+    expect(labels({ ...ALL, payments: false }, true)).not.toContain("Invoices");
+    expect(labels({ ...ALL, shoots: false }, true)).not.toContain("Shoots");
+    expect(labels({ ...ALL, projects: false }, true)).toEqual(["Cuts", "Documents", "Invoices", "Shoots", "Delivery"]);
+    // every key is one the project page answers, and the page knows which one it's on
+    const tabs = new Set(["tasks", "cuts", "documents", "invoices", "shoots", "delivery"]);
+    for (const t of treeKindsFor(ALL, true)) {
+      const [k, v] = t.key.split("=");
+      expect(k === "tab" ? tabs.has(v!) : ["todo", "canvas"].includes(v!)).toBe(true);
+      expect(treeKindHere(`?${t.key}`)).toBe(t.key);
+    }
+    expect(treeKindHere("")).toBe("");
   });
 });

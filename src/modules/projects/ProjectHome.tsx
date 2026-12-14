@@ -13,7 +13,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { Button, StatusChip } from "../../ui/wp";
 import { Menu, MenuItem } from "../../ui/kit";
 import { errLine } from "../../ui/hold";
-import { linkProps, navigate } from "../../lib/router";
+import { linkProps, navigate, useLocation } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
 import { AssignDialog } from "../team/Assigned";
 import { StageBar, STAGES, stageName, type Stage, dateText } from "./common";
@@ -27,6 +27,7 @@ type Linked = NonNullable<ReturnType<typeof useQuery<typeof api.links.forProject
 type Group = LinkGroup | "Delivery";
 
 const GROUPS: Group[] = ["Tasks", "Cuts", "Documents", "Invoices", "Shoots", "Forms", "To-do lists", "Canvas", "Delivery"];
+const KIND_PARAM: Record<string, Group> = { todo: "To-do lists", canvas: "Canvas" };
 const GROUP_ICON: Record<Group, IconName> = { Tasks: "flag", Cuts: "video", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "check", Canvas: "creative", Delivery: "package" };
 const KIND_ICON: Record<LinkKind, IconName> = { task: "flag", todoList: "check", cut: "video", creativeDoc: "document", proposal: "presentation", quote: "quote", estimate: "chart", invoice: "invoice", shoot: "camera", shotList: "shot-list", brief: "questionnaire", fileRequest: "upload", canvas: "creative" };
 
@@ -346,7 +347,11 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
   const linked = useQuery(api.links.forProject, team ? { projectId: page._id } : "skip");
   const unlink = useMutation(api.links.unlink);
   const done = useMutation(api.work.done);
-  const [kind, setKind] = useState<"All" | Group>("All");
+  // D248 step 9: the Clients tree opens To-do lists and Canvas here, on that kind (?kind=todo, ?kind=canvas).
+  const { search } = useLocation();
+  const asked = KIND_PARAM[new URLSearchParams(search).get("kind") ?? ""] ?? "All";
+  const [kind, setKind] = useState<"All" | Group>(asked);
+  useEffect(() => { setKind(asked); }, [asked]);
   const [closed, setClosed] = useState<Set<Group>>(new Set());
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<Id<"invoices"> | null>(null);
@@ -507,4 +512,44 @@ export function ProjectHome({ page, show, onMove, onDialog, onHome, goTab, onAdd
       <ProjectItems page={page} show={show} goTab={goTab} onAddFiles={onAddFiles} payOn={payOn} />
     </div>
   );
+}
+
+// ---------- D248 step 9: the Clients page's lines under a project ----------
+
+/** One line per kind for the Clients tree (S9 1253:169341): its count and its newest item, counted as the project page
+ *  counts them (Linked items), and the address that opens that kind. Forms show only when there are some. */
+export type KindLine = { group: Group; icon: IconName; count: number; latest: string; to: string };
+const TREE_ICON: Record<Group, IconName> = { Tasks: "check", Cuts: "review", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "work", Canvas: "creative", Delivery: "package" };
+const STATUS_WORD: Record<string, string> = { completed: "Signed", voided: "Cancelled", paid: "Paid", draft: "Draft", overdue: "Overdue", open: "Open", sent: "Sent", partly_paid: "Partly paid" };
+const word = (s: string) => STATUS_WORD[s] ?? (s ? s[0]!.toUpperCase() + s.slice(1).replace(/_/g, " ") : s);
+export function kindLines(page: ProjectPageData, it: Items | null | undefined, linked: Linked[] | undefined, opts: { tasks: boolean; payOn: boolean; today: string }): KindLine[] {
+  const at = (q: string) => `/projects/${page._id}?${q}`;
+  const out: KindLine[] = [];
+  const push = (group: Group, count: number, latest: string | null, to: string) => {
+    const extra = (linked ?? []).filter((l) => l.group === group);
+    const n = count + extra.length;
+    if (n > 0 || group === "Delivery") out.push({ group, icon: TREE_ICON[group], count: n, latest: latest ?? extra[0]?.title ?? "", to });
+  };
+  if (opts.tasks && it) { const t = it.tasks.rows[0]; push("Tasks", it.tasks.rows.length, t ? `${t.title}${t.due ? ` · ${dateText(t.due)}` : t.deadline ? ` · Deadline ${dateText(t.deadline)}` : ""}` : null, at("tab=tasks")); }
+  { const v = page.videos[0]; push("Cuts", page.videos.length, v ? [v.title, v.final ? `Final v${v.final.version}` : v.latest ? `v${v.latest.number}` : "No versions yet", v.round?.label].filter(Boolean).join(" · ") : null, at("tab=cuts")); }
+  {
+    const d = page.documents[0];
+    const others = [...(it?.creativeDocs ?? []).map((x) => x.title), ...(it?.proposals ?? []).map((x) => x.title), ...(it?.quotes ?? []).map((x) => x.title), ...(it?.estimates ?? []).map((x) => x.title)];
+    push("Documents", page.documents.length + others.length, d ? `${d.label} · ${d.title} · ${word(d.status)}` : others[0] ?? null, at("tab=documents"));
+  }
+  if (it?.invoices) { const i = it.invoices[it.invoices.length - 1]; push("Invoices", it.invoices.length, i ? `${i.title} · ${money(i.totalCents)} · ${word(i.status)}` : null, opts.payOn ? at("tab=invoices") : `/projects/${page._id}`); }
+  if (it?.shoots) {
+    const s = [...it.shoots].sort((a, b) => b.date.localeCompare(a.date))[0];
+    push("Shoots", it.shoots.length + (it.shotLists?.length ?? 0), s ? `Shoot day · ${dateText(s.date)} · ${s.status === "cancelled" ? "Cancelled" : s.date < opts.today ? "Done" : "Scheduled"}` : it.shotLists?.[0]?.title ?? null, at("tab=shoots"));
+  }
+  if (it) {
+    const f = it.forms.fileRequests[0];
+    push("Forms", it.forms.briefs.length + it.forms.fileRequests.length, it.forms.briefs.length ? "Kickoff brief" : f ? f.title : null, at("tab=forms"));
+    const l = it.todoLists[0];
+    push("To-do lists", it.todoLists.length, l ? `${l.name} · ${l.done}/${l.total}` : null, at("kind=todo"));
+    const c = [...it.canvases].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    push("Canvas", it.canvases.length, c ? `${c.name} · Edited ${shortDay(c.updatedAt)}` : null, at("kind=canvas"));
+  }
+  push("Delivery", 1, page.delivery.open ? "Final delivery · open" : "Final delivery", at("tab=delivery"));
+  return out;
 }

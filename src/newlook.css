@@ -863,9 +863,13 @@ textarea.input { height: auto; }
    fold arrow where the kit puts it: at the left of the row. */
 .wp-twrap { position: relative; display: flex; align-items: center; }
 .wp-twrap > .wp-sub { flex: 1 1 auto; min-width: 0; }
-.wp-sub.wp-tclient { padding-left: 44px; }
-.wp-sub.wp-tproject { padding-left: 60px; }
-.wp-sub.wp-ttab { padding-left: 76px; }
+/* D248 step 9 (S9 1253:169341): each level carries its mark: a client's initials, a project's folder, a kind's icon */
+.wp-sub.wp-tclient { padding-left: 40px; gap: 6px; }
+.wp-sub.wp-tproject { padding-left: 54px; gap: 6px; }
+.wp-sub.wp-ttab { padding-left: 68px; gap: 6px; }
+.wp-sub.wp-tclient, .wp-sub.wp-tproject, .wp-sub.wp-ttab { display: flex; align-items: center; }
+.wp-sub.wp-tproject .wp-icon, .wp-sub.wp-ttab .wp-icon { flex: none; color: var(--text-secondary); }
+.wp-tbadge { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: var(--tag-gray-bg); color: var(--text-secondary); font: 600 7px/1 var(--font-body); font-style: normal; letter-spacing: .02em; }
 .wp-sub.wp-tclient > span, .wp-sub.wp-tproject > span, .wp-sub.wp-ttab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .wp-twrap > .layer-toggle.stage-toggle { right: auto; top: 6px; width: 16px; height: 16px; border-radius: 4px; color: var(--text-faint); }
 .wp-twrap > .layer-toggle.stage-toggle:hover { color: var(--text-primary); background: var(--surface-block-hover); }
@@ -1363,3 +1367,44 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .cal-chip.pbar.bs.be { width: 100%; }
 .cal-chip.pbar .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-chip.pbar .mk { flex: none; width: 7px; height: 7px; background: var(--c); transform: rotate(45deg); border-radius: 1px; }
+
+/* D248 step 9 · Clients (S9 "Clients tree", 1253:169341): clients as a flat list with dividers; each opens to its
+   projects on a guide line, and a project opens to its kinds (icon, name, count, newest item). */
+.wp-clients .ct-list { display: flex; flex-direction: column; border-top: 0; }
+.ct-client { border-bottom: 1px solid var(--border-faint); padding: 6px 0; }
+.ct-client .cl-line > .wp-row { padding-left: 44px; padding-right: 140px; }
+.ct-client .cl-line > .wp-row .meta { color: var(--text-secondary); }
+.ct-newp { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; }
+.ct-projects { position: relative; padding: 0 12px 10px 64px; gap: 0; }
+.ct-projects::before { content: ""; position: absolute; left: 64px; top: 0; bottom: 34px; width: 1px; background: var(--border-faint); }
+.ct-proj { position: relative; margin-left: 12px; }
+.ct-pline { position: relative; }
+.ct-pfold { left: 0; width: 22px; height: 22px; }
+.ct-prow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 30px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
+.ct-prow:hover, .ct-proj.open .ct-prow { background: var(--surface-block); }
+.ct-prow > .wp-icon { flex: none; color: var(--text-secondary); }
+.ct-prow .t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ct-prow .t b { font: 500 14px/20px var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-prow .t small { font: 400 12px/16px var(--font-body); color: var(--text-secondary); }
+.ct-stage { flex: none; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; padding: 2px 10px; border-radius: 999px; }
+.ct-prow .pjn-av { flex: none; }
+.ct-kinds { display: flex; flex-direction: column; padding: 6px 0 8px 36px; }
+.ct-kind { display: grid; grid-template-columns: 16px 104px 24px minmax(0, 1fr) 14px; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; font: 400 13px/18px var(--font-body); }
+.ct-kind:hover { background: var(--surface-block-hover); }
+.ct-kind > .wp-icon { color: var(--text-secondary); }
+.ct-kind .nm { font-weight: 500; }
+.ct-kind .n, .ct-kind .last { color: var(--text-secondary); }
+.ct-kind .last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-kind .chev { color: var(--text-faint); }
+.ct-addp { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 4px 0 0 12px; padding: 6px 12px; border: 0; background: none; border-radius: var(--radius-md); color: var(--text-secondary); font: 400 13px/18px var(--font-body); cursor: pointer; }
+.ct-addp:hover { background: var(--surface-block-hover); color: var(--text-primary); }
+@media (max-width: 820px) {
+  .ct-client .cl-line > .wp-row { padding-right: 12px; }
+  .ct-projects { padding: 0 4px 10px 28px; }
+  .ct-projects::before { left: 28px; }
+  .ct-proj { margin-left: 6px; }
+  .ct-prow .pjn-av { display: none; }
+  .ct-kinds { padding-left: 16px; }
+  .ct-kind { grid-template-columns: 16px minmax(0, 1fr) 20px 14px; }
+  .ct-kind .last { display: none; }
+}
