@@ -21,20 +21,23 @@ import type { MutationCtx } from "../_generated/server";
 const SMALL = ["versions", "testimonials"] as const;
 type Small = (typeof SMALL)[number];
 const RANGED = ["deliveryFiles", "deliveryAssets"] as const;
-/** Drop rows moved in one step; a folder holding more is finished by dropbox.repathMore. */
-export const REPATH_BATCH = 1500;
+/** Stored paths changed in one step, across every folder that moved in it (third review T-M2: each change costs about
+ *  two reads; with the rest of a sync step that stays inside the 4,096 Convex allows). What's left of a folder is
+ *  finished by dropbox.repathMore, a step at a time. */
+export const REPATH_BATCH = 1000;
 /** Everything at `folder/…` in an index on a lower-case path ("0" is the character right after "/"). */
 export const inside = (folder: string) => ({ from: folder + "/", to: folder + "0" });
 
 export type Repath = (oldLower: string, newLower: string) => Promise<number>;
 
-/** A repath for one mutation: call it for each folder that moved. */
+/** A repath for one mutation: call it for each folder that moved. They share one budget (REPATH_BATCH). */
 export function repather(ctx: MutationCtx): Repath {
   const cache: Partial<Record<Small, Array<{ _id: Id<TableNames>; dropboxPath: string }>>> = {};
   const small = async (t: Small) => (cache[t] ??= (t === "versions"
     ? await ctx.db.query("versions").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", "")).collect() // only those with a path
     : await ctx.db.query(t).collect())
     .filter((r) => !!(r as { dropboxPath?: string }).dropboxPath).map((r) => ({ _id: r._id as Id<TableNames>, dropboxPath: (r as { dropboxPath?: string }).dropboxPath! })));
+  let budget = REPATH_BATCH;
   return async (oldLower, newLower) => {
     if (!oldLower || oldLower === newLower) return 0;
     const swap = (p: string | undefined) => {
@@ -42,31 +45,40 @@ export function repather(ctx: MutationCtx): Repath {
       const low = p.toLowerCase();
       return low === oldLower || low.startsWith(oldLower + "/") ? newLower + p.slice(oldLower.length) : null;
     };
-    let n = 0;
+    let n = 0, more = false;
+    const spend = () => { if (budget <= 0) { more = true; return false; } budget--; n++; return true; };
     const r = inside(oldLower);
-    const rows = await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.gte("pathLower", r.from).lt("pathLower", r.to)).take(REPATH_BATCH);
-    for (const f of rows) {
-      const lower = swap(f.pathLower);
-      if (!lower) continue;
-      await ctx.db.patch(f._id, { pathLower: lower.toLowerCase(), pathDisplay: swap(f.pathDisplay) ?? lower });
-      n++;
-    }
-    if (rows.length === REPATH_BATCH) await ctx.scheduler.runAfter(0, internal.dropbox.repathMore, { from: oldLower, to: newLower });
+    // Final files and delivery files first: they're what a client's download link reads.
     for (const t of RANGED) {
+      if (budget <= 0) { more = true; break; }
       const under = t === "deliveryFiles"
-        ? await ctx.db.query("deliveryFiles").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).collect()
-        : await ctx.db.query("deliveryAssets").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).collect();
+        ? await ctx.db.query("deliveryFiles").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).take(budget + 1)
+        : await ctx.db.query("deliveryAssets").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).take(budget + 1);
       for (const row of under) {
         const to = swap(row.dropboxPath);
-        if (to) { await ctx.db.patch(row._id as never, { dropboxPath: to.toLowerCase() } as never); n++; }
+        if (!to) continue;
+        if (!spend()) break;
+        await ctx.db.patch(row._id as never, { dropboxPath: to.toLowerCase() } as never);
       }
     }
     for (const t of SMALL) {
       for (const row of await small(t)) {
         const to = swap(row.dropboxPath);
-        if (to) { await ctx.db.patch(row._id as never, { dropboxPath: to } as never); row.dropboxPath = to; n++; }
+        if (!to) continue;
+        if (!spend()) break;
+        await ctx.db.patch(row._id as never, { dropboxPath: to } as never); row.dropboxPath = to;
       }
     }
+    if (budget > 0) {
+      const rows = await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.gte("pathLower", r.from).lt("pathLower", r.to)).take(budget + 1);
+      for (const f of rows) {
+        const lower = swap(f.pathLower);
+        if (!lower) continue;
+        if (!spend()) break;
+        await ctx.db.patch(f._id, { pathLower: lower.toLowerCase(), pathDisplay: swap(f.pathDisplay) ?? lower });
+      }
+    } else more = true;
+    if (more) await ctx.scheduler.runAfter(0, internal.dropbox.repathMore, { from: oldLower, to: newLower });
     return n;
   };
 }

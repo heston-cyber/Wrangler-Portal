@@ -167,15 +167,16 @@ export const renameProject = mutation({
     if (!name) throw new ConvexError("Give the project a name.");
     const p = await ctx.db.get(a.projectId);
     if (!p) throw new ConvexError("This project doesn't exist any more.");
+    const jobNumber = a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : undefined;
+    const renamed = projectFolderName({ name, jobNumber }) !== projectFolderName(p);
     // A new client name moves the project, by the same rules as Move (review M3). Leaving client out keeps it.
+    // (Third review T-L4: renamed in the same save, the move's folder push knows it too, so the two never disagree.)
     if (a.client !== undefined && clean(a.client, 120).toLowerCase() !== (p.client ?? "").trim().toLowerCase()) {
       await mayMoveProject(ctx, p, !!clean(a.client, 120));
-      await moveProjectByName(ctx, p, clean(a.client, 120));
+      await moveProjectByName(ctx, p, clean(a.client, 120), renamed ? { renamed: true } : undefined);
     }
-    const jobNumber = a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : undefined;
     // Dec 9: its Dropbox folder is renamed with it, so the name has to fit a folder and be the only one there.
     const now = (await ctx.db.get(a.projectId))!;
-    const renamed = projectFolderName({ name, jobNumber }) !== projectFolderName(p);
     if (renamed) { const bad = await folderNameProblem(ctx, "project", { name, jobNumber, selfId: p._id, clientId: now.clientId ?? null }); if (bad) throw new ConvexError(bad); }
     await ctx.db.patch(a.projectId, { name, jobNumber });
     if (renamed) await pushFolder(ctx, "project", p._id, { renamed: true });
@@ -301,15 +302,16 @@ export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Do
   if (bad) throw new ConvexError(bad);
   // Dec 14 (review M1): the same people keep seeing it only between two projects of one client record.
   const otherClient = !sameAudience(from, to);
-  let sharesOff = 0;
+  let sharesOff = 0, taken = 0;
   if (otherClient) {
     for (const sh of await ctx.db.query("shares").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()) if (!sh.offAt) { await ctx.db.patch(sh._id, { offAt: Date.now() }); sharesOff++; }
     // Review M6, and Heston (Dec 14, second review N-M3: "they lose access"): the old project's Delivery page and final
     // files stop handing out this video's cuts. Their links stay on for everything else they hold.
-    if (from) await takeBackCuts(ctx, from._id, vid);
+    if (from) taken = await takeBackCuts(ctx, from._id, vid);
   }
   await ctx.db.patch(vid._id, { projectId: to._id, dropboxMoveAsk: undefined, updatedAt: Date.now() });
-  await audit(ctx, { kind: "settings", text: `moved the video ${vid.title} from ${from?.name ?? "its project"} to ${to.name}${otherClient ? ` (${to.client ?? "no client"})` : ""}`, where: "Review", link: `/v/${vid._id}` });
+  // Third review T-L2: what was taken off the old project is said in the activity.
+  await audit(ctx, { kind: "settings", text: `moved the video ${vid.title} from ${from?.name ?? "its project"} to ${to.name}${otherClient ? ` (${to.client ?? "no client"})` : ""}${taken ? `; ${taken} delivered ${taken === 1 ? "file" : "files"} of it taken off ${from?.name ?? "its old project"}` : ""}`, where: "Review", link: `/v/${vid._id}` });
   await pushFolder(ctx, "video", vid._id);
   return { moved: true as const, sharesOff, otherClient };
 }
@@ -318,10 +320,15 @@ export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Do
  *  versions or sitting in its Dropbox folder, and final files of the same, are taken off the old project (the files
  *  themselves stay where they are: the cut, and Dropbox). Returns how many. */
 async function takeBackCuts(ctx: MutationCtx, projectId: Id<"projects">, vid: Doc<"videos">): Promise<number> {
-  const versions = new Set((await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).map((x) => x._id as string));
+  const vers = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
+  const versions = new Set(vers.map((x) => x._id as string));
+  // Third review T-M1: a video with no folder of its own (made before Dec 9) is found by its renders' own paths too.
+  const paths = new Set<string>(vers.filter((x) => x.dropboxPath).map((x) => x.dropboxPath!.toLowerCase()));
+  for (const x of vers) for (const f of await ctx.db.query("dropFiles").withIndex("by_version", (q) => q.eq("versionId", x._id)).collect()) paths.add(f.pathLower);
   const folder = vid.dropboxFolder?.toLowerCase();
   const its = (x: { versionId?: Id<"versions">; dropboxPath?: string }) =>
-    (!!x.versionId && versions.has(x.versionId)) || (!!folder && !!x.dropboxPath && x.dropboxPath.toLowerCase().startsWith(folder + "/"));
+    (!!x.versionId && versions.has(x.versionId)) ||
+    (!!x.dropboxPath && (paths.has(x.dropboxPath.toLowerCase()) || (!!folder && x.dropboxPath.toLowerCase().startsWith(folder + "/"))));
   let gone = 0;
   for (const d of await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
     for (const a of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {

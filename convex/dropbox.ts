@@ -91,6 +91,8 @@ export const status = query({
 
 // A project's folder dragged under another client's folder, or a video's folder into another client's project: the
 // portal hasn't moved it yet (the other client's people would see its cuts), it asks.
+// Third review T-L2: what Yes means for the people it's shared with now (Heston, Dec 14: "they lose access").
+const LOSE = " The people it's shared with now lose its cuts: links for it alone go off, and its cuts leave their Delivery page and final files.";
 async function moveAsks(ctx: QueryCtx) {
   // carries (Dec 14, review M6): what the people it is shared with now left on it, which the new people will read.
   const out: Array<{ kind: "project" | "video"; id: string; name: string; from: string; to: string; at: number; carries: string }> = [];
@@ -103,7 +105,7 @@ async function moveAsks(ctx: QueryCtx) {
   for (const x of await ctx.db.query("videos").collect()) {
     if (!x.dropboxMoveAsk) continue;
     const [from, to] = [await ctx.db.get(x.projectId), await ctx.db.get(x.dropboxMoveAsk.projectId)];
-    out.push({ kind: "video", id: x._id, name: x.title, from: `${from?.client ? `${from.client} › ` : ""}${from?.name ?? "its project"}`, to: `${to?.client ? `${to.client} › ` : ""}${to?.name ?? "a project that's gone"}`, at: x.dropboxMoveAsk.at, carries: carriesText(await videoCarries(ctx, x._id)).trim() });
+    out.push({ kind: "video", id: x._id, name: x.title, from: `${from?.client ? `${from.client} › ` : ""}${from?.name ?? "its project"}`, to: `${to?.client ? `${to.client} › ` : ""}${to?.name ?? "a project that's gone"}`, at: x.dropboxMoveAsk.at, carries: (carriesText(await videoCarries(ctx, x._id)) + LOSE).trim() });
   }
   return out.sort((a, b) => b.at - a.at);
 }
@@ -509,8 +511,9 @@ export const recordRemoved = internalMutation({
         if (pathsLower.some((p) => f.pathLower === p || f.pathLower.startsWith(p + "/"))) {
           // Second review N-L1: a render still waiting whose folder was renamed (the "deleted" half of the rename can
           // arrive a page before the files at their new path) is looked at again where it turns up: folderRule marks
-          // it as set aside only for where it was. A flagged one stays set aside.
-          await ctx.db.patch(f._id, { status: "skipped", reason: status === "flagged" ? "Renamed or removed in Dropbox." : "Removed from Dropbox before it was imported.", ...(status === "flagged" ? {} : { folderRule: true }), lastChangeAt: Date.now() });
+          // it as set aside only for where it was. A flagged one stays set aside, and so does one that was being
+          // imported (third review T-L3: it may already be a version; looking again could make it twice).
+          await ctx.db.patch(f._id, { status: "skipped", reason: status === "flagged" ? "Renamed or removed in Dropbox." : "Removed from Dropbox before it was imported.", ...(status === "waiting" ? { folderRule: true } : {}), lastChangeAt: Date.now() });
         }
       }
     }
@@ -542,7 +545,31 @@ export const linksToSweep = internalQuery({
 export const recordFolders = internalMutation({
   // forget: false (Dec 14): pair renames with what went away, but leave the forgetting to a later step (see sync).
   args: { folders: v.array(v.object({ pathLower: v.string(), pathDisplay: v.string(), id: v.optional(v.string()) })), gone: v.array(v.string()), forget: v.optional(v.boolean()) },
-  handler: async (ctx, { folders, gone, forget }) => {
+  handler: async (ctx0, { folders, gone, forget }) => {
+    // Dec 14 (third review T-M2): the whole projects and clients lists are read once per step, not once per new folder
+    // (200 new project folders against 80 projects used to pass what one step may read). Every write to either table
+    // in this step, here or in what it calls, goes through `db` below and keeps that copy true.
+    let projCache: Doc<"projects">[] | null = null, cliCache: Doc<"clients">[] | null = null;
+    const keep = async (id: string) => {
+      for (const [table, cache] of [["projects", projCache], ["clients", cliCache]] as const) {
+        if (!cache || !ctx0.db.normalizeId(table, id)) continue;
+        const doc = (await ctx0.db.get(id as never)) as never;
+        const i = (cache as Array<{ _id: string }>).findIndex((x) => x._id === id);
+        if (doc && i >= 0) (cache as unknown[])[i] = doc; else if (doc) (cache as unknown[]).push(doc); else if (i >= 0) (cache as unknown[]).splice(i, 1);
+      }
+    };
+    const db = new Proxy(ctx0.db, {
+      get(target, prop, recv) {
+        if (prop === "patch" || prop === "replace") return async (id: string, v: unknown) => { await (target as any)[prop](id, v); await keep(id); };
+        if (prop === "insert") return async (t: string, v: unknown) => { const id = await (target as any).insert(t, v); await keep(id); return id; };
+        if (prop === "delete") return async (id: string) => { await target.delete(id as never); await keep(id); };
+        const x = Reflect.get(target, prop, recv);
+        return typeof x === "function" ? x.bind(target) : x;
+      },
+    });
+    const ctx = { ...ctx0, db } as typeof ctx0;
+    const allProjects = async () => (projCache ??= await ctx0.db.query("projects").collect());
+    const allClients = async () => (cliCache ??= await ctx0.db.query("clients").collect());
     let changed = 0;
     const now = Date.now();
     const goneLeft = new Set(gone.map((g) => g.toLowerCase()));
@@ -587,7 +614,7 @@ export const recordFolders = internalMutation({
         await renameClient(name, byFolder, folder, folder); changed++;
         return name;
       }
-      const all = await ctx.db.query("clients").collect();
+      const all = await allClients();
       const byNames = all.filter((c) => norm(c.name) === norm(name) || norm(safeFolderName(c.name)) === norm(name));
       // D56 re-review N3/L-a: two clients with this name: the folder joins neither, and the sync carries on.
       if (byNames.length > 1) return name;
@@ -602,7 +629,7 @@ export const recordFolders = internalMutation({
         if (old) { goneLeft.delete(g); await renameClient(name, old, g, folder); await ctx.db.patch(old._id, { dropboxWas: undefined, ...(id ? { dropboxId: id } : {}) }); changed++; return name; }
       }
       // Projects already filed under this client name (made on the site) count as the client existing.
-      const projectsUnder = (await ctx.db.query("projects").collect()).some((p) => norm(p.client ?? "") === norm(name));
+      const projectsUnder = (await allProjects()).some((p) => norm(p.client ?? "") === norm(name));
       await ctx.db.insert("clients", { name, createdAt: now, dropboxFolder: folder, ...(id ? { dropboxId: id } : {}) });
       if (!projectsUnder) changed++;
       return name;
@@ -636,7 +663,7 @@ export const recordFolders = internalMutation({
       if (!client) return {};
       const byFolder = clientFolder ? await ctx.db.query("clients").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", clientFolder)).first() : null;
       if (byFolder) return { client: byFolder.name, clientId: byFolder._id };
-      const same = (await ctx.db.query("clients").collect()).filter((c) => norm(c.name) === norm(client));
+      const same = (await allClients()).filter((c) => norm(c.name) === norm(client));
       return same.length > 1 ? {} : { client };
     };
     const clientFolderOf = (projectFolder: string | undefined) => (projectFolder?.startsWith("/clients/") ? "/" + projectFolder.split("/").filter(Boolean).slice(0, 2).join("/") : null);
@@ -700,7 +727,7 @@ export const recordFolders = internalMutation({
         if (client && !byFolder.clientId) await clientMoved(byFolder, clientFolder);
         return;
       }
-      const all = await ctx.db.query("projects").collect();
+      const all = await allProjects();
       const picked = pickProject(all.filter((p) => !p.dropboxFolder), folderName, client);
       if (picked) {
         await ctx.db.patch(picked.project._id, { dropboxFolder: folder, dropboxWas: undefined, ...(id ? { dropboxId: id } : {}) });
@@ -866,7 +893,10 @@ export const sync = internalAction({
           .sort((a: { pathLower: string }, b: { pathLower: string }) => a.pathLower.split("/").length - b.pathLower.split("/").length);
         const parts = slices<any>(folders);
         for (let i = 0; i < parts.length; i++) changes += await ctx.runMutation(internal.dropbox.recordFolders, { folders: parts[i], gone: gone.slice(0, GONE_PAIRING), forget: false });
-        for (const part of slices<string>(gone)) changes += await ctx.runMutation(internal.dropbox.recordFolders, { folders: [], gone: part });
+        // Third review T-M3: a path reported gone and there again in the same page (deleted and made again, a rename
+        // that only changed capitals) keeps its link: only what's still gone is forgotten.
+        const here = new Set<string>(folders.map((f: { pathLower: string }) => f.pathLower));
+        for (const part of slices<string>(gone.filter((g: string) => !here.has(g)))) changes += await ctx.runMutation(internal.dropbox.recordFolders, { folders: [], gone: part });
         cursor = r.cursor;
         if (!r.has_more) break;
         r = await dbx(ctx, "/files/list_folder/continue", { cursor });
