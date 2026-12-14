@@ -197,7 +197,7 @@ type View = "table" | "board";
 type Scope = "active" | "all" | "done";
 type GroupBy = "stage" | "client" | "none";
 const STAGES = ["discovery", "strategy", "production", "polish", "delivery"];
-const STAGE_TONE: Record<string, string> = { discovery: "grey", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
+export const STAGE_TONE: Record<string, string> = { discovery: "grey", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 const saved = <T extends string>(key: string, first: T, ok: readonly T[]): T => { try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : first; } catch { return first; } };
 const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };

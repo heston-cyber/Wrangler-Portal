@@ -162,6 +162,10 @@ export default defineSchema({
     name: v.string(),
     ledgerExportedAt: v.optional(v.number()),   // Phase 3 (D58): included in the Settings Sheet's "Job ledger" tab
     jobNumber: v.optional(v.string()),
+    // D248 step 6 (Dec 14): the project page's line under the title, and its notes (headings, text and checklists).
+    // The team's own: never on anything a client, vendor or guest reads.
+    description: v.optional(v.string()),
+    notes: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) }))),
     client: v.optional(v.string()),
     clientId: v.optional(v.id("clients")), // Phase 0.5d step 5: the client's record (kept in step with `client`)
     createdAt: v.number(),

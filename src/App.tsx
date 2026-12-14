@@ -368,7 +368,7 @@ function SignedIn() {
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
   if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
-  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
+  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects
   else if (path.startsWith("/projects")) page = <Suspense fallback={<Loading />}><ProjectsHub /></Suspense>;
   else if (/^\/review\/library\/?$/.test(path)) page = <Projects key="all" />; // the cuts library (was /projects)

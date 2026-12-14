@@ -84,6 +84,14 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
   const midSend = existing?.status === "sending";
   const [, tick] = useState(0);
   useEffect(() => { if (!midSend) return; const h = setInterval(() => tick((n) => n + 1), 15_000); return () => clearInterval(h); }, [midSend]);
+  // D248 step 6 (Dec 14): "Approve and send" on the project page opens this same send confirmation (?send=1). Nothing
+  // goes anywhere until Send invoice is pressed in it.
+  const [askedFromLink, setAskedFromLink] = useState(false);
+  useEffect(() => {
+    if (askedFromLink || !d || !opts || !invoiceId || existing?.status !== "draft") return;
+    setAskedFromLink(true);
+    if (new URLSearchParams(window.location.search).get("send") === "1" && opts.stripeReady && d.billTo.email && totals(d).total >= 50) setAsking("send");
+  }, [askedFromLink, d, opts, invoiceId, existing?.status]);
   if (!opts || !d) return <><TopBar><a {...linkProps("/payments/invoices")}>Invoices</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div></>;
   if (invoiceId && existing === null) return <><TopBar><a {...linkProps("/payments/invoices")}>Invoices</a></TopBar><div className="wp-page"><p>This invoice isn't here.</p></div></>;
 

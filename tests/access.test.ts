@@ -404,6 +404,9 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "projects.setStage": PROJECTS,
     "projects.setDone": PROJECTS,
     "projects.setNextStep": PROJECTS,
+    "projects.setDescription": PROJECTS, // D248 step 6: the project page's description and notes (the team's own)
+    "projects.setNotes": PROJECTS,
+    "projectItems.forProject": PROJECTS, // D248 step 6: what lives on a project, each kind for its own switch
     "projects.setKeyDates": PROJECTS,
     "projects.setRounds": PROJECTS,
     "projects.nextRound": PROJECTS,

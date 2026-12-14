@@ -303,6 +303,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "clients.directory": { pages: ["owner"], args: () => "skip" }, // Home and Clients
   // D248 step 5: linking (the project page's linked items, the Link an item picker, a task's other projects)
   "links.forProject": { pages: ["owner"], args: () => "skip" },
+  "projectItems.forProject": { pages: ["owner"], args: () => "skip" },
   "links.candidates": { pages: ["owner"], args: () => "skip" },
   "links.of": { pages: ["owner"], args: () => "skip" },
   "clients.menu": { pages: ["owner"], args: () => "skip" }, // D247: the owner side's menu (Clients › client › project) and the Clients page
