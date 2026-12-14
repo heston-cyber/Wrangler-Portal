@@ -156,6 +156,22 @@ export function downloadInfo(x: Doc<"versions">): { from: DownloadFrom; ext: str
   return null;
 }
 
+// Dec 9 (Heston): when downloads are on, a 1080p copy can be picked instead of the original ("Original (4K) and
+// 1080p. That's it."). It's offered only when the portal holds a 1080p copy that isn't the original itself: the copy
+// made for playback of a render bigger than 1080p, or the 1080p MP4 of a master that lives in Dropbox.
+export function has1080Copy(x: Doc<"versions">): boolean {
+  if (x.status !== "ready") return false;
+  if (isFile(x)) return isBig(x.width, x.height) && (x.scrubHeights ?? []).includes(1080) && !!x.scrubGuid && !!scrubCdn();
+  if (!x.bunnyGuid || !(x.mp4Heights ?? []).includes(1080)) return false;
+  return !!x.dropboxPath || bestCopy(x) > 1080;
+}
+/** A Bunny link to a version's 1080p copy only (never a folder). `expiresAt` in unix seconds. */
+export async function hd1080Url(x: Doc<"versions">, expiresAt = stepExpiry(), attach = false): Promise<string | null> {
+  if (!has1080Copy(x)) return null;
+  const mark = attach ? "?download=1" : ""; // for a browser with no save box (see downloadFileUrl)
+  return isFile(x) ? await signUrl(`https://${scrubCdn()}/${x.scrubGuid}/play_1080p.mp4${mark}`, { expiresAt }) : await signUrl(`https://${streamCdn()}/${x.bunnyGuid}/play_1080p.mp4${mark}`, { expiresAt });
+}
+
 /** The saved file's name: the owner gets the name as uploaded; anyone else the video's title (Oct 23 review: clients
  *  never see upload names; review fix L2). */
 export function downloadName(x: Pick<Doc<"versions">, "fileName" | "number">, ext: string, opts: { owner: boolean; title: string }) {

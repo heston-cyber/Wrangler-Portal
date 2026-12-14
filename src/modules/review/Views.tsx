@@ -1,6 +1,7 @@
 // C9 (Oct 26): who watched a video, and how far (owner only). A chip in the video page's bar ("7 views") opens it.
+// Dec 14 (step 9): and who downloaded it (the chip shows the count beside the views; the panel lists each one).
 import { useQuery } from "convex/react";
-import { Eye, X } from "lucide-react";
+import { Download, Eye, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
@@ -16,15 +17,18 @@ export function watchText(w: { watchedSec: number; maxSec: number; lengthSec: nu
 
 export function ViewsChip({ videoId, onOpen }: { videoId: Id<"videos">; onOpen: () => void }) {
   const d = useQuery(api.views.forVideo, { videoId });
+  const dl = useQuery(api.downloads.forVideo, { videoId });
   if (!d) return null;
-  const title = d.views ? `${d.views} ${d.views === 1 ? "view" : "views"} · ${d.people} ${d.people === 1 ? "person" : "people"}${d.last ? ` · last ${d.last.who}, ${ago(d.last.at)}` : ""}` : "No views yet";
+  const views = d.views ? `${d.views} ${d.views === 1 ? "view" : "views"} · ${d.people} ${d.people === 1 ? "person" : "people"}${d.last ? ` · last ${d.last.who}, ${ago(d.last.at)}` : ""}` : "No views yet";
+  const title = dl?.downloads ? `${views} · ${dl.downloads} ${dl.downloads === 1 ? "download" : "downloads"}${dl.last ? ` · last ${dl.last.who}, ${ago(dl.last.at)}` : ""}` : views;
   return (
-    <button className="btn sm" onClick={onOpen} title={title} aria-label={title}><Eye size={15} /><span className="hide-sm">{d.views}</span></button>
+    <button className="btn sm" onClick={onOpen} title={title} aria-label={title}><Eye size={15} /><span className="hide-sm">{d.views}</span>{dl && dl.downloads > 0 && <><Download size={14} /><span className="hide-sm">{dl.downloads}</span></>}</button>
   );
 }
 
 export function ViewsDialog({ videoId, title, onClose }: { videoId: Id<"videos">; title: string; onClose: () => void }) {
   const d = useQuery(api.views.forVideo, { videoId });
+  const dl = useQuery(api.downloads.forVideo, { videoId });
   const versions = d ? Object.entries(d.byVersion).map(([n, x]) => ({ n: Number(n), ...x })).filter((x) => x.views).sort((a, b) => b.n - a.n) : [];
   return (
     <Modal onClose={onClose} label="Views" width={640}>
@@ -53,7 +57,23 @@ export function ViewsDialog({ videoId, title, onClose }: { videoId: Id<"videos">
             ))}
           </ul>
         )}
-        <p className="caption secondary" style={{ margin: 0 }}>A view is a sitting: one person opening a version and pressing play. Your own don't count. "To the end" means the playhead got within a few seconds of the end.</p>
+        {dl && dl.downloads > 0 && (
+          <div style={{ display: "grid", gap: 8 }}>
+            <span className="eyebrow">Downloads · {dl.downloads} by {dl.people} {dl.people === 1 ? "person" : "people"}</span>
+            <ul className="activity" style={{ maxHeight: 260, overflow: "auto" }}>
+              {dl.rows.map((r, i) => (
+                <li key={i}>
+                  <span>
+                    <b>{r.who}</b> started a download of {r.what === "final" ? <>the final file <b>{r.name}</b></> : <><b>v{r.version}</b> · {r.quality === "1080p" ? "1080p" : "Original"}</>}
+                    {r.via ? <span className="secondary"> · {r.what === "final" ? "from the project" : `through the link for ${r.via}`}</span> : r.what === "final" ? <span className="secondary"> · from the project</span> : null}
+                    <span className="secondary"> · {ago(r.at)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="caption secondary" style={{ margin: 0 }}>A view is a sitting: one person opening a version and pressing play. Your own don't count. "To the end" means the playhead got within a few seconds of the end. A download is counted when someone asks for the file; the portal can't see whether it finished.</p>
       </div>
     </Modal>
   );

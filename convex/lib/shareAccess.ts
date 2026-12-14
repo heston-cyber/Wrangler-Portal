@@ -43,6 +43,9 @@ export async function labelOf(ctx: QueryCtx | MutationCtx, s: Share): Promise<{ 
   return { label: vid.title, sub: p ? projectLabel(p) : null, gone: false };
 }
 
+/** Dec 14: does the owner hear when someone downloads through this link? On unless switched off on the link. */
+export const notifiesDownloads = (s: { notifyDownloads?: boolean }) => s.notifyDownloads !== false;
+
 /** Step 6: is this record in the share's business? (Untagged records, only in tests, count as the same.) */
 export const sameBusiness = (share: Share, doc: { businessId?: Id<"businesses"> }) =>
   share.businessId === undefined || doc.businessId === undefined || doc.businessId === share.businessId;

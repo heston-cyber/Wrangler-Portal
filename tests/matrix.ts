@@ -181,6 +181,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "delivery.addAlbum": { deliveryId: ids.deliveryId, title: "Stills" }, "delivery.editItem": { itemId: ids.deliveryItemId, title: "Video" }, "delivery.removeItem": { itemId: ids.deliveryItemId },
     "delivery.addFiles": { itemId: ids.deliveryItemId, files: [] }, "delivery.editAsset": { assetId: ids.deliveryAssetId, shootId: null }, "delivery.removeAsset": { assetId: ids.deliveryAssetId },
     "delivery.publish": { deliveryId: ids.deliveryId, tell: false }, "delivery.setTerm": { deliveryId: ids.deliveryId, termYears: 2 }, "delivery.renewal": { deliveryId: ids.deliveryId, choice: "offer" }, "delivery.renewed": { deliveryId: ids.deliveryId },
+    // Step 9 (Dec 14): download tracking.
+    "delivery.downloaded": { assetId: ids.deliveryAssetId }, "downloads.forVideo": { videoId: ids.videoId }, "downloads.forProject": { projectId: ids.projectId },
     "delivery.assetUrl": { assetId: ids.deliveryAssetId }, "delivery.forClient": {}, "delivery.clientAnswer": { deliveryId: ids.deliveryId, keep: false }, "delivery.makeLink": { deliveryId: ids.deliveryId, downloads: true },
     "delivery.setLink": { linkId: ids.deliveryLinkId, on: true }, "delivery.shared": { token: "nope-nope-nope-nope" },
     // 5m Work
