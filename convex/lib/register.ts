@@ -4,6 +4,10 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 
+// Dec 9 (Heston): the register is paused, not deleted. Numbers are still given quietly (so it can be switched back on
+// with nothing missing), but the site no longer shows the Register page, the numbers or register file names: a
+// video's Dropbox folder decides where its renders go.
+export const REGISTER_ON = false;
 export const pad5 = (n: number) => String(n).padStart(5, "0");
 
 // "LC Arizona" → "LCArizona", "spirit days intro" → "SpiritDaysIntro", "4M LC_26 (v2)" → "4MLC26V2".

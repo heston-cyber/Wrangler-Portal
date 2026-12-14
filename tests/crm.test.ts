@@ -215,7 +215,8 @@ describe("Renaming a client", () => {
     for (const taken of ["Harbor Coffee", "harbor  coffee", "Hаrbor Coffee", "Harbor​ Coffee"]) {
       await expect(w.heston.mutation(api.library.renameClient, { clientId: c._id, name: taken })).rejects.toThrow(/already a client called/);
     }
-    // A client that follows a Dropbox folder is renamed there.
+    // A client that follows a Dropbox folder is renamed there (with "Folders follow the portal" on, Dec 9, it's renamed
+    // here and the folder follows: tests/dropboxOut.test.ts R4.2).
     await w.t.run((ctx) => ctx.db.patch(w.harbor, { dropboxFolder: "/clients/harbor coffee" } as never));
     await expect(w.heston.mutation(api.library.renameClient, { clientId: w.harbor, name: "Harbor & Co" })).rejects.toThrow(/Dropbox/);
     // A client can't rename their company this way; another business's owner can't see it.

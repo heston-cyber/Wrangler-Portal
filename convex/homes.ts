@@ -6,6 +6,8 @@
 //
 // This file: the picker's places (`places`), Attach/Move for one thing (`move`), Move for a project (`moveProject`), and
 // the "Not attached" list (`loose`). Shoots, kickoff briefs, file requests and vendor bookings follow in the next step.
+import { takeBackFromOthers } from "./lib/audience";
+import { pushFolder } from "./dropboxOut";
 import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -325,7 +327,7 @@ async function mayMoveProject(ctx: Ctx, p: Doc<"projects">, toClient = true) {
  * Moves project `p` to client `to` (or on its own), with everything on it (D204). The one way a project's client
  * changes (review M3): Move, the project's name dialog, the register and Dropbox all come here. Callers check access.
  */
-export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: Doc<"clients"> | null) {
+export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: Doc<"clients"> | null, opts?: { renamed?: boolean }) {
   if ((p.clientId ?? null) === (to?._id ?? null)) return { moved: 0, stayed: 0, sharesOff: 0 };
   // Review M5: footage kept or paid for is the client's; it can't follow the project to someone else.
   const fs = await ctx.db.query("footageStorage").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect();
@@ -347,6 +349,11 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
   // Review H2: the name first (the writer relinks a project's client by name), then the exact client picked.
   await ctx.db.patch(p._id, { client: to?.name, clientId: to?._id }); // D56 review: by id together, so a same-named company is never picked by name
   if (((await ctx.db.get(p._id))?.clientId ?? null) !== (to?._id ?? null)) throw new ConvexError("The project didn't take its new client. Nothing was moved.");
+  await takeBackFromOthers(ctx, p, to?._id); // third review T-L1
+  // Dec 9 (Heston): its Dropbox folder moves with it (under the new client's folder, or to Projects/). A move that
+  // came from Dropbox finds the folder already there and does nothing.
+  if (p.dropboxMoveAsk) await ctx.db.patch(p._id, { dropboxMoveAsk: undefined });
+  await pushFolder(ctx, "project", p._id, opts); // renamed: see library.renameProject (third review T-L4)
   // Review M4: its shoot days lose the old client's confirmation; their calendar events are brought up to date.
   for (const s of await ctx.db.query("shoots").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())
     if (s.status === "scheduled") await clientChanged(ctx, s._id, p.client ?? null, to?._id ?? null);
@@ -380,11 +387,11 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
 }
 
 /** A client change made by typing a name (the name dialog, the register, Dropbox): the client by that name, made if new. */
-export async function moveProjectByName(ctx: MutationCtx, p: Doc<"projects">, name: string | undefined) {
+export async function moveProjectByName(ctx: MutationCtx, p: Doc<"projects">, name: string | undefined, opts?: { renamed?: boolean }) {
   const n = (name ?? "").trim();
   if (n.toLowerCase() === (p.client ?? "").trim().toLowerCase()) return;
   const id = n ? await linkClient(ctx.db, p.businessId, n) : undefined;
-  await moveProjectCore(ctx, p, id ? await ctx.db.get(id) : null);
+  await moveProjectCore(ctx, p, id ? await ctx.db.get(id) : null, opts);
 }
 
 /** Heston (Nov 16): Move warns when the old client has been active on the project. Their messages on its thread and

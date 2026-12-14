@@ -84,12 +84,16 @@ export function splitJob(folder: string): { jobNumber?: string; name: string } {
 
 // Does a project folder name refer to this project? Matches "Name", "26122 Name", "26122_Name" or just "26122".
 export function projectMatches(folder: string, p: { name: string; jobNumber?: string }) {
-  const f = folder.trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ");
-  const n = p.name.trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ");
-  if (f === n) return true;
+  const norm = (x: string) => x.normalize("NFC").trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ").trim();
+  const f = norm(folder);
+  // Dec 14 (second review N-M2): the name as a folder can hold it counts too ("Recap: Day 2" is the folder
+  // "Recap- Day 2"), so a folder made by hand from where-to-render, or seen before the portal links its own new
+  // folder, finds the project instead of making a second one.
+  const names = [...new Set([norm(p.name), norm(safeFolderName(p.name))])];
+  if (names.includes(f)) return true;
   if (p.jobNumber) {
     const j = p.jobNumber.toLowerCase();
-    if (f === j || f === `${j} ${n}`) return true;
+    if (f === j || names.some((n) => f === `${j} ${n}`)) return true;
   }
   return false;
 }
@@ -114,3 +118,66 @@ export function pickProject<P extends { name: string; jobNumber?: string; client
   if (none) return { project: none, setClient: true };
   return null;
 }
+
+// ---------- Dec 9 (Heston): a folder per video ----------
+// Clients/<Client>/<Project>/<Video>/ and Projects/<Project>/<Video>/. A project holds as many videos as it has video
+// folders. A video file directly inside a video's folder is that video's next version; nothing deeper counts, and a
+// file with no video folder isn't picked up.
+
+const projectDepth = (low: string[]) => (low[0] === "clients" ? 3 : low[0] === "projects" ? 2 : 0);
+
+/** A video's folder: exactly one level inside a project's folder. Null for anything else. */
+export function videoFolderPlace(pathLower: string, pathDisplay?: string): { video: string; folder: string; projectFolder: string; clientFolder?: string } | null {
+  const low = pathLower.split("/").filter(Boolean);
+  const disp = (pathDisplay ?? pathLower).split("/").filter(Boolean);
+  const d = projectDepth(low);
+  if (!d || low.length !== d + 1 || disp.length !== low.length) return null;
+  const at = (n: number) => "/" + low.slice(0, n).join("/");
+  const name = disp[d].trim();
+  if (!name || name.startsWith(".") || name.startsWith("_")) return null; // hidden or scratch (as top-level _folders are)
+  return { video: name, folder: at(d + 1), projectFolder: at(d), ...(low[0] === "clients" ? { clientFolder: at(2) } : {}) };
+}
+
+/** Where a file sits under the folder rule. */
+export type FileSpot =
+  | { kind: "video"; videoFolder: string; projectFolder: string }  // directly inside a video's folder
+  | { kind: "project"; projectFolder: string }                      // loose in a project's folder: no video folder
+  | { kind: "deep"; videoFolder: string; projectFolder: string }    // deeper than a video's folder
+  | { kind: "outside" };                                            // not in a project's folder at all
+export function fileSpot(pathLower: string): FileSpot {
+  const low = pathLower.split("/").filter(Boolean);
+  const d = projectDepth(low);
+  const folders = low.length - 1; // the last part is the file
+  if (!d || folders < d) return { kind: "outside" };
+  const at = (n: number) => "/" + low.slice(0, n).join("/");
+  if (folders === d) return { kind: "project", projectFolder: at(d) };
+  if (low[d].startsWith(".") || low[d].startsWith("_")) return { kind: "outside" };
+  return folders === d + 1 ? { kind: "video", videoFolder: at(d + 1), projectFolder: at(d) } : { kind: "deep", videoFolder: at(d + 1), projectFolder: at(d) };
+}
+
+/** "Cut_v3.mp4" → 3: a version number in a file's name is honoured when it's free. */
+export function versionInName(fileName: string): number | null {
+  const m = /[_\s-]v(\d{1,4})$/i.exec(fileName.replace(/\.[A-Za-z0-9]{2,4}$/, "").trim());
+  const n = m ? Number(m[1]) : 0;
+  return n > 0 ? n : null;
+}
+
+// What a folder can be called so both sides can hold the same name: Dropbox refuses or mangles these.
+const BAD_CHARS = /[\/\\:*?"<>|\u0000-\u001f\u007f]/;
+/** Why a name can't be a Dropbox folder's name, or null. */
+export function folderNameError(name: string): string | null {
+  const n = name.trim();
+  if (!n) return "Give it a name.";
+  if (n.length > 200) return "Keep the name under 200 characters.";
+  if (BAD_CHARS.test(n)) return "A name can't have any of these in it: / \\ : * ? \" < > |";
+  if (n.endsWith(".")) return "A name can't end with a full stop (Dropbox can't hold it).";
+  if (n === "." || n === ".." || n.startsWith(".") || n.startsWith("_")) return "A name can't start with a full stop or an underscore (Dropbox leaves those folders alone).";
+  return null;
+}
+/** A name made fit for a folder (for things named before names had to fit): the characters Dropbox refuses become "-". */
+export function safeFolderName(name: string): string {
+  const n = name.trim().replace(new RegExp(BAD_CHARS.source, "g"), "-").replace(/^[._\s]+/, "").replace(/[.\s]+$/, "").slice(0, 200).trim();
+  return n || "Untitled";
+}
+/** A project's folder name: "26122 Spirit Days", or just the name. */
+export const projectFolderName = (p: { name: string; jobNumber?: string | null }) => (p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name).trim();

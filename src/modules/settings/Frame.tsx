@@ -7,6 +7,7 @@ import { Sep, TopBar } from "../../shell/Shell";
 import { Icon, type IconName } from "../../ui/Icon";
 import { linkProps } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
+import { REGISTER_ON } from "../../../convex/lib/register";
 
 export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "account" | "notifications" | "register" | "dropbox" | "connectors" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
 
@@ -26,7 +27,8 @@ export const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }>
   { key: "sitewatch", label: "Site watch", icon: "activity" }, // Phase 5c screens (Nov 4): the portal's admins only
   { key: "brief", label: "Kickoff brief", icon: "note" }, // Phase 4 (Nov 2, option B)
   { key: "account", label: "Account", icon: "user" },
-  { key: "register", label: "Register", icon: "register" },
+  // Dec 9 (Heston): the register is paused; its page comes back with REGISTER_ON.
+  ...(REGISTER_ON ? [{ key: "register" as const, label: "Register", icon: "register" as const }] : []),
   { key: "dropbox", label: "Dropbox drop folder", icon: "folder" },
   { key: "connectors", label: "Claude connectors", icon: "globe" },
   { key: "sheet", label: "Google Sheet copy", icon: "document" },
@@ -38,9 +40,9 @@ export const SECTIONS: Array<{ key: SectionKey; label: string; icon: IconName }>
 
 // Old addresses still land on the right section: /register, /sign/connector, /settings#claude and the like, and
 // Dropbox's return to /settings?dropbox=….
-const HASH: Record<string, SectionKey> = { claude: "connectors", sign: "connectors", dropbox: "dropbox", sheet: "sheet", shares: "shares", clients: "clients", account: "account", notifications: "notifications", business: "business", register: "register", payments: "payments", calendar: "calendar", sitewatch: "sitewatch", brief: "brief", kickoff: "brief", tools: "tools", rates: "rates", pricing: "rates", brand: "brand", data: "data" };
+const HASH: Record<string, SectionKey> = { claude: "connectors", sign: "connectors", dropbox: "dropbox", sheet: "sheet", shares: "shares", clients: "clients", account: "account", notifications: "notifications", business: "business", register: REGISTER_ON ? "register" : "dropbox", payments: "payments", calendar: "calendar", sitewatch: "sitewatch", brief: "brief", kickoff: "brief", tools: "tools", rates: "rates", pricing: "rates", brand: "brand", data: "data" };
 export function sectionOf(path: string, search: string, hash: string): SectionKey | null {
-  if (path.startsWith("/register")) return "register";
+  if (path.startsWith("/register")) return REGISTER_ON ? "register" : "dropbox"; // Dec 9: the register is paused
   if (path.startsWith("/sign/connector")) return "connectors";
   if (path.startsWith("/settings/your-data")) return "data"; // the address in emails 48 and 49
   const m = /^\/settings\/([a-z]+)/.exec(path);

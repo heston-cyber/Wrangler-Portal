@@ -189,7 +189,7 @@ describe("Phase 8b · the site through the connector", () => {
 
   test("T8b.7 never through it: a project moved to another client, W-9s and bank details, unknown actions and wrong arguments", async () => {
     const x = await setup();
-    expect((await x.a("site_change", { action: "library.renameProject", args: { projectId: x.w.p, name: "Launch", client: "Someone Else" } })).text).toMatch(/done by Heston on the site/);
+    expect((await x.a("site_change", { action: "library.renameProject", args: { projectId: x.w.p, name: "Launch", client: "Someone Else" } })).text).toMatch(/its own action: homes\.moveProject \(an ask\)/);
     expect((await x.w.t.run((ctx) => ctx.db.get(x.w.p)))!.clientId).toBe(x.w.harbor);
     // A vendor with a W-9 and a bank on file: Claude sees only that they're on file.
     const vendorId = await x.w.heston.mutation(api.vendors.add, { name: "Jordan Ellis", email: "jordan@ellisfilms.com", roles: ["Shooter"], rates: [], invite: false }) as Id<"vendors">;

@@ -27,6 +27,7 @@ import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
 import { audit } from "./lib/audit";
 import { defaultBusiness } from "./lib/business";
 import { billingPostal } from "./lib/postal";
+import { cutStillThere, fileStillThere } from "./lib/audience";
 
 type Ctx = QueryCtx | MutationCtx;
 export type DeliverySettings = { termYears: number; priceCents: number; offerRenewal: boolean; reminders: boolean };
@@ -367,6 +368,9 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
   if (!x || !d) throw new ConvexError("That file isn't available.");
   const p = await ctx.db.get(d.projectId);
   if (!p) throw new ConvexError("That file isn't available.");
+  // Heston (Dec 14): a cut whose video went to another client isn't this project's to hand out any more.
+  if (x.source === "version" && !(await cutStillThere(ctx, p, x.versionId))) throw new ConvexError("That file isn't available.");
+  if (x.source === "dropbox" && mediaOf(x.name) === "video" && !(await fileStillThere(ctx, p, x.dropboxPath))) throw new ConvexError("That file isn't available.");
   if (a.token) {
     const l = await linkByToken(ctx, a.token);
     if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
@@ -427,7 +431,14 @@ export const assetUrl = action({
 
 async function shownTo(ctx: Ctx, d: Doc<"deliveries">, onlyItem?: Id<"deliveryItems"> | null) {
   const items = (await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((i) => i.published && (!onlyItem || i._id === onlyItem)).sort((a, b) => a.order - b.order);
-  const assets = (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((x) => x.published).sort((a, b) => a.order - b.order);
+  const p = await ctx.db.get(d.projectId);
+  const assets: Doc<"deliveryAssets">[] = [];
+  for (const x of (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((x) => x.published).sort((a, b) => a.order - b.order)) {
+    // Heston (Dec 14): a cut whose video went to another client isn't shown here any more.
+    if (x.source === "version" && (!p || !(await cutStillThere(ctx, p, x.versionId)))) continue;
+    if (x.source === "dropbox" && mediaOf(x.name) === "video" && (!p || !(await fileStillThere(ctx, p, x.dropboxPath)))) continue; // third review T-M1
+    assets.push(x);
+  }
   return items.map((i) => {
     const xs = assets.filter((x) => x.itemId === i._id);
     return { _id: i._id, kind: i.kind, title: i.title, coverId: i.coverId ?? xs.find((x) => mediaOf(x.name) === "photo")?._id ?? null, assets: xs.map((x) => ({ _id: x._id, name: x.name, size: x.size ?? null, media: mediaOf(x.name) })) };
@@ -449,9 +460,10 @@ export const forClient = query({
       const today = todayCentral();
       const left = d.keptUntil ? daysBetween(today, d.keptUntil) : null;
       const links = (await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((l) => l.by === me.email.toLowerCase());
+      const items = await shownTo(ctx, d);
       out.push({
-        _id: d._id, project: label(r.project), projectId: r.project._id, business: biz?.name ?? null, keptUntil: d.keptUntil ?? null, items: await shownTo(ctx, d),
-        offer: offerShown(d, s, today) ? { priceCents: d.priceCents ?? s.priceCents, until: d.keptUntil! } : null,
+        _id: d._id, project: label(r.project), projectId: r.project._id, business: biz?.name ?? null, keptUntil: d.keptUntil ?? null, items,
+        offer: items.length && offerShown(d, s, today) ? { priceCents: d.priceCents ?? s.priceCents, until: d.keptUntil! } : null,
         answered: d.renewal?.status === "kept" || d.renewal?.status === "declined" ? d.renewal.status : null,
         links: links.map((l) => ({ _id: l._id, token: l.token, itemId: l.itemId ?? null, downloads: l.downloads, on: l.on })),
       });
@@ -459,6 +471,11 @@ export const forClient = query({
     return out;
   },
 });
+
+/** Third review T-L2: anything published left in it (a video moved to another client takes its cuts out). */
+async function hasPublished(ctx: Ctx, d: Doc<"deliveries">) {
+  return (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).some((x) => x.published);
+}
 
 /** The renewal question shows 30 days before the end: offered by the owner, or on in Settings with nothing decided. */
 function offerShown(d: Doc<"deliveries">, s: DeliverySettings, today: string) {
@@ -522,7 +539,7 @@ export const clientAnswer = mutation({
     const { me, d } = await clientDelivery(ctx, a.deliveryId);
     const p = (await ctx.db.get(d.projectId))!;
     // Review M3: only while the question is showing (never over the owner's free year, renewal or Let it end).
-    if (!offerShown(d, await settingsOf(ctx, d.businessId), todayCentral())) throw new ConvexError("There's nothing to answer right now.");
+    if (!offerShown(d, await settingsOf(ctx, d.businessId), todayCentral()) || !(await hasPublished(ctx, d))) throw new ConvexError("There's nothing to answer right now.");
     const by = me.name?.trim() || me.email;
     // Heston (Nov 17, Q6): Keep it drafts next year's invoice for the owner to send, as storage renewals do (D140).
     // Nothing goes to the client until the owner sends it; paid, the delivery gets its year (deliveryPaid).
@@ -599,6 +616,7 @@ export const runDue = internalMutation({
       if (d.state !== "published" || !d.keptUntil) continue;
       const p = await ctx.db.get(d.projectId);
       if (!p) continue;
+      const showing = await hasPublished(ctx, d);
       const left = daysBetween(today, d.keptUntil);
       if (left < 0) {
         // Review M4: a client who chose Keep it isn't cut off while the owner hasn't answered; the owner is told instead.
@@ -607,6 +625,7 @@ export const runDue = internalMutation({
       }
       const s = await settingsOf(ctx, d.businessId);
       if (!s.reminders) continue; // review M5: the owner's switch
+      if (!showing) continue; // third review T-L2: nothing left in it (its cuts went with a video to another client)
       // Review M1: the nearest threshold (7 before 30); the ones above it count as sent too.
       const due = [7, 30].find((x) => left <= x);
       if (!due || (d.reminded ?? []).includes(due) || d.renewal?.status === "free" || d.renewal?.status === "renewed" || d.renewal?.status === "kept") continue;
