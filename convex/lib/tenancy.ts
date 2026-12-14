@@ -20,6 +20,7 @@ export const BUSINESS_TABLES = [
   "bellItems", // Phase 5e step 4
   "dataExports", // Phase 5e step 6
   "colleagueRequests", // Phase 7 step 3 (D112)
+  "downloads", // Dec 14 (step 9): who downloaded what
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

@@ -10,7 +10,7 @@ type Overview = FunctionReturnType<typeof api.library.overview>;
 export type Item = Overview["videos"][number];
 type Project = Overview["projects"][number];
 
-export type FieldKey = "number" | "client" | "project" | "latest" | "status" | "length" | "format" | "notes" | "activity" | "firstUpload" | "storage" | "transcript" | "source";
+export type FieldKey = "number" | "client" | "project" | "latest" | "status" | "length" | "format" | "notes" | "downloads" | "activity" | "firstUpload" | "storage" | "transcript" | "source";
 
 export const FIELDS: Array<{ key: FieldKey; label: string; hint: string }> = [
   { key: "number", label: "Video number", hint: "00001" },
@@ -21,13 +21,14 @@ export const FIELDS: Array<{ key: FieldKey; label: string; hint: string }> = [
   { key: "length", label: "Length", hint: "03:57" },
   { key: "format", label: "Resolution and frame rate", hint: "1920×804 · 24" },
   { key: "notes", label: "Notes", hint: "2 open of 5" },
+  { key: "downloads", label: "Downloads", hint: "3 downloads" },
   { key: "activity", label: "Last activity", hint: "2h ago" },
   { key: "firstUpload", label: "First upload", hint: "Oct 21" },
   { key: "storage", label: "Bunny storage", hint: "1.2 GB" },
   { key: "transcript", label: "Transcript", hint: "Done" },
   { key: "source", label: "Source", hint: "Dropbox or browser" },
 ];
-export const DEFAULT_FIELDS: FieldKey[] = ["number", "latest", "length", "notes", "activity"];
+export const DEFAULT_FIELDS: FieldKey[] = ["number", "latest", "length", "notes", "downloads", "activity"];
 const KNOWN = new Set(FIELDS.map((f) => f.key));
 
 export const pad5 = (n: number) => String(n).padStart(5, "0");
@@ -57,6 +58,7 @@ export function fieldText(key: FieldKey, x: Item, p: Project | undefined): strin
     case "length": return x.latest ? lengthText(x.latest.frameCount, fpsOf(x)) : null;
     case "format": return x.latest?.width && x.latest.height ? `${x.latest.width}×${x.latest.height} · ${fpsLabel(x)}` : null;
     case "notes": return x.noteCount ? (x.openNotes ? `${x.openNotes} open of ${x.noteCount}` : `${x.noteCount} done`) : null;
+    case "downloads": return x.downloads ? `${x.downloads >= 200 ? "200+" : x.downloads} ${x.downloads === 1 ? "download" : "downloads"}` : null;
     case "activity": return ago(x.updatedAt);
     case "firstUpload": return x.firstUploadAt ? day(x.firstUploadAt) : null;
     case "storage": return x.storageBytes ? sizeText(x.storageBytes) : null;

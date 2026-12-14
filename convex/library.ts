@@ -16,6 +16,7 @@ import { roundsFor } from "./lib/rounds";
 import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
 import { SITE_SLASH } from "./lib/site";
+import { downloadCount } from "./lib/downloadRows";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -62,6 +63,7 @@ export const overview = query({
         versionCount: versions.length,
         noteCount: notes.length,
         openNotes: latest ? notes.filter((n) => n.status === "open" && n.versionId === latest._id).length : 0,
+        downloads: await downloadCount(ctx, vid._id), // Dec 14 (step 9): by anyone but the owner side
         latest: latest && {
           number: latest.number, status: latest.status, bunnyGuid: latest.bunnyGuid, thumbUrl: (await signStillUrl(latest.posterUrl)) ?? (await signedThumbUrl(latest)), encodeProgress: latest.encodeProgress ?? 0, isFile: latest.source === "file",
           frameCount: latest.frameCount ?? null, fpsNum: latest.fpsNum ?? 24000, fpsDen: latest.fpsDen ?? 1001,
@@ -735,6 +737,9 @@ export const downloadLink = action({
       if (!url) throw new ConvexError("That file isn't available.");
       r = { url, name: c.name, fallback: false };
     } else r = await resolveDownload(ctx, a.versionId, c.name, until, attach);
+    // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
+    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : {}), name: r.name }); }
+    catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
 });

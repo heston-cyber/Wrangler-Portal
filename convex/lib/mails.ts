@@ -692,6 +692,21 @@ export function ownerFilesMail(b: MailBrand, d: { who: string; count: number; ti
   ], ownerFoot("a client uploads files you asked for"), `${d.count} ${d.count === 1 ? "file" : "files"} · ${d.project}`);
 }
 
+/** Dec 14 (step 9, built without a frame, from the owner emails' pieces): someone downloaded cuts through a review
+ *  link, or a project's final files. One email per sitting. */
+export function ownerDownloadMail(b: MailBrand, d: { lines: Array<{ who: string; text: string }>; where: string; final: boolean; link: string }): Mail {
+  const who = [...new Set(d.lines.map((l) => l.who))];
+  const n = d.lines.length, names = `${who[0]}${who.length > 1 ? ` and ${who.length - 1} more` : ""}`;
+  const what = n === 1 ? d.lines[0].text : `${n} files`;
+  return mk(b, "updates", `${names} downloaded ${what}${n === 1 && !d.final ? "" : `: ${d.where}`}`, [
+    { t: "eyebrow", text: `${names} started ${n === 1 ? "a download" : `${n} downloads`}` },
+    { t: "title", text: d.final ? `Final files · ${d.where}` : d.where },
+    { t: "list", items: d.lines.map((l) => (who.length > 1 ? `${l.who}: ${l.text}` : l.text)) },
+    { t: "p", text: "The portal hands the file over and can't see whether the download finished.", tone: "muted" },
+    { t: "button", label: d.final ? "Open the project" : "Open in Review", href: d.link },
+  ], ownerFoot("someone downloads a video or a final file"), `${n} ${n === 1 ? "download" : "downloads"} · ${d.where}`);
+}
+
 // ---------- Phase 4 (Nov 2): the kickoff brief ----------
 
 /** Email 33 (742:2668): "Before we start, tell us about {project}". Also the owner's reminder. */

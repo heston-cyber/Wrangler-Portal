@@ -8,6 +8,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewsForShare } from "./views";
+import { downloadsForShare } from "./lib/downloadRows";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
 import { accessToVersion, limitKey, shareArg } from "./lib/viewer";
 import { bump } from "./lib/rate";
@@ -17,10 +18,11 @@ import { SITE, sendEmail } from "./lib/email";
 import { downloadInfo, downloadName, signedThumbUrl } from "./lib/media";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { shareInviteMail } from "./lib/mails";
-import { clientKey, coveredProjects, coveredVideos, gateShare, sameBusiness, shareCovers, labelOf, MIN_PASSCODE, passProof, passcodeHash, shareState, showsAllVersions, type Share } from "./lib/shareAccess";
+import { clientKey, coveredProjects, coveredVideos, gateShare, sameBusiness, shareCovers, labelOf, notifiesDownloads, MIN_PASSCODE, passProof, passcodeHash, shareState, showsAllVersions, type Share } from "./lib/shareAccess";
 
 const target = v.object({ kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), client: v.optional(v.string()), projectId: v.optional(v.id("projects")), videoId: v.optional(v.id("videos")) });
-const settings = { access: v.union(v.literal("view"), v.literal("comment")), allVersions: v.boolean(), downloads: v.boolean(), emailNewVersions: v.boolean(), expiresAt: v.optional(v.number()), passcode: v.optional(v.string()) };
+const settings = { access: v.union(v.literal("view"), v.literal("comment")), allVersions: v.boolean(), downloads: v.boolean(), emailNewVersions: v.boolean(), expiresAt: v.optional(v.number()), passcode: v.optional(v.string()),
+  notifyDownloads: v.optional(v.boolean()) /* Dec 14: tell the owner when someone downloads through it (left out: on) */ };
 
 const MAX_PASSCODE = 60;
 const cleanPass = (p: string | undefined) => {
@@ -65,7 +67,7 @@ async function publicShare(ctx: QueryCtx | MutationCtx, s: Share) {
   return {
     _id: s._id, token: s.token, url: `${SITE()}/s/${s.token}`, kind: s.kind, client: s.client ?? null, projectId: s.projectId ?? null, videoId: s.videoId ?? null,
     label: l.label, sub: l.sub, gone: l.gone,
-    access: s.access, who: s.who, allVersions: s.allVersions, downloads: s.downloads, emailNewVersions: s.emailNewVersions,
+    access: s.access, who: s.who, allVersions: s.allVersions, downloads: s.downloads, emailNewVersions: s.emailNewVersions, notifyDownloads: notifiesDownloads(s),
     expiresAt: s.expiresAt ?? null, hasPasscode: !!s.passcodeHash, createdAt: s.createdAt, offAt: s.offAt ?? null,
     state: (shareState(s, now) ?? "on") as "on" | "off" | "expired",
     lastOpenedAt: s.lastOpenedAt ?? null, openCount: s.openCount ?? 0, people,
@@ -86,6 +88,7 @@ export const create = mutation({
     while (await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique()) token = randomToken(16);
     const shareId = await ctx.db.insert("shares", {
       token, ...t, access: a.access, who: a.who, allVersions: a.allVersions, downloads: a.downloads, emailNewVersions: a.emailNewVersions,
+      ...(a.notifyDownloads !== undefined ? { notifyDownloads: a.notifyDownloads } : {}),
       ...(a.expiresAt !== undefined ? { expiresAt: a.expiresAt } : {}), ...(pass ? { passcodeHash: await passcodeHash(token, pass) } : {}),
       createdAt: Date.now(), createdBy: me.userId,
     });
@@ -107,7 +110,7 @@ async function addPerson(ctx: MutationCtx, shareId: Id<"shares">, rawEmail: stri
 }
 
 export const update = mutation({
-  args: { shareId: v.id("shares"), access: v.optional(settings.access), allVersions: v.optional(v.boolean()), downloads: v.optional(v.boolean()), emailNewVersions: v.optional(v.boolean()),
+  args: { shareId: v.id("shares"), access: v.optional(settings.access), allVersions: v.optional(v.boolean()), downloads: v.optional(v.boolean()), emailNewVersions: v.optional(v.boolean()), notifyDownloads: v.optional(v.boolean()),
     expiresAt: v.optional(v.union(v.number(), v.null())), passcode: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, a) => {
     await requireAll(ctx, "review");
@@ -118,6 +121,7 @@ export const update = mutation({
     if (a.allVersions !== undefined) patch.allVersions = a.allVersions;
     if (a.downloads !== undefined) patch.downloads = a.downloads;
     if (a.emailNewVersions !== undefined) patch.emailNewVersions = a.emailNewVersions;
+    if (a.notifyDownloads !== undefined) patch.notifyDownloads = a.notifyDownloads;
     if (a.expiresAt !== undefined) {
       if (a.expiresAt !== null && a.expiresAt <= Date.now()) throw new ConvexError("The expiry date is already in the past.");
       patch.expiresAt = a.expiresAt ?? undefined;
@@ -131,7 +135,8 @@ export const update = mutation({
     // Dec 9 (step 8 review L2): the connector changes links directly now, so Activity names the link and the change.
     const bits = [a.access !== undefined && a.access !== s.access ? (a.access === "comment" ? "notes on" : "view only") : "", a.downloads !== undefined && a.downloads !== s.downloads ? `downloads ${a.downloads ? "on" : "off"}` : "",
       a.allVersions !== undefined && a.allVersions !== s.allVersions ? (a.allVersions ? "every version" : "latest version only") : "", a.passcode !== undefined ? (patch.passcodeHash ? "passcode set" : "passcode removed") : "",
-      a.expiresAt !== undefined ? (a.expiresAt === null ? "no expiry" : `expires ${new Date(a.expiresAt).toISOString().slice(0, 10)}`) : "", a.emailNewVersions !== undefined && a.emailNewVersions !== s.emailNewVersions ? `new-cut emails ${a.emailNewVersions ? "on" : "off"}` : ""].filter(Boolean);
+      a.expiresAt !== undefined ? (a.expiresAt === null ? "no expiry" : `expires ${new Date(a.expiresAt).toISOString().slice(0, 10)}`) : "", a.emailNewVersions !== undefined && a.emailNewVersions !== s.emailNewVersions ? `new-cut emails ${a.emailNewVersions ? "on" : "off"}` : "",
+      a.notifyDownloads !== undefined && a.notifyDownloads !== notifiesDownloads(s) ? `download notices ${a.notifyDownloads ? "on" : "off"}` : ""].filter(Boolean);
     if (bits.length) await audit(ctx, { kind: "settings", text: `changed the review link for ${(await labelOf(ctx, s)).label}: ${bits.join(", ")}`, where: "Review › Shares" });
   },
 });
@@ -242,7 +247,7 @@ export const activity = query({
     await requireAll(ctx, "review");
     const n = Math.min(limit ?? 50, 200);
     const rows = await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", shareId)).order("desc").take(n);
-    const out: Array<{ _id: string; kind: "opened" | "viewed" | "note" | "watched"; who: string; at: number; videoId: Id<"videos"> | null; videoTitle: string | null; noteId: Id<"notes"> | null; watch?: { version: number; watchedSec: number; maxSec: number; lengthSec: number; completed: boolean } }> = [];
+    const out: Array<{ _id: string; kind: "opened" | "viewed" | "note" | "watched" | "downloaded"; download?: { version: number | null; quality: "original" | "1080p"; name: string }; who: string; at: number; videoId: Id<"videos"> | null; videoTitle: string | null; noteId: Id<"notes"> | null; watch?: { version: number; watchedSec: number; maxSec: number; lengthSec: number; completed: boolean } }> = [];
     for (const r of rows) {
       const vid = r.videoId ? await ctx.db.get(r.videoId) : null;
       out.push({ _id: r._id, kind: r.kind, who: r.who, at: r.at, videoId: r.videoId ?? null, videoTitle: vid?.title ?? null, noteId: r.noteId ?? null });
@@ -250,6 +255,10 @@ export const activity = query({
     // C9: what they watched, from the player's heartbeat (one line per sitting, placed by when it was last seen).
     for (const w of await viewsForShare(ctx, shareId, n)) {
       out.push({ _id: `w:${w.videoId}:${w.startedAt}`, kind: "watched", who: w.who, at: w.lastAt, videoId: w.videoId, videoTitle: w.videoTitle, noteId: null, watch: { version: w.version, watchedSec: w.watchedSec, maxSec: w.maxSec, lengthSec: w.lengthSec, completed: w.completed } });
+    }
+    // Dec 14 (step 9): what they downloaded through it.
+    for (const d of await downloadsForShare(ctx, shareId, n)) {
+      out.push({ _id: `d:${d._id}`, kind: "downloaded", who: d.who, at: d.at, videoId: d.videoId, videoTitle: d.videoTitle, noteId: null, download: { version: d.version, quality: d.quality, name: d.name } });
     }
     return out.sort((a, b) => b.at - a.at).slice(0, n);
   },
