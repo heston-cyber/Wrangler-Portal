@@ -11,7 +11,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../ui/kit";
-import { Avatar, Button, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
+import { Avatar, Button, Checkbox, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { AttachDialog } from "../projects/Homes";
@@ -190,6 +190,69 @@ const remText = (r: Reminder, today: string) => `${r.day === today ? "" : `${fmt
 
 // ---------- quick add (S9 1232:152593) ----------
 
+// D248 (Heston, Dec 14: "Build both"): quick add's "Customize quick add" and "Save as template" (S9 1232:154378).
+// Which buttons the bar shows follows the owner's account (prefs "quickAdd"); a team member's stays on this device.
+const QA_PARTS = [["date", "Date"], ["deadline", "Deadline"], ["priority", "Priority"], ["reminders", "Reminders"], ["labels", "Labels"], ["assign", "Assign to"], ["audience", "Who sees it"]] as const;
+type QaPart = (typeof QA_PARTS)[number][0];
+const QA_DEFAULT: QaPart[] = ["date", "deadline", "priority", "reminders", "labels"];
+const QA_LOCAL = "wp.quickAdd";
+const cleanParts = (x: unknown): QaPart[] | null => (Array.isArray(x) ? QA_PARTS.map(([k]) => k).filter((k) => x.includes(k)) : null);
+function useQuickAddParts(): [QaPart[], (p: QaPart[]) => Promise<void>] {
+  const { team } = usePerms();
+  const prefs = useQuery(api.prefs.mine, team ? "skip" : {});
+  const setPref = useMutation(api.prefs.set);
+  const [local, setLocal] = useState<QaPart[] | null>(() => { try { return cleanParts(JSON.parse(localStorage.getItem(QA_LOCAL) ?? "null")); } catch { return null; } });
+  const parts = (team ? local : cleanParts((prefs as Record<string, unknown> | undefined)?.quickAdd)) ?? QA_DEFAULT;
+  const save = async (p: QaPart[]) => {
+    if (team) { localStorage.setItem(QA_LOCAL, JSON.stringify(p)); setLocal(p); return; }
+    await setPref({ key: "quickAdd", value: p });
+  };
+  return [parts, save];
+}
+
+function CustomizeQuickAdd({ parts, onSave, onClose, show }: { parts: QaPart[]; onSave: (p: QaPart[]) => Promise<void>; onClose: () => void; show: (t: string) => void }) {
+  const [on, setOn] = useState<Set<QaPart>>(new Set(parts));
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal onClose={onClose} label="Customize quick add" width={460}>
+      <form style={{ display: "grid", gap: 16 }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await onSave(QA_PARTS.map(([k]) => k).filter((k) => on.has(k))); show("Quick add updated."); onClose(); } catch (err) { show(errLine(err)); setBusy(false); } }}>
+        <DialogHeader eyebrow="Quick add" title="Customize quick add" body="Pick the buttons the bar shows. The rest stay under •••." onClose={onClose} />
+        <div style={{ display: "grid", gap: 8 }}>
+          {QA_PARTS.map(([k, label]) => <Checkbox key={k} checked={on.has(k)} label={label} onChange={(c) => setOn((s) => { const n = new Set(s); if (c) n.add(k); else n.delete(k); return n; })} />)}
+        </div>
+        <div className="dfoot">
+          <Button type="button" variant="ghost" onClick={() => setOn(new Set(QA_DEFAULT))}>Back to the usual</Button>
+          <span style={{ flex: 1 }} />
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={busy}>Save</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Save the task being written as a template of one task (Templates tab), to use on a project later. */
+function SaveAsTemplate({ title, prio, aud, onClose, show }: { title: string; prio: Priority; aud: "team" | "client"; onClose: () => void; show: (t: string) => void }) {
+  const save = useMutation(api.work.saveTemplate);
+  const [name, setName] = useState(title.trim());
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal onClose={onClose} label="Save as template" width={460}>
+      <form style={{ display: "grid", gap: 16 }} onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true);
+        try {
+          await save({ name, items: [{ id: uid(), title: title.trim(), from: "delivery", days: 0, role: "Owner", audience: aud, priority: prio }] });
+          show(`Saved. It's under Templates as "${name.trim()}".`); onClose();
+        } catch (err) { show(errLine(err)); setBusy(false); }
+      }}>
+        <DialogHeader eyebrow="Templates" title="Save as template" body="It's saved with its priority and who sees it. Use it on a project from Templates; its date is set there." onClose={onClose} />
+        <TextField label="Template name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
+        <div className="dfoot"><Button type="button" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy} disabled={!name.trim()}>Save template</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
 function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: string; labels: string[]; canPlace: boolean; onMade: (id: string, open: boolean) => void; show: (t: string) => void; openKey: number }) {
   const create = useMutation(api.work.create);
   const places = useQuery(api.homes.places, canPlace ? { kind: "task" } : "skip");
@@ -199,8 +262,11 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
   const [due, setDue] = useState<string | null>(null), [deadline, setDeadline] = useState<string | null>(null);
   const [prio, setPrio] = useState<Priority>("none"), [rem, setRem] = useState<Reminder | null>(null), [lbls, setLbls] = useState<string[]>([]);
   const [home, setHome] = useState(""), [who, setWho] = useState("me"), [aud, setAud] = useState<"team" | "client">("team");
-  const [more, setMore] = useState<{ who?: boolean; aud?: boolean }>({});
+  const [more, setMore] = useState<{ who?: boolean; aud?: boolean; date?: boolean; deadline?: boolean; priority?: boolean; reminders?: boolean; labels?: boolean }>({});
   const [busy, setBusy] = useState(false);
+  const [parts, saveParts] = useQuickAddParts();
+  const [dialog, setDialog] = useState<"custom" | "tpl" | null>(null);
+  const has = (k: QaPart) => parts.includes(k);
   const notesRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (openKey) setOn(true); }, [openKey]);
   useEffect(() => {
@@ -223,24 +289,33 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
   };
   if (!on) return <button type="button" className="mg-add" onClick={() => setOn(true)}><Icon name="plus" size={18} /><span>Add task</span><kbd className="pc-only">Press Q</kbd></button>;
   return (
+    <>
     <form className="mg-composer" onSubmit={(e) => { e.preventDefault(); void add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOn(false); } }}>
       <input className="mg-ctitle" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task name" aria-label="Task name" maxLength={300} />
       <input className="mg-cnote" ref={notesRef} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Description" aria-label="Description" />
       <div className="mg-chips">
-        <DayMenu label="Date" icon="calendar" value={due} onChange={setDue} today={today} />
-        <DayMenu label="Deadline" icon="flag" value={deadline} onChange={setDeadline} today={today} clear="No deadline" />
-        <PrioMenu value={prio} onChange={setPrio} />
-        <ReminderMenu base={due} today={today} onPick={setRem}>{(p) => <button type="button" className={`mg-chip${rem ? " set" : ""}`} {...p}><Icon name="bell" size={14} />{rem ? remText(rem, today) : "Reminders"}</button>}</ReminderMenu>
+        {(has("date") || more.date || due) && <DayMenu label="Date" icon="calendar" value={due} onChange={setDue} today={today} />}
+        {(has("deadline") || more.deadline || deadline) && <DayMenu label="Deadline" icon="flag" value={deadline} onChange={setDeadline} today={today} clear="No deadline" />}
+        {(has("priority") || more.priority || prio !== "none") && <PrioMenu value={prio} onChange={setPrio} />}
+        {(has("reminders") || more.reminders || rem) && <ReminderMenu base={due} today={today} onPick={setRem}>{(p) => <button type="button" className={`mg-chip${rem ? " set" : ""}`} {...p}><Icon name="bell" size={14} />{rem ? remText(rem, today) : "Reminders"}</button>}</ReminderMenu>}
         {rem && <button type="button" className="mg-chip x" aria-label="No reminder" onClick={() => setRem(null)}><Icon name="close" size={12} /></button>}
-        <LabelMenu value={lbls} all={labels} onChange={setLbls}>{(p) => <button type="button" className={`mg-chip${lbls.length ? " set" : ""}`} {...p}><span className="at" aria-hidden>@</span>{lbls.length ? lbls.join(", ") : "Labels"}</button>}</LabelMenu>
-        {more.who && canPlace && <select className="mg-chip sel" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assign to"><option value="me">Me</option><option value="">No one</option>{(people?.team ?? []).map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}</select>}
-        {more.aud && canPlace && <select className="mg-chip sel" value={aud} onChange={(e) => setAud(e.target.value as "team")} aria-label="Who sees it"><option value="team">Only your team</option><option value="client">For the client</option></select>}
+        {(has("labels") || more.labels || lbls.length > 0) && <LabelMenu value={lbls} all={labels} onChange={setLbls}>{(p) => <button type="button" className={`mg-chip${lbls.length ? " set" : ""}`} {...p}><span className="at" aria-hidden>@</span>{lbls.length ? lbls.join(", ") : "Labels"}</button>}</LabelMenu>}
+        {(more.who || has("assign")) && canPlace && <select className="mg-chip sel" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assign to"><option value="me">Me</option><option value="">No one</option>{(people?.team ?? []).map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}</select>}
+        {(more.aud || has("audience")) && canPlace && <select className="mg-chip sel" value={aud} onChange={(e) => setAud(e.target.value as "team")} aria-label="Who sees it"><option value="team">Only your team</option><option value="client">For the client</option></select>}
         <Menu label="More" align="start" trigger={(p) => <button type="button" className="mg-chip" aria-label="More" {...p}><Icon name="more" size={14} /></button>}>
           <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => notesRef.current?.focus()}>Description</MenuItem>
           <MenuItem icon={<Icon name="attach" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Attachment</MenuItem>
           {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={who === "me" ? "Me" : undefined} onSelect={() => setMore({ ...more, who: true })}>Assign to</MenuItem>}
           <MenuItem icon={<Icon name="check" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Sub-tasks</MenuItem>
           {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={aud === "team" ? "Team" : "Client"} onSelect={() => setMore({ ...more, aud: true })}>Who sees it</MenuItem>}
+          {/* The buttons Customize took off the bar are still here. */}
+          {!has("date") && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setMore({ ...more, date: true })}>Date</MenuItem>}
+          {!has("deadline") && <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setMore({ ...more, deadline: true })}>Deadline</MenuItem>}
+          {!has("priority") && <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setMore({ ...more, priority: true })}>Priority</MenuItem>}
+          {!has("reminders") && <MenuItem icon={<Icon name="bell" size={16} />} onSelect={() => setMore({ ...more, reminders: true })}>Reminders</MenuItem>}
+          {!has("labels") && <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => setMore({ ...more, labels: true })}>Labels</MenuItem>}
+          {canPlace && <MenuItem icon={<Icon name="template" size={16} />} disabled={!title.trim()} onSelect={() => setDialog("tpl")}>Save as template</MenuItem>}
+          <MenuItem icon={<Icon name="settings" size={16} />} onSelect={() => setDialog("custom")}>Customize quick add</MenuItem>
         </Menu>
       </div>
       <div className="mg-cfoot">
@@ -250,6 +325,9 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
         <Button size="sm" variant="primary" type="submit" loading={busy} disabled={!title.trim()}>Add task</Button>
       </div>
     </form>
+    {dialog === "custom" && <CustomizeQuickAdd parts={parts} onSave={saveParts} onClose={() => setDialog(null)} show={show} />}
+    {dialog === "tpl" && <SaveAsTemplate title={title} prio={prio} aud={aud} onClose={() => setDialog(null)} show={show} />}
+    </>
   );
 }
 
