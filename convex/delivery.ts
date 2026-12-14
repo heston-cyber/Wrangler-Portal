@@ -27,6 +27,7 @@ import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
 import { audit } from "./lib/audit";
 import { defaultBusiness } from "./lib/business";
 import { billingPostal } from "./lib/postal";
+import { cutStillThere } from "./lib/audience";
 
 type Ctx = QueryCtx | MutationCtx;
 export type DeliverySettings = { termYears: number; priceCents: number; offerRenewal: boolean; reminders: boolean };
@@ -367,6 +368,8 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
   if (!x || !d) throw new ConvexError("That file isn't available.");
   const p = await ctx.db.get(d.projectId);
   if (!p) throw new ConvexError("That file isn't available.");
+  // Heston (Dec 14): a cut whose video went to another client isn't this project's to hand out any more.
+  if (x.source === "version" && !(await cutStillThere(ctx, p, x.versionId))) throw new ConvexError("That file isn't available.");
   if (a.token) {
     const l = await linkByToken(ctx, a.token);
     if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
@@ -427,7 +430,13 @@ export const assetUrl = action({
 
 async function shownTo(ctx: Ctx, d: Doc<"deliveries">, onlyItem?: Id<"deliveryItems"> | null) {
   const items = (await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((i) => i.published && (!onlyItem || i._id === onlyItem)).sort((a, b) => a.order - b.order);
-  const assets = (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((x) => x.published).sort((a, b) => a.order - b.order);
+  const p = await ctx.db.get(d.projectId);
+  const assets: Doc<"deliveryAssets">[] = [];
+  for (const x of (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((x) => x.published).sort((a, b) => a.order - b.order)) {
+    // Heston (Dec 14): a cut whose video went to another client isn't shown here any more.
+    if (x.source === "version" && (!p || !(await cutStillThere(ctx, p, x.versionId)))) continue;
+    assets.push(x);
+  }
   return items.map((i) => {
     const xs = assets.filter((x) => x.itemId === i._id);
     return { _id: i._id, kind: i.kind, title: i.title, coverId: i.coverId ?? xs.find((x) => mediaOf(x.name) === "photo")?._id ?? null, assets: xs.map((x) => ({ _id: x._id, name: x.name, size: x.size ?? null, media: mediaOf(x.name) })) };

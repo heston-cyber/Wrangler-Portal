@@ -379,7 +379,7 @@ export const ACTIONS: Record<string, Entry> = {
       const from = vid ? await get(ctx, "projects", vid.projectId) : null;
       // Dec 14 (step 7 review M1, M6): direct only between two projects of one client record; anything else changes who sees it.
       if (!vid || !to || vid.projectId === to._id || sameAudience(from, to)) return null;
-      return `Moving a video into a project other people can see lets them see its cuts; links shared for this cut alone are turned off.${carriesText(await videoCarries(ctx, vid._id))}`;
+      return `Moving a video into a project other people can see lets them see its cuts. The people it's shared with now lose them: links shared for this cut alone are turned off, and its cuts leave their Delivery page and final files.${carriesText(await videoCarries(ctx, vid._id))}`;
     },
   }),
   "homes.moveProject": ask("projects", homes.moveProject, "Move a project to another client, or to none (its Dropbox folder moves too)", "The new client's people can see its cuts and messages; the old client's links to it stop working."),

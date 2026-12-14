@@ -438,9 +438,11 @@ describe("R7: the step 7 review, the portal's side", () => {
     expect((await t.run((ctx) => ctx.db.get(vid)))!.projectId).toBe(p1);
     expect(await riley.mutation(api.library.moveVideo, { videoId: other, projectId: p2 })).toMatchObject({ moved: true, otherClient: false });
     await t.run((ctx) => ctx.db.patch(ids.m, { perms: { projects: true, review: true, clients: true } }));
-    // With Clients: the move happens; the link to everything and the link to its folder go off, the other folder's stays.
-    expect(await riley.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).toEqual({ moved: true, sharesOff: 2, otherClient: true });
-    expect(await t.run(async (ctx) => [(await ctx.db.get(ids.all))!.on, (await ctx.db.get(ids.teaser))!.on, (await ctx.db.get(ids.bumper))!.on])).toEqual([false, false, true]);
+    // With Clients: the move happens. Heston (Dec 14, "they lose access"): its cut leaves the old project's delivery;
+    // the delivery links stay on for what's left (tests/dropboxCutsMove.test.ts goes through the client's side).
+    expect(await riley.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).toEqual({ moved: true, sharesOff: 0, otherClient: true });
+    expect(await t.run(async (ctx) => [(await ctx.db.get(ids.all))!.on, (await ctx.db.get(ids.teaser))!.on, (await ctx.db.get(ids.bumper))!.on])).toEqual([true, true, true]);
+    expect((await t.run((ctx) => ctx.db.query("deliveryAssets").collect())).map((x) => x.name)).toEqual(["b.mp4"]);
   }, 30_000);
 
   test("R7.12 (M5) where to render is read from the folder the video really has; with the switch off and no folder, it says to make one", async () => {
@@ -531,6 +533,27 @@ describe("R7: the step 7 review, the portal's side", () => {
     await me.mutation(api.library.renameProject, { projectId: pid, name: "Arizona 2026", jobNumber: "26210" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(dbx.list()).toContain("/Clients/Prairie/26210 Arizona 2026/LC Arizona");
+  }, 20_000);
+
+  test("R7.17 (N-L4, Heston: B) a project folder named only by its job number keeps that name through a client move, and takes the standard name when the project is renamed", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox(["/Projects/26210/LC Arizona", "/Clients/Prairie"]);
+    const f = (lower: string) => dbx.folders.get(lower)!.id;
+    let prairie = "";
+    const pid = await t.run(async (ctx) => {
+      prairie = await ctx.db.insert("clients", { name: "Prairie", createdAt: 1, dropboxFolder: "/clients/prairie", dropboxId: f("/clients/prairie") });
+      const p = await ctx.db.insert("projects", { name: "Arizona", jobNumber: "26210", createdAt: 1, dropboxFolder: "/projects/26210", dropboxId: f("/projects/26210") });
+      await ctx.db.insert("videos", { projectId: p, title: "LC Arizona", createdAt: 1, updatedAt: 1, dropboxFolder: "/projects/26210/lc arizona", dropboxId: f("/projects/26210/lc arizona") });
+      return p;
+    });
+    await me.mutation(api.homes.moveProject, { projectId: pid, clientId: prairie });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Prairie/26210/LC Arizona");
+    await me.mutation(api.library.renameProject, { projectId: pid, name: "Arizona 2026", jobNumber: "26210" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Prairie/26210 Arizona 2026/LC Arizona");
+    expect(dbx.list().some((p) => p.endsWith("/26210"))).toBe(false);
+    expect((await row("projects", pid)).dropboxFolder).toBe("/clients/prairie/26210 arizona 2026");
   }, 20_000);
 
   test("R7.16 (L8) after Dropbox has really moved a folder, a stale row that still claims that path gives it up (the portal isn't left on a path that's gone)", async () => {

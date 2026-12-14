@@ -178,7 +178,7 @@ export const renameProject = mutation({
     const renamed = projectFolderName({ name, jobNumber }) !== projectFolderName(p);
     if (renamed) { const bad = await folderNameProblem(ctx, "project", { name, jobNumber, selfId: p._id, clientId: now.clientId ?? null }); if (bad) throw new ConvexError(bad); }
     await ctx.db.patch(a.projectId, { name, jobNumber });
-    if (renamed) await pushFolder(ctx, "project", p._id);
+    if (renamed) await pushFolder(ctx, "project", p._id, { renamed: true });
   },
 });
 
@@ -304,8 +304,9 @@ export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Do
   let sharesOff = 0;
   if (otherClient) {
     for (const sh of await ctx.db.query("shares").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()) if (!sh.offAt) { await ctx.db.patch(sh._id, { offAt: Date.now() }); sharesOff++; }
-    // Review M6: links the old project's people made to its final files, where those include this video's cuts.
-    if (from) sharesOff += await deliveryLinksOff(ctx, from._id, vid._id);
+    // Review M6, and Heston (Dec 14, second review N-M3: "they lose access"): the old project's Delivery page and final
+    // files stop handing out this video's cuts. Their links stay on for everything else they hold.
+    if (from) await takeBackCuts(ctx, from._id, vid);
   }
   await ctx.db.patch(vid._id, { projectId: to._id, dropboxMoveAsk: undefined, updatedAt: Date.now() });
   await audit(ctx, { kind: "settings", text: `moved the video ${vid.title} from ${from?.name ?? "its project"} to ${to.name}${otherClient ? ` (${to.client ?? "no client"})` : ""}`, where: "Review", link: `/v/${vid._id}` });
@@ -313,20 +314,28 @@ export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Do
   return { moved: true as const, sharesOff, otherClient };
 }
 
-/** The old project's delivery links that hand out this video's cuts: switched off (they'd keep serving a video that
- *  is no longer that project's). A link for one folder is left alone when that folder holds none of them. */
-async function deliveryLinksOff(ctx: MutationCtx, projectId: Id<"projects">, videoId: Id<"videos">): Promise<number> {
-  const versions = new Set((await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", videoId)).collect()).map((x) => x._id as string));
-  let off = 0;
+/** A video moved to another client: what its old project's people were given of it goes. Delivery files made from its
+ *  versions or sitting in its Dropbox folder, and final files of the same, are taken off the old project (the files
+ *  themselves stay where they are: the cut, and Dropbox). Returns how many. */
+async function takeBackCuts(ctx: MutationCtx, projectId: Id<"projects">, vid: Doc<"videos">): Promise<number> {
+  const versions = new Set((await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).map((x) => x._id as string));
+  const folder = vid.dropboxFolder?.toLowerCase();
+  const its = (x: { versionId?: Id<"versions">; dropboxPath?: string }) =>
+    (!!x.versionId && versions.has(x.versionId)) || (!!folder && !!x.dropboxPath && x.dropboxPath.toLowerCase().startsWith(folder + "/"));
+  let gone = 0;
   for (const d of await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
-    const items = new Set<string>();
-    for (const a of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) if (a.source === "version" && a.versionId && versions.has(a.versionId)) items.add(a.itemId);
-    if (!items.size) continue;
-    for (const l of await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
-      if (l.on && (!l.itemId || items.has(l.itemId))) { await ctx.db.patch(l._id, { on: false }); off++; }
+    for (const a of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
+      if (!its(a)) continue;
+      const it = await ctx.db.get(a.itemId);
+      if (it?.coverId === a._id) await ctx.db.patch(it._id, { coverId: undefined });
+      await ctx.db.delete(a._id);
+      gone++;
     }
   }
-  return off;
+  for (const f of await ctx.db.query("deliveryFiles").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
+    if (its(f)) { await ctx.db.delete(f._id); gone++; }
+  }
+  return gone;
 }
 
 export const moveVideo = mutation({

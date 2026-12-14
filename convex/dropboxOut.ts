@@ -80,9 +80,9 @@ export const renderWords = (r: { path: string; exists: boolean; twoWay: boolean 
 });
 
 /** After a create, rename or move on the portal: bring the folder in Dropbox into step (does nothing without Dropbox). */
-export async function pushFolder(ctx: MutationCtx, kind: FolderKind, id: string) {
+export async function pushFolder(ctx: MutationCtx, kind: FolderKind, id: string, opts?: { renamed?: boolean }) {
   if (!(await dropboxOn(ctx))) return;
-  await ctx.scheduler.runAfter(0, internal.dropboxOut.push, { kind, id });
+  await ctx.scheduler.runAfter(0, internal.dropboxOut.push, { kind, id, ...(opts?.renamed ? { renamed: true } : {}) });
 }
 
 const base = (path: string) => path.split("/").pop() ?? "";
@@ -93,7 +93,9 @@ const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 // had to fit, like "26210_Arizona" for job 26210's Arizona, or simply the same name), so when it has to move under
 // another folder it goes there under the name it has. Only a rename on the portal renames a folder.
 export const plan = internalQuery({
-  args: { kind: kindArg, id: v.string() },
+  // renamed (Dec 14, Heston on the second review's N-L4): the project was just renamed on the portal. A folder named
+  // only by its job number ("26210") still stands for the project, but on a rename it takes the standard name.
+  args: { kind: kindArg, id: v.string(), renamed: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<{ connected: boolean; name: string; current: string | null; dropboxId: string | null; desired: string | null; keep: boolean; parent: { kind: FolderKind; id: string } | null; why?: string }> => {
     const none = { connected: await dropboxOn(ctx), name: "", current: null, dropboxId: null, desired: null, keep: false, parent: null };
     if (!none.connected) return none;
@@ -117,7 +119,8 @@ export const plan = internalQuery({
       if (!p) return none;
       const mine = { ...none, name: p.name, current: p.dropboxFolder ?? null, dropboxId: p.dropboxId ?? null };
       const std = safeFolderName(projectFolderName(p));
-      const fits = (leaf: string) => key(leaf) === key(std) || projectMatches(leaf, p);
+      const bareJob = (leaf: string) => !!p.jobNumber && key(leaf) === key(p.jobNumber);
+      const fits = (leaf: string) => key(leaf) === key(std) || (projectMatches(leaf, p) && !(a.renamed && bareJob(leaf)));
       if (!p.clientId) return p.client?.trim() ? { ...mine, why: `Two clients are called ${p.client}: the portal can't tell which one's folder this project goes in.` } : { ...mine, ...place("/Projects", mine.current, std, fits) };
       const c = await ctx.db.get(p.clientId);
       if (!c) return mine;
@@ -193,18 +196,18 @@ export const failed = internalMutation({
 });
 
 export const push = internalAction({
-  args: { kind: kindArg, id: v.string(), depth: v.optional(v.number()) },
+  args: { kind: kindArg, id: v.string(), depth: v.optional(v.number()), renamed: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<{ result: string }> => {
     // Dec 14 (review L4): always for one named business. Without one this would act on whichever Dropbox comes first.
     if (!ctx.asBusiness && (await ctx.runQuery(internal.dropbox.connectedBusinesses, {})).length > 1) throw new Error("dropboxOut.push was called without a business.");
     const depth = a.depth ?? 0;
-    let p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id });
+    let p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id, ...(a.renamed ? { renamed: true } : {}) });
     if (!p.connected) return { result: "no Dropbox" };
     if (p.parent) {
       // The folder above comes first (a client's folder before its project's, a project's before its video's).
       if (depth >= 2) return { result: "no folder above it" };
       await ctx.runAction(internal.dropboxOut.push, { ...p.parent, depth: depth + 1 });
-      p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id });
+      p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id, ...(a.renamed ? { renamed: true } : {}) });
       if (p.parent) return { result: "no folder above it" };
     }
     const fail = async (text: string) => { await ctx.runMutation(internal.dropboxOut.failed, { kind: a.kind, id: a.id, name: p.name, text }); return { result: `out of step: ${text}` }; };
@@ -230,7 +233,7 @@ export const push = internalAction({
           if (/to\/conflict/.test(e.summary)) return await fail(`There's already something called ${base(p.desired)} there in Dropbox. Rename one of them, then try again.`);
           if (!/from_lookup\/not_found|path\/not_found/.test(e.summary)) throw e;
           await ctx.runMutation(internal.dropboxOut.forget, { kind: a.kind, id: a.id }); // its folder is gone: make a new one
-          p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id }); // (under its standard name now)
+          p = await ctx.runQuery(internal.dropboxOut.plan, { kind: a.kind, id: a.id, ...(a.renamed ? { renamed: true } : {}) }); // (under its standard name now)
           if (!p.desired) return { result: "nothing to do" };
         }
       }
