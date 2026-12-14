@@ -332,11 +332,19 @@ describe("R2: a file in a video's folder is that video's next version", () => {
     const a = await inFolder(t, "/Projects/26122 Spirit Days/Recap/00001_SpiritIntro_v4.mp4", file.length);
     expect((await t.action(internal.dropbox.importFile, { fileId: a })).result).toBe("copying a review export");
     expect(await versions(t, videoId)).toEqual([4]);
-    // Its version is already there: the folder decides instead (the next version of the folder's video).
+    // A name that only looks like the register's (it has a space in it): the folder decides.
     const b = await inFolder(t, "/Projects/26122 Spirit Days/Recap/00001_SpiritIntro_v4 copy.mp4", file.length);
     await t.action(internal.dropbox.importFile, { fileId: b });
     const recap = (await t.run((ctx) => ctx.db.query("videos").collect())).find((x) => x.title === "Recap")!._id;
     expect(await versions(t, recap)).toEqual([1]);
+    // A true register name whose version is already there (review: this half wasn't exercised): the folder decides
+    // too. Saved in another video's folder, it's that video's v4 (free there); the register's video keeps one v4.
+    await t.mutation(internal.dropbox.recordFolders, { folders: [F("/Projects/26122 Spirit Days/Teaser")], gone: [] });
+    const c = await inFolder(t, "/Projects/26122 Spirit Days/Teaser/00001_SpiritIntro_v4.mp4", file.length);
+    expect((await t.action(internal.dropbox.importFile, { fileId: c })).result).toBe("copying a review export");
+    const teaser = (await t.run((ctx) => ctx.db.query("videos").collect())).find((x) => x.title === "Teaser")!._id;
+    expect(await versions(t, teaser)).toEqual([4]);
+    expect(await versions(t, videoId)).toEqual([4]);
   }, 20_000);
 
   test("R2.5 a file that only moved (its folder was renamed, or it was dragged elsewhere) isn't a new render", async () => {
@@ -351,7 +359,8 @@ describe("R2: a file in a video's folder is that video's next version", () => {
     expect(await versions(t, videoId)).toEqual([1]);
     // The folder is renamed in Dropbox: the same file arrives at a new path (and the old path as deleted).
     const now = "/Projects/26122 Spirit Days/Spirit Intro 2026/cut.mp4";
-    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F(now), rev: "r1", size: file.length, id: "id:file1", contentHash: "h1" }] })).toBe(0);
+    // (Review H2: with a new revision, which a move may give it. Its id and what's in it are what count.)
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F(now), rev: "r2", size: file.length, id: "id:file1", contentHash: "h1" }] })).toBe(0);
     await t.mutation(internal.dropbox.recordRemoved, { pathsLower: ["/projects/26122 spirit days/spirit intro"] });
     const rows = await t.run((ctx) => ctx.db.query("dropFiles").collect());
     expect(rows.map((r) => [r.pathDisplay, r.status])).toEqual([[now, "imported"]]);
@@ -363,6 +372,13 @@ describe("R2: a file in a video's folder is that video's next version", () => {
     await t.run(async (ctx) => { for (const r of await ctx.db.query("dropFiles").collect()) await ctx.db.delete(r._id); });
     const again = await inFolder(t, now, file.length);
     expect((await t.action(internal.dropbox.importFile, { fileId: again })).result).toMatch(/^skipped: Already on the portal as v1/);
+    expect(await versions(t, videoId)).toEqual([1]);
+    // Review H2: what's in the file decides. A copy of a render already on the portal, under another name and with
+    // its own id, in the same video's folder: the same content, so not a second version.
+    await t.run(async (ctx) => { const r = (await ctx.db.get(again))!; await ctx.db.patch(again, { status: "imported", contentHash: "h1", versionId: (await ctx.db.query("versions").first())!._id, reason: undefined }); void r; });
+    await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F("/Projects/26122 Spirit Days/Spirit Intro 2026/cut copy.mp4"), rev: "r1", size: file.length, id: "id:file2", contentHash: "h1" }] });
+    const copy = (await t.run((ctx) => ctx.db.query("dropFiles").order("desc").first()))!._id;
+    expect((await t.action(internal.dropbox.importFile, { fileId: copy })).result).toMatch(/^skipped: Already on the portal as v1 \(the same file\)/);
     expect(await versions(t, videoId)).toEqual([1]);
     // The same id with different content at a new path IS a new render (a copy that was re-exported).
     expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...F("/Projects/26122 Spirit Days/Spirit Intro 2026/cut b.mp4"), rev: "r9", size: file.length + 1, id: "id:file1", contentHash: "h2" }] })).toBe(1);

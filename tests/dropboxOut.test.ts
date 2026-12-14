@@ -208,6 +208,16 @@ describe("R4: the portal's folders in Dropbox", () => {
     expect((await row("projects", ids.p)).dropboxFolder).toBe("/clients/all 4 one/4mlc_arizona2026"); // its old folder name stays
     expect((await row("videos", ids.b))).toMatchObject({ title: "Recap: Day 2", dropboxFolder: "/clients/all 4 one/4mlc_arizona2026/recap- day 2" });
     expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.foldersMadeAt).toBeTypeOf("number");
+    // Review M2: when the sync then reads these folders back, no name on the portal changes to its folder's.
+    const echo = [...dbx.folders].filter(([lower]) => lower.split("/").length > 2).map(([lower, f]) => ({ pathLower: lower, pathDisplay: f.display, id: f.id }));
+    await t.mutation(internal.dropbox.recordFolders, { folders: echo, gone: [] });
+    expect((await row("projects", ids.p)).name).toBe("4MLC Arizona2026");
+    expect((await row("videos", ids.b)).title).toBe("Recap: Day 2");
+    expect((await t.run((ctx) => ctx.db.query("clients").collect())).map((c) => c.name)).toEqual(["All 4 One"]);
+    expect((await t.run((ctx) => ctx.db.query("projects").collect())).map((p) => p.name).sort()).toEqual(["4MLC Arizona2026", "No videos yet", "Reel"]);
+    // "4MLC_26" was there before and nothing follows it: the echo makes a video of it only because the one-time read of
+    // ids (which marks such folders plain) hasn't run in this test; the three made here aren't duplicated.
+    expect((await t.run((ctx) => ctx.db.query("videos").collect())).map((x) => x.title).sort()).toEqual(["4MLC_26", "LC Arizona", "Recap: Day 2", "Reel 2026"]);
   }, 20_000);
 
   test.each([["without Dropbox connected", false], ["with Dropbox connected but Folders follow the portal off (how it starts)", true]])("R4.7 %s nothing is checked, scheduled or called", async (_n, connected) => {
@@ -234,7 +244,7 @@ describe("R6: download links and originals keep pointing at the files", () => {
     const ids = await t.run(async (ctx) => {
       const ver = await ctx.db.insert("versions", { videoId: vid, number: 1, status: "ready", bunnyGuid: "g", fileName: "promo.mov", fileSize: 10, startTimecode: "01:00:00:00", createdAt: 1, dropboxPath: "/Clients/United Turf & Track/UTT Promo/Promo/promo.mov" } as never);
       const final = await ctx.db.insert("deliveryFiles", { projectId: pid, kind: "dropbox", dropboxPath: "/clients/united turf & track/utt promo/finals/master.mov", name: "master.mov", note: "Dropbox", createdAt: 1 } as never);
-      const drop = await ctx.db.insert("dropFiles", { pathLower: "/clients/united turf & track/utt promo/promo/promo.mov", pathDisplay: "/Clients/United Turf & Track/UTT Promo/Promo/promo.mov", rev: "r1", size: 10, status: "imported", versionId: ver, firstSeenAt: 1, lastChangeAt: 1, checks: 0 });
+      const drop = await ctx.db.insert("dropFiles", { pathLower: "/clients/united turf & track/utt promo/promo/promo.mov", pathDisplay: "/Clients/United Turf & Track/UTT Promo/Promo/promo.mov", rev: "r1", size: 10, status: "imported", versionId: ver, dbxId: "id:file1", contentHash: "h1", firstSeenAt: 1, lastChangeAt: 1, checks: 0 });
       const other = await ctx.db.insert("deliveryFiles", { projectId: pid, kind: "dropbox", dropboxPath: "/clients/united turf & track/utt promo 2/x.mov", name: "x.mov", note: "Dropbox", createdAt: 1 } as never);
       return { ver, final, drop, other };
     });
@@ -247,9 +257,12 @@ describe("R6: download links and originals keep pointing at the files", () => {
       drop: "/clients/united turf & track/utt promo 2026/promo/promo.mov",
       other: "/clients/united turf & track/utt promo 2/x.mov", // a folder that only starts the same isn't touched
     });
-    // When Dropbox then reports the file at its new path, it isn't a new render.
-    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ pathLower: after.drop!, pathDisplay: "/Clients/United Turf & Track/UTT Promo 2026/Promo/promo.mov", rev: "r1", size: 10 }] })).toBe(0);
-    expect((await t.run((ctx) => ctx.db.query("dropFiles").collect())).length).toBe(1);
+    // When Dropbox then reports the file at its new path, it isn't a new render: not with the revision it had, and
+    // (review H2) not with a new one either, which a move may give it. The file's id and what's in it are the same.
+    const there = { pathLower: after.drop!, pathDisplay: "/Clients/United Turf & Track/UTT Promo 2026/Promo/promo.mov", size: 10, id: "id:file1", contentHash: "h1" };
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...there, rev: "r1" }] })).toBe(0);
+    expect(await t.mutation(internal.dropbox.recordFiles, { files: [{ ...there, rev: "r2" }] })).toBe(0);
+    expect((await t.run((ctx) => ctx.db.query("dropFiles").collect())).map((r) => [r.rev, r.status])).toEqual([["r2", "imported"]]);
   }, 20_000);
 
   test("R6.2 a project's folder renamed in Dropbox: the same", async () => {
@@ -357,3 +370,182 @@ describe("R5: moving a video, and moves made in Dropbox that wait for a yes", ()
   }, 20_000);
 });
 
+
+// Dec 14: the step 7 independent review's findings on the portal's side (M1, M5, M6, L4, L5, L6, L8).
+describe("R7: the step 7 review, the portal's side", () => {
+  test("R7.10 (M1) moving a video between two projects with no client, or that only name one: an ask through the connector, and its own links go off", async () => {
+    const { t, me, row } = await setup();
+    fakeDropbox();
+    const p1 = await me.mutation(api.library.createProject, { name: "Reel" });
+    const p2 = await me.mutation(api.library.createProject, { name: "Pitch" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: p1, title: "Teaser" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const share = await t.run(async (ctx) => ctx.db.insert("shares", { token: "tok1", kind: "video", videoId: vid, access: "view", who: "link", allVersions: true, downloads: false, emailNewVersions: false, createdAt: 1, createdBy: (await ctx.db.query("users").first())!._id } as never));
+    const outside = ACTIONS["library.moveVideo"].outside!;
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p2 }))).toMatch(/project other people can see/);
+    // The same when both carry a client's name with no client record behind it.
+    await t.run(async (ctx) => { await ctx.db.patch(p1, { client: "Harbor" }); await ctx.db.patch(p2, { client: "Harbor" }); });
+    expect((await row("projects", p1)).clientId).toBeUndefined();
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p2 }))).toMatch(/project other people can see/);
+    expect(await me.mutation(api.library.moveVideo, { videoId: vid, projectId: p2 })).toEqual({ moved: true, sharesOff: 1, otherClient: true });
+    expect((await t.run((ctx) => ctx.db.get(share)))!.offAt).toBeTypeOf("number");
+  }, 20_000);
+
+  test("R7.11 (M6) a video moved to another client's project: the ask says what goes with it; the old project's delivery links that hand out its cuts go off; it takes the Clients switch", async () => {
+    const { t, me } = await setup();
+    fakeDropbox();
+    const biz = (await t.run((ctx) => ctx.db.query("businesses").first()))!._id;
+    const p1 = await me.mutation(api.library.createProject, { name: "Launch", client: "Harbor" });
+    const p2 = await me.mutation(api.library.createProject, { name: "Recap", client: "Harbor" });
+    const p3 = await me.mutation(api.library.createProject, { name: "Fair", client: "Prairie" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vid = await me.mutation(api.library.createVideo, { projectId: p1, title: "Teaser" });
+    const other = await me.mutation(api.library.createVideo, { projectId: p1, title: "Bumper" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const ids = await t.run(async (ctx) => {
+      const owner = (await ctx.db.query("users").first())!._id;
+      const ver = await ctx.db.insert("versions", { videoId: vid, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", startTimecode: "01:00:00:00", createdAt: 1 } as never);
+      const ver2 = await ctx.db.insert("versions", { videoId: other, number: 1, status: "ready", bunnyGuid: "g2", fileName: "b.mp4", startTimecode: "01:00:00:00", createdAt: 1 } as never);
+      const share = await ctx.db.insert("shares", { token: "tok1", kind: "project", projectId: p1, access: "comment", who: "invited", allVersions: true, downloads: false, emailNewVersions: false, createdAt: 1, createdBy: owner } as never);
+      const note = (authorKind: "owner" | "client" | "guest") => ctx.db.insert("notes", { versionId: ver, videoId: vid, kind: "general", text: "x", status: "open", authorName: "A", createdAt: 1, updatedAt: 1, authorKind } as never);
+      const n = await note("client");
+      await note("owner");
+      await ctx.db.insert("replies", { noteId: n, text: "y", authorName: "G", createdAt: 2, authorKind: "guest" } as never);
+      await ctx.db.insert("replies", { noteId: n, text: "z", authorName: "Heston", createdAt: 3, authorKind: "owner" } as never);
+      const client = await ctx.db.insert("users", { email: "pat@harbor.example", name: "Pat", role: "client" });
+      await ctx.db.insert("clientApprovals", { videoId: vid, versionId: ver, versionNumber: 1, userId: client, name: "Pat", email: "pat@harbor.example", shareId: share, at: 5 } as never);
+      // The old project's delivery: one folder with this video's cut, one with the other video's; a link to each and one to everything.
+      const d = await ctx.db.insert("deliveries", { projectId: p1, state: "published", changed: false, createdAt: 1, updatedAt: 1 });
+      const item = (title: string, order: number) => ctx.db.insert("deliveryItems", { deliveryId: d, kind: "videos", title, order, published: true, createdAt: 1 });
+      const [a, b] = [await item("Teaser", 0), await item("Bumper", 1)];
+      await ctx.db.insert("deliveryAssets", { deliveryId: d, itemId: a, name: "a.mp4", source: "version", versionId: ver, order: 0, published: true, createdAt: 1 });
+      await ctx.db.insert("deliveryAssets", { deliveryId: d, itemId: b, name: "b.mp4", source: "version", versionId: ver2, order: 0, published: true, createdAt: 1 });
+      const link = (token: string, itemId?: Id<"deliveryItems">) => ctx.db.insert("deliveryLinks", { deliveryId: d, ...(itemId ? { itemId } : {}), token, downloads: true, on: true, by: "pat@harbor.example", createdAt: 1 });
+      // Riley: a Producer whose Clients switch Heston turned off.
+      const riley = await ctx.db.insert("users", { email: "riley@chen.example", name: "Riley", role: "team" });
+      const m = await ctx.db.insert("memberships", { businessId: biz, email: "riley@chen.example", userId: riley, role: "team", teamRole: "producer", createdAt: 1, perms: { projects: true, review: true, clients: false } });
+      return { all: await link("all"), teaser: await link("teaser", a), bumper: await link("bumper", b), m, rileySub: `${riley}|${await ctx.db.insert("authSessions", { userId: riley, expirationTime: Date.now() + 3_600_000 })}` };
+    });
+    // The connector's ask says what the new people will be able to read.
+    const outside = ACTIONS["library.moveVideo"].outside!;
+    const ask = (await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p3 })))!;
+    expect(ask).toMatch(/2 notes and replies from the people it's shared with now and their approval/);
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p2 }))).toBeNull(); // the same client: direct, nothing to say
+    // Riley has Review and Projects but not Clients: within one client yes, into another client's project no.
+    const riley = t.withIdentity({ subject: ids.rileySub });
+    await expect(riley.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).rejects.toThrow();
+    expect((await t.run((ctx) => ctx.db.get(vid)))!.projectId).toBe(p1);
+    expect(await riley.mutation(api.library.moveVideo, { videoId: other, projectId: p2 })).toMatchObject({ moved: true, otherClient: false });
+    await t.run((ctx) => ctx.db.patch(ids.m, { perms: { projects: true, review: true, clients: true } }));
+    // With Clients: the move happens; the link to everything and the link to its folder go off, the other folder's stays.
+    expect(await riley.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).toEqual({ moved: true, sharesOff: 2, otherClient: true });
+    expect(await t.run(async (ctx) => [(await ctx.db.get(ids.all))!.on, (await ctx.db.get(ids.teaser))!.on, (await ctx.db.get(ids.bumper))!.on])).toEqual([false, false, true]);
+  }, 30_000);
+
+  test("R7.12 (M5) where to render is read from the folder the video really has; with the switch off and no folder, it says to make one", async () => {
+    const { t, me } = await setup(true, false); // connected, "Folders follow the portal" off
+    fakeDropbox();
+    // A project whose folder has an old-style name, and a client whose folder isn't its exact name.
+    const ids = await t.run(async (ctx) => {
+      const c = await ctx.db.insert("clients", { name: "All 4 One, Inc.", createdAt: 1, dropboxFolder: "/clients/all 4 one" });
+      const p = await ctx.db.insert("projects", { name: "Arizona 2026", jobNumber: "26210", client: "All 4 One, Inc.", createdAt: 1, dropboxFolder: "/clients/all 4 one/26210_arizona" });
+      await ctx.db.patch(p, { clientId: c });
+      const has = await ctx.db.insert("videos", { projectId: p, title: "LC Arizona", createdAt: 1, updatedAt: 1, dropboxFolder: "/clients/all 4 one/26210_arizona/lc arizona" });
+      const none = await ctx.db.insert("videos", { projectId: p, title: "Recap: Day 2", createdAt: 2, updatedAt: 2 });
+      await ctx.db.insert("dropFiles", { pathLower: "/clients/all 4 one/26210_arizona/lc arizona/a.mp4", pathDisplay: "/Clients/All 4 One/26210_Arizona/LC Arizona/a.mp4", rev: "r1", size: 1, status: "existing", firstSeenAt: 1, lastChangeAt: 1, checks: 0 });
+      return { has, none };
+    });
+    const where = (videoId: string) => t.query(internal.connector.nextRenderFor, { videoId }) as Promise<{ render_into: string; where: string }>;
+    const a = await where(ids.has);
+    expect(a.render_into).toBe("Dropbox › Apps/Wrangler Review/Clients/All 4 One/26210_Arizona/LC Arizona/");
+    expect(a.where).toMatch(/becomes the video's next version/);
+    // No folder yet, and nothing will make one: the real project folder, the title as a folder can hold it, and "make it".
+    const b = await where(ids.none);
+    expect(b.render_into).toBe("Dropbox › Apps/Wrangler Review/Clients/All 4 One/26210_Arizona/Recap- Day 2/");
+    expect(b.where).toMatch(/Make the folder render_into in Dropbox/);
+    expect(b.where).not.toMatch(/within a minute/);
+    // With the switch on, the portal makes it.
+    expect(await me.mutation(api.dropbox.setTwoWay, { on: true })).toBe(true);
+    expect((await where(ids.none)).where).toMatch(/is being made, within a minute/);
+  }, 20_000);
+
+  test("R7.13 (L4) with two businesses on Dropbox, a push or \"make the folders\" that doesn't say whose it is refuses to run", async () => {
+    const { t } = await setup();
+    const dbx = fakeDropbox();
+    const pid = await t.run(async (ctx) => {
+      const A = (await ctx.db.query("businesses").first())!._id;
+      const B = await ctx.db.insert("businesses", { slug: "other", name: "Other Films", createdAt: 1 });
+      for (const d of await ctx.db.query("dropbox").collect()) await ctx.db.patch(d._id, { businessId: A });
+      await ctx.db.insert("dropbox", { businessId: B, accountId: "dbid:y", refreshToken: "RT2", accessToken: "AT2", accessExpiresAt: Date.now() + 3_600_000, connectedAt: 1, twoWay: true });
+      return ctx.db.insert("projects", { businessId: B, name: "Theirs", createdAt: 1 });
+    });
+    const before = dbx.calls.length;
+    await expect(t.action(internal.dropboxOut.push, { kind: "project", id: pid })).rejects.toThrow(/without a business/);
+    await expect(t.action(internal.dropboxOut.makeAll, {})).rejects.toThrow(/without a business/);
+    expect(dbx.calls.length).toBe(before); // nothing was asked of Dropbox
+  });
+
+  test("R7.14 (L5) \"Make the folders\" can be run again: owner only, only with the switch on, and it only adds folders", async () => {
+    const { t, me } = await setup(true, false);
+    const dbx = fakeDropbox();
+    await expect(me.mutation(api.dropbox.makeFolders, {})).rejects.toThrow(/Turn on/);
+    await expect(t.mutation(api.dropbox.makeFolders, {})).rejects.toThrow();
+    expect(await me.mutation(api.dropbox.setTwoWay, { on: true })).toBe(true);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // A video made while nothing was making folders (as if the first run was cut short before it).
+    const vid = await t.run(async (ctx) => {
+      const p = await ctx.db.insert("projects", { name: "Reel", createdAt: 1 });
+      return ctx.db.insert("videos", { projectId: p, title: "Reel 2026", createdAt: 1, updatedAt: 1 });
+    });
+    expect(await me.mutation(api.dropbox.makeFolders, {})).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Projects/Reel/Reel 2026");
+    expect((await t.run((ctx) => ctx.db.get(vid)))!.dropboxFolder).toBe("/projects/reel/reel 2026");
+    expect(dbx.calls.some((c) => c.op === "/files/move_v2")).toBe(false);
+    expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.foldersMadeAt).toBeTypeOf("number");
+  }, 20_000);
+
+  test("R7.15 (L6) moving a project whose folder has an old-style name to another client moves the folder under the name it has", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox(["/Clients/Harbor/26210_Arizona/LC Arizona", "/Clients/Prairie"]);
+    const f = (lower: string) => dbx.folders.get(lower)!.id;
+    let prairie = "";
+    const pid = await t.run(async (ctx) => {
+      const c = await ctx.db.insert("clients", { name: "Harbor", createdAt: 1, dropboxFolder: "/clients/harbor", dropboxId: f("/clients/harbor") });
+      prairie = await ctx.db.insert("clients", { name: "Prairie", createdAt: 1, dropboxFolder: "/clients/prairie", dropboxId: f("/clients/prairie") });
+      const p = await ctx.db.insert("projects", { name: "Arizona", jobNumber: "26210", client: "Harbor", createdAt: 1, dropboxFolder: "/clients/harbor/26210_arizona", dropboxId: f("/clients/harbor/26210_arizona") });
+      await ctx.db.patch(p, { clientId: c });
+      await ctx.db.insert("videos", { projectId: p, title: "LC Arizona", createdAt: 1, updatedAt: 1, dropboxFolder: "/clients/harbor/26210_arizona/lc arizona", dropboxId: f("/clients/harbor/26210_arizona/lc arizona") });
+      return p;
+    });
+    await me.mutation(api.homes.moveProject, { projectId: pid, clientId: prairie });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Prairie/26210_Arizona/LC Arizona");
+    expect(dbx.list().some((p) => p.includes("26210 Arizona"))).toBe(false); // not renamed to the standard form on the way
+    expect(await row("projects", pid)).toMatchObject({ name: "Arizona", jobNumber: "26210", client: "Prairie", dropboxFolder: "/clients/prairie/26210_arizona" });
+    // Read back by the sync: still Arizona, job 26210.
+    await t.mutation(internal.dropbox.recordFolders, { folders: [{ pathLower: "/clients/prairie/26210_arizona", pathDisplay: "/Clients/Prairie/26210_Arizona", id: f("/clients/prairie/26210_arizona") }], gone: ["/clients/harbor/26210_arizona"] });
+    expect(await row("projects", pid)).toMatchObject({ name: "Arizona", jobNumber: "26210", client: "Prairie" });
+    // A rename on the portal is what renames the folder (to the standard form).
+    await me.mutation(api.library.renameProject, { projectId: pid, name: "Arizona 2026", jobNumber: "26210" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toContain("/Clients/Prairie/26210 Arizona 2026/LC Arizona");
+  }, 20_000);
+
+  test("R7.16 (L8) after Dropbox has really moved a folder, a stale row that still claims that path gives it up (the portal isn't left on a path that's gone)", async () => {
+    const { t, me, row } = await setup();
+    const dbx = fakeDropbox(["/Projects/Alpha"]);
+    const ids = await t.run(async (ctx) => ({
+      a: await ctx.db.insert("projects", { name: "Alpha", createdAt: 1, dropboxFolder: "/projects/alpha", dropboxId: dbx.folders.get("/projects/alpha")!.id }),
+      // Its folder was removed in Dropbox long ago and the portal never heard: nothing is at /projects/beta any more.
+      stale: await ctx.db.insert("projects", { name: "Old one", createdAt: 1, dropboxFolder: "/projects/beta" }),
+    }));
+    await me.mutation(api.library.renameProject, { projectId: ids.a, name: "Beta" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(dbx.list()).toEqual(["/Projects", "/Projects/Beta"]);
+    expect((await row("projects", ids.a)).dropboxFolder).toBe("/projects/beta");
+    expect((await row("projects", ids.stale)).dropboxFolder).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.query("dropbox").first()))!.outErrors ?? []).toEqual([]);
+  }, 20_000);
+});

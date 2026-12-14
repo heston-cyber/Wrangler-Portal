@@ -12,7 +12,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
 import { checkReviewExport, httpRangeReader, mp4HasIndex } from "./lib/mp4";
-import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolderName, projectFolderOf, safeFolderName, splitJob, versionInName, videoFolderPlace } from "./lib/dropboxPath";
+import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolderName, projectFolderOf, projectMatches, safeFolderName, splitJob, versionInName, videoFolderPlace } from "./lib/dropboxPath";
 import { highestVersion, insertVideo, parseRegisterName, shortTitleError, shortTitleFrom, videoByNumber } from "./lib/register";
 import { signUrl } from "./lib/media";
 import { NEW_VERSION_DELAY_MS } from "./emails";
@@ -655,7 +655,12 @@ export const recordFolders = internalMutation({
       const byFolder = byId ?? await ctx.db.query("projects").withIndex("by_dropbox_folder", (q) => q.eq("dropboxFolder", folder)).first();
       if (byFolder) {
         const patch: Record<string, unknown> = {};
-        if (!fits(byFolder)) {
+        // The folder hasn't gone anywhere. A name it was matched to loosely when it was linked ("4MLC_Arizona2026" for
+        // 4MLC Arizona2026, "26210" alone for job 26210) still stands for the project: the portal's name stays. (Review
+        // M2 and L6: a folder kept under its old name through a move was read back and renamed the project to it.)
+        // Only its capitals changing still shows on the portal.
+        const loose = projectMatches(folderName, byFolder) && nameKey(split.name) !== nameKey(byFolder.name);
+        if (!fits(byFolder) && !loose) {
           if (byFolder.name !== split.name) patch.name = split.name;
           if (split.jobNumber && byFolder.jobNumber !== split.jobNumber) patch.jobNumber = split.jobNumber;
         }
