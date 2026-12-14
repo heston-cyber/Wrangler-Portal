@@ -168,6 +168,14 @@ export default defineSchema({
     // C7: the Dropbox folder that made or matched this project (path_lower, e.g. /clients/floor trader/backrooms).
     // A renamed folder renames the project; a deleted folder only clears this.
     dropboxFolder: v.optional(v.string()),
+    dropboxId: v.optional(v.string()), // Dec 9: Dropbox's own id for the folder (the same through a rename or a move)
+    // Dec 14 (step 7 review M4): where the folder last was, kept when its old path went away before its new one was
+    // seen (a rename that arrives in two halves), so the paths stored under it can still follow it.
+    dropboxWas: v.optional(v.string()),
+    // Dec 9 (Heston): the folder was moved in Dropbox under another client's folder (or out of its client's). Moving a
+    // project to another client shows its videos to that client's people, so it waits for a Confirm on the site.
+    dropboxMoveAsk: v.optional(v.object({ client: v.union(v.string(), v.null()), clientId: v.optional(v.id("clients")), at: v.number() })),
+    dropboxMoveNo: v.optional(v.boolean()), // Dec 14: that move was answered No (cleared when the folder moves again)
     // Phase 2 Part A (Oct 29): the project hub. Stage is the Wrangler Way (Discovery → Delivery); missing = Discovery.
     stage: v.optional(v.union(v.literal("discovery"), v.literal("strategy"), v.literal("production"), v.literal("polish"), v.literal("delivery"))),
     nextStep: v.optional(v.string()),
@@ -179,7 +187,7 @@ export default defineSchema({
     // D248 (Dec 8): finished ("Mark done"). A done project leaves the Clients menu and the Active list; nothing on it changes.
     doneAt: v.optional(v.number()), doneBy: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
-  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]),
+  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]),
 
   // Phase 2 Part A (Oct 29): the final files of a project. Locked until the project's delivery is unlocked; then each
   // opens as a link that expires. A file is either in Dropbox (by path) or a version on the site.
@@ -193,7 +201,7 @@ export default defineSchema({
     versionId: v.optional(v.id("versions")),
     note: v.optional(v.string()),          // "ProRes 422 HQ", "From the site"
     createdAt: v.number(),
-  }).index("by_project", ["projectId", "createdAt"]),
+  }).index("by_project", ["projectId", "createdAt"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: stored paths follow a moved folder by range
 
   videos: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -205,9 +213,17 @@ export default defineSchema({
     shortTitle: v.optional(v.string()),
     // Approve final (R2b): the version kept when the others were deleted. A later upload clears it.
     final: v.optional(v.object({ version: v.number(), at: v.number() })),
+    // Dec 9 (Heston): a video has its own folder inside its project's folder (Clients/<Client>/<Project>/<Video>/). A
+    // video file put directly in it is the video's next version. dropboxFolder: its path_lower; dropboxId: Dropbox's
+    // own id for the folder, which stays the same when the folder is renamed or moved.
+    dropboxFolder: v.optional(v.string()),
+    dropboxId: v.optional(v.string()),
+    dropboxWas: v.optional(v.string()), // Dec 14: where the folder last was (see projects.dropboxWas)
+    // Its folder was moved in Dropbox into a project of another client: it waits for a Confirm on the site.
+    dropboxMoveAsk: v.optional(v.object({ projectId: v.id("projects"), at: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_number", ["number"]),
+  }).index("by_project", ["projectId"]).index("by_number", ["number"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
 
   // Settings that follow the account to every device (R2b: which details show in the library, Approve final on/off).
   userPrefs: defineTable({ userId: v.id("users"), key: v.string(), value: v.any(), updatedAt: v.number() }).index("by_user_key", ["userId", "key"]),
@@ -275,7 +291,8 @@ export default defineSchema({
     scrubHeights: v.optional(v.array(v.number())),
   })
     .index("by_video", ["videoId", "number"])
-    .index("by_guid", ["bunnyGuid"]),
+    .index("by_guid", ["bunnyGuid"])
+    .index("by_dropbox_path", ["dropboxPath"]), // Dec 14: the versions that came from Dropbox, without reading the rest
 
   // Security review (Oct 27): recordings uploaded for voice notes. Only these storage ids can be attached to a note
   // or thrown away from the page, so a guest can't reach any other stored file (Sign PDFs, signatures).
@@ -403,6 +420,17 @@ export default defineSchema({
     connectedAt: v.number(),
     lastSyncAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
+    idsAt: v.optional(v.number()), // Dec 9: when Dropbox's own ids were read for the files and folders already known
+    // Dec 9: folders that already sat inside a project's folder before folders made videos (Dropbox's ids). They're
+    // left alone (no video is made for "renders" or the like) until a render is saved into one.
+    plainFolders: v.optional(v.array(v.string())),
+    // Dec 9: a folder the portal couldn't make, rename or move in Dropbox, with why (Settings › Dropbox lists them).
+    outErrors: v.optional(v.array(v.object({ kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), id: v.string(), name: v.string(), text: v.string(), at: v.number() }))),
+    foldersMadeAt: v.optional(v.number()), // when folders were made for the videos already on the portal
+    foldersStartedAt: v.optional(v.number()), // Dec 14: when that run last started (it is started again if it never finished)
+    // Dec 9: the owner's switch (Settings › Dropbox). Off (the start): the portal never makes, renames or moves a
+    // folder in Dropbox. On: folders follow the portal, and the videos already here get their folders once.
+    twoWay: v.optional(v.boolean()),
   }),
 
   // One-time "state" values for the Connect Dropbox sign-in.
@@ -420,6 +448,10 @@ export default defineSchema({
     pathDisplay: v.string(),
     rev: v.string(),
     size: v.number(),
+    // Dec 9: Dropbox's own id for the file (the same when it's renamed or moved, or its folder is) and a hash of what's
+    // in it. A file already here that only moved isn't a new render.
+    dbxId: v.optional(v.string()),
+    contentHash: v.optional(v.string()),
     status: v.union(
       v.literal("waiting"),   // seen; waiting for it to finish uploading and stop changing
       v.literal("importing"), // being handed to Bunny
@@ -430,6 +462,9 @@ export default defineSchema({
       v.literal("flagged"),   // R3: its name needs fixing (unknown number, version already there, not a register name)
     ),
     reason: v.optional(v.string()),
+    // Dec 14 (step 7 review H1): skipped only because of where it sits (the folder rule), so moving it into a video's
+    // folder picks it up. A file set aside for any other reason, or before this, stays set aside wherever it goes.
+    folderRule: v.optional(v.boolean()),
     // C7: "Register & import" on a flagged file: the name the site gives it (the Dropbox file isn't renamed).
     registerAs: v.optional(v.object({ number: v.number(), shortTitle: v.string(), version: v.number() })),
     firstSeenAt: v.number(),
@@ -441,6 +476,7 @@ export default defineSchema({
     importedAt: v.optional(v.number()),
   })
     .index("by_path", ["pathLower"])
+    .index("by_dbx_id", ["dbxId"])
     .index("by_status", ["status"])
     .index("by_version", ["versionId"]),
 
@@ -478,6 +514,8 @@ export default defineSchema({
     name: v.string(),
     createdAt: v.number(),
     dropboxFolder: v.optional(v.string()), // C7: /clients/<name> when a folder made or matched it
+    dropboxId: v.optional(v.string()),     // Dec 9: Dropbox's own id for that folder (the same through a rename or a move)
+    dropboxWas: v.optional(v.string()),    // Dec 14: where the folder last was (see projects.dropboxWas)
     // Phase 0.5d step 5: made automatically because a project or share named this client (not shown as a
     // "New client" on its own); every client a project names now has a record, and projects link to it by id.
     fromProjects: v.optional(v.boolean()),
@@ -486,7 +524,7 @@ export default defineSchema({
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company). Dec 9: the owner edits them too (client page), the address keeps its lines, and a phone
-  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]),
+  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
 
   // Playback problems the browser reported (Oct 21), so they can be diagnosed on devices Claude can't reach.
   playerLogs: defineTable({
@@ -1812,7 +1850,7 @@ export default defineSchema({
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]),
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: as deliveryFiles
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),

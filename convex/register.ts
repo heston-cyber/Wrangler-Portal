@@ -1,5 +1,7 @@
 // The video register (Phase R2, Oct 22): the Register page, New video, file names for the next render,
 // and the read-only feed the Google Sheet copy pulls every 10 minutes.
+import { projectFolderName } from "./lib/dropboxPath";
+import { dropboxOn, folderNameProblem, pushFolder, renderPlace, renderWords } from "./dropboxOut";
 import { action, httpAction } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -95,19 +97,28 @@ async function projectFor(ctx: MutationCtx, a: { projectId?: Id<"projects">; pro
   }
   const split = splitJob(name);
   const jobNumber = a.jobNumber ? clean(a.jobNumber, 40) : split.jobNumber;
-  return await ctx.db.insert("projects", { name: split.name, ...(jobNumber ? { jobNumber } : {}), ...(client ? { client } : {}), createdAt: Date.now() });
+  const id = await ctx.db.insert("projects", { name: split.name, ...(jobNumber ? { jobNumber } : {}), ...(client ? { client } : {}), createdAt: Date.now() });
+  await pushFolder(ctx, "project", id); // Dec 9: a new project gets its folder in Dropbox
+  return id;
 }
 
 async function register(ctx: MutationCtx, a: { title: string; shortTitle?: string; projectId?: Id<"projects">; projectName?: string; jobNumber?: string; client?: string; noMove?: boolean }, team = false) {
   const title = clean(a.title, 160);
   if (!title) throw new ConvexError("Give the video a title.");
-  const shortTitle = (a.shortTitle ?? "").trim() || shortTitleFrom(title);
+  // Dec 9: with the register paused nobody types a short title; a title with nothing usable in it still makes a video.
+  const shortTitle = (a.shortTitle ?? "").trim() || shortTitleFrom(title) || "Video";
   const bad = shortTitleError(shortTitle);
   if (bad) throw new ConvexError(bad);
   const projectId = await projectFor(ctx, a, team);
+  const clash = await folderNameProblem(ctx, "video", { name: title, projectId });
+  if (clash) throw new ConvexError(clash);
   const made = await insertVideo(ctx, { projectId, title, shortTitle });
+  await pushFolder(ctx, "video", made.videoId); // Dec 9: a new video gets its folder (Project/Video/) in Dropbox
   const p = await ctx.db.get(projectId);
-  return { ...made, numberText: pad5(made.number), project: p?.name ?? "", client: p?.client ?? null, link: `${site()}/v/${made.videoId}` };
+  // Dec 14 (review M5): where its renders go, from the real folders (and whether the portal will make the folder).
+  const place = renderWords(await renderPlace(ctx, (await ctx.db.get(made.videoId))!));
+  const twoWay = await dropboxOn(ctx);
+  return { ...made, numberText: pad5(made.number), project: p?.name ?? "", projectFolder: p ? projectFolderName(p) : "", client: p?.client ?? null, link: `${site()}/v/${made.videoId}`, renderInto: place.render_into, renderNote: place.where, foldersMade: twoWay };
 }
 
 const regArgs = {
