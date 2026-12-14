@@ -24,14 +24,23 @@ export function Menu({ trigger, children, align = "start", side = "bottom", labe
 
   useLayoutEffect(() => {
     if (!open || !btn.current || !pop.current) return;
-    const r = btn.current.getBoundingClientRect();
-    const p = pop.current.getBoundingClientRect();
-    let left = align === "end" ? r.right - p.width : align === "center" ? r.left + r.width / 2 - p.width / 2 : r.left;
-    left = Math.max(8, Math.min(left, window.innerWidth - p.width - 8));
-    let top = side === "top" ? r.top - p.height - 6 : r.bottom + 6;
-    if (top + p.height > window.innerHeight - 8) top = Math.max(8, r.top - p.height - 6);
-    if (top < 8) top = r.bottom + 6;
-    setPos({ left, top });
+    const place = () => {
+      if (!btn.current || !pop.current) return;
+      const r = btn.current.getBoundingClientRect();
+      // offsetWidth/Height: the menu's own size, not mid-animation (a scale-in measured small and let it run to 3px from the edge)
+      const p = { width: pop.current.offsetWidth, height: pop.current.offsetHeight };
+      let left = align === "end" ? r.right - p.width : align === "center" ? r.left + r.width / 2 - p.width / 2 : r.left;
+      left = Math.max(8, Math.min(left, window.innerWidth - p.width - 8));
+      let top = side === "top" ? r.top - p.height - 6 : r.bottom + 6;
+      if (top + p.height > window.innerHeight - 8) top = Math.max(8, r.top - p.height - 6);
+      if (top < 8) top = r.bottom + 6;
+      setPos((cur) => (cur && cur.left === left && cur.top === top ? cur : { left, top }));
+    };
+    place();
+    // R4 (Dec 14): placed again when the menu changes size (a submenu or a choice that changes its rows)
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    ro?.observe(pop.current);
+    return () => ro?.disconnect();
   }, [open, align, side]);
 
   useEffect(() => {
