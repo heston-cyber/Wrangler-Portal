@@ -304,7 +304,7 @@ function Page({ pdf, index, width, size, boxes, doc, onTap, onViewed }: { pdf: P
   const pct = (r: { x: number; y: number; w: number; h: number }) => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
   return (
     <div className="ws-pagewrap">
-      <div ref={sheet} className="ws-sheet wsx-sheet" style={{ width, height }}>
+      <div ref={sheet} className="ws-sheet wsx-sheet" style={{ width, height, "--pdfs": width / size.width } as React.CSSProperties}>
         <canvas ref={canvas} aria-label={`Page ${index + 1} of ${doc.pages.length}`} />
         {!drawn && <span className="ws-pageph"><Spinner /></span>}
         {boxes.filter((b) => b.cover).map((b) => <span key={`c${b.id}`} className="wsx-cover" style={pct(b.cover!)} aria-hidden />)}

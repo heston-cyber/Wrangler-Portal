@@ -1409,3 +1409,11 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
   .ct-kind { grid-template-columns: 16px minmax(0, 1fr) 20px 14px; }
   .ct-kind .last { display: none; }
 }
+
+/* R5 (Dec 14, approved Dec 5 and Dec 14): the signing page.
+   1. A filled-in box's words are sized as the signed PDF sizes them (wsPdf: 72% of the box, 6 to 11 points), times the
+      page's scale on screen (--pdfs: screen px per PDF point), so on a phone they shrink with the box and stay inside it.
+   2. In dark mode the paper goes dark on screen: the page and everything on it are turned to their dark twin together
+      (the downloaded PDF stays white). */
+.wsx-sheet .wsx-fill.text { font-size: clamp(calc(6px * var(--pdfs, 1)), 72cqh, calc(11px * var(--pdfs, 1))); }
+:root[data-theme="dark"] .wsx-sheet { filter: invert(.9) hue-rotate(180deg); box-shadow: 0 0 0 1px #c9c9c6; } /* the hairline is inverted too: it shows as the dark theme's border */
