@@ -1352,3 +1352,14 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
   .pjn-row.ph-hide { display: none; }
 }
 .pjn-ghead .icon-btn { border: 0; background: none; box-shadow: none; width: 24px; height: 24px; color: var(--text-faint); } .pjn-ghead .icon-btn:hover { color: var(--text-primary); background: var(--surface-block); }
+
+/* R2 (Dec 14): Projects calendar. A project is a bar from its first key date to its last, in its stage's colour;
+   each day's piece joins the next (square inner ends), its name shows where it starts and at each week's start,
+   and a key date shows a diamond with the date's name. */
+.cal-chip.pbar { --bx: 7px; display: flex; align-items: center; gap: 5px; border-radius: 0; border-left-width: 0; border-right-width: 0; margin: 0 calc(-1 * var(--bx)); width: calc(100% + 2 * var(--bx)); font-weight: 500; }
+.cal-adcol .cal-chip.pbar { --bx: 4px; }
+.cal-chip.pbar.bs { border-left-width: 1px; border-top-left-radius: 6px; border-bottom-left-radius: 6px; margin-left: 0; width: calc(100% + var(--bx)); }
+.cal-chip.pbar.be { border-right-width: 1px; border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-right: 0; width: calc(100% + var(--bx)); }
+.cal-chip.pbar.bs.be { width: 100%; }
+.cal-chip.pbar .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-chip.pbar .mk { flex: none; width: 7px; height: 7px; background: var(--c); transform: rotate(45deg); border-radius: 1px; }

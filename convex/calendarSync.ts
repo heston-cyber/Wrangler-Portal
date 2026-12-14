@@ -157,8 +157,22 @@ export const range = query({
       if (t.due && t.due >= from && t.due <= to) tasks.push({ _id: t._id, title: t.title, priority: prioOf(t.priority), date: t.due, deadline: false });
       if (t.deadline && t.deadline !== t.due && t.deadline >= from && t.deadline <= to) tasks.push({ _id: t._id, title: t.title, priority: prioOf(t.priority), date: t.deadline, deadline: true });
     }
+    // R2 (Dec 14, Heston): the Projects calendar. Each open project is a bar from its first key date to its last,
+    // coloured by stage, with its key dates marked. Gated like tasks: a team member without Projects sees none.
+    const projects: Array<{ projectId: Id<"projects">; label: string; stage: string; start: string; end: string; marks: Array<{ label: string; date: string }> }> = [];
+    if (everyTask) {
+      for (const p of await ctx.db.query("projects").collect()) {
+        if (p.doneAt) continue;
+        const marks = (p.keyDates ?? []).filter((k) => isDay(k.date)).map((k) => ({ label: k.label, date: k.date })).sort((a, b) => a.date.localeCompare(b.date));
+        if (!marks.length) continue;
+        const start = marks[0].date, end = marks[marks.length - 1].date;
+        if (end < from || start > to) continue;
+        projects.push({ projectId: p._id, label: label(p), stage: p.stage ?? "discovery", start, end, marks });
+      }
+      projects.sort((a, b) => a.start.localeCompare(b.start) || a.label.localeCompare(b.label));
+    }
     return {
-      today: todayCentral(), tasks,
+      today: todayCentral(), tasks, projects,
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
         calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },

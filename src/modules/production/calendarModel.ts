@@ -56,11 +56,11 @@ export const nowLocal = () => {
 export type Layer = "shoots" | "dates";
 export type Item = {
   key: string;
-  kind: "shoot" | "date" | "event" | "task";      // task: D248 step 8 (opens the task; never on Google)
+  kind: "shoot" | "date" | "event" | "task" | "project"; // task: D248 step 8 (opens the task; never on Google). project: R2 (a bar, opens the project)
   title: string;
   date: string; endDate: string;
   start: string | null; end: string | null;   // null: all day
-  color: number | "shoot" | "date" | "task";
+  color: number | "shoot" | "date" | "task" | `p-${string}`; // p-<tone>: a project bar, coloured by its stage
   prio?: "high" | "medium" | "low" | "none";      // a task's priority ring
   where: string | null;
   source: string;                             // "Portal", or the Google Calendar's name
@@ -68,6 +68,7 @@ export type Item = {
   people?: number;                            // a shoot: the client's people who are asked to confirm again when it moves
   canDrag: boolean;
   hasEnd?: boolean;                           // a shoot with a wrap time (without one, its end is call + 2 hours)
+  marks?: Array<{ label: string; date: string }>; // a project bar's key dates
   ref: { eventId?: string; shootId?: string; projectId?: string; label?: string; taskId?: string };
 };
 
@@ -75,7 +76,11 @@ export type Item = {
 export const moveNeedsAsk = (x: { guests: string[] }) => x.guests.length > 0;
 
 export const onDay = (x: Pick<Item, "date" | "endDate">, ymd: string) => x.date <= ymd && x.endDate >= ymd;
-export const sortItems = (a: Item, b: Item) => (a.start === null ? -1 : 0) - (b.start === null ? -1 : 0) || (a.start ?? "").localeCompare(b.start ?? "") || a.title.localeCompare(b.title);
+/** The key date a project bar marks on this day, if any. */
+export const markOn = (x: Pick<Item, "marks">, ymd: string) => x.marks?.find((m) => m.date === ymd) ?? null;
+/** A project bar shows its name where it starts and at the start of each week it runs into. */
+export const barTitleOn = (x: Pick<Item, "date">, ymd: string) => ymd === x.date || dow(ymd) === 0;
+export const sortItems = (a: Item, b: Item) => (a.kind === "project" ? 0 : 1) - (b.kind === "project" ? 0 : 1) || (a.start === null ? -1 : 0) - (b.start === null ? -1 : 0) || (a.start ?? "").localeCompare(b.start ?? "") || a.title.localeCompare(b.title);
 
 /** A day's timed items, side by side where they overlap: column and how many columns its group has. */
 export function layoutDay(items: Item[], day: string): Array<{ item: Item; top: number; bottom: number; col: number; cols: number }> {

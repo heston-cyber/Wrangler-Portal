@@ -12,6 +12,9 @@
 //          is marked in Projects; nothing else on it changes; not for a client, an Editor or another business
 //   T-MG.7 the Calendar's Tasks calendar (step 8): open tasks by Date and by Deadline; every task with Projects, only
 //          your own without it; never another business's
+//   T-MG.8 the Calendar's Projects calendar (R2, Dec 14): each open project with key dates as one bar from its first
+//          key date to its last, with its stage and every key date; a done project or one with no dates isn't on it;
+//          only with Projects; never another business's
 //   T-MG.4 comments and files are the team's: whoever may open the task; never another business; never in the
 //          client's or a vendor's view; deleting the task clears them
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -374,6 +377,35 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     const pat = await teammate(w, "pat@studio.example", ["shoots"]);
     expect((await pat.query(api.calendarSync.range, range)).tasks.map((t: { title: string }) => t.title)).toEqual(["Pat's own"]);
     expect((await w.boss.query(api.calendarSync.range, range)).tasks.map((t: { title: string }) => t.title)).toEqual(["Other Films' task"]);
+    await expect(w.maya.query(api.calendarSync.range, range)).rejects.toThrow();
+  });
+
+  test("T-MG.8 the Calendar's Projects calendar", async () => {
+    const w = await world();
+    await w.heston.mutation(api.projects.setKeyDates, { projectId: w.p, dates: [{ label: "Final due", date: "2030-03-20" }, { label: "Shoot", date: "2030-03-04" }, { label: "First cut", date: "2030-03-12" }] });
+    await w.heston.mutation(api.projects.setStage, { projectId: w.p, stage: "strategy", post: false });
+    // Another business's project with dates in the same month, one of ours with none, and one already done.
+    await w.t.run(async (ctx) => {
+      const B = (await ctx.db.query("memberships").collect()).find((m) => m.email === "boss@other.example")!.businessId;
+      const A = (await ctx.db.get(w.p))!.businessId;
+      await ctx.db.insert("projects", { businessId: B, name: "Other Films job", createdAt: 1, keyDates: [{ label: "Due", date: "2030-03-10" }] } as never);
+      await ctx.db.insert("projects", { businessId: A, name: "No dates yet", createdAt: 1 } as never);
+      await ctx.db.insert("projects", { businessId: A, name: "Finished", createdAt: 1, doneAt: 5, keyDates: [{ label: "Due", date: "2030-03-10" }] } as never);
+      await ctx.db.insert("projects", { businessId: A, name: "Starts before", createdAt: 1, stage: "polish", keyDates: [{ label: "Kickoff", date: "2030-01-10" }, { label: "Due", date: "2030-03-02" }] } as never);
+      await ctx.db.insert("projects", { businessId: A, name: "Later", createdAt: 1, keyDates: [{ label: "Due", date: "2030-05-02" }] } as never);
+    });
+    const range = { from: "2030-03-01", to: "2030-03-31" };
+    const got = (await w.heston.query(api.calendarSync.range, range)).projects;
+    expect(got.map((p: { label: string; stage: string; start: string; end: string }) => `${p.label} ${p.stage} ${p.start}..${p.end}`)).toEqual([
+      "Starts before polish 2030-01-10..2030-03-02", "26127 Launch strategy 2030-03-04..2030-03-20",
+    ]);
+    expect(got[1].marks).toEqual([{ label: "Shoot", date: "2030-03-04" }, { label: "First cut", date: "2030-03-12" }, { label: "Final due", date: "2030-03-20" }]);
+    // A team member with Projects sees them; with Shoots and Production only, none (the same rule as tasks).
+    const pm = await teammate(w, "pm@studio.example", ["shoots", "production", "projects"]);
+    expect((await pm.query(api.calendarSync.range, range)).projects).toHaveLength(2);
+    const pat = await teammate(w, "pat@studio.example", ["shoots", "production"]);
+    expect((await pat.query(api.calendarSync.range, range)).projects).toEqual([]);
+    expect((await w.boss.query(api.calendarSync.range, range)).projects.map((p: { label: string }) => p.label)).toEqual(["Other Films job"]);
     await expect(w.maya.query(api.calendarSync.range, range)).rejects.toThrow();
   });
 });
