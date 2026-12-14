@@ -10,6 +10,8 @@
 // tax details, moving work to another client (Heston does that on the site), and the client's, vendor's and guest's own
 // pages. 8c and 8d add the rest of the site to this same list.
 import * as library from "../library";
+import { carriesText, videoCarries } from "../library";
+import { sameAudience } from "./audience";
 import * as projects from "../projects";
 import * as homes from "../homes";
 import * as production from "../production";
@@ -371,11 +373,13 @@ export const ACTIONS: Record<string, Entry> = {
   // other client's people would see the cuts).
   "library.renameClient": c("clients", library.renameClient, "Rename a client (its Dropbox folder is renamed with it)"),
   "library.createVideo": c("projects", library.createVideo, "Make a video in a project (it gets its Dropbox folder: Project/Video/; renders saved there are its versions)"),
-  "library.moveVideo": c("projects", library.moveVideo, "Move a video to another project, with its versions, notes and Dropbox folder (into another client's project is an ask)", {
+  "library.moveVideo": c("projects", library.moveVideo, "Move a video to another project, with its versions, notes and Dropbox folder (direct between two projects of one client; anything else is an ask)", {
     outside: async (ctx, a) => {
       const vid = await get(ctx, "videos", a.videoId), to = await get(ctx, "projects", a.projectId);
       const from = vid ? await get(ctx, "projects", vid.projectId) : null;
-      return vid && to && (from?.clientId ?? null) !== (to.clientId ?? null) ? "Moving a video into another client's project lets that client's people see its cuts; links shared for this cut alone are turned off." : null;
+      // Dec 14 (step 7 review M1, M6): direct only between two projects of one client record; anything else changes who sees it.
+      if (!vid || !to || vid.projectId === to._id || sameAudience(from, to)) return null;
+      return `Moving a video into a project other people can see lets them see its cuts; links shared for this cut alone are turned off.${carriesText(await videoCarries(ctx, vid._id))}`;
     },
   }),
   "homes.moveProject": ask("projects", homes.moveProject, "Move a project to another client, or to none (its Dropbox folder moves too)", "The new client's people can see its cuts and messages; the old client's links to it stop working."),

@@ -28,7 +28,7 @@ export function RenameVideo({ videoId, title, shortTitle, onClose }: { videoId: 
       }}>
         <div className="dhead"><h2 className="headline">Rename video.</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
         <label className="field"><span className="label">Title</span><input className="input" value={t} onChange={(e) => setT(e.target.value)} autoFocus /></label>
-        {!REGISTER_ON && <p className="caption secondary" style={{ margin: "-8px 0 0" }}>Its Dropbox folder is renamed with it.</p>}
+        {!REGISTER_ON && <p className="caption secondary" style={{ margin: "-8px 0 0" }}>Its Dropbox folder is renamed with it when "Folders follow the portal" is on (Settings › Dropbox).</p>}
         {REGISTER_ON && shortTitle !== null && (
           <label className="field">
             <span className="label">Short title (file names from the next render on)</span>

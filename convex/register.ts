@@ -1,7 +1,7 @@
 // The video register (Phase R2, Oct 22): the Register page, New video, file names for the next render,
 // and the read-only feed the Google Sheet copy pulls every 10 minutes.
 import { projectFolderName } from "./lib/dropboxPath";
-import { folderNameProblem, pushFolder } from "./dropboxOut";
+import { dropboxOn, folderNameProblem, pushFolder, renderPlace, renderWords } from "./dropboxOut";
 import { action, httpAction } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -115,7 +115,10 @@ async function register(ctx: MutationCtx, a: { title: string; shortTitle?: strin
   const made = await insertVideo(ctx, { projectId, title, shortTitle });
   await pushFolder(ctx, "video", made.videoId); // Dec 9: a new video gets its folder (Project/Video/) in Dropbox
   const p = await ctx.db.get(projectId);
-  return { ...made, numberText: pad5(made.number), project: p?.name ?? "", projectFolder: p ? projectFolderName(p) : "", client: p?.client ?? null, link: `${site()}/v/${made.videoId}` };
+  // Dec 14 (review M5): where its renders go, from the real folders (and whether the portal will make the folder).
+  const place = renderWords(await renderPlace(ctx, (await ctx.db.get(made.videoId))!));
+  const twoWay = await dropboxOn(ctx);
+  return { ...made, numberText: pad5(made.number), project: p?.name ?? "", projectFolder: p ? projectFolderName(p) : "", client: p?.client ?? null, link: `${site()}/v/${made.videoId}`, renderInto: place.render_into, renderNote: place.where, foldersMade: twoWay };
 }
 
 const regArgs = {

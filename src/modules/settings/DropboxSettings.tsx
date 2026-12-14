@@ -27,6 +27,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
   const retryFolder = useMutation(api.dropbox.retryFolder);
   const answerMove = useMutation(api.dropbox.answerMove);
   const setTwoWay = useMutation(api.dropbox.setTwoWay);
+  const makeFolders = useMutation(api.dropbox.makeFolders);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
   const [answering, setAnswering] = useState<string | null>(null);
@@ -96,6 +97,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
             </span>
             <span className="pr">
               <span className="rtag">{s.twoWay ? "On" : "Off"}</span>
+              {s.twoWay && <button className="btn sm" title="Makes a folder for every video that has none. It only adds folders." onClick={async () => { try { await makeFolders({}); show("Making folders for the videos that have none."); } catch (e) { show(errText(e)); } }}>Make the folders</button>}
               <button className="btn sm" onClick={async () => { try { const on = await setTwoWay({ on: !s.twoWay }); show(on ? "On. Folders for the videos already here are being made." : "Off. The portal won't change folders in Dropbox."); } catch (e) { show(errText(e)); } }}>{s.twoWay ? "Turn off" : "Turn on"}</button>
             </span>
           </div>
@@ -120,6 +122,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
               <span className="pl">
                 <b>{m.name}</b>
                 <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>{KIND[m.kind]} · from {m.from} to {m.to} · {ago(m.at)}</span>
+                {m.carries && <span className="secondary" style={{ display: "block", fontSize: 12.5 }}>{m.carries}</span>}
               </span>
               <span className="pr">
                 <button className="btn sm" disabled={answering === m.id} onClick={() => void answer(m, false)}>{s.twoWay ? "Put the folder back" : "Leave it where it is here"}</button>

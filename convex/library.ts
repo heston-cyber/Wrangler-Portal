@@ -19,6 +19,7 @@ import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
 import { SITE_SLASH } from "./lib/site";
 import { downloadCount } from "./lib/downloadRows";
+import { sameAudience } from "./lib/audience";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -272,6 +273,24 @@ export const renameVideo = mutation({
 // versions and notes go with it and its Dropbox folder moves too. Into another client's project (or out of a
 // client's), that client's people now see it through the project's links, so the links shared for this cut alone are
 // turned off, as they are when a whole project moves.
+/** Dec 14 (step 7 review M6): what goes with a video when it moves to a project other people can see: the notes and
+ *  replies the current client's people and guests left on it, and their approvals. The ask and the Confirm say so,
+ *  as a project's Move does. */
+export async function videoCarries(ctx: QueryCtx, videoId: Id<"videos">): Promise<{ notes: number; approvals: number }> {
+  let notes = 0;
+  for (const n of await ctx.db.query("notes").withIndex("by_video", (q) => q.eq("videoId", videoId)).collect()) {
+    const theirs = (x: { authorKind?: string; shareId?: unknown; guestKey?: unknown }) => (x.authorKind ? x.authorKind !== "owner" : !!(x.shareId || x.guestKey));
+    if (theirs(n)) notes++;
+    for (const r of await ctx.db.query("replies").withIndex("by_note", (q) => q.eq("noteId", n._id)).collect()) if (theirs(r as never)) notes++;
+  }
+  const approvals = (await ctx.db.query("clientApprovals").withIndex("by_video", (q) => q.eq("videoId", videoId)).collect()).length;
+  return { notes, approvals };
+}
+export const carriesText = (c: { notes: number; approvals: number }) => {
+  const parts = [c.notes ? `${c.notes} ${c.notes === 1 ? "note or reply" : "notes and replies"} from the people it's shared with now` : "", c.approvals ? `${c.approvals === 1 ? "their approval" : `their ${c.approvals} approvals`}` : ""].filter(Boolean);
+  return parts.length ? ` It takes ${parts.join(" and ")} with it, and the new project's people can read them.` : "";
+};
+
 export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Doc<"projects">) {
   if (vid.projectId === to._id) {
     if (vid.dropboxMoveAsk) await ctx.db.patch(vid._id, { dropboxMoveAsk: undefined });
@@ -280,13 +299,34 @@ export async function moveVideoCore(ctx: MutationCtx, vid: Doc<"videos">, to: Do
   const from = await ctx.db.get(vid.projectId);
   const bad = await folderNameProblem(ctx, "video", { name: vid.title, selfId: vid._id, projectId: to._id });
   if (bad) throw new ConvexError(bad);
-  const otherClient = (from?.clientId ?? null) !== (to.clientId ?? null);
+  // Dec 14 (review M1): the same people keep seeing it only between two projects of one client record.
+  const otherClient = !sameAudience(from, to);
   let sharesOff = 0;
-  if (otherClient) for (const sh of await ctx.db.query("shares").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()) if (!sh.offAt) { await ctx.db.patch(sh._id, { offAt: Date.now() }); sharesOff++; }
+  if (otherClient) {
+    for (const sh of await ctx.db.query("shares").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()) if (!sh.offAt) { await ctx.db.patch(sh._id, { offAt: Date.now() }); sharesOff++; }
+    // Review M6: links the old project's people made to its final files, where those include this video's cuts.
+    if (from) sharesOff += await deliveryLinksOff(ctx, from._id, vid._id);
+  }
   await ctx.db.patch(vid._id, { projectId: to._id, dropboxMoveAsk: undefined, updatedAt: Date.now() });
   await audit(ctx, { kind: "settings", text: `moved the video ${vid.title} from ${from?.name ?? "its project"} to ${to.name}${otherClient ? ` (${to.client ?? "no client"})` : ""}`, where: "Review", link: `/v/${vid._id}` });
   await pushFolder(ctx, "video", vid._id);
   return { moved: true as const, sharesOff, otherClient };
+}
+
+/** The old project's delivery links that hand out this video's cuts: switched off (they'd keep serving a video that
+ *  is no longer that project's). A link for one folder is left alone when that folder holds none of them. */
+async function deliveryLinksOff(ctx: MutationCtx, projectId: Id<"projects">, videoId: Id<"videos">): Promise<number> {
+  const versions = new Set((await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", videoId)).collect()).map((x) => x._id as string));
+  let off = 0;
+  for (const d of await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
+    const items = new Set<string>();
+    for (const a of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) if (a.source === "version" && a.versionId && versions.has(a.versionId)) items.add(a.itemId);
+    if (!items.size) continue;
+    for (const l of await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
+      if (l.on && (!l.itemId || items.has(l.itemId))) { await ctx.db.patch(l._id, { on: false }); off++; }
+    }
+  }
+  return off;
 }
 
 export const moveVideo = mutation({
@@ -298,8 +338,9 @@ export const moveVideo = mutation({
     if (!vid) throw new ConvexError("No such video.");
     if (!to) throw new ConvexError("That project doesn't exist any more.");
     const from = await ctx.db.get(vid.projectId);
-    // Between clients it takes the same switch as moving a project does.
-    if ((from?.clientId ?? null) !== (to.clientId ?? null)) await requireAll(ctx, "projects");
+    // Where other people get to see it, it takes the same switches as moving a project does: Projects, and Clients
+    // when the project it goes to has a client (review M6).
+    if (vid.projectId !== to._id && !sameAudience(from, to)) { await requireAll(ctx, "projects"); if (to.clientId) await requireAll(ctx, "clients"); }
     return await moveVideoCore(ctx, vid, to);
   },
 });
@@ -594,6 +635,13 @@ async function removeVideo(ctx: MutationCtx, videoId: Id<"videos">, stills: Set<
     await removeVersion(ctx, ver, "Its video was deleted on the site.", stills, guids);
   }
   for (const o of await ctx.db.query("opens").collect()) if (o.videoId === videoId) await ctx.db.delete(o._id);
+  // Dec 14 (step 7 review L3): its Dropbox folder stays (the portal never deletes there), and from now on it's just a
+  // folder: without this the next change inside it would make the video again. A new render saved into it still does.
+  const vid = await ctx.db.get(videoId);
+  if (vid?.dropboxId) {
+    const conn = await ctx.db.query("dropbox").first();
+    if (conn && !(conn.plainFolders ?? []).includes(vid.dropboxId)) await ctx.db.patch(conn._id, { plainFolders: [...(conn.plainFolders ?? []), vid.dropboxId].slice(-5000) });
+  }
   await ctx.db.delete(videoId);
 }
 

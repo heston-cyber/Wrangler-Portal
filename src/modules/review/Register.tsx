@@ -225,7 +225,7 @@ function RegisterFlagged({ file, videos, show, onClose }: { file: { _id: Id<"dro
   );
 }
 
-type Made = { videoId: Id<"videos">; numberText: string; fileName: string; project: string; client: string | null; title: string };
+type Made = { videoId: Id<"videos">; numberText: string; fileName: string; project: string; client: string | null; title: string; renderInto: string; foldersMade: boolean };
 
 export function NewVideo({ onClose, show, projectId: initialProject }: { onClose: () => void; show: (m: string) => void; projectId?: Id<"projects"> }) {
   const overview = useQuery(api.library.overview);
@@ -259,7 +259,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
       const r = await create(isNew
         ? { title, ...st, projectName: newName, jobNumber: job || undefined, client: client.trim() || undefined }
         : { title, ...st, projectId: chosen as Id<"projects"> });
-      setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.projectFolder || r.project, client: r.client, title: title.trim() });
+      setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.projectFolder || r.project, client: r.client, title: title.trim(), renderInto: r.renderInto.replace(/^Dropbox › /, ""), foldersMade: r.foldersMade });
     } catch (err) {
       setError(errText(err));
     } finally { setBusy(false); }
@@ -294,8 +294,8 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
           ) : (
             <>
               <div className="keyline rect">
-                <span className="rlabel">Its folder in Dropbox (made within a minute)</span>
-                <FileName name={`${folder}${made.title}/`} show={show} />
+                <span className="rlabel">{made.foldersMade ? "Its folder in Dropbox (made within a minute)" : "Its folder in Dropbox (make it yourself: the portal isn't set to make folders)"}</span>
+                <FileName name={made.renderInto} show={show} />
               </div>
               <ul className="caption secondary madelist">
                 <li>Render with the <b>Wrangler Review</b> preset that fits the timeline (16x9, Scope or Vertical).</li>

@@ -301,9 +301,8 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       const r = await ctx.runMutation(internal.register.newVideoInternal, {
         title, projectName: project, shortTitle: str(args.short_title), jobNumber: str(args.job_number), client: str(args.client), noMove: true,
       });
-      const render_into = `Dropbox › Apps/Wrangler Review/${r.client ? `Clients/${r.client}/` : "Projects/"}${r.projectFolder}/${title}/`;
-      return ok({ video_id: r.videoId, number: r.numberText, title, short_title: r.shortTitle, project: r.project, client: r.client, render_into, first_file_name: r.fileName + ".mp4", timeline_name: r.fileName, link: r.link,
-        note: "The register is paused: save the render in render_into under any name and it becomes v1. Its folder is made within a minute." });
+      return ok({ video_id: r.videoId, number: r.numberText, title, short_title: r.shortTitle, project: r.project, client: r.client, render_into: r.renderInto, first_file_name: r.fileName + ".mp4", timeline_name: r.fileName, link: r.link,
+        note: `The register is paused. ${r.renderNote}` });
     }
     if (name === "add_to_register") {
       const st = str(args.short_title);

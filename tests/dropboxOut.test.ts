@@ -35,7 +35,11 @@ function fakeDropbox(start: string[] = []) {
       add(body.path);
       return json({ metadata: meta(body.path.toLowerCase()) });
     }
-    if (op === "/files/get_metadata") return folders.has(body.path.toLowerCase()) ? json(meta(body.path.toLowerCase())) : json({ error_summary: "path/not_found/.." }, 409);
+    if (op === "/files/get_metadata") {
+      // Like Dropbox: a path or the folder's own id.
+      const at = body.path.startsWith("id:") ? [...folders].find(([, f]) => f.id === body.path)?.[0] : body.path.toLowerCase();
+      return at && folders.has(at) ? json(meta(at)) : json({ error_summary: "path/not_found/.." }, 409);
+    }
     if (op === "/files/move_v2") {
       const from = body.from_path.startsWith("id:") ? [...folders].find(([, f]) => f.id === body.from_path)?.[0] : body.from_path.toLowerCase();
       if (!from || !folders.has(from)) return json({ error_summary: "from_lookup/not_found/.." }, 409);
@@ -293,7 +297,7 @@ describe("R5: moving a video, and moves made in Dropbox that wait for a yes", ()
   test("R5.2 into another client's project: links shared for that cut alone are turned off; the connector asks first", async () => {
     const { t, me, row, dbx, p3, vid, share } = await two();
     const outside = ACTIONS["library.moveVideo"].outside!;
-    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p3 }))).toMatch(/another client's project/);
+    expect(await t.run((ctx) => outside(ctx as never, { videoId: vid, projectId: p3 }))).toMatch(/project other people can see/);
     expect(ACTIONS["homes.moveProject"].mode).toBe("ask");
     expect(await me.mutation(api.library.moveVideo, { videoId: vid, projectId: p3 })).toEqual({ moved: true, sharesOff: 1, otherClient: true });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
