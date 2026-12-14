@@ -65,3 +65,20 @@ export function useThemeOverride(t: Theme | null) {
     return () => { override = null; applyTheme(); };
   }, [t]);
 }
+
+// R5 (Dec 14): paper goes dark in dark mode on screen, but a page that is already dark (a document styled "Night") is
+// left as it is. These say which pages are dark already.
+/** A colour like "#16161a" is dark (perceived lightness under half). */
+export function isDarkHex(hex: string | null | undefined): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? "").trim());
+  if (!m) return false;
+  const n = parseInt(m[1]!, 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+}
+/** A drawn PDF page is dark: its top-left corner (the margin) is a dark colour. */
+export function isDarkCanvas(c: HTMLCanvasElement | null): boolean {
+  try {
+    const px = c?.getContext("2d")?.getImageData(2, 2, 1, 1).data;
+    return !!px && 0.2126 * px[0]! + 0.7152 * px[1]! + 0.0722 * px[2]! < 128;
+  } catch { return false; }
+}

@@ -70,7 +70,7 @@ export function CanvasList() {
                 <span className="body">
                   <b>{c.name}</b>
                   <span className="secondary wp-small">{c.kind === "mood" ? "Mood board" : "Canvas"} · edited {ago(c.at)}{c.shared ? ` · Shared with ${c.shared}` : ""}</span>
-                  <HomeTag home={c.home} />
+                  <HomeTag home={c.home} inLink />
                 </span>
               </a>
             ))}

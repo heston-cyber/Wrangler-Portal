@@ -1416,8 +1416,8 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
    2. In dark mode the paper goes dark on screen (the signing page, a document's pages, the doc builder's page and call
       sheets): the page and everything on it are turned to their dark twin together. Downloaded PDFs stay white. */
 .wsx-sheet .wsx-fill.text { font-size: clamp(calc(6px * var(--pdfs, 1)), 72cqh, calc(11px * var(--pdfs, 1))); }
-:root[data-theme="dark"] .wsx-sheet, :root[data-theme="dark"] .ws-sheet, :root[data-theme="dark"] .wsb-page, :root[data-theme="dark"] .cs-sheet { filter: invert(.9) hue-rotate(180deg); box-shadow: 0 0 0 1px #c9c9c6; }
+:root[data-theme="dark"] :is(.wsx-sheet, .ws-sheet, .wsb-page, .cs-sheet):not([data-paper="dark"]) { filter: invert(.9) hue-rotate(180deg); box-shadow: 0 0 0 1px #c9c9c6; }
 /* photos and logos on HTML paper (the doc builder, call sheets) are turned back, so they show as they are */
-:root[data-theme="dark"] .wsb-page img, :root[data-theme="dark"] .wsb-page video, :root[data-theme="dark"] .cs-sheet img { filter: invert(1) hue-rotate(180deg); } /* the hairline is inverted too: it shows as the dark theme's border */
+:root[data-theme="dark"] :is(.wsb-page, .cs-sheet):not([data-paper="dark"]) :is(img, video) { filter: invert(1) hue-rotate(180deg); } /* the hairline is inverted too: it shows as the dark theme's border */
 /* the desk behind the builder's paper follows the theme too (a style's backdrop picture still shows) */
 :root[data-theme="dark"] .wsb-stage { background-color: var(--surface-block); }

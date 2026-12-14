@@ -1,6 +1,7 @@
 // One Wrangler Sign document (Phase S1, Oct 27): the pages with their boxes, the signers, approve and versions.
 // Markers in the PDF ({{sign:client}}, {{initials:client}}, {{date:heston}}, …) place boxes automatically; any box
 // can be added, moved, resized, reassigned or deleted by hand. Drafts save as you go. Approving locks the version.
+import { isDarkCanvas } from "../../../lib/theme";
 import { useLinkWindow } from "../../../lib/linkWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -418,6 +419,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
+  const [dark, setDark] = useState(false); // R5: a page that is dark already isn't turned in dark mode
   const height = (width * size.height) / size.width;
   // Draw when the page scrolls near view (long contracts), and again when the width changes.
   useEffect(() => {
@@ -426,7 +428,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
     const io = new IntersectionObserver((es) => {
       if (done || !es.some((e) => e.isIntersecting)) return;
       done = true;
-      const t = setTimeout(() => { if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => setDrawn(true), () => {}); }, 60);
+      const t = setTimeout(() => { if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => { setDrawn(true); setDark(isDarkCanvas(canvas.current)); }, () => {}); }, 60);
       return () => clearTimeout(t);
     }, { rootMargin: "800px 0px" });
     io.observe(el);
@@ -438,7 +440,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
 
   return (
     <div className="ws-pagewrap">
-      <div ref={sheet} className={`ws-sheet${placing ? " placing" : ""}`} style={{ width, height }}
+      <div ref={sheet} className={`ws-sheet${placing ? " placing" : ""}`} data-paper={dark ? "dark" : undefined} style={{ width, height }}
         onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "CANVAS") { if (placing) { const { fx, fy } = frac(e); onPlace(index, fx, fy); } else onSelect(null); } }}>
         <canvas ref={canvas} aria-label={`Page ${index + 1}`} />
         {!drawn && <span className="ws-pageph"><Spinner /></span>}

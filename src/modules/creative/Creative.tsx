@@ -69,7 +69,7 @@ export function CreativeOverview() {
                     <div key={`${r.kind}:${r.id}`} className="nl-tr">
                       <a className="nl-main" {...linkProps(r.to)}><Icon name={KIND_ICON[r.kind]} size={16} /><b>{r.name}</b></a>
                       <span className="secondary nl-clip">{r.sub}</span>
-                      <span className="secondary nl-clip">{r.kind === "place" ? "Not attached" : <HomeTag home={r.home} />}</span>
+                      <span className="secondary nl-clip">{r.kind === "place" ? "Not attached" : <HomeTag home={r.home} inLink />}</span>
                       <span className="secondary" style={{ textAlign: "right" }}>{ago(r.at)}</span>
                     </div>))}
                 </div>}
@@ -112,7 +112,7 @@ export function CreativeDocs() {
         <PillTabs label="Filter" value={f} onChange={setF} items={[{ key: "all", label: "All", count: list?.length }, ...DOC_KINDS.filter((x) => x.k !== "blank").map((x) => ({ key: x.k, label: x.many, count: n(x.k) })), ...(n("loose") ? [{ key: "loose" as const, label: "Not attached", count: n("loose") }] : [])]} />
         <div className="wp-tablecard glass">
           {list === undefined ? <SkeletonRows n={4} /> : rows.length === 0 ? <EmptyState icon="document" title={list.length ? "Nothing here." : "No creative docs yet."} body={list.length ? undefined : "Start a treatment, a two-column script, interview questions or a creative brief."} actions={list.length ? undefined : <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New creative doc</Button>} />
-            : rows.map((d) => <ListRow key={d._id} lead={{ icon: "document" }} title={d.title} titleChip={d.shared ? <span className="pill sm">Shared</span> : undefined} meta={<>{d.kindName} · {ago(d.at)}</>} trailing={<HomeTag home={d.home} />} to={`/creative/docs/${d._id}`} />)}
+            : rows.map((d) => <ListRow key={d._id} lead={{ icon: "document" }} title={d.title} titleChip={d.shared ? <span className="pill sm">Shared</span> : undefined} meta={<>{d.kindName} · {ago(d.at)}</>} trailing={<HomeTag home={d.home} inLink />} to={`/creative/docs/${d._id}`} />)}
         </div>
       </div>
       {open && <NewCreativeDoc onClose={() => setOpen(false)} show={show} />}
@@ -186,7 +186,7 @@ export function BrandKits() {
                     <b>{k.name}</b>
                     <span className="strip">{k.colors.slice(0, 8).map((c, i) => <i key={i} style={{ background: c }} />)}{!k.colors.length && <span className="secondary wp-small">No colours yet</span>}</span>
                     <span className="secondary wp-small">{k.colors.length} colour{k.colors.length === 1 ? "" : "s"} · {k.fonts} font{k.fonts === 1 ? "" : "s"} · {k.files} file{k.files === 1 ? "" : "s"}{k.shared ? " · Shared" : ""}</span>
-                    <HomeTag home={k.home} />
+                    <HomeTag home={k.home} inLink />
                   </span>
                 </a>
               );

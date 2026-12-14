@@ -1,6 +1,7 @@
 // The doc builder (B2, Oct 27; one Craft-style editor since E1), laid out like Craft: the outline on the left, the
 // page in the middle (every line is a block you edit where it sits), and a panel on the right with Insert · Format ·
 // Style · Details. It edits either a build (a document on its way to signing) or a template. Everything saves as you go.
+import { isDarkHex } from "../../../lib/theme";
 import { ExpiryRow, ExpiryTick, type ExpiryDays } from "../../../ui/LinkExpiry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -563,7 +564,7 @@ export default function Builder({ mode }: { mode: Mode }) {
           {prop && <ProposalBanner p={prop} busy={busy} onDismiss={() => void dismissDrafted({ proposalId: prop._id }).catch((e) => show(errText(e)))} onContract={() => setContracting(true)} onLater={() => void proposalLater({ proposalId: prop._id, what: "contract" }).catch((e) => show(errText(e)))}
             onWithdraw={async () => { try { await withdrawProposal({ proposalId: prop._id }); show("Withdrawn. The link now says so."); } catch (e) { show(errText(e)); } }} onCopy={() => void onCopy()} />}
           {sent && <div className="wp-notice ws-banner glass"><Icon name="lock" size={20} /><span className="txt">{build!.document!.label} is {build!.document!.status === "sent" ? "out for signature" : "signed"}. Changes here won't reach it; cancel it first to send a new version.</span></div>}
-          <div className={`wsb-page${picking ? " wsb-picking" : ""}`}
+          <div className={`wsb-page${picking ? " wsb-picking" : ""}`} data-paper={isDarkHex(st.page) ? "dark" : undefined}
             // Select mode: a tap ticks the block under it; nothing else on the page reacts (no typing, no fields).
             onMouseDownCapture={(e) => { if (picking) { e.preventDefault(); e.stopPropagation(); } }}
             onClickCapture={(e) => {

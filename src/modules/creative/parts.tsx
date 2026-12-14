@@ -19,10 +19,12 @@ export const shareUrl = (path: string, token: string) => `${window.location.orig
 export async function copyText(t: string) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }
 
 /** The home chip: where it lives (a link), or a dashed "Not attached"; Move to… beside it. */
-export function HomeTag({ home, onMove }: { home: HomeInfo; onMove?: () => void }) {
+export function HomeTag({ home, onMove, inLink }: { home: HomeInfo; onMove?: () => void; inLink?: boolean }) {
+  // inLink: the tag sits inside a row that is itself a link, so it's shown, not a second link (a link in a link)
   return (
     <span className="hm-chip-row">
-      {home ? <a className="hm-chip" {...linkProps(homeLink(home))}><Icon name={HOME_ICON[home.type] ?? "folder"} size={14} />{home.name}</a>
+      {home ? (inLink ? <span className="hm-chip"><Icon name={HOME_ICON[home.type] ?? "folder"} size={14} />{home.name}</span>
+        : <a className="hm-chip" {...linkProps(homeLink(home))}><Icon name={HOME_ICON[home.type] ?? "folder"} size={14} />{home.name}</a>)
         : <span className="hm-chip own dashed"><Icon name="attach" size={14} />Not attached</span>}
       {onMove && <button type="button" className="hm-move" onClick={onMove}>{home ? "Move to…" : "Attach to…"}</button>}
     </span>

@@ -11,7 +11,7 @@ import { legalLine } from "../lib/legalLine";
 import { getSession, setSession, ws, type WsResult } from "../lib/client";
 import { openPdf, renderPage, type PdfDoc } from "../lib/pdf";
 import { SignaturePad, type PadResult } from "../lib/SignaturePad";
-import { isLightColour, useThemeOverride } from "../../../lib/theme";
+import { isDarkCanvas, isLightColour, useThemeOverride } from "../../../lib/theme";
 
 type Open = WsResult & { state: string; label?: string; title?: string; from?: string; legal?: string; logo?: OwnLogo; signer?: string; email?: string; message?: string; verified?: boolean; expiresAt?: number | null; before?: string[] };
 type Box = { id: string; kind: "sign" | "initials" | "name" | "date" | "title"; page: number; x: number; y: number; w: number; h: number; cover: { page: number; x: number; y: number; w: number; h: number } | null; who: "me" | "heston" | "other"; otherName: string | null; otherSigned: boolean | null };
@@ -288,13 +288,14 @@ function Page({ pdf, index, width, size, boxes, doc, onTap, onViewed }: { pdf: P
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
+  const [dark, setDark] = useState(false); // R5: a page that is dark already isn't turned in dark mode
   const height = (width * size.height) / size.width;
   useEffect(() => {
     const el = sheet.current; if (!el) return;
     let drawnOnce = false, seen = false;
     const io = new IntersectionObserver((es) => {
       for (const e of es) {
-        if (e.isIntersecting && !drawnOnce) { drawnOnce = true; if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => setDrawn(true), () => {}); }
+        if (e.isIntersecting && !drawnOnce) { drawnOnce = true; if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => { setDrawn(true); setDark(isDarkCanvas(canvas.current)); }, () => {}); }
         if (e.intersectionRatio >= 0.5 && !seen) { seen = true; onViewed(index); }
       }
     }, { rootMargin: "600px 0px", threshold: [0, 0.5] });
@@ -304,7 +305,7 @@ function Page({ pdf, index, width, size, boxes, doc, onTap, onViewed }: { pdf: P
   const pct = (r: { x: number; y: number; w: number; h: number }) => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
   return (
     <div className="ws-pagewrap">
-      <div ref={sheet} className="ws-sheet wsx-sheet" style={{ width, height, "--pdfs": width / size.width } as React.CSSProperties}>
+      <div ref={sheet} className="ws-sheet wsx-sheet" data-paper={dark ? "dark" : undefined} style={{ width, height, "--pdfs": width / size.width } as React.CSSProperties}>
         <canvas ref={canvas} aria-label={`Page ${index + 1} of ${doc.pages.length}`} />
         {!drawn && <span className="ws-pageph"><Spinner /></span>}
         {boxes.filter((b) => b.cover).map((b) => <span key={`c${b.id}`} className="wsx-cover" style={pct(b.cover!)} aria-hidden />)}

@@ -39,6 +39,10 @@ export function useTickQueue(key: string, send: (t: Tick & { sent: number }) => 
   const [lost, setLost] = useState(false); // a tick a newer change (or a Reset) beat
   useEffect(() => { if (!lost) return; const t = setTimeout(() => setLost(false), 4000); return () => clearTimeout(t); }, [lost]);
   const sending = useRef(new Set<string>());
+  // R4 (Dec 14): the page hands a new `send` every render; holding it in a ref keeps `push` steady, so the "send again
+  // what was left" step below runs once per key, not after every render (it re-rendered without end).
+  const sendRef = useRef(send);
+  sendRef.current = send;
   useEffect(() => {
     const on = () => setNetOnline(true), off = () => setNetOnline(false);
     window.addEventListener("online", on); window.addEventListener("offline", off);
@@ -54,14 +58,14 @@ export function useTickQueue(key: string, send: (t: Tick & { sent: number }) => 
     sending.current.add(id);
     // The Convex client holds a mutation until it's connected again, so this settles once the server has answered.
     // `sent`: the phone's clock now, so the server can tell how long the tick waited (review L1).
-    send({ ...t, sent: Date.now() }).then((r) => {
+    sendRef.current({ ...t, sent: Date.now() }).then((r) => {
       if ((r as { landed?: boolean } | null)?.landed === false) setLost(true);
       setQ((cur) => { const next = cur.filter((x) => !(x.shotId === t.shotId && x.at === t.at)); write(key, next); if (!next.length && waited.current) { waited.current = false; setSynced(true); } return next; });
     }, () => {
       // Refused (not a lost signal): drop it so the page shows what the server has.
       setQ((cur) => { const next = cur.filter((x) => !(x.shotId === t.shotId && x.at === t.at)); write(key, next); return next; });
     }).finally(() => sending.current.delete(id));
-  }, [key, send]);
+  }, [key]);
   // What was left from before (this person, this page) is shown and sent again. The key names who's signed in
   // (review L6), so ticks one person queued are never sent under someone else's login.
   useEffect(() => { const left = read(key); setQ(left); left.forEach(push); }, [key, push]);
