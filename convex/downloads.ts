@@ -13,7 +13,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf } from "./lib/downloadRows";
+import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf, removeShareDownloads } from "./lib/downloadRows";
 import { requireFor, viewerOf } from "./lib/access";
 import { accessToVideo, authorOf, limitKey, shareArg, versionShown } from "./lib/viewer";
 import { defaultBusiness } from "./lib/business";
@@ -201,5 +201,16 @@ export const notify = internalAction({
     }
     await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids, ...a });
     return { sent: r === "sent" || r === "held" ? 1 : 0, ...(r === "off" ? { reason: "switched off" } : {}), downloads: d.ids.length };
+  },
+});
+
+/** The rest of a deleted link's download records, when there were more than one step could remove (shares.remove
+ *  books this). Only ever for a link that is gone. */
+export const purgeShare = internalMutation({
+  args: { shareId: v.id("shares") },
+  handler: async (ctx, { shareId }) => {
+    if (await ctx.db.get(shareId)) return null;
+    if (await removeShareDownloads(ctx, shareId)) await ctx.scheduler.runAfter(0, internal.downloads.purgeShare, { shareId });
+    return null;
   },
 });

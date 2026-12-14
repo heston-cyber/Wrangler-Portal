@@ -815,7 +815,7 @@ export const ACTIONS: Record<string, Entry> = {
   "shares.addMember": ask("clients", shares.addMember, "Add someone to a review link", "They get an email with the link."),
   "shares.resendInvite": ask("clients", shares.resendInvite, "Send a review link's email again", "They get the email again."),
   "shares.removeMember": ask("clients", shares.removeMember, "Take someone off a review link", "They lose the cuts at once."),
-  "shares.remove": c("clients", shares.remove, "Delete a review link for good (it stops working for everyone; direct, as the owner asked on Dec 9)"),
+  "shares.remove": c("clients", shares.remove, "Delete a review link for good (it stops working for everyone, and its activity and download records go with it; direct, as the owner asked on Dec 9)"),
   "briefs.settings": r("clients", briefs.settings, "The kickoff brief's questions"),
   "briefs.forProject": r("clients", briefs.forProject, "A project's kickoff brief"),
   "briefs.forEstimate": r("clients", briefs.forEstimate, "A kickoff brief's answers for an estimate"),

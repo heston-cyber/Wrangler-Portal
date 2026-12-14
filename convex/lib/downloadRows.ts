@@ -92,3 +92,11 @@ export const COUNT_CAP = 100;
 export async function downloadCount(ctx: QueryCtx, videoId: Id<"videos">): Promise<number> {
   return (await countedOf(ctx.db, videoId).take(COUNT_CAP)).length;
 }
+
+/** Heston, Dec 14: a link's download records are "deleted along with a deleted link". Removes up to `batch` of them
+ *  and says whether more are left (a busy link can hold more than one step may delete). */
+export async function removeShareDownloads(ctx: MutationCtx, shareId: Id<"shares">, batch = 1000): Promise<boolean> {
+  const rows = await ctx.db.query("downloads").withIndex("by_share", (q) => q.eq("shareId", shareId)).take(batch);
+  for (const r of rows) await ctx.db.delete(r._id);
+  return rows.length === batch;
+}

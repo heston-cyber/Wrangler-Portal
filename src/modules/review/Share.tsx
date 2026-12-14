@@ -171,7 +171,7 @@ export function ShareRow({ s, show, onEdit, compact }: { s: PublicShare; show: (
         <button className="icon-btn" title="Edit" aria-label="Edit share" onClick={onEdit}><Pencil size={15} /></button>
         <button className={`icon-btn${s.state === "off" ? "" : " on"}`} title={s.state === "off" ? "Switch on" : "Switch off"} aria-label={s.state === "off" ? "Switch on" : "Switch off"} onClick={async () => { await setOff({ shareId: s._id, off: s.state !== "off" }); show(s.state === "off" ? "Link on" : "Link off"); }}><Power size={15} /></button>
         {confirm
-          ? <><button className="btn sm primary" onClick={async () => { await remove({ shareId: s._id }); show("Link deleted"); }}>Delete</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
+          ? <><button className="btn sm primary" title="Deletes the link, its activity and its download records" onClick={async () => { await remove({ shareId: s._id }); show("Link deleted"); }}>Delete</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
           : <button className="icon-btn" title="Delete" aria-label="Delete share" onClick={() => setConfirm(true)}><Trash2 size={15} /></button>}
       </span>
     </div>

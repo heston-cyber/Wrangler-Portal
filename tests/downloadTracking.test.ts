@@ -497,3 +497,37 @@ test("T9.13 (second review N1, N3) a download that lands while the notice is bei
   expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 0, reason: "still downloading" });
   expect(await w.t.action(internal.downloads.notify, { shareId, since: Date.now() - 61 * 60_000 })).toMatchObject({ sent: 1, downloads: 1 });
 });
+
+test("T9.14 (Heston, Dec 14) a link's download records are deleted along with the link; nothing else is", async () => {
+  const { w, ids, share, rows } = await setup();
+  const one = await share(), two = await share();
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(one.token) });
+  await w.t.action(api.library.downloadLink, { versionId: ids.v1, share: guest(one.token), quality: "1080p" });
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(two.token, "Lee", "gk-lee") });
+  await w.heston.action(api.library.downloadLink, { versionId: ids.v2 }); // his own: not through any link
+  expect(await rows()).toHaveLength(4);
+  // Only the owner side may delete a link (and so its records); another business's owner can't.
+  await expect(w.boss.mutation(api.shares.remove, { shareId: one.shareId })).rejects.toThrow();
+  await expect(w.maya.mutation(api.shares.remove, { shareId: one.shareId })).rejects.toThrow();
+  expect(await rows()).toHaveLength(4);
+  await w.heston.mutation(api.shares.remove, { shareId: one.shareId });
+  expect((await rows()).map((r) => [r.who, r.shareId ?? null])).toEqual([["Lee (guest)", two.shareId], ["Heston", null]]);
+  expect(await w.heston.query(api.downloads.forVideo, { videoId: ids.video })).toMatchObject({ downloads: 1, people: 1, last: { who: "Lee (guest)" } });
+  expect((await w.heston.query(api.library.overview, {})).videos.find((x) => x._id === ids.video)!.downloads).toBe(1);
+  // The deleted link's waiting notice finds nothing to say.
+  expect(await w.t.action(internal.downloads.notify, { shareId: one.shareId })).toMatchObject({ sent: 0, reason: "nothing new" });
+  expect(mails).toHaveLength(0);
+  // Switching a link off, or changing it, deletes nothing.
+  await w.heston.mutation(api.shares.setOff, { shareId: two.shareId, off: true });
+  await w.heston.mutation(api.shares.update, { shareId: two.shareId, downloads: false });
+  expect(await rows()).toHaveLength(2);
+  // A link with more records than one step removes: the rest follow, and only ever for a link that is gone.
+  expect(await w.t.mutation(internal.downloads.purgeShare, { shareId: two.shareId })).toBeNull();
+  expect(await rows()).toHaveLength(2);
+  await w.t.run(async (ctx) => { for (let i = 0; i < 1005; i++) await ctx.db.insert("downloads", { businessId: w.A, what: "cut", videoId: ids.video, shareId: two.shareId, projectId: w.p, name: "x.mp4", viewer: "guest", counts: true, who: "Bo (guest)", whoKey: `k${i}`, at: i, notifiedAt: 1 }); });
+  vi.useFakeTimers();
+  await w.heston.mutation(api.shares.remove, { shareId: two.shareId });
+  await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+  vi.useRealTimers();
+  expect((await rows()).map((r) => r.who)).toEqual(["Heston"]);
+});

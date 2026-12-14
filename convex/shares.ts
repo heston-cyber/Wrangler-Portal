@@ -8,7 +8,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewsForShare } from "./views";
-import { downloadsForShare } from "./lib/downloadRows";
+import { downloadsForShare, removeShareDownloads } from "./lib/downloadRows";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
 import { accessToVersion, limitKey, shareArg } from "./lib/viewer";
 import { bump } from "./lib/rate";
@@ -161,7 +161,10 @@ export const remove = mutation({
     await audit(ctx, { kind: "settings", text: `deleted the review link for ${(await labelOf(ctx, s)).label}`, where: "Review › Shares" });
     for (const m of await membersOf(ctx, shareId)) await ctx.db.delete(m._id);
     for (const a of await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", shareId)).collect()) await ctx.db.delete(a._id);
+    // Heston, Dec 14: the link's download records are "deleted along with a deleted link" (its activity already was).
+    const more = await removeShareDownloads(ctx, shareId);
     await ctx.db.delete(shareId);
+    if (more) await ctx.scheduler.runAfter(0, internal.downloads.purgeShare, { shareId });
   },
 });
 
