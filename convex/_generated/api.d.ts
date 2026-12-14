@@ -90,6 +90,7 @@ import type * as portalMcp from "../portalMcp.js";
 import type * as siteRun from "../siteRun.js";
 import type * as portalKeys from "../portalKeys.js";
 import type * as crons from "../crons.js";
+import type * as downloads from "../downloads.js";
 import type * as dropbox from "../dropbox.js";
 import type * as diag from "../diag.js";
 import type * as emailTest from "../emailTest.js";
@@ -266,6 +267,7 @@ declare const fullApi: ApiFromModules<{
   siteRun: typeof siteRun;
   portalKeys: typeof portalKeys;
   crons: typeof crons;
+  downloads: typeof downloads;
   dropbox: typeof dropbox;
   diag: typeof diag;
   emailTest: typeof emailTest;

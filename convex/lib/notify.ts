@@ -19,6 +19,7 @@ export type Notice = {
 export const NOTICES: Notice[] = [
   // ---------- to the business owner ----------
   { key: "review_notes", side: "owner", group: "Review", label: "Clients leave notes on a video", hint: "One email per sitting, 10 minutes after their last note.", kinds: ["alert"] },
+  { key: "review_downloads", side: "owner", group: "Review", label: "Someone downloads a video or a final file", hint: "One email per sitting, 10 minutes after their last download. Each review link has its own switch.", kinds: ["download", "download_final"] },
   { key: "sign_progress", side: "owner", group: "Contracts", label: "Someone signs a document", hint: "Each signature, and when everyone has signed.", kinds: ["ws-owner-signed", "ws-owner-all_signed"] },
   { key: "sign_locked", side: "owner", group: "Contracts", label: "A signing link is locked after wrong codes", kinds: ["ws-owner-locked"], always: true },
   { key: "sign_copy", side: "owner", group: "Contracts", label: "Your copy of a signed document", kinds: ["ws-copy-owner"], always: true },

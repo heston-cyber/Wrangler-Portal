@@ -63,6 +63,7 @@ export default defineSchema({
     offAt: v.optional(v.number()),
     lastOpenedAt: v.optional(v.number()),
     openCount: v.optional(v.number()),
+    notifyDownloads: v.optional(v.boolean()), // Dec 14: tell the owner when someone downloads through it (unset: on)
     passFails: v.optional(v.number()),       // wrong passcodes in a row (security review, Oct 23)
     passLockedUntil: v.optional(v.number()), // no more tries until then
   }).index("by_token", ["token"]).index("by_video", ["videoId"]).index("by_project", ["projectId"]),
@@ -87,6 +88,29 @@ export default defineSchema({
     noteId: v.optional(v.id("notes")),
     at: v.number(),
   }).index("by_share", ["shareId", "at"]).index("by_at", ["at"]),
+
+  // Dec 14 (step 9): downloads. One row each time someone asks for a file to download: a cut through Review (a
+  // review link, an invited client, the owner) or a final file from a project's delivery. The portal hands over a
+  // link and can't see whether the download finished, so a row means "started a download". The owner's and the
+  // team's own are kept but never counted, listed to clients or announced.
+  downloads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    what: v.union(v.literal("cut"), v.literal("final")),
+    videoId: v.optional(v.id("videos")),      // a cut: its video and version
+    versionId: v.optional(v.id("versions")),
+    version: v.optional(v.number()),          // the version's number when it was downloaded (the version may go later)
+    quality: v.optional(v.union(v.literal("original"), v.literal("1080p"))),
+    shareId: v.optional(v.id("shares")),      // through this review link
+    projectId: v.optional(v.id("projects")),  // a final file: its project (and a cut's, for the bell)
+    fileKey: v.optional(v.string()),          // a final file: which one (its record's id), for telling repeats apart
+    name: v.string(),                         // the file's name as it was offered
+    viewer: v.union(v.literal("owner"), v.literal("client"), v.literal("guest")),
+    counts: v.boolean(),                      // false for the owner side's own (review L1: the lists read only the counted ones)
+    who: v.string(),                          // the name shown ("Pat (guest)", "Maya Ortiz · maya@…")
+    whoKey: v.string(),                       // for telling people apart; never shown
+    at: v.number(),
+    notifiedAt: v.optional(v.number()),       // told to the owner (or counted as told: switch off, their own)
+  }).index("by_video", ["videoId", "counts", "at"]).index("by_share", ["shareId", "at"]).index("by_project", ["projectId", "what", "counts", "at"]),
 
   // C9 (Oct 26): views. One row per sitting (a page load of a version by one person): how far they got and how much
   // they watched, from the player's heartbeat. The owner's own sittings are kept but never counted.

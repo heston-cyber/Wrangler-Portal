@@ -52,6 +52,7 @@ import * as testimonials from "../testimonials";
 import * as briefs from "../briefs";
 import * as fileRequests from "../fileRequests";
 import * as shares from "../shares";
+import * as downloads from "../downloads";
 import * as notifications from "../notifications";
 import * as bell from "../bell";
 import * as prefs from "../prefs";
@@ -802,17 +803,19 @@ export const ACTIONS: Record<string, Entry> = {
   // emails people, and loosening a link, still ask. The passcode itself never comes back (only whether there is one).
   "shares.list": r("clients", shares.list, "Review links, with their addresses (url) to hand over; never the passcode"),
   "shares.forTarget": r("clients", shares.forTarget, "The review links for a client, project or video, with their addresses (url)"),
-  "shares.activity": r("clients", shares.activity, "Who opened and watched a review link"),
+  "shares.activity": r("clients", shares.activity, "Who opened, watched and downloaded through a review link"),
+  "downloads.forVideo": r("clients", downloads.forVideo, "Who downloaded a video's cuts: who, which version, Original or 1080p, through which link, when. Counted when someone asks for the file; the portal can't see whether the download finished"),
+  "downloads.forProject": r("delivery", downloads.forProject, "Who downloaded a project's final files, and when"),
   "shares.create": c("clients", shares.create, "Make a review link and get its address (url). who: \"link\" (anyone with the address) is direct; who: \"invited\" emails each person, so it's an ask", {
     askWhen: (a) => (a.who === "invited" ? "Each person invited gets an email with the link." : null),
     quiet: ["Review link"], // a link nobody has been sent reaches no one until the owner pastes it somewhere
   }),
-  "shares.update": c("clients", shares.update, "Change a review link's access (tightening is direct; loosening is an ask)", { outside: shareLoosens }),
+  "shares.update": c("clients", shares.update, "Change a review link's access (tightening is direct; loosening is an ask). notifyDownloads switches the owner's download notices for the link on or off", { outside: shareLoosens }),
   "shares.setOff": c("clients", shares.setOff, "Turn a review link off, or back on"),
   "shares.addMember": ask("clients", shares.addMember, "Add someone to a review link", "They get an email with the link."),
   "shares.resendInvite": ask("clients", shares.resendInvite, "Send a review link's email again", "They get the email again."),
   "shares.removeMember": ask("clients", shares.removeMember, "Take someone off a review link", "They lose the cuts at once."),
-  "shares.remove": c("clients", shares.remove, "Delete a review link for good (it stops working for everyone; direct, as the owner asked on Dec 9)"),
+  "shares.remove": c("clients", shares.remove, "Delete a review link for good (it stops working for everyone, and its activity and download records go with it; direct, as the owner asked on Dec 9)"),
   "briefs.settings": r("clients", briefs.settings, "The kickoff brief's questions"),
   "briefs.forProject": r("clients", briefs.forProject, "A project's kickoff brief"),
   "briefs.forEstimate": r("clients", briefs.forEstimate, "A kickoff brief's answers for an estimate"),

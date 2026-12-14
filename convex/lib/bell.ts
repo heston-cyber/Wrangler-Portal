@@ -38,9 +38,9 @@ export const EMAIL_TO_BELL: Record<string, BellKind> = {
   "ws-owner-signed": "contracts", "ws-owner-all_signed": "contracts", "ws-owner-locked": "contracts",
   "owner-paid": "payments", "subscription-failed-owner": "payments", "footage_kept": "payments", "footage_renewal": "payments", "footage_ended": "payments",
   "vendor_invoice": "vendors", "vendor_payout_posted": "vendors", "vendor_payout_failed": "vendors", "booking_accepted": "vendors", "booking_declined": "vendors", "vendor_w9": "vendors", "briefing_read": "vendors",
-  "alert": "notes", "testimonial": "notes", "brief_answered": "notes",
+  "alert": "notes", "download": "notes", "testimonial": "notes", "brief_answered": "notes",
   "message_owner": "messages", "client_add_request": "messages", "call_booked_owner": "messages", "call_cancelled_owner": "messages", "call_moved_owner": "messages", "shoot_confirmed": "messages",
-  "files_uploaded": "uploads",
+  "files_uploaded": "uploads", "download_final": "uploads",
   "site_watch_urgent": "sitewatch",
 };
 
@@ -49,7 +49,8 @@ export function bellLink(text: string, site: string): string | null {
   for (const m of text.matchAll(/https?:\/\/[^\s<>"')]+/g)) {
     try {
       const u = new URL(m[0]);
-      if (u.origin === new URL(site).origin) return `${u.pathname}${u.search}${u.hash}` || "/";
+      // Dec 14 (step 9 review M2): never a path that starts "//" (a browser reads that as another site's address).
+      if (u.origin === new URL(site).origin && !u.pathname.startsWith("//")) return `${u.pathname}${u.search}${u.hash}` || "/";
     } catch { /* not a link */ }
   }
   return null;

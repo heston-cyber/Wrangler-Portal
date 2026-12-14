@@ -138,6 +138,7 @@ export const liveCleanupDb = internalMutation({
       for (const s of (await ctx.db.query("shares").collect()).filter((s) => s.videoId === vid._id)) {
         for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) await ctx.db.delete(m._id);
         for (const a of await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) await ctx.db.delete(a._id);
+        for (const d of await ctx.db.query("downloads").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) await ctx.db.delete(d._id);
         await ctx.db.delete(s._id); shares++;
       }
       await removeVideoAndFiles(ctx, vid._id); videos++;
