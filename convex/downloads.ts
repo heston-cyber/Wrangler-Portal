@@ -8,7 +8,7 @@
 //     with its own switch in Settings › Notifications), once per sitting, 10 minutes after the last download. Each
 //     review link has its own switch (shares.notifyDownloads).
 //   - The owner's and the team's own downloads are kept, never counted and never announced.
-import { internalAction, internalMutation, internalQuery, query } from "./lib/functions";
+import { focusBusiness, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -55,6 +55,7 @@ export const recordFinal = internalMutation({
   handler: async (ctx, a) => {
     const p = await ctx.db.get(a.projectId);
     if (!p) return null;
+    focusBusiness(ctx, p.businessId); // a client of two businesses: this row and its notice are this project's business's
     return await addDownload(ctx, { ...(await finalRow(ctx, p, a)) }, FINALS_NOTIFY);
   },
 });

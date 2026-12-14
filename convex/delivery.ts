@@ -400,6 +400,7 @@ export const downloaded = mutation({
     if (!f.download) return null;
     const p = await ctx.db.get(f.projectId);
     if (!p) return null;
+    focusBusiness(ctx, p.businessId); // a client of two businesses: this row and its notice are this project's business's
     await addDownload(ctx, await finalRow(ctx, p, { fileKey: f.x._id, name: f.x.name, ...(f.x.source === "version" && f.x.versionId ? { versionId: f.x.versionId } : {}), ...f.by }), FINALS_NOTIFY);
     return null;
   },

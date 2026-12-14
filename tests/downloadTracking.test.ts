@@ -235,6 +235,16 @@ test("T9.5 final files: the project's files and the delivery page, a client and 
   await w.heston.action(api.projects.deliveryLink, { fileId: hero }); // the owner's own copy: not counted
   await expect(w.sam.action(api.projects.deliveryLink, { fileId: hero })).rejects.toThrow();
   await expect(w.boss.action(api.projects.deliveryLink, { fileId: hero })).rejects.toThrow();
+  // Jo is a client of the other business too: her download still lands in this one (and books its notice).
+  await w.t.run(async (ctx) => {
+    const jo = (await ctx.db.query("users").collect()).find((u) => u.email === "jo@harbor.example")!._id;
+    await ctx.db.insert("memberships", { businessId: ids.B, email: "jo@harbor.example", userId: jo, role: "client", createdAt: 0 });
+    const s = (await ctx.db.query("shares").collect()).find((x) => x.token === "tok-proj-1")!._id;
+    await ctx.db.insert("shareMembers", { businessId: w.A, shareId: s, email: "jo@harbor.example", addedAt: 0 });
+  });
+  await w.jo.action(api.projects.deliveryLink, { fileId: hero });
+  expect((await rows()).filter((r) => r.who === "Jo · jo@harbor.example").map((r) => [r.businessId, r.notifiedAt === undefined])).toEqual([[w.A, true]]);
+  await w.t.run(async (ctx) => { for (const r of await ctx.db.query("downloads").collect()) if (r.who.startsWith("Jo ")) await ctx.db.delete(r._id); });
   const p1 = await w.heston.query(api.downloads.forProject, { projectId: w.p });
   expect(p1).toMatchObject({ downloads: 2, people: 1 });
   expect(p1.rows.map((r) => [r.who, r.what, r.name])).toEqual([["Maya Brooks · maya@harbor.example", "final", "BrandFilm_v2.mp4"], ["Maya Brooks · maya@harbor.example", "final", "Hero.mp4"]]);
@@ -262,6 +272,7 @@ test("T9.5 final files: the project's files and the delivery page, a client and 
   const n0 = (await rows()).length;
   await later(async () => {
     await w.maya.mutation(api.delivery.downloaded, { assetId: final });
+    await w.jo.mutation(api.delivery.downloaded, { assetId: final }); // a client of two businesses
     await w.heston.mutation(api.delivery.downloaded, { assetId: final }); // the owner's own: kept, not counted
     // A shared link: with downloads on it counts (nobody on it has a name); with downloads off, or outside what it shares, nothing.
     const open = await w.maya.mutation(api.delivery.makeLink, { deliveryId, downloads: true });
@@ -276,11 +287,11 @@ test("T9.5 final files: the project's files and the delivery page, a client and 
   });
   const added = (await rows()).slice(n0);
   expect(added.map((r) => [r.viewer, r.who, r.name, r.businessId === w.A])).toEqual([
-    ["client", "Maya Brooks · maya@harbor.example", "Final.mp4", true], ["owner", "Heston", "Final.mp4", true], ["guest", "Someone with a shared link", "a.jpg", true],
+    ["client", "Maya Brooks · maya@harbor.example", "Final.mp4", true], ["client", "Jo · jo@harbor.example", "Final.mp4", true], ["owner", "Heston", "Final.mp4", true], ["guest", "Someone with a shared link", "a.jpg", true],
   ]);
-  expect((await w.heston.query(api.downloads.forProject, { projectId: w.p })).downloads).toBe(4);
+  expect((await w.heston.query(api.downloads.forProject, { projectId: w.p })).downloads).toBe(5);
   // Booked by the downloads themselves: one email for the sitting.
-  expect(mails.map((m) => [m.to, m.subject])).toEqual([["heston@wranglerproductions.com", "Maya Brooks · maya@harbor.example and 1 more downloaded 2 files: 26127 Launch"]]);
+  expect(mails.map((m) => [m.to, m.subject])).toEqual([["heston@wranglerproductions.com", "Maya Brooks · maya@harbor.example and 2 more downloaded 3 files: 26127 Launch"]]);
   expect(mails[0].text).toContain(`${SITE_URL}/delivery/${w.p}`);
 });
 
