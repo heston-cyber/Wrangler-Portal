@@ -453,6 +453,11 @@ test("T9.12 (review) the delivery page's Download: a link switched off, an ended
   const final = (await w.heston.query(api.delivery.get, { projectId: w.p }))!.delivery!.items[0].assets[0]._id as Id<"deliveryAssets">;
   const link = await w.maya.mutation(api.delivery.makeLink, { deliveryId, downloads: true });
   const linkId = (await w.t.run((ctx) => ctx.db.query("deliveryLinks").first()))!._id;
+  // Second review N2: the owner looking at the client's link while signed in is the owner side: kept, not counted, nobody told.
+  await w.heston.mutation(api.delivery.downloaded, { assetId: final, token: link.token });
+  expect((await rows()).map((r) => [r.viewer, r.who, r.counts, r.notifiedAt !== undefined])).toEqual([["owner", "Heston", false, true]]);
+  expect(await jobs(w)).toBe(0);
+  await w.t.run(async (ctx) => { for (const r of await ctx.db.query("downloads").collect()) await ctx.db.delete(r._id); });
   await w.maya.mutation(api.delivery.setLink, { linkId, on: false });
   await expect(w.t.mutation(api.delivery.downloaded, { assetId: final, token: link.token })).rejects.toThrow(/isn't available/);
   await w.maya.mutation(api.delivery.setLink, { linkId, on: true });
@@ -462,4 +467,33 @@ test("T9.12 (review) the delivery page's Download: a link switched off, an ended
   await expect(w.t.mutation(api.delivery.downloaded, { assetId: final, token: link.token })).rejects.toThrow(/isn't available/);
   await expect(w.maya.mutation(api.delivery.downloaded, { assetId: final })).rejects.toThrow(/isn't available/);
   expect(await rows()).toHaveLength(0);
+});
+
+test("T9.13 (second review N1, N3) a download that lands while the notice is being sent gets its own; a sitting that never pauses is told after an hour", async () => {
+  const { w, ids, share, rows, age } = await setup();
+  const { shareId, token } = await share();
+  await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token) });
+  await age(11);
+  const before = await jobs(w);
+  // Lee downloads at the very moment Pat's notice is going out.
+  const real = globalThis.fetch;
+  let once = false;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).includes("api.resend.com") && !once) { once = true; await w.t.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Lee", "gk-lee") }); }
+    return real(input as never, init);
+  });
+  expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 1, downloads: 1 });
+  expect(mails.map((m) => m.subject)).toEqual(["Pat (guest) downloaded Brand Film v2 · Original"]);
+  // Lee's is still waiting, and a notice is booked for it (it booked none itself: Pat's was still in hand).
+  expect((await rows()).map((r) => [r.who, r.notifiedAt !== undefined])).toEqual([["Pat (guest)", true], ["Lee (guest)", false]]);
+  expect(await jobs(w)).toBe(before + 1);
+  await age(11);
+  expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 1, downloads: 1 });
+  expect(mails[1].subject).toBe("Lee (guest) downloaded Brand Film v2 · Original");
+  expect(await jobs(w)).toBe(before + 1); // nothing left waiting, nothing more booked
+  // A sitting still going (the newest is 3 minutes old) waits; one that began over an hour ago is told anyway.
+  await w.t.action(api.library.downloadLink, { versionId: ids.v1, share: guest(token, "Kim", "gk-kim") });
+  await age(3);
+  expect(await w.t.action(internal.downloads.notify, { shareId })).toMatchObject({ sent: 0, reason: "still downloading" });
+  expect(await w.t.action(internal.downloads.notify, { shareId, since: Date.now() - 61 * 60_000 })).toMatchObject({ sent: 1, downloads: 1 });
 });

@@ -13,7 +13,7 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireAll, requireSignedIn } from "./lib/access";
+import { requireAll, requireSignedIn, viewerOf } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
@@ -371,8 +371,11 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
     const l = await linkByToken(ctx, a.token);
     if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
     focusBusiness(ctx, d.businessId);
-    // A shared link has no names: everyone on it is "someone with the link" (Dec 14, step 9).
-    return { x, projectId: p._id, businessId: d.businessId ?? null, download: l.link.downloads, by: { viewer: "guest", who: "Someone with a shared link", whoKey: `dl:${l.link._id}` } };
+    // Second review N2: the owner or the team looking at a client's link while signed in is the owner side (kept,
+    // never counted or announced). Anyone else on a shared link has no name: "someone with the link" (Dec 14, step 9).
+    const me = await viewerOf(ctx as QueryCtx);
+    const staff = (me.kind === "owner" || me.kind === "team") && me.businessId === (d.businessId ?? (await defaultBusiness(ctx as QueryCtx))?._id ?? null) ? me : null;
+    return { x, projectId: p._id, businessId: d.businessId ?? null, download: l.link.downloads, by: staff ? { viewer: "owner", who: staff.name, whoKey: "owner" } : { viewer: "guest", who: "Someone with a shared link", whoKey: `dl:${l.link._id}` } };
   }
   let owner: { name: string } | null = null;
   try { owner = await requireAll(ctx as QueryCtx, "projects"); } catch { owner = null; }

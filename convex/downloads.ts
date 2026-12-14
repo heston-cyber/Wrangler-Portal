@@ -154,9 +154,18 @@ export const notifyData = internalQuery({
   },
 });
 
+/** Marks a sitting as told. Second review N1: a download that landed while the notice was being sent saw a job
+ *  already booked and booked none of its own, so the check is made again here, in the same step as the marking
+ *  (this and addDownload can't both miss each other): anything still waiting gets its own notice. */
 export const markNotified = internalMutation({
-  args: { ids: v.array(v.id("downloads")) },
-  handler: async (ctx, { ids }) => { const now = Date.now(); for (const id of ids) if (await ctx.db.get(id)) await ctx.db.patch(id, { notifiedAt: now }); },
+  args: { ids: v.array(v.id("downloads")), ...groupArgs },
+  handler: async (ctx, { ids, ...g }) => {
+    const now = Date.now();
+    for (const id of ids) if (await ctx.db.get(id)) await ctx.db.patch(id, { notifiedAt: now });
+    const left = await pendingOf(ctx, g);
+    if (left.length) await ctx.scheduler.runAfter(Math.max(0, left[0].at + DOWNLOAD_DELAY_MS - now), internal.downloads.notify, g);
+    return left.length;
+  },
 });
 
 /** A sitting that never pauses is told after this long anyway. */
@@ -166,16 +175,19 @@ const LONGEST_SITTING_MS = 60 * 60_000;
  *  10 minutes after the newest (one job per sitting; review M3). The bell hears even when the email is switched off
  *  (D146), as with every email to the owner. If the email can't be sent it tries twice more, then lets the bell stand. */
 export const notify = internalAction({
-  args: { ...groupArgs, attempt: v.optional(v.number()) },
-  handler: async (ctx, { attempt, ...a }): Promise<{ sent: number; reason?: string; downloads?: number }> => {
+  args: { ...groupArgs, attempt: v.optional(v.number()), since: v.optional(v.number()) },
+  handler: async (ctx, { attempt, since, ...a }): Promise<{ sent: number; reason?: string; downloads?: number }> => {
     const d = await ctx.runQuery(internal.downloads.notifyData, a);
     if (!d) return { sent: 0, reason: "nothing new" };
+    // When this sitting began: carried from run to run (second review N3), so a sitting that never pauses is still
+    // told after an hour however many downloads it holds.
+    const began = Math.min(since ?? d.oldest, d.oldest);
     const wait = d.newest + DOWNLOAD_DELAY_MS - Date.now();
-    if (wait > 5_000 && Date.now() - d.oldest < LONGEST_SITTING_MS) {
-      await ctx.scheduler.runAfter(wait, internal.downloads.notify, a);
+    if (wait > 5_000 && Date.now() - began < LONGEST_SITTING_MS) {
+      await ctx.scheduler.runAfter(wait, internal.downloads.notify, { ...a, since: began });
       return { sent: 0, reason: "still downloading" };
     }
-    if (d.off) { await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids }); return { sent: 0, reason: "switched off on the link", downloads: d.ids.length }; }
+    if (d.off) { await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids, ...a }); return { sent: 0, reason: "switched off on the link", downloads: d.ids.length }; }
     const m = ownerDownloadMail(d.brand, { lines: d.lines, where: d.where, final: d.final, link: `${SITE()}${d.link}` });
     let r: string;
     try {
@@ -183,11 +195,11 @@ export const notify = internalAction({
       r = await deliverOnce(ctx, `download:${a.shareId ?? a.projectId}:${d.last}`, d.final ? "download_final" : "download", d.owner, m, d.brand.replyTo, d.businessId, { link: d.link, projectId: d.projectId });
     } catch (e) {
       console.error("download notice", String((e as Error).message).slice(0, 120));
-      if ((attempt ?? 0) < 2) { await ctx.scheduler.runAfter(DOWNLOAD_DELAY_MS, internal.downloads.notify, { ...a, attempt: (attempt ?? 0) + 1 }); return { sent: 0, reason: "email failed, trying again", downloads: d.ids.length }; }
-      await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids });
+      if ((attempt ?? 0) < 2) { await ctx.scheduler.runAfter(DOWNLOAD_DELAY_MS, internal.downloads.notify, { ...a, attempt: (attempt ?? 0) + 1, since: began }); return { sent: 0, reason: "email failed, trying again", downloads: d.ids.length }; }
+      await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids, ...a });
       return { sent: 0, reason: "email failed", downloads: d.ids.length };
     }
-    await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids });
+    await ctx.runMutation(internal.downloads.markNotified, { ids: d.ids, ...a });
     return { sent: r === "sent" || r === "held" ? 1 : 0, ...(r === "off" ? { reason: "switched off" } : {}), downloads: d.ids.length };
   },
 });

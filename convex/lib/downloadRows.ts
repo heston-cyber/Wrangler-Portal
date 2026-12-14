@@ -42,9 +42,10 @@ export async function addDownload(ctx: MutationCtx, row: NewRow, tell: boolean):
     // At most 120 an hour per person, and (review M3: a guest picks their own browser key, so "per person" alone
     // can be walked around) 600 an hour through one link or for one project's final files. Quietly dropped past
     // that; the owner side's own aren't limited.
+    // The link's count first (second review N4): past it, a made-up browser key doesn't even leave a counter behind.
     try {
-      await bump(ctx, "downloads", row.whoKey);
       await bump(ctx, "downloadsGroup", row.shareId ? `s:${row.shareId}` : `p:${row.projectId}`);
+      await bump(ctx, "downloads", row.whoKey);
     } catch { return null; }
   }
   const announce = counts && tell && !!group;
