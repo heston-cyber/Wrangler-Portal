@@ -502,7 +502,7 @@ describe("R7: the step 7 review", () => {
       for (let i = 0; i < N; i++) await repath(`/clients/harbor/work ${i}`, `/clients/harbor/job ${i}`);
       return seen;
     });
-    expect(reads).toEqual({ dropFiles: 2 * N, versions: 1, deliveryFiles: 1, deliveryAssets: 1, testimonials: 1 });
+    expect(reads).toEqual({ dropFiles: 2 * N, deliveryFiles: 2 * N, deliveryAssets: 2 * N, versions: 1, testimonials: 1 }); // the big tables by a range under each folder; the rest once
     // The rename itself: everything under the client follows.
     await fo([["/Clients/Harbour", "id:c"]], ["/Clients/Harbor"]);
     const after = await t.run(async (ctx) => ({

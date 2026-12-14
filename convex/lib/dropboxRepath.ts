@@ -6,16 +6,21 @@
 // Dec 14 (step 7 review M3): it used to read five whole tables each time, once per project under a renamed client,
 // which could run a sync past what one step may read and stop every import. Now the drop list (the big one: a row for
 // every file Dropbox has reported) is read by its path index, only the rows under the folder; the versions that came
-// from Dropbox (by their own index, so browser uploads aren't read) and the three small tables of final files are read
-// once per step however many folders moved in it. A very large folder is finished in further steps.
+// from Dropbox (by their own index, so browser uploads aren't read) and saved testimonials are read once per step
+// however many folders moved in it, and final files and delivery files by a range under the folder. A very large
+// folder is finished in further steps.
 // A version is found by its own path, not through the drop row: a render saved again over the same file leaves the
 // earlier version with no row of its own, and its original must still follow the folder.
 import { internal } from "../_generated/api";
 import type { Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
-const SMALL = ["versions", "deliveryFiles", "deliveryAssets", "testimonials"] as const;
+// Read once per step: versions from Dropbox (they keep Dropbox's capitals, so no lower-case range finds them) and saved
+// testimonials (a handful, also with capitals). Final files and delivery files keep lower-case paths and are read by a
+// range under the folder (second review N-L2: a delivery can hold 2,000 files).
+const SMALL = ["versions", "testimonials"] as const;
 type Small = (typeof SMALL)[number];
+const RANGED = ["deliveryFiles", "deliveryAssets"] as const;
 /** Drop rows moved in one step; a folder holding more is finished by dropbox.repathMore. */
 export const REPATH_BATCH = 1500;
 /** Everything at `folder/…` in an index on a lower-case path ("0" is the character right after "/"). */
@@ -47,6 +52,15 @@ export function repather(ctx: MutationCtx): Repath {
       n++;
     }
     if (rows.length === REPATH_BATCH) await ctx.scheduler.runAfter(0, internal.dropbox.repathMore, { from: oldLower, to: newLower });
+    for (const t of RANGED) {
+      const under = t === "deliveryFiles"
+        ? await ctx.db.query("deliveryFiles").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).collect()
+        : await ctx.db.query("deliveryAssets").withIndex("by_dropbox_path", (q) => q.gte("dropboxPath", r.from).lt("dropboxPath", r.to)).collect();
+      for (const row of under) {
+        const to = swap(row.dropboxPath);
+        if (to) { await ctx.db.patch(row._id as never, { dropboxPath: to.toLowerCase() } as never); n++; }
+      }
+    }
     for (const t of SMALL) {
       for (const row of await small(t)) {
         const to = swap(row.dropboxPath);

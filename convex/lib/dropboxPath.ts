@@ -84,12 +84,16 @@ export function splitJob(folder: string): { jobNumber?: string; name: string } {
 
 // Does a project folder name refer to this project? Matches "Name", "26122 Name", "26122_Name" or just "26122".
 export function projectMatches(folder: string, p: { name: string; jobNumber?: string }) {
-  const f = folder.trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ");
-  const n = p.name.trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ");
-  if (f === n) return true;
+  const norm = (x: string) => x.normalize("NFC").trim().toLowerCase().replace(/[\s_\-–—.]+/g, " ").trim();
+  const f = norm(folder);
+  // Dec 14 (second review N-M2): the name as a folder can hold it counts too ("Recap: Day 2" is the folder
+  // "Recap- Day 2"), so a folder made by hand from where-to-render, or seen before the portal links its own new
+  // folder, finds the project instead of making a second one.
+  const names = [...new Set([norm(p.name), norm(safeFolderName(p.name))])];
+  if (names.includes(f)) return true;
   if (p.jobNumber) {
     const j = p.jobNumber.toLowerCase();
-    if (f === j || f === `${j} ${n}`) return true;
+    if (f === j || names.some((n) => f === `${j} ${n}`)) return true;
   }
   return false;
 }

@@ -199,7 +199,7 @@ export default defineSchema({
     versionId: v.optional(v.id("versions")),
     note: v.optional(v.string()),          // "ProRes 422 HQ", "From the site"
     createdAt: v.number(),
-  }).index("by_project", ["projectId", "createdAt"]),
+  }).index("by_project", ["projectId", "createdAt"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: stored paths follow a moved folder by range
 
   videos: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -1808,7 +1808,7 @@ export default defineSchema({
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]),
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: as deliveryFiles
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
