@@ -109,3 +109,11 @@ describe("TB4 the owner's bar", () => {
     expect(ownerItems(true, { hidden: ["review"], tabs: ["review"] } as never).tabs.map((x) => x.label)).toEqual(["Dashboard", "Review"]);
   });
 });
+
+describe("TB5 the pill fits its tabs", () => {
+  it("each tab keeps 68px (four make the frame's 290px pill); the pill is as wide as its tabs, never wider than the screen", () => {
+    const css = readFileSync("src/newlook.css", "utf8");
+    expect(css).toContain(".wp-tabbar { width: max-content; max-width: calc(100vw - 24px);");
+    expect(css).toContain(".wp-tab { flex: 0 1 68px; width: 68px; min-width: 0; white-space: nowrap; }");
+  });
+});
