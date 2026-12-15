@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { BrandImg } from "../../../ui/BrandImg";
 import { Spinner } from "../../../ui/kit";
 import { Icon } from "../../../ui/Icon";
-import smear from "../../../assets/portal/light-smear.jpg";
 import { CONVEX_SITE } from "../lib/client";
 
 type Result = { match: true; label: string; title: string; completed: string; signers: string[] } | { match: false } | { error: string };
@@ -33,7 +32,6 @@ export default function VerifyPage() {
   };
   return (
     <div className="wsx">
-      <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>
       <header className="wsx-top"><BrandImg name="wordmark" alt="WranglerPortal" /><span className="wsx-secure"><Icon name="lock" size={14} />Wrangler Sign</span></header>
       <main className="wsx-main">
         <div className="wsx-card glass">

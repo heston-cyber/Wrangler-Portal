@@ -17,8 +17,6 @@ import { Icon } from "../../ui/Icon";
 import { Avatar, Button, Spinner } from "../../ui/wp";
 import { Menu, MenuItem } from "../../ui/kit";
 import { linkProps } from "../../lib/router";
-import smear from "../../assets/portal/light-smear.jpg";
-import softblob from "../../assets/portal/light-softblob.jpg";
 import { clockOf, sheetDay } from "../../../convex/lib/callSheet";
 import { SheetReader } from "../production/SheetReader";
 import { errText } from "../docs/pages/common";
@@ -50,7 +48,6 @@ export default function GuestApp({ token }: { token: string | null }) {
 function Center({ children, biz = null }: { children: React.ReactNode; biz?: Biz | null }) {
   return (
     <div className="wsx gst">
-      <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>
       <header className="wsx-top"><BrandImg name="wordmark" alt={biz?.name ?? "WranglerPortal"} logo={biz?.logo} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure sign-in</span></header>
       <main className="wsx-main">{children}</main>
       <footer className="wsx-foot">{legalLine(biz)} · Questions? Reply to the email that brought you here.</footer>
@@ -137,7 +134,6 @@ function Page({ me, children, back, switcher }: { me: Me; children: React.ReactN
   const out = () => void signOut();
   return (
     <div className="gst-page">
-      <div className="wp-light back" aria-hidden><i style={{ backgroundImage: `url(${softblob})` }} /></div>
       <header className="gst-top">
         <span className="gst-brand"><a {...linkProps("/guest")} aria-label="Your call sheets"><BrandImg name="wordmark" alt="WranglerPortal" /></a>{switcher && <span className="gst-wide">{switcher}</span>}</span>
         <span className="gst-who gst-wide">{back && <a {...linkProps("/guest")} className="gst-backlink">All your call sheets</a>}<span>{me.name ?? me.email} · Guest</span><button type="button" className="wp-link" onClick={out}>Sign out</button></span>

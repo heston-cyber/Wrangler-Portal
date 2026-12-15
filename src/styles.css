@@ -209,7 +209,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 /* ---------- popover menus, dialogs, toasts ---------- */
 .menu {
   position: fixed; z-index: 100; min-width: 200px; padding: 6px; border-radius: 14px;
-  background: var(--surface-float); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+  background: var(--surface-float);
   box-shadow: var(--shadow-float); animation: pop var(--dur-fast) var(--ease-out);
 }
 .menu .sep { height: 1px; background: var(--border-hairline); margin: 6px 4px; }
@@ -241,7 +241,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .toast {
   position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 120;
   padding: 10px 16px; border-radius: var(--radius-pill); font-size: 13.5px;
-  background: var(--fill-glass-strong); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+  background: var(--fill-glass-strong);
   box-shadow: var(--shadow-float); animation: pop var(--dur-base) var(--ease-out); white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis;
 }
 
@@ -347,7 +347,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .card .media { position: relative; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-media); aspect-ratio: 16 / 9; }
 .card .media img { width: 100%; height: 100%; object-fit: cover; transition: transform 600ms var(--ease-out); }
 .card:hover .media img { transform: scale(1.025); }
-.card .media .chip { position: absolute; right: 8px; bottom: 8px; background: rgba(3, 1, 4, .7); color: var(--wp-cream); backdrop-filter: var(--blur-glass); }
+.card .media .chip { position: absolute; right: 8px; bottom: 8px; background: rgba(3, 1, 4, .7); color: var(--wp-cream); }
 .card .media .chip.st { left: 8px; right: auto; }
 .card .ct { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; font-weight: 500; }
 .card .ct b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -418,7 +418,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
    over the video (useOverlayControls). It stays up while its settings menu is open or keyboard focus is on it. */
 .vctl {
   position: absolute; left: 50%; bottom: 16px; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 6px;
-  border-radius: 18px; background: var(--fill-glass); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+  border-radius: 18px; background: var(--fill-glass);
   box-shadow: var(--shadow-float), inset 0 0 0 1px var(--border-hairline);
   opacity: 0; transform: translate(-50%, 6px); pointer-events: none;
   transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
@@ -438,7 +438,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .composer-zone { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; padding: 12px 0 12px; position: relative; z-index: 5; }
 .composer {
   width: min(680px, 100%); display: flex; align-items: flex-end; gap: 6px; padding: 6px; border-radius: 22px;
-  background: var(--fill-glass); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--shadow-float);
+  background: var(--fill-glass); box-shadow: var(--shadow-float);
 }
 .composer textarea {
   flex: 1; min-width: 0; width: 0; border: 0; background: transparent; resize: none; color: var(--text-primary);
@@ -458,7 +458,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .composer .tool { width: 34px; height: 34px; border-radius: 12px; }
 .drawbar {
   display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: var(--radius-pill); flex-wrap: wrap; justify-content: center;
-  background: var(--fill-glass); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--shadow-float);
+  background: var(--fill-glass); box-shadow: var(--shadow-float);
 }
 .drawbar .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .35); margin: 0 2px; }
 .drawbar .sw.on { box-shadow: 0 0 0 2px var(--surface-float), 0 0 0 4px var(--accent); }
@@ -647,7 +647,7 @@ button.tcpill:hover, .composer .target:hover { background: var(--surface-inset);
 /* note box */
 .composer.rect {
   width: min(680px, 100%); display: grid; gap: 10px; align-items: stretch; padding: 14px 16px 12px;
-  background: var(--surface-block); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: inset 0 0 0 1px var(--border-faint); border-radius: 22px;
+  background: var(--surface-block); box-shadow: inset 0 0 0 1px var(--border-faint); border-radius: 22px;
 }
 .composer .rbold { font-size: 24px; }
 .composer .cinput { display: flex; align-items: flex-end; gap: 6px; padding: 4px 4px 4px 12px; border-radius: 14px; background: var(--surface-inset); box-shadow: inset 0 0 0 1px var(--border-hairline); }
@@ -877,7 +877,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .vline > .vmenu { flex: none; margin-right: 10px; }
 .cardwrap { position: relative; }
 .cardwrap .cardmenu { position: absolute; top: 8px; right: 8px; }
-.cardwrap .cardmenu .icon-btn { background: rgba(3, 1, 4, .6); color: var(--wp-cream); backdrop-filter: var(--blur-glass); }
+.cardwrap .cardmenu .icon-btn { background: rgba(3, 1, 4, .6); color: var(--wp-cream); }
 .vrow .pname { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vrow .details { display: flex; align-items: center; justify-content: flex-end; gap: 6px 14px; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 0; }
 .vrow .details .dt { white-space: nowrap; }
@@ -958,7 +958,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .cardwrap .cardsel { position: absolute; top: 8px; left: 8px; z-index: 1; }
 .cardwrap .cardsel .selbox { margin: 0; }
 .cardwrap.picked .card { box-shadow: inset 0 0 0 2px var(--accent); }
-.selbar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 14px; margin: 12px 24px 0; padding: 10px 14px; border-radius: 14px; background: var(--surface-float); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: 0 8px 30px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--border-hairline); }
+.selbar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 14px; margin: 12px 24px 0; padding: 10px 14px; border-radius: 14px; background: var(--surface-float); box-shadow: 0 8px 30px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--border-hairline); }
 .selbar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 @media (max-width: 560px) { .selbar { flex-wrap: wrap; margin: 12px 10px 0; } .selbar .right { margin-left: 0; width: 100%; } }
 .selbar .rbold { font-size: 15px; }
@@ -1170,7 +1170,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .ws-thbtn:hover { color: var(--text-primary); }
 /* B2: the signing page sits on the document's backdrop; pages are rounded cards in front of it */
 .wsx-look .wsx-sheet { border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.25), 0 1px 3px rgba(0,0,0,.2); }
-.wsx-look .wsx-hint, .wsx-look .ws-pagenum { background: var(--fill-glass-strong); color: var(--text-primary); padding: 3px 10px; border-radius: var(--radius-pill); justify-self: center; backdrop-filter: blur(8px); }
+.wsx-look .wsx-hint, .wsx-look .ws-pagenum { background: var(--fill-glass-strong); color: var(--text-primary); padding: 3px 10px; border-radius: var(--radius-pill); justify-self: center; }
 .wsx-look .wsx-hint { width: fit-content; margin: 0 auto; }
 
 /* ---------- The doc builder (B2) ---------- */

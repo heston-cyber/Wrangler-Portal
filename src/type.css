@@ -59,29 +59,3 @@
    frame fills Figma (cover, centred): smaller windows see the whole scene smaller, not a crop of a 1440-wide one (Heston,
    Nov 5, 18:24). Desktop has no foreground layer; the phone keeps its rocks and plants. The black-hole sign-in, the share
    gate and the signing curtain keep their own background. Another business's colours keep the old light. */
-:root:not([data-brand]) .wp-light.back,
-:root:not([data-brand]) .wp-light.client:not(.curtain) {
-  background-color: var(--surface-base);
-  background-image: url("/bg/cactus-desktop-2.jpg");
-  background-image: image-set(url("/bg/cactus-desktop-2.webp") type("image/webp"), url("/bg/cactus-desktop-2.jpg") type("image/jpeg"));
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  /* Heston (Nov 5, 19:55): locked while scrolling. A phone browser's address bar shrinks as you scroll, which changed the
-     window's height and so rescaled and moved the scene. It is now sized to the tallest window (the bar fully tucked
-     away), so it never moves; with the bar showing, the bottom sliver sits under the browser's own bar. */
-  bottom: auto;
-  height: 100vh;
-  height: 100lvh;
-}
-:root:not([data-brand]) .wp-light.back > i,
-:root:not([data-brand]) .wp-light.client:not(.curtain) > i { display: none; }
-@media (max-width: 820px) {
-  :root:not([data-brand]) .wp-light.back,
-  :root:not([data-brand]) .wp-light.client:not(.curtain) {
-    background-image: url("/bg/cactus-phone-2.jpg");
-    background-image: image-set(url("/bg/cactus-phone-2.webp") type("image/webp"), url("/bg/cactus-phone-2.jpg") type("image/jpeg"));
-    /* Heston (Nov 5, 19:20): the horizon sits where Figma has it (about 80% down); a screen shorter than the 844 frame loses sky at the top, not ground */
-    background-position: center bottom;
-  }
-}

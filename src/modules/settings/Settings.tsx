@@ -19,7 +19,6 @@ import { SectionMenu, sectionOf, SettingsFrame, SetHead, type SectionKey } from 
 import { PortalConnectorPanel } from "./PortalConnector";
 import Register from "../review/Register";
 import wpLogo from "../../assets/d1/wp-logo.png";
-import lightElbow from "../../assets/portal/light-elbow.jpg";
 import { ago } from "../../lib/format";
 import { DropboxSettings } from "./DropboxSettings";
 import { PaymentsSettings } from "./PaymentsSettings";
@@ -272,7 +271,6 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
         <div className="wp-bizprev">
           <span className="wp-label">Preview · client Home</span>
           <div className="frame" style={{ ["--pv-accent" as string]: hex(f.accent) ? f.accent : "var(--accent)", ["--pv-bg" as string]: hex(f.background) ? f.background : "var(--surface-base)" }} aria-hidden>
-            <img className="light" src={lightElbow} alt="" />
             <span className="side"><span className="logo">{cur.logoUrl ? <img src={cur.logoUrl} alt="" /> : <><i className="rec" /><img src={wpLogo} alt="" /></>}</span></span>
             <span className="main"><b>Two things need you.</b><i /><i /><i /></span>
           </div>

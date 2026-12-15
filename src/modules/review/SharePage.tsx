@@ -17,7 +17,6 @@ import { guestKey, readGuestName, readPasscode, ViewerCtx, writeGuestName, write
 import SignIn, { SystemPage } from "../../shell/SignIn";
 import { Button, ButtonLink, EmptyState } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import elbow from "../../assets/portal/light-elbow.jpg";
 import VideoPage from "./VideoPage";
 import { errText } from "../../lib/errText";
 
@@ -129,7 +128,6 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const sizeOf = (fs: Array<{ bytes: number | null }>) => (fs.every((f) => f.bytes) ? bytesText(fs.reduce((a, f) => a + (f.bytes ?? 0), 0)) : null);
   return (
     <div className={`sharelist wp-sharelist${inShell ? " inshell" : ""}`}>
-      {!inShell && <div className="wp-light client" aria-hidden><i style={{ backgroundImage: `url(${elbow})` }} /></div>}
       <div className="inner">
         {!inShell && <div className="shead">
           <a {...linkProps(viewer.home)} aria-label="Home" className="wp-homelink"><BrandImg name="wordmark" className="logo" alt={ok.from} logo={ok.logo} /></a>

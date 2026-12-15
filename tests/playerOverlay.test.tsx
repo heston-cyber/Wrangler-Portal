@@ -78,7 +78,7 @@ describe("where the controls are", () => {
   it("V2 the styles: hidden until shown; kept up by the open menu or keyboard focus; fade only with Reduce Motion", () => {
     const css = readFileSync("src/styles.css", "utf8");
     expect(css).toMatch(/\.vctl \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
-    expect(css).toMatch(/\.vctl \{[^}]*backdrop-filter: var\(--blur-glass\)/);
+    expect(css).not.toMatch(/backdrop-filter/); // R7: no frosted glass in the new look
     expect(css).toContain('.stage.ctl-on .vctl, .vctl:has(:focus-visible), .vctl:has([aria-expanded="true"]) { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }');
     expect(css).toContain("@media (prefers-reduced-motion: reduce) { .vctl { transition: opacity 80ms linear;");
     expect(readFileSync("src/modules/review/player/useOverlayControls.ts", "utf8")).toContain('"(hover: hover) and (pointer: fine)"');

@@ -139,12 +139,11 @@ body { font-family: var(--font-body); font-size: var(--fs-text-regular); line-he
 
 /* ---------- the cards are glass (D168, Heston, Nov 11: "The rectangles should be glass") ----------
    Cards and stat tiles are the bending glass, like the floating layer: CSS draws the frosted middle, the fill and a 1 px
-   edge; src/lib/glass.ts draws the bending rim. (The Nov 11 frames' solid card, Card/fill 78 %, is set aside.) */
+   edge. (The Nov 11 frames' solid card, Card/fill 78 %, is set aside.) */
 .glass {
-  --lg-frost: 4;
+ 
   position: relative; isolation: isolate;
   background: var(--glass-fill);
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
   box-shadow: var(--card-shadow);
 }
 .glass::before {
@@ -158,7 +157,6 @@ body { font-family: var(--font-body); font-size: var(--fs-text-regular); line-he
 .wsx-card, .ws-note, .ehead, .drop {
   background-color: transparent;
   background-image: var(--glass-fill);
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
   box-shadow: inset 0 0 0 1px rgba(var(--paper), .2), inset 0 1px 0 rgba(var(--paper), .4);
 }
 
@@ -375,7 +373,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 /* ---------- menus, dialogs, toasts ---------- */
 .menu {
   background: var(--surface-raised); border: 1px solid var(--border-hairline); border-radius: 14px; padding: 6px;
-  box-shadow: var(--shadow-float); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); background-image: none;
+  box-shadow: var(--shadow-float); background-image: none;
 }
 .menu .sep { height: 1px; background: var(--border-faint); margin: 6px 0; }
 .menu .mlabel { padding: 8px 10px 4px; font-family: var(--font-title); font-weight: 500; font-size: var(--fs-label-small); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--text-faint); }
@@ -386,12 +384,12 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .mitem.danger, .mitem.danger > span { color: var(--text-danger); }
 .mitem .kbd { color: var(--text-secondary); background: none; }
 
-.backdrop { background: var(--surface-overlay); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.backdrop { background: var(--surface-overlay); }
 .dialog {
   position: relative; isolation: isolate; border-radius: var(--radius-lg); padding: 28px 28px 24px; gap: 18px;
   /* Nov 2: the design's dialog shell is Background/raised (solid); a see-through fill let busy pages bleed into the text */
   background: var(--surface-raised); background-image: none;
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--shadow-float);
+  box-shadow: var(--shadow-float);
 }
 .dialog::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; padding: .75px; pointer-events: none;
@@ -408,7 +406,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .toast {
   top: auto; bottom: 28px; display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px 12px 16px; border-radius: 14px;
   background: var(--surface-block); background-image: none; border: 1px solid var(--border-strong);
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--shadow-float);
+  box-shadow: var(--shadow-float);
   font-family: var(--font-body); font-weight: 500; font-size: var(--fs-text-small); line-height: var(--lh-small-medium);
   animation: wp-toast-in 200ms var(--ease-out);
 }
@@ -420,27 +418,10 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .progress i { border-radius: 2px; background: var(--accent); }
 .kbd { font-family: var(--font-body); }
 
-/* ---------- the background light (one per page, Screen, 90 %) ---------- */
-.wp-light {
-  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
-}
-.wp-light > i { position: absolute; background-size: cover; background-repeat: no-repeat; mix-blend-mode: screen; opacity: .9; }
-/* back office: light 22 (soft blob), its lower edge glowing along the top of the page */
-.wp-light.back > i { left: -42%; top: -132%; width: 300%; height: 234%; }
-/* client side: light 04 (elbow), turned half round, beaming in from the bottom right */
-.wp-light.client > i { left: -35%; top: -23%; width: 200%; height: 156%; transform: rotate(180deg); }
-/* sign-in: light 12 (corona), centred */
-/* signing: light 17 (smear) */
-.wp-light.signing > i { inset: -10% -20%; }
-@media (max-width: 820px) {
-  .wp-light.back > i { left: -333%; top: -41%; width: 665%; height: 171%; opacity: .8; }
-  .wp-light.client > i { left: -100%; top: -40%; width: 508%; height: 130%; opacity: .8; }
-}
-.d1-light { display: none !important; } /* the Oct 27 lights give way to the approved ones */
 
 /* ---------- the shell ---------- */
 .wp-shell { position: relative; height: 100%; display: flex; }
-:where(.wp-shell > :not(.wp-light, .wp-tabbar, .wp-scrim)) { position: relative; z-index: 1; }
+:where(.wp-shell > :not(.wp-tabbar, .wp-scrim)) { position: relative; z-index: 1; }
 
 .wp-side {
   width: var(--sidebar-w); flex: 0 0 var(--sidebar-w); margin: 12px 0 12px 12px; height: calc(100% - 24px);
@@ -506,7 +487,6 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 }
 .topbar {
   flex: 0 0 auto; height: auto; min-height: 0; padding: 36px 48px 24px; gap: 12px; border: 0; background: transparent;
-  backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .crumbs { gap: 6px; font-family: var(--font-body); font-size: var(--fs-text-small); line-height: var(--lh-small); }
 .crumbs a, .crumbs > span { color: var(--text-secondary); }
@@ -528,7 +508,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 
 /* the review page and other work surfaces: no sidebar, full bleed */
 .wp-shell.overlay .main { height: 100%; }
-.wp-shell.overlay .topbar { padding: 10px 14px; border-bottom: 1px solid var(--border-hairline); background: rgba(var(--ink), .5); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.wp-shell.overlay .topbar { padding: 10px 14px; border-bottom: 1px solid var(--border-hairline); background: rgba(var(--ink), .5); }
 .wp-shell.overlay .content { padding: 0; }
 .wp-side.drawer { position: fixed; z-index: 80; top: 0; left: 0; bottom: 0; margin: 12px; height: auto; box-shadow: var(--shadow-float); background: rgba(12, 10, 13, .9), var(--glass-fill); animation: wp-drawer 220ms var(--ease-out); }
 @keyframes wp-drawer { from { transform: translateX(-24px); opacity: 0; } }
@@ -604,12 +584,11 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
   .toast, .wp-side.drawer { animation: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .dialog, .menu, .toast, .wp-morelist { backdrop-filter: none; -webkit-backdrop-filter: none; background-color: rgb(14, 12, 15); }
+  .glass, .dialog, .menu, .toast, .wp-morelist { background-color: rgb(14, 12, 15); }
 }
 
 /* ---------- sign-in, system pages (P1 / Client / Sign in, System) ---------- */
 .signin.wp-center { min-height: 100%; display: grid; place-items: center; padding: 32px 16px; overflow: hidden; }
-.wp-light.corona > i { left: 50%; top: 53%; width: max(208vw, 210vh); aspect-ratio: 30 / 17; height: auto; transform: translate(-50%, -50%); opacity: .85; }
 .wp-centercard { width: min(460px, 100%); border-radius: 28px; padding: 36px 32px 32px; }
 .signin .wp-form, .wp-centercard > .stack { width: 100%; display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
 .wp-form > .wp-logo, .wp-centercard .wp-logo { align-self: flex-start; }
@@ -725,7 +704,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .feed .event + .event { border-top: 1px solid var(--border-hairline); }
 .feed .event .when { padding-top: 6px; font-size: var(--fs-text-small); color: var(--text-secondary); }
 .feed .event .when::after { display: none; }
-.feed .ehead { min-height: 30px; padding: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: var(--fs-text-small); line-height: var(--lh-small); gap: 8px; color: var(--text-secondary); }
+.feed .ehead { min-height: 30px; padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-text-small); line-height: var(--lh-small); gap: 8px; color: var(--text-secondary); }
 .feed .ehead .avatar { width: 24px; height: 24px; flex-basis: 24px; font-size: 10px; }
 .feed .ehead b { font-weight: 500; color: var(--text-primary); }
 .feed .ehead a.v { font-weight: 500; }
@@ -1155,7 +1134,6 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .wp-badtext { color: var(--text-accent); }
 /* share list (P1 / Client / Share · List, and Review › project for a guest) */
 .wp-sharelist { padding: 36px 48px 48px; min-height: 100vh; background: var(--surface-base); }
-.wp-sharelist .wp-light { position: fixed; }
 .wp-sharelist .inner { width: min(856px, 100%); margin: 0; gap: 18px; position: relative; z-index: 1; }
 .wp-sharelist .shead { margin-bottom: 10px; }
 .wp-homelink { display: inline-flex; }
@@ -1173,13 +1151,11 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
   .wp-sharelist { padding: 24px 16px 40px; }
   .wp-sharelist .vrow > .wp-tag { display: none; }
 }
-.wp-sharelist .wp-light > i { opacity: .55; }
 
 /* ---------- Signing pages (page "S5 · Signing"): the signer's pages on the smear light ---------- */
 .wsx { position: relative; min-height: 100vh; background: var(--surface-base); isolation: isolate; }
-.wsx > .wp-light { z-index: -1; }
 .wsx-top { position: relative; z-index: 2; padding: 24px 40px; border: 0; background: none; gap: 16px; }
-.wsx-top.sticky { position: sticky; top: 0; padding: 14px 40px; background: rgba(var(--ink), .45); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border-faint); }
+.wsx-top.sticky { position: sticky; top: 0; padding: 14px 40px; background: rgba(var(--ink), .45); border-bottom: 1px solid var(--border-faint); }
 .wsx-top .wp-logo img, .wsx-top img { height: 20px; }
 .wsx-secure { gap: 6px; font: 400 var(--fs-text-small)/var(--lh-small) var(--font-body); color: var(--text-muted); }
 .wsx-doctitle { font: 400 var(--fs-text-small)/var(--lh-small) var(--font-body); color: var(--text-muted); padding-left: 24px; }
@@ -1234,13 +1210,12 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .wsx-adopted img { height: 56px; background: var(--surface-base); filter: invert(1); mix-blend-mode: screen; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border-strong); padding: 6px 14px; }
 .wsx-adopted .caption { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; color: var(--text-primary); font-size: var(--fs-text-small); }
 .wsx-foot { position: relative; z-index: 1; font: 400 12px/17px var(--font-body); color: var(--text-secondary); padding: 24px 16px; }
-.wsx-look .wsx-hint, .wsx-look .ws-pagenum { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; }
+.wsx-look .wsx-hint, .wsx-look .ws-pagenum { background: none; padding: 0; }
 @media (max-width: 560px) {
   .wsx-top { padding: 18px 16px; } .wsx-top.sticky { padding: 10px 12px; }
   .wsx-doctitle { padding-left: 0; } .wsx-bar { display: none; }
   .wsx-card.glass { padding: 22px 18px 20px; }
 }
-.wsx > .wp-light > i { opacity: .5; }
 .wsx-card a.btn { color: var(--text-primary); text-decoration: none; }
 .wsx-adopted img { background: transparent; }
 .wsx-box.mine .wsx-kind { color: #3d63c9; }
@@ -1469,7 +1444,6 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
   .ci-notecard .when { margin: 0; font-size: var(--fs-text-small); color: var(--text-secondary); }
   .ci-notecard .txt { margin: 0; font-size: var(--fs-text-regular); line-height: var(--lh-regular); }
   .ci-notecard .btn { width: 100%; }
-  .wp-shell:not(.overlay) .main:has(.ci.opened) .wp-ptop { }
   .cdocs-tabs .wp-utabs { border-bottom: 1px solid var(--border-hairline); }
   .cset-rows .r { flex-wrap: wrap; gap: 10px; }
   .cset-rows .v { width: 100%; }
@@ -1488,7 +1462,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
   .wsb-pickdone, .wsb-pickcount { display: none !important; }
   .wsb-pickbar.wsb-phonebar {
     display: flex; position: fixed; z-index: 61; left: 50%; bottom: 24px; transform: translateX(-50%); gap: 4px; align-items: center;
-    padding: 6px; border-radius: 16px; border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); background: var(--surface-float); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    padding: 6px; border-radius: 16px; border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); background: var(--surface-float);
   }
   .wsb-pickbar button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-primary); font: 400 13px/1 var(--font-title); padding: 10px 12px; border-radius: 10px; cursor: pointer; white-space: nowrap; }
   .wsb-pickbar button:hover:not(:disabled) { background: var(--surface-block-hover); }
@@ -1562,7 +1536,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 @media (max-width: 760px) {
   .wsb-panel.glass {
     top: auto; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); height: min(42dvh, 360px); overflow-y: auto;
-    padding: 0 16px 24px; background: var(--surface-float); background-image: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    padding: 0 16px 24px; background: var(--surface-float); background-image: none;
     border-top: 1px solid var(--border-hairline); box-shadow: none;
   }
   .wsb-panel.glass > * { flex-shrink: 0; }
@@ -1693,7 +1667,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .wp-bizextra.cp-settings { max-width: none; margin-top: 0; }
 .cp-settings .prow .pr:has(.wmtxt) { flex-wrap: nowrap; } .cp-settings .wmtxt { flex: 1; min-width: 0; }
 /* Phase 2 Part A: the client's "last round included" notice, over the top of the picture (frame 150:2837). */
-.vlast { position: absolute; z-index: 4; top: 12px; left: 12px; right: 12px; max-width: 760px; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: rgba(0,0,0,.86); border: 1px solid var(--warning, #f5b400); color: var(--text-primary); backdrop-filter: blur(8px); }
+.vlast { position: absolute; z-index: 4; top: 12px; left: 12px; right: 12px; max-width: 760px; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: rgba(0,0,0,.86); border: 1px solid var(--warning, #f5b400); color: var(--text-primary); }
 .vlast > svg { color: var(--text-accent); flex: 0 0 auto; margin-top: 2px; }
 .vlast > div { display: grid; gap: 4px; flex: 1; min-width: 0; }
 .vlast b { font: 500 var(--fs-text-body, 15px)/1.35 var(--font-body); }
@@ -1701,7 +1675,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 @media (max-width: 820px) { .vlast { top: 6px; left: 6px; right: 6px; padding: 8px 10px; gap: 8px; } .vlast > div { gap: 1px; } .vlast b { font-size: 14px; } .vlast span { font-size: 12px; } }
 /* Nov 4 (Heston): clients and guests playing 1080p while a 4K is there: a small note along the bottom of the picture
    for a few seconds (the toast's look, inside the player). */
-.vquality { position: absolute; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; gap: 6px; align-items: center; padding: 7px 6px 7px 14px; border-radius: 12px; background: rgba(0,0,0,.78); border: 1px solid var(--border-strong, rgba(255,255,255,.2)); color: var(--text-primary); font: 500 var(--fs-text-small, 13px)/1.4 var(--font-body); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: wp-vquality-in 200ms var(--ease-out, ease-out); }
+.vquality { position: absolute; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; gap: 6px; align-items: center; padding: 7px 6px 7px 14px; border-radius: 12px; background: rgba(0,0,0,.78); border: 1px solid var(--border-strong, rgba(255,255,255,.2)); color: var(--text-primary); font: 500 var(--fs-text-small, 13px)/1.4 var(--font-body); animation: wp-vquality-in 200ms var(--ease-out, ease-out); }
 .vquality .cog { vertical-align: -2px; margin: 0 2px; }
 /* Nov 25: the quality notice moves up above the glass control box while it shows. */
 .stage.ctl-on .vquality, .stage:has(.vctl :focus-visible, .vctl [aria-expanded="true"]) .vquality { bottom: 72px; }
@@ -1866,7 +1840,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 }
 /* ---------- Part B step 3: the client's invoice page (216:2622 …) ---------- */
 .inv-client .col.right { gap: 14px; }
-.inv-pay { position: relative; display: grid; gap: 16px; padding: 22px 20px 20px; border-radius: var(--radius-card); border: 1px solid var(--border-hairline); background: color-mix(in srgb, var(--surface-block) 72%, transparent); backdrop-filter: blur(20px); }
+.inv-pay { position: relative; display: grid; gap: 16px; padding: 22px 20px 20px; border-radius: var(--radius-card); border: 1px solid var(--border-hairline); background: color-mix(in srgb, var(--surface-block) 72%, transparent); }
 .inv-pay > .wp-eyebrow { color: var(--text-accent); }
 .inv-pay .amt { display: grid; gap: 4px; }
 .inv-pay .amt .lbl { font: 500 11px/1.4 var(--font-title); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--text-secondary); }
@@ -2067,7 +2041,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .rt-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .rt-toggle > span { display: grid; gap: 4px; }
 .rt-check { padding-bottom: 6px; }
-.rt-bar { position: sticky; bottom: 16px; z-index: 2; display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-raised, var(--surface-block)); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); }
+.rt-bar { position: sticky; bottom: 16px; z-index: 2; display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-raised, var(--surface-block)); }
 .rt-bar .sp { flex: 1; }
 .rt-bar .error { margin: 0; }
 
@@ -2820,7 +2794,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .cal-arow .t small { font-size: var(--fs-text-small); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-empty { margin: 0; padding: 16px 20px; }
 /* the event, opened */
-.cal-pop { position: fixed; z-index: 60; max-width: calc(100vw - 24px); border-radius: 20px; background: var(--fill-glass-strong); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--shadow-float); }
+.cal-pop { position: fixed; z-index: 60; max-width: calc(100vw - 24px); border-radius: 20px; background: var(--fill-glass-strong); box-shadow: var(--shadow-float); }
 .cal-pop-in { display: grid; gap: 12px; padding: 18px 18px 14px; }
 .cal-pophead { display: flex; align-items: center; gap: 10px; }
 .cal-pophead > i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
@@ -2894,7 +2868,6 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .gst-ico { color: var(--text-accent); display: inline-flex; }
 .gst-biz { display: flex; flex-wrap: wrap; gap: 8px; }
 .gst-page { position: relative; min-height: 100vh; isolation: isolate; background: var(--surface-base); overflow-x: hidden; }
-.gst-page > .wp-light { z-index: -1; position: fixed; }
 .gst-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: min(1188px, 100%); margin: 0 auto; padding: 40px 0 20px; box-sizing: border-box; }
 .gst-top .wp-logo img { height: 22px; }
 .gst-who { display: flex; align-items: center; gap: 24px; font: 400 var(--fs-text-small)/var(--lh-small) var(--font-body); color: var(--text-primary); }
@@ -2953,9 +2926,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
   .cs-guests dd { justify-content: space-between; padding-top: 2px; text-align: left; border-bottom: 1px solid var(--line-subtle, rgba(255,255,255,.08)); }
   .cs-guests dd:last-of-type { border-bottom: 0; }
 }
-.gst-page > .wp-light > i { left: -20%; top: -30%; width: 140%; height: 160%; opacity: .6; }
 .gst-card.glass, .gst-row.glass, .gst-menu.glass { background-color: rgba(16, 11, 13, .72); }
-@media (max-width: 900px) { .gst-page > .wp-light > i { left: -60%; top: -20%; width: 260%; height: 140%; } }
 
 /* Phase 5d step 3: Gear */
 .gear-photo { display: flex; align-items: center; gap: 16px; padding: 16px 20px; }
@@ -3123,7 +3094,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
   .msg { max-width: 90%; }
   .msg-scroll { padding: 14px 14px; } .msg-head { padding: 14px 14px; } .msg-compose { padding: 10px 12px 12px; }
 }
-.msg-thread .wp-empty { background: none; box-shadow: none; border: 0; backdrop-filter: none; }
+.msg-thread .wp-empty { background: none; box-shadow: none; border: 0; }
 .wp-sub.wp-stagetop { color: var(--text-secondary); font-weight: 600; } /* D176: Overview is plain text too */
 .wp-sub.wp-stagetop[aria-current="page"] { color: var(--text-primary); }
 .msg-closed { margin: 0; padding: 14px 22px 18px; border-top: 1px solid var(--border-hairline); }
@@ -3237,7 +3208,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
   .wp-shell:not(.overlay):has(.wp-ptop .wp-trail) .topbar:has(+ .wp-page :is(.wp-pagehead, .wp-sethead)):not(:has(.right > *)) { display: none; }
 }
 /* D168: the stat tiles are glass, like the cards */
-.pov-stat { --lg-frost: 4; position: relative; isolation: isolate; border: 0; background: var(--glass-fill); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--card-shadow); }
+.pov-stat { position: relative; isolation: isolate; border: 0; background: var(--glass-fill); box-shadow: var(--card-shadow); }
 .pov-stat::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
   background: var(--glass-edge);
@@ -3304,7 +3275,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 
 /* Phase 5e step 6 (Nov 6): Settings › Your data (820:16562 and its states). A notice is a glass card with an icon, two
    lines and a button; tone colours its edge and icon. */
-.yd-notice { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent); background: var(--status-neutral-tint); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.yd-notice { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent); background: var(--status-neutral-tint); }
 .yd-notice > .wp-icon { flex: 0 0 auto; color: var(--text-accent); }
 .yd-notice .t { flex: 1 1 auto; display: grid; gap: 4px; min-width: 0; }
 .yd-notice b { font-weight: 500; font-size: var(--fs-text-small); color: var(--text-primary); }
@@ -3343,8 +3314,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
    Phase 5f · the glass layer (Design Log "Handoff ready: Phase 5f (glass)" and its addendum, approved Nov 11; D164, D167).
    Foundations › "Phase 5f · Glass layer and content card": glass only on the floating layer; content is not glass; never
    glass on glass; a scroll edge effect; concentric corners; the accessibility settings change the look.
-   The CSS draws each floating surface's frosted middle, fill and edge; src/lib/glass.ts draws its bending rim (WebGL) on
-   the cactus scene. --lg-frost, --lg-ink and --lg-veil tell the WebGL rim how this surface is made.
+   The CSS draws each floating surface's fill and edge (the WebGL rim and the cactus scene are gone, Phase 9).
    ====================================================================================================================== */
 :root[data-theme="light"] { --card-shadow: 0 10px 30px rgba(40, 30, 20, .12); --glass-solid: rgb(250, 248, 243); --glass-solid-edge: rgba(var(--ink), .28); --glass-contrast-edge: rgba(var(--ink), .6); }
 
@@ -3353,16 +3323,15 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 :root .wst-card.glass:hover { box-shadow: inset 0 0 0 1px var(--border-strong), var(--card-shadow); }
 /* never glass on glass: a card inside a glass card or a floating surface is a plain block (no frost, no rim) */
 :is(.glass, .pov-stat, .wp-side, .wp-tabbar, .menu, .dialog, .bell-panel, .toast, .cal-pop, .selbar) :is(.glass, .pov-stat) {
-  --lg-frost: none; background: rgba(var(--paper), .04); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
+  background: rgba(var(--paper), .04); box-shadow: none;
 }
 .dialog .rect, .dialog .keyline { border-radius: 12px; } /* concentric: dialog 24, inset 12 → 12 */
 
 /* ---------- 1 · the floating layer: Glass/effect (frost 12) or Glass/effect-clear (frost 3), fill and a 1 px edge ---------- */
 .wp-side, .wp-tabbar, .wp-layerchip, .menu, .dialog, .bell-panel, .toast, .cal-pop, .selbar {
-  --lg-frost: 4;
+ 
   isolation: isolate; border: 0;
   background: var(--glass-fill);
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
 }
 .wp-side::before, .wp-tabbar::before, .wp-layerchip::before, .menu::before, .dialog::before, .bell-panel::before, .toast::before, .cal-pop::before, .selbar::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
@@ -3375,7 +3344,6 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
    on a surface this small its rim (the background picture, bent) covered nearly all of it. */
 .menu, .dialog, .bell-panel, .cal-pop, .pop-glass, .wp-stagepanel {
   background: var(--glass-fill);
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
 }
 /* the page's own small menus (Delivery's row menu, Work's, the guest menu): the same frost and 1 px edge, no WebGL */
 .pop-glass { isolation: isolate; box-shadow: var(--shadow-float); } /* each keeps its own position (absolute or fixed) */
@@ -3387,11 +3355,9 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 }
 
 /* Glass/effect-clear: the phone tab bar, layer chips, toasts, small controls */
-.wp-tabbar, .wp-layerchip, .toast, .selbar { --lg-frost: 2; backdrop-filter: var(--blur-glass-clear); -webkit-backdrop-filter: var(--blur-glass-clear); }
 /* Glass/float (+ Shadow/float): dialogs, sheets, menus, popovers, the bell panel; Glass/float-clear: toasts */
 .wp-side:not(.drawer), .wp-tabbar, .wp-layerchip, .selbar { box-shadow: none; }
 .menu, .dialog, .bell-panel, .toast, .cal-pop, .wp-side.drawer { box-shadow: var(--shadow-float); }
-.dialog { --lg-veil: .6; } /* its scrim dims the page behind */
 .toast.error { box-shadow: var(--shadow-float), inset 0 0 0 1px var(--text-danger); }
 .wp-side.drawer { background: var(--glass-fill); }
 .wp-layerchip { position: relative; padding: 8px 15px; }
@@ -3401,12 +3367,8 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .wp-layerchip[aria-current="page"]::before { display: none; }
 /* never glass on glass: a floating surface inside another is drawn plain */
 :is(.wp-side, .wp-tabbar, .menu, .dialog, .bell-panel, .toast, .cal-pop, .selbar) :is(.wp-tabbar, .wp-layerchip, .menu, .dialog, .bell-panel, .toast, .cal-pop, .selbar) {
-  background: var(--glass-solid); backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: var(--glass-solid);
 }
-/* the bending rim (src/lib/glass.ts): a canvas behind the surface's content, above its frosted fill */
-canvas.wp-glass { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; pointer-events: none; border-radius: inherit; transition: opacity 160ms var(--ease-out); }
-canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy only: a card's rim while it scrolls */
-.glass, .pov-stat { --lg-lazy: 1; } /* they scroll with the page: their rim is drawn at 1 px per CSS px (src/lib/glass.ts) */
 
 /* ---------- 2 · desktop: the glass top bar, and content fading under it (scroll edge effect) ----------
    48 high, inset 16 from the main area and 12 from the top, a capsule (radius 24), padding 24. It carries the breadcrumb
@@ -3416,10 +3378,9 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
 @media (min-width: 821px) {
   .wp-shell:not(.overlay) .main { position: relative; }
   .wp-shell:not(.overlay) .main > .topbar {
-    --lg-frost: 4; --lg-veil: 0; /* the scroll fade under it is drawn into the rim by src/lib/glass.ts */
     position: absolute; z-index: 6; top: 12px; left: 16px; right: 16px; height: 48px; min-height: 48px; padding: 0 24px; gap: 12px;
     display: flex; align-items: center; border: 0; border-radius: 24px; isolation: isolate; box-shadow: none;
-    background: var(--glass-fill); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+    background: var(--glass-fill);
   }
   .wp-shell:not(.overlay) .main > .topbar::before {
     content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
@@ -3444,8 +3405,6 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
 
 /* ---------- 3 · phones: the tab bar and its fade, chips, sheets ---------- */
 @media (max-width: 820px) {
-  .wp-tabbar, .wp-layerchip { --lg-veil: 0; } /* the fades under them are drawn into the rim by src/lib/glass.ts */
-  .wp-layerchip { --lg-lazy: 1; } /* scrolls with the page (src/lib/glass.ts) */
   /* content fades above the tab bar: 112 tall from 30 px above it, ink 0 → 60 % at 60 % → 92 % */
   .wp-shell:not(.overlay):not(:has(.wsb-phonebar))::after {
     content: ""; position: fixed; z-index: 59; left: 0; right: 0; bottom: 0; height: calc(112px + env(safe-area-inset-bottom, 0px) * .5); pointer-events: none;
@@ -3455,7 +3414,7 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
      radius 0, ink 92 % (D167, Nov 11). Its content scrolls inside it. */
   .backdrop { place-items: end stretch; align-content: end; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); overflow: hidden; }
   .backdrop > .dialog {
-    --lg-ink: .78;
+   
     width: 100% !important; max-width: none; max-height: calc(100dvh - 16px - env(safe-area-inset-bottom, 0px)); padding: 0; border-radius: 30px;
     display: flex; flex-direction: column; overflow: hidden;
     background: linear-gradient(180deg, rgba(var(--paper), .02), rgba(var(--paper), 0)), linear-gradient(color-mix(in srgb, var(--surface-base) 78%, transparent), color-mix(in srgb, var(--surface-base) 78%, transparent));
@@ -3464,21 +3423,21 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
   .backdrop > .dialog > .dgrab { display: block; position: absolute; z-index: 3; top: 10px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: rgba(var(--paper), .5); }
   .backdrop:has(> .dialog[data-full]) { padding: 0; }
   .backdrop > .dialog[data-full] {
-    --lg-ink: .92;
+   
     height: 100dvh; max-height: none; border-radius: 0;
     background: linear-gradient(180deg, rgba(var(--paper), .02), rgba(var(--paper), 0)), linear-gradient(color-mix(in srgb, var(--surface-base) 92%, transparent), color-mix(in srgb, var(--surface-base) 92%, transparent));
   }
   .backdrop > .dialog[data-full] > .dbody { padding: calc(32px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
   .backdrop > .dialog[data-full] > .dgrab { display: none; }
   /* Nov 17 (Heston, 12:55): a sheet that doesn't fill the screen is the side menu's glass too, the page showing through */
-  .backdrop > .dialog:not([data-full]), .backdrop > .dialog:not([data-full]):has(.hold-sheet) { background: var(--glass-fill); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); }
+  .backdrop > .dialog:not([data-full]), .backdrop > .dialog:not([data-full]):has(.hold-sheet) { background: var(--glass-fill); }
   /* D174 (Heston, Nov 12: "Make it a glass panel that animates up quickly"; "it should animate back down if tapped out of"):
      the options sheet (Create, a hold on a row) is lighter glass, ink 45 %, with a lighter scrim, and rises from the bottom
      in 200 ms. Only transform and the scrim's colour move: an opacity animation on the scrim (or the sheet) makes the
      browser blur nothing until it ends, so the page behind took a second to blur. */
   .backdrop:has(> .dialog:not([data-full]) .hold-sheet) { background-color: rgba(var(--ink), .32); animation: wp-sheet-scrim 200ms var(--ease-out); }
   .backdrop > .dialog:not([data-full]):has(.hold-sheet) {
-    --lg-ink: .45; --lg-veil: .25;
+   
     background: linear-gradient(180deg, rgba(var(--paper), .06), rgba(var(--paper), 0)), linear-gradient(color-mix(in srgb, var(--surface-base) 45%, transparent), color-mix(in srgb, var(--surface-base) 45%, transparent));
     animation: wp-sheet-up 200ms var(--ease-out);
   }
@@ -3499,7 +3458,7 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .glass, .pov-stat, .panel, .note, .vcard, .rect, .regwrap, .nextrender, .ws-card, .ws-hubcard, .wst-card, .wst-clause, .ws-sigform, .ws-sigcard, .wsx-card, .ws-note, .drop, .wp-morelist,
   .wp-side, .wp-tabbar, .wp-layerchip, .menu, .dialog, .backdrop > .dialog, .backdrop > .dialog[data-full], .bell-panel, .toast, .cal-pop, .selbar, .wp-shell .main > .topbar, .pop-glass, .wp-stagepanel {
-    background: var(--glass-solid) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+    background: var(--glass-solid) !important;
     box-shadow: inset 0 0 0 1px var(--glass-solid-edge) !important;
   }
   .wp-side::before, .wp-tabbar::before, .wp-layerchip::before, .menu::before, .dialog::before, .bell-panel::before, .toast::before, .cal-pop::before, .selbar::before, .wp-shell .main > .topbar::before { display: none !important; }
@@ -3517,7 +3476,7 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
   .wp-shell .main::before, .wp-shell .main > .topbar .crumbs, canvas.wp-glass { transition: none !important; }
 }
 /* the phone's More list is content */
-.wp-morelist { border: 0; background: var(--glass-fill); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: inset 0 0 0 1px rgba(var(--paper), .2), var(--card-shadow); } /* D168: a glass card */
+.wp-morelist { border: 0; background: var(--glass-fill); box-shadow: inset 0 0 0 1px rgba(var(--paper), .2), var(--card-shadow); } /* D168: a glass card */
 @media (max-width: 820px) { .topbar.deskonly { display: none !important; } } /* the glass bar a page added for the desktop only */
 
 /* ======================================================================================================================
@@ -3569,14 +3528,13 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
   html.kb .wp-tabbar, html.kb .wp-shell:not(.overlay)::after { display: none; }
 }
 @supports (height: 100lvh) {
-  .wp-light { bottom: auto; height: 100lvh; }
 }
 
 /* ---------- glass site wide (Heston, Nov 11: "the glass effect needs to go site wide") ----------
    Surfaces that were flat panels (the invoice paper, notices, the pay and accept panels, pipeline columns, the calendar, the
    help guide, the More list) now carry `glass` and take the same frosted middle, edge and bending rim as every card. */
 :where(.inv-paper, .inv-pay, .crm-col, .cal-month, .cal-week, .help-guide, .wp-morelist, .wp-notice).glass {
-  border: 0; background: var(--glass-fill); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: var(--card-shadow);
+  border: 0; background: var(--glass-fill); box-shadow: var(--card-shadow);
 }
 :where(.wp-notice).glass { box-shadow: none; background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--glass-fill); }
 :where(.crm-col).glass { overflow: visible; }
@@ -3624,7 +3582,6 @@ canvas.wp-glass.stale { opacity: 0; transition-duration: 90ms; } /* ?glass=lazy 
   .menu { animation: wp-menu-in 140ms var(--ease-out); transform-origin: top left; }
 }
 @media (prefers-reduced-motion: reduce) { .wp-hl, .tabs-hl { display: none; } }
-
 
 /* ---------- D176 (Heston, Nov 15): an icon on every submenu item ----------
    Stage rows and ungrouped pages: an 18 px icon under the top-level icon, text in line with the top-level labels (48 px). Pages
@@ -3775,7 +3732,7 @@ a.sl-day:hover .t { color: var(--text-accent); }
 .sl-progress .bar { flex: 1; height: 4px; }
 .sl-progress .c { font: 600 var(--fs-text-small)/1 var(--font-body); color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sl-onacts { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.sl-signal { display: flex; align-items: center; gap: 8px; margin: 12px 0; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-hairline); background: var(--glass-fill); backdrop-filter: blur(var(--blur-glass)); font-size: var(--fs-text-small); color: var(--text-primary); }
+.sl-signal { display: flex; align-items: center; gap: 8px; margin: 12px 0; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-hairline); background: var(--glass-fill); font-size: var(--fs-text-small); color: var(--text-primary); }
 .sl-signal .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-success); }
 .sl-signal.off .dot { background: #f5b301; }
 .sl-onset .sl-main { margin-top: 12px; }
@@ -3936,7 +3893,7 @@ a.sl-day:hover .t { color: var(--text-accent); }
 .rl-check input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--accent); }
 .rl-wait { color: var(--text-secondary); }
 .rl-signer { min-height: 100dvh; }
-.rl-bar { position: sticky; top: 0; z-index: 5; padding: 8px 16px; text-align: center; background: rgba(0,0,0,.55); backdrop-filter: blur(12px); }
+.rl-bar { position: sticky; top: 0; z-index: 5; padding: 8px 16px; text-align: center; background: rgba(0,0,0,.55); }
 .rl-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .rl-handback { position: absolute; right: 12px; border: 0; background: none; color: var(--text-secondary); font: 500 13px/1 var(--font-body); padding: 6px 4px; cursor: pointer; }
 .rl-unlockset, .rl-unlock { width: 100%; display: grid; gap: 10px; justify-items: stretch; text-align: center; padding: 14px; border-radius: 14px; background: rgba(var(--paper), .05); }
@@ -4190,7 +4147,7 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
    handles and marquee in red. Labels in the builder's body font; the board itself stays dark. */
 .cv-wrap { --cv-island: var(--glass-fill); --cv-line: rgba(var(--paper), .1); --cv-on: var(--accent-tint); --cv-on-ink: var(--text-primary); --cv-sel: var(--accent); }
 .cv-toolbar, .cv-menubtn > .cv-tbtn, .cv-help, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-phonebar, .cv-sheet {
-  backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); box-shadow: inset 0 0 0 1px rgba(var(--paper), .14), var(--shadow-float);
+  box-shadow: inset 0 0 0 1px rgba(var(--paper), .14), var(--shadow-float);
 }
 .cv-toolbar, .cv-group, .cv-panel, .cv-dd, .cv-tablebar { border-radius: 16px; }
 .cv-toolbar { padding: 6px; }
@@ -4372,7 +4329,7 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
   .cv-phonebar button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cv-sheet { max-height: calc(100dvh - 330px); overflow-y: auto; overscroll-behavior: contain; }
   .cv-sheetgrid { grid-template-columns: repeat(4, 1fr); }
-  .cv-stylesheet .cv-panel { position: static; width: auto; max-height: none; overflow: visible; padding: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .cv-stylesheet .cv-panel { position: static; width: auto; max-height: none; overflow: visible; padding: 0; background: transparent; box-shadow: none; }
 }
 @media (pointer: coarse) {
   .cv-handle::after { content: ""; position: absolute; inset: calc(-22px / var(--cvz, 1)); }
@@ -4546,7 +4503,7 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
    fixed bars; on a phone it's compact (DEMO, Nothing is sent, the three sides, ⋯ for the rest). */
 .demo-bar { position: fixed; z-index: 1100; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 6px; border-radius: 999px; max-width: calc(100vw - 16px);
-  background: var(--fill-glass-strong, rgba(20, 18, 22, .82)); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+  background: var(--fill-glass-strong, rgba(20, 18, 22, .82));
   border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); white-space: nowrap; }
 .demo-chip { font: 600 11px/1 var(--font-label, inherit); letter-spacing: .08em; padding: 5px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); }
 .demo-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
@@ -4557,11 +4514,11 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .demo-ask { color: var(--accent); }
 .demo-narrow { display: none; }
 .demo-more { position: absolute; top: calc(100% + 6px); right: 0; display: grid; padding: 6px; border-radius: 14px; min-width: 240px;
-  background: var(--fill-glass-strong, rgba(20, 18, 22, .9)); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass); border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); }
+  background: var(--fill-glass-strong, rgba(20, 18, 22, .9)); border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); }
 .demo-more button { text-align: left; border: 0; background: none; color: var(--text-primary); font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
 .demo-more button:hover { background: rgba(255, 255, 255, .06); }
 .demo-toast { position: fixed; z-index: 1100; top: calc(56px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100vw - 24px));
-  padding: 12px 16px; border-radius: 16px; background: var(--fill-glass-strong, rgba(20, 18, 22, .9)); backdrop-filter: var(--blur-glass); -webkit-backdrop-filter: var(--blur-glass);
+  padding: 12px 16px; border-radius: 16px; background: var(--fill-glass-strong, rgba(20, 18, 22, .9));
   border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float); font-size: 14px; line-height: 1.45; white-space: normal; }
 .demo-toast a, .demo-toast button.linkbtn { margin-left: 6px; }
 .demo-cover { position: fixed; inset: 0; z-index: 1090; background: var(--surface-base, #030104); overflow: auto; }

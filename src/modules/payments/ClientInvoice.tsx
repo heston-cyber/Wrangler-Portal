@@ -14,7 +14,6 @@ import { Icon } from "../../ui/Icon";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { InvoiceChip, InvoicePaper, dateLong, dateShort, money, type InvoiceStatus } from "./common";
-import lightClient from "../../assets/portal/light-elbow.jpg";
 import { downloadPdf, pdfData } from "./pdfDownload";
 import { isDemoSite } from "../demo/Demo";
 
@@ -116,7 +115,6 @@ export function Frame({ inShell, bar, brand, curtain, children }: { inShell: boo
   if (inShell) return <>{bar}<div className="wp-page inv-detail">{children}</div></>;
   return (
     <div className="inv-public">
-      <div className={`wp-light client${curtain ? " curtain" : ""}`} aria-hidden><i style={{ backgroundImage: `url(${lightClient})` }} /></div>
       <header className="inv-public-top">
         {brand?.logoUrl ? <img src={brand.logoUrl} alt={brand.name} /> : <span className="name">{brand?.name ?? ""}</span>}
       </header>

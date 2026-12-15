@@ -6,7 +6,6 @@ import { BrandImg, type OwnLogo } from "../../../ui/BrandImg";
 import { Modal, Spinner } from "../../../ui/kit";
 import { Icon } from "../../../ui/Icon";
 import { Button, DialogHeader } from "../../../ui/wp";
-import smear from "../../../assets/portal/light-smear.jpg";
 import { legalLine } from "../lib/legalLine";
 import { getSession, setSession, ws, type WsResult } from "../lib/client";
 import { openPdf, renderPage, type PdfDoc } from "../lib/pdf";
@@ -45,12 +44,9 @@ export default function SignerApp({ token }: { token: string }) {
   return <Signing brand={{ from: open.from, legal: open.legal, logo: open.logo }} token={token} session={session} onLost={() => { setSession(token, null); setSess(undefined); void load(); }} onDone={() => void load()} />;
 }
 
-const Light = () => <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>;
-
 function Frame({ children, wide, from, legal, logo }: { children: React.ReactNode; wide?: boolean; from?: string; legal?: string; logo?: OwnLogo }) {
   return (
     <div className="wsx">
-      <Light />
       <header className="wsx-top"><BrandImg name="wordmark" alt={from ?? "WranglerPortal"} logo={logo} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure signing</span></header>
       <main className={`wsx-main${wide ? " wide" : ""}`}>{children}</main>
       <footer className="wsx-foot">{`${legalLine(from, legal) || "WranglerPortal"} · `}Questions? Reply to the email that brought you here.</footer>
@@ -186,7 +182,6 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
   const look = doc.look;
   return (
     <div className="wsx wsx-look" style={look ? { background: look.image ? `${look.backdrop} center / cover fixed url(${look.image})` : look.backdrop } : undefined}>
-      {!look && <Light />}
       <header className="wsx-top sticky">
         <BrandImg name="wordmark" alt={brand.from ?? "WranglerPortal"} logo={brand.logo} />
         <span className="wsx-doctitle">{doc.title}<span className="secondary"> · {doc.label}</span></span>

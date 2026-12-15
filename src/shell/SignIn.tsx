@@ -9,7 +9,6 @@ import { api } from "../../convex/_generated/api";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/wp";
 import wpLogo from "../assets/d1/wp-logo.png";
-import corona from "../assets/portal/light-corona.jpg";
 
 type Flow = "signIn" | "signUp" | "code" | "reset" | "resetCode";
 
@@ -21,7 +20,6 @@ const TITLES: Record<Flow, string> = {
 export function CenterCard({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="signin wp-center">
-      <div className="wp-light corona" aria-hidden><i style={{ backgroundImage: `url(${corona})` }} /></div>
       <div className="wp-centercard glass" style={wide ? { width: "min(560px, 100%)" } : undefined}>{children}</div>
     </div>
   );

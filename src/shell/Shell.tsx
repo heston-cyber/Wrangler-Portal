@@ -5,7 +5,6 @@
 import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
-import { Light } from "./Light";
 import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
@@ -25,8 +24,6 @@ import { hapticHold } from "../lib/haptic";
 import { Avatar, Badge, IconButton } from "../ui/wp";
 import { projectLabel } from "../lib/format";
 import wpLogo from "../assets/d1/wp-logo.png";
-import lightBack from "../assets/portal/light-softblob.jpg";
-import lightClient from "../assets/portal/light-elbow.jpg";
 
 export type Side = "owner" | "client" | "vendor"; // Phase 3c: the vendor side
 type Me = { name: string | null; email: string };
@@ -481,12 +478,10 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
   const bell = side === "owner" && !navIn; // Phase 5e step 4: the owner's and the team's bell
   const ctx = useMemo(() => ({ openSidebar: () => setDrawerState("open"), peekSidebar: peek, openSearch: () => setSearch(true), overlay, side, trail, canSearch, bell }), [overlay, side, trail, canSearch, bell]);
   const showSidebar = !overlay || drawer;
-  const lightSrc = side === "owner" ? lightBack : lightClient;
   const onSearch = canSearch ? () => setSearch(true) : undefined;
   return (
     <Ctx.Provider value={ctx}>
       <div className={`wp-shell${overlay ? " overlay" : ""}${side !== "owner" ? " client-side" : ""}`} data-menu={overlay ? undefined : pinned ? "pinned" : peeking ? "peek" : "rail"}>
-        {light && !overlay && <Light className={`wp-light ${side === "owner" ? "back" : "client"}`} src={lightSrc} />}
         {!overlay && <div className="wp-sidegap" aria-hidden />}
         {showSidebar && (
           <Sidebar me={me} side={side} items={nav.main} logo={logo} bizName={bizName} subtitle={subtitle} recent={recent} top={top}

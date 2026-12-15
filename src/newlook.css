@@ -164,7 +164,6 @@
 }
 
 /* ---------- the scene and the glass are gone ---------- */
-.wp-light, .d1-light { display: none !important; }
 *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .glass::before { display: none; }
 .wp-icon { color: var(--text-secondary); filter: none; }
