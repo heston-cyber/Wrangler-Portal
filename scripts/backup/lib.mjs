@@ -86,3 +86,98 @@ export function redact(text) {
     .replace(/[A-Za-z0-9_\-.=]{24,}/g, "<redacted>")
     .slice(0, 300);
 }
+
+// ---- Hardening H2 (Dec 15): the restore drill ----
+
+/** Live's deployment. The drill refuses it whatever else is set. */
+export const LIVE_DEPLOYMENT = "handsome-hummingbird-11";
+
+/**
+ * Which deployment a deploy key points at ("prod:<name>|…", "dev:<name>|…", "preview:<team>:<name>|…"), and whether the
+ * drill may restore onto it: only the drill deployment named in CONVEX_DRILL_DEPLOYMENT, never live, never a name on
+ * the protected list (the preview's). The deployment's own RESTORE_DRILL_OK marker is checked separately, on the server.
+ */
+export function drillTarget(rawKey, expected, protectedNames = "") {
+  const key = String(rawKey ?? "").replace(/%7c/gi, "|").trim();
+  const m = /^(prod|dev|preview):(?:[^:|]+:)?([a-z0-9-]+)\|./.exec(key);
+  if (!m) return { ok: false, why: "the drill key is missing or isn't a Convex deploy key" };
+  const name = m[2];
+  const want = String(expected ?? "").trim();
+  const guarded = new Set([LIVE_DEPLOYMENT, ...String(protectedNames ?? "").split(",").map((s) => s.trim()).filter(Boolean)]);
+  if (guarded.has(name)) return { ok: false, name, why: `refused: ${name} is live or protected` };
+  if (!want) return { ok: false, name, why: "CONVEX_DRILL_DEPLOYMENT isn't set" };
+  if (name !== want) return { ok: false, name, why: `refused: the key is for ${name}, not the drill deployment ${want}` };
+  return { ok: true, name };
+}
+
+const TABLE_FILE = /^(.*\/)?([^/]+)\/documents\.jsonl$/;
+
+/** Keys sorted at every level, so the same record reads the same whichever order its fields come in. */
+function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
+  return JSON.stringify(v);
+}
+
+const sha256hex = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+
+/**
+ * What a Convex snapshot ZIP holds, from its entries ({path: Uint8Array}): per table, the record count and a fingerprint
+ * of its records (order and field order ignored); per stored file, its SHA-256. `_tables` (the table list, which a
+ * restore may renumber) and generated schemas are left out. Paths only, never contents, leave this function.
+ */
+export async function summarizeSnapshot(entries) {
+  const tables = {};
+  const files = [];
+  const dec = new TextDecoder();
+  for (const [path, bytes] of Object.entries(entries)) {
+    if (path.endsWith("/")) continue;
+    const t = TABLE_FILE.exec(path);
+    if (t) {
+      if (t[2] === "_tables") continue;
+      const lines = dec.decode(bytes).split("\n").filter((l) => l.trim() !== "");
+      const canon = lines.map((l) => { try { return canonical(JSON.parse(l)); } catch { return l; } }).sort();
+      tables[path.slice(0, -"/documents.jsonl".length)] = { count: lines.length, fp: await sha256hex(new TextEncoder().encode(canon.join("\n"))) };
+    } else if (/^(.*\/)?_storage\/[^/]+$/.test(path) && !path.endsWith(".jsonl")) {
+      files.push(await sha256hex(bytes));
+    }
+  }
+  files.sort();
+  return { tables, files };
+}
+
+/**
+ * The drill's pass line: the restored copy holds every table of the backup with the same number of records, and the
+ * same stored files byte for byte. Tables that differ only in content are listed in `contentDiffers` (names only);
+ * they fail the drill only with `strictContent`.
+ */
+export function compareSnapshots(backup, restored, { strictContent = false } = {}) {
+  const problems = [];
+  const contentDiffers = [];
+  let records = 0;
+  for (const [name, t] of Object.entries(backup.tables)) {
+    const r = restored.tables[name];
+    records += t.count;
+    if (!r) { if (t.count > 0) problems.push(`${name}: missing after restore`); continue; }
+    if (r.count !== t.count) problems.push(`${name}: ${t.count} records in the backup, ${r.count} after restore`);
+    else if (r.fp !== t.fp) contentDiffers.push(name);
+  }
+  for (const [name, r] of Object.entries(restored.tables)) {
+    if (!backup.tables[name] && r.count > 0) problems.push(`${name}: ${r.count} records after restore that the backup doesn't have`);
+  }
+  if (backup.files.length !== restored.files.length) problems.push(`stored files: ${backup.files.length} in the backup, ${restored.files.length} after restore`);
+  else if (backup.files.some((f, i) => f !== restored.files[i])) problems.push("stored files: the same number, but not the same contents");
+  if (strictContent) for (const n of contentDiffers) problems.push(`${n}: same count, different records`);
+  const names = Object.keys(backup.tables);
+  const exact = names.filter((n) => {
+    const r = restored.tables[n];
+    return r ? r.count === backup.tables[n].count && r.fp === backup.tables[n].fp : backup.tables[n].count === 0;
+  }).length;
+  return { ok: problems.length === 0, problems, contentDiffers, totals: { tables: names.length, exact, records, files: backup.files.length } };
+}
+
+/** After the wipe: no records in any table and no stored files. */
+export function isEmptySnapshot(s) {
+  const left = Object.entries(s.tables).filter(([, t]) => t.count > 0).map(([n]) => n);
+  return { ok: left.length === 0 && s.files.length === 0, tablesLeft: left, filesLeft: s.files.length };
+}

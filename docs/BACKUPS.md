@@ -31,14 +31,37 @@ GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev`
    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in 2026-11-01.zip.enc -out backup.zip
    ```
    It asks for the passphrase.
-3. **Practise on dev first.** Import into the development deployment:
-   ```
-   npx convex import --deployment <dev-deployment> --replace-all backup.zip
-   ```
-   Check it there.
+3. **Practise first, on the drill backend, not on dev.** Dev is the preview's backend: a restore there replaces the preview's data. The restore drill (below) does the practice run safely; for a one-off by hand, import into the drill backend with its own key (`CONVEX_DEPLOY_KEY=<drill key> npx convex import backup.zip`) and empty it afterwards.
 4. **Live: only on Heston's OK, and after a fresh Convex dashboard backup.** Run the same command with `--prod`.
    - `--replace-all` **replaces every table's data.** That's what a restore is.
    - Files in `_storage` are uploaded too.
+
+## The restore drill (Hardening H2, Dec 15)
+Once a month (the 1st, early morning; from Dropbox in odd months and Bunny in even ones), and whenever it's run by hand
+(GitHub › Actions › **Restore drill** › Run workflow, pick the home), the newest live copy is restored onto a backend that
+exists only for this, then exported again and compared: **every table's record count and every stored file must match
+the backup**. Tables with the same count but different records are named as a warning (`RESTORE_DRILL_STRICT_CONTENT` = `1`
+as a repo variable makes that a failure too, once the first drills show none). The run's summary page records how long
+decrypting, restoring and exporting took. The drill backend is then emptied and checked empty.
+
+**It can't reach live or the preview.** It holds only the drill backend's key, runs in no GitHub environment, refuses a
+key for live or for any deployment in `CONVEX_PROTECTED_DEPLOYMENTS`, needs the deployment to carry `RESTORE_DRILL_OK`
+set to its own name, and stops before restoring if the backend holds any data. Only a backend the run found empty is
+emptied afterwards. Deploy refuses to ship if live ever carries `RESTORE_DRILL_OK`.
+
+**Setting it up (once):**
+1. Convex dashboard › Create project › `wrangler-restore-drill`. Deploy no code to it: with no code, nothing scheduled can run on the restored data.
+2. Pick one deployment of that project for the drill: its production deployment, or its development one if the project has no production deployment yet. On it: Settings › Environment variables › add `RESTORE_DRILL_OK` = that deployment's name (the first part of its address, `<name>.convex.cloud`).
+3. Settings › generate a deploy key **for that same deployment**. GitHub › Settings › Secrets and variables › Actions: secret `CONVEX_DRILL_DEPLOY_KEY` = the key; variable `CONVEX_DRILL_DEPLOYMENT` = the deployment's name; variable `CONVEX_PROTECTED_DEPLOYMENTS` = the preview's dev deployment name (comma-separated if more).
+4. Run it by hand once from each home. Record the result below.
+
+**If it fails:** the run's summary says which check failed (names and counts only). "Already holds data" means a past drill
+didn't finish: clear the drill backend by hand (Data: clear each table; Files: select all, delete) and run it again.
+
+**While it runs** the drill backend holds a full live copy, including vendors' W-9s, reachable only through Heston's Convex
+login. It's emptied at the end of the run.
+
+**Last drill:** _not yet run_ (fill in: date, home, tables, records, files, minutes for each step).
 
 ## After restoring a live copy onto dev: clear the W-9s (required)
 A live backup holds vendors' real W-9s (tax forms with names, addresses and tax ID numbers). Restored onto dev, they would show on the preview, which is less protected than live. So, every time a live copy goes onto dev, before anyone opens the preview:
@@ -60,6 +83,7 @@ A live backup holds vendors' real W-9s (tax forms with names, addresses and tax 
 - **Dev backups (Bunny and Dropbox, `convex/dev/`):** taken only by hand, so they're pruned only when another dev backup runs. A dev copy taken while dev held a live restore keeps its W-9s until then.
 - **Dropbox's own deleted-files history:** Dropbox keeps deleted files restorable for 30 days or more, depending on the plan, so a pruned copy can be recovered there for that long. Removing a W-9 sooner means also deleting the copy permanently in Dropbox (Deleted files › Permanently delete).
 - **The Mac, if Dropbox syncs there:** follows Dropbox (removed when Dropbox removes it).
+- **The drill backend:** only during a drill run (minutes), then emptied. If a run can't empty it, the next drill refuses to start until it's cleared by hand.
 - **The dev deployment itself:** after a live restore, until `migrations:stripW9s` runs (above).
 - **Convex's own dashboard backups:** up to 7 days.
 - **`convex export` copies kept in Dropbox before data changes (CLAUDE.md rule 7):** not covered by any pruning here. Whether they include stored files and how long they're kept is Heston's to decide.
