@@ -1429,3 +1429,22 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .wp-stagepanel { max-height: calc(100dvh - 160px); overflow-y: auto; overscroll-behavior: contain; }
 button.wp-stagerow { border: 0; background: none; width: 100%; text-align: left; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .wp-stagepanel { animation: wpFadeIn 140ms ease-out both; } }
+
+/* Hold to pick up (Dec 15): a held item lifts; while it drags, a copy follows the finger, the original fades, and the
+   place it would land lights up (a line between rows where order matters). src/ui/holdDrag.tsx */
+[data-drag-id] { -webkit-touch-callout: none; }
+@media (hover: none) { [data-drag-id] { -webkit-user-select: none; user-select: none; } }
+.drag-lifted { transform: scale(1.025); box-shadow: 0 12px 32px rgba(0, 0, 0, .22); position: relative; z-index: 3; transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out); background-color: var(--surface-card); }
+.drag-src { opacity: .35; }
+body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; user-select: none !important; cursor: grabbing !important; }
+.wp-dragghost { position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none; will-change: transform; }
+.wp-dragghost > :not(.wp-dragpill) { transform: rotate(1.5deg) scale(1.03); box-shadow: 0 18px 40px rgba(0, 0, 0, .28); opacity: .97; background-color: var(--surface-card); border-radius: 8px; list-style: none; }
+.wp-dragghost > tr { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+.wp-dragpill { display: inline-flex; align-items: center; max-width: 260px; padding: 8px 14px; border-radius: 999px; background: var(--surface-card); border: 1px solid var(--border-strong); box-shadow: 0 12px 30px rgba(0, 0, 0, .25); font: 500 14px/20px var(--font-body); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-dropline { position: fixed; z-index: 9999; height: 3px; border-radius: 3px; background: var(--accent); pointer-events: none; display: none; }
+[data-drop-zone].drop-over:not([data-drop-line]) { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 8px; }
+[data-drop-zone][data-drop-line].drop-over { background-color: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 8px; }
+.td-list.drop-over, .crm-sum.drop-over { box-shadow: inset 0 0 0 2px var(--accent); }
+.wp-acttoast { display: flex; align-items: center; gap: 6px; }
+.wp-acttoast > span { margin-right: 6px; }
+@media (prefers-reduced-motion: reduce) { .drag-lifted { transition: none; transform: none; } .wp-dragghost > * { transform: none; } }

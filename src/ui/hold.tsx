@@ -41,7 +41,7 @@ export type ItemAction = {
 /** D177: the questions an action asks before it runs (once, however many items are selected). */
 export type ActionForm = {
   title: (n: number) => string;
-  fields: { key: string; label: string; type?: "text" | "date"; optional?: boolean; placeholder?: string }[];
+  fields: { key: string; label: string; type?: "text" | "date" | "choice"; optional?: boolean; placeholder?: string; options?: { value: string; label: string }[]; value?: string }[];
   yes: (n: number) => string;
 };
 
@@ -325,7 +325,7 @@ export function ItemMenuHost() {
 
 /** D177: the small dialog an action with `form` asks first. Required fields must be filled before it goes. */
 function FormAsk({ form, n, onYes, onNo }: { form: ActionForm; n: number; onYes: (v: Record<string, string>) => void; onNo: () => void }) {
-  const [v, setV] = useState<Record<string, string>>({});
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.filter((f) => f.value !== undefined).map((f) => [f.key, f.value!])));
   const ready = form.fields.every((f) => f.optional || (v[f.key] ?? "").trim());
   return (
     <Modal onClose={onNo} label={form.title(n)} width={460}>
@@ -336,8 +336,13 @@ function FormAsk({ form, n, onYes, onNo }: { form: ActionForm; n: number; onYes:
         </div>
         {form.fields.map((f, i) => (
           <label key={f.key} className="wp-field"><span className="wp-field-label">{f.label}{f.optional ? " (optional)" : ""}</span>
-            <input className="input" type={f.type ?? "text"} value={v[f.key] ?? ""} placeholder={f.placeholder} autoFocus={i === 0}
-              onChange={(e) => setV((o) => ({ ...o, [f.key]: e.target.value }))} />
+            {f.type === "choice"
+              ? <select className="input" value={v[f.key] ?? ""} autoFocus={i === 0} onChange={(e) => setV((o) => ({ ...o, [f.key]: e.target.value }))}>
+                  {!f.value && <option value="">Pick one</option>}
+                  {(f.options ?? []).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                </select>
+              : <input className="input" type={f.type ?? "text"} value={v[f.key] ?? ""} placeholder={f.placeholder} autoFocus={i === 0}
+                  onChange={(e) => setV((o) => ({ ...o, [f.key]: e.target.value }))} />}
           </label>
         ))}
         <div className="dfoot">

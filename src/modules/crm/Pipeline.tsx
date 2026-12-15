@@ -11,6 +11,8 @@ import { Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { errText } from "../docs/pages/common";
+import type { ItemSpec } from "../../ui/hold";
+import { DragScope, Holdable, dropZone } from "../../ui/holdDrag";
 import { MoneyInput, dateShort, money } from "../payments/common";
 import { STAGES, type Stage, todayLocal } from "./common";
 
@@ -18,12 +20,10 @@ type Board = NonNullable<ReturnType<typeof useQuery<typeof api.crm.board>>>;
 type Deal = Board["deals"][number];
 type Filter = "all" | "website" | "due";
 
-function Card({ d, onDragStart, dragging }: { d: Deal; onDragStart: (id: Id<"deals"> | null) => void; dragging: boolean }) {
+function Card({ d, spec }: { d: Deal; spec: ItemSpec }) {
   const due = d.followUp && d.followUp <= todayLocal(2);
   return (
-    <a {...linkProps(`/clients/deals/${d._id}`)} className={`crm-card${dragging ? " dragging" : ""}`} draggable
-      onDragStart={(e) => { e.dataTransfer.setData("text/plain", d._id); e.dataTransfer.effectAllowed = "move"; onDragStart(d._id); }}
-      onDragEnd={() => onDragStart(null)}>
+    <Holdable as="a" id={d._id} spec={spec} {...linkProps(`/clients/deals/${d._id}`)} className="crm-card">
       {d.website && <span className="wp-tag crm-web">From the website</span>}
       {d.unconfirmed && <span className="wp-tag crm-web" title="The website form doesn't check emails: this one belongs to a client's person, but anyone could have typed it.">Unconfirmed</span>}
       <span className="co">{d.company ?? d.title}</span>
@@ -32,7 +32,7 @@ function Card({ d, onDragStart, dragging }: { d: Deal; onDragStart: (id: Id<"dea
         <span className="val">{d.valueCents ? money(d.valueCents) : "—"}</span>
         {d.followUp && <span className={`fu${due ? " due" : ""}`}><Icon name="bell" size={12} />{dateShort(d.followUp).toUpperCase()}</span>}
       </span>
-    </a>
+    </Holdable>
   );
 }
 
@@ -75,17 +75,20 @@ export default function Pipeline() {
   const [toast, show] = useToast();
   const [filter, setFilter] = useState<Filter>("all");
   const [adding, setAdding] = useState(false);
-  const [drag, setDrag] = useState<Id<"deals"> | null>(null);
-  const [over, setOver] = useState<Stage | null>(null);
   const [phoneStage, setPhoneStage] = useState<Stage>("lead");
   const today2 = todayLocal(2);
   const deals = useMemo(() => (board?.deals ?? []).filter((d) => filter === "all" || (filter === "website" ? d.website : !!d.followUp && d.followUp <= today2)), [board, filter, today2]);
-  const drop = async (stage: Stage) => {
-    const id = drag; setDrag(null); setOver(null);
+  // Dec 15 (Heston): hold a card (on a phone) or drag it with the mouse to another stage, or onto a stage's total at
+  // the top (a phone shows one stage at a time). A still hold opens its options.
+  const drop = async (id: string, stage: Stage) => {
     const d = board?.deals.find((x) => x._id === id);
-    if (!id || !d || d.stage === stage) return;
-    try { await move({ dealId: id, stage }); show(`Moved to ${STAGES.find((s) => s.key === stage)!.name}.`); } catch (e) { show(errText(e)); }
+    if (!d || d.stage === stage) return;
+    try { await move({ dealId: d._id, stage }); show(`Moved to ${STAGES.find((s) => s.key === stage)!.name}.`); } catch (e) { show(errText(e)); }
   };
+  const spec = (d: Deal): ItemSpec => ({ id: d._id, title: d.company ?? d.title, href: `/clients/deals/${d._id}`, noShare: true, actions: [
+    { key: "stage", label: "Move to…", icon: <Icon name="layers" size={16} />, run: (v) => drop(d._id, (v?.stage ?? d.stage) as Stage),
+      form: { title: () => "Move to…", yes: () => "Move", fields: [{ key: "stage", label: "Stage", type: "choice", value: d.stage, options: STAGES.map((s) => ({ value: s.key, label: s.name })) }] } },
+  ] });
   const nWeb = (board?.deals ?? []).filter((d) => d.website).length;
   const nDue = (board?.deals ?? []).filter((d) => d.followUp && d.followUp <= today2).length;
   return (
@@ -98,10 +101,10 @@ export default function Pipeline() {
             <EmptyState icon="activity" title="No leads yet." body="Leads from your website land here, and so do cards you add. Saving an estimate moves a card to Quoted; contracts, project stages and payments move it on from there."
               actions={<Button variant="primary" onClick={() => setAdding(true)}>Add lead</Button>} />
           ) : (
-            <>
+            <DragScope group="deals" onDrop={(id, at) => void drop(id, at.zone as Stage)}>
               <div className="crm-sums">
                 {board.stages.map((s) => (
-                  <button type="button" key={s.key} aria-pressed={phoneStage === s.key} className={`crm-sum${phoneStage === s.key ? " on" : ""}`} onClick={() => setPhoneStage(s.key as Stage)}>
+                  <button type="button" key={s.key} {...dropZone("deals", s.key)} aria-pressed={phoneStage === s.key} className={`crm-sum${phoneStage === s.key ? " on" : ""}`} onClick={() => setPhoneStage(s.key as Stage)}>
                     <span className="lbl">{s.name}</span><span className="n">{s.n} · {money(s.cents).replace(/\.00$/, "")}</span>
                   </button>
                 ))}
@@ -111,18 +114,15 @@ export default function Pipeline() {
                 {STAGES.map((s) => {
                   const list = deals.filter((d) => d.stage === s.key);
                   return (
-                    <section key={s.key} className={`glass crm-col${over === s.key ? " over" : ""}${phoneStage === s.key ? " ph-on" : ""}`} aria-label={s.name}
-                      onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(s.key); } }} onDragLeave={() => setOver((o) => (o === s.key ? null : o))}
-                      onDrop={(e) => { e.preventDefault(); void drop(s.key); }}>
+                    <section key={s.key} className={`glass crm-col${phoneStage === s.key ? " ph-on" : ""}`} aria-label={s.name} {...dropZone("deals", s.key)}>
                       <h2 className="crm-colhead">{s.name} <span>{list.length}</span></h2>
-                      {list.map((d) => <Card key={d._id} d={d} dragging={drag === d._id} onDragStart={setDrag} />)}
+                      {list.map((d) => <Card key={d._id} d={d} spec={spec(d)} />)}
                       {s.key === "lead" && <button type="button" className="crm-addlead" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add lead</button>}
-                      {/* Phones can't drag: each card's page has Move to. */}
                     </section>
                   );
                 })}
               </div>
-            </>
+            </DragScope>
           )}
       </div>
       {adding && <AddLead onClose={() => setAdding(false)} show={show} />}
