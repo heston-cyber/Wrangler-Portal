@@ -24,6 +24,7 @@ export const cuts = internalQuery({
 export const save = internalMutation({
   args: { key: v.string(), storageId: v.id("_storage"), frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), bytes: v.number() },
   handler: async (ctx, a) => {
+    if (!isDemoDeployment()) throw new Error("Not allowed."); // R9 review: a second layer
     const url = await ctx.storage.getUrl(a.storageId);
     if (!url) throw new Error("stored file has no address");
     const old = await ctx.db.query("demoAssets").withIndex("by_key", (q) => q.eq("key", a.key)).unique();

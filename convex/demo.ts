@@ -199,6 +199,7 @@ export const makeCopy = internalAction({
 export const attachCopy = internalMutation({
   args: { linkId: v.id("demoLinks"), files: v.record(v.string(), v.id("_storage")), cuts: v.optional(v.array(v.any())), docs: v.optional(v.any()) },
   handler: async (ctx, { linkId, files, cuts, docs }) => {
+    needDemo(); // R9 review: a second layer, even though only guarded paths call it
     const l = await ctx.db.get(linkId);
     if (!l || !live(l) || l.businessId) return { businessId: l?.businessId ?? null, unused: Object.values(files) };
     const now = Date.now();
@@ -318,7 +319,7 @@ const row = (l: Doc<"demoLinks">) => ({
 
 export const adminList = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("demoLinks").order("desc").take(500)).map(row),
+  handler: async (ctx) => { needDemo(); return (await ctx.db.query("demoLinks").order("desc").take(500)).map(row); },
 });
 
 /** Review L5: a tag no other link has (it's in the copy's login emails, so two links must never share one). */
@@ -334,6 +335,7 @@ async function freshTag(ctx: MutationCtx) {
 export const adminCreate = internalMutation({
   args: { name: v.string(), email: v.optional(v.string()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
+    needDemo();
     const name = clean(a.name, 60);
     if (!name) throw new ConvexError("Say who it's for.");
     const email = a.email ? clean(a.email, 120).toLowerCase() : undefined;
@@ -351,6 +353,7 @@ export const adminCreate = internalMutation({
 export const adminExtend = internalMutation({
   args: { id: v.id("demoLinks") },
   handler: async (ctx, { id }) => {
+    needDemo();
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("No such link.");
     if (l.endedAt) throw new ConvexError("This link has ended. Make a new one.");
@@ -362,6 +365,7 @@ export const adminExtend = internalMutation({
 export const adminEnd = internalMutation({
   args: { id: v.id("demoLinks") },
   handler: async (ctx, { id }) => {
+    needDemo();
     const l = await ctx.db.get(id);
     if (!l) throw new ConvexError("No such link.");
     if (!l.endedAt) await endLink(ctx, l);

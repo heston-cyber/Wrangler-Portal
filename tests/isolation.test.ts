@@ -58,7 +58,7 @@ async function snapshot(t: Awaited<ReturnType<typeof setup>>["t"], biz: Id<"busi
   });
 }
 
-describe("two businesses", () => {
+describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first sweep takes about 5 s
   test("B's owner gets nothing of A from any function, and changes nothing of A", async () => {
     const { t, ids, a, bSub } = await twoBusinesses();
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 })); // nothing external may be reached

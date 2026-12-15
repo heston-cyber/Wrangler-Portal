@@ -83,6 +83,9 @@ describe("The project page (D248 step 6)", () => {
     const fin = await teammate(w, "fin@studio.example", ["projects", "payments", "shoots"]);
     const f = await fin.query(api.projectItems.forProject, { projectId: w.p });
     expect(f.invoices).toHaveLength(1);
+    expect(f.invoices[0].totalCents).toBeNull(); // R9: no amounts without "See what a project is worth"
+    const val = await teammate(w, "val@studio.example", ["projects", "payments", "value"]);
+    expect((await val.query(api.projectItems.forProject, { projectId: w.p })).invoices[0].totalCents).toBeGreaterThan(0);
     expect(f.shoots).toHaveLength(1);
     expect(f.estimates).toBeNull();
     // Finances without Projects: nothing at all.

@@ -406,7 +406,7 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
       rows: it.invoices.map((i) => draft === i.id ? <DraftInvoice key={i.id} id={i.id} page={page} onClose={() => setDraft(null)} show={show} /> : (
         <ItemRow key={i.id} icon="invoice" title={<>{i.title}{i.number && <> · {i.number}</>}</>} to={i.status === "draft" ? undefined : `/payments/invoices/${i.id}`}
           onClick={i.status === "draft" ? () => setDraft(i.id) : undefined} sub={i.status === "draft" ? `Draft · due ${dateText(i.dueDate)} · to ${i.billTo.name || i.billTo.email}` : undefined}
-          right={<><span className="pjn-amt">{money(i.totalCents)}</span>{invoiceChip(i)}</>} />
+          right={<>{i.totalCents !== null && <span className="pjn-amt">{money(i.totalCents)}</span>}{invoiceChip(i)}</>} />
       )),
     });
   }
@@ -537,7 +537,7 @@ export function kindLines(page: ProjectPageData, it: Items | null | undefined, l
     const others = [...(it?.creativeDocs ?? []).map((x) => x.title), ...(it?.proposals ?? []).map((x) => x.title), ...(it?.quotes ?? []).map((x) => x.title), ...(it?.estimates ?? []).map((x) => x.title)];
     push("Documents", page.documents.length + others.length, d ? `${d.label} · ${d.title} · ${word(d.status)}` : others[0] ?? null, at("tab=documents"));
   }
-  if (it?.invoices) { const i = it.invoices[it.invoices.length - 1]; push("Invoices", it.invoices.length, i ? `${i.title} · ${money(i.totalCents)} · ${word(i.status)}` : null, opts.payOn ? at("tab=invoices") : `/projects/${page._id}`); }
+  if (it?.invoices) { const i = it.invoices[it.invoices.length - 1]; push("Invoices", it.invoices.length, i ? [i.title, i.totalCents !== null ? money(i.totalCents) : null, word(i.status)].filter(Boolean).join(" · ") : null, opts.payOn ? at("tab=invoices") : `/projects/${page._id}`); }
   if (it?.shoots) {
     const s = [...it.shoots].sort((a, b) => b.date.localeCompare(a.date))[0];
     push("Shoots", it.shoots.length + (it.shotLists?.length ?? 0), s ? `Shoot day · ${dateText(s.date)} · ${s.status === "cancelled" ? "Cancelled" : s.date < opts.today ? "Done" : "Scheduled"}` : it.shotLists?.[0]?.title ?? null, at("tab=shoots"));

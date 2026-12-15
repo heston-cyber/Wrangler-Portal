@@ -74,16 +74,18 @@ export const forProject = query({
       shotLists = (await ctx.db.query("shotLists").withIndex("by_project", (q) => q.eq("projectId", pid)).take(CAP)).map((l) => ({ id: l._id, title: l.title ?? "Shot list" }));
     }
 
-    let invoices: Array<{ id: Id<"invoices">; kind: string; title: string; number: string | null; status: string; totalCents: number; dueDate: string; paidAt: number | null; billTo: { name: string; email: string } }> | null = null;
+    let invoices: Array<{ id: Id<"invoices">; kind: string; title: string; number: string | null; status: string; totalCents: number | null; dueDate: string; paidAt: number | null; billTo: { name: string; email: string } }> | null = null;
     let quotes: Array<{ id: Id<"quotes">; title: string; status: string; totalCents: number | null }> | null = null;
     if (payments) {
+      // R9 review (like proposals' M5 fix): amounts only for someone allowed to see what a project is worth
+      const val = seesValue(me);
       invoices = (await ctx.db.query("invoices").withIndex("by_project", (q) => q.eq("projectId", pid)).take(CAP))
         .filter((i) => i.status !== "void").sort((x, y) => x.createdAt - y.createdAt)
-        .map((i) => ({ id: i._id, kind: i.kind, title: i.title, number: i.number ?? i.stripe?.number ?? null, status: displayStatus(i), totalCents: i.totalCents, dueDate: i.dueDate, paidAt: i.paidAt ?? null, billTo: { name: i.billTo.name, email: i.billTo.email } }));
+        .map((i) => ({ id: i._id, kind: i.kind, title: i.title, number: i.number ?? i.stripe?.number ?? null, status: displayStatus(i), totalCents: val ? i.totalCents : null, dueDate: i.dueDate, paidAt: i.paidAt ?? null, billTo: { name: i.billTo.name, email: i.billTo.email } }));
       // Quotes have no project index; they're read through the client the project belongs to.
       quotes = p.clientId
         ? (await ctx.db.query("quotes").withIndex("by_client", (q) => q.eq("clientId", p.clientId!)).take(200)).filter((x) => x.projectId === pid).slice(0, CAP)
-          .map((x) => ({ id: x._id, title: `Quote ${x.number ?? ""}`.trim(), status: x.status, totalCents: (x as { totalCents?: number }).totalCents ?? null }))
+          .map((x) => ({ id: x._id, title: `Quote ${x.number ?? ""}`.trim(), status: x.status, totalCents: val ? (x as { totalCents?: number }).totalCents ?? null : null }))
         : [];
     }
 
