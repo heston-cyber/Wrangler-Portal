@@ -37,6 +37,11 @@ on:
         required: false
         default: ""
         type: string
+      session_test:
+        description: "Practice only (dev): send the Dropbox copy in pieces, to test the large-file path (H1-T9)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -76,6 +81,7 @@ jobs:
           DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
           DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
           KEEP_INPUT: ${{ inputs.keep }}
+          SESSION_INPUT: ${{ inputs.session_test }}
         run: |
           set -euo pipefail
           for n in ZONE ZONE_PASSWORD HOST PASSPHRASE; do [ -n "${!n}" ] || { echo "Missing secret for $n"; exit 1; }; done
@@ -94,6 +100,9 @@ jobs:
             [ "$KEEP" -ge 1 ] || { echo "keep must be a whole number of at least 1"; exit 1; }
           fi
           echo "keep: $KEEP"
+          # H1-T9, practice copies only: the Dropbox copy goes up as a session in 4 MiB pieces, the path a large copy takes.
+          unset DROPBOX_FORCE_SESSION
+          if [ "$TARGET" = "dev" ] && [ "${SESSION_INPUT:-false}" = "true" ]; then export DROPBOX_FORCE_SESSION=1; echo "test: Dropbox copy sent in pieces"; fi
           if [ -n "${DROPBOX_APP_KEY:-}" ]; then
             [ -n "${DROPBOX_REFRESH_TOKEN:-}" ] || { echo "DROPBOX_APP_KEY is set but DROPBOX_REFRESH_TOKEN is missing"; exit 1; }
             dropbox=1

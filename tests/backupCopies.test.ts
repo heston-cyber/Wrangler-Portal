@@ -102,6 +102,11 @@ describe("H1 backup workflow order", () => {
     expect(upload).toBeLessThan(yml.indexOf('-X DELETE -H "AccessKey'));
     expect(upload).toBeLessThan(yml.indexOf("dropbox.mjs prune"));
   });
+  it("the in-pieces test switch applies to practice copies only, and nothing else can set it (H1-T9)", () => {
+    expect(yml).toMatch(/unset DROPBOX_FORCE_SESSION\n\s+if \[ "\$TARGET" = "dev" \] && \[ "\$\{SESSION_INPUT:-false\}" = "true" \]; then export DROPBOX_FORCE_SESSION=1;/);
+    expect(yml.match(/DROPBOX_FORCE_SESSION/g)).toHaveLength(2);
+    expect(yml.indexOf("export DROPBOX_FORCE_SESSION=1")).toBeLessThan(yml.indexOf("dropbox.mjs upload"));
+  });
   it("a smaller keep applies to practice copies only", () => {
     expect(yml).toMatch(/if \[ "\$TARGET" = "dev" \] && \[ -n "\$\{KEEP_INPUT:-\}" \]/);
   });
@@ -127,6 +132,9 @@ describe("H1 Dropbox script against a stand-in", () => {
   const sessions = new Map<string, Buffer[]>();
   let corrupt = false;
   let tokenOk = true;
+  let appends = 0;
+  let extraEnv: Record<string, string> = {};
+  const held = (id: string) => sessions.get(id)!.reduce((n, p) => n + p.length, 0);
   const body = (req: IncomingMessage) => new Promise<Buffer>((res) => { const c: Buffer[] = []; req.on("data", (d) => c.push(d)); req.on("end", () => res(Buffer.concat(c))); });
   const meta = async (path: string, b: Buffer) => ({ name: path.split("/").pop(), path_lower: path.toLowerCase(), size: b.length, content_hash: reference(new Uint8Array(b)) });
 
@@ -141,8 +149,9 @@ describe("H1 Dropbox script against a stand-in", () => {
       switch (req.url) {
         case "/2/files/upload": return store(arg.path, b);
         case "/2/files/upload_session/start": { const id = `s${sessions.size}`; sessions.set(id, [b]); return json({ session_id: id }); }
-        case "/2/files/upload_session/append_v2": sessions.get(arg.cursor.session_id)!.push(b); return json(null);
-        case "/2/files/upload_session/finish": { const parts = sessions.get(arg.cursor.session_id)!; parts.push(b); return store(arg.commit.path, Buffer.concat(parts)); }
+        // Like Dropbox, a piece is refused unless its offset is exactly what the session already holds.
+        case "/2/files/upload_session/append_v2": { if (arg.cursor.offset !== held(arg.cursor.session_id)) return json({ error_summary: "incorrect_offset/" }, 409); appends++; sessions.get(arg.cursor.session_id)!.push(b); return json(null); }
+        case "/2/files/upload_session/finish": { if (arg.cursor.offset !== held(arg.cursor.session_id)) return json({ error_summary: "lookup_failed/incorrect_offset/" }, 409); const parts = sessions.get(arg.cursor.session_id)!; parts.push(b); return store(arg.commit.path, Buffer.concat(parts)); }
         case "/2/files/list_folder": {
           const { path } = JSON.parse(String(b));
           const entries = [...files].filter(([p]) => p.startsWith(`${path}/`)).map(([p, d]) => ({ ".tag": "file", name: p.slice(path.length + 1), size: d.length }));
@@ -158,7 +167,7 @@ describe("H1 Dropbox script against a stand-in", () => {
 
   const run = (...args: string[]) => new Promise<{ code: number; out: string }>((resolve) => {
     execFile("node", ["scripts/backup/dropbox.mjs", ...args], {
-      env: { ...process.env, DROPBOX_TEST_BASE: base, DROPBOX_TEST_SINGLE_MAX: String(BLOCK * 2), DROPBOX_APP_KEY: "testkey", DROPBOX_REFRESH_TOKEN: "test-refresh-secret-value" },
+      env: { ...process.env, DROPBOX_TEST_BASE: base, DROPBOX_TEST_SINGLE_MAX: String(BLOCK * 2), DROPBOX_APP_KEY: "testkey", DROPBOX_REFRESH_TOKEN: "test-refresh-secret-value", ...extraEnv },
     }, (err, stdout, stderr) => resolve({ code: err ? (err as NodeJS.ErrnoException & { code: number }).code ?? 1 : 0, out: stdout + stderr }));
   });
 
@@ -191,6 +200,17 @@ describe("H1 Dropbox script against a stand-in", () => {
       expect(reference(new Uint8Array(readFileSync(back)))).toBe(reference(bytes(BLOCK * 9 + 17)));
 
       expect((await run("list", "/convex/prod")).out.trim()).toBe("[]"); // no copies yet is not an error
+
+      // H1-T9: the practice switch sends even a small copy as a session in 4 MiB pieces (start, append, finish)
+      const mid = join(dir, "mid"); writeFileSync(mid, bytes(BLOCK + 100)); // under the stand-in's limit: one go without the switch
+      extraEnv = { DROPBOX_FORCE_SESSION: "1" };
+      const forced = await run("upload", mid, "/convex/dev", "2026-12-16.zip.enc");
+      extraEnv = {};
+      expect(forced.code, forced.out).toBe(0);
+      expect(forced.out).toMatch(/sent in 2 pieces · size and fingerprint checked/);
+      expect(sessions.size).toBe(2);
+      expect(appends).toBe(1 + 1); // the big file went as two pieces (one append); this one adds its own
+      expect(files.get("/convex/dev/2026-12-16.zip.enc")?.length).toBe(BLOCK + 100);
 
       corrupt = true; // Dropbox stores something else: the fingerprint check must catch it
       const bad = await run("upload", small, "/convex/dev", "2026-12-17.zip.enc");

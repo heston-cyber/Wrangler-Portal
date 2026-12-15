@@ -21,8 +21,11 @@ const AUTH = BASE ?? "https://api.dropbox.com";
 const API = BASE ?? "https://api.dropboxapi.com";
 const CONTENT = BASE ?? "https://content.dropboxapi.com";
 // files/upload takes up to 150 MB; above this, an upload session. Lowered only with the local stand-in.
-const SINGLE_MAX = BASE && process.env.DROPBOX_TEST_SINGLE_MAX ? Number(process.env.DROPBOX_TEST_SINGLE_MAX) : 140 * 1024 * 1024;
-const CHUNK = 8 * BLOCK; // 32 MiB; session chunks must be multiples of 4 MiB
+// DROPBOX_FORCE_SESSION=1 (backup.yml sets it for a practice run only, H1-T9) sends any copy as a session in 4 MiB
+// pieces, so the large-file path meets real Dropbox long before a live copy grows past the limit.
+const FORCE_SESSION = process.env.DROPBOX_FORCE_SESSION === "1";
+const SINGLE_MAX = FORCE_SESSION ? 0 : BASE && process.env.DROPBOX_TEST_SINGLE_MAX ? Number(process.env.DROPBOX_TEST_SINGLE_MAX) : 140 * 1024 * 1024;
+const CHUNK = FORCE_SESSION ? BLOCK : 8 * BLOCK; // 32 MiB; session chunks must be multiples of 4 MiB
 
 function fail(msg) {
   console.error(`Dropbox: ${msg}`);
@@ -104,6 +107,7 @@ async function upload(token, file, folder, name) {
   const path = `${folder.replace(/\/+$/, "")}/${name}`;
   const commit = { path, mode: "overwrite", autorename: false, mute: true, strict_conflict: false };
   let meta;
+  let pieces = 1;
   if (bytes <= SINGLE_MAX) {
     const all = new Uint8Array(bytes);
     let at = 0;
@@ -112,7 +116,9 @@ async function upload(token, file, folder, name) {
   } else {
     let offset = 0;
     let session = null;
+    pieces = 0;
     for (const c of fileChunks(file, CHUNK)) {
+      pieces++;
       if (!session) session = (await content(token, "files/upload_session/start", { close: false }, c)).session_id;
       else await content(token, "files/upload_session/append_v2", { cursor: { session_id: session, offset }, close: false }, c);
       offset += c.length;
@@ -122,7 +128,7 @@ async function upload(token, file, folder, name) {
   const want = await contentHash(fileChunks(file, BLOCK));
   if (Number(meta.size) !== bytes) fail(`uploaded size doesn't match (${meta.size} vs ${bytes})`);
   if (meta.content_hash !== want) fail("uploaded fingerprint doesn't match the local copy");
-  console.log(`dropbox: uploaded ${path} · ${bytes} bytes · size and fingerprint checked`);
+  console.log(`dropbox: uploaded ${path} · ${bytes} bytes${pieces > 1 || FORCE_SESSION ? ` · sent in ${pieces} piece${pieces === 1 ? "" : "s"}` : ""} · size and fingerprint checked`);
 }
 
 async function list(token, folder) {
