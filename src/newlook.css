@@ -1420,3 +1420,12 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 :root[data-theme="dark"] :is(.wsb-page, .cs-sheet):not([data-paper="dark"]) :is(img, video) { filter: invert(1) hue-rotate(180deg); } /* the hairline is inverted too: it shows as the dark theme's border */
 /* the desk behind the builder's paper follows the theme too (a style's backdrop picture still shows) */
 :root[data-theme="dark"] .wsb-stage { background-color: var(--surface-block); }
+
+/* Dec 15 (Heston): Settings › Tools › Phone tab bar */
+.tl-row.tl-fixed { cursor: default; padding-left: 12px; }
+.tl-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.tl-add .btn { gap: 6px; }
+/* the hold panels: long ones (Create) scroll; Reduce Motion fades them in */
+.wp-stagepanel { max-height: calc(100dvh - 160px); overflow-y: auto; overscroll-behavior: contain; }
+button.wp-stagerow { border: 0; background: none; width: 100%; text-align: left; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .wp-stagepanel { animation: wpFadeIn 140ms ease-out both; } }

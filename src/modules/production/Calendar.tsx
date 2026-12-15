@@ -14,7 +14,7 @@ import { Button, ButtonLink, Card, DialogHeader, PageHeader, PillTabs, SkeletonR
 import { Icon } from "../../ui/Icon";
 import { Modal, useConfirm, useIsNarrow, useToast, swallowNextClick } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
-import { linkProps, navigate } from "../../lib/router";
+import { linkProps, navigate, useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { ShootDialog } from "../projects/Shoots";
 import {
@@ -109,6 +109,17 @@ export default function CalendarPage() {
   const today = d?.today ?? nowLocal().date;
   const state = d?.conn.state;
   const canAdd = state === "ok";
+  // Dec 15 (Heston): the phone tab bar's hold menu opens a view (?view=week) or a new event (?new=1). The address is
+  // tidied once used, so going back or reloading doesn't open the form again.
+  const { search } = useLocation();
+  useEffect(() => {
+    const q = new URLSearchParams(search);
+    const v = q.get("view");
+    if (v === "month" || v === "week" || v === "agenda") setView(v);
+    if (q.get("new") === "1" && d === undefined) return; // wait until we know whether events can be added
+    if (q.get("new") === "1" && canAdd) setForm({ init: {} });
+    if (q.has("view") || q.has("new")) history.replaceState(null, "", location.pathname);
+  }, [search, d === undefined, canAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!expanded) return;

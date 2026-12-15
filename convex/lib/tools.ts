@@ -48,8 +48,12 @@ export const WIDGET_LABEL: Record<WidgetKey, { label: string; sub: string }> = {
   outstanding: { label: "Outstanding", sub: "Invoices not due yet and late, from Reports" },
 };
 
-export type Tools = { order: ToolKey[]; hidden: ToolKey[]; widgets: Array<{ id: WidgetKey; on: boolean }> };
-export const DEFAULT_TOOLS: Tools = { order: [...TOOLS], hidden: [], widgets: WIDGETS.map((id) => ({ id, on: true })) };
+// Dec 15 (Heston): the phone tab bar is chosen in Settings › Tools: Dashboard always first, then up to four more tools,
+// in the order picked (five at most). It doesn't depend on the side menu: a tool off the side menu can still be a tab.
+export const TAB_MAX = 5;
+export const DEFAULT_TABS: ToolKey[] = ["messages", "work", "calendar"]; // after Dashboard (D243)
+export type Tools = { order: ToolKey[]; hidden: ToolKey[]; widgets: Array<{ id: WidgetKey; on: boolean }>; tabs: ToolKey[] };
+export const DEFAULT_TOOLS: Tools = { order: [...TOOLS], hidden: [], widgets: WIDGETS.map((id) => ({ id, on: true })), tabs: [...DEFAULT_TABS] };
 
 /** Whatever was saved, made whole: every known tool and widget exactly once (new ones at their default place). */
 export function toolsOf(x: unknown): Tools {
@@ -71,5 +75,9 @@ export function toolsOf(x: unknown): Tools {
   const seen = new Set<string>();
   const widgets = (Array.isArray(t.widgets) ? t.widgets : []).filter((w) => w && kw.has(w.id) && !seen.has(w.id) && seen.add(w.id)).map((w) => ({ id: w.id as WidgetKey, on: !!w.on }));
   for (const id of WIDGETS) if (!seen.has(id)) widgets.push({ id, on: true });
-  return { order, hidden, widgets };
+  // The tab bar after Dashboard: known tools once each (older names fold in), at most four. Never saved: the default.
+  const tabs = Array.isArray(t.tabs)
+    ? [...new Set((t.tabs as string[]).map((k) => (known.has(k) ? k : FOLDED[k])).filter((k): k is ToolKey => !!k && known.has(k) && k !== "dashboard"))].slice(0, TAB_MAX - 1)
+    : [...DEFAULT_TABS];
+  return { order, hidden, widgets, tabs };
 }

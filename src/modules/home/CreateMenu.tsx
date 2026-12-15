@@ -54,20 +54,39 @@ export const PAYMENTS_CREATE: Item[] = [
   { key: "subscription", label: "Subscription", icon: <Repeat size={I} />, needs: "/payments/subscriptions/new", to: "/payments/subscriptions/new" },
 ];
 
-export function CreateMenu({ items: list = CREATE_ITEMS, label: btnLabel = "Create" }: { items?: Item[]; label?: string } = {}) {
+/** What Create offers this login, how to pick one, and the dialogs it opens (shared by the button and the phone tab bar's
+ *  Dashboard hold, Dec 15). Render `node` once wherever the hook is used. */
+export function useCreate(list: Item[] = CREATE_ITEMS) {
   const { perms, team, loading } = usePerms();
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, show] = useToast();
-  const btn = useRef<HTMLButtonElement>(null);
   const allowed = (path: string) => {
     const n = pathNeeds(path);
     return n === "any" || (n === "owner" ? !team : n.some((p) => perms[p]));
   };
-  const items = list.filter((i) => allowed(i.needs));
+  const items = loading ? [] : list.filter((i) => allowed(i.needs));
+  const pick = (i: Item) => { if (i.to) navigate(i.to); else if (i.dialog) setDialog(i.dialog); };
+  const node = (
+    <>
+      <Suspense fallback={null}>
+        {dialog === "shoot" && <NewShoot onClose={() => setDialog(null)} />}
+        {dialog === "client" && <NewClient onClose={() => setDialog(null)} onDone={(name) => { setDialog(null); show(`Added ${name}.`); }} />}
+      </Suspense>
+      {dialog === "briefing" && <NewBriefing onClose={() => setDialog(null)} />}
+      {toast}
+    </>
+  );
+  return { items, pick, node, loading };
+}
+export type CreateItem = Item;
+
+export function CreateMenu({ items: list = CREATE_ITEMS, label: btnLabel = "Create" }: { items?: Item[]; label?: string } = {}) {
+  const { items, pick: choose, node, loading } = useCreate(list);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   if (loading || !items.length) return null;
   const close = () => setAt(null);
-  const pick = (i: Item) => { close(); if (i.to) navigate(i.to); else if (i.dialog) setDialog(i.dialog); };
+  const pick = (i: Item) => { close(); choose(i); };
   const open = () => { const r = btn.current?.getBoundingClientRect(); setAt(r ? { x: r.left, y: r.bottom + 6 } : { x: 16, y: 120 }); };
   return (
     <>
@@ -79,12 +98,7 @@ export function CreateMenu({ items: list = CREATE_ITEMS, label: btnLabel = "Crea
           {items.map((i, k) => <span key={i.key} style={{ display: "contents" }}>{i.sep && k > 0 && <MenuSep />}<MenuItem icon={i.icon} onSelect={() => pick(i)}>{i.label}</MenuItem></span>)}
         </MenuSurface>
       )}
-      <Suspense fallback={null}>
-        {dialog === "shoot" && <NewShoot onClose={() => setDialog(null)} />}
-        {dialog === "client" && <NewClient onClose={() => setDialog(null)} onDone={(name) => { setDialog(null); show(`Added ${name}.`); }} />}
-      </Suspense>
-      {dialog === "briefing" && <NewBriefing onClose={() => setDialog(null)} />}
-      {toast}
+      {node}
     </>
   );
 }

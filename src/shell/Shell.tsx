@@ -3,7 +3,7 @@
 // top bar and a glass tab bar is fixed at the bottom. The back office and the client side share it; the client side
 // wears its business's look (lib/brand.ts). Work surfaces (the review page) hide the sidebar and open it as a drawer.
 import { ItemMenuHost } from "../ui/hold";
-import { CreateMenu } from "../modules/home/CreateMenu";
+import { CreateMenu, useCreate } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
 import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
@@ -11,7 +11,7 @@ import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
 import { useSignOutAsk } from "./SignOut";
 import { sideWord, useSideSwitch } from "./SideSwitch";
-import { DEFAULT_TOOLS, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools } from "../../convex/lib/tools";
+import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
@@ -19,7 +19,6 @@ import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type 
 import { useBrand, type Brand } from "../lib/brand";
 import { Menu, MenuItem, MenuSep, Modal, Thumb, swallowNextClick } from "../ui/kit";
 import { Icon, type IconName } from "../ui/Icon";
-import { PIPELINE } from "./pipeline";
 import { hapticHold } from "../lib/haptic";
 import { Avatar, Badge, IconButton } from "../ui/wp";
 import { projectLabel } from "../lib/format";
@@ -250,9 +249,9 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
     marketing: { to: "/marketing", label: "Marketing", icon: "send", match: () => false, tab: inMarketing, layer: MARKETING, layerHas: inMarketing, group: g("marketing") },
   };
   const main = tools.order.filter((k) => !tools.hidden.includes(k)).map((k) => byKey[k]).filter((x): x is Item => !!x);
-  // Phones (D243): Dashboard · Messages · Tasks · Calendar in the floating tab bar; everything else is in the side menu (the drawer).
-  const pick = (to: string) => main.find((x) => x.to === to);
-  const tabbed = TAB_ORDER.map(pick).filter((x): x is Item => !!x);
+  // Phones: the floating tab bar is Dashboard and the tools picked in Settings › Tools (Dec 15; five at most, D243's
+  // Messages, Manager and Calendar to start). A tool off the side menu can still be a tab.
+  const tabbed = (["dashboard", ...tools.tabs] as ToolKey[]).slice(0, TAB_MAX).map((k) => byKey[k]).filter((x): x is Item => !!x);
   return { main, tabs: tabbed }; // the menu itself is the drawer (the button at the top left); the bottom bar is only the four shortcuts
 }
 
@@ -493,7 +492,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
         <div className="main" ref={mainEl}>{children}</div>
-        <TabBar items={nav.tabs} />
+        <TabBar items={nav.tabs} create={side === "owner" && bell} />
       </div>
       {search && <SearchPalette onClose={() => setSearch(false)} />}
       <ItemMenuHost />
@@ -853,39 +852,61 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
   );
 }
 
-function TabBar({ items }: { items: Item[] }) {
+// Dec 15 (Heston): hold a tab and a panel rises from it with what's inside: Manager's pages, Calendar's views and a new
+// event, Messages' Inbox and Sent, and the sub-pages of any other tool put on the bar. Holding Dashboard raises Create
+// (owner and team only). Tools with nothing inside (Shoots, Delivery, Clients) are plain tabs.
+type HoldEntry = { key: string; label: string; icon?: React.ReactNode; to?: string; run?: () => void; current?: boolean };
+const CAL_ENTRIES: Array<[string, string, IconName]> = [["month", "Month", "calendar"], ["week", "Week", "calendar"], ["agenda", "Agenda", "overview"]];
+export function holdEntries(it: Item, path: string): HoldEntry[] {
+  if (it.to === "/production/calendar") return [
+    ...CAL_ENTRIES.map(([k, label, icon]) => ({ key: k, label, icon: <Icon name={icon} size={20} />, to: `/production/calendar?view=${k}` })),
+    { key: "new", label: "New event", icon: <Icon name="calendar-plus" size={20} />, to: "/production/calendar?new=1" },
+  ];
+  if (it.to === "/messages") return [
+    { key: "inbox", label: "Inbox", icon: <Icon name="inbox" size={20} />, to: "/messages", current: starts(path, "/messages") },
+    { key: "sent", label: "Sent", icon: <Icon name="send" size={20} />, to: "/sent", current: starts(path, "/sent") },
+  ];
+  return (it.layer ?? []).map((sub) => ({ key: sub.to, label: sub.label, to: sub.to, current: sub.match(path) }));
+}
+
+function TabBar({ items, create }: { items: Item[]; create: boolean }) {
   const { path } = useLocation();
+  const made = useCreate();
+  const createEntries: HoldEntry[] = create ? made.items.map((i) => ({ key: i.key, label: i.label, icon: i.icon, run: () => made.pick(i) })) : [];
   return (
     <nav className="wp-tabbar" aria-label="Sections">
-      {items.map((it) => it.to === "/production" && it.layer ? <ProductionTab key={it.to} it={it} path={path} /> : (
-        <a key={it.to} className="wp-tab" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} {...linkProps(it.to)}>
-          <Icon name={it.icon} size={24} />
-          {it.label}
-          {it.badge ? <Badge n={it.badge} /> : null}
-        </a>
-      ))}
+      {items.map((it) => {
+        const entries = it.to === "/" ? createEntries : holdEntries(it, path);
+        return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.to === "/" ? "Create" : it.label} /> : (
+          <a key={it.to} className="wp-tab" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} {...linkProps(it.to)}>
+            <Icon name={it.icon} size={24} />
+            {it.label}
+            {it.badge ? <Badge n={it.badge} /> : null}
+          </a>
+        );
+      })}
+      {create && made.node}
     </nav>
   );
 }
 
 /**
- * Nov 17 (Heston, approved 09:00): hold the Production tab and a glass panel rises from it with the five stages
- * (Creative planning, Pre-pro, Prin-pro, Post-pro, Delivery). Slide onto a stage and let go to open it, or let go and tap
- * one; a tap outside closes it. A plain tap still opens Production. Only the stages this login's menu has.
+ * Nov 17 (Heston, approved 09:00), every tab since Dec 15: hold a tab and a panel rises from it with what's inside. Slide
+ * onto a row and let go to open it, or let go and tap one; a tap outside or Escape closes it. A plain tap still opens
+ * the tab's page.
  */
-function ProductionTab({ it, path }: { it: Item; path: string }) {
-  const groups = groupsOf(it.layer ?? []);
-  const stages = PIPELINE.filter((s) => groups.some((g) => STAGE_TO[g] === s.to));
+export function HoldTab({ it, path, entries, title }: { it: Item; path: string; entries: HoldEntry[]; title: string }) {
   const [open, setOpen] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const t = useRef({ timer: 0, x: 0, y: 0, held: false });
   const tab = useRef<HTMLAnchorElement>(null);
   const [ox, setOx] = useState(0);
-  const under = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-stage]") as HTMLElement | null)?.dataset.stage ?? null;
+  const under = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-hold-row]") as HTMLElement | null)?.dataset.holdRow ?? null;
+  const go = (key: string) => { const e = entries.find((x) => x.key === key); if (!e) return; setOpen(false); if (e.run) e.run(); else if (e.to) navigate(e.to); };
 
   useEffect(() => () => window.clearTimeout(t.current.timer), []);
   useEffect(() => { setOpen(false); }, [path]);
-  // While the finger that opened it is still down: sliding lights a stage, letting go on one opens it (window-wide, so
+  // While the finger that opened it is still down: sliding lights a row, letting go on one opens it (window-wide, so
   // it works whatever element the finger is over).
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
@@ -896,8 +917,8 @@ function ProductionTab({ it, path }: { it: Item; path: string }) {
   }, [open]);
   useEffect(() => {
     if (!open || !dragging) return;
-    const move = (e: PointerEvent) => setHot(under(e.clientX, e.clientY)); // Heston (10:01): the tap is for the hold itself
-    const up = (e: PointerEvent) => { setDragging(false); const to = under(e.clientX, e.clientY); if (to) { setOpen(false); navigate(to); } };
+    const move = (e: PointerEvent) => setHot(under(e.clientX, e.clientY)); // Heston (Nov 17, 10:01): the tap is for the hold itself
+    const up = (e: PointerEvent) => { setDragging(false); const k = under(e.clientX, e.clientY); if (k) { swallowNextClick(); go(k); } };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -933,11 +954,15 @@ function ProductionTab({ it, path }: { it: Item; path: string }) {
       </a>
       {open && createPortal(<>
         <div className="wp-stagescrim" onPointerDown={() => { swallowNextClick(); setOpen(false); }} aria-hidden />
-        <div className="wp-stagepanel" role="menu" aria-label="Production stages" style={{ left, width: w, ["--ox" as string]: `${ox - left}px` }}>
-          {stages.map((s) => (
-            <a key={s.to} role="menuitem" data-stage={s.to} className={`wp-stagerow${hot === s.to ? " hot" : ""}`} aria-current={starts(path, s.to) ? "page" : undefined} {...linkProps(s.to)} onClick={() => setOpen(false)}>
-              <Icon name={s.icon} size={20} /><span>{s.short}</span>
+        <div className="wp-stagepanel" role="menu" aria-label={title} style={{ left, width: w, ["--ox" as string]: `${ox - left}px` }}>
+          {entries.map((e) => e.to && !e.run ? (
+            <a key={e.key} role="menuitem" data-hold-row={e.key} className={`wp-stagerow${hot === e.key ? " hot" : ""}${e.icon ? "" : " plain"}`} aria-current={e.current ? "page" : undefined} {...linkProps(e.to)} onClick={() => setOpen(false)}>
+              {e.icon}<span>{e.label}</span>
             </a>
+          ) : (
+            <button key={e.key} type="button" role="menuitem" data-hold-row={e.key} className={`wp-stagerow${hot === e.key ? " hot" : ""}${e.icon ? "" : " plain"}`} onClick={() => go(e.key)}>
+              {e.icon}<span>{e.label}</span>
+            </button>
           ))}
         </div>
       </>, document.body)}
