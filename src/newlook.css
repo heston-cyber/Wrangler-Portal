@@ -1448,3 +1448,11 @@ body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; use
 .wp-acttoast { display: flex; align-items: center; gap: 6px; }
 .wp-acttoast > span { margin-right: 6px; }
 @media (prefers-reduced-motion: reduce) { .drag-lifted { transition: none; transform: none; } .wp-dragghost > * { transform: none; } }
+
+/* Dec 15 (Heston): the pill grows and shrinks with the number of tabs (Settings › Tools › Phone tab bar, 2 to 5): each tab
+   keeps the frame's width (290px for four), so three make a smaller pill and five a wider one; on a narrow phone they
+   share what fits. */
+@media (max-width: 820px) {
+  .wp-tabbar { width: max-content; max-width: calc(100vw - 24px); gap: 2px; transition: width 200ms var(--ease-out); }
+  .wp-tab { flex: 0 1 68px; width: 68px; min-width: 0; white-space: nowrap; }
+}
