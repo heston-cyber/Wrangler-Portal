@@ -120,7 +120,7 @@ describe("H2-T6 the drill workflow never holds live's or the preview's key", () 
   it("checks the name and the deployment's own marker before restoring, and again before emptying", () => {
     const guard = yml.indexOf("drillTarget(");
     const marker = yml.indexOf("RESTORE_DRILL_OK 2>/dev/null");
-    const restore = yml.indexOf('npx convex import "$WORK/backup.zip"');
+    const restore = yml.indexOf('npx convex import -y "$WORK/backup.zip"');
     const wipe = yml.indexOf("npx convex import --replace-all");
     expect(guard).toBeGreaterThan(0);
     expect(marker).toBeGreaterThan(guard);
@@ -129,7 +129,9 @@ describe("H2-T6 the drill workflow never holds live's or the preview's key", () 
     expect(yml.lastIndexOf("drillTarget(")).toBeLessThan(wipe);
   });
   it("restores with Convex's default mode, which refuses a deployment that already holds data", () => {
-    expect(yml).toMatch(/npx convex import "\$WORK\/backup\.zip" >/);
+    // -y answers the CLI's question (a run can't type); the mode stays the default, with no replace or append flag
+    expect(yml).toMatch(/npx convex import -y "\$WORK\/backup\.zip" >/);
+    expect(yml).not.toMatch(/convex import[^\n]*--(replace|append)\b(?!-all -y "\$WORK\/wipe)/);
     // the only --replace-all imports are the two tries at emptying, both after the second guard
     expect(yml.match(/npx convex import --replace-all -y "\$WORK\/wipe(-files)?\.zip"/g)).toHaveLength(2);
     expect(yml.match(/npx convex import /g)).toHaveLength(3);
@@ -139,11 +141,16 @@ describe("H2-T6 the drill workflow never holds live's or the preview's key", () 
     const mark = yml.indexOf('echo "WAS_EMPTY=1" >> "$GITHUB_ENV"');
     expect(check).toBeGreaterThan(yml.indexOf("RESTORE_DRILL_OK 2>/dev/null"));
     expect(mark).toBeGreaterThan(check);
-    expect(mark).toBeLessThan(yml.indexOf('npx convex import "$WORK/backup.zip"'));
+    expect(mark).toBeLessThan(yml.indexOf('npx convex import -y "$WORK/backup.zip"'));
   });
   it("empties the backend even when a later step failed, but never one this run didn't find empty", () => {
     expect(yml).toMatch(/- name: Empty the drill backend[^\n]*\n(\s+#[^\n]*\n)*\s+if: always\(\) && env\.WAS_EMPTY == '1'/);
     expect(yml).toContain('[ "${WAS_EMPTY:-}" = 1 ] || { echo "Not found empty by this run: nothing emptied"; exit 0; }');
+  });
+  it("backups, the freshness check and the drill wait in line: a waiting backup is never dropped", () => {
+    for (const f of ["backup.yml", "backup-check.yml", "restore-drill.yml"]) {
+      expect(readFileSync(`.github/workflows/${f}`, "utf8"), f).toMatch(/concurrency:\n\s+group: backup[^\n]*\n\s+cancel-in-progress: false\n\s+queue: max/);
+    }
   });
   it("Deploy refuses to ship while live carries the drill marker", () => {
     expect(readFileSync(".github/workflows/deploy.yml", "utf8")).toMatch(/\*" RESTORE_DRILL_OK "\*\) echo "::error::RESTORE_DRILL_OK is set on live/);

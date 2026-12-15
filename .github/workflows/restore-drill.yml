@@ -37,6 +37,7 @@ permissions:
 concurrency:
   group: backup # never while a backup is uploading
   cancel-in-progress: false
+  queue: max # Review, Dec 15: runs wait in line. Without it GitHub keeps one waiting run per group, so a waiting backup could be dropped when a check or drill joined.
 
 jobs:
   drill:
@@ -137,7 +138,8 @@ jobs:
           export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
           start=$SECONDS
           # Default import mode: Convex refuses to write into a table that already holds records. A second guard against the wrong target.
-          npx convex import "$WORK/backup.zip" > "$WORK/import.log" 2>&1 || { echo "::error::Restore failed:"; tail -n 5 "$WORK/import.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
+          # -y only answers the CLI's "Perform import?" question, which can't be typed in a run; it doesn't change the mode.
+          npx convex import -y "$WORK/backup.zip" > "$WORK/import.log" 2>&1 || { echo "::error::Restore failed:"; tail -n 5 "$WORK/import.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
           grep -oE 'Added [0-9]+ documents' "$WORK/import.log" || true
           echo "restored in $((SECONDS - start)) s"
           echo "- Restore: $((SECONDS - start)) s" >> "$GITHUB_STEP_SUMMARY"

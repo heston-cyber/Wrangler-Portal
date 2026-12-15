@@ -44,6 +44,7 @@ permissions:
 concurrency:
   group: backup
   cancel-in-progress: false
+  queue: max # Review, Dec 15: runs wait in line. Without it GitHub keeps one waiting run per group, so a waiting backup could be dropped when a check or drill joined.
 
 env:
   KEEP: "12" # copies kept in each home (Bunny and Dropbox); see docs/BACKUPS.md for how far back that reaches

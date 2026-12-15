@@ -29,6 +29,7 @@ permissions:
 concurrency:
   group: backup # never while a backup is uploading, so the two homes are compared at rest
   cancel-in-progress: false
+  queue: max # Review, Dec 15: runs wait in line. Without it GitHub keeps one waiting run per group, so a waiting backup could be dropped when a check or drill joined.
 
 jobs:
   check:
