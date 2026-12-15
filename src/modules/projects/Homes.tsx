@@ -5,12 +5,14 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, TextField } from "../../ui/wp";
+import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, TextArea, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, MenuItem, Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
-import { errLine } from "../../ui/hold";
+import { errLine, type ItemSpec } from "../../ui/hold";
+import { DragScope, Holdable, dropZone, useActToast, type DropAt } from "../../ui/holdDrag";
+import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { usePerms } from "../../lib/teamAccess";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -196,7 +198,8 @@ type Row = Board["projects"][number];
 type View = "table" | "board";
 type Scope = "active" | "all" | "done";
 type GroupBy = "stage" | "client" | "none";
-const STAGES = ["discovery", "strategy", "production", "polish", "delivery"];
+const STAGES: string[] = ["discovery", "strategy", "production", "polish", "delivery"];
+type Stage = "discovery" | "strategy" | "production" | "polish" | "delivery";
 export const STAGE_TONE: Record<string, string> = { discovery: "grey", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 const saved = <T extends string>(key: string, first: T, ok: readonly T[]): T => { try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : first; } catch { return first; } };
@@ -221,6 +224,29 @@ export default function ProjectsHub() {
   const setView = (v: View) => { setViewRaw(v); keep("wp.projects.view2", v); };
   const setBy = (g: GroupBy) => { setByRaw(g); keep("wp.projects.group", g); };
   const canMove = perms.perms.clients;
+  // Dec 15 (Heston): hold a project and drag it to another stage; a still hold opens its options. Moving the stage this
+  // way tells no one: the note that follows offers Undo and Tell the client (the usual stage note, sent by you).
+  const setStageM = useMutation(api.projects.setStage);
+  const canStage = !perms.loading && (!perms.team || (perms.perms.projects && !assignedOnly(perms.role as TeamRole)));
+  const [actToast, act] = useActToast();
+  const [telling, setTelling] = useState<{ p: Row; stage: Stage } | null>(null);
+  const stageLabel = (st: string) => board?.projects.find((p) => p.stage === st)?.stageName ?? st[0].toUpperCase() + st.slice(1);
+  const moveTo = async (p: Row, to: string) => {
+    if (p.stage === to || !STAGES.includes(to)) return;
+    const from = p.stage as Stage;
+    try { await setStageM({ projectId: p._id, stage: to as Stage, post: false }); } catch (e) { show(errLine(e)); return; }
+    act({ text: `${p.label} moved to ${stageLabel(to)}.`, acts: [
+      { label: "Undo", run: () => void setStageM({ projectId: p._id, stage: from, post: false }).then(() => show(`${p.label} is back in ${stageLabel(from)}.`), (e) => show(errLine(e))) },
+      ...(p.clientId ? [{ label: "Tell the client", run: () => setTelling({ p, stage: to as Stage }) }] : []),
+    ] });
+  };
+  const onDrop = (id: string, at: DropAt) => { const p = board?.projects.find((x) => x._id === id); if (p) void moveTo(p, at.zone); };
+  const specOf = (p: Row): ItemSpec => ({ id: p._id, title: p.label, href: `/projects/${p._id}`, actions: [
+    ...(canStage ? [{ key: "stage", label: "Change stage", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => moveTo(p, v?.stage ?? p.stage),
+      form: { title: () => `Move ${p.label} to…`, yes: () => "Move", fields: [{ key: "stage", label: "Stage", type: "choice" as const, value: p.stage, options: STAGES.map((st) => ({ value: st, label: stageLabel(st) })) }] } }] : []),
+    ...(canMove ? [{ key: "client", label: "Move to client…", icon: <Icon name="attach" size={16} />, run: () => setMoving(p._id) }] : []),
+    { key: "done", label: p.done ? "Open again" : "Mark done", icon: <Icon name={p.done ? "repeat" : "check"} size={16} />, run: () => mark(p) },
+  ] });
   const rows = useMemo(() => (board?.projects ?? []).filter((p) => (scope === "all" || (scope === "done") === p.done) && (!client || (client === "own" ? !p.clientId : p.clientId === client))), [board, scope, client]);
   const clients = useMemo(() => [...new Map((board?.projects ?? []).filter((p) => p.clientId).map((p) => [p.clientId as string, p.client ?? "Client"])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [board]);
   const groups = useMemo(() => {
@@ -270,26 +296,29 @@ export default function ProjectsHub() {
           : board.projects.length === 0 ? <div className="mg-empty"><EmptyState icon="folder" title="No projects yet" body="Make one under a client, or on its own and move it later." actions={<Button variant="primary" onClick={() => setMaking(true)}>New project</Button>} /></div>
           : rows.length === 0 ? <div className="mg-empty"><EmptyState icon="folder" title={scope === "done" ? "No finished projects yet." : client ? "No projects match the filter." : "No active projects."} body={scope === "done" ? "Mark done on a project moves it here." : undefined} actions={client ? <Button onClick={() => setClient("")}>Clear the filter</Button> : undefined} /></div>
           : view === "board" ? (
+            <DragScope group="projects" onDrop={onDrop}>
             <div className="mg-board pj-board">
               {STAGES.map((st) => { const col = rows.filter((p) => p.stage === st); return (
-                <div key={st} className={`mg-col t-${STAGE_TONE[st]}`}>
+                <div key={st} className={`mg-col t-${STAGE_TONE[st]}`} {...dropZone("projects", st)}>
                   <div className="mg-colhead"><i /><b>{board.projects.find((p) => p.stage === st)?.stageName ?? st[0].toUpperCase() + st.slice(1)}</b><span className="n">{col.length}</span></div>
-                  {col.map((p) => <a key={p._id} className={`mg-card${p.done ? " done" : ""}`} {...linkProps(`/projects/${p._id}`)}><span className="top"><Icon name="folder" size={14} /><span className="ttl">{p.label}</span></span><span className="mg-meta">{p.client && <span><Icon name="building" size={12} />{p.client}</span>}{p.deadline && <span><Icon name="flag" size={12} />{day(p.deadline)}</span>}<span><Icon name="attach" size={12} />{plural(p.items, "item")}</span></span></a>)}
+                  {col.map((p) => <Holdable as="a" key={p._id} id={p._id} spec={specOf(p)} drag={canStage} className={`mg-card${p.done ? " done" : ""}`} {...linkProps(`/projects/${p._id}`)}><span className="top"><Icon name="folder" size={14} /><span className="ttl">{p.label}</span></span><span className="mg-meta">{p.client && <span><Icon name="building" size={12} />{p.client}</span>}{p.deadline && <span><Icon name="flag" size={12} />{day(p.deadline)}</span>}<span><Icon name="attach" size={12} />{plural(p.items, "item")}</span></span></Holdable>)}
                 </div>
               ); })}
             </div>
+            </DragScope>
           ) : (
+            <DragScope group="projects" onDrop={onDrop}>
             <div className="mg-tables">
               {groups.map((g) => {
                 const closed = shut.has(g.key);
                 return (
-                  <section key={g.key} className={`mg-group t-${g.tone}`} aria-label={g.title}>
+                  <section key={g.key} className={`mg-group t-${g.tone}`} aria-label={g.title} {...(by === "stage" ? dropZone("projects", g.key) : {})}>
                     <header className="mg-ghead"><button type="button" className="mg-fold" aria-expanded={!closed} onClick={() => setShut((f) => { const n = new Set(f); if (closed) n.delete(g.key); else n.add(g.key); return n; })}><Icon name={closed ? "chevron-right" : "chevron-down"} size={14} /><b>{g.title}</b><span className="n">{plural(g.rows.length, "project")}</span></button><span className="sp" />{by === "client" && g.key !== "own" && <a className="mg-act quiet" {...linkProps(`/clients/${g.key}`)}>Open client</a>}</header>
                     {!closed && <div className="mg-table pj-table">
                       <table>
                         <thead><tr><th>Project</th><th className="hide-sm c-client">Client</th><th className="c-st">Stage</th><th className="hide-sm c-day">Date</th><th className="c-day">Deadline</th><th className="hide-sm c-items">Linked items</th><th className="hide-sm c-who">Who</th><th className="c-more" aria-label="Options" /></tr></thead>
                         <tbody>{g.rows.map((p) => (
-                          <tr key={p._id} className={p.done ? "done" : ""} onClick={() => navigate(`/projects/${p._id}`)}>
+                          <Holdable as="tr" key={p._id} id={p._id} spec={specOf(p)} drag={canStage && by === "stage"} pill={p.label} className={p.done ? "done" : ""} onClick={() => navigate(`/projects/${p._id}`)}>
                             <td><a className="mg-cell" {...linkProps(`/projects/${p._id}`)} onClick={(e) => e.stopPropagation()}><Icon name="folder" size={16} /><span className="ttl">{p.label}</span>{p.done && <span className="pj-donechip">Done</span>}</a></td>
                             <td className="hide-sm c-client">{p.client ? <span className="mg-cell"><Icon name="building" size={14} /><span>{p.client}</span></span> : dash}</td>
                             <td className="c-st"><span className={`pj-stagechip t-${STAGE_TONE[p.stage]}`}>{p.stageName}</span></td>
@@ -298,7 +327,7 @@ export default function ProjectsHub() {
                             <td className="hide-sm c-items"><span className="mg-cell quiet"><Icon name="attach" size={14} /><span>{plural(p.items, "item")}</span></span></td>
                             <td className="hide-sm c-who">{board.owner ? <span className="avatar" style={{ width: 22, height: 22, flexBasis: 22 }} title={board.owner} aria-label={board.owner}>{board.owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span> : dash}</td>
                             <td className="c-more">{rowMenu(p)}</td>
-                          </tr>
+                          </Holdable>
                         ))}</tbody>
                       </table>
                       {scope !== "done" && <button type="button" className="mg-addline" onClick={() => setMaking(true)}><Icon name="plus" size={14} />Add project</button>}
@@ -307,12 +336,41 @@ export default function ProjectsHub() {
                 );
               })}
             </div>
+            </DragScope>
           )}
       </div>
+      {telling && <TellClient p={telling.p} stage={telling.stage} name={stageLabel(telling.stage)} onClose={() => setTelling(null)} show={show} />}
+      {actToast}
       {making && <NewProject onClose={() => setMaking(false)} show={show} />}
       {moving && <MoveProjectDialog projectId={moving} onClose={() => setMoving(null)} show={show} />}
       {toast}
     </>
+  );
+}
+
+/** After a drag to a new stage: the usual stage note to the client's Inbox, written and sent by you (nothing goes otherwise). */
+function TellClient({ p, stage, name, onClose, show }: { p: Row; stage: Stage; name: string; onClose: () => void; show: (t: string) => void }) {
+  const setStage = useMutation(api.projects.setStage);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const client = p.client ?? "the client";
+  return (
+    <Modal onClose={onClose} label="Tell the client" width={520}>
+      <form className="crm-dialog" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError(null);
+        try {
+          const r = await setStage({ projectId: p._id, stage, post: true, note: note.trim() || undefined });
+          show(r.posted ? `Posted to ${client}'s Inbox.` : `No one at ${client} has portal access yet.`);
+          onClose();
+        } catch (err) { setError(errLine(err)); setBusy(false); }
+      }}>
+        <DialogHeader title={`Tell ${client}?`} onClose={onClose} />
+        <p className="secondary" style={{ margin: 0 }}>Posts "Stage moved to {name}" to {client}'s Inbox for {p.label}.</p>
+        <TextArea label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={400} />
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button variant="primary" type="submit" loading={busy}>Post it</Button></div>
+      </form>
+    </Modal>
   );
 }
 

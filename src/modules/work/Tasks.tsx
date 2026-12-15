@@ -13,7 +13,9 @@ import { linkProps } from "../../lib/router";
 import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Avatar, Button, Checkbox, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
-import { errLine } from "../../ui/hold";
+import { errLine, type ItemSpec } from "../../ui/hold";
+import { DragScope, Holdable, dropZone, type DropAt } from "../../ui/holdDrag";
+import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { AttachDialog } from "../projects/Homes";
 import { homeLink } from "../creative/parts";
 import { usePerms } from "../../lib/teamAccess";
@@ -84,9 +86,9 @@ export function MetaLine({ t, today }: { t: Task; today: string }) {
 }
 
 /** One task as a row of the list (S9 1231:152604). */
-export function TaskLine({ t, today, onOpen, onToggle, slim }: { t: Task; today: string; onOpen: (id: string) => void; onToggle: (t: Task) => void; slim?: boolean }) {
+export function TaskLine({ t, today, onOpen, onToggle, slim, hold }: { t: Task; today: string; onOpen: (id: string) => void; onToggle: (t: Task) => void; slim?: boolean; hold?: { spec: ItemSpec; drag: boolean } }) {
   return (
-    <div className={`mg-row${t.status === "done" ? " done" : ""}`} role="button" tabIndex={0} onClick={() => onOpen(t._id)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(t._id); }}>
+    <Holdable id={t._id} spec={hold?.spec ?? null} drag={!!hold?.drag} className={`mg-row${t.status === "done" ? " done" : ""}`} role="button" tabIndex={0} onClick={() => onOpen(t._id)} onKeyDown={(e: React.KeyboardEvent) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(t._id); }}>
       <Tick done={t.status === "done"} prio={t.priority} label={`${t.status === "done" ? "Not done" : "Done"}: ${t.title}`} onToggle={() => onToggle(t)} />
       <span className="mg-main">
         <span className="mg-ttl">{t.title}{t.status === "doing" || t.status === "waiting" ? <StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip> : null}</span>
@@ -94,8 +96,37 @@ export function TaskLine({ t, today, onOpen, onToggle, slim }: { t: Task; today:
         <MetaLine t={t} today={today} />
       </span>
       {!slim && <span className="mg-end"><HomeBit home={t.home} />{t.assignee && <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two />}</span>}
-    </div>
+    </Holdable>
   );
+}
+
+/** Dec 15 (Heston: "hold down on items or tasks to edit, move them"): a task's options when it's held or right-clicked.
+ *  Those who can't plan tasks (no Projects, or an Editor) get Open and Done only. */
+export function useTaskMenu({ show, onOpen, onToggle }: { show: (t: string) => void; onOpen: (id: string) => void; onToggle: (t: Task) => void }) {
+  const P = usePerms();
+  const update = useMutation(api.work.update);
+  const remove = useMutation(api.work.remove);
+  const [attaching, setAttaching] = useState<Task | null>(null);
+  const [ask, confirmNode] = useConfirm();
+  const canMove = !P.loading && P.perms.projects && !(P.team && assignedOnly(P.role as TeamRole));
+  const fail = (e: unknown) => show(errLine(e));
+  const spec = (t: Task): ItemSpec => ({
+    id: t._id, title: t.title,
+    actions: [
+      { key: "open", label: "Open", icon: <Icon name="arrow-right" size={16} />, run: () => onOpen(t._id) },
+      { key: "done", label: t.status === "done" ? "Not done" : "Mark done", icon: <Icon name="check" size={16} />, run: () => onToggle(t) },
+      ...(canMove ? [
+        { key: "date", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
+          form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: t.due ?? "" }] } },
+        { key: "prio", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
+          form: { title: () => "Priority", yes: () => "Save", fields: [{ key: "prio", label: "Priority", type: "choice" as const, value: t.priority, options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] })) }] } },
+        { key: "home", label: t.home ? "Move to…" : "Attach to a project or client", icon: <Icon name="attach" size={16} />, run: () => setAttaching(t) },
+        { key: "delete", label: "Delete", danger: true, icon: <Icon name="close" size={16} />, run: async () => { if (await ask({ title: `Delete ${t.title}?`, body: t.subtasks.total ? "Its subtasks go too." : undefined, yes: "Delete", danger: true })) await remove({ taskId: t._id }).then(() => show("Deleted."), fail); } },
+      ] : []),
+    ],
+  });
+  const node = <>{attaching && <AttachDialog kind="task" id={attaching._id} name={attaching.title} hasHome={!!attaching.home} onClose={() => setAttaching(null)} show={show} />}{confirmNode}</>;
+  return { spec, canMove, node };
 }
 
 // ---------- grouping ----------
@@ -120,11 +151,11 @@ function groupTasks(ts: Task[], by: GroupBy, today: string): G[] {
 }
 
 /** A group that folds (its arrow is remembered). */
-function Fold({ id, label, count, tone, unit, action, children }: { id: string; label: string; count: number; tone: string; unit?: boolean; action?: React.ReactNode; children: React.ReactNode }) {
+function Fold({ id, label, count, tone, unit, action, zone, children }: { id: string; label: string; count: number; tone: string; unit?: boolean; action?: React.ReactNode; zone?: Record<string, string>; children: React.ReactNode }) {
   const [shut, setShut] = useState(() => { try { return (JSON.parse(localStorage.getItem("wp.mg.shut") ?? "[]") as string[]).includes(id); } catch { return false; } });
   const flip = () => { const n = !shut; setShut(n); try { const a = new Set(JSON.parse(localStorage.getItem("wp.mg.shut") ?? "[]") as string[]); if (n) a.add(id); else a.delete(id); localStorage.setItem("wp.mg.shut", JSON.stringify([...a])); } catch { /* fine */ } };
   return (
-    <section className={`mg-group t-${tone}`}>
+    <section className={`mg-group t-${tone}`} {...zone}>
       <header className="mg-ghead"><button type="button" className="mg-fold" aria-expanded={!shut} onClick={flip}><Icon name={shut ? "chevron-right" : "chevron-down"} size={14} /><b>{label}</b><span className="n">{unit ? `${count} ${count === 1 ? "task" : "tasks"}` : count}</span></button><span className="sp" />{action}</header>
       {!shut && children}
     </section>
@@ -360,6 +391,45 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const groups = useMemo(() => groupTasks(ts, by === "stage" ? "project" : by, today), [ts, by, today]);
   const active = (f.scope !== "open" ? 1 : 0) + (f.aud !== "any" ? 1 : 0) + (f.loose ? 1 : 0) + (f.prio ? 1 : 0) + (f.label ? 1 : 0);
   const toggle = (t: Task) => void doneM({ taskId: t._id, done: t.status !== "done" }).then((r) => { if (r.next) show("Done. The next one is on the list."); }, (e) => show(errLine(e)));
+  const menu = useTaskMenu({ show, onOpen: setOpen, onToggle: toggle });
+  const homeMove = useMutation(api.homes.move);
+  const hold = (t: Task) => ({ spec: menu.spec(t), drag: menu.canMove });
+  // Dec 15: where a held task lands. List and table groups (g:), the status board (s:), the stage board (st:, locked),
+  // calendar days (d:). Within a group it's an order (and, grouped by date, the day of the task it lands by).
+  const dropTask = async (id: string, at: DropAt) => {
+    const t = d?.tasks.find((x) => x._id === id);
+    if (!t) return;
+    const i = at.zone.indexOf(":"), kind = at.zone.slice(0, i), key = at.zone.slice(i + 1);
+    const fail = (e: unknown) => show(errLine(e));
+    try {
+      if (kind === "st") { show("Stage belongs to the project. Change it on the project."); return; }
+      if (kind === "d") { if (t.due !== key) await placeM({ taskId: id, due: key }); return; }
+      if (kind === "s") { await placeM({ taskId: id, before: at.before, ...(key !== t.status ? { status: key as Status } : {}) }); return; }
+      if (kind !== "g") return;
+      const g = groups.find((x) => x.key === key);
+      if (!g) return;
+      if (at.zone === at.from) {
+        const near = g.ts.find((x) => x._id === at.before) ?? [...g.ts].reverse().find((x) => x._id !== id);
+        const day = by === "date" && near ? fileDay(near) : null;
+        await placeM({ taskId: id, before: at.before, ...(day && day !== fileDay(t) ? { due: day } : {}) });
+        return;
+      }
+      if (key === "done") { if (t.status !== "done") toggle(t); return; }
+      if (t.status === "done" && !(by === "status")) await doneM({ taskId: id, done: false });
+      if (by === "date") {
+        if (key === "overdue") { show("Hold it and pick a day under Change the date."); return; }
+        const sun = plusDays(today, (7 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7);
+        const due = key === "today" ? today : key === "week" ? plusDays(today, 1) : plusDays(sun, 1);
+        await update({ taskId: id, due });
+        show(`Moved to ${dayLabel(due, today)}.`);
+      } else if (by === "priority") await update({ taskId: id, priority: key as Priority });
+      else if (by === "status") await placeM({ taskId: id, status: key as Status, before: at.before });
+      else {
+        await homeMove({ kind: "task", id, to: g.home ? { type: g.home.type as "client" | "project" | "shoot" | "lead", id: g.home.id } : null });
+        show(g.home ? `Moved to ${g.label}.` : "On its own now.");
+      }
+    } catch (e) { fail(e); }
+  };
   const addTo = async (g: G, title: string) => { try { await create({ title, ...(g.home ? { home: g.home } : {}), ...(g.add.due ? { due: g.add.due } : {}), ...(tab === "mine" || !g.home ? { mine: true } : {}) }); } catch (e) { show(errLine(e)); } };
   const overdue = groups.find((g) => g.key === "overdue");
   const reschedule = async () => {
@@ -400,23 +470,24 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
         <TaskTabs here={tab === "mine" ? "My tasks" : "All tasks"} tools={tools} />
         {d !== undefined && <QuickAdd today={today} labels={labels} canPlace={canEdit} openKey={adding} show={show} onMade={(id, o) => { if (o) setOpen(id); }} />}
         {d === undefined ? <div className="mg-empty"><SkeletonRows n={5} /></div>
-          : view === "board" ? (by === "stage" ? <StageBoard ts={ts} today={today} onOpen={setOpen} show={show} /> : <StatusBoard ts={ts} today={today} onOpen={setOpen} onMove={(id, status) => void update({ taskId: id, status }).catch((e) => show(errLine(e)))} />)
-          : view === "calendar" ? <CalendarView ts={ts} today={today} onOpen={setOpen} onMove={(id, due) => void placeM({ taskId: id, due }).catch((e) => show(errLine(e)))} />
+          : <DragScope group="tasks" onDrop={(id, at) => void dropTask(id, at)}>{
+            view === "board" ? (by === "stage" ? <StageBoard ts={ts} today={today} onOpen={setOpen} hold={hold} /> : <StatusBoard ts={ts} today={today} onOpen={setOpen} hold={hold} />)
+          : view === "calendar" ? <CalendarView ts={ts} today={today} onOpen={setOpen} hold={hold} />
           : groups.length === 0 ? empty
-          : view === "table" ? <TableView groups={groups} today={today} onOpen={setOpen} onToggle={toggle} onAdd={addTo} />
+          : view === "table" ? <TableView groups={groups} today={today} onOpen={setOpen} onToggle={toggle} onAdd={addTo} hold={hold} />
           : <>
             {groups.map((g) => (
-              <Fold key={g.key} id={`${tab}:${by}:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} action={g.key === "overdue" && canEdit ? <button type="button" className="mg-act" onClick={() => void reschedule()}>Reschedule</button> : by === "project" && g.home ? <a className="mg-act quiet" {...linkProps(homeLink({ ...g.home, name: g.label }))}>Open</a> : undefined}>
-                <div className="mg-rows">{g.ts.map((t) => <SwipeRow key={t._id} onDone={() => toggle(t)}><TaskLine t={t} today={today} onOpen={setOpen} onToggle={toggle} /></SwipeRow>)}</div>
+              <Fold key={g.key} id={`${tab}:${by}:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} zone={dropZone("tasks", `g:${g.key}`, { line: true })} action={g.key === "overdue" && canEdit ? <button type="button" className="mg-act" onClick={() => void reschedule()}>Reschedule</button> : by === "project" && g.home ? <a className="mg-act quiet" {...linkProps(homeLink({ ...g.home, name: g.label }))}>Open</a> : undefined}>
+                <div className="mg-rows">{g.ts.map((t) => <SwipeRow key={t._id} onDone={() => toggle(t)}><TaskLine t={t} today={today} onOpen={setOpen} onToggle={toggle} hold={hold(t)} /></SwipeRow>)}</div>
               </Fold>
             ))}
             <AddRow onAdd={(title) => addTo({ key: "", label: "", tone: "", ts: [], home: null, add: {} }, title)} />
-          </>}
-        <p className="secondary wp-small ph-only">Swipe a task to finish it. Tap to open it.</p>
+          </>}</DragScope>}
+        <p className="secondary wp-small ph-only">Swipe a task to finish it. Tap to open it. Hold it to move it or see its options.</p>
       </div>
       {open && <TaskPanel taskId={open} onClose={() => setOpen(null)} show={show} />}
       {importing && <TodoistImport onClose={() => setImporting(false)} show={show} />}
-      {confirmNode}{toast}
+      {menu.node}{confirmNode}{toast}
     </>
   );
 }
@@ -429,7 +500,7 @@ function SwipeRow({ children, onDone }: { children: React.ReactNode; onDone: () 
   const start = useRef<{ x: number; y: number } | null>(null);
   return (
     <div className="wk-swipe" onTouchStart={(e) => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
-      onTouchMove={(e) => { if (!start.current) return; const x = e.touches[0].clientX - start.current.x, y = e.touches[0].clientY - start.current.y; if (Math.abs(y) > Math.abs(x)) return; setDx(Math.max(-96, Math.min(0, x))); }}
+      onTouchMove={(e) => { if (!start.current) return; if (document.body.classList.contains("wp-dragging") || (e.currentTarget as HTMLElement).querySelector(".drag-lifted, .holding")) { if (dx) setDx(0); return; } const x = e.touches[0].clientX - start.current.x, y = e.touches[0].clientY - start.current.y; if (Math.abs(y) > Math.abs(x)) return; setDx(Math.max(-96, Math.min(0, x))); }}
       onTouchEnd={() => { if (dx < -72) onDone(); setDx(0); start.current = null; }}>
       <span className="wk-swipedone" style={{ opacity: Math.min(1, -dx / 72) }}><Icon name="check" size={18} plain />Done</span>
       <div style={{ transform: `translateX(${dx}px)`, transition: dx === 0 ? "transform 140ms ease-out" : "none" }}>{children}</div>
@@ -439,19 +510,20 @@ function SwipeRow({ children, onDone }: { children: React.ReactNode; onDone: () 
 
 // ---------- Table (S9 1233:154477) ----------
 
-function TableView({ groups, today, onOpen, onToggle, onAdd }: { groups: G[]; today: string; onOpen: (id: string) => void; onToggle: (t: Task) => void; onAdd: (g: G, title: string) => void }) {
+type HoldOf = (t: Task) => { spec: ItemSpec; drag: boolean };
+function TableView({ groups, today, onOpen, onToggle, onAdd, hold }: { groups: G[]; today: string; onOpen: (id: string) => void; onToggle: (t: Task) => void; onAdd: (g: G, title: string) => void; hold: HoldOf }) {
   const dash = <span className="mg-dash">—</span>;
   return (
     <div className="mg-tables">
       {groups.map((g) => {
         const n = (s: Status) => g.ts.filter((t) => t.status === s).length;
         return (
-          <Fold key={g.key} id={`table:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} unit>
+          <Fold key={g.key} id={`table:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} unit zone={dropZone("tasks", `g:${g.key}`, { line: true })}>
             <div className="mg-table">
               <table>
                 <thead><tr><th>Task</th><th className="c-who">Who</th><th className="c-st">Status</th><th className="hide-sm c-pr">Priority</th><th className="c-day">Date</th><th className="hide-sm c-day">Deadline</th><th className="hide-sm c-link">Linked to</th></tr></thead>
                 <tbody>{g.ts.map((t) => (
-                  <tr key={t._id} className={t.status === "done" ? "done" : ""} onClick={() => onOpen(t._id)}>
+                  <Holdable as="tr" key={t._id} id={t._id} {...hold(t)} pill={t.title} className={t.status === "done" ? "done" : ""} onClick={() => onOpen(t._id)}>
                     <td><span className="mg-cell"><Tick done={t.status === "done"} prio={t.priority} label={`Done: ${t.title}`} onToggle={() => onToggle(t)} /><span className="ttl">{t.title}</span><Who t={t} />{t.subtasks.total > 0 && <span className="sub"><Icon name="check" size={12} />{t.subtasks.done}/{t.subtasks.total}</span>}</span></td>
                     <td className="c-who">{t.assignee ? <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two /> : dash}</td>
                     <td className="c-st"><StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip></td>
@@ -459,7 +531,7 @@ function TableView({ groups, today, onOpen, onToggle, onAdd }: { groups: G[]; to
                     <td className={`c-day${t.due && t.due < today && t.status !== "done" ? " late" : t.due === today ? " today" : ""}`}>{t.due ? dayLabel(t.due, today) : dash}</td>
                     <td className={`hide-sm c-day${t.deadline && t.deadline < today && t.status !== "done" ? " late" : ""}`}>{t.deadline ? fmt(t.deadline, false) : dash}</td>
                     <td className="hide-sm c-link">{t.home ? <span className="mg-linked">{t.home.type === "project" ? "Project" : t.home.type === "client" ? "Client" : t.home.type === "shoot" ? "Shoot" : "Lead"} · {t.home.name}</span> : dash}</td>
-                  </tr>
+                  </Holdable>
                 ))}</tbody>
               </table>
               <AddRow onAdd={(title) => onAdd(g, title)} />
@@ -474,27 +546,25 @@ function TableView({ groups, today, onOpen, onToggle, onAdd }: { groups: G[]; to
 
 // ---------- Board (S9 1233:155239) and Calendar ----------
 
-function BoardCard({ t, today, onOpen, drag }: { t: Task; today: string; onOpen: (id: string) => void; drag?: boolean }) {
+function BoardCard({ t, today, onOpen, hold }: { t: Task; today: string; onOpen: (id: string) => void; hold: HoldOf }) {
   return (
-    <div className={`mg-card${t.status === "done" ? " done" : ""}`} draggable={drag} onDragStart={(e) => { e.dataTransfer.setData("text/task", t._id); e.dataTransfer.effectAllowed = "move"; }} onClick={() => onOpen(t._id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(t._id); }}>
+    <Holdable id={t._id} {...hold(t)} className={`mg-card${t.status === "done" ? " done" : ""}`} onClick={() => onOpen(t._id)} role="button" tabIndex={0} onKeyDown={(e: React.KeyboardEvent) => { if (e.key === "Enter") onOpen(t._id); }}>
       <span className="top"><Dot p={t.priority} /><span className="ttl">{t.title}</span>{t.assignee && <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two />}</span>
       <MetaLine t={t} today={today} />
       {t.home && <HomeBit home={t.home} />}
-    </div>
+    </Holdable>
   );
 }
-function StatusBoard({ ts, today, onOpen, onMove }: { ts: Task[]; today: string; onOpen: (id: string) => void; onMove: (id: string, s: Status) => void }) {
-  const [over, setOver] = useState<Status | null>(null);
+function StatusBoard({ ts, today, onOpen, hold }: { ts: Task[]; today: string; onOpen: (id: string) => void; hold: HoldOf }) {
   const weekAgo = Date.now() - 7 * 86_400_000;
   return (
     <div className="mg-board">
       {(["todo", "doing", "waiting", "done"] as Status[]).map((s) => {
         const col = ts.filter((t) => t.status === s && (s !== "done" || (t.doneAt ?? 0) > weekAgo));
         return (
-          <div key={s} className={`mg-col s-${s}${over === s ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver(null)} onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/task"); if (id) onMove(id, s); }}>
+          <div key={s} className={`mg-col s-${s}`} {...dropZone("tasks", `s:${s}`, { line: true })}>
             <div className="mg-colhead"><i /><b>{STATUS[s].label}{s === "done" ? " (last 7 days)" : ""}</b><span className="n">{col.length}</span></div>
-            {col.map((t) => <BoardCard key={t._id} t={t} today={today} onOpen={onOpen} drag />)}
-            {over === s && <div className="mg-drop" />}
+            {col.map((t) => <BoardCard key={t._id} t={t} today={today} onOpen={onOpen} hold={hold} />)}
           </div>
         );
       })}
@@ -502,7 +572,7 @@ function StatusBoard({ ts, today, onOpen, onMove }: { ts: Task[]; today: string;
   );
 }
 /** Board by project stage: a card can't move between stages (the stage belongs to the project). */
-function StageBoard({ ts, today, onOpen, show }: { ts: Task[]; today: string; onOpen: (id: string) => void; show: (t: string) => void }) {
+function StageBoard({ ts, today, onOpen, hold }: { ts: Task[]; today: string; onOpen: (id: string) => void; hold: HoldOf }) {
   return (
     <>
       <p className="secondary wp-small">Tasks with no project don’t show here.</p>
@@ -510,9 +580,9 @@ function StageBoard({ ts, today, onOpen, show }: { ts: Task[]; today: string; on
         {STAGES.map(([k, name]) => {
           const col = ts.filter((t) => t.project?.stage === k && t.status !== "done");
           return (
-            <div key={k} className="mg-col" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); show("Stage belongs to the project. Change it on the project."); }}>
+            <div key={k} className="mg-col" {...dropZone("tasks", `st:${k}`)}>
               <div className="mg-colhead"><b>{name}</b><span className="n">{col.length}</span></div>
-              {col.map((t) => <BoardCard key={t._id} t={t} today={today} onOpen={onOpen} drag />)}
+              {col.map((t) => <BoardCard key={t._id} t={t} today={today} onOpen={onOpen} hold={hold} />)}
             </div>
           );
         })}
@@ -521,9 +591,8 @@ function StageBoard({ ts, today, onOpen, show }: { ts: Task[]; today: string; on
   );
 }
 /** Calendar (1092-39823): a month, week starting Sunday; drag a task to another day to change its date. */
-function CalendarView({ ts, today, onOpen, onMove }: { ts: Task[]; today: string; onOpen: (id: string) => void; onMove: (id: string, due: string) => void }) {
+function CalendarView({ ts, today, onOpen, hold }: { ts: Task[]; today: string; onOpen: (id: string) => void; hold: HoldOf }) {
   const [month, setMonth] = useState(() => today.slice(0, 7));
-  const [over, setOver] = useState<string | null>(null);
   const first = new Date(`${month}-01T12:00:00Z`);
   const start = plusDays(`${month}-01`, -first.getUTCDay());
   const days = Array.from({ length: 42 }, (_, i) => plusDays(start, i));
@@ -532,15 +601,15 @@ function CalendarView({ ts, today, onOpen, onMove }: { ts: Task[]; today: string
   const nextOf = (t: Task) => (t.repeat && t.due && !t.repeat.after && t.status !== "done" ? plusDays(t.due, t.repeat.every === "day" ? 1 : t.repeat.every === "week" ? 7 : 30) : null);
   return (
     <div className="wk-cal glass">
-      <div className="wk-calhead"><button className="icon-btn sm" aria-label="Previous month" onClick={() => shift(-1)}><Icon name="arrow-left" size={16} /></button><b>{first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })}</b><button className="icon-btn sm" aria-label="Next month" onClick={() => shift(1)}><Icon name="arrow-right" size={16} /></button><span className="sp" /><span className="secondary wp-small hide-sm">Drag a task to another day to change its date. A flag is a deadline. A repeating task shows its next time faded.</span></div>
+      <div className="wk-calhead"><button className="icon-btn sm" aria-label="Previous month" onClick={() => shift(-1)}><Icon name="arrow-left" size={16} /></button><b>{first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })}</b><button className="icon-btn sm" aria-label="Next month" onClick={() => shift(1)}><Icon name="arrow-right" size={16} /></button><span className="sp" /><span className="secondary wp-small hide-sm">Drag a task to another day to change its date (on a phone, hold it first). A flag is a deadline. A repeating task shows its next time faded.</span></div>
       <div className="wk-grid">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <span key={d} className="wk-dow">{d}</span>)}
         {days.map((d) => {
           const here = ts.filter((t) => t.due === d), ends = ts.filter((t) => t.deadline === d && t.due !== d), ghosts = ts.filter((t) => nextOf(t) === d);
           return (
-            <div key={d} className={`wk-day${d === today ? " today" : ""}${d.slice(0, 7) !== month ? " out" : ""}${over === d ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(d); }} onDragLeave={() => setOver(null)} onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/task"); if (id) onMove(id, d); }}>
+            <div key={d} className={`wk-day${d === today ? " today" : ""}${d.slice(0, 7) !== month ? " out" : ""}`} {...dropZone("tasks", `d:${d}`)}>
               <span className="n">{Number(d.slice(8))}</span>
-              {here.map((t) => <button key={t._id} draggable onDragStart={(e) => e.dataTransfer.setData("text/task", t._id)} className={`wk-chip${t.status === "done" ? " done" : t.due! < today ? " late" : ""}`} onClick={() => onOpen(t._id)}>{t.title}</button>)}
+              {here.map((t) => <Holdable as="button" key={t._id} id={t._id} {...hold(t)} type="button" className={`wk-chip${t.status === "done" ? " done" : t.due! < today ? " late" : ""}`} onClick={() => onOpen(t._id)}>{t.title}</Holdable>)}
               {ends.map((t) => <button key={`e${t._id}`} className={`wk-chip dl${t.status !== "done" && d < today ? " late" : ""}`} onClick={() => onOpen(t._id)}><Icon name="flag" size={12} />{t.title}</button>)}
               {ghosts.map((t) => <span key={`g${t._id}`} className="wk-chip ghost">{t.title}</span>)}
             </div>

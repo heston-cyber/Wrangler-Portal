@@ -10,12 +10,15 @@ import { linkProps, navigate } from "../../lib/router";
 import { Menu, MenuItem, MenuSub, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, DialogHeader, EmptyState, ListRow, PageHeader, SectionHead, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { errLine } from "../../ui/hold";
+import { errLine, type ItemSpec } from "../../ui/hold";
+import { DragScope, Holdable, dropZone, reorder, type DropAt } from "../../ui/holdDrag";
+import { usePerms } from "../../lib/teamAccess";
+import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { AttachDialog } from "../projects/Homes";
 import { HomeSelect, homeLink } from "../creative/parts";
 
 import type { Priority } from "../../../convex/lib/tasks";
-import { AddRow, TaskLine, TaskPanel, TaskTabs, Tick as RoundTick, dayLabel } from "./Tasks";
+import { AddRow, TaskLine, TaskPanel, TaskTabs, Tick as RoundTick, dayLabel, useTaskMenu } from "./Tasks";
 export { AllTasks, MyTasks, TaskPanel } from "./Tasks";
 
 type Prio = Priority;
@@ -55,8 +58,41 @@ export function TodoLists() {
   const setItems = (items: Item[]) => open && void save({ listId: open._id, items }).catch((e) => show(errLine(e)));
   const patch = (id: string, p: Partial<Item>) => open && setItems(open.items.map((x: Item) => (x.id === id ? { ...x, ...p } : x)).map(({ due, ...x }) => (due ? { ...x, due } : x)));
   const convert = (i: Item) => open && void toTask({ listId: open._id, itemId: i.id }).then(() => show("It's a task now, in All tasks."), (e) => show(errLine(e)));
+  // Dec 15 (Heston): hold an item to move it (up and down, into Done, or onto another list's name) or for its options;
+  // hold a list's name for the list's options.
+  const P = usePerms();
+  const canMove = !P.loading && P.perms.projects && !(P.team && assignedOnly(P.role as TeamRole));
+  const moveTo = (i: Item, to: string) => { const l = sorted.find((x) => x._id === to); if (open && l) void moveItem({ listId: open._id, itemId: i.id, toListId: l._id }).then(() => show(`Moved to ${l.name}.`), (e) => show(errLine(e))); };
+  const itemSpec = (i: Item): ItemSpec => ({ id: i.id, title: i.text, actions: [
+    { key: "edit", label: "Edit", icon: <Icon name="edit" size={16} />, run: (v) => { const t = (v?.text ?? "").trim(); if (t) patch(i.id, { text: t.slice(0, 300) }); },
+      form: { title: () => "Edit the item", yes: () => "Save", fields: [{ key: "text", label: "Item", value: i.text }] } },
+    { key: "done", label: i.done ? "Not done" : "Done", icon: <Icon name="check" size={16} />, run: () => patch(i.id, { done: !i.done }) },
+    ...(!i.done ? [{ key: "task", label: "Convert to task", icon: <Icon name="flag" size={16} />, run: () => convert(i) }] : []),
+    ...(sorted.length > 1 ? [{ key: "move", label: "Move to another list", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => { if (v?.list) moveTo(i, v.list); },
+      form: { title: () => "Move to…", yes: () => "Move", fields: [{ key: "list", label: "List", type: "choice" as const, options: sorted.filter((l) => l._id !== open?._id).map((l) => ({ value: l._id, label: l.name })) }] } }] : []),
+    { key: "date", label: i.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v) => patch(i.id, { due: v?.due || undefined }),
+      form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: i.due ?? "" }] } },
+    { key: "dup", label: "Duplicate", icon: <Icon name="document" size={16} />, run: () => { if (!open) return; const at = open.items.findIndex((x: Item) => x.id === i.id); setItems([...open.items.slice(0, at + 1), { ...i, id: uid(), done: false }, ...open.items.slice(at + 1)]); } },
+    { key: "delete", label: "Delete", danger: true, icon: <Icon name="close" size={16} />, run: () => open && setItems(open.items.filter((x: Item) => x.id !== i.id)) },
+  ] });
+  const listSpec = (l: { _id: string; name: string; home?: unknown }): ItemSpec => ({ id: l._id, title: l.name, actions: [
+    { key: "rename", label: "Rename", icon: <Icon name="edit" size={16} />, run: () => { setOpenId(l._id); setRenaming(l.name); } },
+    { key: "link", label: l.home ? "Move to…" : "Link to a project or client", icon: <Icon name="attach" size={16} />, run: () => { setOpenId(l._id); setMoving(true); } },
+    { key: "dup", label: "Duplicate", icon: <Icon name="document" size={16} />, run: () => void dup({ listId: l._id }).then((id) => setOpenId(id), (e) => show(errLine(e))) },
+    { key: "delete", label: "Delete", danger: true, icon: <Icon name="close" size={16} />, confirm: { title: `Delete ${l.name}?`, yes: "Delete" }, run: () => removeL({ listId: l._id }).then(() => setOpenId(null)) },
+  ] });
+  const dropItem = (id: string, at: DropAt) => {
+    if (!open) return;
+    const i = open.items.find((x: Item) => x.id === id);
+    if (!i) return;
+    if (at.zone.startsWith("list:")) { moveTo(i, at.zone.slice(5)); return; }
+    const done = at.zone === "done";
+    const ids = reorder(open.items.map((x: Item) => x.id), id, at.before);
+    const byId = new Map(open.items.map((x: Item) => [x.id, x]));
+    setItems(ids.map((x) => (x === id ? { ...i, done } : byId.get(x)!)).map(({ due, ...x }) => (due ? { ...x, due } : x)));
+  };
   const row = (i: Item) => (
-    <div key={i.id} className={`td-item${i.done ? " done" : ""}`}>
+    <Holdable key={i.id} id={i.id} spec={itemSpec(i)} drag={canMove} className={`td-item${i.done ? " done" : ""}`}>
       <RoundTick done={i.done} label={i.text} onToggle={() => patch(i.id, { done: !i.done })} />
       <span className="t">{i.text}{i.due && <span className={`due${!i.done && i.due < today ? " late" : i.due === today ? " today" : ""}`}><Icon name="calendar" size={12} />{dayLabel(i.due, today)}</span>}</span>
       {!i.done && <button type="button" className="td-conv" onClick={() => convert(i)}>Convert to task</button>}
@@ -74,7 +110,7 @@ export function TodoLists() {
         <hr className="sep" />
         <MenuItem danger icon={<Icon name="close" size={16} />} onSelect={() => setItems(open!.items.filter((x: Item) => x.id !== i.id))}>Delete</MenuItem>
       </Menu>
-    </div>
+    </Holdable>
   );
   return (
     <>
@@ -82,10 +118,11 @@ export function TodoLists() {
       <div className="wp-page td-page">
         <PageHeader eyebrow="Manager" title="To-do lists" sub="Quick punch lists. Tick things off, or turn one into a task." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
         {lists === undefined ? <Card label="Loading"><SkeletonRows n={3} /></Card> : lists.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="check-circle" title="No lists yet." actions={<Button variant="primary" onClick={() => setMaking(true)}>New list</Button>} /></div> : (
+          <DragScope group="todo" onDrop={dropItem}>
           <div className="td-two">
             <nav className="td-lists" aria-label="Lists">
               <span className="td-cap">Lists</span>
-              {sorted.map((l) => <button key={l._id} type="button" className={`td-list${open?._id === l._id ? " on" : ""}`} aria-current={open?._id === l._id ? "true" : undefined} onClick={() => setOpenId(l._id)}><Icon name="check" size={14} /><span className="nm">{l.name}</span><span className="n">{l.items.filter((i) => !i.done).length}</span></button>)}
+              {sorted.map((l) => <Holdable as="button" key={l._id} id={`list-${l._id}`} spec={listSpec(l)} drag={false} {...(open?._id !== l._id ? dropZone("todo", `list:${l._id}`) : {})} type="button" className={`td-list${open?._id === l._id ? " on" : ""}`} aria-current={open?._id === l._id ? "true" : undefined} onClick={() => setOpenId(l._id)}><Icon name="check" size={14} /><span className="nm">{l.name}</span><span className="n">{l.items.filter((i) => !i.done).length}</span></Holdable>)}
               <button type="button" className="td-list new" onClick={() => setMaking(true)}><Icon name="plus" size={14} /><span className="nm">New list</span></button>
             </nav>
             {open && <section className="td-open" aria-label={open.name}>
@@ -102,16 +139,17 @@ export function TodoLists() {
                 </Menu>
               </header>
               {open.home && <p className="td-sub">Also shows on {open.home.name}.</p>}
-              <div className="td-items">
+              <div className="td-items" {...dropZone("todo", "open", { line: true })}>
                 {open.items.filter((i) => !i.done).map(row)}
                 <form className="mg-addrow" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setItems([...open.items, { id: uid(), text: text.trim(), done: false }]); setText(""); } }}><Icon name="plus" size={14} /><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add item, press Enter for the next" aria-label="Add an item" maxLength={300} /></form>
               </div>
-              {open.items.some((i) => i.done) && <>
+              {open.items.some((i) => i.done) && <div {...dropZone("todo", "done", { line: showDone })}>
                 <button type="button" className="td-donehead" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}><Icon name={showDone ? "chevron-down" : "chevron-right"} size={14} /><b>Done</b><span className="n">{open.items.filter((i) => i.done).length}</span></button>
                 {showDone && <div className="td-items">{open.items.filter((i) => i.done).map(row)}</div>}
-              </>}
+              </div>}
             </section>}
           </div>
+          </DragScope>
         )}
       </div>
       {making && <NewList onClose={() => setMaking(false)} onMade={(id) => { setMaking(false); setOpenId(id); }} create={createL} show={show} />}
@@ -255,6 +293,9 @@ export function ProjectTasks({ projectId, show }: { projectId: string; show: (t:
   const [open, setOpen] = useState<string | null>(null);
   const [using, setUsing] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const placeM = useMutation(api.work.place);
+  const toggle = (t: { _id: string; status: string }) => void done({ taskId: t._id, done: t.status !== "done" }).catch((e) => show(errLine(e)));
+  const menu = useTaskMenu({ show, onOpen: setOpen, onToggle: toggle });
   if (ts === undefined || ts === null) return <Card label="Loading"><SkeletonRows n={3} /></Card>;
   const openTs = ts.filter((t) => t.status !== "done"), doneTs = ts.filter((t) => t.status === "done");
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
@@ -262,11 +303,14 @@ export function ProjectTasks({ projectId, show }: { projectId: string; show: (t:
     <>
       <Card label="Tasks" head={<SectionHead label="Tasks" count={openTs.length} action={<span className="wk-acts">{tpls && tpls.length > 0 && <select className="input sm" value="" onChange={(e) => setUsing(e.target.value)} aria-label="Use a template"><option value="">Use a template…</option>{tpls.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</select>}<Button size="sm" variant="ghost" onClick={() => navigate("/work/all")}>Open in All tasks</Button></span>} />}>
         <p className="secondary wp-small cr-pad">These are the project’s tasks from Work. Add one here and it’s attached to this project.</p>
-        <div className="mg-rows">{openTs.map((t) => <TaskLine key={t._id} t={t} today={today} slim onOpen={setOpen} onToggle={() => void done({ taskId: t._id, done: true }).catch((e) => show(errLine(e)))} />)}</div>
+        <DragScope group="ptasks" onDrop={(id, at) => void placeM({ taskId: id, before: at.before }).catch((e) => show(errLine(e)))}>
+          <div className="mg-rows" {...dropZone("ptasks", "open", { line: true })}>{openTs.map((t) => <TaskLine key={t._id} t={t} today={today} slim onOpen={setOpen} onToggle={() => void done({ taskId: t._id, done: true }).catch((e) => show(errLine(e)))} hold={{ spec: menu.spec(t), drag: menu.canMove }} />)}</div>
+        </DragScope>
         <div className="cr-pad"><AddRow onAdd={(title) => void create({ title, home: { type: "project", id: projectId } }).catch((e) => show(errLine(e)))} /></div>
         {doneTs.length > 0 && <button type="button" className="rt-add" onClick={() => setShowDone(!showDone)}><Icon name={showDone ? "chevron-down" : "chevron-right"} size={14} />{doneTs.length} done</button>}
-        {showDone && <div className="mg-rows">{doneTs.map((t) => <TaskLine key={t._id} t={t} today={today} slim onOpen={setOpen} onToggle={() => void done({ taskId: t._id, done: false }).catch((e) => show(errLine(e)))} />)}</div>}
+        {showDone && <div className="mg-rows">{doneTs.map((t) => <TaskLine key={t._id} t={t} today={today} slim onOpen={setOpen} onToggle={() => void done({ taskId: t._id, done: false }).catch((e) => show(errLine(e)))} hold={{ spec: menu.spec(t), drag: false }} />)}</div>}
       </Card>
+      {menu.node}
       {open && <TaskPanel taskId={open} onClose={() => setOpen(null)} show={show} />}
       {using && tpls && <UseTemplate tpl={tpls.find((t) => t._id === using) as unknown as { _id: string; name: string; items: TplItem[] }} projectId={projectId} onClose={() => setUsing(null)} show={show} />}
     </>

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { DEFAULT_TOOLS, REQUIRED_TOOLS, TOOL_LABEL, WIDGET_LABEL, toolsOf, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
+import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL, toolsOf, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
 import { SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errText } from "../docs/pages/common";
@@ -44,6 +44,37 @@ function Reorder<K extends string>({ ids, label, row, onMove }: { ids: K[]; labe
 }
 const moved = <T,>(list: T[], from: number, to: number) => { const l = [...list]; const [x] = l.splice(from, 1); l.splice(to, 0, x); return l; };
 
+/** Dec 15 (Heston): the phone's floating tab bar. Dashboard always first, then up to four tools in the order picked. */
+function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
+  const room = TAB_MAX - 1 - t.tabs.length;
+  const add = TOOLS.filter((k) => k !== "dashboard" && !t.tabs.includes(k));
+  return (
+    <div className="panel pay-card tl-card">
+      <span className="wp-eyebrow">Phone tab bar</span>
+      <div className="tl-row tl-fixed">
+        <Icon name={TOOL_ICON.dashboard} size={20} />
+        <span className="tl-txt"><b>Dashboard</b><span className="secondary">Always first. Hold it for Create.</span></span>
+      </div>
+      {t.tabs.length > 0 && (
+        <Reorder ids={t.tabs} label="Tools on your phone tab bar" onMove={(a, b) => put({ ...t, tabs: moved(t.tabs, a, b) })} row={(k) => <>
+          <Icon name={TOOL_ICON[k]} size={20} />
+          <span className="tl-txt"><b>{TOOL_LABEL[k]}</b><span className="secondary">{TOOL_SUB[k]}</span></span>
+          <button type="button" className="icon-btn sm" aria-label={`Take ${TOOL_LABEL[k]} off the tab bar`} onClick={() => put({ ...t, tabs: t.tabs.filter((x) => x !== k) })}><Icon name="minus" size={16} /></button>
+        </>} />
+      )}
+      <span className="wp-label">{room > 0 ? `Add a tool (${room} more fit${room === 1 ? "s" : ""})` : `The bar is full (${TAB_MAX} tools). Take one off to add another.`}</span>
+      <div className="tl-add">
+        {add.map((k) => (
+          <button key={k} type="button" className="btn ghost sm" disabled={room <= 0} onClick={() => put({ ...t, tabs: [...t.tabs, k] })}>
+            <Icon name="plus" size={14} />{TOOL_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      <p className="wp-small secondary tl-note">Hold a tab on your phone and what's inside it rises from it: Manager's pages, Calendar's views and a new event, Messages' Inbox and Sent, and the pages of any other tool. Shoots, Delivery and Clients open straight away.</p>
+    </div>
+  );
+}
+
 export function ToolsSettings({ show }: { show: (m: string) => void }) {
   const me = useQuery(api.users.me);
   const save = useMutation(api.users.setTools);
@@ -68,13 +99,14 @@ export function ToolsSettings({ show }: { show: (m: string) => void }) {
           const tab = visible.indexOf(k);
           return <>
             <Icon name={TOOL_ICON[k]} size={20} />
-            <span className="tl-txt"><b>{TOOL_LABEL[k]}</b><span className="secondary">{TOOL_SUB[k]}{on && ["dashboard", "work", "messages", "calendar"].includes(k) ? " · on the phone tab bar" : ""}</span></span>
+            <span className="tl-txt"><b>{TOOL_LABEL[k]}</b><span className="secondary">{TOOL_SUB[k]}{k === "dashboard" || t.tabs.includes(k) ? " · on the phone tab bar" : ""}</span></span>
             <Toggle label={`${TOOL_LABEL[k]} on the menu`} checked={on} disabled={REQUIRED_TOOLS.includes(k)}
               onChange={(v) => put({ ...t, hidden: v ? t.hidden.filter((x) => x !== k) : [...t.hidden, k] })} />
           </>;
         }} />
-        <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each. On phones Dashboard, Messages, Tasks and Calendar are in the bottom bar; the rest are in the side menu.</p>
+        <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each.</p>
       </div>
+      <PhoneTabs t={t} put={put} />
       <div className="panel pay-card tl-card">
         <span className="wp-eyebrow">Dashboard widgets</span>
         <Reorder ids={t.widgets.map((w) => w.id)} label="Dashboard widgets" onMove={(a, b) => put({ ...t, widgets: moved(t.widgets, a, b) })} row={(id: WidgetKey) => {
