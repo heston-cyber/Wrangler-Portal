@@ -229,7 +229,7 @@ export function OwnerMessages() {
   const head = t ? <ThreadHead back="/messages" title={t.title} sub={t.sub} action={t.kind === "lead" ? <span className="msg-acts"><LeadLinkButton threadId={t._id} off={t.linkOff} />{t.dealId && <ButtonLink size="sm" to={`/clients/deals/${t.dealId}`} iconEnd={false}>Open lead</ButtonLink>}</span> : t.projectId ? <ButtonLink size="sm" to={`/projects/${t.projectId}`} iconEnd={false}>Open project</ButtonLink> : undefined} /> : null;
   return (
     <>
-      <TopBar><a {...linkProps("/")} className="secondary">Dashboard</a><Sep /><span className="here">Messages</span></TopBar>
+      <TopBar><span className="here">Messages</span></TopBar>
       <div className={`wp-page msg-page${sel ? " has-thread" : ""}`}>
         <PageHeader title="Messages" sub="Conversations with your clients and leads." actions={<Button variant="primary" onClick={() => setStarting(true)}>New message</Button>} />
         <div className="msg-cols">
@@ -317,7 +317,7 @@ export function ClientMessages() {
   const startProject = d?.projects.find((p) => p._id === startFor) ?? null;
   return (
     <>
-      <TopBar><a {...linkProps("/")} className="secondary">Home</a><Sep /><span className="here">Messages</span></TopBar>
+      <TopBar><span className="here">Messages</span></TopBar>
       <div className={`wp-page msg-page${sel || startProject ? " has-thread" : ""}`}>
         <PageHeader title="Messages" sub={`Conversations with ${biz} about your projects.`} />
         <div className="msg-cols">

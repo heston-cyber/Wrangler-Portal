@@ -91,8 +91,8 @@ export function HelpGuide({ base, slug, biz, owner, bare }: Who & { slug: string
   if (g === null) return <>{back}<EmptyState icon="document" title="That guide isn't here." body="It may have been renamed. Look for it in the list." actions={<a {...linkProps(base)} className="btn">All guides</a>} /></>;
   const doEdit = async () => { try { const id = await edit({ slug }); navigate(`/settings/help/edit/${id}?guide=${slug}`); } catch (e) { show(errText(e)); } };
   const doReset = async () => {
-    if (!(await ask({ title: "Go back to Wrangler's version?", body: "Your changes to this guide are removed, and everyone reads Wrangler's wording again.", yes: "Reset it", no: "Keep mine" }))) return;
-    try { await reset({ slug }); show("Back to Wrangler's version."); } catch (e) { show(errText(e)); }
+    if (!(await ask({ title: "Go back to the original version?", body: "Your changes to this guide are removed, and everyone reads the original wording again.", yes: "Reset it", no: "Keep mine" }))) return;
+    try { await reset({ slug }); show("Back to the original version."); } catch (e) { show(errText(e)); }
   };
   return (
     <>
@@ -104,7 +104,7 @@ export function HelpGuide({ base, slug, biz, owner, bare }: Who & { slug: string
           {owner && <div className="help-owner">
             {g.edited && <StatusChip tone="accent">Edited</StatusChip>}
             <Button size="sm" onClick={() => void doEdit()}>Edit this guide</Button>
-            {g.edited && <Button size="sm" variant="ghost" onClick={() => void doReset()}>Reset to Wrangler's version</Button>}
+            {g.edited && <Button size="sm" variant="ghost" onClick={() => void doReset()}>Reset to the original version</Button>}
           </div>}
         </header>
         <Rich nodes={g.page.content as PNode[]} />

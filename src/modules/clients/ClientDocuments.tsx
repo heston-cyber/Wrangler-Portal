@@ -18,7 +18,7 @@ export default function ClientDocuments({ tab }: { tab: DocTab }) {
   const brands = useQuery(api.business.brand);
   const [toast, show] = useToast();
   const download = useSignedCopy(show);
-  const business = brands?.[0]?.name ?? "Wrangler Productions";
+  const business = brands?.[0]?.name ?? "your team"; // step 6b: never a fixed name while the business loads
   const setTab = (k: DocTab) => navigate(k === "to_sign" ? "/docs" : `/docs?tab=${k}`);
   const counts = { to_sign: docs?.toSign.length ?? 0, signed: docs?.signed.length ?? 0, cancelled: docs?.cancelled.length ?? 0 };
   return (

@@ -15,6 +15,7 @@ import "./d1.css";
 import "./portal.css";
 import "./states.css";
 import "./type.css";
+import "./newlook.css"; // Phase 9: the new look, loaded last
 import { applyTheme } from "./lib/theme";
 
 applyTheme();

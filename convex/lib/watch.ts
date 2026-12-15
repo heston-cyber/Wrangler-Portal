@@ -24,7 +24,7 @@ export async function watchUntil<T>(
 
 /** What Claude is told after a watch that ended still waiting. */
 export const keepWatching = (what: string) =>
-  `Still ${what}. Call this again with wait: true to keep watching, for up to ${WATCH_FOR_MIN} minutes in all since you gave Heston the link. After that, stop and tell him you'll check when he messages you.`;
+  `Still ${what}. Call this again with wait: true to keep watching, for up to ${WATCH_FOR_MIN} minutes in all since you gave the owner the link. After that, stop and tell them you'll check when they message you.`;
 
 /** After any ask that makes a request (request_id): give Heston the link, then watch for his Confirm. */
-export const WATCH_NEXT = `Give Heston the confirm_at link. It happens only when he presses Confirm on the site. Then call request_status with this request_id and wait: true, and keep calling it while it's still waiting (up to ${WATCH_FOR_MIN} minutes), so you see his Confirm without him telling you.`;
+export const WATCH_NEXT = `Give the owner the confirm_at link. It happens only when they press Confirm on the site. Then call request_status with this request_id and wait: true, and keep calling it while it's still waiting (up to ${WATCH_FOR_MIN} minutes), so you see their Confirm without them telling you.`;

@@ -1,5 +1,5 @@
 // Settings (Phase 1 look, Oct 29: page "S5 · Settings"): a section menu and one section at a time. Business, Account,
-// Register, Dropbox drop folder, Claude connectors, Google Sheet copy, Clients and Shares. Appearance is gone (dark only).
+// Register, Dropbox drop folder, Claude connectors, Google Sheet copy, Clients and Shares. Appearance (Light, Dark or System) is back (Phase 9).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useSignOutAsk } from "../../shell/SignOut";
@@ -19,7 +19,6 @@ import { SectionMenu, sectionOf, SettingsFrame, SetHead, type SectionKey } from 
 import { PortalConnectorPanel } from "./PortalConnector";
 import Register from "../review/Register";
 import wpLogo from "../../assets/d1/wp-logo.png";
-import lightElbow from "../../assets/portal/light-elbow.jpg";
 import { ago } from "../../lib/format";
 import { DropboxSettings } from "./DropboxSettings";
 import { PaymentsSettings } from "./PaymentsSettings";
@@ -28,6 +27,7 @@ import { YourDataSection } from "./YourData";
 import { SiteWatchSettings } from "./SiteWatch";
 import { KickoffSettings } from "../projects/Brief";
 import { ToolsSettings } from "./ToolsSettings";
+import { AppearanceSection } from "./Appearance";
 import RatesSection from "./RatesSection";
 import { BrandKitEditor } from "./BrandKit";
 import { ClientsSettings } from "../clients/Clients";
@@ -128,6 +128,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
       {key === "sitewatch" && <SiteWatchGate show={show} />}
       {key === "brief" && <KickoffSettings />}
       {key === "tools" && <ToolsSettings show={show} />}
+      {key === "appearance" && <AppearanceSection />}
       {key === "account" && <AccountSection me={me} show={show} />}
       {key === "notifications" && <OwnerNotifications show={show} />}
       {key === "dropbox" && <DropboxSettings show={show} />}
@@ -193,7 +194,7 @@ function AccountSection({ me, show }: { me: { name: string | null; email: string
         <div className="prow">
           <span className="pl">Name</span>
           <span className="pr">
-            <input className="input" value={name} onChange={(e) => setN(e.target.value)} placeholder="Heston" aria-label="Name" />
+            <input className="input" value={name} onChange={(e) => setN(e.target.value)} placeholder="Your name" aria-label="Name" />
             <Button size="sm" disabled={!changed} onClick={async () => { await setName({ name }); show("Name saved"); }}>Save</Button>
           </span>
         </div>
@@ -270,7 +271,6 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
         <div className="wp-bizprev">
           <span className="wp-label">Preview · client Home</span>
           <div className="frame" style={{ ["--pv-accent" as string]: hex(f.accent) ? f.accent : "var(--accent)", ["--pv-bg" as string]: hex(f.background) ? f.background : "var(--surface-base)" }} aria-hidden>
-            <img className="light" src={lightElbow} alt="" />
             <span className="side"><span className="logo">{cur.logoUrl ? <img src={cur.logoUrl} alt="" /> : <><i className="rec" /><img src={wpLogo} alt="" /></>}</span></span>
             <span className="main"><b>Two things need you.</b><i /><i /><i /></span>
           </div>

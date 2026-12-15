@@ -71,7 +71,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "inbox.saveNote": { clientId: ids.clientRecId, title: "T", text: "x" }, "inbox.sendNote": { noteId: ids.inboxNoteId }, "inbox.noteDetail": { noteId: ids.inboxNoteId }, "inbox.sent": {}, "inbox.discardNote": { noteId: ids.inboxNoteId },
     "clients.people": { clientId: ids.clientRecId }, "clients.addPerson": { clientId: ids.clientRecId, email: "p@example.com", role: "contact" },
     "clients.updatePerson": { personId: ids.personId, role: "signer" }, "clients.removePerson": { personId: ids.personId }, "clients.invitePerson": { personId: ids.personId },
-    "clients.page": { clientId: ids.clientRecId }, "clients.directory": {},
+    "clients.page": { clientId: ids.clientRecId }, "clients.directory": {}, "clients.menu": {},
     "documents.mine": {}, "portal.waiting": {}, "emails.myPrefs": {}, "emails.setMine": { on: true }, "notifications.owner": {}, "notifications.setOwner": { key: "client_paid", on: true },
     "notifications.client": {}, "notifications.setClient": { key: "versions", on: true }, "vendorPortal.notifications": {}, "vendorPortal.setNotification": { businessId: ids.businessId, key: "bookings", on: true }, "documents.signedCopy": { documentId: ids.docId },
     "business.settings": {}, "business.updateSettings": { accent: "#112233" }, "business.logoUploadUrl": {}, "business.setLogo": { storageId: null }, "business.brand": {},
@@ -80,7 +80,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // Phase 2 Part A (Oct 29)
     "clients.setSettings": { clientId: ids.clientRecId, rounds: 3 },
     "clients.setBilling": { clientId: ids.clientRecId, phone: "(405) 555-0100" },
-    "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" },
+    "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setDone": { projectId: ids.projectId, done: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" }, "projects.setDescription": { projectId: ids.projectId, text: "x" }, "projects.setNotes": { projectId: ids.projectId, blocks: [] }, "projectItems.forProject": { projectId: ids.projectId },
     "projects.setKeyDates": { projectId: ids.projectId, dates: [] }, "projects.setRounds": { projectId: ids.projectId, rounds: 2 }, "projects.nextRound": { videoId: ids.videoId },
     "projects.addDeliveryFile": { projectId: ids.projectId, file: { kind: "version", versionId: ids.versionId } }, "projects.removeDeliveryFile": { fileId: ids.deliveryFileId },
     "projects.setDelivery": { projectId: ids.projectId, unlocked: false }, "projects.dropboxFiles": { projectId: ids.projectId },
@@ -188,6 +188,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // 5m Work
     "work.mine": {}, "work.all": {}, "work.forProject": { projectId: ids.projectId }, "work.get": { taskId: ids.taskId }, "work.people": { taskId: ids.taskId },
     "work.create": { title: "T" }, "work.update": { taskId: ids.taskId, title: "Call the venue" }, "work.done": { taskId: ids.taskId, done: false }, "work.place": { taskId: ids.taskId, status: "doing" },
+    "work.comment": { taskId: ids.taskId, text: "Hi" }, "work.removeComment": { commentId: ids.taskCommentId }, "work.attachUrl": { taskId: ids.taskId }, "work.attach": { taskId: ids.taskId, storageId: ids.storageId, name: "x.txt" }, "work.detach": { taskId: ids.taskId, fileId: "nope" },
+    "work.moveItem": { listId: ids.todoListId, itemId: "i1", toListId: ids.todoListId },
+    "links.link": { projectId: ids.projectId, kind: "task", itemId: ids.taskId }, "links.unlink": { projectId: ids.projectId, kind: "task", itemId: ids.taskId },
+    "links.forProject": { projectId: ids.projectId }, "links.candidates": { projectId: ids.projectId }, "links.of": { kind: "task", itemId: ids.taskId },
     "work.remove": { taskId: "nope" }, "work.forClient": {}, "work.clientDone": { taskId: ids.taskId, done: false }, "work.forVendor": {}, "work.vendorDone": { taskId: ids.taskId, done: false },
     "work.lists": {}, "work.createList": { name: "L" }, "work.saveList": { listId: ids.todoListId, name: "Packing" }, "work.duplicateList": { listId: ids.todoListId }, "work.removeList": { listId: "nope" },
     "work.itemToTask": { listId: ids.todoListId, itemId: "nope" }, "work.templates": {}, "work.saveTemplate": { name: "Tpl", items: [] }, "work.removeTemplate": { templateId: "nope" },
@@ -220,6 +224,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "testimonials.projectsFor": { clientId: ids.clientRecId }, "testimonials.ask": { noteId: "nope" }, "testimonials.send": { noteId: ids.inboxNoteId, working: "x", film: "", permission: false },
     "production.overview": {}, "production.shoots": {}, "production.projectsForShoot": {},
     "overviews.clients": {}, "overviews.review": {}, "overviews.docs": {}, "overviews.proposals": {}, "overviews.vendors": {}, "home.dashboard": {}, // Phase 5b step 2
+    // D212 (Dec 4): demo mode. Off the demo deployment the visitor's functions answer nothing (welcome: "missing"; me,
+    // ready: null) or refuse; the admin's remote control is the platform admin's only.
+    "demo.welcome": { token: "abcdefghijklmnopqrstuvwx" }, "demo.me": {}, "demo.ready": {}, "demo.startOver": {}, "demo.askInvite": {}, "demo.notices": { since: 0 }, "demo.pretendPaid": { token: "abcdefghijklmnopqrstuvwx" },
+    "demoAdmin.list": {}, "demoAdmin.create": { name: "Sam" }, "demoAdmin.extend": { id: "x" }, "demoAdmin.end": { id: "x" },
     "platform.me": {}, "platform.overview": {}, "platform.invite": { business: "Northline Creative", email: "sam@northline.example" }, // Phase 7 (Nov 18)
     "clientOnboard.state": {}, "clientOnboard.step": { at: 1 }, "clientOnboard.tour": { skipped: true }, "clientOnboard.about": { name: "Pat Client" }, "clientOnboard.company": { billingName: "Pat Client" },
     "clientOnboard.logoUploadUrl": {}, "clientOnboard.setLogo": { storageId: ids.storageId }, "clientOnboard.askColleague": { email: "colleague@company.example" },
@@ -383,6 +391,7 @@ export async function setup() {
     const deliveryAssetId = await ctx.db.insert("deliveryAssets", { deliveryId, itemId: deliveryItemId, name: "Final.mp4", source: "dropbox", dropboxPath: "/x/final.mp4", order: 1, published: false, createdAt: 0 });
     const deliveryLinkId = await ctx.db.insert("deliveryLinks", { deliveryId, token: "matrixdeliverylink012345", downloads: true, on: true, by: "client@example.com", createdAt: 0 });
     const taskId = await ctx.db.insert("tasks", { title: "Call the venue", status: "todo", priority: "normal", projectId, audience: "team", order: 1, createdAt: 0, updatedAt: 0 });
+    const taskCommentId = await ctx.db.insert("taskComments", { taskId, by: { email: "crew@studio.example" }, text: "Booked.", createdAt: 0 });
     const todoListId = await ctx.db.insert("todoLists", { name: "Packing", items: [{ id: "i1", text: "Tape", done: false }], projectId, createdAt: 0, updatedAt: 0 });
     const taskTemplateId = await ctx.db.insert("taskTemplates", { name: "Tpl", items: [{ id: "t1", title: "Book crew", from: "shoot", days: -7, role: "Owner", audience: "team", priority: "normal" }], createdAt: 0, updatedAt: 0 });
     // Phase 5d step 1: booking calls: the settings and one booked call (its private link's token).
@@ -450,7 +459,7 @@ export async function setup() {
     // Phase 5e step 6: an export ready to download, and a finished deletion whose safety-net export the admins keep
     const dataExportId = await ctx.db.insert("dataExports", { businessId: teamBiz, status: "ready", requestedAt: 0, requestedBy: owner, fileId: storageId, bytes: 1, readyAt: 0, expiresAt: Date.now() + 86_400_000 });
     const deletionId = await ctx.db.insert("businessDeletions", { businessId: teamBiz, name: "Gone Films", ownerEmail: "gone@x.example", requestedBy: "Gone", requestedAt: 0, deleteAt: 0, status: "done", finalExportId: storageId, finalBytes: 1, purgeAt: Date.now() + 86_400_000 });
-    return { shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
+    return { shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
   });
   return { t, ids };
 }

@@ -108,7 +108,7 @@ export function StylePanel({ style, onChange, fonts, files, show }: { style: Sty
                 onDefault={() => void setDefault({ styleId: s._id as Id<"wsStyles"> }).then(() => show(`New documents start with "${s.name}"`))}
                 onDelete={async () => { if (await confirm({ title: `Delete the style "${s.name}"?`, body: "Documents already using it keep their look." })) void deleteStyle({ styleId: s._id as Id<"wsStyles"> }); }} />)}
             </div></>}
-            <span className="label">Wrangler's styles</span>
+            <span className="label">Starter styles</span>
             <div className="wsb-gallery">
               {styles.presets.map((p) => <StyleCard key={p.index} s={p.style} files={files} isDefault={p.isDefault} onPick={() => { onChange({ ...p.style, logo: style.logo, cover: style.cover }); setGallery(false); }} onDefault={() => void setDefault({ preset: p.index }).then(() => show(`New documents start with "${p.style.name}"`))} />)}
             </div>

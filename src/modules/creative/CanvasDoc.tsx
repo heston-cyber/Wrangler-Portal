@@ -2,6 +2,7 @@
 // the board it reads as its page; a double-click edits it right there with the builder's own editor, while the board's
 // left panel becomes the builder's Format panel and right-click is the builder's menu. Edits save to the doc, so they show
 // in Creative planning › Docs too. Only the owner and the team edit (a shared board shows docs to read); phones read.
+import { isDarkHex } from "../../lib/theme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Editor } from "@tiptap/react";
@@ -45,7 +46,7 @@ export function DocCard({ view, width }: { view: DocView; width: number }) {
   const onEditor = useCallback((e: Editor | null) => { if (e && !e.isDestroyed && e.isEditable) e.setEditable(false); }, []);
   return (
     <BuilderCtx.Provider value={ctx}>
-      <div className="wsb-page cv-docpage" style={style}>
+      <div className="wsb-page cv-docpage" data-paper={isDarkHex(doc.style?.page) ? "dark" : undefined} style={style}>
         {/* the page key changes when the doc changes, so an edit made elsewhere shows here */}
         <PageEditor key={view.at} page={doc.page} onChange={noop} onEditor={onEditor} onSelectText={noop} onMenu={noop} missing={NO_MISSING} />
       </div>
@@ -96,7 +97,7 @@ export function DocLive({ buildId, width, onEditor, onMenu, onError }: {
   const { px, style } = pageLook(doc.style, width);
   return (
     <BuilderCtx.Provider value={{ doc, values: fieldValues(doc.fields, doc.page), px, onDetails: noop, onSaveClause: noop, shots: null }}>
-      <div className="wsb-page cv-docpage cv-docedit" style={style}>
+      <div className="wsb-page cv-docpage cv-docedit" data-paper={isDarkHex((doc as { style?: { page?: string } }).style?.page) ? "dark" : undefined} style={style}>
         <PageEditor page={doc.page} onChange={onPage} onEditor={setEditor} onSelectText={noop} onMenu={onMenu} missing={NO_MISSING} />
       </div>
     </BuilderCtx.Provider>

@@ -26,7 +26,7 @@ export default function DealPage({ dealId }: { dealId: string }) {
   const [toast, show] = useToast();
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const top = <TopBar><span className="secondary">People</span><Sep /><a {...linkProps("/clients")}>Clients</a><Sep /><a {...linkProps("/clients/pipeline")}>Pipeline</a>{d && <><Sep /><span className="here">{d.company?.name ?? d.lead?.company ?? d.title}</span></>}</TopBar>;
+  const top = <TopBar><a {...linkProps("/clients/overview")}>Clients</a><Sep /><a {...linkProps("/clients/pipeline")}>Pipeline</a>{d && <><Sep /><span className="here">{d.company?.name ?? d.lead?.company ?? d.title}</span></>}</TopBar>;
   if (d === undefined) return <>{top}<div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div></>;
   if (d === null) return <>{top}<div className="wp-page"><EmptyState icon="activity" title="This card isn't here." body="It may have been taken off the board." actions={<ButtonLink to="/clients/pipeline">Pipeline</ButtonLink>} /></div></>;
   const id = d._id as Id<"deals">;
@@ -45,7 +45,7 @@ export default function DealPage({ dealId }: { dealId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">{d.stageName}</span>
-            <h1 className="wp-h2">{name}.</h1>
+            <h1 className="wp-h2">{name}</h1>
             <p className="wp-body">{web && d.lead ? `Came in from the website form · ${when(d.lead.at)}` : `${d.title} · added ${dateShort(d.createdAt)}`}</p>
           </div>
           <div className="acts crm-tags">

@@ -40,12 +40,16 @@ function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElemen
   const markAll = useMutation(api.bell.markAllRead);
   const openRow = useOpenRow();
   const ref = useRef<HTMLDivElement>(null);
+  // R4 (Dec 14): the listeners stay put while the page re-renders. On Canvas, Escape re-rendered the page first, and a
+  // listener taken off and put back mid-event never hears that key, so the panel stayed open.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const onDown = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !anchor.current?.contains(t)) { swallowNextClick(); onClose(); } }; // Nov 17: the closing tap opens nothing
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onDown = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !anchor.current?.contains(t)) { swallowNextClick(); close.current(); } }; // Nov 17: the closing tap opens nothing
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
     document.addEventListener("mousedown", onDown); window.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
-  }, [onClose, anchor]);
+  }, [anchor]);
   const side = anchor.current?.closest(".wp-side")?.getBoundingClientRect();
   const rows = (d?.rows ?? []) as Row[];
   return (

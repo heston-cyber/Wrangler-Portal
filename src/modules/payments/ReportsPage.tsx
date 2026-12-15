@@ -81,7 +81,7 @@ export default function ReportsPage() {
   const rangeBtn = <Button variant="secondary" onClick={() => { setPreset("custom"); setEditing((e) => !e); }} aria-expanded={editing}>{ok ? rangeText(range.from, range.to) : "Pick a range"}</Button>;
   return (
     <>
-      <TopBar><a {...linkProps("/payments")}>Payments</a><Sep /><span className="here">Reports</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Reports</span></TopBar>
       <div className="wp-page rp-page">
         <PageHeader title="Reports" sub="Revenue, profit and what is outstanding."
           actions={<>{rangeBtn}<Button variant="primary" disabled={!r || r.empty} onClick={() => setExporting(true)}>Export for accountant</Button></>} />

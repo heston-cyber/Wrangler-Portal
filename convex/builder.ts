@@ -15,7 +15,7 @@ import type { Id } from "./_generated/dataModel";
 import { requireMe, requireAll } from "./lib/access";
 import { claimIn, discardIn, recordIn } from "./fileOwners";
 import { assertStyleFiles, deleteFile, ownedOrNull, ownsFile, recordFile } from "./lib/fileOwners";
-import { businessInScope } from "./lib/business";
+import { businessContact, businessInScope } from "./lib/business";
 import {
   DEFAULT_BUSINESS, DEFAULT_STYLE, MAX_BUILD_JSON, PRESET_STYLES, buildProblems, emptyFields, newId, totals,
   line, pageOf, textOf, type Business, type BuildDoc, type ExtraSigner, type Fields, type ItemRow, type Page, type PNode, type Style,
@@ -63,7 +63,17 @@ async function assertEditable(ctx: QueryCtx, b: { _id: Id<"wsBuilds">; kind?: st
 
 export async function profile(ctx: QueryCtx): Promise<Business> {
   const row = await ctx.db.query("wsProfile").first();
-  return { ...DEFAULT_BUSINESS, ...((row?.business as Partial<Business>) ?? {}) };
+  return { ...(await startingProfile(ctx)), ...((row?.business as Partial<Business>) ?? {}) };
+}
+/**
+ * Phase 9 step 6b: what a document's business details start as before the profile is filled in. Wrangler's are what
+ * they always were; another business's come from its own record (never Wrangler's name, owner, email or city).
+ */
+export async function startingProfile(ctx: QueryCtx): Promise<Business> {
+  const c = await businessContact(ctx, businessInScope(ctx));
+  if (c.isDefault) return DEFAULT_BUSINESS;
+  const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
+  return { name: c.name, legalName: c.legalName, contact: biz?.ownerName?.trim() ?? "", title: "", email: c.gone ? "" : biz?.replyTo?.trim() || c.ownerEmail, phone: "", address: biz?.address?.trim() ?? "" };
 }
 export async function defaultStyle(ctx: QueryCtx): Promise<Style> {
   const rows = await ctx.db.query("wsStyles").collect();
@@ -335,11 +345,16 @@ export const deleteTemplate = mutation({
   },
 });
 
-/** The Service Agreement starter and its clauses, added once (deleting them later is Heston's call; they don't return). */
+/**
+ * The Service Agreement starter and its clauses, added once (deleting them later is Heston's call; they don't return).
+ * Phase 9 step 6b (Heston, Dec 5): they are Wrangler's own contract, so only Wrangler gets them. Another business starts
+ * with no contract template and makes its own.
+ */
 export const ensureStarter = mutation({
   args: {},
   handler: async (ctx) => {
     await requireAll(ctx, "docs");
+    if (!(await businessContact(ctx, businessInScope(ctx))).isDefault) return { added: false };
     const done = await ctx.db.query("counters").withIndex("by_key", (q) => q.eq("key", "wsStarterMade")).first();
     if (done) return { added: false };
     await ctx.db.insert("counters", { key: "wsStarterMade", value: 1 });

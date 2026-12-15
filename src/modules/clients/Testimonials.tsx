@@ -12,6 +12,7 @@ import { useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { errText } from "../docs/pages/common";
+import { ClientsTabs } from "./ClientsPage";
 
 const first = (s: string | null | undefined) => (s ?? "").trim().split(/\s+/)[0] || "";
 const monthDay = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -108,13 +109,14 @@ export default function TestimonialsPage() {
   const shown = (rows ?? []).filter((r) => tab === "all" || (tab === "new" ? !r.read : tab === "can" ? r.permission : !r.permission));
   return (
     <>
-      <TopBar><span className="secondary">People</span><Sep /><a {...linkProps("/clients")}>Clients</a><Sep /><span className="here">Testimonials</span></TopBar>
+      <TopBar><a {...linkProps("/clients/overview")}>Clients</a><Sep /><span className="here">Testimonials</span></TopBar>
       <div className="wp-page tm-list">
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Clients</span>
-          <h1 className="wp-h2">Testimonials.</h1>
+          <h1 className="wp-h2">Testimonials</h1>
           <p className="wp-body">What clients said at the end of a project. Each one is saved for your vault in Dropbox › Apps › Wrangler Review › Testimonials. Use one publicly only when they said you can.</p>
         </div></header>
+        <ClientsTabs here="Testimonials" />
         <PillTabs<Tab> label="Show" value={tab} onChange={setTab} items={[
           { key: "all", label: "All", count: counts.all }, { key: "new", label: "New", count: counts.new },
           { key: "can", label: "Can use", count: counts.can }, { key: "private", label: "Private", count: counts.private },

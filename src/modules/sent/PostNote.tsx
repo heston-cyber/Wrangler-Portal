@@ -211,7 +211,7 @@ export default function PostNote({ noteId: noteParam, clientId: clientParam }: {
       <TopBar right={fromClaude ? <StatusChip tone="accent">Draft</StatusChip> : undefined}><a {...linkProps("/sent")}>Sent</a><Sep /><span className="here">Post a note</span></TopBar>
       <div className="wp-page pn">
         <a className="wp-setback" {...linkProps(backTo.to)}><Icon name="arrow-left" size={20} />{backTo.label}</a>
-        <header className="wp-pagehead"><div className="txt"><h1 className="wp-h2">Post a note.</h1><p className="wp-body pc-only">It lands in their Inbox, newest first.</p></div></header>
+        <header className="wp-pagehead"><div className="txt"><h1 className="wp-h2">Post a note</h1><p className="wp-body pc-only">It lands in their Inbox, newest first.</p></div></header>
         <div className="pn-cols">
           <div className="col">
             {fromClaude && (

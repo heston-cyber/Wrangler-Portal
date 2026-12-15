@@ -114,9 +114,9 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
     return () => clearTimeout(t);
   }, [a, dirty, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (proposalId && p === null) return <><TopBar><span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="quote" title="This proposal isn't here." actions={<ButtonLink to="/proposals">All proposals</ButtonLink>} /></div></>;
-  if (!qn || !a || !ratesQ || !options) return <><TopBar><span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={6} /></Card></div></>;
-  if (p && !["draft", "waiting", "ready"].includes(p.status)) return <><TopBar><span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="lock" title="This proposal has been sent." body="Its answers can't change now." actions={<ButtonLink to={`/proposals/${p._id}`}>Open it</ButtonLink>} /></div></>;
+  if (proposalId && p === null) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="quote" title="This proposal isn't here." actions={<ButtonLink to="/proposals">All proposals</ButtonLink>} /></div></>;
+  if (!qn || !a || !ratesQ || !options) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={6} /></Card></div></>;
+  if (p && !["draft", "waiting", "ready"].includes(p.status)) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="lock" title="This proposal has been sent." body="Its answers can't change now." actions={<ButtonLink to={`/proposals/${p._id}`}>Open it</ButtonLink>} /></div></>;
 
   const steps = qn.steps;
   const reviewAt = steps.length;
@@ -151,7 +151,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   return (
     <>
       <TopBar right={preview ? <StatusChip tone="warning">Preview · nothing is saved</StatusChip> : savedAt ? <span className="wp-small">Saved · {timeWord(savedAt)}</span> : undefined}>
-        <span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep />{preview ? <><a {...linkProps("/proposals/questionnaire")}>Questionnaire</a><Sep /><span className="here">Preview</span></> : <><a {...linkProps("/proposals/new")}>New proposal</a><Sep /><span className="here">Questionnaire{p ? ` · ${p.number}` : ""}</span></>}
+        <a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep />{preview ? <><a {...linkProps("/proposals/questionnaire")}>Questionnaire</a><Sep /><span className="here">Preview</span></> : <><a {...linkProps("/proposals/new")}>New proposal</a><Sep /><span className="here">Questionnaire{p ? ` · ${p.number}` : ""}</span></>}
       </TopBar>
       <div className="wp-page qz" ref={top}>
         <header className="wp-pagehead"><div className="txt">
@@ -437,12 +437,12 @@ export function ProposalWaiting({ p }: { p: ProposalInfo }) {
   return (
     <>
       <TopBar right={<Button size="sm" loading={busy} onClick={async () => { setBusy(true); try { await fillInstead({ proposalId: p._id }); } catch (e) { show(errText(e)); setBusy(false); } }}>Fill in myself instead</Button>}>
-        <span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep /><a {...linkProps("/proposals")}>All proposals</a><Sep /><span className="here">{p.title}</span>
+        <a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep /><a {...linkProps("/proposals")}>All proposals</a><Sep /><span className="here">{p.title}</span>
       </TopBar>
       <div className="wp-page">
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Proposal {p.number}{p.who.company ? ` · ${p.who.company}` : ""}</span>
-          <h1 className="wp-h2">{p.title.replace(/\.$/, "")}.</h1>
+          <h1 className="wp-h2">{p.title.replace(/\.$/, "")}</h1>
           <p className="wp-body">Started from the questionnaire</p>
         </div><StatusChip tone="warning">Waiting for Claude</StatusChip></header>
         <section className="qz-card glass" aria-label="Waiting for Claude">
@@ -479,7 +479,7 @@ export function QuestionnaireEditor({ kind = "proposal" }: { kind?: "proposal" |
   const save = brief ? saveB : saveP, reset = brief ? resetB : resetP;
   const addable = brief ? KICKOFF_ADDABLE : ADDABLE;
   const crumbs = brief ? <><a {...linkProps("/settings/brief")}>Settings</a><Sep /><a {...linkProps("/settings/brief")}>Kickoff brief</a><Sep /><span className="here">Questions</span></>
-    : <><span className="secondary">Docs</span><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep /><span className="here">Questionnaire</span></>;
+    : <><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a><Sep /><span className="here">Questionnaire</span></>;
   const [toast, show] = useToast();
   const [confirm, confirmNode] = useConfirm();
   const [qn, setQn] = useState<Questionnaire | null>(null);
@@ -508,9 +508,9 @@ export function QuestionnaireEditor({ kind = "proposal" }: { kind?: "proposal" |
       <TopBar right={savedAt ? <span className="wp-small">Saved · {timeWord(savedAt)}</span> : undefined}>{crumbs}</TopBar>
       <div className="wp-page qz-edit">
         <header className="wp-pagehead"><div className="txt"><span className="wp-eyebrow">{brief ? "Kickoff brief" : "Proposals"}</span><h1 className="wp-h2">{brief ? "Your kickoff brief." : "Your questionnaire."}</h1>
-          <p className="wp-body">{brief ? "The questions a client answers before a project starts, step by step. A brief already sent keeps the questions it went with." : "The questions New proposal asks, step by step."} {qq?.custom ? "Your own set; change anything." : "Started from Wrangler's set; change anything."}</p></div>
+          <p className="wp-body">{brief ? "The questions a client answers before a project starts, step by step. A brief already sent keeps the questions it went with." : "The questions New proposal asks, step by step."} {qq?.custom ? "Your own set; change anything." : "The starting set; change anything."}</p></div>
           <div className="acts">
-            <Button onClick={async () => { if (!(await confirm({ title: "Reset to Wrangler's set?", body: brief ? "Your steps and questions go back to the starting set. Briefs already sent keep theirs." : "Your steps and questions go back to the starting set. Proposals already answered keep their answers.", yes: "Reset", danger: true }))) return; try { await reset({}); setQn(qq!.wrangler as Questionnaire); setSel(0); setDirty(false); show("Back to Wrangler's set"); } catch (e) { show(errText(e)); } }}>Reset to Wrangler's set</Button>
+            <Button onClick={async () => { if (!(await confirm({ title: "Reset to the starting set?", body: brief ? "Your steps and questions go back to the starting set. Briefs already sent keep theirs." : "Your steps and questions go back to the starting set. Proposals already answered keep their answers.", yes: "Reset", danger: true }))) return; try { await reset({}); setQn(qq!.wrangler as Questionnaire); setSel(0); setDirty(false); show("Back to the starting set"); } catch (e) { show(errText(e)); } }}>Reset to the starting set</Button>
             <ButtonLink variant="primary" to={brief ? "/settings/brief/preview" : "/proposals/questionnaire/preview"}>Preview</ButtonLink>
           </div>
         </header>

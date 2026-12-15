@@ -3,6 +3,7 @@
 // attached later (D204: homes.move). A doc or kit is shared by a view-only link (D191): a doc's link shows the PDF made
 // at Share (Update the link makes a new one; team notes stay out), a kit's link shows the kit as it is now. Owner and
 // team with Projects.
+import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
 import { focusBusiness, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
@@ -154,6 +155,7 @@ export const removeDoc = mutation({
     const d = await docOf(ctx, a.docId);
     if (d.share) await deleteFile(ctx, d.share.fileId, businessInScope(ctx));
     await ctx.db.delete(d.buildId);
+    await dropLinksOf(ctx, "creativeDoc", d._id); // D248: its links go with it
     await ctx.db.delete(d._id);
     return null;
   },

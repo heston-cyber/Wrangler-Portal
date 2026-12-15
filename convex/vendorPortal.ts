@@ -20,6 +20,7 @@ import { ownerBookingAcceptedMail, ownerBookingDeclinedMail, ownerBriefingReadMa
 import { deliverOnce } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { v, ConvexError } from "convex/values";
+import { demoFlag } from "./lib/demo";
 import { queueCalendar } from "./calendar";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -602,15 +603,20 @@ export const saveDetails = mutation({
   },
 });
 
+const NO_W9_DEMO = "The demo doesn't take W-9s, so don't upload a real one. In your own portal, the businesses you work for keep it on file.";
 export const w9UploadUrl = mutation({
   args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => { const { vendor } = await asVendor(ctx, businessId); await bump(ctx, "w9Upload", vendor._id); return ctx.storage.generateUploadUrl(); }, // Phase 7 security review (L6)
+  handler: async (ctx, { businessId }) => {
+    if (demoFlag()) throw new ConvexError(NO_W9_DEMO); // D218 review M4: a visitor's real W-9 never lands in a demo copy
+    const { vendor } = await asVendor(ctx, businessId); await bump(ctx, "w9Upload", vendor._id); return ctx.storage.generateUploadUrl();
+  }, // Phase 7 security review (L6)
 });
 
 /** D100: one W-9 per business; replacing it drops the old file. */
 export const setW9 = mutation({
   args: { businessId: v.id("businesses"), storageId: v.id("_storage"), name: v.string() },
   handler: async (ctx, a) => {
+    if (demoFlag()) throw new ConvexError(NO_W9_DEMO);
     const { vendor } = await asVendor(ctx, a.businessId);
     const file = await ctx.db.system.get(a.storageId);
     const fresh = file && Date.now() - file._creationTime < 30 * 60_000;

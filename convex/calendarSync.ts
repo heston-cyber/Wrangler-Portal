@@ -24,6 +24,7 @@
 // Reconnect Google.
 // Businesses (review fix H1): everything here runs for one business. Pages run as the signed-in owner; background work
 // carries the business (asBusiness); internal functions called with neither refuse to run.
+import { prioOf, type Priority } from "./lib/tasks";
 import { action } from "./_generated/server";
 import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
@@ -94,7 +95,7 @@ const dateSig = (calendarId: string, title: string, date: string) => `${calendar
 export const range = query({
   args: { from: v.string(), to: v.string() },
   handler: async (ctx, { from, to }) => {
-    await requireAll(ctx, ["shoots", "production"]);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const biz = bizOf(ctx);
     if (!isDay(from) || !isDay(to) || to < from) throw new ConvexError("Pick the days to show.");
     if (to > addDays(from, 100)) to = addDays(from, 100);
@@ -146,8 +147,32 @@ export const range = query({
         dates.push({ projectId: p._id, project: p.name, label: d.label, date: d.date, saving: !!picked && d.date >= recent && row?.sig !== dateSig(picked, d.title, d.date) });
       }
     }
+    // D248 step 8 (Dec 8): the Tasks calendar. Open tasks by their Date, and by their Deadline when that's another day.
+    // With Projects, every task; without it, only the ones given to you (the same rule as My tasks). Never written to Google.
+    const everyTask = !me.team || me.team.perms.projects;
+    const mine = me.email.toLowerCase();
+    const tasks: Array<{ _id: Id<"tasks">; title: string; priority: Priority; date: string; deadline: boolean }> = [];
+    for (const t of await ctx.db.query("tasks").collect()) {
+      if (t.parentId || t.status === "done" || (!everyTask && t.assigneeEmail !== mine)) continue;
+      if (t.due && t.due >= from && t.due <= to) tasks.push({ _id: t._id, title: t.title, priority: prioOf(t.priority), date: t.due, deadline: false });
+      if (t.deadline && t.deadline !== t.due && t.deadline >= from && t.deadline <= to) tasks.push({ _id: t._id, title: t.title, priority: prioOf(t.priority), date: t.deadline, deadline: true });
+    }
+    // R2 (Dec 14, Heston): the Projects calendar. Each open project is a bar from its first key date to its last,
+    // coloured by stage, with its key dates marked. Gated like tasks: a team member without Projects sees none.
+    const projects: Array<{ projectId: Id<"projects">; label: string; stage: string; start: string; end: string; marks: Array<{ label: string; date: string }> }> = [];
+    if (everyTask) {
+      for (const p of await ctx.db.query("projects").collect()) {
+        if (p.doneAt) continue;
+        const marks = (p.keyDates ?? []).filter((k) => isDay(k.date)).map((k) => ({ label: k.label, date: k.date })).sort((a, b) => a.date.localeCompare(b.date));
+        if (!marks.length) continue;
+        const start = marks[0].date, end = marks[marks.length - 1].date;
+        if (end < from || start > to) continue;
+        projects.push({ projectId: p._id, label: label(p), stage: p.stage ?? "discovery", start, end, marks });
+      }
+      projects.sort((a, b) => a.start.localeCompare(b.start) || a.label.localeCompare(b.label));
+    }
     return {
-      today: todayCentral(),
+      today: todayCentral(), tasks, projects,
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
         calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },

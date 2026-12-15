@@ -1,6 +1,7 @@
 // One Wrangler Sign document (Phase S1, Oct 27): the pages with their boxes, the signers, approve and versions.
 // Markers in the PDF ({{sign:client}}, {{initials:client}}, {{date:heston}}, …) place boxes automatically; any box
 // can be added, moved, resized, reassigned or deleted by hand. Drafts save as you go. Approving locks the version.
+import { isDarkCanvas } from "../../../lib/theme";
 import { useLinkWindow } from "../../../lib/linkWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -31,8 +32,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), h
 
 export default function SignDoc({ documentId, versionNumber }: { documentId: Id<"wsDocuments">; versionNumber: number | null }) {
   const data = useGetDoc(documentId, versionNumber);
-  if (data === undefined) return <><TopBar><span className="secondary">Docs</span><Sep /><a {...linkProps("/sign")}>Contracts</a></TopBar><div className="wp-page docs"><div className="wp-tablecard glass"><SkeletonRows n={3} /></div></div></>;
-  if (data === null) return <><TopBar><span className="secondary">Docs</span><Sep /><a {...linkProps("/sign")}>Contracts</a></TopBar><div className="wp-page docs"><EmptyState icon="document" title="This document doesn't exist (or was deleted)." actions={<ButtonLink to="/sign/docs">All docs</ButtonLink>} /></div></>;
+  if (data === undefined) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a></TopBar><div className="wp-page docs"><div className="wp-tablecard glass"><SkeletonRows n={3} /></div></div></>;
+  if (data === null) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a></TopBar><div className="wp-page docs"><EmptyState icon="document" title="This document doesn't exist (or was deleted)." actions={<ButtonLink to="/sign/docs">All docs</ButtonLink>} /></div></>;
   return <Editor key={data.version._id} data={data} />;
 }
 
@@ -214,7 +215,7 @@ function Editor({ data }: { data: Data }) {
           {(doc.status === "draft" || doc.status === "approved") && <MenuItem icon={<Icon name="close" size={16} />} danger onSelect={() => setConfirmDelete(true)}>Delete document</MenuItem>}
         </Menu>
       </>}>
-        <span className="secondary">Docs</span><Sep /><a {...linkProps("/sign")}>Contracts</a><Sep /><span className="here">{doc.label} · {layout.title}</span>
+        <a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a><Sep /><span className="here">{doc.label} · {layout.title}</span>
       </TopBar>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onReplace(f); }} />
 
@@ -315,7 +316,7 @@ function Editor({ data }: { data: Data }) {
               </div>
             )}
             {editable && <div><Button variant="ghost" size="sm" loading={scanning} disabled={!pdf} onClick={() => void runScan(true)} iconEnd="chevron-right">Find markers again</Button></div>}
-            {editable && <p className="wp-small ws-hint">Markers: <code>{"{{sign:client}}"}</code> <code>{"{{initials:client}}"}</code> <code>{"{{name:client}}"}</code> <code>{"{{date:client}}"}</code> <code>{"{{title:client}}"}</code>. Use <code>heston</code> for you, and <code>client2</code> … for more signers.</p>}
+            {editable && <p className="wp-small ws-hint">Markers: <code>{"{{sign:client}}"}</code> <code>{"{{initials:client}}"}</code> <code>{"{{name:client}}"}</code> <code>{"{{date:client}}"}</code> <code>{"{{title:client}}"}</code>. Use <code>owner</code> for you, and <code>client2</code> … for more signers.</p>}
           </section>
 
           {/* Versions */}
@@ -418,6 +419,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
+  const [dark, setDark] = useState(false); // R5: a page that is dark already isn't turned in dark mode
   const height = (width * size.height) / size.width;
   // Draw when the page scrolls near view (long contracts), and again when the width changes.
   useEffect(() => {
@@ -426,7 +428,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
     const io = new IntersectionObserver((es) => {
       if (done || !es.some((e) => e.isIntersecting)) return;
       done = true;
-      const t = setTimeout(() => { if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => setDrawn(true), () => {}); }, 60);
+      const t = setTimeout(() => { if (canvas.current) renderPage(pdf, index, canvas.current, width).then(() => { setDrawn(true); setDark(isDarkCanvas(canvas.current)); }, () => {}); }, 60);
       return () => clearTimeout(t);
     }, { rootMargin: "800px 0px" });
     io.observe(el);
@@ -438,7 +440,7 @@ function PageView({ pdf, index, width, size, boxes, signers, signerKeys, editabl
 
   return (
     <div className="ws-pagewrap">
-      <div ref={sheet} className={`ws-sheet${placing ? " placing" : ""}`} style={{ width, height }}
+      <div ref={sheet} className={`ws-sheet${placing ? " placing" : ""}`} data-paper={dark ? "dark" : undefined} style={{ width, height }}
         onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "CANVAS") { if (placing) { const { fx, fy } = frac(e); onPlace(index, fx, fy); } else onSelect(null); } }}>
         <canvas ref={canvas} aria-label={`Page ${index + 1}`} />
         {!drawn && <span className="ws-pageph"><Spinner /></span>}
@@ -770,7 +772,7 @@ function FinishedCard({ data, show }: { data: Data; show: (m: string) => void })
           <li>
             <Icon name="folder" size={16} />
             {doc.archive?.status === "archived" ? <><span>In Dropbox › Apps/Wrangler Sign{doc.archive.pdfPath}{doc.archive.verified ? <><br /><span className="ws-sub">checked</span></> : ""}</span><Done /></>
-              : doc.archive?.status === "waiting" ? <span className="secondary">Waiting for the archive to be connected (<span className="secondary">Docs</span><Sep /><a {...linkProps("/sign")}>Contracts</a>). It's copied as soon as it is.</span>
+              : doc.archive?.status === "waiting" ? <span className="secondary">Waiting for the archive to be connected (<a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/sign")}>Contracts</a>). It's copied as soon as it is.</span>
               : doc.archive?.status === "failed" ? <><span className="ws-err">Archive failed: {doc.archive.error}</span><Retry step="archive" /></>
               : <span className="secondary"><Spinner /> Archiving…</span>}
           </li>

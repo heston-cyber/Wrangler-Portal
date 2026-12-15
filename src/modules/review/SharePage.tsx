@@ -17,7 +17,6 @@ import { guestKey, readGuestName, readPasscode, ViewerCtx, writeGuestName, write
 import SignIn, { SystemPage } from "../../shell/SignIn";
 import { Button, ButtonLink, EmptyState } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import elbow from "../../assets/portal/light-elbow.jpg";
 import VideoPage from "./VideoPage";
 import { errText } from "../../lib/errText";
 
@@ -80,18 +79,18 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   useEffect(() => { if (state === "ok" && passcode) writePasscode(token, passcode); }, [state, passcode, token]);
 
   if (res === undefined) return <Frame title="Opening…" />;
-  if (res.state === "missing") return <Frame eyebrow="Wrangler Review" title="This link doesn't go anywhere." text="Check it was copied whole, or ask for a new one." />;
-  if (res.state === "off") return <Frame eyebrow={res.label ?? "Wrangler Review"} title="This link has been switched off." text="Ask Wrangler Productions for a new one if you still need it." />;
-  if (res.state === "expired") return <Frame eyebrow={res.label ?? "Wrangler Review"} title="This link has expired." text="Ask Wrangler Productions for a new one if you still need it." />;
+  if (res.state === "missing") return <Frame eyebrow="WranglerPortal" title="This link doesn't go anywhere." text="Check it was copied whole, or ask for a new one." />;
+  if (res.state === "off") return <Frame eyebrow={res.label ?? "WranglerPortal"} title="This link has been switched off." text={`Ask ${res.from ?? "whoever sent it"} for a new one if you still need it.`} />;
+  if (res.state === "expired") return <Frame eyebrow={res.label ?? "WranglerPortal"} title="This link has expired." text={`Ask ${res.from ?? "whoever sent it"} for a new one if you still need it.`} />;
   if (res.state === "signin") {
     return (
       <SignIn invitedEmail={null} note={<>{res.label ? <>“{res.label}” was shared with specific people. </> : null}Sign in with the email it was shared with, or create your account with that email.</>} />
     );
   }
-  if (res.state === "notInvited") return <Frame eyebrow={res.label ?? "Wrangler Review"} title="This link isn't shared with your account." text="It was shared with a particular email. If that's a different address of yours, sign out and sign in with that one." icon="lock" action={<Button onClick={() => void signOut()}>Sign out</Button>} />;
+  if (res.state === "notInvited") return <Frame eyebrow={res.label ?? "WranglerPortal"} title="This link isn't shared with your account." text="It was shared with a particular email. If that's a different address of yours, sign out and sign in with that one." icon="lock" action={<Button onClick={() => void signOut()}>Sign out</Button>} />;
   if (res.state === "passcode" || res.state === "wrongPasscode") {
     return (
-      <Frame icon="lock" eyebrow="Wrangler Review" title="This link has a passcode." text={passMsg ?? (res.state === "wrongPasscode" ? "That one didn't match. Try again." : "Type the passcode you were given.")} bad={!!passMsg || res.state === "wrongPasscode"}>
+      <Frame icon="lock" eyebrow="WranglerPortal" title="This link has a passcode." text={passMsg ?? (res.state === "wrongPasscode" ? "That one didn't match. Try again." : "Type the passcode you were given.")} bad={!!passMsg || res.state === "wrongPasscode"}>
         <form className="wp-form" onSubmit={(e) => { e.preventDefault(); void tryPasscode(); }}>
           <label className="wp-field"><span className="wp-field-label">Passcode</span><input className="input" type="password" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" aria-label="Passcode" aria-invalid={res.state === "wrongPasscode" || undefined} /></label>
           <div><Button variant="primary" type="submit" disabled={!typed.trim()}>Open</Button></div>
@@ -110,6 +109,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
     needsName: kind === "guest" && ok.access === "comment" && !guestName,
     canApprove: isClient && ok.who === "invited",
     setGuestName: (n) => { writeGuestName(n); setGuestNameState(n); },
+    from: ok.from, logo: ok.logo,
   };
   const single = ok.kind === "video" ? ok.videos[0] ?? null : null;
   const openId = videoId ?? single?._id ?? null;
@@ -128,17 +128,16 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const sizeOf = (fs: Array<{ bytes: number | null }>) => (fs.every((f) => f.bytes) ? bytesText(fs.reduce((a, f) => a + (f.bytes ?? 0), 0)) : null);
   return (
     <div className={`sharelist wp-sharelist${inShell ? " inshell" : ""}`}>
-      {!inShell && <div className="wp-light client" aria-hidden><i style={{ backgroundImage: `url(${elbow})` }} /></div>}
       <div className="inner">
         {!inShell && <div className="shead">
-          <a {...linkProps(viewer.home)} aria-label="Home" className="wp-homelink"><BrandImg name="wordmark" className="logo" alt="Wrangler Productions" /></a>
+          <a {...linkProps(viewer.home)} aria-label="Home" className="wp-homelink"><BrandImg name="wordmark" className="logo" alt={ok.from} logo={ok.logo} /></a>
           {isClient && <ButtonLink size="sm" to="/">Shared with me</ButtonLink>}
         </div>}
         <div className="wp-sharehead">
           <div className="txt">
             <span className="wp-eyebrow">{ok.kind === "client" ? "Shared with you" : ok.client ?? "Shared with you"}</span>
             <h1 className="wp-h2">{ok.label}.</h1>
-            <p className="wp-body">{ok.videos.length === 0 ? "Nothing to watch yet; check back when Wrangler Productions tells you a cut is ready." : ok.access === "comment" ? "Open a video to watch it and leave notes on exact frames." : "Open a video to watch it."}</p>
+            <p className="wp-body">{ok.videos.length === 0 ? `Nothing to watch yet; check back when ${ok.from} tells you a cut is ready.` : ok.access === "comment" ? "Open a video to watch it and leave notes on exact frames." : "Open a video to watch it."}</p>
           </div>
           {ok.downloads && filesOf(ok.videos).length > 0 && (
             <Menu align="end" label={`${ok.label} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`${ok.label} options`}><Icon name="more" size={18} /></button>}>
@@ -154,7 +153,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
           return <SelectBar count={chosen.length} size={sizeOf(files)} allCount={ok.videos.length} onAll={() => sel.set(ok.videos.map((v) => v._id))}
             onDownload={ok.downloads ? () => void saveAll(files, `${ok.label}.zip`) : undefined} onCancel={sel.clear} busy={busy ? `${pct(busy)} · ${busy.files} of ${busy.ofFiles}` : null} />;
         })()}
-        {ok.videos.length === 0 && <EmptyState icon="video" title="Nothing to watch yet." body="Check back when Wrangler Productions tells you a cut is ready." />}
+        {ok.videos.length === 0 && <EmptyState icon="video" title="Nothing to watch yet." body={`Check back when ${ok.from} tells you a cut is ready.`} />}
         {groups.map((g) => {
           const files = filesOf(g.videos);
           const size = sizeOf(files);

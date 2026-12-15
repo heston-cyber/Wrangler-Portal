@@ -38,6 +38,7 @@ import { MorePage, Shell } from "./shell/Shell";
 import type { ShootTab } from "./modules/production/ShootPage";
 import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
+import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -93,6 +94,12 @@ const ReviewOverview = lazy(() => import("./modules/overviews/Overviews").then((
 const DocsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.DocsOverview })));
 const ProposalsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.ProposalsOverview })));
 const VendorsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.VendorsOverview })));
+const PreProLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.PreProLanding }))); // Phase 9 (D240)
+const SalesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.SalesLanding })));
+const FinancesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.FinancesLanding })));
+const MarketingLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingLanding })));
+const MarketingSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingSoon })));
+const BudgetSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.BudgetSoon })));
 const ProductionOverview = lazy(() => import("./modules/production/Production"));
 const ProductionStage = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionStage })));
 const ProductionDelivery = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionDelivery }))); // D150
@@ -199,6 +206,15 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  // D212/D218 (Dec 4): the demo site. A link's welcome page needs no sign-in; signed out, it asks for the link again
+  // (an ended link signs its visitor out); signed in, the demo bar sits over every page.
+  if (isDemoSite()) {
+    const d = /^\/d\/([A-Za-z0-9]{16,64})\/?$/.exec(path);
+    if (d) return <DemoWelcome token={d[1]} />;
+    if (isLoading) return <Loading />;
+    if (!isAuthenticated) return <DemoSignedOut />;
+    return <><DemoBar /><SignedIn /></>;
+  }
   const kit = kitSide();
   if (KitApp && kit) {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
@@ -336,7 +352,7 @@ function SignedIn() {
   const team = !!me && me.role === "team" && !!me.team;
   if (!me || (!me.allowed && !team)) {
     return (
-      <SystemPage icon="lock" eyebrow="Wrangler Review" title="Not allowed." body="This account isn't on Wrangler Review's list.">
+      <SystemPage icon="lock" eyebrow="WranglerPortal" title="Not allowed." body="This account isn't on the list for this portal.">
         <Button style={{ alignSelf: "flex-start" }} onClick={() => void signOut()}>Sign out</Button>
       </SystemPage>
     );
@@ -352,7 +368,7 @@ function SignedIn() {
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
   if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
-  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
+  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects
   else if (path.startsWith("/projects")) page = <Suspense fallback={<Loading />}><ProjectsHub /></Suspense>;
   else if (/^\/review\/library\/?$/.test(path)) page = <Projects key="all" />; // the cuts library (was /projects)
@@ -382,6 +398,13 @@ function SignedIn() {
   else if (/^\/sign\/templates\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3] as Id<"wsTemplates">; page = <Suspense fallback={<Loading />}><Builder key={id} mode={{ kind: "template", templateId: id }} /></Suspense>; }
   else if (/^\/sign\/templates\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SignTemplates /></Suspense>;
   else if (path.startsWith("/sign")) page = <Suspense fallback={<Loading />}><SignHome /></Suspense>;
+  else if (/^\/pre-pro\/?$/.test(path)) page = <Suspense fallback={<Loading />}><PreProLanding /></Suspense>;
+  else if (/^\/pre-pro\/docs\/?$/.test(path)) page = <Suspense fallback={<Loading />}><CreativeDocs key={search} /></Suspense>; // the same doc maker as Creative planning
+  else if (/^\/sales\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SalesLanding /></Suspense>;
+  else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
+  else if (/^\/budget\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetSoon /></Suspense>;
+  else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16
   else if (/^\/production\/shoots\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionShoots key={search} /></Suspense>;
@@ -393,7 +416,7 @@ function SignedIn() {
   else if (/^\/production\/gear\/packing\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><PackingListEditor key={id} listId={id} /></Suspense>; }
   else if (/^\/delivery\/?$/.test(path)) page = <Suspense fallback={<Loading />}><DeliveryList /></Suspense>; // 5n
   else if (/^\/delivery\/[^/]+\/?$/.test(path)) { const id = path.split("/")[2]; page = <Suspense fallback={<Loading />}><DeliveryPage key={id} projectId={id} /></Suspense>; }
-  else if (/^\/work\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MyTasks /></Suspense>; // 5m
+  else if (/^\/work\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MyTasks key={search} /></Suspense>; // 5m (D248: /work?task=… opens that task)
   else if (/^\/work\/all\/?$/.test(path)) page = <Suspense fallback={<Loading />}><AllTasks key={search} /></Suspense>;
   else if (/^\/work\/lists\/?$/.test(path)) page = <Suspense fallback={<Loading />}><TodoLists key={search} /></Suspense>;
   else if (/^\/work\/templates\/?$/.test(path)) page = <Suspense fallback={<Loading />}><WorkTemplates /></Suspense>;
@@ -539,7 +562,7 @@ function ClientRoutes({ me }: { me: { name: string | null; email: string } }) {
 // The bare wranglerportal.com (D14, Oct 28): a holding page with Sign in.
 function HoldingPage() {
   return (
-    <SystemPage title="Wrangler Portal" body="Client sign-in for Wrangler Productions.">
+    <SystemPage title="WranglerPortal" body="Sign in to your portal.">
       <a className="btn primary" href="https://app.wranglerportal.com/" style={{ width: "100%" }}>Sign in</a>
     </SystemPage>
   );
@@ -548,7 +571,7 @@ function HoldingPage() {
 // sign.wranglerportal.com without a token: nothing to see.
 function SignHostHome() {
   return (
-    <SystemPage eyebrow="Wrangler Sign" title="Open the signing link from your email." body={<>Open the signing link from your email to review and sign a document from Wrangler Productions. To check a signed copy, go to <a href="/verify" style={{ textDecoration: "underline" }}>sign.wranglerportal.com/verify</a>.</>} />
+    <SystemPage eyebrow="Wrangler Sign" title="Open the signing link from your email." body={<>Open the signing link from your email to review and sign your document. To check a signed copy, go to <a href="/verify" style={{ textDecoration: "underline" }}>sign.wranglerportal.com/verify</a>.</>} />
   );
 }
 

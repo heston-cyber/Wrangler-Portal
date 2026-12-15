@@ -65,7 +65,7 @@ async function loadEditable(ctx: MutationCtx, versionId: Id<"wsVersions">) {
 
 // Heston's own signer row always carries his adopted name and title and his own email, whatever the page sent.
 function withOwner(signers: LayoutSigner[], sig: Doc<"wsOwnerSignatures"> | null, ownerEmail: string): LayoutSigner[] {
-  return signers.map((s) => s.key === OWNER_KEY ? { key: OWNER_KEY, name: sig?.name ?? "Heston Hill", email: ownerEmail, title: sig?.title ?? "Founder", order: s.order } : { ...s, name: cleanLine(s.name), email: s.email.trim().toLowerCase(), title: cleanLine(s.title) || undefined });
+  return signers.map((s) => s.key === OWNER_KEY ? { key: OWNER_KEY, name: sig?.name ?? "The owner", email: ownerEmail, title: sig?.title ?? undefined, order: s.order } : { ...s, name: cleanLine(s.name), email: s.email.trim().toLowerCase(), title: cleanLine(s.title) || undefined });
 }
 
 // ---------- reading ----------
@@ -278,7 +278,7 @@ async function approveCore(ctx: MutationCtx, versionId: Id<"wsVersions">, actor:
     await ctx.db.patch(ver._id, { approvedAt: now, lockHash, updatedAt: now });
     await ctx.db.patch(doc._id, { status: "approved", updatedAt: now });
     await closeRequests(ctx, doc._id, ["approve"]);
-    await appendEvent(ctx, doc._id, { kind: "approved", actor, versionNumber: ver.number, detail: `Version ${ver.number} approved and locked${actor === OWNER_KEY ? "" : " by Claude, on Heston's OK in chat"}. Lock hash ${lockHash}. ${ver.boxes.length} boxes, ${ver.signers.length} signers.` });
+    await appendEvent(ctx, doc._id, { kind: "approved", actor, versionNumber: ver.number, detail: `Version ${ver.number} approved and locked${actor === OWNER_KEY ? "" : " by Claude, on the owner's OK in chat"}. Lock hash ${lockHash}. ${ver.boxes.length} boxes, ${ver.signers.length} signers.` });
     return { lockHash };
   }
 }
@@ -514,7 +514,7 @@ async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresIn
     const expiresAt = now + days * 86_400_000;
     await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt, updatedAt: now });
     await crmDocument(ctx, doc._id, "contract_sent", "contract sent"); // Phase 3: the pipeline card moves on
-    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on Heston's OK in chat. "}Sent version ${ver.number} to ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
+    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on the owner's OK in chat. "}Sent version ${ver.number} to ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
     await copyOnSend(ctx, doc, ver.number, cc, actor); // D160: after the signers' links, so their email names who's copied
     await closeRequests(ctx, doc._id, ["approve", "send"]);
     return { sent: clients.length, copied: cc.length, expiresAt };
@@ -536,7 +536,7 @@ export async function approveForRelease(ctx: MutationCtx, versionId: Id<"wsVersi
 async function releaseOnly(ctx: MutationCtx, ver: Doc<"wsVersions">) {
   const r = await ctx.db.query("releases").withIndex("by_document", (q) => q.eq("documentId", ver.documentId)).first();
   if (!r) throw new ConvexError("Only a release can be signed in person.");
-  if (ver.signers.some((x) => x.key === OWNER_KEY)) throw new ConvexError("A release has no business signature. Take {{sign:heston}} off it, or send it from Contracts.");
+  if (ver.signers.some((x) => x.key === OWNER_KEY)) throw new ConvexError("A release has no business signature. Take the business's signature marker ({{sign:owner}}) off it, or send it from Contracts.");
   if (ver.payment) throw new ConvexError("A release has no payment. Send it from Contracts instead.");
   const clients = ver.signers.filter((x) => x.key !== OWNER_KEY);
   if (clients.length !== 1) throw new ConvexError("A release has one signer.");
@@ -606,7 +606,7 @@ async function voidCore(ctx: MutationCtx, documentId: Id<"wsDocuments">, reason:
       if (x.sentAt) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "voided" });
     }
     await copiesOnVoid(ctx, doc); // D160
-    await appendEvent(ctx, doc._id, { kind: "voided", actor, versionNumber: doc.sentVersion, detail: `Cancelled${actor === OWNER_KEY ? "" : " by Claude, on Heston's OK in chat"}. Every signing link stopped working.${why ? ` Reason: ${why}` : ""}` });
+    await appendEvent(ctx, doc._id, { kind: "voided", actor, versionNumber: doc.sentVersion, detail: `Cancelled${actor === OWNER_KEY ? "" : " by Claude, on the owner's OK in chat"}. Every signing link stopped working.${why ? ` Reason: ${why}` : ""}` });
     return null;
   }
 }
@@ -686,7 +686,7 @@ async function buildPreview(ctx: ActionCtx, versionId: Id<"wsVersions">): Promis
       if (b.signer === OWNER_KEY) {
         if (b.kind === "sign" && sigPng) stamps.push({ box: b, cover, kind: "image", png: sigPng });
         else if (b.kind === "initials" && iniPng) stamps.push({ box: b, cover, kind: "image", png: iniPng });
-        else stamps.push({ box: b, cover, kind: "text", text: b.kind === "date" ? today : b.kind === "name" ? (data.ownerName ?? "Heston Hill") : b.kind === "title" ? (data.ownerTitle ?? "Founder") : "[your signature]" });
+        else stamps.push({ box: b, cover, kind: "text", text: b.kind === "date" ? today : b.kind === "name" ? (data.ownerName ?? "[your name]") : b.kind === "title" ? (data.ownerTitle ?? "[your title]") : "[your signature]" });
       } else {
         const who = signer?.name || signer?.key || b.signer;
         stamps.push({ box: b, cover, kind: "text", text: b.kind === "sign" ? `[${who} signs here]` : b.kind === "initials" ? "[initials]" : `[${b.kind}: ${who}]` });
@@ -760,7 +760,7 @@ export const requestAs = internalMutation({
     // order or file afterwards leaves it unconfirmable (the version number alone didn't change on a layout edit).
     const layoutHash = a.what === "approve" ? await layoutHashOf(doc, cur) : undefined;
     const requestId = await ctx.db.insert("wsRequests", { documentId: doc._id, what: a.what, versionNumber: doc.currentVersion, ...(layoutHash ? { layoutHash } : {}), expiresInDays: a.expiresInDays, ...(cc.length ? { cc } : {}), reason: a.reason?.trim().slice(0, 300) || undefined, said, status: "pending", createdAt: now });
-    await appendEvent(ctx, doc._id, { kind: "claude_requested", actor: "claude", versionNumber: doc.currentVersion, detail: `Claude asked to ${WHAT_LABEL[a.what]} version ${doc.currentVersion}${cc.length ? `, copying ${cc.map((c) => c.email).join(", ")}` : ""} through the connector, saying Heston told it: "${said}". Waiting for Heston to confirm on the site.` });
+    await appendEvent(ctx, doc._id, { kind: "claude_requested", actor: "claude", versionNumber: doc.currentVersion, detail: `Claude asked to ${WHAT_LABEL[a.what]} version ${doc.currentVersion}${cc.length ? `, copying ${cc.map((c) => c.email).join(", ")}` : ""} through the connector, saying the owner told it: "${said}". Waiting for the owner to confirm on the site.` });
     return { requestId, expiresAt: now + REQUEST_TTL };
   },
 });
@@ -827,7 +827,7 @@ export const decideRequest = mutation({
     const doc = (await ctx.db.get(r.documentId))!;
     if (!confirm) {
       await ctx.db.patch(r._id, { status: "declined", decidedAt: now });
-      await appendEvent(ctx, doc._id, { kind: "claude_request_declined", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `Heston declined Claude's request to ${WHAT_LABEL[r.what]} this document.` });
+      await appendEvent(ctx, doc._id, { kind: "claude_request_declined", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `The owner declined Claude's request to ${WHAT_LABEL[r.what]} this document.` });
       return { done: false };
     }
     if (!stillFits(r.what, doc.status)) { await ctx.db.patch(r._id, { status: "overtaken", decidedAt: now }); throw new ConvexError(`Nothing to confirm: the document is already ${doc.status}.`); }
@@ -836,7 +836,7 @@ export const decideRequest = mutation({
     if (r.what === "approve" && r.layoutHash !== (await layoutHashOf(doc, await currentVersion(ctx, doc)))) {
       throw new ConvexError("The document changed since Claude asked (signers, boxes, amount or file). Decline this, check it, and approve it yourself or ask Claude again.");
     }
-    await appendEvent(ctx, doc._id, { kind: "claude_request_confirmed", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `Heston confirmed on the site, signed in: ${WHAT_LABEL[r.what]} (asked by Claude).` });
+    await appendEvent(ctx, doc._id, { kind: "claude_request_confirmed", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `The owner confirmed on the site, signed in: ${WHAT_LABEL[r.what]} (asked by Claude).` });
     const ver = await currentVersion(ctx, doc);
     if (r.what === "approve") await approveCore(ctx, ver._id, OWNER_KEY);
     else if (r.what === "send") await sendCore(ctx, ver._id, r.expiresInDays, OWNER_KEY, r.cc);

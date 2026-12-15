@@ -5,18 +5,18 @@
 //   /guest          signed in: their sheets (one goes straight to it), or Access ended when none is active
 // A guest login sees only these pages, whatever address it opens (App.tsx); the server checks every call again.
 import { useEffect, useRef, useState } from "react";
+import { useDismiss } from "../../lib/useDismiss";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { BrandImg } from "../../ui/BrandImg";
+import { BrandImg, type OwnLogo } from "../../ui/BrandImg";
+import { legalLine as legalOf } from "../docs/lib/legalLine";
 import { Icon } from "../../ui/Icon";
 import { Avatar, Button, Spinner } from "../../ui/wp";
 import { Menu, MenuItem } from "../../ui/kit";
 import { linkProps } from "../../lib/router";
-import smear from "../../assets/portal/light-smear.jpg";
-import softblob from "../../assets/portal/light-softblob.jpg";
 import { clockOf, sheetDay } from "../../../convex/lib/callSheet";
 import { SheetReader } from "../production/SheetReader";
 import { errText } from "../docs/pages/common";
@@ -24,11 +24,11 @@ import { errText } from "../docs/pages/common";
 type Me = { name: string | null; email: string; role: string | null };
 type Intro = FunctionReturnType<typeof api.guests.intro>;
 type Home = FunctionReturnType<typeof api.guests.home>;
-type Biz = { name: string; legalName: string | null };
+type Biz = { name: string; legalName: string | null; logo?: OwnLogo };
 // Q88 (Nov 4): the access wording Heston approved.
 const ACCESS_LINE = "You can read this call sheet until the day after its shoot.";
 const mdOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
-const legalLine = (b: Biz | null) => (b ? (b.legalName ? `${b.name}, a DBA of ${b.legalName}` : b.name) : "WranglerPortal");
+const legalLine = (b: Biz | null) => (b ? legalOf(b.name, b.legalName) : "WranglerPortal"); // one rule everywhere (a legal name that already names the business stands alone)
 const errMsg = (e: unknown) => { const t = errText(e); return /^Uncaught|\[CONVEX|Server Error/.test(t) || !t ? "Something went wrong. Try again." : t; };
 
 export default function GuestApp({ token }: { token: string | null }) {
@@ -48,8 +48,7 @@ export default function GuestApp({ token }: { token: string | null }) {
 function Center({ children, biz = null }: { children: React.ReactNode; biz?: Biz | null }) {
   return (
     <div className="wsx gst">
-      <div className="wp-light signing" aria-hidden><i style={{ backgroundImage: `url(${smear})` }} /></div>
-      <header className="wsx-top"><BrandImg name="wordmark" alt="WranglerPortal" /><span className="wsx-secure"><Icon name="lock" size={14} />Secure sign-in</span></header>
+      <header className="wsx-top"><BrandImg name="wordmark" alt={biz?.name ?? "WranglerPortal"} logo={biz?.logo} /><span className="wsx-secure"><Icon name="lock" size={14} />Secure sign-in</span></header>
       <main className="wsx-main">{children}</main>
       <footer className="wsx-foot">{legalLine(biz)} · Questions? Reply to the email that brought you here.</footer>
     </div>
@@ -131,10 +130,10 @@ function GuestSignIn({ token, signedInAs }: { token: string; signedInAs: Me | nu
 function Page({ me, children, back, switcher }: { me: Me; children: React.ReactNode; back?: boolean; switcher?: React.ReactNode }) {
   const { signOut } = useAuthActions();
   const [menu, setMenu] = useState(false);
+  useDismiss(menu, () => setMenu(false), ".gst-avatar");
   const out = () => void signOut();
   return (
     <div className="gst-page">
-      <div className="wp-light back" aria-hidden><i style={{ backgroundImage: `url(${softblob})` }} /></div>
       <header className="gst-top">
         <span className="gst-brand"><a {...linkProps("/guest")} aria-label="Your call sheets"><BrandImg name="wordmark" alt="WranglerPortal" /></a>{switcher && <span className="gst-wide">{switcher}</span>}</span>
         <span className="gst-who gst-wide">{back && <a {...linkProps("/guest")} className="gst-backlink">All your call sheets</a>}<span>{me.name ?? me.email} · Guest</span><button type="button" className="wp-link" onClick={out}>Sign out</button></span>

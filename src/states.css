@@ -5,7 +5,7 @@
 .gst-switch.vp-switch { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; text-align: left; min-width: 216px; padding: 8px 12px; border-radius: 12px; background: rgba(16, 11, 13, .55); box-shadow: inset 0 0 0 1px var(--border-hairline); color: var(--text-primary); cursor: pointer; border: 0; }
 .gst-switch .wp-label { grid-column: 1; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
 .gst-switch b { grid-column: 1; font-weight: 500; font-size: var(--fs-text-small); }
-.gst-switch > .wp-icon { grid-column: 2; grid-row: 1 / 3; color: var(--accent); }
+.gst-switch > .wp-icon { grid-column: 2; grid-row: 1 / 3; color: var(--text-accent); }
 .gst-swphone { padding: 0 16px 8px; }
 .gst-swphone .gst-switch { width: 100%; }
 .gst-lede { margin: 0 0 8px; font-size: var(--fs-text-small); }
@@ -13,8 +13,8 @@
 .gst-group .wp-eyebrow .n { margin-left: 4px; color: var(--text-secondary); }
 .gst-item { display: flex; align-items: center; gap: 14px; padding: 12px 0; color: var(--text-primary); text-decoration: none; }
 .gst-item + .gst-item { border-top: 1px solid var(--border-hairline); }
-.gst-item > .wp-icon:first-child { color: var(--accent); flex: none; }
-.gst-item > .wp-icon:last-child { color: var(--accent); flex: none; margin-left: auto; }
+.gst-item > .wp-icon:first-child { color: var(--text-accent); flex: none; }
+.gst-item > .wp-icon:last-child { color: var(--text-accent); flex: none; margin-left: auto; }
 .gst-item .txt { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .gst-item .txt .t { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .gst-item .txt b { font-weight: 500; }
@@ -33,7 +33,7 @@
 .csr-head { grid-column: 1 / -1; display: grid; gap: 4px; }
 .csr-head .wp-h2 { margin: 0; overflow-wrap: anywhere; }
 .csr-whole { display: flex; align-items: center; gap: 12px; width: 100%; }
-.csr-whole > .wp-icon:first-child { color: var(--accent); flex: none; }
+.csr-whole > .wp-icon:first-child { color: var(--text-accent); flex: none; }
 .csr-whole .txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .csr-whole .txt b { font-weight: 500; }
 .csr-whole .txt .secondary { font-size: var(--fs-text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -94,7 +94,7 @@
 /* ---------- D147 briefings sent freely (S5 · Phase 3c 863:15661 panel, 863:16118 Share, 863:16685 owner page, list 870:17016) ---------- */
 .bf-to { display: grid; gap: 8px; }
 .bf-combo { position: relative; display: flex; align-items: center; }
-.bf-combo > .wp-icon { position: absolute; left: 12px; color: var(--accent); pointer-events: none; }
+.bf-combo > .wp-icon { position: absolute; left: 12px; color: var(--text-accent); pointer-events: none; }
 .bf-combo .input { width: 100%; padding-left: 36px; }
 .bf-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; display: grid; max-height: 260px; overflow: auto; padding: 4px; border-radius: 12px; background: rgba(16, 11, 13, .97); box-shadow: inset 0 0 0 1px var(--border-hairline), 0 12px 32px rgba(0, 0, 0, .5); }
 .bf-menu button { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text-primary); cursor: pointer; font: inherit; }

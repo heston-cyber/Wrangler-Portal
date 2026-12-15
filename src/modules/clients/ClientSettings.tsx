@@ -16,7 +16,7 @@ export default function ClientSettings({ me }: { me: { name: string | null; emai
   const ntf = useQuery(api.notifications.client, {});
   const setNtf = useMutation(api.notifications.setClient);
   const brands = useQuery(api.business.brand);
-  const business = brands?.[0]?.name ?? "Wrangler Productions";
+  const business = brands?.[0]?.name ?? "your team"; // step 6b: never a fixed name while the business loads
   const [name, setN] = useState(me.name ?? "");
   const [toast, show] = useToast();
   const changed = name.trim() !== (me.name ?? "") && name.trim().length > 0;

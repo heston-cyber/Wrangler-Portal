@@ -327,7 +327,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
           {REGISTER_ON && (
             <label className="field">
               <span className="label">Short title (file names)</span>
-              <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LCArizona" spellCheck={false} aria-invalid={Boolean(shortBad)} />
+              <input className="input mono" value={shortTitle} onChange={(e) => { setShort(e.target.value); setShortEdited(true); }} placeholder="LaunchFilm" spellCheck={false} aria-invalid={Boolean(shortBad)} />
             </label>
           )}
         </div>

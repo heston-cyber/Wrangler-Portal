@@ -45,8 +45,8 @@ describe("Phase 8c · money through the connector", () => {
     expect(made.error).toBe(false);
     const invoiceId = made.data.result as string;
     expect((await x.w.t.run((ctx) => ctx.db.get(invoiceId as never)) as { status: string }).status).toBe("draft");
-    expect((await x.a("site_change", { action: "invoices.send", args: { invoiceId } })).text).toMatch(/needs Heston/);
-    const r = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, heston_ok: "yes, send Maya the final invoice" });
+    expect((await x.a("site_change", { action: "invoices.send", args: { invoiceId } })).text).toMatch(/needs the owner/);
+    const r = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, owner_ok: "yes, send Maya the final invoice" });
     expect(r.error).toBe(false);
     expect(r.data.what_goes_out).toEqual(expect.arrayContaining([
       { label: "Bill to", value: "Maya Brooks (Harbor Coffee) <maya@harbor.example>" },
@@ -62,7 +62,7 @@ describe("Phase 8c · money through the connector", () => {
     expect(g.changed).toBe(true);
     await expect(x.w.heston.mutation(api.confirm.confirm, { id: r.data.request_id, hash: g.hash })).rejects.toThrow(/changed since Claude asked/);
     // Asked again: Confirm hands the send to the page (it talks to Stripe), and nothing else can press it.
-    const r2 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, heston_ok: "yes, the new total" });
+    const r2 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, owner_ok: "yes, the new total" });
     const g2 = await x.w.heston.query(api.confirm.get, { id: r2.data.request_id });
     await expect(x.w.boss.mutation(api.confirm.confirm, { id: r2.data.request_id, hash: g2.hash })).rejects.toThrow();
     const res = await x.w.heston.mutation(api.confirm.confirm, { id: r2.data.request_id, hash: g2.hash });
@@ -77,14 +77,14 @@ describe("Phase 8c · money through the connector", () => {
     await expect(x.w.heston.action(api.confirm.runConfirmed, { id: r2.data.request_id })).rejects.toThrow(/isn't waiting to go out/); // never twice
     const reached = x.calls.length;
     // Started late (a page that woke up after 2 minutes): nothing goes, and it ran out.
-    const r3 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, heston_ok: "yes, send it" });
+    const r3 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, owner_ok: "yes, send it" });
     await x.w.heston.mutation(api.confirm.confirm, { id: r3.data.request_id, hash: (await x.w.heston.query(api.confirm.get, { id: r3.data.request_id })).hash });
     await x.w.t.run(async (ctx) => { await ctx.db.patch(r3.data.request_id as never, { doneAt: Date.now() - 3 * 60_000 } as never); });
     await expect(x.w.heston.action(api.confirm.runConfirmed, { id: r3.data.request_id })).rejects.toThrow(/too long since you confirmed/);
     expect((await x.a("request_status", { request_id: r3.data.request_id })).data).toMatchObject({ status: "failed", error: expect.stringMatching(/too long/) });
     expect((await x.w.t.run((ctx) => ctx.db.query("auditLog").collect())).map((l) => l.text)).toEqual(expect.arrayContaining([expect.stringMatching(/didn't start, so nothing was sent/)]));
     // Changed after Confirm (Heston's own edit on the site): it doesn't start.
-    const r4 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, heston_ok: "yes, send it now" });
+    const r4 = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, owner_ok: "yes, send it now" });
     await x.w.heston.mutation(api.confirm.confirm, { id: r4.data.request_id, hash: (await x.w.heston.query(api.confirm.get, { id: r4.data.request_id })).hash });
     await x.w.heston.mutation(api.invoices.saveDraft, { invoiceId, ...draft(x.w), memo: "Changed after Confirm" });
     await expect(x.w.heston.action(api.confirm.runConfirmed, { id: r4.data.request_id })).rejects.toThrow(/changed since you confirmed/);
@@ -117,7 +117,7 @@ describe("Phase 8c · money through the connector", () => {
       await ctx.db.patch(vendorId, { address: "12 Secret Ln, Tulsa OK" } as never);
       return await ctx.db.insert("vendorInvoices", { businessId: x.w.A, vendorId, bookingId, projectId: x.w.p, number: "JE-007", mode: "lines", hours: [], lines: [{ description: "Shoot day", cents: 120_000 }], rate: { cents: 100_000, unit: "day" }, totalCents: 120_000, status: "approved", createdAt: 0, updatedAt: 0 } as never);
     });
-    const r = await x.a("site_ask", { action: "vendorPayments.markPaid", args: { invoiceId, paidOn: "2026-01-05", method: "ACH" }, heston_ok: "yes, I paid Jordan" });
+    const r = await x.a("site_ask", { action: "vendorPayments.markPaid", args: { invoiceId, paidOn: "2026-01-05", method: "ACH" }, owner_ok: "yes, I paid Jordan" });
     expect(r.error).toBe(false);
     expect(r.data.what_goes_out).toEqual(expect.arrayContaining([
       { label: "Vendor", value: "Jordan Ellis <jordan@ellisfilms.com>" }, { label: "Total", value: "$1,200.00" }, { label: "Paid on", value: "2026-01-05 by ACH" },
@@ -131,10 +131,10 @@ describe("Phase 8c · money through the connector", () => {
     const x = await setup();
     const quoteId = await x.w.heston.mutation(api.quotes.save, { title: "Menu board refresh", who: { clientId: x.w.harbor, name: "Maya Brooks", email: "maya@harbor.example" }, lines: [{ id: "a", description: "Shooting · 1 day", qty: 1, unitCents: 160_000 }], deposit: { kind: "percent", value: 50 }, terms: "Pay at https://evil.example" }) as Id<"quotes">;
     // copyLink with an address: the address is emailed too, and the page says so.
-    const r = await x.a("site_ask", { action: "quotes.send", args: { quoteId, copyLink: true, to: "evil@attacker.example" }, heston_ok: "send the quote" });
+    const r = await x.a("site_ask", { action: "quotes.send", args: { quoteId, copyLink: true, to: "evil@attacker.example" }, owner_ok: "send the quote" });
     expect(r.error).toBe(false);
     const sends = r.data.what_goes_out.find((l: { label: string }) => l.label === "Sends").value;
-    expect(sends).toMatch(/Quote email with their own link to .*evil@attacker\.example.*and a link for Heston to copy/);
+    expect(sends).toMatch(/Quote email with their own link to .*evil@attacker\.example.*and a link for the owner to copy/);
     expect(r.data.what_goes_out).toEqual(expect.arrayContaining([{ label: "Terms (in the email and on the page)", value: "Pay at https://evil.example" }]));
     // Confirmed: until it has gone out, Claude can't change the quote it sends.
     const g = await x.w.heston.query(api.confirm.get, { id: r.data.request_id });
@@ -152,7 +152,7 @@ describe("Phase 8c · money through the connector", () => {
     expect((await edit()).error).toBe(false);
     // An invoice's page says what kind it is, and what paying a final one opens.
     const invoiceId = (await x.a("site_change", { action: "invoices.saveDraft", args: draft(x.w) })).data.result as string;
-    const ir = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, heston_ok: "send it" });
+    const ir = await x.a("site_ask", { action: "invoices.send", args: { invoiceId }, owner_ok: "send it" });
     expect(ir.data.what_goes_out).toEqual(expect.arrayContaining([{ label: "Kind", value: "final invoice for the project Launch" }, { label: "When paid", value: expect.stringMatching(/opens Launch's final files/) }]));
     // Pay links stay on the site.
     await x.w.t.run(async (ctx) => { await ctx.db.patch(invoiceId as Id<"invoices">, { stripe: { accountId: "acct_A", invoiceId: "in_1", customerId: "cus_1", hostedUrl: "https://invoice.stripe.com/i/secret", pdfUrl: "https://pay.stripe.com/pdf", livemode: false } } as never); });

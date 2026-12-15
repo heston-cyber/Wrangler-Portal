@@ -67,7 +67,7 @@ describe("T-S4.1 a contract drafted in chat", () => {
       signers: [{ name: "Dillon Ripley", email: "Dillon@UnitedTurf.example", title: "Owner" }], payment: { amount: 450, description: "Change order #2" },
     });
     expect(r.error, r.text).toBe(false);
-    expect(r.data).toMatchObject({ document: "WS-00001", status: "draft", pages: 2, heston_signs: true, markers_found: 5, payment: { amount: 450, description: "Change order #2" }, problems: [] });
+    expect(r.data).toMatchObject({ document: "WS-00001", status: "draft", pages: 2, owner_signs: true, markers_found: 5, payment: { amount: 450, description: "Change order #2" }, problems: [] });
     expect(r.data.signers).toEqual([{ key: "client", name: "Dillon Ripley", email: "dillon@unitedturf.example", title: "Owner", order: 1 }]);
     expect(r.data.boxes.map((b: any) => `${b.signer}:${b.kind}:p${b.page}`).sort()).toEqual(["client:date:p2", "client:initials:p1", "client:sign:p2", "heston:date:p2", "heston:sign:p2"]);
     // The box sits where the marker was: "{{sign:client}}" on page 2 at x = 72 + width("CLIENT: "), y = 300 from the bottom.
@@ -90,9 +90,9 @@ describe("T-S4.1 a contract drafted in chat", () => {
     await x.call("create_document", { title: "Plain", pdf_base64: await contractPdf(), signers: [{ name: "A B", email: "a@b.example" }] });
     const before = (await x.call("get_document", { document: "plain" })).data;
     const ini = before.boxes.find((b: any) => b.kind === "initials");
-    const u = await x.call("update_document", { document: "WS-00001", move_boxes: [{ id: ini.id, x: 0.5 }], add_boxes: [{ signer: "client", kind: "name", page: 2, x: 0.1, y: 0.5 }], heston_signs: false, signing_order: "sequence" });
+    const u = await x.call("update_document", { document: "WS-00001", move_boxes: [{ id: ini.id, x: 0.5 }], add_boxes: [{ signer: "client", kind: "name", page: 2, x: 0.1, y: 0.5 }], owner_signs: false, signing_order: "sequence" });
     expect(u.error, u.text).toBe(false);
-    expect(u.data.heston_signs).toBe(false);
+    expect(u.data.owner_signs).toBe(false);
     expect(u.data.boxes.some((b: any) => b.signer === "heston")).toBe(false);
     expect(u.data.boxes.find((b: any) => b.id === ini.id).x).toBe(0.5);
     expect(u.data.boxes.filter((b: any) => b.kind === "name")).toHaveLength(1);
@@ -108,16 +108,16 @@ describe("T-S4.2 approve, send and cancel only when Heston confirms on the site"
     const pending = () => x.me.query(api.sign.requestsFor, { documentId: docId });
     const status = async () => (await x.t.run((ctx) => ctx.db.get(docId)))!.status;
     // Send before approval: refused, nothing asked.
-    const early = await x.call("send_document", { document: "WS-00001", heston_ok: "send it" });
+    const early = await x.call("send_document", { document: "WS-00001", owner_ok: "send it" });
     expect(early.error).toBe(true); expect(early.text).toMatch(/only an approved document/);
     // No words from Heston: refused by the tool.
     const r0 = await x.rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "approve_document", arguments: { document: "WS-00001" } } });
     expect(r0.j.result.isError).toBe(true);
-    expect(r0.j.result.content[0].text).toMatch(/Ask Heston first/);
+    expect(r0.j.result.content[0].text).toMatch(/Ask the owner first/);
     // With "his words": only a request. The document is still a draft.
-    const a = await x.call("approve_document", { document: "WS-00001", heston_ok: "Looks good, approve it" });
+    const a = await x.call("approve_document", { document: "WS-00001", owner_ok: "Looks good, approve it" });
     expect(a.error, a.text).toBe(false);
-    expect(a.data).toMatchObject({ requested: "approve", done: false, waiting_for_heston: true });
+    expect(a.data).toMatchObject({ requested: "approve", done: false, waiting_for_owner: true });
     expect(a.data.confirm_at).toMatch(/\/sign\/d\//);
     expect(await status()).toBe("draft");
     // Phase 8a review (H3): the layout changed after the ask (here, the signer's email): that request can't be confirmed.
@@ -127,11 +127,11 @@ describe("T-S4.2 approve, send and cancel only when Heston confirms on the site"
     expect(await status()).toBe("draft");
     await x.call("update_document", { document: "WS-00001", signers: [{ name: "Dillon Ripley", email: "dillon@example.com" }] });
     // Re-review L-2: a request made before requests carried the layout (no hash) can't be confirmed either.
-    await x.call("approve_document", { document: "WS-00001", heston_ok: "approve" });
+    await x.call("approve_document", { document: "WS-00001", owner_ok: "approve" });
     const [old] = await pending();
     await x.t.run((ctx) => ctx.db.patch(old._id, { layoutHash: undefined }));
     await expect(x.me.mutation(api.sign.decideRequest, { requestId: old._id, confirm: true })).rejects.toThrow(/before requests were tied/);
-    await x.call("approve_document", { document: "WS-00001", heston_ok: "Looks good, approve it" }); // asked again, as it stands now
+    await x.call("approve_document", { document: "WS-00001", owner_ok: "Looks good, approve it" }); // asked again, as it stands now
     const [req] = await pending();
     expect(req).toMatchObject({ what: "approve", said: "Looks good, approve it" });
     // Heston confirms on the site: approved, by him.
@@ -141,14 +141,14 @@ describe("T-S4.2 approve, send and cancel only when Heston confirms on the site"
     // Editing after approval is refused.
     expect((await x.call("update_document", { document: "WS-00001", title: "Changed" })).text).toMatch(/can't be edited/);
     // Send: a request; declined → nothing goes out.
-    const s1 = await x.call("send_document", { document: "WS-00001", heston_ok: "Yes send it to Dillon", expires_in_days: 14 });
+    const s1 = await x.call("send_document", { document: "WS-00001", owner_ok: "Yes send it to Dillon", expires_in_days: 14 });
     expect(s1.data).toMatchObject({ requested: "send", done: false });
     await x.me.mutation(api.sign.decideRequest, { requestId: (await pending())[0]._id, confirm: false });
     await x.flush();
     expect(await status()).toBe("approved");
     expect(x.mails.filter((m) => m.subject.startsWith("Please sign"))).toHaveLength(0);
     // Asked again and confirmed: sent, with the 14 days Claude asked for.
-    await x.call("send_document", { document: "WS-00001", heston_ok: "ok now send it", expires_in_days: 14 });
+    await x.call("send_document", { document: "WS-00001", owner_ok: "ok now send it", expires_in_days: 14 });
     await x.me.mutation(api.sign.decideRequest, { requestId: (await pending())[0]._id, confirm: true });
     await x.flush();
     expect(await status()).toBe("sent");
@@ -164,9 +164,9 @@ describe("T-S4.2 approve, send and cancel only when Heston confirms on the site"
     const g = await x.call("get_document", { document: "WS-00001" });
     expect(g.data.requests.map((r: any) => `${r.what}:${r.status}`)).toEqual(["send:done", "send:declined", "approve:done", "approve:replaced", "approve:replaced"]);
     // Out of order is refused at the request.
-    expect((await x.call("approve_document", { document: "WS-00001", heston_ok: "again" })).error).toBe(true);
+    expect((await x.call("approve_document", { document: "WS-00001", owner_ok: "again" })).error).toBe(true);
     // Cancel: a request too.
-    await x.call("void_document", { document: "WS-00001", heston_ok: "cancel it", reason: "Wrong amount" });
+    await x.call("void_document", { document: "WS-00001", owner_ok: "cancel it", reason: "Wrong amount" });
     expect(await status()).toBe("sent");
     await x.me.mutation(api.sign.decideRequest, { requestId: (await pending())[0]._id, confirm: true });
     expect(await status()).toBe("voided");
@@ -176,7 +176,7 @@ describe("T-S4.2 approve, send and cancel only when Heston confirms on the site"
     const x = await setup();
     await x.call("create_document", { title: "CO", pdf_base64: await contractPdf(), signers: [{ name: "Dillon Ripley", email: "dillon@example.com" }] });
     const docId = (await x.t.run((ctx) => ctx.db.query("wsDocuments").first()))!._id;
-    await x.call("approve_document", { document: "WS-00001", heston_ok: "approve" });
+    await x.call("approve_document", { document: "WS-00001", owner_ok: "approve" });
     const [req] = await x.me.query(api.sign.requestsFor, { documentId: docId });
     await x.t.run(async (ctx) => { await ctx.db.patch(req._id, { createdAt: Date.now() - 25 * 3600_000 }); });
     expect(await x.me.query(api.sign.requestsFor, { documentId: docId })).toHaveLength(0);
@@ -191,7 +191,7 @@ describe("T-S6 final-test fixes (Oct 28)", () => {
     await x.call("create_document", { title: "CO", pdf_base64: await contractPdf(), signers: [{ name: "Dillon Ripley", email: "dillon@example.com" }] });
     const doc = (await x.t.run((ctx) => ctx.db.query("wsDocuments").first()))!;
     const ver = (await x.t.run((ctx) => ctx.db.query("wsVersions").first()))!;
-    await x.call("approve_document", { document: "WS-00001", heston_ok: "send final test" });
+    await x.call("approve_document", { document: "WS-00001", owner_ok: "send final test" });
     const [req] = await x.me.query(api.sign.requestsFor, { documentId: doc._id });
     expect(req.what).toBe("approve");
     // A request left over from before this fix (still "pending" in the database) is hidden once it no longer fits.
@@ -201,7 +201,7 @@ describe("T-S6 final-test fixes (Oct 28)", () => {
     expect((await x.call("get_document", { document: "WS-00001" })).data.requests.map((r: any) => `${r.what}:${r.status}`)).toEqual(["approve:overtaken"]);
     await expect(x.me.mutation(api.sign.decideRequest, { requestId: req._id, confirm: true })).rejects.toThrow(/already overtaken|Nothing to confirm/);
     // A send request, then Heston sends himself: closed as overtaken.
-    await x.call("send_document", { document: "WS-00001", heston_ok: "send it" });
+    await x.call("send_document", { document: "WS-00001", owner_ok: "send it" });
     await x.me.mutation(api.sign.send, { versionId: ver._id });
     await x.flush();
     const rows = await x.t.run((ctx) => ctx.db.query("wsRequests").collect());
@@ -212,7 +212,7 @@ describe("T-S6 final-test fixes (Oct 28)", () => {
     const x = await setup();
     await x.call("create_document", { title: "CO", pdf_base64: await contractPdf(), signers: [{ name: "Dillon Ripley", email: "dillon@example.com" }] });
     const doc = (await x.t.run((ctx) => ctx.db.query("wsDocuments").first()))!;
-    await x.call("approve_document", { document: "WS-00001", heston_ok: "approve" });
+    await x.call("approve_document", { document: "WS-00001", owner_ok: "approve" });
     const [req] = await x.me.query(api.sign.requestsFor, { documentId: doc._id });
     // As WS-00005 was: approved behind the request's back, the row still pending.
     await x.t.run(async (ctx) => { await ctx.db.patch(doc._id, { status: "approved" }); });

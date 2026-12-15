@@ -48,7 +48,7 @@ export const listDocs = internalQuery({
       out.push({
         document: docLabel(d.number), document_id: d._id, title: d.title, status: d.status, version: d.currentVersion,
         signers: (ver?.signers ?? []).filter((s) => s.key !== OWNER_KEY).map((s) => s.name || s.email || s.key),
-        heston_signs: !!ver?.signers.some((s) => s.key === OWNER_KEY),
+        owner_signs: !!ver?.signers.some((s) => s.key === OWNER_KEY),
         amount: ver?.payment ? ver.payment.amountCents / 100 : null,
         updated: new Date(d.updatedAt).toISOString(), completed: d.completedAt ? new Date(d.completedAt).toISOString() : null, hidden_from_list: !!d.hiddenAt,
       });

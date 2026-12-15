@@ -8,11 +8,17 @@ import { internalAction } from "./lib/functions";
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { SUPPORT } from "./lib/email";
+import { demoFlag } from "./lib/demo";
+
+// D218 review M3: Web Push goes out through node:https, which the demo fetch guard can't see, so the demo has no phone
+// alerts at all (a visitor could otherwise point one at any address).
+const NO_DEMO = "Phone alerts are off in the demo. In your own portal, they go to the phones you turn on.";
 
 /** The public key a phone needs to turn alerts on (made once, on the first ask). Owner and team only. */
 export const ensureKey = action({
   args: {},
   handler: async (ctx): Promise<string> => {
+    if (demoFlag()) throw new ConvexError(NO_DEMO);
     if (!(await ctx.runQuery(internal.bell.canAlert, {}))) throw new ConvexError("Not allowed.");
     const have = await ctx.runQuery(internal.bell.keyPair, {});
     if (have) return have.publicKey;
@@ -25,6 +31,7 @@ export const ensureKey = action({
 export const send = internalAction({
   args: { userId: v.id("users"), head: v.string(), body: v.string(), url: v.string(), tag: v.string() },
   handler: async (ctx, a): Promise<number> => {
+    if (demoFlag()) return 0;
     const keys = await ctx.runQuery(internal.bell.keyPair, {});
     if (!keys) return 0;
     const subs = await ctx.runQuery(internal.bell.subsOf, { userId: a.userId });

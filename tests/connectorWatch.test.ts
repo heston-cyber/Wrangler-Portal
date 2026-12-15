@@ -39,7 +39,7 @@ describe("watching one request", () => {
     const moved = await watchUntil(async () => (++reads >= 4 ? "done" : "waiting"), (s) => s === "waiting", clock);
     expect(moved).toEqual({ last: "done", still: false });
     expect(t).toBe(3 * POLL_MS); // answered on the first read after it changed
-    expect(keepWatching("waiting for Heston")).toMatch(/^Still waiting for Heston\. Call this again with wait: true .* up to 10 minutes/);
+    expect(keepWatching("waiting for the owner")).toMatch(/^Still waiting for the owner\. Call this again with wait: true .* up to 10 minutes/);
   });
 });
 
@@ -61,7 +61,7 @@ describe("the connector watches for Heston's Confirm", () => {
   test("C1 C3 C4 request_status with wait sees the Confirm within moments; another business can't watch it", async () => {
     const x = await portal();
     const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Cut 2 is up", text: "Have a look.", said: "Heston: tell Harbor" });
-    const r = await x.a("send_client_note", { note_id: d.data.noteId, heston_ok: "yes, send it" });
+    const r = await x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "yes, send it" });
     expect(r.error, r.text).toBe(false);
     expect(r.data.next).toContain("request_status with this request_id and wait: true"); // C4
     // C3: another business's key gets nothing, without waiting.
@@ -78,7 +78,7 @@ describe("the connector watches for Heston's Confirm", () => {
     await x.w.heston.mutation(api.confirm.confirm, { id: r.data.request_id, hash: g.hash });
     const seen = await watching;
     expect(Date.now() - t0).toBeLessThan(POLL_MS + 1500);
-    expect(seen.data).toMatchObject({ status: "done", next: "Tell Heston how it went." });
+    expect(seen.data).toMatchObject({ status: "done", next: "Tell the owner how it went." });
     // Without wait, it still answers at once.
     expect((await x.a("request_status", { request_id: r.data.request_id })).data.status).toBe("done");
   }, 20_000);
@@ -86,7 +86,7 @@ describe("the connector watches for Heston's Confirm", () => {
   test("C4 the rules and the guide tell Claude to watch after every ask", async () => {
     const x = await portal();
     const init = await x.rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
-    expect(init.result.instructions).toContain("Then keep watching without waiting for him to tell you: call request_status with wait: true (for a contract's approve, send or cancel, get_document with wait: true), again each time it comes back still waiting, for up to 10 minutes");
+    expect(init.result.instructions).toContain("Then keep watching without waiting for them to tell you: call request_status with wait: true (for a contract's approve, send or cancel, get_document with wait: true), again each time it comes back still waiting, for up to 10 minutes");
     expect(init.result.instructions).toContain("then call get_document with wait: true, again while its newest request is still pending, for up to 10 minutes");
     expect((await x.a("guide")).data.how_confirm_works).toContain("Then watch: request_status with wait: true");
     const tools = (await x.rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })).result.tools as Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
@@ -121,7 +121,7 @@ describe("watching a contract request", () => {
     const c = await call("create_document", { title: "CO", pdf_base64: await contractPdf(), signers: [{ name: "Dillon Ripley", email: "dillon@example.com" }] });
     expect(c.error, c.text).toBe(false);
     const docId = (await t.run((ctx) => ctx.db.query("wsDocuments").first()))!._id;
-    const a = await call("approve_document", { document: "WS-00001", heston_ok: "Looks good, approve it" });
+    const a = await call("approve_document", { document: "WS-00001", owner_ok: "Looks good, approve it" });
     expect(a.error, a.text).toBe(false);
     expect(a.data.next).toContain("get_document for this document with wait: true");
     const watching = call("get_document", { document: "WS-00001", wait: true });
@@ -133,6 +133,6 @@ describe("watching a contract request", () => {
     expect(Date.now() - t0).toBeLessThan(POLL_MS + 1500);
     expect(seen.data.requests[0]).toMatchObject({ what: "approve", status: "done" });
     expect(seen.data.status).toBe("approved"); // the document read again after the Confirm
-    expect(seen.data.next).toBe("Tell Heston how it went.");
+    expect(seen.data.next).toBe("Tell the owner how it went.");
   }, 30_000);
 });

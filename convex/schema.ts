@@ -162,6 +162,10 @@ export default defineSchema({
     name: v.string(),
     ledgerExportedAt: v.optional(v.number()),   // Phase 3 (D58): included in the Settings Sheet's "Job ledger" tab
     jobNumber: v.optional(v.string()),
+    // D248 step 6 (Dec 14): the project page's line under the title, and its notes (headings, text and checklists).
+    // The team's own: never on anything a client, vendor or guest reads.
+    description: v.optional(v.string()),
+    notes: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) }))),
     client: v.optional(v.string()),
     clientId: v.optional(v.id("clients")), // Phase 0.5d step 5: the client's record (kept in step with `client`)
     createdAt: v.number(),
@@ -184,6 +188,8 @@ export default defineSchema({
     deliveryUnlockedAt: v.optional(v.number()),  // final files open to the client from here (Part B: when the final invoice is paid)
     deliveryFirstOpenedAt: v.optional(v.number()), // Phase 5 (D142): set the first time the files open, never cleared (Lock again doesn't reset it)
     deliveryLinkDays: v.optional(v.number()),    // how long download links work after unlock (missing: 7)
+    // D248 (Dec 8): finished ("Mark done"). A done project leaves the Clients menu and the Active list; nothing on it changes.
+    doneAt: v.optional(v.number()), doneBy: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
   }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]),
 
@@ -822,6 +828,43 @@ export default defineSchema({
   // Phase 7 step 1 (D106, D110, D134; Nov 18): Heston invites a business from the platform admin page. The person who
   // accepts (signs up with this email within 14 days) becomes the owner of a new business with this name. Platform-level
   // (no businessId): only the platform admin reads it.
+  // D212 (Dec 4): demo links (only ever on the demo deployment, DEMO_MODE; D218). One per person Heston sends it to;
+  // each has its own copy of the sample business (businesses.demo). Made, listed, extended and ended from the live
+  // /admin › Demos through the demo deployment's /demo-admin endpoint (a shared secret).
+  demoLinks: defineTable({
+    token: v.string(),                 // the link's secret part (demo data only; Heston copies the link again later)
+    tag: v.string(),                   // short, in the copy's made-up email addresses so copies never share a login
+    name: v.string(),                  // who it's for ("Sam")
+    email: v.optional(v.string()),     // for Heston's list only; never emailed (D214)
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+    endsAt: v.number(),                // 14 days, or later with Add 14 days
+    endedAt: v.optional(v.number()),   // End now, or the day it ran out
+    businessId: v.optional(v.id("businesses")), // the copy now (Start over makes a new one)
+    users: v.optional(v.object({ owner: v.id("users"), client: v.id("users"), vendor: v.id("users") })),
+    visits: v.number(),
+    sides: v.array(v.string()),        // the sides they tried: owner, client, vendor
+    firstOpenedAt: v.optional(v.number()),
+    lastOpenedAt: v.optional(v.number()),
+    lastVisitAt: v.optional(v.number()), // a visit counts once per 30 minutes
+    startOvers: v.optional(v.number()),
+    recentStartOvers: v.optional(v.array(v.number())), // review L7: when the last few happened (a few an hour at most)
+    askedInviteAt: v.optional(v.number()), // D217
+  }).index("by_token", ["token"]).index("by_business", ["businessId"]).index("by_tag", ["tag"]).index("by_open_ends", ["endedAt", "endsAt"]),
+  // D216 (Dec 4): the demo deployment's shared sample cuts (Tears of Steel, CC BY), uploaded once by the demo deploy.
+  demoAssets: defineTable({
+    key: v.string(), storageId: v.id("_storage"), url: v.string(),
+    frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), bytes: v.number(), createdAt: v.number(),
+  }).index("by_key", ["key"]),
+  // D212: what a send would have done in a demo copy ("In your own portal, this would email …"). The demo bar shows the
+  // newest one to whoever pressed it. A business table: it goes with the copy.
+  demoNotices: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    text: v.string(),                  // "email Invoice INV-0019 to Maya Brooks"
+    see: v.optional(v.union(v.literal("client"), v.literal("vendor"))), // "See what Maya sees ›"
+    seeName: v.optional(v.string()),
+    at: v.number(),
+  }).index("by_business_at", ["businessId", "at"]),
   businessInvites: defineTable({
     email: v.string(),                 // lower-case: the owner's
     business: v.string(),              // the business's name, as Heston typed it
@@ -835,6 +878,9 @@ export default defineSchema({
   }).index("by_email", ["email"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
+    // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
+    // replaced it; it's being cleared in the background and nobody can sign in to it.
+    demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
@@ -1826,8 +1872,20 @@ export default defineSchema({
     title: v.string(),
     notes: v.optional(v.string()),
     status: v.union(v.literal("todo"), v.literal("doing"), v.literal("waiting"), v.literal("done")),
-    priority: v.union(v.literal("high"), v.literal("normal"), v.literal("low")),
-    due: v.optional(v.string()),                 // YYYY-MM-DD
+    // D248 (Dec 8): None / Low / Medium / High. "normal" is how Medium was stored before D248; it reads as Medium
+    // (lib/tasks.ts prioOf) and nothing stored was rewritten.
+    priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")),
+    due: v.optional(v.string()),                 // YYYY-MM-DD: the Date (when it's worked on)
+    deadline: v.optional(v.string()),            // D248: YYYY-MM-DD, when it must be finished (separate from the Date)
+    labels: v.optional(v.array(v.string())),     // D248
+    // D248: reminders, each a Central day and time. They go to the assignee only, by bell and email, once (sentAt).
+    // remindAt is the earliest one not sent yet, for the reminder job's index.
+    reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()) }))),
+    remindAt: v.optional(v.number()),
+    // D248: files on the task (this business's own uploads, lib/fileOwners).
+    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byEmail: v.optional(v.string()), at: v.number() }))),
+    // D248 review: the task a repeat made when this one was done. Done, undone and done again never makes a second one.
+    nextId: v.optional(v.id("tasks")),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
     assignee: v.optional(v.object({ email: v.string(), name: v.optional(v.string()) })),
     assigneeEmail: v.optional(v.string()),       // lower-case, for My tasks
@@ -1842,13 +1900,31 @@ export default defineSchema({
     fromTemplate: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]),
+  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]),
+  // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
+  // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
+  links: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    projectId: v.id("projects"),
+    kind: v.string(),                             // links.ts LINK_KINDS
+    itemId: v.string(),
+    by: v.string(),
+    createdAt: v.number(),
+  }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]),
+  // D248 (Dec 8): comments on a task, the team's own (never shown to a client or vendor).
+  taskComments: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    taskId: v.id("tasks"),
+    by: v.object({ email: v.string(), name: v.optional(v.string()) }),
+    text: v.string(),
+    createdAt: v.number(),
+  }).index("by_task", ["taskId"]),
   // 5m round 2: To-do lists (no dates or owners; an item can turn into a task) and task templates (When counts from the
   // shoot day or the delivery day; Who is a role, picked when the template is used).
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
-    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean() })),
+    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()) })), // due: D248 "Add a date" (YYYY-MM-DD)
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1856,7 +1932,7 @@ export default defineSchema({
   taskTemplates: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
-    items: v.array(v.object({ id: v.string(), title: v.string(), from: v.union(v.literal("shoot"), v.literal("delivery")), days: v.number(), role: v.string(), audience: v.union(v.literal("team"), v.literal("client"), v.literal("vendor")), priority: v.union(v.literal("high"), v.literal("normal"), v.literal("low")) })),
+    items: v.array(v.object({ id: v.string(), title: v.string(), from: v.union(v.literal("shoot"), v.literal("delivery")), days: v.number(), role: v.string(), audience: v.union(v.literal("team"), v.literal("client"), v.literal("vendor")), priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")) })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }),

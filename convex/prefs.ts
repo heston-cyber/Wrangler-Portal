@@ -4,7 +4,7 @@ import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { requireMe, viewerOf } from "./lib/access";
 
-const KEYS = ["details", "approveFinal"] as const;
+const KEYS = ["details", "approveFinal", "quickAdd"] as const; // quickAdd (D248, Dec 14): which buttons Tasks › quick add shows
 
 // Anyone may ask (the video page does, whoever is looking); only the owner has any settings. Clients and guests get
 // an empty answer rather than an error (C5 fix, Oct 24: a client opening a shared video hit "Not allowed." here).

@@ -20,6 +20,7 @@ import { docLabel } from "./lib/wsLayout";
 import { frameTc } from "./lib/frames";
 import { signedThumbUrl, signStillUrl } from "./lib/media";
 import { askLink } from "./testimonials";
+import { publicBrand } from "./lib/business";
 
 const MAX_TITLE = 120, MAX_TEXT = 2000, MAX_LINK = 500;
 const projectLabel = (p: { name: string; jobNumber?: string } | null) => (p ? (p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name) : "");
@@ -37,7 +38,7 @@ export const mine = query({
     const items = [];
     for (const i of all.slice(0, Math.min(Math.max(limit ?? 50, 1), 200))) {
       const k = String(i.businessId ?? "");
-      if (!names.has(k)) names.set(k, (i.businessId ? (await ctx.db.get(i.businessId))?.name : null) ?? "Wrangler Productions");
+      if (!names.has(k)) names.set(k, (await publicBrand(ctx, i.businessId ?? null)).from); // step 6b: never a fixed name
       items.push({ ...itemView(i), from: names.get(k)! });
     }
     return { items, unread: all.filter((i) => !i.readAt).length };

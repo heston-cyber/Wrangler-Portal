@@ -1,4 +1,5 @@
 // Projects, videos and versions: what the home page and the video page read.
+import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
@@ -651,6 +652,7 @@ async function removeVideo(ctx: MutationCtx, videoId: Id<"videos">, stills: Set<
     await removeVersion(ctx, ver, "Its video was deleted on the site.", stills, guids);
   }
   for (const o of await ctx.db.query("opens").collect()) if (o.videoId === videoId) await ctx.db.delete(o._id);
+  await dropLinksOf(ctx, "cut", videoId); // D248: a deleted cut's links go with it
   // Dec 14 (step 7 review L3): its Dropbox folder stays (the portal never deletes there), and from now on it's just a
   // folder: without this the next change inside it would make the video again. A new render saved into it still does.
   const vid = await ctx.db.get(videoId);
@@ -664,6 +666,7 @@ async function removeVideo(ctx: MutationCtx, videoId: Id<"videos">, stills: Set<
 async function removeProject(ctx: MutationCtx, projectId: Id<"projects">, stills: Set<string>, guids: Set<string>) {
   const videos = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect();
   for (const vid of videos) await removeVideo(ctx, vid._id, stills, guids);
+  await dropLinksOn(ctx, projectId); // D248: and what was linked to a deleted project is no longer linked to it
   await ctx.db.delete(projectId);
   return videos.length;
 }

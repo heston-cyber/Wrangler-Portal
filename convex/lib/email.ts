@@ -1,3 +1,5 @@
+import { assertNoDemoConflict, isDemoDeployment } from "./demo";
+import { internal } from "../_generated/api";
 // Outgoing email through Resend (client side, Oct 23). From review@wranglerportal.com (verified domain).
 // RESEND_API_KEY is in the Convex dashboard. Returns the Resend id or throws.
 export const FROM = () => process.env.EMAIL_FROM || "Wrangler Review <review@wranglerportal.com>";
@@ -19,7 +21,16 @@ export function htmlFromText(text: string): string {
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#1a1a1a;font:15px/1.55 -apple-system,Helvetica,Arial,sans-serif"><div style="max-width:560px;margin:0 auto">${paras.map((p) => `<p style="margin:0 0 14px">${p}</p>`).join("")}</div></body></html>`;
 }
 
-export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }> }): Promise<string> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Runner = { runMutation: (ref: any, args: any) => Promise<any> };
+export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }> }, ctx?: Runner): Promise<string> {
+  // D212/D218 (Dec 4): the demo deployment never sends email. The send "finishes", and the demo bar says what it would
+  // have done ("In your own portal, this would email … to Maya Brooks"); the code in a code email shows there too.
+  assertNoDemoConflict(); // review H1: DEMO_MODE beside live keys sends nothing and says so
+  if (isDemoDeployment()) {
+    if (ctx) await ctx.runMutation(internal.demo.notice, { to: msg.to, subject: msg.subject, tag: msg.tag ?? "email", ...(/\b\d{6}\b/.test(msg.subject) || /code/i.test(msg.tag ?? "") ? { code: (msg.text.match(/\b\d{6}\b/) ?? [])[0] } : {}) }).catch(() => {});
+    return "demo";
+  }
   // The preview (Phase 1, Oct 29): on a deployment with EMAIL_ONLY_TO set (the dev copy of live data), email goes only
   // to those addresses. Anyone else's email is held: nothing is sent, and the caller sees an ordinary success.
   const only = (process.env.EMAIL_ONLY_TO ?? "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);

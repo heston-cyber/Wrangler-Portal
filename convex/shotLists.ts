@@ -6,6 +6,7 @@
 //     Clients and guests only read it, on their call sheet.
 //   - D182: a tick carries the time it was made on the phone; one made offline lands when it arrives, unless a newer
 //     tick of that shot, or a Reset, came in after it (lib/shotList.ts tickLands).
+import { dropLinksOf } from "./lib/links";
 import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -206,6 +207,7 @@ export const remove = mutation({
     const l = await ownList(ctx, listId);
     for (const s of await shotsOf(ctx, l._id)) await ctx.db.delete(s._id);
     for (const x of await setupsOf(ctx, l._id)) await ctx.db.delete(x._id);
+    await dropLinksOf(ctx, "shotList", l._id); // D248: its links go with it
     await ctx.db.delete(l._id);
     return null;
   },

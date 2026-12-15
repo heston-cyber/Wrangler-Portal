@@ -62,7 +62,7 @@ export default function EstimatePage({ estimateId, dealId, clientId, projectId, 
   const who = saved?.company ?? deal?.company?.name ?? deal?.lead?.company ?? deal?.lead?.name ?? company?.name ?? null;
   const dealRef = (saved?.dealId ?? (dealId || null)) as Id<"deals"> | null;
   const top = (
-    <TopBar><span className="secondary">People</span><Sep /><a {...linkProps("/clients")}>Clients</a><Sep />
+    <TopBar><a {...linkProps("/clients/overview")}>Clients</a><Sep />
       {dealRef ? <><a {...linkProps("/clients/pipeline")}>Pipeline</a><Sep />{who && <><a {...linkProps(`/clients/deals/${dealRef}`)}>{who}</a><Sep /></>}</> : who && <><a {...linkProps("/clients")}>Companies</a><Sep /></>}
       <span className="here">Estimate</span></TopBar>
   );
@@ -111,7 +111,7 @@ export default function EstimatePage({ estimateId, dealId, clientId, projectId, 
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Estimate{who ? ` · ${who}` : ""}</span>
-            <h1 className="wp-h2">{(title.trim() || "New estimate").replace(/\.$/, "")}.</h1>
+            <h1 className="wp-h2">{(title.trim() || "New estimate").replace(/\.$/, "")}</h1>
             <p className="wp-body">Saved estimates move the card to Quoted.</p>
           </div>
           <div className="acts">

@@ -23,7 +23,7 @@ export function AssignedCard({ projectId }: { projectId: Id<"projects"> }) {
   );
 }
 
-function AssignDialog({ projectId, people, candidates, onClose }: { projectId: Id<"projects">; people: Id<"users">[]; candidates: Array<{ userId: Id<"users">; name: string; role: string }>; onClose: () => void }) {
+export function AssignDialog({ projectId, people, candidates, onClose }: { projectId: Id<"projects">; people: Id<"users">[]; candidates: Array<{ userId: Id<"users">; name: string; role: string }>; onClose: () => void }) {
   const assign = useMutation(api.team.assign);
   const [picked, setPicked] = useState<Set<string>>(new Set(people));
   const [busy, setBusy] = useState(false);

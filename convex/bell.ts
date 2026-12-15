@@ -10,8 +10,9 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { allowedEmails } from "./lib/owners";
+import { demoFlag } from "./lib/demo";
 import { defaultBusiness } from "./lib/business";
-import { assignedOnly, cleanPerms, isTeamRole } from "./lib/perms";
+import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
 
 export const KEEP_DAYS = 90;
@@ -38,10 +39,13 @@ async function recipients(ctx: MutationCtx, businessId: Id<"businesses">, kind: 
   const userOf = async (email: string, userId?: Id<"users">) => userId ?? (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first())?._id;
   for (const m of ms.filter((x) => x.role === "owner")) { const u = await userOf(m.email, m.userId); if (u) out.add(u); }
   if ((await defaultBusiness(ctx))?._id === businessId) for (const e of allowedEmails()) { const u = await userOf(e); if (u) out.add(u); }
+  // Review (Dec 8): a task reminder is one person's (taskReminders.ts puts it in their bell itself). Nothing posted
+  // here as "tasks" reaches anyone.
+  if (kind === "tasks") return [];
   const need = BELL_PERM[kind];
   if (need) for (const m of ms.filter((x) => x.role === "team" && x.userId && isTeamRole(x.teamRole))) {
     const perms = cleanPerms(m.teamRole as never, m.perms);
-    if (!need.some((p) => perms[p])) continue;
+    if (need !== "all" && !need.some((p) => perms[p])) continue;
     if (assignedOnly(m.teamRole as never)) {
       const mine = projectId && (await ctx.db.query("projectTeam").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()).some((r) => r.userId === m.userId);
       if (!mine) continue;
@@ -60,7 +64,7 @@ export const post = internalMutation({
     // log), never put in Wrangler's bell; only Site watch, which is about the portal itself, goes to the default business.
     const businessId = a.businessId ?? (a.kind === "sitewatch" ? (await defaultBusiness(ctx))?._id : undefined);
     if (!businessId) { console.warn(`bell: no business for ${a.kind} (${a.key.slice(0, 40)}); not posted`); return 0; }
-    const head = `${(await ctx.db.get(businessId))?.name ?? "Wrangler Portal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
+    const head = `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
     let made = 0;
     for (const userId of await recipients(ctx, businessId, a.kind, a.projectId)) {
       const p = await prefsOf(ctx, userId);
@@ -131,7 +135,7 @@ export const prefs = query({
     const p = await prefsOf(ctx, m.userId);
     const subs = await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", m.userId)).collect();
     // A team member only sees the kinds their switches cover.
-    const kinds = BELL_KINDS.filter((k) => m.kind !== "team" || (BELL_PERM[k] ?? []).some((x) => m.team.perms[x]));
+    const kinds = BELL_KINDS.filter((k) => m.kind !== "team" || BELL_PERM[k] === "all" || ((BELL_PERM[k] ?? []) as Perm[]).some((x) => m.team.perms[x]));
     return {
       kinds: kinds.map((k) => ({ kind: k, bell: !p.bellOff.has(k), phone: p.phoneOn.has(k) })),
       devices: subs.map((s) => ({ endpoint: s.endpoint, label: s.label, createdAt: s.createdAt })),
@@ -166,6 +170,7 @@ const ENDPOINT = /^https:\/\/[^\s]{10,500}$/;
 export const subscribe = mutation({
   args: { endpoint: v.string(), p256dh: v.string(), auth: v.string(), label: v.string() },
   handler: async (ctx, a) => {
+    if (demoFlag()) throw new ConvexError("Phone alerts are off in the demo. In your own portal, they go to the phones you turn on."); // review M3
     const m = await me(ctx);
     if (!ENDPOINT.test(a.endpoint) || a.p256dh.length > 200 || a.auth.length > 100) throw new ConvexError("That phone's alert address isn't valid.");
     const label = a.label.replace(/\s+/g, " ").trim().slice(0, 60) || "A phone";

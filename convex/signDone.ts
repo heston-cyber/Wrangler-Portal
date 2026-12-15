@@ -21,8 +21,9 @@ import { OWNER_KEY, docLabel, type LayoutBox } from "./lib/wsLayout";
 import { sha256Bytes, stamp } from "./lib/wsPdf";
 import { auditExport, b64, certificate, finalStamps, safeFileName, type FinalEvent, type FinalInput, type FinalSigner } from "./lib/wsFinal";
 import { signedCopyMail } from "./lib/mails";
-import { SIGN_FROM, SIGN_SITE, centralDate } from "./lib/wsSigning";
+import { SIGN_SITE, centralDate } from "./lib/wsSigning";
 import { sendEmail, SITE } from "./lib/email";
+import { businessContact } from "./lib/business";
 import { SIGN_STATEMENT, corsHeaders } from "./signing";
 
 export const STEPS = ["pdf", "invoice", "copies", "archive"] as const;
@@ -271,7 +272,7 @@ async function sendCopies(ctx: ActionCtx, d: Data) {
   const already = new Set(doc.copies?.sent ?? []);
   // D160: everyone copied gets the signed copy too (as a signer does: the PDF attached, no invoice line).
   const copied: Array<{ email: string; name: string | null }> = doc.sentVersion ? await ctx.runQuery(internal.signCopies.forFinish, { documentId: doc._id, versionNumber: doc.sentVersion }) : [];
-  const people = [...signings.map((s) => ({ email: s.email, name: s.name, owner: false, cc: false })), { email: ownerEmail, name: "Heston", owner: true, cc: false }, ...copied.map((c) => ({ email: c.email, name: c.name ?? "", owner: false, cc: true }))].filter((p, i, a) => a.findIndex((x) => x.email === p.email) === i);
+  const people = [...signings.map((s) => ({ email: s.email, name: s.name, owner: false, cc: false })), { email: ownerEmail, name: owner?.name?.trim().split(/\s+/)[0] || brand.name, owner: true, cc: false }, ...copied.map((c) => ({ email: c.email, name: c.name ?? "", owner: false, cc: true }))].filter((p, i, a) => a.findIndex((x) => x.email === p.email) === i);
   // Phase 1: the Inbox first, so each item can note that its copy was emailed.
   try { await ctx.runMutation(internal.inbox.onSigned, { documentId: doc._id }); } catch (e) { console.error("inbox", String((e as Error).message).slice(0, 120)); }
   const sent: string[] = [], failed: string[] = [];
@@ -284,7 +285,7 @@ async function sendCopies(ctx: ActionCtx, d: Data) {
         : doc.invoice?.status === "failed" ? { kind: "failed", error: doc.invoice.error ?? "unknown error" } : null,
     });
     try {
-      await sendEmail({ from: m.from, to: p.email, replyTo: p.owner ? null : brand.replyTo, subject: m.subject, text: m.text, html: m.html, tag: p.owner ? "ws-copy-owner" : "ws-copy", attachments: attachment });
+      await sendEmail({ from: m.from, to: p.email, replyTo: p.owner ? null : brand.replyTo, subject: m.subject, text: m.text, html: m.html, tag: p.owner ? "ws-copy-owner" : "ws-copy", attachments: attachment }, ctx);
       sent.push(p.email);
       if (!p.owner && !p.cc) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `sign:${doc._id}:signed`, email: p.email });
     } catch (e) { failed.push(`${p.email}: ${errText(e).slice(0, 100)}`); }
@@ -335,9 +336,10 @@ export const lookupHash = internalQuery({
     const signings = await ctx.db.query("wsSignings").withIndex("by_document", (q) => q.eq("documentId", doc._id).eq("versionNumber", doc.sentVersion!)).collect();
     const ver = (await ctx.db.query("wsVersions").withIndex("by_document", (q) => q.eq("documentId", doc._id).eq("number", doc.sentVersion!)).unique())!;
     const owner = ver.ownerSignatureId ? await ctx.db.get(ver.ownerSignatureId) : null;
+    const from = (await businessContact(ctx, doc.businessId ?? null)).name; // the business that sent it (step 6b)
     return {
       label: docLabel(doc.number), title: doc.title, completed: centralDate(doc.completedAt ?? doc.final.at),
-      signers: [...signings.sort((a, b) => a.order - b.order).map((s) => s.adopted?.name ?? s.name), ...(owner ? [`${owner.name} (Wrangler Productions)`] : [])],
+      signers: [...signings.sort((a, b) => a.order - b.order).map((s) => s.adopted?.name ?? s.name), ...(owner ? [`${owner.name} (${from})`] : [])],
     };
   },
 });

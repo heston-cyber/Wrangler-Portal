@@ -279,7 +279,7 @@ export function KickoffSettings() {
         <dl className="pay-rows">
           <dt>Steps</dt><dd>{qn.steps.map((x) => x.title).join(" · ")} · Review</dd>
           <dt>Questions</dt><dd>{s.questions}</dd>
-          <dt>Set</dt><dd>{s.custom ? "Your own" : "Wrangler's starting set"}</dd>
+          <dt>Set</dt><dd>{s.custom ? "Your own" : "The starting set"}</dd>
         </dl>
         <p className="secondary pay-note">A brief already sent keeps the questions it went with. Files aren't asked for here: use Make a request on the project.</p>
         <div className="br-acts"><ButtonLink to="/settings/brief/preview">Preview</ButtonLink><ButtonLink variant="primary" to="/settings/brief/questions">Edit the questions</ButtonLink></div>

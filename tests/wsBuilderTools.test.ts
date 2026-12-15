@@ -182,7 +182,7 @@ describe("T-B4.3 a contract made with the builder through the connector", () => 
     // To signing: rendered on the backend; boxes from the signature block and the initialled sections.
     const s = await x.call("draft_to_signing", { draft: c.data.draft_id });
     expect(s.error, s.text).toBe(false);
-    expect(s.data).toMatchObject({ document: "WS-00001", status: "draft", heston_signs: true, payment: { amount: 1920 }, problems: [], rebuilt: false });
+    expect(s.data).toMatchObject({ document: "WS-00001", status: "draft", owner_signs: true, payment: { amount: 1920 }, problems: [], rebuilt: false });
     expect(s.data.signers).toEqual([{ key: "client", name: "Maya Chen", email: "maya@harborcoffee.example", title: null, order: 1 }]);
     expect(s.data.boxes.filter((b: any) => b.kind === "initials")).toHaveLength(5); // 4 sections + the payment block
     expect(s.data.boxes.filter((b: any) => b.kind === "sign").map((b: any) => b.signer).sort()).toEqual(["client", "heston"]);

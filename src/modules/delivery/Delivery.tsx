@@ -2,6 +2,7 @@
 // client, project or shoot), one delivery (Video folder, Photo albums, Kept until, Publish changes, Renewal), and the
 // client's Delivery (play, view photos, download one, share a link) and the shared-link page.
 import { useEffect, useMemo, useState } from "react";
+import { useDismiss } from "../../lib/useDismiss";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -43,27 +44,31 @@ export function DeliveryList() {
   const without = (board?.projects ?? []).filter((p) => !(d?.deliveries ?? []).some((x) => x.projectId === p._id));
   return (
     <>
-      <TopBar><a {...linkProps("/production")}>Production</a><Sep /><span className="here">Delivery</span></TopBar>
+      <TopBar><span className="here">Delivery</span></TopBar>
       <div className="wp-page">
-        <PageHeader eyebrow="Post" title="Delivery" sub="Final files kept for your clients, separate from Review. Videos and photo albums, published when you’re ready." actions={<Button variant="primary" icon="plus" onClick={() => setPicking(true)}>New delivery</Button>} />
-        <div className="wk-bar">
-          <PillTabs label="Group by" value={by} onChange={setBy} items={[{ key: "client", label: "By client" }, { key: "project", label: "By project" }, { key: "shoot", label: "By shoot" }]} />
-          <select className="input sm" value={f} onChange={(e) => setF(e.target.value as typeof f)} aria-label="Filter"><option value="all">All</option><option value="draft">Drafts and unpublished changes</option><option value="ending">Ending soon</option></select>
-        </div>
+        <PageHeader title="Delivery" sub="Final files kept for your clients, separate from Review. Videos and photo albums, published when you’re ready." actions={<Button variant="primary" icon="plus" onClick={() => setPicking(true)}>New delivery</Button>} />
+        <nav className="wp-tabstrip" aria-label="Group by">{([["client", "By client"], ["project", "By project"], ["shoot", "By shoot"]] as ["client" | "project" | "shoot", string][]).map(([k, l]) => <a key={k} href="#" aria-current={by === k ? "page" : undefined} onClick={(e) => { e.preventDefault(); setBy(k); }}>{l}</a>)}</nav>
+        <PillTabs label="Which deliveries" value={f} onChange={setF} items={[{ key: "all", label: "All", count: (d?.deliveries ?? []).length }, { key: "draft", label: "Drafts", count: (d?.deliveries ?? []).filter((x) => x.state === "draft" || x.changed).length }, { key: "ending", label: "Ending soon", count: (d?.deliveries ?? []).filter((x) => x.endingSoon).length }]} />
         {by === "shoot" && <p className="secondary wp-small">Grouped by shoot, only the videos and albums tagged with that shoot day show under it. A delivery still belongs to its project.</p>}
         {d === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : groups.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="package" title={d.deliveries.length ? "Nothing here." : "No deliveries yet."} body={d.deliveries.length ? undefined : "Make one for a project: its final videos and photo albums, kept for the client."} actions={<Button variant="primary" onClick={() => setPicking(true)}>New delivery</Button>} /></div>
-          : groups.map(([k, g]) => (
-            <Card key={k} label={g.name} head={<SectionHead label={g.name} count={g.sub ?? g.rows.length} />}>
-              {g.rows.map((r, i) => (
-                <div key={r._id + k} className="wp-rowwrap">{i > 0 && <Divider />}
-                  <ListRow lead={{ icon: "package" }} title={by === "client" ? r.project : r.client?.name ?? r.project} to={`/delivery/${r.projectId}`}
-                    meta={`${r.videos} video${r.videos === 1 ? "" : "s"} · ${r.albums} album${r.albums === 1 ? "" : "s"} (${r.photos} photos)${r.keptUntil ? ` · kept until ${longDay(r.keptUntil)}` : ""}`}
-                    chip={r.state === "draft" ? <StatusChip tone="neutral">Draft</StatusChip> : r.state === "ended" ? <StatusChip tone="neutral">Ended</StatusChip> : r.endingSoon ? <StatusChip tone="warning">Ending soon</StatusChip> : r.changed ? <StatusChip tone="accent">Unpublished changes</StatusChip> : <StatusChip tone="success">Published</StatusChip>}
-                    action={r.endingSoon ? <ButtonLinkSm to={`/delivery/${r.projectId}?renew=1`}>Renewal…</ButtonLinkSm> : undefined} chevron />
-                </div>
+          : <div className="nl-table" style={{ "--cols": "minmax(0,1.4fr) minmax(0,1.4fr) 130px 110px minmax(0,1.3fr) 110px" } as React.CSSProperties}>
+              <div className="nl-th"><span>Project</span><span>Inside</span><span>Status</span><span>Published</span><span>Kept</span><span /></div>
+              {groups.map(([k, g]) => (
+                <section key={k} aria-label={g.name}>
+                  <div className="nl-group"><span className="fold" aria-hidden><Icon name="chevron-down" size={14} /></span><b>{g.name}</b>{g.sub && <span className="secondary">{g.sub}</span>}</div>
+                  {g.rows.map((r) => (
+                    <div key={r._id + k} className="nl-tr">
+                      <a className="nl-main" {...linkProps(`/delivery/${r.projectId}`)}><b>{by === "client" ? r.project : r.client?.name ?? r.project}</b></a>
+                      <span className="secondary">{r.videos + r.albums === 0 ? "Nothing uploaded yet" : [r.videos ? `${r.videos} video${r.videos === 1 ? "" : "s"}` : null, r.albums ? `${r.albums} album${r.albums === 1 ? "" : "s"} (${r.photos} photos)` : null].filter(Boolean).join(" · ")}</span>
+                      <span>{r.state === "draft" ? <StatusChip tone="neutral">Draft</StatusChip> : r.state === "ended" ? <StatusChip tone="neutral">Ended</StatusChip> : r.endingSoon ? <StatusChip tone="warning">Ending soon</StatusChip> : r.changed ? <StatusChip tone="accent">Unpublished changes</StatusChip> : <StatusChip tone="success">Published</StatusChip>}</span>
+                      <span className="secondary">{r.state === "draft" ? "Not published" : "—"}</span>
+                      <span className="secondary">{r.keptUntil ? `Until ${longDay(r.keptUntil)}` : "—"}</span>
+                      <span className="nl-act">{r.endingSoon ? <ButtonLinkSm to={`/delivery/${r.projectId}?renew=1`}>Renewal…</ButtonLinkSm> : null}</span>
+                    </div>
+                  ))}
+                </section>
               ))}
-            </Card>
-          ))}
+            </div>}
       </div>
       {picking && <Modal onClose={() => setPicking(false)} label="New delivery" width={520}><div className="crm-dialog hm-pick">
         <DialogHeader eyebrow="New delivery" title="Which project?" body="One delivery per project. Its files come from the project's Dropbox folder and its finished cuts." onClose={() => setPicking(false)} />
@@ -93,6 +98,8 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
   const [dialog, setDialog] = useState<null | { k: "add"; itemId: string; kind: "videos" | "album" } | { k: "publish" } | { k: "renew" } | { k: "term" } | { k: "album" } | { k: "preview" }>(() => (new URLSearchParams(location.search).has("renew") ? { k: "renew" } : null));
   const [drag, setDrag] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  useDismiss(menu !== null, () => setMenu(null), ".dl-tile");
+  const [menuSide, setMenuSide] = useState<"l" | "r">("r"); // Phase 9: a photo's menu opens toward the middle of the page, so it is never cut off
   if (g === undefined) return <><TopBar><a {...linkProps("/delivery")}>Delivery</a></TopBar><div className="wp-page"><SkeletonRows n={4} /></div></>;
   if (g === null) return <><TopBar><a {...linkProps("/delivery")}>Delivery</a></TopBar><div className="wp-page"><EmptyState icon="package" title="That project isn't here." /></div></>;
   const d = g.delivery;
@@ -104,7 +111,7 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
       <span className={`ws-save hide-sm ${d.changed ? "" : "saved"}`}>{d.state === "draft" ? "Draft" : d.state === "ended" ? "Ended" : d.changed ? "Unpublished changes" : "Published"}</span>
       <Button size="sm" variant="ghost" className="hide-sm" onClick={() => setDialog({ k: "preview" })}>Preview as client</Button>
       <Button size="sm" variant="primary" disabled={d.state !== "draft" && !d.changed} onClick={() => setDialog({ k: "publish" })}>{d.state === "draft" ? "Publish" : "Publish changes"}</Button>
-    </> : undefined}><a {...linkProps("/production")}>Production</a><Sep /><a {...linkProps("/delivery")}>Delivery</a><Sep /><span className="here">{g.project.label}</span></TopBar>
+    </> : undefined}><a {...linkProps("/delivery")}>Delivery</a><Sep /><span className="here">{g.project.label}</span></TopBar>
   );
   if (!d) return <>{top}<div className="wp-page"><PageHeader eyebrow="Delivery" title={g.project.label} /><div className="wp-tablecard glass"><EmptyState icon="package" title="No delivery yet." body="A long-term home for this project's final videos and photo albums, separate from Review." actions={<Button variant="primary" onClick={() => void ensure({ projectId }).catch((e) => show(errLine(e)))}>Make the delivery</Button>} /></div></div>{toast}</>;
   const left = d.keptUntil ? Math.round((Date.parse(`${d.keptUntil}T12:00:00Z`) - Date.now()) / 86_400_000) : null;
@@ -146,8 +153,8 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
                       <Thumb assetId={x._id} name={x.name} />
                       {a.coverId === x._id && <span className="dl-cover">Cover</span>}
                       {!x.published && <span className="dl-new">New</span>}
-                      <button className="dl-more" aria-label="Photo options" onClick={() => setMenu(menu === x._id ? null : x._id)}><Icon name="more" size={14} /></button>
-                      {menu === x._id && <div className="cv-menu pop-glass dl-menu" role="menu" onMouseLeave={() => setMenu(null)}>
+                      <button className="dl-more" aria-label="Photo options" onClick={(e) => { setMenuSide(e.currentTarget.getBoundingClientRect().left < window.innerWidth / 2 ? "l" : "r"); setMenu(menu === x._id ? null : x._id); }}><Icon name="more" size={14} /></button>
+                      {menu === x._id && <div className={`cv-menu pop-glass dl-menu ${menuSide}`} role="menu" onMouseLeave={() => setMenu(null)}>
                         <button role="menuitem" onClick={() => { setMenu(null); void editItem({ itemId: a._id, coverId: x._id }); }}>Make it the cover</button>
                         <DownloadItem assetId={x._id} label="Download original" />
                         <button role="menuitem" className="danger" onClick={() => { setMenu(null); void removeAsset({ assetId: x._id }); }}>Remove from album</button>

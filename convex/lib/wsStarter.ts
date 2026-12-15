@@ -8,6 +8,8 @@ import { bullets, migrate, newId, rich, type Page, type Rich, type V1Block as Bl
 const P = (...lines: string[]): Rich => rich(...lines);
 const clause = (title: string, body: Rich, initials = false): Block => ({ id: newId(), type: "clause", title, rich: body, initials });
 
+// Phase 9 step 6b (Heston, Dec 5): this is Wrangler's own contract. It is added for Wrangler only; no other business
+// is given it or its clauses (builder.ensureStarter).
 export function serviceAgreementBlocks(): Block[] {
   return [
     { id: newId(), type: "heading", text: "Service Agreement", size: "title" },

@@ -67,7 +67,7 @@ export default function SubscriptionsPage() {
   const show = (f: Filter) => filter === "all" || filter === f;
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Subscriptions</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Subscriptions</span></TopBar>
       <div className="wp-page inv-list">
         <PageHeader title="Subscriptions." sub="Every client on a plan, and what comes in each month."
           actions={<ButtonLink variant="primary" to="/payments/subscriptions/new">Start a subscription</ButtonLink>} />
@@ -148,10 +148,10 @@ export function StartSubscription({ clientId: initClient }: { clientId?: string 
         <a className="btn ghost" {...linkProps("/payments/subscriptions")}>Cancel</a>
         <Button variant="primary" onClick={() => setAsking(true)} disabled={!ready || !opts.stripeReady}>Review and start…</Button>
       </>}>
-        <span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/subscriptions")}>Subscriptions</a><Sep /><span className="here">Start a subscription</span>
+        <a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/subscriptions")}>Subscriptions</a><Sep /><span className="here">Start a subscription</span>
       </TopBar>
       <div className="wp-page inv-edit">
-        <header className="wp-pagehead"><div className="txt"><span className="wp-eyebrow">Start a subscription</span><h1 className="wp-h2">Start a subscription.</h1><p className="wp-body">Nothing is charged or sent until you confirm.</p></div></header>
+        <header className="wp-pagehead"><div className="txt"><span className="wp-eyebrow">Start a subscription</span><h1 className="wp-h2">Start a subscription</h1><p className="wp-body">Nothing is charged or sent until you confirm.</p></div></header>
         {!opts.stripeReady && <div className="wp-notice glass"><Icon name="info" size={20} /><span className="txt"><b>Stripe isn't connected.</b> Subscriptions need Stripe (Settings › Payments).</span></div>}
         {active.length === 0 && <div className="wp-notice glass"><Icon name="info" size={20} /><span className="txt"><b>No plans yet.</b> Make one first.</span><ButtonLink size="sm" to="/payments/plans/new">New plan</ButtonLink></div>}
         <div className="inv-cols">
@@ -258,11 +258,11 @@ export function SubscriptionDetail({ subscriptionId }: { subscriptionId: string 
   return (
     <>
       <TopBar right={<SubscriptionActions s={s} show={show} />}>
-        <span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/subscriptions")}>Subscriptions</a><Sep /><span className="here">{s.client ?? s.person}</span>
+        <a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/subscriptions")}>Subscriptions</a><Sep /><span className="here">{s.client ?? s.person}</span>
       </TopBar>
       <div className="wp-page inv-detail">
         <header className="wp-pagehead inv-head">
-          <div className="txt"><span className="wp-eyebrow">{s.client ?? s.person}</span><h1 className="wp-h2">{s.plan}.</h1>
+          <div className="txt"><span className="wp-eyebrow">{s.client ?? s.person}</span><h1 className="wp-h2">{s.plan}</h1>
             <p className="wp-body">{[s.person, s.project?.label, `started ${dateShort(s.startDate)}`].filter(Boolean).join(" · ")}</p></div>
           <SubChip status={st} />
         </header>

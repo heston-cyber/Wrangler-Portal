@@ -5,6 +5,7 @@
 // email's link opens /p/<token>, where they accept or decline (D86) with their typed name, recorded with the time, IP
 // and device, the same way quotes and signing record it. Nothing moves or converts on its own (D84): the Send dialog's
 // "Also move to Quoted" box is unticked by default, and an accepted proposal asks "Start the contract?" (D75).
+import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
 import { action, httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
@@ -200,6 +201,7 @@ export const deleteDraft = mutation({
     if (!p) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError("Only drafts can be deleted. Withdraw a sent proposal instead.");
     if (await ctx.db.get(p.buildId)) await ctx.db.delete(p.buildId);
+    await dropLinksOf(ctx, "proposal", proposalId); // D248: its links go with it
     await ctx.db.delete(proposalId);
     return null;
   },
@@ -889,9 +891,9 @@ export const connectorWrite = internalMutation({
     const build = p ? await ctx.db.get(p.buildId) : null;
     if (!p || !build) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError(`Proposal ${p.number} has been sent, so it can't change.`);
-    if (p.filling) throw new ConvexError(`Heston hasn't finished the questionnaire for ${p.number} yet.`);
+    if (p.filling) throw new ConvexError(`The owner hasn't finished the questionnaire for ${p.number} yet.`);
     // Review fix: a draft Heston is writing himself isn't replaced under him (his open builder would save over it).
-    if (p.status === "draft") throw new ConvexError(`Heston is writing ${p.number} himself in the builder. Ask him to press Draft with Claude first, or tell him what to change.`);
+    if (p.status === "draft") throw new ConvexError(`The owner is writing ${p.number} themselves in the builder. Ask them to press Draft with Claude first, or tell them what to change.`);
     const page = pageOf(a.page);
     if (nodesOf(page, "signatures").length) throw new ConvexError("Proposals aren't signed: leave out the signature block.");
     if (JSON.stringify(page).length > 400_000) throw new ConvexError("That's too much content for one proposal.");

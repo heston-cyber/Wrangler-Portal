@@ -1,5 +1,6 @@
 // Phase 2 Part B, step 2: Payments › Invoices (frame 226:5220): every invoice in groups (Needs attention, Drafts, Due,
 // On its way, Paid, Closed), filter pills, New invoice. Also the rows a project's Invoices tab shows (231:6304).
+import { linkProps } from "../../lib/router";
 import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -88,7 +89,7 @@ export default function InvoicesPage() {
   const notConnected = pay && pay.stripe?.status !== "connected";
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Invoices</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Invoices</span></TopBar>
       <div className="wp-page inv-list">
         <PageHeader title="Invoices." sub="Every invoice the portal has sent. Drafts wait for your OK."
           actions={<ButtonLink variant="primary" icon="plus" to="/payments/invoices/new">New invoice</ButtonLink>} />

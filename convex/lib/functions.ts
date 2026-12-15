@@ -18,6 +18,10 @@ import { wrapDatabaseReader, wrapDatabaseWriter, type Rules } from "convex-helpe
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internalAction as rawInternalAction, internalMutation as rawInternalMutation, internalQuery as rawInternalQuery, mutation as rawMutation, query as rawQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { DataModel, Id } from "../_generated/dataModel";
+import { installDemoFetchGuard } from "./demo";
+
+// D218 (Dec 4): on the demo deployment nothing leaves, whatever code tries (lib/demo.ts).
+installDemoFetchGuard();
 import { defaultBusiness, ensureDefaultBusiness } from "./business";
 import { allowedEmails } from "./owners";
 import { BUSINESS_TABLES, INHERITED_TABLES } from "./tenancy";

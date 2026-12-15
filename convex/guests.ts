@@ -9,13 +9,13 @@
 //      then signs in the guest login for that email (a users row with role "guest", made the first time).
 //   Both steps refuse an email that has a login of its own, and a sheet that isn't active for that guest.
 // Once in, `home`, `sheet` and `opened` are the only functions a guest login passes; each re-checks the sheet.
-import { focusBusiness, internalMutation, mutation, query } from "./lib/functions";
+import { focusBusiness, forBusiness, internalMutation, mutation, query } from "./lib/functions";
 import { action, internalMutation as trustedMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { defaultBusiness } from "./lib/business";
+import { NO_BUSINESS, defaultBusiness, publicBrand } from "./lib/business";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { signInCodeMail } from "./lib/mails";
 import { sendEmail, sixDigits } from "./lib/email";
@@ -60,7 +60,7 @@ export const intro = query({
     const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
     if (!st.ok && (st.why === "gone" || st.why === "notSent")) return { state: "missing" as const };
     const b = await ctx.db.get(pass.businessId);
-    const business = { name: b?.name ?? "Wrangler Productions", legalName: b?.legalName ?? null, owner: b?.ownerName?.trim() || null };
+    const business = { name: b?.name ?? NO_BUSINESS, legalName: b?.legalName ?? null, owner: b?.ownerName?.trim() || null, logo: (await publicBrand(ctx, pass.businessId)).logo };
     if (!st.ok) return { state: "ended" as const, ...endedHeading(pass), business };
     const h = await heading(ctx, st.cs, st.shoot);
     return { state: "active" as const, ...h, dayLong: sheetDayLong(h.date ?? st.shoot.date), name: st.r.name, email: masked(pass.email), business };
@@ -72,10 +72,11 @@ export const sendCode = action({
   args: { token: v.string() },
   handler: async (ctx, { token }): Promise<{ to: string; minutes: number }> => {
     if (!TOKEN_RE.test(token)) throw new ConvexError(NO_LINK);
-    const r: { error: string } | { email: string; code: string; masked: string; brand: MailBrand } = await ctx.runMutation(internal.guests.issueCode, { token });
+    const r: { error: string } | { email: string; code: string; masked: string; brand: MailBrand; businessId: Id<"businesses"> } = await ctx.runMutation(internal.guests.issueCode, { token });
     if ("error" in r) throw new ConvexError(r.error);
     const m = signInCodeMail(r.brand, { code: r.code, minutes: CODE_MINUTES });
-    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null }); }
+    // D218 review L10: the email (a demo notice on the demo deployment) belongs to the call sheet's business, not the caller's.
+    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null }, forBusiness(ctx, r.businessId)); }
     catch { await ctx.runMutation(internal.guests.dropCode, { token }); throw new ConvexError("The code email couldn't be sent. Try again in a minute."); }
     return { to: r.masked, minutes: CODE_MINUTES };
   },
@@ -86,7 +87,7 @@ export const sendCode = action({
 // ask for a guest code (its own scope would hide the sheet), and it answers errors as values so a wrong try is kept.
 export const issueCode = trustedMutation({
   args: { token: v.string() },
-  handler: async (ctx, { token }): Promise<{ error: string } | { email: string; code: string; masked: string; brand: MailBrand }> => {
+  handler: async (ctx, { token }): Promise<{ error: string } | { email: string; code: string; masked: string; brand: MailBrand; businessId: Id<"businesses"> }> => {
     const pass = await passByToken(ctx, token);
     if (!pass) return { error: NO_LINK };
     if (await hasOwnLogin(ctx.db, pass.email)) return { error: OWN_LOGIN }; // first: never a guest login for them
@@ -98,7 +99,7 @@ export const issueCode = trustedMutation({
     await bump(ctx, "guestCode", pass.email); // 6 an hour per email
     const code = sixDigits();
     await ctx.db.patch(pass._id, { codeHash: await sha256Hex(`${pass._id}:${code}`), codeExpiresAt: now + CODE_MINUTES * 60_000, codeTries: 0, codeSentAt: now });
-    return { email: pass.email, code, masked: masked(pass.email), brand: await mailBrandOf(ctx, pass.businessId) };
+    return { email: pass.email, code, masked: masked(pass.email), brand: await mailBrandOf(ctx, pass.businessId), businessId: pass.businessId };
   },
 });
 
@@ -234,7 +235,7 @@ export const sheet = query({
     if (!st.ok) {
       if (st.why === "gone" || st.why === "notSent") return null;
       const b = await ctx.db.get(pass.businessId);
-      return { ended: true as const, ...endedHeading(pass), business: { name: b?.name ?? "Wrangler Productions", legalName: b?.legalName ?? null } };
+      return { ended: true as const, ...endedHeading(pass), business: { name: b?.name ?? NO_BUSINESS, legalName: b?.legalName ?? null } };
     }
     const view = await readerView(ctx as QueryCtx, st.cs, st.r);
     if (!view) return null;

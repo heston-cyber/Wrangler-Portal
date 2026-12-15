@@ -110,7 +110,7 @@ export const page = query({
     return {
       _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, label: label(p),
       client: client ? { _id: client._id, name: client.name, watermarkOff: !!client.watermarkOff } : null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [],
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, description: p.description ?? null, notes: p.notes ?? [], keyDates: p.keyDates ?? [], doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
       rounds: { included: r.included, off: r.off, from: r.from, project: p.rounds ?? null, client: r.clientRounds, business: r.businessRounds, businessOff: r.businessOff },
       videos,
       documents: await clientDocs(ctx, new Set(people.map((x) => x.email)), p.businessId),
@@ -118,6 +118,20 @@ export const page = query({
       delivery: { ...deliveryState(p), files: await filesOf(ctx, p._id) },
       dropbox: !!p.dropboxFolder,
     };
+  },
+});
+
+/** D248 (Heston, Dec 8: "Make a finished state"): Mark done, or open it again. A done project leaves the Clients menu
+ *  and the Active list; its stage, cuts, documents, invoices and the client's own view stay exactly as they are. */
+export const setDone = mutation({
+  args: { projectId: v.string(), done: v.boolean() },
+  handler: async (ctx, a) => {
+    const me = await requireAll(ctx, "projects"); // not an Editor
+    const p = await ownedProject(ctx, a.projectId);
+    const now = Date.now();
+    if (a.done === !!p.doneAt) return null;
+    await ctx.db.patch(p._id, a.done ? { doneAt: now, doneBy: me.name?.trim() || me.email, updatedAt: now } : { doneAt: undefined, doneBy: undefined, updatedAt: now });
+    return null;
   },
 });
 
@@ -153,6 +167,33 @@ export const setNextStep = mutation({
     const t = a.text.trim().replace(/\s+/g, " ");
     if (t.length > 200) throw new ConvexError("Keep the next step under 200 characters.");
     await ctx.db.patch(p._id, { nextStep: t || undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** D248 step 6 (Dec 14): the line under the project's title on its page. The team's own. */
+export const setDescription = mutation({
+  args: { projectId: v.string(), text: v.string() },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects"); // not an Editor
+    const p = await ownedProject(ctx, a.projectId);
+    const t = a.text.replace(/\s+/g, " ").trim();
+    if (t.length > 400) throw new ConvexError("Keep the description under 400 characters.");
+    await ctx.db.patch(p._id, { description: t || undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** D248 step 6 (Dec 14, Heston: "notes with headings and checklists"): the project page's notes. The team's own. */
+export const setNotes = mutation({
+  args: { projectId: v.string(), blocks: v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) })) },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects"); // not an Editor
+    const p = await ownedProject(ctx, a.projectId);
+    if (a.blocks.length > 300) throw new ConvexError("Up to 300 lines of notes.");
+    const blocks = a.blocks.map((b) => ({ id: b.id.slice(0, 40) || Math.random().toString(36).slice(2, 10), type: b.type, text: b.text.slice(0, 2000), ...(b.type === "check" ? { done: !!b.done } : {}) }));
+    const empty = blocks.every((b) => !b.text.trim()); // an empty page of notes is no notes
+    await ctx.db.patch(p._id, { notes: empty ? undefined : blocks, updatedAt: Date.now() });
     return null;
   },
 });

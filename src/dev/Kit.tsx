@@ -74,7 +74,6 @@ function Gallery() {
   const [t, setT] = useState<"a" | "b" | "c">("a");
   return (
     <div className="wp-shell" style={{ overflow: "auto", display: "block" }}>
-      <div className="wp-light back" aria-hidden />
       <div style={{ padding: 40, display: "grid", gap: 32, maxWidth: 1100 }}>
         <PageHeader eyebrow="Components" title="Wrangler Portal kit." sub="The Phase 1 components, matched to 02 · Components." />
         <Section title="Buttons">

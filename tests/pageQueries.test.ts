@@ -155,6 +155,11 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "clientOnboard.requests": { pages: [], args: () => ({}) }, // Phase 7 step 3: the company page's Asked to add card (clientOnboard.test.ts)
   "vendorOnboard.state": { pages: ["owner"], args: () => "skip" }, // Phase 7 step 4: the vendor side (vendors only; tests/vendorOnboard.test.ts fires it)
   "setup.state": { pages: ["owner"], args: () => ({}) }, // Phase 7 step 2: the Dashboard's setup checklist and /setup (null for Wrangler)
+  // D212/D218: the demo site's welcome page and demo bar, only on the demo deployment (tested as each demo side in demo.test.ts).
+  "demo.welcome": { pages: [], args: () => "skip" },
+  "demo.me": { pages: [], args: () => "skip" },
+  "demo.ready": { pages: [], args: () => "skip" },
+  "demo.notices": { pages: [], args: () => "skip" },
   "platform.me": { pages: ["owner"], args: () => ({}) }, // Phase 7: the account menu's Platform admin row (false for anyone else)
   "platform.overview": { pages: [], args: () => ({}) }, // Phase 7: the platform admin page, Heston only (tested in platform.test.ts)
   "platform.otherInvites": { pages: [], args: () => "skip" }, // Q4: the Invite a business dialog, Heston only (tested in platform.test.ts)
@@ -296,6 +301,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "activity.recent": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "home.needs": { pages: ["owner"], args: () => "skip" }, // back-office Home
   "clients.directory": { pages: ["owner"], args: () => "skip" }, // Home and Clients
+  // D248 step 5: linking (the project page's linked items, the Link an item picker, a task's other projects)
+  "links.forProject": { pages: ["owner"], args: () => "skip" },
+  "projectItems.forProject": { pages: ["owner"], args: () => "skip" },
+  "links.candidates": { pages: ["owner"], args: () => "skip" },
+  "links.of": { pages: ["owner"], args: () => "skip" },
+  "clients.menu": { pages: ["owner"], args: () => "skip" }, // D247: the owner side's menu (Clients › client › project) and the Clients page
   "clients.page": { pages: ["owner"], args: () => "skip" }, // client page
   "inbox.forClient": { pages: ["owner"], args: () => "skip" }, // client page › Their Inbox
   "inbox.noteDetail": { pages: ["owner"], args: () => "skip" }, // Post a note, Sent › note

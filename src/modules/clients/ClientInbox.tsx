@@ -43,7 +43,7 @@ export default function ClientInbox({ itemId }: { itemId: string | null }) {
   const [tab, setTab] = useState<"unread" | "all">("all");
   const [toast, show] = useToast();
   const download = useSignedCopy(show);
-  const business = brands?.[0]?.name ?? "Wrangler Productions";
+  const business = brands?.[0]?.name ?? "your team"; // step 6b: never a fixed name while the business loads
   const items = data?.items ?? [];
   const list = tab === "unread" ? items.filter((i) => !i.read) : items;
   const open = itemId ? items.find((i) => i._id === itemId) ?? null : null;

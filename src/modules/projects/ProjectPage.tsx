@@ -2,6 +2,8 @@
 // tags and actions; tabs Overview · Cuts · Documents · Delivery (Invoices arrive with Part B). Overview holds the
 // stage bar, next step, cuts with their rounds, key dates, rounds, documents, final delivery and people.
 import { lazy, Suspense, useState } from "react";
+import { ProjectHome } from "./ProjectHome";
+import { errLine } from "../../ui/hold";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -21,23 +23,14 @@ import { ShotListCard } from "../production/ShotLists";
 import { ShootsCard } from "./Shoots";
 import { RequestsCard } from "./Requests";
 import { FootageCard } from "./Footage";
-import { usePerms } from "../../lib/teamAccess";
-import { AssignedCard } from "../team/Assigned";
-import { HomeChip, MoveProjectDialog } from "./Homes";
+import { projectTabsFor, usePerms } from "../../lib/teamAccess";
+import { MoveProjectDialog } from "./Homes";
 const ProjectTasks = lazy(() => import("../work/Work").then((m) => ({ default: m.ProjectTasks }))); // 5m (D197)
-import { StageBar, STAGES, stageName, type Stage, dateText, bytes, openFileLink } from "./common";
+import { stageName, type Stage, bytes, openFileLink } from "./common";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
-export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "delivery" | "ledger";
+export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "delivery" | "ledger";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-function cutChip(v: Page["videos"][number]) {
-  if (v.final) return <StatusChip tone="success">Final</StatusChip>;
-  if (!v.latest) return <StatusChip tone="neutral">No versions</StatusChip>;
-  if (v.latest.status !== "ready") return <StatusChip tone="neutral">Converting</StatusChip>;
-  if (v.openNotes) return <StatusChip tone="warning">Open notes</StatusChip>;
-  return <StatusChip tone="neutral">Ready</StatusChip>;
-}
 
 // ---------- dialogs ----------
 function MoveStage({ page, to, post: post0, onClose, show }: { page: Page; to: Stage; post: boolean; onClose: () => void; show: (m: string) => void }) {
@@ -241,77 +234,7 @@ function AddFiles({ page, onClose, show }: { page: Page; onClose: () => void; sh
   );
 }
 
-// ---------- tabs ----------
-function Overview({ page, onMove, onRounds, onNext, onDates, postDefault, setPostDefault, goTab, onAddFiles }: {
-  page: Page; onMove: (s: Stage) => void; onRounds: () => void; onNext: () => void; onDates: () => void;
-  postDefault: boolean; setPostDefault: (b: boolean) => void; goTab: (t: ProjectTab) => void; onAddFiles: () => void;
-}) {
-  const { perms } = usePerms();
-  const i = STAGES.indexOf(page.stage);
-  const next = STAGES[i + 1] as Stage | undefined;
-  const client = page.client?.name ?? "the client";
-  const from = page.rounds.from === "project" ? "This project" : page.rounds.from === "client" ? `${client}'s setting` : "Your business setting";
-  return (
-    <div className="wp-homecols pj-overview">
-      <div className="col">
-        <Card className="pj-stage" label="Stage" head={<SectionHead label="Stage" action={next ? <Button variant="primary" size="sm" onClick={() => onMove(next)}>Move to {stageName(next)}</Button> : undefined} />}>
-          <div className="pj-stagebody">
-            <StageBar stage={page.stage} onPick={(s) => s !== page.stage && onMove(s)} />
-            <span className="pj-stageph">{stageName(page.stage)} · stage {i + 1} of 5</span>
-            {next && <Button variant="primary" className="pj-movebig" onClick={() => onMove(next)}>Move to {stageName(next)}</Button>}
-            {page.client && <Checkbox checked={postDefault} onChange={setPostDefault} label={`Post stage moves to ${client}'s Inbox`} hint={next ? `They see "Stage moved to ${stageName(next)}" with your note.` : "They see the new stage with your note."} />}
-          </div>
-        </Card>
-        <Card className="pj-next" label="Next step" head={<SectionHead label="Next step" action={<Button size="sm" variant="ghost" onClick={onNext} iconEnd="edit">Edit</Button>} />}>
-          <p className="pj-nexttext">{page.nextStep || <span className="secondary">No next step yet.</span>}</p>
-        </Card>
-        <AssignedCard projectId={page._id} />
-        {perms.shoots && <ShootsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} />}
-        {perms.shoots && <ShotListCard projectId={page._id} />}
-        <RequestsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} />
-        <Card className="pj-cuts" label="Cuts" head={<SectionHead label="Cuts" count={page.videos.length} action={<Button size="sm" variant="ghost" onClick={() => goTab("cuts")} iconEnd="arrow-right">Open Cuts</Button>} />}>
-          {page.videos.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "video" }} title="No cuts yet." />
-            : page.videos.slice(0, 6).map((v) => (
-              <ListRow key={v._id} to={`/v/${v._id}`} lead={{ thumb: v.thumbUrl, size: 64 }} chevron
-                title={<>{v.number && <span className="chip num mono">{String(v.number).padStart(5, "0")}</span>} {v.title}</>}
-                meta={v.latest ? `${v.final ? `Final v${v.final.version}` : `v${v.latest.number}`}${v.round ? ` · ${v.round.label}` : ""}` : "No versions yet"}
-                chip={cutChip(v)} />
-            ))}
-        </Card>
-      </div>
-      <div className="col right">
-        <Card className="pj-dates-card" label="Key dates" head={<SectionHead label="Key dates" action={<Button size="sm" variant="ghost" onClick={onDates} iconEnd="edit">Edit</Button>} />}>
-          {page.keyDates.length === 0 ? <p className="pj-pad secondary">No dates yet.</p>
-            : <dl className="cp-see">{page.keyDates.map((d) => <div key={d.label + d.date} style={{ display: "contents" }}><dt>{d.label}</dt><dd>{dateText(d.date)}</dd></div>)}</dl>}
-        </Card>
-        <Card className="pj-rounds" label="Revision rounds" head={<SectionHead label="Revision rounds" action={<Button size="sm" variant="ghost" onClick={onRounds} iconEnd="edit">Change</Button>} />}>
-          <dl className="cp-see"><dt>Included</dt><dd>{page.rounds.off ? "Off" : `${plural(page.rounds.included, "round", "rounds")} per video`}</dd><dt>From</dt><dd>{from}</dd></dl>
-        </Card>
-        <Card className="pj-docs" label="Documents" head={<SectionHead label="Documents" count={page.documents.length} />}>
-          {page.documents.length === 0 ? <p className="pj-pad secondary">No documents sent to {client} yet.</p>
-            : page.documents.slice(0, 4).map((d) => (
-              <ListRow key={d._id} to={`/sign/d/${d._id}`} title={<><span className="secondary">{d.label}</span> {d.title}</>}
-                chip={d.status === "completed" ? <StatusChip tone="success">Signed</StatusChip> : d.status === "voided" ? <StatusChip tone="neutral">Cancelled</StatusChip> : <StatusChip tone="warning">To sign</StatusChip>} />
-            ))}
-        </Card>
-        <Card className="pj-final" label="Final delivery" head={<SectionHead label="Final delivery" action={<Button size="sm" onClick={onAddFiles}>Add files</Button>} />}>
-          <button type="button" className="pj-lockline" onClick={() => goTab("delivery")}>
-            <Icon name={page.delivery.open ? "download" : "lock"} size={18} />
-            <span>{page.delivery.open ? `Open for ${client} until ${new Date(page.delivery.expiresAt!).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.`
-              : page.delivery.files.length ? `${plural(page.delivery.files.length, "file", "files")} ready. ${client} can download them once you unlock them.`
-              : `Add the final files, then unlock them for ${client}.`}</span>
-          </button>
-        </Card>
-        <Card className="pj-people" label="People" head={<SectionHead label="People" count={page.people.length} action={page.client ? <ButtonLink size="sm" variant="ghost" to={`/clients/${page.client._id}`}>Open client</ButtonLink> : undefined} />}>
-          {page.people.length === 0 ? <p className="pj-pad secondary">{page.client ? `No one at ${client} yet.` : "This project has no client."}</p>
-            : page.people.map((p) => <ListRow key={p._id} lead={{ avatar: p.name ?? p.email, two: true }} title={p.name ?? p.email} meta={p.name ? p.email : undefined} />)}
-        </Card>
-        {perms.production && <CrewCard projectId={page._id} />}
-      </div>
-    </div>
-  );
-}
-
+// ---------- sub-pages ----------
 function Delivery({ page, show, onAddFiles }: { page: Page; show: (m: string) => void; onAddFiles: () => void }) {
   const { perms } = usePerms();
   const setDelivery = useMutation(api.projects.setDelivery);
@@ -382,61 +305,67 @@ function Documents({ page }: { page: Page }) {
 }
 
 // ---------- the page ----------
+// D248 step 6 (Dec 14): the project page is one page (ProjectHome.tsx, S9 1236:155501). Its full views are sub-pages
+// (?tab=…), each with the project's tab row and a way back.
+const SUB_LABEL: Partial<Record<ProjectTab, string>> = { shoots: "Shoots", forms: "Forms" };
 export default function ProjectPage({ projectId, tab }: { projectId: Id<"projects">; tab: ProjectTab }) {
   const page = useQuery(api.projects.page, { projectId });
+  const setDone = useMutation(api.projects.setDone); // D248: Mark done / Open again
   const [toast, show] = useToast();
   const [moving, setMoving] = useState<Stage | null>(null);
   const [homeMove, setHomeMove] = useState(false);
   const [dialog, setDialog] = useState<"rounds" | "next" | "dates" | "files" | "share" | null>(null);
-  const [postDefault, setPostDefault] = useState(true);
   const { perms } = usePerms(); // Phase 5e: a team member's tabs and cards follow their switches
   const pay = useQuery(api.payments.settings, perms.payments ? {} : "skip");
   const payOn = !!pay?.stripe && perms.payments; // Phase 2 Part B: the Invoices tab once Stripe is connected
   const setTab = (k: ProjectTab) => navigate(`/projects/${projectId}${k === "overview" ? "" : `?tab=${k}`}`);
   if (page === undefined) return <><TopBar><a {...linkProps("/projects")}>Projects</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div></>;
   if (page === null) return <><TopBar><a {...linkProps("/projects")}>Projects</a></TopBar><div className="wp-page"><EmptyState icon="folder" title="This project doesn't exist any more." actions={<ButtonLink to="/projects">All projects</ButtonLink>} /></div></>;
+  const base = projectTabsFor(perms, !!pay?.stripe);
+  const tabs: { key: ProjectTab; label: string; count?: number }[] = [
+    ...base.map((t) => ({ ...t, label: t.key === "overview" ? "Project" : t.label, ...(t.key === "cuts" ? { count: page.videos.length } : t.key === "documents" ? { count: page.documents.length } : {}) })),
+  ];
+  const at = tabs.findIndex((t) => t.key === "invoices" || t.key === "delivery");
+  const extra = [...(perms.shoots ? [{ key: "shoots" as const, label: "Shoots" }] : []), { key: "forms" as const, label: "Forms" }];
+  tabs.splice(at < 0 ? tabs.length : at, 0, ...extra);
+  const sub = tab !== "overview";
+  const here = sub ? (tabs.find((t) => t.key === tab)?.label ?? SUB_LABEL[tab] ?? "") : null;
   return (
     <>
       <TopBar right={<>
+        <Button size="sm" variant="ghost" icon="users" onClick={() => setDialog("share")}>Share</Button>
+        {page.client && <ButtonLink size="sm" variant="ghost" icon="mail" to={`/sent/new?client=${page.client._id}`}>Post a note</ButtonLink>}
         <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Project options"><Icon name="more" size={18} /></button>}>
           <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setDialog("dates")}>Key dates…</MenuItem>
           <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setDialog("rounds")}>Rounds included…</MenuItem>
+          <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setDialog("next")}>Next step…</MenuItem>
           <MenuItem icon={<Icon name="video" size={16} />} onSelect={() => setTab("cuts")}>Cuts, upload and share</MenuItem>
+          {perms.clients && <MenuItem icon={<Icon name="building" size={16} />} onSelect={() => setHomeMove(true)}>{page.client ? "Move to another client…" : "Move to a client…"}</MenuItem>}
+          {perms.clients && perms.value && <MenuItem icon={<Icon name="chart" size={16} />} onSelect={() => setTab("ledger")}>Ledger</MenuItem>}
+          {perms.projects && <MenuItem icon={<Icon name={page.doneAt ? "repeat" : "check"} size={16} />} onSelect={() => void setDone({ projectId, done: !page.doneAt }).then(() => show(page.doneAt ? "The project is open again." : "Marked done. It's under Done in Projects, and out of the Clients menu."), (e) => show(errLine(e)))}>{page.doneAt ? "Open again" : "Mark done"}</MenuItem>}
         </Menu>
-        <Button size="sm" onClick={() => setDialog("share")}>Share</Button>
-        {page.client && <ButtonLink size="sm" variant="primary" to={`/sent/new?client=${page.client._id}`}>Post a note</ButtonLink>}
       </>}>
-        <a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{page.label}</span>
+        <a {...linkProps("/projects")}>Projects</a><Sep />
+        {sub ? <><a {...linkProps(`/projects/${projectId}`)}>{page.label}</a><Sep /><span className="here">{here}</span></> : <span className="here">{page.label}</span>}
       </TopBar>
-      <div className="wp-page cp pj">
-        <a className="wp-setback" {...linkProps("/projects")}><Icon name="arrow-left" size={20} />Projects</a>
-        <header className="pj-head">
-          {/* Nov 16 (How everything connects): the home chip: the client, or "On its own" with Move to client… */}
-          <HomeChip client={page.client ? { _id: page.client._id, name: page.client.name } : null} onMove={perms.clients ? () => setHomeMove(true) : undefined} />
-          <h1 className="wp-h2" title={page.label}>{page.label}</h1>
-          <div className="tags pc-only">
-            <span className="wp-tag">{plural(page.videos.length, "video", "videos")}</span>
-            <span className="wp-tag">{stageName(page.stage)}</span>
-            {!page.rounds.off && <span className="wp-tag">{plural(page.rounds.included, "round", "rounds")} per video</span>}
-          </div>
-        </header>
-        <div className="ws-tabs cp-tabs">
-          <Tabs label="Project" value={tab} onChange={setTab} items={[
-            { key: "overview", label: "Overview" }, ...(perms.projects ? [{ key: "tasks" as ProjectTab, label: "Tasks" }] : []), { key: "cuts", label: "Cuts", count: page.videos.length },
-            { key: "documents", label: "Documents", count: page.documents.length },
-            ...(payOn ? [{ key: "invoices" as ProjectTab, label: "Invoices" }] : []), { key: "delivery", label: "Delivery" }, ...(perms.clients && perms.value ? [{ key: "ledger" as ProjectTab, label: "Ledger" }] : []),
-          ]} />
-        </div>
-        {tab === "overview" && <Overview page={page} onMove={setMoving} onRounds={() => setDialog("rounds")} onNext={() => setDialog("next")} onDates={() => setDialog("dates")} postDefault={postDefault} setPostDefault={setPostDefault} goTab={setTab} onAddFiles={() => setDialog("files")} />}
+      <div className={`wp-page cp pj${sub ? "" : " pjn-page"}`}>
+        {!sub && <ProjectHome page={page} show={show} onMove={setMoving} onDialog={setDialog} onHome={perms.clients ? () => setHomeMove(true) : undefined} goTab={setTab} onAddFiles={() => setDialog("files")} payOn={payOn} />}
+        {sub && <>
+          <a className="wp-setback" {...linkProps(`/projects/${projectId}`)}><Icon name="arrow-left" size={20} />{page.label}</a>
+          <header className="pj-head pjn-subhead"><h1 className="wp-h2" title={page.label}>{page.label}</h1></header>
+          <div className="ws-tabs cp-tabs"><Tabs label="Project" value={tab} onChange={setTab} items={tabs} /></div>
+        </>}
         {tab === "tasks" && perms.projects && <Suspense fallback={null}><ProjectTasks projectId={projectId} show={show} /></Suspense>}
         {tab === "cuts" && <div className="pj-cutsTab"><Projects projectId={projectId} embedded /></div>}
         {tab === "documents" && <Documents page={page} />}
         {tab === "invoices" && payOn && <ProjectInvoices projectId={projectId} clientId={page.client?._id ?? null} />}
+        {tab === "shoots" && perms.shoots && <div className="pjn-cards"><ShootsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} /><ShotListCard projectId={page._id} />{perms.production && <CrewCard projectId={page._id} />}</div>}
+        {tab === "forms" && <div className="pjn-cards"><RequestsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} /></div>}
         {tab === "delivery" && <Delivery page={page} show={show} onAddFiles={() => setDialog("files")} />}
         {tab === "ledger" && perms.clients && perms.value && <LedgerTab projectId={projectId} show={show} />}
       </div>
       {homeMove && <MoveProjectDialog projectId={projectId} onClose={() => setHomeMove(false)} show={show} />}
-      {moving && <MoveStage page={page} to={moving} post={postDefault} onClose={() => setMoving(null)} show={show} />}
+      {moving && <MoveStage page={page} to={moving} post onClose={() => setMoving(null)} show={show} />}
       {dialog === "rounds" && <RoundsDialog page={page} onClose={() => setDialog(null)} show={show} />}
       {dialog === "next" && <NextStepDialog page={page} onClose={() => setDialog(null)} show={show} />}
       {dialog === "dates" && <KeyDatesDialog page={page} onClose={() => setDialog(null)} show={show} />}

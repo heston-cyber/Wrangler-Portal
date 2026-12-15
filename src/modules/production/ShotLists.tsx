@@ -27,7 +27,7 @@ export const dayLabel = (d: { day: number; date: string } | null | undefined) =>
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const Crumbs = ({ children }: { children?: React.ReactNode }) => (
-  <TopBar><a {...linkProps("/production")}>Production</a><Sep /><a {...linkProps("/production/pre-pro")}>Pre-pro</a><Sep />
+  <TopBar><a {...linkProps("/pre-pro")}>Pre pro</a><Sep />
     {children ? <><a {...linkProps("/production/shot-lists")}>Shot lists</a><Sep />{children}</> : <span className="here">Shot lists</span>}</TopBar>
 );
 

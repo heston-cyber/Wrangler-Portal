@@ -59,7 +59,7 @@ export default function QuotesPage() {
   };
   return (
     <>
-      <TopBar><span className="secondary">Payments</span><Sep /><span className="here">Quotes</span></TopBar>
+      <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><span className="here">Quotes</span></TopBar>
       <div className="wp-page">
         <PageHeader title="Quotes." sub="Quick prices for small jobs. Clients accept them online, no account needed." actions={<ButtonLink variant="primary" to="/payments/quotes/new">New quote</ButtonLink>} />
         {rows === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : rows.length === 0 ? (
@@ -223,13 +223,13 @@ export function QuoteEditor({ quoteId, clientId, dealId }: { quoteId?: string | 
   };
 
   const setLine = (i: number, p: Partial<QLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
-  if (!options || !ratesQ || (quoteId && !loaded)) return <><TopBar><span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={5} /></Card></div></>;
+  if (!options || !ratesQ || (quoteId && !loaded)) return <><TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={5} /></Card></div></>;
   const company = contact.company || contact.name;
   const kinds = r?.kinds ?? [];
   return (
     <>
       <TopBar right={savedAt ? <span className="wp-small">Saved · {new Date(savedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span> : undefined}>
-        <span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a><Sep /><span className="here">{quoteId ? doc.number : "New quote"}</span>
+        <a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a><Sep /><span className="here">{quoteId ? doc.number : "New quote"}</span>
       </TopBar>
       <div className="wp-page q-new">
         <header className="wp-pagehead">
@@ -415,7 +415,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
   const [sending, setSending] = useState(false);
   const stopLink = useMutation(api.quotes.stopLink);
   const newLink = useMutation(api.quotes.newLink);
-  const top = (here?: string) => <TopBar><span className="secondary">Payments</span><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a>{here && <><Sep /><span className="here">{here}</span></>}</TopBar>;
+  const top = (here?: string) => <TopBar><a {...linkProps("/finances")}>Finances</a><Sep /><a {...linkProps("/payments/quotes")}>Quotes</a>{here && <><Sep /><span className="here">{here}</span></>}</TopBar>;
   if (q === undefined) return <>{top()}<div className="wp-page"><Card label="Loading"><SkeletonRows n={5} /></Card></div></>;
   if (q === null) return <>{top()}<div className="wp-page"><EmptyState icon="invoice" title="This quote isn't here." actions={<ButtonLink to="/payments/quotes">Quotes</ButtonLink>} /></div></>;
   if (q.status === "draft") return <QuoteEditor key={q._id} quoteId={q._id} />;
@@ -436,7 +436,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         <header className="wp-pagehead">
           <div className="txt">
             <span className="wp-eyebrow">Quote · {company}</span>
-            <h1 className="wp-h2">{q.number}.</h1>
+            <h1 className="wp-h2">{q.number}</h1>
             <p className="wp-body">{q.title} · {money(q.totals.total)} · valid until {longIso(q.validUntil)}</p>
           </div>
           <div className="acts"><QuoteChip status={s} /></div>

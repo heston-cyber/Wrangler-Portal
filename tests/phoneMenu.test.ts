@@ -20,18 +20,21 @@ describe("5g phone menu", () => {
 
   it("5g.2 the path says where you are, and the section crumb lists every menu item", () => {
     const t = trail("/vendors/briefings");
-    expect(t.map((c) => c.label)).toEqual(["Production", "Pre-pro", "Briefings"]); // Nov 17: Production is the hub again, in five stages
-    expect(t[1].options.map((o) => o.label)).toEqual(["Creative planning", "Pre-pro", "Prin-pro", "Post-pro", "Delivery"]);
-    expect(trail("/creative/canvas").map((c) => c.label)).toEqual(["Production", "Creative planning", "Canvas and mood boards"]);
-    expect(trail("/review/library").map((c) => c.label)).toEqual(["Production", "Post-pro", "All cuts"]);
-    expect(trail("/delivery").map((c) => c.label)).toEqual(["Production", "Delivery"]);
-    expect(owner.main.map((i) => i.label)).not.toContain("Creative planning");
-    expect(owner.main.map((i) => i.label)).not.toContain("Post");
+    // Dec 5 (Phase 9, D240): each stage of the old Production is a menu item of its own, so the path is shorter.
+    expect(t.map((c) => c.label)).toEqual(["Pre pro", "Briefings"]);
+    expect(trail("/creative/canvas").map((c) => c.label)).toEqual(["Creative planning", "Canvas"]);
+    expect(trail("/review/library").map((c) => c.label)).toEqual(["Review", "All cuts"]);
+    expect(trail("/delivery").map((c) => c.label)).toEqual(["Delivery"]);
     expect(t[0].options.map((o) => o.label)).toEqual(owner.main.map((i) => i.label));
-    expect(t[0].options.filter((o) => o.current).map((o) => o.label)).toEqual(["Production"]);
-    expect(trail("/payments/invoices").map((c) => c.label)).toEqual(["Sales and money", "Payments", "Invoices"]);
-    expect(trail("/proposals/templates").map((c) => c.label)).toEqual(["Sales and money", "Proposals", "Templates"]);
-    expect(trail("/projects/not-attached").map((c) => c.label)).toEqual(["Projects", "Not attached"]);
+    expect(t[0].options.filter((o) => o.current).map((o) => o.label)).toEqual(["Pre pro"]);
+    expect(trail("/payments/invoices").map((c) => c.label)).toEqual(["Finances", "Invoices"]);
+    expect(trail("/proposals/templates").map((c) => c.label)).toEqual(["Sales", "Proposals"]);
+    // D248 (Dec 8): Projects is inside Manager, and Manager has no page of its own, so Tasks gets its crumb too.
+    expect(trail("/projects/not-attached").map((c) => c.label)).toEqual(["Manager", "Projects"]);
+    expect(trail("/projects").map((c) => c.label)).toEqual(["Manager", "Projects"]);
+    expect(trail("/work").map((c) => c.label)).toEqual(["Manager", "Tasks"]);
+    expect(trail("/work/all").map((c) => c.label)).toEqual(["Manager", "Tasks"]);
+    expect(trail("/work/lists").map((c) => c.label)).toEqual(["Manager", "To-do lists"]);
   });
 
   it("5g.3 every page in every layer can be reached from a crumb beside where you are", () => {
@@ -60,7 +63,7 @@ describe("5g phone keyboard", () => {
   it("5g.5 the tab bar steps aside while a text box has the keyboard, and the background is sized to the full screen", () => {
     expect(shell).toContain('root.classList.toggle("kb"');
     expect(css).toMatch(/html\.kb \.wp-tabbar/);
-    expect(css).toMatch(/\.wp-light \{ bottom: auto; height: 100lvh; \}/);
+    expect(css).not.toMatch(/\.wp-light[ .{>]/); // R7: the background scene is gone (Phase 9 new look)
   });
   it("5g.6 the invoice and subscription client pickers can make a new client", () => {
     for (const f of ["src/modules/payments/InvoiceEditor.tsx", "src/modules/payments/SubscriptionsPage.tsx"]) {

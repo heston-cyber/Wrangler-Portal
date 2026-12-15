@@ -3,7 +3,7 @@
 // A popup under the button on a computer, the same bottom sheet as the hold menus on a phone (MenuSurface). A team
 // member sees only what their role allows (pathNeeds, the same rule as the side menu); with nothing allowed, no button.
 import { Suspense, lazy, useRef, useState } from "react";
-import { Backpack, ChevronDown, Repeat, ClipboardList, Clapperboard, FileSignature, FileText, ListChecks, MapPin, NotebookText, Package, Palette, Receipt, ReceiptText, Shapes, SwatchBook, UserPlus } from "lucide-react";
+import { Backpack, ChevronDown, Plus, Repeat, ClipboardList, Clapperboard, FileSignature, FileText, ListChecks, MapPin, NotebookText, Package, Palette, Receipt, ReceiptText, Shapes, SwatchBook, UserPlus } from "lucide-react";
 import { Button } from "../../ui/wp";
 import { MenuItem, MenuSep, useToast } from "../../ui/kit";
 import { MenuSurface } from "../../ui/hold";
@@ -54,7 +54,7 @@ export const PAYMENTS_CREATE: Item[] = [
   { key: "subscription", label: "Subscription", icon: <Repeat size={I} />, needs: "/payments/subscriptions/new", to: "/payments/subscriptions/new" },
 ];
 
-export function CreateMenu({ items: list = CREATE_ITEMS }: { items?: Item[] } = {}) {
+export function CreateMenu({ items: list = CREATE_ITEMS, label: btnLabel = "Create" }: { items?: Item[]; label?: string } = {}) {
   const { perms, team, loading } = usePerms();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -72,7 +72,7 @@ export function CreateMenu({ items: list = CREATE_ITEMS }: { items?: Item[] } = 
   return (
     <>
       <Button ref={btn} variant="primary" className="create-btn" aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? close() : open())}>
-        Create <ChevronDown size={16} aria-hidden />
+        {btnLabel === "Create" ? <>Create <ChevronDown size={16} aria-hidden /></> : <><Plus size={16} aria-hidden /> {btnLabel}</>}
       </Button>
       {at && (
         <MenuSurface at={at} onClose={close} label="Create" title="Create">

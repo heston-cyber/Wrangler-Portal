@@ -6,6 +6,7 @@
 import { action, type ActionCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
+import { demoFlag } from "./lib/demo";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -212,9 +213,11 @@ async function stripeEins(account: string): Promise<Array<{ id: string; value: s
  *  saved before the old one is removed, so Stripe and the portal never point at a tax ID that's gone; the old one is
  *  removed from the account it was saved on, whatever the connection's state now. Without Stripe connected, it's kept
  *  here and Settings offers to add it to Stripe later. */
+const NO_TAX_DEMO = "The demo doesn't keep tax numbers. In your own portal, your EIN goes on your invoices and receipts.";
 export const set = action({
   args: { ein: v.string() },
   handler: async (ctx, { ein }): Promise<{ value: string | null; inStripe: boolean }> => {
+    if (demoFlag()) throw new ConvexError(NO_TAX_DEMO); // D218 review M4: no real tax numbers in a demo copy
     const t = await ctx.runQuery(internal.taxId.target, {});
     const value = ein.trim() ? cleanEin(ein) : null;
     if (ein.trim() && !value) throw new ConvexError("An EIN is nine digits, like 12-3456789.");

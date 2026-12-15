@@ -88,6 +88,10 @@ const OPEN: Record<string, string> = {
   "briefings.markRead": "the same link: records \"I've read it\" for that briefing only (named only on a person's own link); a missing token is refused; rate-limited",
   "clientOnboard.state": "Phase 7 step 3: a client's own onboarding progress (their own person row and company); null for anyone else, tested in clientOnboard.test.ts",
   "setup.state": "Phase 7 step 2: the owner's own business's setup progress; null for anyone else (and for Wrangler), tested in setup.test.ts",
+  "demo.welcome": "D212: a demo link's welcome (whose link, or ended); off the demo deployment always \"missing\" (demo.test.ts)",
+  "demo.me": "D212: the demo bar's side and names for a demo login; null for anyone else (demo.test.ts)",
+  "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",
+  "demo.notices": "D212: a demo copy's \"would have\" notices, for its own logins; [] for anyone else (demo.test.ts)",
   "platform.me": "Phase 7: only whether the caller is the platform admin (ALLOWED_EMAILS, Heston); nothing else, tested in platform.test.ts",
   "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",
@@ -284,6 +288,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "clients.page": CLIENTS,
     "clients.setSettings": CLIENTS, "clients.setBilling": CLIENTS,
     "clients.directory": CLIENTS,
+    "clients.menu": CLIENTS, // D247: the side menu's Clients tree (the projects in it also need Projects; clientsMenu.test.ts)
     "crm.rates": BUDGETS,
     "crm.saveRates": BUDGETS,
     "crm.board": BUDGETS,
@@ -385,13 +390,23 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "overviews.vendors": PRODUCTION,
     "player.log": REVIEW,
     "player.fileFailed": REVIEW,
+    // D248 step 5: linking needs Projects (and each kind its own switch: tests/links.test.ts L3). The matrix links a task.
+    "links.link": PROJECTS,
+    "links.unlink": PROJECTS,
+    "links.forProject": PROJECTS,
+    "links.candidates": PROJECTS,
+    "links.of": PROJECTS,
     "production.overview": PRODUCTION,
     "production.shoots": PRODUCTION,
     "production.projectsForShoot": PRODUCTION,
     "projects.page": PROJECTS,
     "downloads.forProject": PROJECTS, // step 9: who downloaded a project's final files
     "projects.setStage": PROJECTS,
+    "projects.setDone": PROJECTS,
     "projects.setNextStep": PROJECTS,
+    "projects.setDescription": PROJECTS, // D248 step 6: the project page's description and notes (the team's own)
+    "projects.setNotes": PROJECTS,
+    "projectItems.forProject": PROJECTS, // D248 step 6: what lives on a project, each kind for its own switch
     "projects.setKeyDates": PROJECTS,
     "projects.setRounds": PROJECTS,
     "projects.nextRound": PROJECTS,
@@ -594,7 +609,7 @@ for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of B
 // 5m Work: My tasks is everyone's own (tasks given to them); the rest of Work is Projects' (work.test.ts).
 const WORK_OWN = "Work › My tasks: the tasks given to them (open, change the status, notes and checklist of their own; quick add for themselves), tested in work.test.ts";
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.mine"] = WORK_OWN;
-for (const f of ["all", "forProject", "get", "people", "create", "update", "done", "place", "remove", "lists", "createList", "saveList", "duplicateList", "removeList", "itemToTask", "templates", "saveTemplate", "removeTemplate", "useTemplate", "todoistProjects", "todoistImport"]) TEAM.producer[`work.${f}`] = PROJECTS;
+for (const f of ["all", "forProject", "get", "people", "create", "update", "done", "place", "remove", "comment", "removeComment", "attachUrl", "attach", "detach", "lists", "createList", "saveList", "duplicateList", "removeList", "itemToTask", "moveItem", "templates", "saveTemplate", "removeTemplate", "useTemplate", "todoistProjects", "todoistImport"]) TEAM.producer[`work.${f}`] = PROJECTS;
 // 5n Delivery: Projects'; its term and price (Settings › Payments) and Renewed are Payments' (delivery.test.ts).
 for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", "addFiles", "editAsset", "removeAsset", "publish", "assetUrl", "downloaded"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
@@ -636,7 +651,9 @@ describe("access matrix", () => {
       expect(bad).toEqual([]);
       // r1results.report with a wrong key is refused by its own check, with a different message.
       expect(results["users.me"]).toMatch(/answered/);
-    });
+      // Dec 8 (D248): each of these calls every public function (several hundred, more every phase), and the first one
+      // also loads every module, so it had grown to the default five seconds on the CI runner. The limit follows the work.
+    }, 30_000);
   }
 
   test("the owner is not refused", async () => {
@@ -686,7 +703,7 @@ describe("who may make an account", () => {
     const inv = await t.run(async (ctx) => (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "new.client@example.com")).unique()));
     expect(inv?.acceptedAt).toBeTypeOf("number");
     expect(mails[0]).toMatchObject({ from: "Wrangler Productions <review@wranglerportal.com>" });
-    expect(mails[0].html).toContain('<meta name="color-scheme" content="dark">');
+    expect(mails[0].html).toContain('<meta name="color-scheme" content="light dark">');
     expect(mails[0].subject).toMatch(/^\d{6} is your WranglerPortal code$/);
     // A wrong code is refused; the emailed one signs them in.
     await expect(t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email: "new.client@example.com", code: "000000" } })).rejects.toThrow();
