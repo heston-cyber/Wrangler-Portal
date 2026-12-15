@@ -90,6 +90,52 @@ describe("Phase 5e · Security", () => {
     await expect(signInWith(w, CASEY, PW)).rejects.toThrow();
   }, 30_000);
 
+  // Dec 15 (Heston approved): @convex-dev/auth 0.0.100 for GHSA-hmvv-g278-4x95 (emailed codes guessed through
+  // auth:signIn) and GHSA-8294-qrgq-r2pw (passwords guessed past the try limit). Every path that checks a password or a
+  // code stops after the limit, and stays stopped for the right one.
+  test("S8 a password can't be guessed past five wrong tries on any sign-in path", async () => {
+    const w = await world();
+    const mails: Sent[] = [];
+    stub(mails);
+    await account(w, mails);
+    // wrong guesses through sign-up (an existing email) count as well as through sign-in
+    for (let i = 0; i < 3; i++) await expect(signInWith(w, CASEY, "wrong password " + i)).rejects.toThrow();
+    for (let i = 3; i < 6; i++) {
+      const r = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: CASEY, password: "wrong password " + i } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
+      expect(r instanceof Error || !r.tokens).toBe(true);
+    }
+    // the right password now gets nothing, by either path
+    await expect(signInWith(w, CASEY, PW)).rejects.toThrow(/TooManyFailedAttempts/);
+    const up = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: CASEY, password: PW } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
+    expect(up instanceof Error || !up.tokens).toBe(true);
+  }, 30_000);
+
+  test("S9 an emailed code can't be guessed: five wrong codes and the right one gets nothing", async () => {
+    const w = await world();
+    const mails: Sent[] = [];
+    stub(mails);
+    await account(w, mails);
+    await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset", email: CASEY } });
+    const code = codeIn(mails.filter((m) => m.to === CASEY).pop()!);
+    const wrong = (i: number) => String((Number(code) + 1 + i) % 1_000_000).padStart(6, "0");
+    for (let i = 0; i < 6; i++) await expect(w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", email: CASEY, code: wrong(i), newPassword: "afreshpassword9" } })).rejects.toThrow();
+    const r = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", email: CASEY, code, newPassword: "afreshpassword9" } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
+    expect(r instanceof Error || !r.tokens).toBe(true);
+    await expect(signInWith(w, CASEY, "afreshpassword9")).rejects.toThrow();
+    // a code sent with no email (the path the advisory used) is refused outright
+    await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset", email: CASEY } }).catch(() => null);
+    const fresh = codeIn(mails.filter((m) => m.to === CASEY).pop()!);
+    const bare = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", code: fresh, newPassword: "afreshpassword9" } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
+    expect(bare instanceof Error || !bare.tokens).toBe(true);
+  }, 30_000);
+
+  test("S10 the library is the fixed release", async () => {
+    const { readFileSync } = await import("node:fs");
+    const v = JSON.parse(readFileSync("node_modules/@convex-dev/auth/package.json", "utf8")).version as string;
+    const [a, b, c] = v.split(".").map(Number);
+    expect(a > 0 || b > 0 || c >= 100).toBe(true);
+  });
+
   test("S6 while the sign-in rests, the reset code still lets them set a new password and sign in", async () => {
     const w = await world();
     const mails: Sent[] = [];
