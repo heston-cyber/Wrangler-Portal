@@ -3500,7 +3500,8 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .hold-title .rbold { font: 400 30px/32px var(--font-serif); letter-spacing: -0.015em; color: var(--text-primary); }
 .hold-sheet .menu-list { display: grid; gap: 2px; }
 .hold-sheet .mitem { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 12px; font-size: var(--fs-text-regular); background: none; text-align: left; }
-.hold-sheet .mitem > svg, .hold-sheet .mitem .wp-icon { width: 20px; height: 20px; flex: none; }
+/* S9 draws a phone sheet's entry icons at 20; the Icon sets its own size inline, so this has to win over it (icon pass, Dec 16) */
+.hold-sheet .mitem > svg, .hold-sheet .mitem .wp-icon { width: 20px !important; height: 20px !important; flex: none; }
 .hold-sheet .sep { height: 1px; margin: 6px 4px; background: var(--border-hairline); }
 /* select several: the bar floats over the page's bottom edge */
 .selbar.hold-bar { position: fixed; z-index: 70; bottom: 16px; left: calc(268px + 32px); right: 32px; margin: 0; flex-wrap: wrap; }
