@@ -103,3 +103,19 @@ describe("F5 strings that start with / or http still get the text rules", () => 
     expect(scrubUrl("https://user:secret@app.wranglerportal.com/projects")).toBe("https://app.wranglerportal.com/projects");
   });
 });
+
+describe("S8 recheck extras", () => {
+  it("a backslash in an address counts as a slash", () => {
+    expect(scrubUrl(`https://app.wranglerportal.com\\${TOKEN}`)).not.toContain(TOKEN);
+    expect(scrubUrl(`https://app.wranglerportal.com\\s\\${TOKEN}`)).not.toContain(TOKEN);
+  });
+  it("object keys are masked as well as values", () => {
+    const e = scrub({ extra: { "pat.test@example.com": "x" } });
+    expect(JSON.stringify(e)).not.toContain("pat.test@example.com");
+  });
+  it("a ConvexError keeps only its [CONVEX M(fn)] head", () => {
+    const e = scrub({ exception: { values: [{ type: "ConvexError", value: "[CONVEX M(inbox:send)] Pick one of Zebediah's projects." }, { type: "ConvexError", value: "Pick one of Zebediah's projects." }] } });
+    expect(e.exception.values[0].value).toBe("[CONVEX M(inbox:send)] …");
+    expect(e.exception.values[1].value).toBe("…");
+  });
+});
