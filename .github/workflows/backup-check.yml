@@ -1,0 +1,69 @@
+name: Backup freshness check
+
+# Hardening H1 (Dec 15, decision 19): every morning, check that live's backups are still arriving in both homes.
+# Fails (GitHub emails Heston, and the run shows red) if Bunny or Dropbox has no copy, the newest copy in either is
+# more than 8 days old, or the two homes' newest copies aren't the same file. Lists names and sizes only: no keys,
+# no data. Until DROPBOX_APP_KEY is set, Dropbox is skipped with a warning. A failed look is repeated once after 3 minutes.
+# Needs the same secrets as backup.yml (BUNNY_BACKUP_ZONE, BUNNY_BACKUP_PASSWORD, BUNNY_BACKUP_HOST,
+# DROPBOX_REFRESH_TOKEN) and the variable DROPBOX_APP_KEY.
+on:
+  schedule:
+    - cron: "23 13 * * *" # 8:23 am Oklahoma City (CDT); 7:23 am in winter
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which copies to check: prod (live) or dev (practice, for testing the alarm)"
+        required: false
+        default: prod
+        type: choice
+        options: [prod, dev]
+      max_days:
+        description: "Oldest a newest copy may be, in days"
+        required: false
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup # never while a backup is uploading, so the two homes are compared at rest
+  cancel-in-progress: false
+  queue: max # Review, Dec 15: runs wait in line. Without it GitHub keeps one waiting run per group, so a waiting backup could be dropped when a check or drill joined.
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: production-checks
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the newest copies in Bunny and Dropbox
+        env:
+          ZONE: ${{ secrets.BUNNY_BACKUP_ZONE }}
+          ZONE_PASSWORD: ${{ secrets.BUNNY_BACKUP_PASSWORD }}
+          HOST: ${{ secrets.BUNNY_BACKUP_HOST }}
+          DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          MAX_DAYS: ${{ inputs.max_days || '8' }}
+          TARGET: ${{ inputs.target || 'prod' }}
+        run: |
+          set -euo pipefail
+          case "$MAX_DAYS" in ''|*[!0-9]*) echo "max_days must be a whole number"; exit 1;; esac
+          case "$TARGET" in prod|dev) ;; *) echo "Unknown target"; exit 1;; esac
+          for n in ZONE ZONE_PASSWORD HOST; do [ -n "${!n}" ] || { echo "Missing secret for $n"; exit 1; }; done
+          look() {
+            curl -sS --fail -H "AccessKey: $ZONE_PASSWORD" -H "Accept: application/json" "https://$HOST/$ZONE/convex/$TARGET/" \
+              | jq '[.[] | select(.IsDirectory == false) | {name: .ObjectName, size: .Length}]' > "$RUNNER_TEMP/bunny.json"
+            if [ -n "${DROPBOX_APP_KEY:-}" ]; then
+              node scripts/backup/dropbox.mjs list "/convex/$TARGET" > "$RUNNER_TEMP/dropbox.json"
+              node scripts/backup/check-fresh.mjs "$RUNNER_TEMP/bunny.json" "$RUNNER_TEMP/dropbox.json" "$MAX_DAYS"
+            else
+              node scripts/backup/check-fresh.mjs "$RUNNER_TEMP/bunny.json" - "$MAX_DAYS"
+            fi
+          }
+          # A backup started by Deploy could be between its two uploads at this very moment: look again before raising the alarm.
+          look || { echo "Looking again in 3 minutes"; sleep 180; look; }

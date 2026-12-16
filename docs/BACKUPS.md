@@ -4,30 +4,64 @@
 - **Every Sunday at 3:43 am (Oklahoma City),** `.github/workflows/backup.yml` exports the live database (every table, plus Convex file storage).
 - The export is **encrypted with AES-256**, using a passphrase only Heston holds.
 - It's uploaded to a **private Bunny storage zone** as `convex/prod/YYYY-MM-DD.zip.enc`, and the upload is checked by size.
+- **Second home (Hardening H1, Dec 15):** the same encrypted file goes to **Dropbox**, into an app folder only the backups can see (Dropbox › Apps › Wrangler Portal Backups › `convex/prod/`), checked by size and by Dropbox's own fingerprint. The Bunny copy stays whatever happens there, and **nothing is cleared from either home until both hold the new copy.**
+- **Every morning** a freshness check (GitHub › Actions › **Backup freshness check**) fails, and GitHub emails Heston, if either home has no copy, the newest copy in either is more than 8 days old, or the two homes' newest copies aren't the same file.
 - **Deploy also takes one** just before every live deploy, and one can be run by hand (below). Copies are named by day, so a second one on the same day replaces that day's.
-- The newest **12 copies** are kept, counted as files, not weeks. With go-lives most days that reaches back only two to four weeks; in a quiet stretch (weekly copies only) about three months. Old copies are removed only when a new copy uploads, so if the backups stop running, nothing is removed either.
+- The newest **12 copies** are kept in each home, counted as files, not weeks. With go-lives most days that reaches back only two to four weeks; in a quiet stretch (weekly copies only) about three months. Old copies are removed only when a new copy uploads, so if the backups stop running, nothing is removed either.
 - **What's not in the export:** code (that's in Git), environment variables (keep them in the password manager) and scheduled jobs that haven't run yet.
 - **Videos and stills are already on Bunny** and aren't part of this export.
 - Convex's own dashboard backups still work as before: two at a time on the Starter plan, kept 7 days.
 
 ## Running one by hand
-GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live).
+GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live). For practice copies only, **keep** can be set lower to test the clean-up; live always keeps 12. Also for practice copies only, **session_test** sends the Dropbox copy in 1 MiB pieces, the way a copy over 140 MB goes, so that path is proven long before a live copy is that large; and **fault_test** uses a wrong Dropbox token for that one run, to prove a refused sign-in fails the run with the Bunny copy in place and nothing cleared.
+
+## Setting up Dropbox (once)
+1. dropbox.com/developers/apps › **Create app** › Scoped access › **App folder** › name it `Wrangler Portal Backups`.
+2. Its **Permissions** tab: tick `files.metadata.read`, `files.content.read`, `files.content.write` › Submit. Nothing else.
+3. Its **Settings** tab: copy the **App key**. The app secret isn't needed anywhere.
+4. On the Mac: `bash scripts/backup/dropbox-connect.sh` (nothing to install; the App key is built in, and the token goes to the clipboard without being shown). Approve in the browser and paste the code back. With Node there is also `node scripts/backup/dropbox-connect.mjs`, which asks for the App key and prints the token.
+5. In GitHub › Settings › Secrets and variables › Actions: the App key as the **variable** `DROPBOX_APP_KEY`, and the refresh token (on the clipboard after the helper; printed by the Node script) as the **secret** `DROPBOX_REFRESH_TOKEN`. If the Node script printed it, clear the terminal.
+6. Until `DROPBOX_APP_KEY` is set, backups go to Bunny only, with a warning. Once it's set, a copy that doesn't reach Dropbox fails the run.
+7. To cut Dropbox off at once: dropbox.com › Settings › Connected apps › remove **Wrangler Portal Backups**.
 
 ## Restoring
-1. Download the copy from the Bunny storage zone (Bunny dashboard › Storage › the zone › File manager).
+1. Download the copy from either home: the Bunny storage zone (Bunny dashboard › Storage › the zone › File manager), or Dropbox (Apps › Wrangler Portal Backups › `convex/prod/`, which also syncs to the Mac if Dropbox is installed there). Both hold the same file.
 2. Decrypt it:
    ```
    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in 2026-11-01.zip.enc -out backup.zip
    ```
    It asks for the passphrase.
-3. **Practise on dev first.** Import into the development deployment:
-   ```
-   npx convex import --deployment <dev-deployment> --replace-all backup.zip
-   ```
-   Check it there.
+3. **Practise first, on the drill backend, not on dev.** Dev is the preview's backend: a restore there replaces the preview's data. The restore drill (below) does the practice run safely; for a one-off by hand, import into the drill backend with its own key (`CONVEX_DEPLOY_KEY=<drill key> npx convex import backup.zip`) and empty it afterwards.
 4. **Live: only on Heston's OK, and after a fresh Convex dashboard backup.** Run the same command with `--prod`.
    - `--replace-all` **replaces every table's data.** That's what a restore is.
    - Files in `_storage` are uploaded too.
+
+## The restore drill (Hardening H2, Dec 15)
+Once a month (the 1st, early morning; from Dropbox in odd months and Bunny in even ones), and whenever it's run by hand
+(GitHub › Actions › **Restore drill** › Run workflow, pick the home), the newest live copy is restored onto a backend that
+exists only for this, then exported again and compared: **every table's record count and every stored file must match
+the backup**. Tables with the same count but different records are named as a warning (`RESTORE_DRILL_STRICT_CONTENT` = `1`
+as a repo variable makes that a failure too, once the first drills show none). The run's summary page records how long
+decrypting, restoring and exporting took. The drill backend is then emptied and checked empty.
+
+**It can't reach live or the preview.** It holds only the drill backend's key, runs in no GitHub environment, refuses a
+key for live or for any deployment in `CONVEX_PROTECTED_DEPLOYMENTS`, needs the deployment to carry `RESTORE_DRILL_OK`
+set to its own name, and stops before restoring if the backend holds any data. Only a backend the run found empty is
+emptied afterwards. Deploy refuses to ship if live ever carries `RESTORE_DRILL_OK`.
+
+**Setting it up (once):**
+1. Convex dashboard › Create project › `wrangler-restore-drill`. Deploy no code to it: with no code, nothing scheduled can run on the restored data.
+2. Pick one deployment of that project for the drill: its production deployment, or its development one if the project has no production deployment yet. On it: Settings › Environment variables › add `RESTORE_DRILL_OK` = that deployment's name (the first part of its address, `<name>.convex.cloud`).
+3. Settings › generate a deploy key **for that same deployment**. GitHub › Settings › Secrets and variables › Actions: secret `CONVEX_DRILL_DEPLOY_KEY` = the key; variable `CONVEX_DRILL_DEPLOYMENT` = the deployment's name; variable `CONVEX_PROTECTED_DEPLOYMENTS` = the preview's dev deployment name (comma-separated if more).
+4. Run it by hand once from each home. Record the result below.
+
+**If it fails:** the run's summary says which check failed (names and counts only). "Already holds data" means a past drill
+didn't finish: clear the drill backend by hand (Data: clear each table; Files: select all, delete) and run it again.
+
+**While it runs** the drill backend holds a full live copy, including vendors' W-9s, reachable only through Heston's Convex
+login. It's emptied at the end of the run.
+
+**Last drill:** _not yet run_ (fill in: date, home, tables, records, files, minutes for each step).
 
 ## After restoring a live copy onto dev: clear the W-9s (required)
 A live backup holds vendors' real W-9s (tax forms with names, addresses and tax ID numbers). Restored onto dev, they would show on the preview, which is less protected than live. So, every time a live copy goes onto dev, before anyone opens the preview:
@@ -45,8 +79,11 @@ A live backup holds vendors' real W-9s (tax forms with names, addresses and tax 
 - There's no button for a business to remove a vendor's W-9 on its own; archiving a vendor keeps it.
 
 **In copies, after it's gone from live:**
-- **Weekly and pre-deploy backups (Bunny, `convex/prod/`):** until the last copy taken before it went is pruned: as above, two to four weeks when go-lives are frequent, up to about three months in a quiet stretch, and longer if backups stop running.
-- **Dev backups (Bunny, `convex/dev/`):** taken only by hand, so they're pruned only when another dev backup runs. A dev copy taken while dev held a live restore keeps its W-9s until then.
+- **Weekly and pre-deploy backups (Bunny and Dropbox, `convex/prod/`):** until the last copy taken before it went is pruned: as above, two to four weeks when go-lives are frequent, up to about three months in a quiet stretch, and longer if backups stop running.
+- **Dev backups (Bunny and Dropbox, `convex/dev/`):** taken only by hand, so they're pruned only when another dev backup runs. A dev copy taken while dev held a live restore keeps its W-9s until then.
+- **Dropbox's own deleted-files history:** Dropbox keeps deleted files restorable for 30 days or more, depending on the plan, so a pruned copy can be recovered there for that long. Removing a W-9 sooner means also deleting the copy permanently in Dropbox (Deleted files › Permanently delete).
+- **The Mac, if Dropbox syncs there:** follows Dropbox (removed when Dropbox removes it).
+- **The drill backend:** only during a drill run (minutes), then emptied. If a run can't empty it, the next drill refuses to start until it's cleared by hand.
 - **The dev deployment itself:** after a live restore, until `migrations:stripW9s` runs (above).
 - **Convex's own dashboard backups:** up to 7 days.
 - **`convex export` copies kept in Dropbox before data changes (CLAUDE.md rule 7):** not covered by any pruning here. Whether they include stored files and how long they're kept is Heston's to decide.
@@ -54,4 +91,4 @@ A live backup holds vendors' real W-9s (tax forms with names, addresses and tax 
 **If someone asks for their W-9 to be gone sooner:**
 1. Make sure it's gone from live first (they upload a replacement, or the business's deletion has finished).
 2. Run a fresh backup of live by hand and check it uploaded.
-3. Only then delete the older copies that still hold it, from the Bunny storage zone (`convex/prod/` and `convex/dev/`). Never delete every copy: the fresh one from step 2 is your restore point.
+3. Only then delete the older copies that still hold it, from **both homes**: the Bunny storage zone and Dropbox (`convex/prod/` and `convex/dev/`), then permanently delete them from Dropbox's deleted files. Never delete every copy: the fresh one from step 2 is your restore point.

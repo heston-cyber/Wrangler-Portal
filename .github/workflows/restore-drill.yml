@@ -1,0 +1,184 @@
+name: Restore drill
+
+# Hardening H2 (Dec 15, decision 19, H-D3): prove the backups can be restored. The newest live copy is fetched from one
+# home (Dropbox or Bunny), decrypted, restored onto the DRILL backend (its own Convex project, wrangler-restore-drill,
+# data only: no portal code, so no scheduled jobs wake on the data), exported again and compared table by table and
+# file by file. Then the drill backend is emptied, and checked empty, whatever happened.
+#
+# It can't touch live or the preview:
+#  - it only ever holds CONVEX_DRILL_DEPLOY_KEY (never the live or dev key) and runs in no GitHub environment;
+#  - the key must name the deployment in CONVEX_DRILL_DEPLOYMENT, which can't be live's or one in
+#    CONVEX_PROTECTED_DEPLOYMENTS;
+#  - that deployment must itself carry RESTORE_DRILL_OK set to its own name (Deploy refuses to ship if live has it);
+#  - the run first checks the backend is empty, and stops if it isn't; only a backend it found empty is emptied afterwards;
+#  - the restore uses Convex's default import mode, which refuses to write into a table that already holds records.
+# A live copy holds vendors' W-9s: they sit on the drill backend, reachable only through Heston's Convex login, for the
+# few minutes of the run. Logs print counts and table names only. How to set it up: docs/BACKUPS.md.
+on:
+  schedule:
+    - cron: "17 9 1 * *" # the 1st of each month, 4:17 am Oklahoma City (CDT); Dropbox in odd months, Bunny in even
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Which home to restore from"
+        required: true
+        default: dropbox
+        type: choice
+        options: [dropbox, bunny]
+      damaged:
+        description: "Test only: cut the copy short first, to prove a damaged copy fails the drill (H2-T4)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup # never while a backup is uploading
+  cancel-in-progress: false
+  queue: max # Review, Dec 15: runs wait in line. Without it GitHub keeps one waiting run per group, so a waiting backup could be dropped when a check or drill joined.
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DRILL_DEPLOY_KEY }}
+      DRILL: ${{ vars.CONVEX_DRILL_DEPLOYMENT }}
+      PROTECTED: ${{ vars.CONVEX_PROTECTED_DEPLOYMENTS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Check this is the drill backend, and only that
+        run: |
+          set -euo pipefail
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          node --input-type=module -e '
+            import { drillTarget } from "./scripts/backup/lib.mjs";
+            const t = drillTarget(process.env.CONVEX_DEPLOY_KEY, process.env.DRILL, process.env.PROTECTED);
+            if (!t.ok) { console.log(`::error::${t.why}`); process.exit(1); }
+            console.log(`drill backend: ${t.name}`);'
+          marker="$(npx convex env get RESTORE_DRILL_OK 2>/dev/null || true)"
+          [ "$marker" = "$DRILL" ] || { echo "::error::The drill deployment doesn't carry RESTORE_DRILL_OK=$DRILL (Convex dashboard › wrangler-restore-drill › Settings › Environment variables)."; exit 1; }
+          echo "marker: present and matching"
+
+      - name: Check the drill backend is empty before restoring
+        # Only a backend this run found empty is ever emptied afterwards: if anything else got this far by mistake,
+        # the drill stops here and nothing of it is touched.
+        run: |
+          set -euo pipefail
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          trap 'rm -f "$RUNNER_TEMP/before.zip"' EXIT
+          npx convex export --include-file-storage --path "$RUNNER_TEMP/before.zip" > /dev/null 2>&1 || { echo "::error::Couldn't export the drill backend to check it's empty"; exit 1; }
+          node scripts/backup/compare-snapshots.mjs --empty "$RUNNER_TEMP/before.zip" --before
+          rm -f "$RUNNER_TEMP/before.zip"
+          echo "WAS_EMPTY=1" >> "$GITHUB_ENV"
+
+      - name: Fetch the newest live copy
+        env:
+          SOURCE: ${{ github.event_name == 'schedule' && '' || inputs.source }}
+          ZONE: ${{ secrets.BUNNY_BACKUP_ZONE }}
+          ZONE_PASSWORD: ${{ secrets.BUNNY_BACKUP_PASSWORD }}
+          HOST: ${{ secrets.BUNNY_BACKUP_HOST }}
+          DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SOURCE" ]; then [ $(( 10#$(date -u +%m) % 2 )) -eq 1 ] && SOURCE=dropbox || SOURCE=bunny; fi
+          echo "source: $SOURCE"; echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
+          work="$RUNNER_TEMP/drill"; mkdir -p "$work"; echo "WORK=$work" >> "$GITHUB_ENV"
+          case "$SOURCE" in
+            dropbox)
+              [ -n "${DROPBOX_APP_KEY:-}" ] || { echo "::error::Dropbox isn't set up (no DROPBOX_APP_KEY)"; exit 1; }
+              name=$(node scripts/backup/dropbox.mjs list /convex/prod | jq -r '[.[] | select(.name | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}\\.zip\\.enc$"))] | sort_by(.name) | last | .name // empty')
+              [ -n "$name" ] || { echo "::error::No copy in Dropbox"; exit 1; }
+              node scripts/backup/dropbox.mjs download "/convex/prod/$name" "$work/backup.zip.enc";;
+            bunny)
+              for n in ZONE ZONE_PASSWORD HOST; do [ -n "${!n}" ] || { echo "Missing secret for $n"; exit 1; }; done
+              list=$(curl -sS --fail -H "AccessKey: $ZONE_PASSWORD" -H "Accept: application/json" "https://$HOST/$ZONE/convex/prod/")
+              name=$(printf '%s' "$list" | jq -r '[.[] | select(.IsDirectory == false and (.ObjectName | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}\\.zip\\.enc$")))] | sort_by(.ObjectName) | last | .ObjectName // empty')
+              [ -n "$name" ] || { echo "::error::No copy in Bunny"; exit 1; }
+              want=$(printf '%s' "$list" | jq -r --arg n "$name" '.[] | select(.ObjectName == $n) | .Length')
+              curl -sS --fail -o "$work/backup.zip.enc" -H "AccessKey: $ZONE_PASSWORD" "https://$HOST/$ZONE/convex/prod/$name"
+              got=$(stat -c %s "$work/backup.zip.enc")
+              [ "$got" = "$want" ] || { echo "::error::Downloaded size doesn't match ($got vs $want)"; exit 1; }
+              echo "bunny: downloaded convex/prod/$name · $got bytes · checked";;
+            *) echo "Unknown source"; exit 1;;
+          esac
+          echo "COPY=$name" >> "$GITHUB_ENV"
+          echo "### Restore drill: $name from $SOURCE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Decrypt and check the archive
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          DAMAGED: ${{ inputs.damaged }}
+        run: |
+          set -euo pipefail
+          [ -n "$PASSPHRASE" ] || { echo "Missing secret for PASSPHRASE"; exit 1; }
+          if [ "${DAMAGED:-false}" = "true" ]; then
+            size=$(stat -c %s "$WORK/backup.zip.enc"); truncate -s $(( size * 2 / 3 )) "$WORK/backup.zip.enc"; echo "test: copy cut to two thirds"
+          fi
+          start=$SECONDS
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$WORK/backup.zip.enc" -out "$WORK/backup.zip" -pass env:PASSPHRASE \
+            || { echo "::error::The copy didn't decrypt: damaged, or the passphrase doesn't match"; exit 1; }
+          unzip -tq "$WORK/backup.zip" > /dev/null || { echo "::error::The decrypted copy isn't a sound ZIP"; exit 1; }
+          rm -f "$WORK/backup.zip.enc"
+          echo "decrypted and sound in $((SECONDS - start)) s · $(stat -c %s "$WORK/backup.zip") bytes"
+          echo "- Decrypt: $((SECONDS - start)) s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Restore onto the drill backend
+        run: |
+          set -euo pipefail
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          start=$SECONDS
+          # Default import mode: Convex refuses to write into a table that already holds records. A second guard against the wrong target.
+          # -y only answers the CLI's "Perform import?" question, which can't be typed in a run; it doesn't change the mode.
+          npx convex import -y "$WORK/backup.zip" > "$WORK/import.log" 2>&1 || { echo "::error::Restore failed:"; tail -n 5 "$WORK/import.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
+          grep -oE 'Added [0-9]+ documents' "$WORK/import.log" || true
+          echo "restored in $((SECONDS - start)) s"
+          echo "- Restore: $((SECONDS - start)) s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export the drill backend again and compare
+        env:
+          STRICT: ${{ vars.RESTORE_DRILL_STRICT_CONTENT }}
+        run: |
+          set -euo pipefail
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          start=$SECONDS
+          npx convex export --include-file-storage --path "$WORK/restored.zip" > "$WORK/export.log" 2>&1 || { echo "::error::Export from the drill backend failed:"; tail -n 5 "$WORK/export.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
+          echo "- Export again: $((SECONDS - start)) s" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/backup/compare-snapshots.mjs "$WORK/backup.zip" "$WORK/restored.zip" ${STRICT:+--strict-content}
+
+      - name: Empty the drill backend, check it's empty, delete the working files
+        # Runs even when an earlier step failed, but only on a backend this run found empty before restoring.
+        if: always() && env.WAS_EMPTY == '1'
+        run: |
+          set -uo pipefail
+          [ "${WAS_EMPTY:-}" = 1 ] || { echo "Not found empty by this run: nothing emptied"; exit 0; }
+          [ -n "${WORK:-}" ] && rm -f "$WORK/backup.zip" "$WORK/restored.zip" "$WORK/backup.zip.enc"
+          WORK="${WORK:-$RUNNER_TEMP/drill}"; mkdir -p "$WORK"
+          export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"; export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
+          # The same two checks as the first step, again here: this step runs even when an earlier one failed.
+          node --input-type=module -e '
+            import { drillTarget } from "./scripts/backup/lib.mjs";
+            process.exit(drillTarget(process.env.CONVEX_DEPLOY_KEY, process.env.DRILL, process.env.PROTECTED).ok ? 0 : 1);' || { echo "Not the drill backend: nothing to empty"; exit 0; }
+          [ "$(npx convex env get RESTORE_DRILL_OK 2>/dev/null || true)" = "$DRILL" ] || { echo "Marker missing: nothing emptied"; exit 0; }
+          # An archive with one empty table, imported with --replace-all: every other table is deleted. The first try
+          # also carries an empty stored-files list, to clear the files; if Convex won't take that, the plain one runs.
+          # Either way the export below is what decides whether the backend is empty.
+          mkdir -p "$WORK/wipe/drill_wiped" "$WORK/wipe-files/drill_wiped" "$WORK/wipe-files/_storage"
+          : > "$WORK/wipe/drill_wiped/documents.jsonl"; : > "$WORK/wipe-files/drill_wiped/documents.jsonl"; : > "$WORK/wipe-files/_storage/documents.jsonl"
+          (cd "$WORK/wipe" && zip -qr ../wipe.zip .); (cd "$WORK/wipe-files" && zip -qr ../wipe-files.zip .)
+          npx convex import --replace-all -y "$WORK/wipe-files.zip" > "$WORK/wipe.log" 2>&1 \
+            || npx convex import --replace-all -y "$WORK/wipe.zip" > "$WORK/wipe.log" 2>&1 \
+            || { echo "::error::Emptying the drill backend failed:"; tail -n 5 "$WORK/wipe.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
+          npx convex export --include-file-storage --path "$WORK/after.zip" > /dev/null 2>&1 || { echo "::error::Couldn't export the drill backend to check it's empty"; exit 1; }
+          node scripts/backup/compare-snapshots.mjs --empty "$WORK/after.zip"; ok=$?
+          rm -rf "$WORK"
+          exit $ok
