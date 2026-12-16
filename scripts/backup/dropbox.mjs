@@ -6,6 +6,7 @@
 //   node scripts/backup/dropbox.mjs list <folder>                          the folder's copies as JSON [{name,size}]
 //   node scripts/backup/dropbox.mjs prune <folder> <keep>                  keep the newest <keep> day-named copies
 //   node scripts/backup/dropbox.mjs download <folder>/<name> <local file>  fetch a copy (restore drill, H2)
+//   node scripts/backup/dropbox.mjs delete /convex/relock-proof[/<name>]   remove the re-lock proof (nothing else can be deleted)
 //
 // Needs DROPBOX_APP_KEY (repo variable, not secret) and DROPBOX_REFRESH_TOKEN (repo secret, made once with
 // scripts/backup/dropbox-connect.sh, or dropbox-connect.mjs with Node, on Heston's Mac). Folders are inside the app's own folder, e.g. /convex/prod.
@@ -171,10 +172,20 @@ async function download(token, path, out) {
   console.log(`dropbox: downloaded ${path} · ${bytes} bytes · checked`);
 }
 
+// Only the re-lock proof can be deleted this way; copies are removed only by prune, which keeps the newest.
+async function remove(token, path) {
+  if (!/^\/convex\/relock-proof(\/[0-9]{4}-[0-9]{2}-[0-9]{2}\.zip\.enc)?$/.test(path)) fail("delete is only for /convex/relock-proof");
+  const r = await rpc(token, "files/delete_v2", { path });
+  if (!r.ok && /not_found/.test(r.summary)) { console.log(`dropbox: nothing at ${path}`); return; }
+  if (!r.ok) fail(`couldn't remove ${path} (HTTP ${r.status}: ${redact(r.summary)})`);
+  console.log(`dropbox: removed ${path}`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const token = await accessToken();
 if (cmd === "upload" && args.length === 3) await upload(token, ...args);
 else if (cmd === "list" && args.length === 1) console.log(JSON.stringify((await list(token, args[0])).filter((e) => !e.isFolder).map(({ name, size }) => ({ name, size }))));
 else if (cmd === "prune" && args.length === 2) await prune(token, args[0], args[1]);
 else if (cmd === "download" && args.length === 2) await download(token, args[0], args[1]);
-else fail("usage: upload <file> <folder> <name> | list <folder> | prune <folder> <keep> | download <path> <file>");
+else if (cmd === "delete" && args.length === 1) await remove(token, args[0]);
+else fail("usage: upload <file> <folder> <name> | list <folder> | prune <folder> <keep> | download <path> <file> | delete /convex/relock-proof");
