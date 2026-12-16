@@ -4,7 +4,6 @@ import { Button, ButtonLink, EmptyState } from "../../ui/wp";
 import { useState } from "react";
 import { BrandImg } from "../../ui/BrandImg";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Building2, FolderPlus, LayoutGrid, List, ListOrdered, Pencil, Rows3, Share2, SquareCheck, Trash2, Upload, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -146,28 +145,28 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
   const renderGroup = (g: Group) => g.emptyClient ? (
             <div className="cempty" key={g.key}>
               <span className="caption">No projects for {g.emptyClient} yet.</span>
-              <button className="btn sm" onClick={() => openUpload({ newProject: true, client: g.emptyClient })}><FolderPlus size={14} />New project</button>
+              <button className="btn sm" onClick={() => openUpload({ newProject: true, client: g.emptyClient })}><Icon name="folder-plus" size={14} />New project</button>
             </div>
           ) : g.clientHead ? (
             <HoldDiv key={g.key} className="chead" spec={{
               id: g.key, title: String(g.title), select: g.title !== NO_CLIENT ? () => sel.start() : undefined,
               actions: g.title === NO_CLIENT ? [] : [
-                { key: "share", label: "Share client…", icon: <Share2 size={18} />, run: () => setSharing({ target: { kind: "client", client: String(g.title) }, label: String(g.title) }) },
-                { key: "new", label: "New project", icon: <FolderPlus size={18} />, run: () => openUpload({ newProject: true, client: String(g.title) }) },
-                { key: "delete", label: "Delete client", icon: <Trash2 size={18} />, danger: true, run: () => setDeletingClient(String(g.title)) },
+                { key: "share", label: "Share client…", icon: <Icon name="share" size={20} />, run: () => setSharing({ target: { kind: "client", client: String(g.title) }, label: String(g.title) }) },
+                { key: "new", label: "New project", icon: <Icon name="folder-plus" size={20} />, run: () => openUpload({ newProject: true, client: String(g.title) }) },
+                { key: "delete", label: "Delete client", icon: <Icon name="trash" size={20} />, danger: true, run: () => setDeletingClient(String(g.title)) },
               ] }}>
               <button className="collapse" onClick={() => toggle(g.key)} aria-label={collapsed.has(g.key) ? "Expand" : "Collapse"}><Icon name={collapsed.has(g.key) ? "chevron-right" : "chevron-down"} size={14} /></button>
-              <Icon name="users" size={18} />
+              <Icon name="users" size={20} />
               <span className="ctitle">{g.title}</span>
               <span className="wp-tag">{g.clientHead.count} {g.clientHead.count === 1 ? "project" : "projects"}</span>
               {g.title !== NO_CLIENT && (
                 <span className="right">
-                  <button className="icon-btn sm" title={`New project for ${g.title}`} aria-label={`New project for ${g.title}`} onClick={() => openUpload({ newProject: true, client: String(g.title) })}><Icon name="plus" size={18} /></button>
-                  <Menu align="end" label="Client options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label={`${g.title} options`}><Icon name="more" size={18} /></button>}>
-                    <MenuItem icon={<Share2 size={16} />} onSelect={() => setSharing({ target: { kind: "client", client: String(g.title) }, label: String(g.title) })}>Share client…</MenuItem>
-                    <MenuItem icon={<SquareCheck size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
+                  <button className="icon-btn sm" title={`New project for ${g.title}`} aria-label={`New project for ${g.title}`} onClick={() => openUpload({ newProject: true, client: String(g.title) })}><Icon name="plus" size={20} /></button>
+                  <Menu align="end" label="Client options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label={`${g.title} options`}><Icon name="more" size={20} /></button>}>
+                    <MenuItem icon={<Icon name="share" size={16} />} onSelect={() => setSharing({ target: { kind: "client", client: String(g.title) }, label: String(g.title) })}>Share client…</MenuItem>
+                    <MenuItem icon={<Icon name="check" size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
                     <MenuSep />
-                    <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setDeletingClient(String(g.title))}>Delete client</MenuItem>
+                    <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => setDeletingClient(String(g.title))}>Delete client</MenuItem>
                   </Menu>
                 </span>
               )}
@@ -177,26 +176,26 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
               <HoldDiv className="ghead" spec={!g.project ? null : {
                 id: g.key, title: String(g.title), href: `/projects/${g.project._id}`, select: () => sel.start(),
                 actions: [
-                  { key: "share-project", label: "Share project…", icon: <Share2 size={18} />, run: () => setSharing({ target: { kind: "project", projectId: g.project!._id }, label: projectLabel(g.project) }) },
-                  { key: "rename", label: "Rename or set client", icon: <Pencil size={18} />, run: () => setRenaming(g.project!) },
-                  { key: "upload", label: "Upload a video", icon: <Upload size={18} />, run: () => openUpload({ projectId: g.project!._id }) },
-                  { key: "delete", label: "Delete project", icon: <Trash2 size={18} />, danger: true, run: () => setDeletingProject(g.project!) },
+                  { key: "share-project", label: "Share project…", icon: <Icon name="share" size={20} />, run: () => setSharing({ target: { kind: "project", projectId: g.project!._id }, label: projectLabel(g.project) }) },
+                  { key: "rename", label: "Rename or set client", icon: <Icon name="edit" size={20} />, run: () => setRenaming(g.project!) },
+                  { key: "upload", label: "Upload a video", icon: <Icon name="upload" size={20} />, run: () => openUpload({ projectId: g.project!._id }) },
+                  { key: "delete", label: "Delete project", icon: <Icon name="trash" size={20} />, danger: true, run: () => setDeletingProject(g.project!) },
                 ] }}>
                 <button className="collapse" onClick={() => toggle(g.key)} aria-label={collapsed.has(g.key) ? "Expand" : "Collapse"}><Icon name={collapsed.has(g.key) ? "chevron-right" : "chevron-down"} size={14} /></button>
-                {g.project && <Icon name="folder" size={18} />}
+                {g.project && <Icon name="folder" size={20} />}
                 {g.project ? <a className="gtitle" {...linkProps(`/projects/${g.project._id}`)} title="Open the project page">{g.title}<Icon name="arrow-right" size={14} className="go" /></a> : <span className="gtitle">{g.title}</span>}
                 <span className="wp-tag">{g.items.length}</span>
                 {g.meta && <span className="gmeta">· {g.meta}</span>}
                 {g.project && (
                   <span className="right">
-                    <button className="icon-btn sm" title="Upload to this project" aria-label="Upload to this project" onClick={() => openUpload({ projectId: g.project!._id })}><Icon name="plus" size={18} /></button>
-                    <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label="Project options"><Icon name="more" size={18} /></button>}>
-                      <MenuItem icon={<Share2 size={16} />} onSelect={() => setSharing({ target: { kind: "project", projectId: g.project!._id }, label: projectLabel(g.project) })}>Share project…</MenuItem>
-                      <MenuItem icon={<SquareCheck size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
-                      <MenuItem icon={<Pencil size={16} />} onSelect={() => setRenaming(g.project!)}>Rename or set client</MenuItem>
-                      <MenuItem icon={<Upload size={16} />} onSelect={() => openUpload({ projectId: g.project!._id })}>Upload a video</MenuItem>
+                    <button className="icon-btn sm" title="Upload to this project" aria-label="Upload to this project" onClick={() => openUpload({ projectId: g.project!._id })}><Icon name="plus" size={20} /></button>
+                    <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label="Project options"><Icon name="more" size={20} /></button>}>
+                      <MenuItem icon={<Icon name="share" size={16} />} onSelect={() => setSharing({ target: { kind: "project", projectId: g.project!._id }, label: projectLabel(g.project) })}>Share project…</MenuItem>
+                      <MenuItem icon={<Icon name="check" size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
+                      <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setRenaming(g.project!)}>Rename or set client</MenuItem>
+                      <MenuItem icon={<Icon name="upload" size={16} />} onSelect={() => openUpload({ projectId: g.project!._id })}>Upload a video</MenuItem>
                       <MenuSep />
-                      <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setDeletingProject(g.project!)}>Delete project</MenuItem>
+                      <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => setDeletingProject(g.project!)}>Delete project</MenuItem>
                     </Menu>
                   </span>
                 )}
@@ -211,10 +210,10 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
 
   const topRight = (
         <>
-          <Menu align="end" label="View options" trigger={(p) => <button {...p} className="icon-btn" aria-label="View options" title="View options"><Icon name="menu" size={18} /></button>}>
+          <Menu align="end" label="View options" trigger={(p) => <button {...p} className="icon-btn" aria-label="View options" title="View options"><Icon name="menu" size={20} /></button>}>
             <div style={{ display: "flex", gap: 4, padding: 4 }}>
-              <button className={`btn sm${view === "grid" ? " on" : ""}`} style={{ flex: 1 }} onClick={() => setView("grid")}><LayoutGrid size={14} />Grid</button>
-              <button className={`btn sm${view === "list" ? " on" : ""}`} style={{ flex: 1 }} onClick={() => setView("list")}><List size={14} />List</button>
+              <button className={`btn sm${view === "grid" ? " on" : ""}`} style={{ flex: 1 }} onClick={() => setView("grid")}><Icon name="overview" size={14} />Grid</button>
+              <button className={`btn sm${view === "list" ? " on" : ""}`} style={{ flex: 1 }} onClick={() => setView("list")}><Icon name="list" size={14} />List</button>
             </div>
             <MenuSep />
             <MenuLabel>Show</MenuLabel>
@@ -223,16 +222,16 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
             <MenuLabel>Sort inside groups</MenuLabel>
             {SORTS.map((o) => <MenuItem key={o.key} keepOpen checked={sort === o.key} onSelect={() => setSort(o.key)}>{o.label}</MenuItem>)}
             <MenuSep />
-            <MenuItem icon={<Rows3 size={16} />} onSelect={() => setShowDetails(true)}>Show details…</MenuItem>
+            <MenuItem icon={<Icon name="rows" size={16} />} onSelect={() => setShowDetails(true)}>Show details…</MenuItem>
             <MenuItem keepOpen checked={lib.approveFinal} onSelect={() => lib.setApproveFinal(!lib.approveFinal)}>Approve final buttons</MenuItem>
           </Menu>
-          {projectId && project && !embedded && <button className="btn sm" onClick={() => setSharing({ target: { kind: "project", projectId }, label: projectLabel(project) })} title="Share this project"><Share2 size={15} /><span className="hide-sm">Share</span></button>}
+          {projectId && project && !embedded && <button className="btn sm" onClick={() => setSharing({ target: { kind: "project", projectId }, label: projectLabel(project) })} title="Share this project"><Icon name="share" size={16} /><span className="hide-sm">Share</span></button>}
           <Menu align="end" label="Add" trigger={(p) => <button {...p} className="btn primary sm"><Icon name="plus" size={16} />Add</button>}>
-            <MenuItem icon={<ListOrdered size={16} />} onSelect={() => setNewVideo(true)}>New video (gets a number)</MenuItem>
-            <MenuItem icon={<Upload size={16} />} onSelect={() => openUpload({ projectId })}>Upload a video</MenuItem>
+            <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setNewVideo(true)}>New video (gets a number)</MenuItem>
+            <MenuItem icon={<Icon name="upload" size={16} />} onSelect={() => openUpload({ projectId })}>Upload a video</MenuItem>
             <MenuSep />
-            <MenuItem icon={<FolderPlus size={16} />} onSelect={() => openUpload({ newProject: true, client: client && client !== NO_CLIENT ? client : undefined })}>New project</MenuItem>
-            {!projectId && <MenuItem icon={<Building2 size={16} />} onSelect={() => setNewClient(true)}>New client</MenuItem>}
+            <MenuItem icon={<Icon name="folder-plus" size={16} />} onSelect={() => openUpload({ newProject: true, client: client && client !== NO_CLIENT ? client : undefined })}>New project</MenuItem>
+            {!projectId && <MenuItem icon={<Icon name="building" size={16} />} onSelect={() => setNewClient(true)}>New client</MenuItem>}
           </Menu>
         </>
   );
@@ -284,10 +283,10 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
         )}
         {projectId && project && (
           <div style={{ display: "flex", gap: 8, padding: "6px 24px 24px" }}>
-            <button className="btn sm" onClick={() => setSharing({ target: { kind: "project", projectId: project._id }, label: projectLabel(project) })}><Share2 size={14} />Share project</button>
-            <button className="btn sm" onClick={() => sel.start()}><SquareCheck size={14} />Select videos</button>
-            <button className="btn sm" onClick={() => setRenaming(project)}><Pencil size={14} />Rename or set client</button>
-            <button className="btn sm" onClick={() => setDeletingProject(project)}><Trash2 size={14} />Delete project</button>
+            <button className="btn sm" onClick={() => setSharing({ target: { kind: "project", projectId: project._id }, label: projectLabel(project) })}><Icon name="share" size={14} />Share project</button>
+            <button className="btn sm" onClick={() => sel.start()}><Icon name="check" size={14} />Select videos</button>
+            <button className="btn sm" onClick={() => setRenaming(project)}><Icon name="edit" size={14} />Rename or set client</button>
+            <button className="btn sm" onClick={() => setDeletingProject(project)}><Icon name="trash" size={14} />Delete project</button>
           </div>
         )}
       </div>
@@ -297,10 +296,10 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Delete {plural(picked.length, "video")}? <span className="rest">This can't be undone.</span></h2>
-              <button className="icon-btn" onClick={() => setConfirmDelete(false)} aria-label="Close"><X size={18} /></button>
+              <button className="icon-btn" onClick={() => setConfirmDelete(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>{picked.map((x) => x.title).join(", ")} — their {counts(picked)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
-            <div className="dfoot"><button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="btn primary" onClick={() => void deleteSelected()}><Trash2 size={15} />Delete {plural(picked.length, "video")}</button></div>
+            <div className="dfoot"><button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="btn primary" onClick={() => void deleteSelected()}><Icon name="trash" size={16} />Delete {plural(picked.length, "video")}</button></div>
           </div>
         </Modal>
       )}
@@ -337,7 +336,7 @@ function RenameProject({ p, onClose }: { p: Overview["projects"][number]; onClos
       }}>
         <div className="dhead">
           <h2 className="headline">Project details.</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <div className="row2">
           <label className="field"><span className="label">Project name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
@@ -366,7 +365,7 @@ function DeleteProject({ p, vids, onClose, onDone }: { p: Overview["projects"][n
       <div style={{ display: "grid", gap: 18 }}>
         <div className="dhead">
           <h2 className="headline">Delete {projectLabel(p)}? <span className="rest">This can't be undone.</span></h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {counts(vids)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
         {error && <p className="error">{error}</p>}
@@ -375,7 +374,7 @@ function DeleteProject({ p, vids, onClose, onDone }: { p: Overview["projects"][n
           <button className="btn primary" disabled={busy} onClick={async () => {
             setBusy(true);
             try { await del({ projectId: p._id }); onDone(); } catch (e) { setError(errText(e)); setBusy(false); }
-          }}><Trash2 size={15} />{busy ? "Deleting…" : "Delete project"}</button>
+          }}><Icon name="trash" size={16} />{busy ? "Deleting…" : "Delete project"}</button>
         </div>
       </div>
     </Modal>
@@ -401,7 +400,7 @@ function DeleteClient({ client, projects, vids, onClose, onDone }: { client: str
       }}>
         <div className="dhead">
           <h2 className="headline">Delete {client}? <span className="rest">This can't be undone.</span></h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>
           {projects.length
@@ -415,7 +414,7 @@ function DeleteClient({ client, projects, vids, onClose, onDone }: { client: str
         {error && <p className="error">{error}</p>}
         <div className="dfoot">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!ok || busy}><Trash2 size={15} />{busy ? "Deleting…" : "Delete client"}</button>
+          <button type="submit" className="btn primary" disabled={!ok || busy}><Icon name="trash" size={16} />{busy ? "Deleting…" : "Delete client"}</button>
         </div>
       </form>
     </Modal>
@@ -441,13 +440,13 @@ export function NewClient({ onClose, onDone }: { onClose: () => void; onDone: (n
             <span className="eyebrow">Client</span>
             <h2 className="headline">New client. <span className="rest">Add its projects next.</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <label className="field"><span className="label">Client name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Floor Trader" autoFocus /></label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot">
           <button className="btn" type="button" onClick={onClose}>Cancel</button>
-          <button className="btn primary" type="submit" disabled={busy}><Building2 size={15} />{busy ? "Adding…" : "Add client"}</button>
+          <button className="btn primary" type="submit" disabled={busy}><Icon name="building" size={16} />{busy ? "Adding…" : "Add client"}</button>
         </div>
       </form>
     </Modal>

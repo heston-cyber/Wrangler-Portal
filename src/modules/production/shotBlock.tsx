@@ -2,6 +2,7 @@
 // proposals). Frames: builder 1037-22115, the crew's call sheet page (live, tickable) 1037-22495, the PDF 1037-22772.
 // Document-style (paper and ink). Always live where it's read; a PDF prints the list as it stood (pdf.tsx, `snap`).
 import { createContext, useContext } from "react";
+import { Icon } from "../../ui/Icon";
 import { windowOf } from "./shotTime";
 import type { ShotSnap } from "../../../convex/lib/shotList";
 import { blockList } from "../../../convex/lib/shotList";
@@ -35,8 +36,8 @@ export function ShotBlockDoc({ list, snap, boxes, tick, printed }: { list?: Live
               return (
                 <div key={j} className={`cs-shot${on ? " done" : ""}`}>
                   {boxes && (tick && id
-                    ? <button type="button" role="checkbox" aria-checked={on} aria-label={`#${s.number} ${s.text}`} className="cs-box tick" onClick={() => tick.onTick(id, !on)}>{on ? "✓" : ""}</button>
-                    : <span className="cs-box" aria-hidden="true">{on ? "✓" : ""}</span>)}
+                    ? <button type="button" role="checkbox" aria-checked={on} aria-label={`#${s.number} ${s.text}`} className="cs-box tick" onClick={() => tick.onTick(id, !on)}>{on ? <Icon name="check" size={14} style={{ color: "currentColor" }} /> : null}</button>
+                    : <span className="cs-box" aria-hidden="true">{on ? <Icon name="check" size={14} style={{ color: "currentColor" }} /> : null}</span>)}
                   <span className="n">#{s.number}</span>
                   <span className="t">{s.text}{s.note && <span className="sub">{s.note}</span>}</span>
                 </div>

@@ -3,7 +3,6 @@ import { EmptyState } from "../../ui/wp";
 import { useState } from "react";
 import { BrandImg } from "../../ui/BrandImg";
 import { useQuery } from "convex/react";
-import { ArrowUpRight, Link2 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { Sep, TopBar } from "../../shell/Shell";
 import { Icon } from "../../ui/Icon";
@@ -23,7 +22,7 @@ export default function ActivityPage() {
   return (
     <>
       <TopBar right={
-        <Menu align="end" label="Show" trigger={(p) => <button {...p} className="icon-btn" aria-label="Filter activity" title="Filter"><Icon name="menu" size={18} /></button>}>
+        <Menu align="end" label="Show" trigger={(p) => <button {...p} className="icon-btn" aria-label="Filter activity" title="Filter"><Icon name="menu" size={20} /></button>}>
           <MenuLabel>Show</MenuLabel>
           <MenuItem keepOpen checked={show.videos} onSelect={() => setShow({ ...show, videos: !show.videos })}>New videos</MenuItem>
           <MenuItem keepOpen checked={show.versions} onSelect={() => setShow({ ...show, versions: !show.versions })}>New versions</MenuItem>
@@ -56,7 +55,7 @@ export default function ActivityPage() {
                           {e.kind === "opened" ? <>opened the shared link for</> : <>watched</>}
                           {e.kind === "viewed" && e.videoId ? <a className="v" {...linkProps(`/v/${e.videoId}`)}>{e.videoTitle ?? "a video"}</a> : null}
                           {e.kind === "viewed" && <span className="secondary">through the link for</span>}
-                          <a className="v" {...linkProps("/settings/shares")}><Link2 size={14} /> {e.share.label}</a>
+                          <a className="v" {...linkProps("/settings/shares")}><Icon name="link" size={14} /> {e.share.label}</a>
                           <span className="secondary">· shared {e.share.shareKind}</span>
                         </div>
                       </div>
@@ -104,7 +103,7 @@ export default function ActivityPage() {
                                     <span className="dot" style={{ background: n.kind === "frame" ? "var(--mk-frame)" : n.kind === "range" ? "var(--mk-range)" : "var(--mk-video)" }} />
                                     {n.kind === "frame" ? "Frame" : n.kind === "range" ? "Range" : "Note"}
                                   </span>
-                                  <span className="right"><ArrowUpRight size={14} /></span>
+                                  <span className="right"><Icon name="arrow-up-right" size={14} /></span>
                                 </div>
                                 <div className="rbold">
                                   {n.kind === "general" ? "Whole video" : frameTc(n.inFrame!, ver.startTimecode, fps)}

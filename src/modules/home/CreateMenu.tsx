@@ -3,7 +3,7 @@
 // A popup under the button on a computer, the same bottom sheet as the hold menus on a phone (MenuSurface). A team
 // member sees only what their role allows (pathNeeds, the same rule as the side menu); with nothing allowed, no button.
 import { Suspense, lazy, useRef, useState } from "react";
-import { Backpack, ChevronDown, Plus, Repeat, ClipboardList, Clapperboard, FileSignature, FileText, ListChecks, MapPin, NotebookText, Package, Palette, Receipt, ReceiptText, Shapes, SwatchBook, UserPlus } from "lucide-react";
+import { Icon } from "../../ui/Icon";
 import { Button } from "../../ui/wp";
 import { MenuItem, MenuSep, useToast } from "../../ui/kit";
 import { MenuSurface } from "../../ui/hold";
@@ -21,37 +21,37 @@ const I = 16;
 
 // Heston's order, then the rest. `needs` is a path whose access rule decides who sees the item.
 export const CREATE_ITEMS: Item[] = [
-  { key: "invoice", label: "Invoice", icon: <Receipt size={I} />, needs: "/payments/invoices/new", to: "/payments/invoices/new" },
-  { key: "proposal", label: "Proposal", icon: <FileText size={I} />, needs: "/proposals/new", to: "/proposals/new" },
-  { key: "quote", label: "Quote", icon: <ReceiptText size={I} />, needs: "/payments/quotes/new", to: "/payments/quotes/new" },
-  { key: "contract", label: "Contract", icon: <FileSignature size={I} />, needs: "/sign/new", to: "/sign/new" },
-  { key: "shoot", label: "Shoot", icon: <Clapperboard size={I} />, needs: "/production/shoots", dialog: "shoot" },
-  { key: "callsheet", label: "Call sheet", icon: <ClipboardList size={I} />, needs: "/production/call-sheets", to: "/production/call-sheets/new" },
-  { key: "briefing", label: "Briefing", icon: <NotebookText size={I} />, needs: "/vendors/briefings", dialog: "briefing" },
-  { key: "client", label: "Client", icon: <UserPlus size={I} />, needs: "/clients", dialog: "client" },
+  { key: "invoice", label: "Invoice", icon: <Icon name="invoice" size={I} />, needs: "/payments/invoices/new", to: "/payments/invoices/new" },
+  { key: "proposal", label: "Proposal", icon: <Icon name="document" size={I} />, needs: "/proposals/new", to: "/proposals/new" },
+  { key: "quote", label: "Quote", icon: <Icon name="quote" size={I} />, needs: "/payments/quotes/new", to: "/payments/quotes/new" },
+  { key: "contract", label: "Contract", icon: <Icon name="contract" size={I} />, needs: "/sign/new", to: "/sign/new" },
+  { key: "shoot", label: "Shoot", icon: <Icon name="clapper" size={I} />, needs: "/production/shoots", dialog: "shoot" },
+  { key: "callsheet", label: "Call sheet", icon: <Icon name="clipboard" size={I} />, needs: "/production/call-sheets", to: "/production/call-sheets/new" },
+  { key: "briefing", label: "Briefing", icon: <Icon name="note" size={I} />, needs: "/vendors/briefings", dialog: "briefing" },
+  { key: "client", label: "Client", icon: <Icon name="user-plus" size={I} />, needs: "/clients", dialog: "client" },
 ];
 
 // Nov 17 (Heston, 09:33): the Production page's Create: everything that's made inside Production, stage by stage
 // (Creative planning · Pre-pro · Prin-pro · Delivery); a line between stages.
 export const PRODUCTION_CREATE: Item[] = [
-  { key: "doc", label: "Creative doc", icon: <FileText size={I} />, needs: "/creative/docs", to: "/creative/docs?new=1" },
-  { key: "canvas", label: "Canvas", icon: <Shapes size={I} />, needs: "/creative/canvas", to: "/creative/canvas?new=1" },
-  { key: "mood", label: "Mood board", icon: <Palette size={I} />, needs: "/creative/canvas", to: "/creative/canvas?new=mood" },
-  { key: "place", label: "Location", icon: <MapPin size={I} />, needs: "/creative/locations", to: "/creative/locations?new=1" },
-  { key: "kit", label: "Brand kit", icon: <SwatchBook size={I} />, needs: "/creative/kits", to: "/creative/kits?new=1" },
-  { key: "shotlist", label: "Shot list", icon: <ListChecks size={I} />, needs: "/production/shot-lists", to: "/production/shot-lists?new=1", sep: true },
-  { key: "callsheet", label: "Call sheet", icon: <ClipboardList size={I} />, needs: "/production/call-sheets", to: "/production/call-sheets/new" },
-  { key: "briefing", label: "Briefing", icon: <NotebookText size={I} />, needs: "/vendors/briefings", dialog: "briefing" },
-  { key: "shoot", label: "Shoot", icon: <Clapperboard size={I} />, needs: "/production/shoots", dialog: "shoot", sep: true },
-  { key: "packing", label: "Packing list", icon: <Backpack size={I} />, needs: "/production/gear", to: "/production/gear/packing?new=1" },
-  { key: "delivery", label: "Delivery", icon: <Package size={I} />, needs: "/delivery", to: "/delivery?new=1", sep: true },
+  { key: "doc", label: "Creative doc", icon: <Icon name="document" size={I} />, needs: "/creative/docs", to: "/creative/docs?new=1" },
+  { key: "canvas", label: "Canvas", icon: <Icon name="shapes" size={I} />, needs: "/creative/canvas", to: "/creative/canvas?new=1" },
+  { key: "mood", label: "Mood board", icon: <Icon name="creative" size={I} />, needs: "/creative/canvas", to: "/creative/canvas?new=mood" },
+  { key: "place", label: "Location", icon: <Icon name="map-pin" size={I} />, needs: "/creative/locations", to: "/creative/locations?new=1" },
+  { key: "kit", label: "Brand kit", icon: <Icon name="swatch" size={I} />, needs: "/creative/kits", to: "/creative/kits?new=1" },
+  { key: "shotlist", label: "Shot list", icon: <Icon name="shot-list" size={I} />, needs: "/production/shot-lists", to: "/production/shot-lists?new=1", sep: true },
+  { key: "callsheet", label: "Call sheet", icon: <Icon name="clipboard" size={I} />, needs: "/production/call-sheets", to: "/production/call-sheets/new" },
+  { key: "briefing", label: "Briefing", icon: <Icon name="note" size={I} />, needs: "/vendors/briefings", dialog: "briefing" },
+  { key: "shoot", label: "Shoot", icon: <Icon name="clapper" size={I} />, needs: "/production/shoots", dialog: "shoot", sep: true },
+  { key: "packing", label: "Packing list", icon: <Icon name="case" size={I} />, needs: "/production/gear", to: "/production/gear/packing?new=1" },
+  { key: "delivery", label: "Delivery", icon: <Icon name="package" size={I} />, needs: "/delivery", to: "/delivery?new=1", sep: true },
 ];
 
 // Nov 17 (Heston, 11:46): the Payments page's button is Create too: a new invoice, quote or subscription.
 export const PAYMENTS_CREATE: Item[] = [
-  { key: "invoice", label: "Invoice", icon: <Receipt size={I} />, needs: "/payments/invoices/new", to: "/payments/invoices/new" },
-  { key: "quote", label: "Quote", icon: <ReceiptText size={I} />, needs: "/payments/quotes/new", to: "/payments/quotes/new" },
-  { key: "subscription", label: "Subscription", icon: <Repeat size={I} />, needs: "/payments/subscriptions/new", to: "/payments/subscriptions/new" },
+  { key: "invoice", label: "Invoice", icon: <Icon name="invoice" size={I} />, needs: "/payments/invoices/new", to: "/payments/invoices/new" },
+  { key: "quote", label: "Quote", icon: <Icon name="quote" size={I} />, needs: "/payments/quotes/new", to: "/payments/quotes/new" },
+  { key: "subscription", label: "Subscription", icon: <Icon name="repeat" size={I} />, needs: "/payments/subscriptions/new", to: "/payments/subscriptions/new" },
 ];
 
 /** What Create offers this login, how to pick one, and the dialogs it opens (shared by the button and the phone tab bar's
@@ -91,7 +91,7 @@ export function CreateMenu({ items: list = CREATE_ITEMS, label: btnLabel = "Crea
   return (
     <>
       <Button ref={btn} variant="primary" className="create-btn" aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? close() : open())}>
-        {btnLabel === "Create" ? <>Create <ChevronDown size={16} aria-hidden /></> : <><Plus size={16} aria-hidden /> {btnLabel}</>}
+        {btnLabel === "Create" ? <>Create <Icon name="chevron-down" size={16} /></> : <><Icon name="plus" size={16} /> {btnLabel}</>}
       </Button>
       {at && (
         <MenuSurface at={at} onClose={close} label="Create" title="Create">

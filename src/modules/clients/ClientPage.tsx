@@ -73,7 +73,7 @@ function RenameClient({ clientId, current, onClose, show }: { clientId: Id<"clie
             <span className="eyebrow">{current}</span>
             <h2 className="headline">Rename the client.</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Company name" autoFocus />
         <p className="wp-small secondary">Its projects and shares follow. A name another client already has isn't taken.</p>
@@ -108,7 +108,7 @@ function AddPerson({ clientId, client, onClose, show }: { clientId: Id<"clients"
             <span className="eyebrow">{client}</span>
             <h2 className="headline">Add a person.</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoFocus />
         <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" />

@@ -382,7 +382,7 @@ export default function OwnerHome() {
         return (
           <div className="wp-next" role="region" aria-label="What's next">
             <span className="bar" aria-hidden />
-            <Icon name="video" size={22} />
+            <Icon name="video" size={20} />
             <div className="tx"><span className="eyebrow">{c.date === dash.today ? "UP NEXT · TODAY" : "UP NEXT"}</span>
               <strong>{c.client ? `${c.project} · ${c.client}` : c.label}{c.date === dash.today ? " is today" : ""}</strong>
               <span className="meta">{[c.date === dash.today ? null : shootDay(c.date), `Call ${clock(c.call)}`].filter(Boolean).join(" · ")}</span></div>

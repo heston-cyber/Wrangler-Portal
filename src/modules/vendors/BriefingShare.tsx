@@ -66,7 +66,7 @@ export function SendToPicker({ b, value, onChange, disabled }: { b: BriefingInfo
       {err && <p className="error" role="alert">{err}</p>}
       {value.length > 0 && <div className="bf-chips">{value.map((t) => (
         <span key={t.email} className="bf-chip">{t.label}{t.booked ? " · booked" : ""}
-          {!disabled && <button type="button" aria-label={`Remove ${t.label}`} onClick={() => onChange(value.filter((x) => x.email !== t.email))}><Icon name="close" size={12} /></button>}</span>))}</div>}
+          {!disabled && <button type="button" aria-label={`Remove ${t.label}`} onClick={() => onChange(value.filter((x) => x.email !== t.email))}><Icon name="close" size={14} /></button>}</span>))}</div>}
     </div>
   );
 }

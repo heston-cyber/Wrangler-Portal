@@ -79,7 +79,7 @@ export function PlaceDialog({ place, onClose, show, onMade }: { place?: { _id: s
 function PlaceCard({ p }: { p: Places[number] }) {
   return (
     <a className="pl-card glass" {...linkProps(`/creative/locations/${p._id}`)}>
-      <span className="pl-photo">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name="map-pin" size={28} />}</span>
+      <span className="pl-photo">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name="map-pin" size={24} />}</span>
       <span className="pl-body"><b>{p.name}</b><span className="secondary">{p.address || "No address yet"}</span>
         <span className="pl-tags">{p.tags.map((t) => <span key={t} className="pk-chip">{t}</span>)}{p.shoots.length > 0 && <span className="pk-chip on">{p.shoots.length} {p.shoots.length === 1 ? "shoot" : "shoots"}</span>}</span></span>
     </a>
@@ -96,7 +96,7 @@ function MapPlot({ places, onPick }: { places: Places; onPick: (id: string) => v
     <div className="pl-map" role="img" aria-label={`${pts.length} places`}>
       {pts.map((p) => (
         <button key={p._id} type="button" className="pl-pin" title={p.name} style={{ left: `${(pad + (1 - 2 * pad) * ((p.lng! - c) / w)) * 100}%`, top: `${(pad + (1 - 2 * pad) * (1 - (p.lat! - a) / h)) * 100}%` }} onClick={() => onPick(p._id)}>
-          <Icon name="map-pin" size={22} /><span>{p.name}</span>
+          <Icon name="map-pin" size={20} /><span>{p.name}</span>
         </button>
       ))}
     </div>
@@ -158,7 +158,7 @@ function UseForShoot({ placeId, name, onClose, show }: { placeId: string; name: 
         <div className="hm-list">
           {shoots === undefined ? <SkeletonRows n={3} /> : rows.length === 0 ? <p className="secondary hm-none">No upcoming shoots.</p> : rows.map((s) => (
             <button key={s._id} type="button" className="hm-row" onClick={() => void use({ placeId, shootId: s._id as Id<"shoots">, asPlace: true }).then(() => { show("Set as the shoot's place."); onClose(); }, (e) => show(errLine(e)))}>
-              <Icon name="clapper" size={18} /><span className="t"><b>{s.label} · {dayText(s.date)}</b><span className="secondary">Now: {s.location}</span></span>
+              <Icon name="clapper" size={20} /><span className="t"><b>{s.label} · {dayText(s.date)}</b><span className="secondary">Now: {s.location}</span></span>
             </button>
           ))}
         </div>
@@ -275,7 +275,7 @@ export function LocationsTab({ shootId, show }: { shootId: string; show: (t: str
             <div className="hm-list">
               {(all ?? []).filter((p) => !d.places.some((x) => x._id === p._id)).map((p) => (
                 <button key={p._id} type="button" className="hm-row" onClick={() => void use({ placeId: p._id, shootId: shootId as Id<"shoots">, asPlace: false }).then(() => setPicking(false), (e) => show(errLine(e)))}>
-                  <Icon name="map-pin" size={18} /><span className="t"><b>{p.name}</b><span className="secondary">{p.address}</span></span>
+                  <Icon name="map-pin" size={20} /><span className="t"><b>{p.name}</b><span className="secondary">{p.address}</span></span>
                 </button>
               ))}
             </div>

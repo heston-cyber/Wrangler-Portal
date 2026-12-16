@@ -63,13 +63,13 @@ export function AttachDialog({ kind, id, name, hasHome, onClose, show }: { kind:
         <div className="hm-list" role="list">
           {hasHome && (
             <button type="button" className="hm-row" disabled={busy} onClick={() => void go(null, "")}>
-              <Icon name="minus" size={18} /><span className="t"><b>Nothing (on its own)</b><span className="secondary">It waits in Not attached</span></span>
+              <Icon name="minus" size={20} /><span className="t"><b>Nothing (on its own)</b><span className="secondary">It waits in Not attached</span></span>
             </button>
           )}
           {places === undefined ? <SkeletonRows n={3} /> : shown.length === 0 ? <p className="secondary hm-none">Nothing matches.</p>
             : shown.map((p) => (
               <button key={`${p.type}:${p.id}`} type="button" className="hm-row" disabled={busy || !!p.taken} onClick={() => void go({ type: p.type, id: p.id }, p.name)}>
-                <Icon name={TYPE_ICON[p.type] ?? "folder"} size={18} />
+                <Icon name={TYPE_ICON[p.type] ?? "folder"} size={20} />
                 <span className="t"><b>{p.name}</b><span className="secondary">{p.taken ? "One list per day" : p.sub ?? (p.type === "client" ? "Client" : "")}</span></span>
               </button>
             ))}
@@ -129,13 +129,13 @@ export function MoveProjectDialog({ projectId, onClose, show }: { projectId: str
         <div className="hm-list" role="list">
           {info?.clientId && (
             <button type="button" className="hm-row" onClick={() => setTo({ id: null, name: "" })}>
-              <Icon name="minus" size={18} /><span className="t"><b>Nothing (on its own)</b><span className="secondary">Not under a client</span></span>
+              <Icon name="minus" size={20} /><span className="t"><b>Nothing (on its own)</b><span className="secondary">Not under a client</span></span>
             </button>
           )}
           {clients === undefined ? <SkeletonRows n={3} /> : shown.length === 0 ? <p className="secondary hm-none">No clients match.</p>
             : shown.map((c) => (
               <button key={c._id} type="button" className="hm-row" onClick={() => setTo({ id: c._id, name: c.name })}>
-                <Icon name="building" size={18} /><span className="t"><b>{c.name}</b><span className="secondary">Client</span></span>
+                <Icon name="building" size={20} /><span className="t"><b>{c.name}</b><span className="secondary">Client</span></span>
               </button>
             ))}
         </div>
@@ -301,7 +301,7 @@ export default function ProjectsHub() {
               {STAGES.map((st) => { const col = rows.filter((p) => p.stage === st); return (
                 <div key={st} className={`mg-col t-${STAGE_TONE[st]}`} {...dropZone("projects", st)}>
                   <div className="mg-colhead"><i /><b>{board.projects.find((p) => p.stage === st)?.stageName ?? st[0].toUpperCase() + st.slice(1)}</b><span className="n">{col.length}</span></div>
-                  {col.map((p) => <Holdable as="a" key={p._id} id={p._id} spec={specOf(p)} drag={canStage} className={`mg-card${p.done ? " done" : ""}`} {...linkProps(`/projects/${p._id}`)}><span className="top"><Icon name="folder" size={14} /><span className="ttl">{p.label}</span></span><span className="mg-meta">{p.client && <span><Icon name="building" size={12} />{p.client}</span>}{p.deadline && <span><Icon name="flag" size={12} />{day(p.deadline)}</span>}<span><Icon name="attach" size={12} />{plural(p.items, "item")}</span></span></Holdable>)}
+                  {col.map((p) => <Holdable as="a" key={p._id} id={p._id} spec={specOf(p)} drag={canStage} className={`mg-card${p.done ? " done" : ""}`} {...linkProps(`/projects/${p._id}`)}><span className="top"><Icon name="folder" size={14} /><span className="ttl">{p.label}</span></span><span className="mg-meta">{p.client && <span><Icon name="building" size={14} />{p.client}</span>}{p.deadline && <span><Icon name="flag" size={14} />{day(p.deadline)}</span>}<span><Icon name="attach" size={14} />{plural(p.items, "item")}</span></span></Holdable>)}
                 </div>
               ); })}
             </div>
@@ -394,7 +394,7 @@ export function NotAttached() {
           : loose.length === 0 ? <EmptyState icon="attach" title="Everything has a home" body="Shot lists, quotes, briefs and the rest made on their own wait here until you attach them." />
           : byKind.map(([kind, rows]) => (
               <Card key={kind} className="hm-kind" label={KIND[kind].many}>
-                <header className="hm-khead"><Icon name={KIND[kind].icon} size={18} /><b>{KIND[kind].many}</b><span className="secondary">{rows.length}</span></header>
+                <header className="hm-khead"><Icon name={KIND[kind].icon} size={20} /><b>{KIND[kind].many}</b><span className="secondary">{rows.length}</span></header>
                 {rows.map((x) => {
                   const open = KIND[kind].open?.(x.id);
                   return (

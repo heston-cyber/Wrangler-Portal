@@ -21,7 +21,7 @@ function Dialog({ eyebrow, title, body, onClose, children, confirm, busy, onConf
       <div style={{ display: "grid", gap: 20 }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}>{eyebrow && <span className="eyebrow">{eyebrow}</span>}<h2 className="headline">{title}</h2>{body && <p className="secondary" style={{ margin: 0 }}>{body}</p>}</div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         {children}
         <div className="dfoot"><Button variant="ghost" onClick={onClose}>{keep}</Button><Button variant="primary" loading={busy} onClick={onConfirm}>{confirm}</Button></div>

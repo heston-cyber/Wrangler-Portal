@@ -16,7 +16,7 @@ describe("D174 Create menu", () => {
     expect(home).not.toContain("<CreateMenu");
     expect(readFileSync("src/shell/Shell.tsx", "utf8")).toContain('<CreateMenu label="New" />');
     expect(dashboard).not.toContain("New call sheet");
-    expect(menu).toMatch(/\{label\} <ChevronDown|Create <ChevronDown/);
+    expect(menu).toMatch(/Create <Icon name="chevron-down"/);
     expect(menu).toContain('variant="primary"');
   });
 

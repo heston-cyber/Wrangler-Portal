@@ -273,10 +273,10 @@ export function PaymentsSettings({ show }: { show: (m: string) => void }) {
         <div className="panel pay-card">
           <span className="wp-eyebrow">What you get {testTag}</span>
           <ul className="pay-gets">
-            <li><Icon name="invoice" size={18} />Send invoices that clients pay on the invoice page, by card or bank account.</li>
-            <li><Icon name="mail" size={18} />The portal sends each invoice, its reminders and the receipt, in your brand.</li>
-            <li><Icon name="lock" size={18} />Payments go straight to your own Stripe account and pay out to your bank.</li>
-            <li><Icon name="more" size={18} />A Payments section turns on in the sidebar, for you and your clients.</li>
+            <li><Icon name="invoice" size={20} />Send invoices that clients pay on the invoice page, by card or bank account.</li>
+            <li><Icon name="mail" size={20} />The portal sends each invoice, its reminders and the receipt, in your brand.</li>
+            <li><Icon name="lock" size={20} />Payments go straight to your own Stripe account and pay out to your bank.</li>
+            <li><Icon name="more" size={20} />A Payments section turns on in the sidebar, for you and your clients.</li>
           </ul>
           <div className="pay-foot">
             <p className="secondary">You'll finish on Stripe's own pages, then come back here.</p>
@@ -363,7 +363,7 @@ export function PaymentsSettings({ show }: { show: (m: string) => void }) {
                 <h2 className="headline">Disconnect Stripe?</h2>
                 <p className="secondary" style={{ margin: 0 }}>Clients won't be able to pay in the portal until you connect again. Your invoices and payment history stay here, and nothing changes in your Stripe account.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <dl className="pay-rows boxed">
               <dt>Account</dt><dd>{name}</dd>

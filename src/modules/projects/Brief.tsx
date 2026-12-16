@@ -171,7 +171,7 @@ export function ClientBriefPage({ briefId, preview }: { briefId?: string; previe
             <p className="wp-body">{owner} has your answers. You can change them any time before the shoot.</p>
           </div></header>
           <nav className="qz-steps" aria-label="Steps">
-            {[...steps.map((s) => s.title), "Review"].map((t, i) => <span key={t + i} className="qz-stepwrap">{i > 0 && <span className="qz-dash" aria-hidden />}<span className="qz-step done"><span className="n"><Icon name="check" size={12} plain /></span>{t}</span></span>)}
+            {[...steps.map((s) => s.title), "Review"].map((t, i) => <span key={t + i} className="qz-stepwrap">{i > 0 && <span className="qz-dash" aria-hidden />}<span className="qz-step done"><span className="n"><Icon name="check" size={14} plain /></span>{t}</span></span>)}
           </nav>
           <div className="qz-cols">
             <div className="col">
@@ -222,7 +222,7 @@ export function ClientBriefPage({ briefId, preview }: { briefId?: string; previe
           {[...steps.map((s) => s.title), "Review"].map((t, i) => (
             <span key={t + i} className="qz-stepwrap">{i > 0 && <span className="qz-dash" aria-hidden />}
               <button type="button" className={`qz-step${i === step ? " on" : i < step ? " done" : ""}`} aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
-                <span className="n">{i < step ? <Icon name="check" size={12} plain /> : i + 1}</span>{t}
+                <span className="n">{i < step ? <Icon name="check" size={14} plain /> : i + 1}</span>{t}
               </button>
             </span>
           ))}

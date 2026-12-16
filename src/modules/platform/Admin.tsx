@@ -86,7 +86,7 @@ function InviteBusiness({ onClose, show }: { onClose: () => void; show: (m: stri
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <div className="dhead"><div><span className="wp-eyebrow">Platform</span><h2 className="headline">Invite a business.</h2>
           <p className="caption">They get an email to set up their own portal. Free while in beta.</p></div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
         <TextField label="Business name" value={business} onChange={(e) => setBusiness(e.target.value)} maxLength={80} autoFocus required />
         <TextField label="Owner's email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         {other?.inUse && <p className="wp-small secondary" role="status">That email is already in use on WranglerPortal, so it can’t own a new business. Use another address.</p>}

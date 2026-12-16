@@ -30,7 +30,7 @@ function Card({ d, spec }: { d: Deal; spec: ItemSpec }) {
       <span className="sub">{d.project ?? (d.company ? d.title : d.website ? "Website form" : "")}</span>
       <span className="foot">
         <span className="val">{d.valueCents ? money(d.valueCents) : "—"}</span>
-        {d.followUp && <span className={`fu${due ? " due" : ""}`}><Icon name="bell" size={12} />{dateShort(d.followUp).toUpperCase()}</span>}
+        {d.followUp && <span className={`fu${due ? " due" : ""}`}><Icon name="bell" size={14} />{dateShort(d.followUp).toUpperCase()}</span>}
       </span>
     </Holdable>
   );

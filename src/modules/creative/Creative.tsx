@@ -139,7 +139,7 @@ function NewCreativeDoc({ onClose, show }: { onClose: () => void; show: (t: stri
         <div className="hm-list" role="radiogroup" aria-label="Template">
           {DOC_KINDS.map((x) => (
             <button key={x.k} type="button" role="radio" aria-checked={kind === x.k} className={`hm-row${kind === x.k ? " on" : ""}`} onClick={() => setKind(x.k)}>
-              <Icon name={kind === x.k ? "check-circle" : "document"} size={18} /><span className="t"><b>{x.name}</b><span className="secondary">{x.sub}</span></span>
+              <Icon name={kind === x.k ? "check-circle" : "document"} size={20} /><span className="t"><b>{x.name}</b><span className="secondary">{x.sub}</span></span>
             </button>
           ))}
         </div>
@@ -222,8 +222,8 @@ function NewKit({ kits, companies, onClose, show }: { kits: Array<{ _id: string;
         <DialogHeader eyebrow="Creative planning" title="New brand kit" onClose={onClose} />
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Northwind Outfitters brand" autoFocus />
         <div className="hm-list" role="radiogroup" aria-label="Start from">
-          <button type="button" role="radio" aria-checked={from === "blank"} className={`hm-row${from === "blank" ? " on" : ""}`} onClick={() => setFrom("blank")}><Icon name={from === "blank" ? "check-circle" : "plus"} size={18} /><span className="t"><b>Blank</b><span className="secondary">Start empty</span></span></button>
-          <button type="button" role="radio" aria-checked={from === "copy"} className={`hm-row${from === "copy" ? " on" : ""}`} onClick={() => setFrom("copy")} disabled={!kits.length && !companies.length}><Icon name={from === "copy" ? "check-circle" : "layers"} size={18} /><span className="t"><b>A copy of a kit</b><span className="secondary">Its colours, fonts, links and tone words (files and the logo aren't copied)</span></span></button>
+          <button type="button" role="radio" aria-checked={from === "blank"} className={`hm-row${from === "blank" ? " on" : ""}`} onClick={() => setFrom("blank")}><Icon name={from === "blank" ? "check-circle" : "plus"} size={20} /><span className="t"><b>Blank</b><span className="secondary">Start empty</span></span></button>
+          <button type="button" role="radio" aria-checked={from === "copy"} className={`hm-row${from === "copy" ? " on" : ""}`} onClick={() => setFrom("copy")} disabled={!kits.length && !companies.length}><Icon name={from === "copy" ? "check-circle" : "layers"} size={20} /><span className="t"><b>A copy of a kit</b><span className="secondary">Its colours, fonts, links and tone words (files and the logo aren't copied)</span></span></button>
         </div>
         {from === "copy" && <label className="wp-field"><span className="wp-field-label">Copy</span>
           <select className="input" value={src} onChange={(e) => setSrc(e.target.value)}>
@@ -267,7 +267,7 @@ export function KitPage({ kitId }: { kitId: string }) {
           {k.share?.on && <Button size="sm" variant="ghost" onClick={() => void shareKit({ kitId, on: false }).then(() => show("The link is off."), (e) => show(errLine(e)))}>Turn the link off</Button>}
           <Button size="sm" variant="primary" icon="external" onClick={() => void onShare()}>{k.share?.on ? "Copy share link" : "Share link"}</Button>
         </>} />
-        {k.copiedFrom && <div className="wp-notice glass"><Icon name="info" size={18} /><span className="txt">Copied from {k.copiedFrom.name} on {new Date(k.copiedFrom.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Changes here don’t change that kit.</span></div>}
+        {k.copiedFrom && <div className="wp-notice glass"><Icon name="info" size={20} /><span className="txt">Copied from {k.copiedFrom.name} on {new Date(k.copiedFrom.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Changes here don’t change that kit.</span></div>}
         <BrandKitEditor kitId={kitId} show={show} />
         <div className="cr-foot"><button type="button" className="btn ghost danger" onClick={async () => { if (await ask({ title: `Delete ${k.name}?`, body: "Its files go too. A share link to it stops working.", yes: "Delete", danger: true })) { try { await remove({ kitId }); navigate("/creative/kits"); } catch (e) { show(errLine(e)); } } }}>Delete this kit</button></div>
       </div>

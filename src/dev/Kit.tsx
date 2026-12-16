@@ -124,8 +124,8 @@ function Gallery() {
         </Section>
         <Section title="Toast">
           <div style={row}>
-            <div className="toast" style={{ position: "static", transform: "none", animation: "none" }}><Icon name="check-circle" size={18} />Saved</div>
-            <div className="toast error" style={{ position: "static", transform: "none", animation: "none" }}><Icon name="alert" size={18} />Couldn't save</div>
+            <div className="toast" style={{ position: "static", transform: "none", animation: "none" }}><Icon name="check-circle" size={20} />Saved</div>
+            <div className="toast error" style={{ position: "static", transform: "none", animation: "none" }}><Icon name="alert" size={20} />Couldn't save</div>
           </div>
         </Section>
       </div>

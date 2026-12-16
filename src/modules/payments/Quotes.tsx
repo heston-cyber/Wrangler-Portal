@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Trash2 } from "lucide-react";
 import { estimate, formulaPrice, primaryKind, type Rates } from "../../../convex/lib/estimate";
 import { OfferPeopleCard, SendOfferDialog } from "./SendOffer";
 import { Button, ButtonLink, Card, Checkbox, DialogHeader, Divider, EmptyState, ListRow, PageHeader, PillTabs, SectionHead, Segmented, SkeletonRows, StatusChip, TextArea, TextField } from "../../ui/wp";
@@ -72,7 +71,7 @@ export default function QuotesPage() {
               {shown.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "invoice" }} title="None here." /> : shown.map((r, i) => (
                 <div key={r._id} className="wp-rowwrap">{i > 0 && <Divider />}
                   <ListRow className="ilead" lead={{ icon: "invoice" }} to={`/payments/quotes/${r._id}`} title={`${r.number} · ${r.company}`} meta={meta(r)}
-                    menu={r.status === "draft" ? { id: r._id, title: `${r.number} · ${r.company}`, actions: [{ key: "delete", label: "Delete draft", icon: <Trash2 size={16} />, danger: true,
+                    menu={r.status === "draft" ? { id: r._id, title: `${r.number} · ${r.company}`, actions: [{ key: "delete", label: "Delete draft", icon: <Icon name="trash" size={16} />, danger: true,
                       confirm: { title: `Delete ${r.number}?`, body: "The draft quote is deleted. Nothing was sent. This can't be undone.", yes: "Delete" }, run: () => dropQuote({ quoteId: r._id as Id<"quotes"> }), done: "Draft deleted." }] } : undefined}
                     trailing={money(r.totalCents)} chip={<QuoteChip status={r.status as Status} />} chevron />
                 </div>
@@ -443,7 +442,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         </header>
         {s === "sent" && !q.asked?.move && (q.clientId || q.dealId) && ( // D149: sent to anyone with no client, there's nothing to move
           <div className="q-banner">
-            <Icon name="info" size={18} />
+            <Icon name="info" size={20} />
             <span><b>Sent to {sentTo} · {dateShort(q.sentAt ?? q.createdAt)}{viewed}</b><small>Move {company} to Quoted in your pipeline? Nothing moves unless you say so.</small></span>
             <span className="sp" />
             <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void run(() => answerMove({ quoteId: q._id, yes: false }), "Left as it is.")}>No</button>
@@ -452,13 +451,13 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         )}
         {s === "accepted" && q.deal?.quiet && (
           <div className="q-banner">
-            <Icon name="info" size={18} />
+            <Icon name="info" size={20} />
             <span><b>{q.response?.name}{q.response?.company ? `, for ${q.response.company},` : ""} is not a client, so a quiet lead record was made.</b><small>Nothing else moves unless you say so. Move them to Quoted to put them on the pipeline.</small></span>
           </div>
         )}
         {s === "accepted" && !q.asked?.draft && (
           <div className="q-banner success">
-            <Icon name="check-circle" size={18} />
+            <Icon name="check-circle" size={20} />
             <span><b>Accepted by {q.response?.name} · {longMs(q.response?.at ?? 0)}, {new Date(q.response?.at ?? 0).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</b><small>Draft a contract, an invoice, or both from this quote? You check each draft before anything is sent.</small></span>
             <span className="sp" />
             <button type="button" className="btn ghost sm" onClick={() => void run(() => later({ quoteId: q._id, what: "draft" }), "OK. Draft from it any time.")}>Not now</button>
@@ -467,7 +466,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         )}
         {s === "accepted" && q.asked?.draft && !q.asked?.move && (
           <div className="q-banner">
-            <Icon name="info" size={18} />
+            <Icon name="info" size={20} />
             <span><b>Move {company} on your pipeline?</b><small>It was accepted. Nothing moves unless you say so.</small></span><span className="sp" />
             <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void run(() => answerMove({ quoteId: q._id, yes: false }), "Left as it is.")}>No</button>
             <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => answerMove({ quoteId: q._id, yes: true }), `${company} is in Quoted.`)}>Yes, to Quoted</Button>
@@ -475,7 +474,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
         )}
         {s === "declined" && !q.asked?.seen && (
           <div className="q-banner danger">
-            <Icon name="close" size={18} />
+            <Icon name="close" size={20} />
             <span><b>Declined by {q.response?.name} · {longMs(q.response?.at ?? 0)}</b><small>{q.response?.reason ? `“${q.response.reason}”` : "No reason given."}</small></span><span className="sp" />
             <Button size="sm" onClick={() => void run(() => later({ quoteId: q._id, what: "seen" }), "OK.")}>OK</Button>
           </div>

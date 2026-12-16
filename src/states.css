@@ -11,7 +11,7 @@
 .gst-lede { margin: 0 0 8px; font-size: var(--fs-text-small); }
 .gst-group.glass { display: grid; gap: 4px; padding: 18px 20px 10px; border-radius: 20px; box-shadow: none; background-color: rgba(16, 11, 13, .72); }
 .gst-group .wp-eyebrow .n { margin-left: 4px; color: var(--text-secondary); }
-.gst-item { display: flex; align-items: center; gap: 14px; padding: 12px 0; color: var(--text-primary); text-decoration: none; }
+.gst-item { display: flex; align-items: center; gap: 16px; padding: 12px 0; color: var(--text-primary); text-decoration: none; }
 .gst-item + .gst-item { border-top: 1px solid var(--border-hairline); }
 .gst-item > .wp-icon:first-child { color: var(--text-accent); flex: none; }
 .gst-item > .wp-icon:last-child { color: var(--text-accent); flex: none; margin-left: auto; }
@@ -32,7 +32,7 @@
 .cs-read .gst-main.csr { width: 100%; padding: 0; grid-template-columns: minmax(0, 1fr) 320px; }
 .csr-head { grid-column: 1 / -1; display: grid; gap: 4px; }
 .csr-head .wp-h2 { margin: 0; overflow-wrap: anywhere; }
-.csr-whole { display: flex; align-items: center; gap: 12px; width: 100%; }
+.csr-whole { display: flex; align-items: center; gap: 16px; width: 100%; }
 .csr-whole > .wp-icon:first-child { color: var(--text-accent); flex: none; }
 .csr-whole .txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .csr-whole .txt b { font-weight: 500; }
@@ -66,7 +66,7 @@
 .sw-nothing { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 36px 16px; color: var(--text-secondary); font-size: var(--fs-text-small); }
 .sw-nothing b { font-weight: 500; font-size: var(--fs-text-regular); color: var(--text-primary); }
 .sw-more { display: flex; justify-content: center; padding: 12px 0 4px; }
-.sw-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 16px; column-gap: 14px; align-items: center; }
+.sw-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 16px; column-gap: 16px; align-items: center; }
 .sw-item:not(:has(> .chev)) { grid-template-columns: 24px minmax(0, 1fr) auto; }
 .sw-item .ttl { overflow-wrap: anywhere; }
 .sw-item .chev { justify-self: end; }

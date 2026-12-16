@@ -6,7 +6,6 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Trash2 } from "lucide-react";
 import { Button, ButtonLink, Card, Divider, EmptyState, IconButton, ListRow, PageHeader, PillTabs, SectionHead, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, useConfirm, useToast } from "../../ui/kit";
@@ -64,7 +63,7 @@ export default function ProposalsPage() {
               {shown.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "document" }} title="None here." /> : shown.map((r, i) => (
                 <div key={r._id} className="wp-rowwrap">{i > 0 && <Divider />}
                   <ListRow className="ilead" lead={{ icon: "document" }} to={`/proposals/${r._id}`} title={r.title} meta={meta(r)}
-                    menu={r.status === "draft" ? { id: r._id, title: r.title, actions: [{ key: "delete", label: "Delete draft", icon: <Trash2 size={16} />, danger: true,
+                    menu={r.status === "draft" ? { id: r._id, title: r.title, actions: [{ key: "delete", label: "Delete draft", icon: <Icon name="trash" size={16} />, danger: true,
                       confirm: { title: `Delete "${r.title}"?`, body: "The draft is deleted. Nothing was sent. This can't be undone.", yes: "Delete" }, run: () => dropProposal({ proposalId: r._id as Id<"proposals"> }), done: "Draft deleted." }] } : undefined}
                     trailing={r.totalCents == null ? undefined : money(r.totalCents)} chip={<ProposalChip status={r.status} />} chevron />
                 </div>
@@ -120,7 +119,7 @@ export function NewProposal({ clientId, dealId }: { clientId: string | null; dea
           <div className="pr-tgrid">
             {templates.map((t) => (
               <button key={t._id} type="button" className="pr-tcard glass" disabled={!!busy} onClick={() => void start(t._id, t._id)}>
-                <Icon name="folder" size={18} /><b>{t.name}{busy === t._id && <span className="pr-wait"> · opening…</span>}</b>
+                <Icon name="folder" size={20} /><b>{t.name}{busy === t._id && <span className="pr-wait"> · opening…</span>}</b>
                 <span>{t.sections} section{t.sections === 1 ? "" : "s"} · {t.used ? `used ${t.used} time${t.used === 1 ? "" : "s"}` : "new"}</span>
               </button>
             ))}
@@ -178,7 +177,7 @@ export function ProposalTemplates() {
                   meta={`${t.sections} section${t.sections === 1 ? "" : "s"} · ${t.used ? `used ${t.used} time${t.used === 1 ? "" : "s"}` : "new"} · edited ${updatedWord(t.updatedAt)}`}
                   action={<span className="pr-tacts">
                     <Button size="sm" variant="secondary" loading={busy === t._id} onClick={() => void use(t._id)}>Use</Button>
-                    <Menu label={`More for ${t.name}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${t.name}`} {...p}><Icon name="more" size={18} /></button>}>
+                    <Menu label={`More for ${t.name}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${t.name}`} {...p}><Icon name="more" size={20} /></button>}>
                       <MenuItem onSelect={async () => { try { await duplicate({ templateId: t._id }); show("Duplicated"); } catch (e) { show(errText(e)); } }}>Duplicate</MenuItem>
                       <MenuItem danger onSelect={async () => {
                         if (!(await confirm({ title: `Delete "${t.name}"?`, body: "Proposals made from it keep their own copy.", yes: "Delete", danger: true }))) return;

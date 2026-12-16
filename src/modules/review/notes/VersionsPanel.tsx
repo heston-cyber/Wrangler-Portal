@@ -1,7 +1,7 @@
 // The Versions tab: every version of the video, newest first, with what changed and its notes.
 import { useState } from "react";
+import { Icon } from "../../../ui/Icon";
 import { useMutation } from "convex/react";
-import { ArrowUpRight, Ellipsis, Film, Pencil, Trash2, X } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import { navigate } from "../../../lib/router";
@@ -47,9 +47,9 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
         <span className="rlabel">Version {v.number}{v.uploaderName ? ` · ${v.uploaderName}` : ""} · {ago(v.createdAt)}</span>
         <span className="right">
           {current && <span className="viewing">Viewing</span>}
-          {owner && <Menu align="end" label={`Version ${v.number} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`Version ${v.number} options`}><Ellipsis size={15} /></button>}>
-            <MenuItem icon={<Pencil size={16} />} onSelect={() => setEditing(true)}>Edit what changed</MenuItem>
-            <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setConfirming(true)}>Delete version</MenuItem>
+          {owner && <Menu align="end" label={`Version ${v.number} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`Version ${v.number} options`}><Icon name="more" size={16} /></button>}>
+            <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setEditing(true)}>Edit what changed</MenuItem>
+            <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => setConfirming(true)}>Delete version</MenuItem>
           </Menu>}
         </span>
       </div>
@@ -61,7 +61,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
         {v.noteCount > 0 ? <span className="rtag">{v.openCount ? `${v.openCount} open` : "All done"} · {v.noteCount} {v.noteCount === 1 ? "note" : "notes"}</span> : <span className="rtag">No notes</span>}
         {v.fileSize ? <span className="rtag">{sizeText(v.fileSize)}</span> : null}
       </div>
-      <div className="file" title={v.dropboxPath ?? v.fileName}><Film size={14} /><span>{v.dropboxPath ? `Dropbox › ${v.dropboxPath.split("/").filter(Boolean).join(" › ")}` : v.fileName}</span></div>
+      <div className="file" title={v.dropboxPath ?? v.fileName}><Icon name="video" size={14} /><span>{v.dropboxPath ? `Dropbox › ${v.dropboxPath.split("/").filter(Boolean).join(" › ")}` : v.fileName}</span></div>
       {editing ? (
         <textarea className="input" style={{ minHeight: 64, fontSize: 13 }} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)}
           onBlur={() => void commit()}
@@ -77,7 +77,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Delete v{v.number}? <span className="rest">This can't be undone.</span></h2>
-              <button className="icon-btn" onClick={() => setConfirming(false)} aria-label="Close"><X size={18} /></button>
+              <button className="icon-btn" onClick={() => setConfirming(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>
               {v.noteCount ? `Its ${v.noteCount} ${v.noteCount === 1 ? "note" : "notes"}, drawings and transcript are deleted with it.` : "Its transcript is deleted with it."} The other versions keep their numbers, and the original file{v.dropboxPath ? " in Dropbox" : ""} isn't touched.
@@ -88,7 +88,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
                 setBusy(true);
                 try { await remove({ versionId: v._id }); setConfirming(false); if (current) navigate(`/v/${videoId}`); }
                 finally { setBusy(false); }
-              }}><Trash2 size={15} />{busy ? "Deleting…" : `Delete v${v.number}`}</button>
+              }}><Icon name="trash" size={16} />{busy ? "Deleting…" : `Delete v${v.number}`}</button>
             </div>
           </div>
         </Modal>
@@ -96,7 +96,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
       {(v.status === "failed" || !current) && (
         <div className="vf">
           {v.status === "failed" && v.error && <span className="error" style={{ fontSize: 12 }}>{v.error}</span>}
-          {!current && <span className="right"><button className="btn sm" onClick={open}><ArrowUpRight size={14} />View</button></span>}
+          {!current && <span className="right"><button className="btn sm" onClick={open}><Icon name="arrow-up-right" size={14} />View</button></span>}
         </div>
       )}
     </div>

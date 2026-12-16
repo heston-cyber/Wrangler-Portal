@@ -61,7 +61,7 @@ export function PastInvoicesCard({ clientId, name, projects, show }: { clientId:
                 <h2 className="headline">{f.id ? "Change this record" : "Record an invoice from outside the portal"}</h2>
                 <p className="secondary" style={{ margin: 0 }}>A record only. Nothing is made in Stripe, nothing is sent, and {name} never sees it. It counts in their Billed and Paid and in Reports on the day it was paid.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setF(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setF(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <div className="row2">
               <TextField label="Invoice number (if it had one)" value={f.number} maxLength={40} placeholder="LIABRZ8F-0006" onChange={(e) => setF({ ...f, number: e.target.value })} />
@@ -106,7 +106,7 @@ export function PastInvoicesCard({ clientId, name, projects, show }: { clientId:
                 <h2 className="headline">Remove this record?</h2>
                 <p className="secondary" style={{ margin: 0 }}>{removing.number ?? removing.title} ({money(removing.totalCents)}) comes off {name}'s totals and Reports. Nothing in Stripe changes.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setRemoving(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setRemoving(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <div className="dfoot">
               <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>

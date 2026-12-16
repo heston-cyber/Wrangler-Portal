@@ -64,7 +64,7 @@ export default function WillWalkthrough() {
                   <li key={s.key}>
                     <button type="button" aria-current={s.key === step ? "step" : undefined} className={done ? "done" : undefined}
                       disabled={n > reach} onClick={() => go(s.key)}>
-                      <span className="n">{done ? <Icon name="check" size={12} /> : n + 1}</span>{s.title}
+                      <span className="n">{done ? <Icon name="check" size={14} /> : n + 1}</span>{s.title}
                     </button>
                   </li>
                 );
@@ -239,7 +239,7 @@ function Review({ a }: { a: WillAnswers }) {
     {wills.map((w, n) => (
       <section className="will-doc" key={w.title}>
         <button type="button" className="will-doc-h" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
-          <Icon name="document" size={18} /><span>{w.title}</span><span className="sp" /><span className="wp-small secondary">{open === n ? "Hide" : "Read"}</span>
+          <Icon name="document" size={20} /><span>{w.title}</span><span className="sp" /><span className="wp-small secondary">{open === n ? "Hide" : "Read"}</span>
         </button>
         {open === n && <div className="will-text">
           <h3>Last Will and Testament</h3><p className="c">of {w.testator}</p>

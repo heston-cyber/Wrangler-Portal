@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useSignOutAsk } from "../../shell/SignOut";
-import { Copy, Sheet, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { TopBar } from "../../shell/Shell";
@@ -366,7 +365,7 @@ export function KeyLine({ label, value, onCopy }: { label: string; value: string
       <span className="rlabel">{label}</span>
       <div className="kv">
         <code className="mono" onClick={(e) => { const r = document.createRange(); r.selectNodeContents(e.currentTarget); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); }}>{value}</code>
-        <button className="icon-btn" onClick={() => onCopy(value)} aria-label={`Copy: ${label}`} title="Copy"><Copy size={15} /></button>
+        <button className="icon-btn" onClick={() => onCopy(value)} aria-label={`Copy: ${label}`} title="Copy"><Icon name="copy" size={16} /></button>
       </div>
     </div>
   );
@@ -397,7 +396,7 @@ function SheetCopy({ show }: { show: (m: string) => void }) {
           </span>
           <span className="pr">
             {status && <button className="btn sm" onClick={async () => { await removeKey({}); show("Sheet key removed. The sheet stops refreshing."); }}>Turn off</button>}
-            <button className="btn primary sm" disabled={busy} onClick={() => void make()}><Sheet size={15} />{busy ? "Making…" : status ? "New key and script" : "Set up the sheet"}</button>
+            <button className="btn primary sm" disabled={busy} onClick={() => void make()}><Icon name="table" size={16} />{busy ? "Making…" : status ? "New key and script" : "Set up the sheet"}</button>
           </span>
         </div>
       </div>
@@ -406,7 +405,7 @@ function SheetCopy({ show }: { show: (m: string) => void }) {
           <div style={{ display: "grid", gap: 16 }}>
             <div className="dhead">
               <h2 className="headline">Your sheet script. <span className="rest">Its key is inside. Copy it now; it won't be shown again.</span></h2>
-              <button className="icon-btn" onClick={() => setScript(null)} aria-label="Close"><X size={18} /></button>
+              <button className="icon-btn" onClick={() => setScript(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <ol className="steps">
               <li>Make a Google Sheet (<b>sheets.new</b>) and name it <b>Wrangler Review Register</b>.</li>
@@ -421,7 +420,7 @@ function SheetCopy({ show }: { show: (m: string) => void }) {
             <p className="caption secondary" style={{ margin: 0 }}>Keep the script out of chats and email. The key only reads the register, and you can turn it off here any time. Making a new key stops the old one.</p>
             <div className="dfoot">
               <button className="btn" onClick={() => setScript(null)}>Done</button>
-              <button className="btn primary" onClick={() => void copy(script, show, "Script copied")}><Copy size={15} />Copy script</button>
+              <button className="btn primary" onClick={() => void copy(script, show, "Script copied")}><Icon name="copy" size={16} />Copy script</button>
             </div>
           </div>
         </Modal>

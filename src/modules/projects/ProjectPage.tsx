@@ -55,7 +55,7 @@ function MoveStage({ page, to, post: post0, onClose, show }: { page: Page; to: S
             <h2 className="headline">Move to {stageName(to)}?</h2>
             <p className="secondary" style={{ margin: 0 }}>{page.client ? `${client} sees the new stage on the project page.` : "This project has no client yet."}</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         {page.client && <Checkbox checked={post} onChange={setPost} label={`Post it to ${client}'s Inbox`} hint={`"Stage moved to ${stageName(to)}"`} />}
         {post && <TextArea label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={400} placeholder="Final files are next. The final invoice comes with them." />}
@@ -95,7 +95,7 @@ function RoundsDialog({ page, onClose, show }: { page: Page; onClose: () => void
             <h2 className="headline">Rounds included.</h2>
             <p className="secondary" style={{ margin: 0 }}>{page.rounds.businessOff ? "Rounds are off for your whole business (Settings › Business)." : `Each version is a round. Starts from ${fromName}.`}</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <Segmented label="Rounds" value={mode} onChange={setMode} items={[{ key: "inherit", label: `Use ${page.rounds.client !== null ? "client" : "business"} setting (${inheritedText})` }, { key: "custom", label: "Custom" }, { key: "off", label: "Off" }]} />
         {mode === "custom" && <TextField label="Rounds per video" type="number" min={1} max={20} value={n} onChange={(e) => setN(e.target.value)} autoFocus />}
@@ -126,7 +126,7 @@ function NextStepDialog({ page, onClose, show }: { page: Page; onClose: () => vo
             <h2 className="headline">Next step.</h2>
             <p className="secondary" style={{ margin: 0 }}>{page.client ? `${page.client.name} sees it on their project page.` : "Shown on the project page."}</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <TextField label="Next step" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder="Notes on Harbor Coffee 30s v2 by Nov 4." autoFocus />
         {error && <p className="error" role="alert">{error}</p>}
@@ -156,7 +156,7 @@ function KeyDatesDialog({ page, onClose, show }: { page: Page; onClose: () => vo
             <h2 className="headline">Key dates.</h2>
             <p className="secondary" style={{ margin: 0 }}>Shown on the project page, in date order. Leave a date empty to drop it.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <div className="pj-dates">
           {rows.map((r, i) => (
@@ -202,7 +202,7 @@ function AddFiles({ page, onClose, show }: { page: Page; onClose: () => void; sh
             <h2 className="headline">Add final files.</h2>
             <p className="secondary" style={{ margin: 0 }}>{page.client?.name ?? "The client"} can download them once the final files are unlocked.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <section className="pj-addsec">
           <span className="wp-eyebrow">From Dropbox</span>
@@ -335,7 +335,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
       <TopBar right={<>
         <Button size="sm" variant="ghost" icon="users" onClick={() => setDialog("share")}>Share</Button>
         {page.client && <ButtonLink size="sm" variant="ghost" icon="mail" to={`/sent/new?client=${page.client._id}`}>Post a note</ButtonLink>}
-        <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Project options"><Icon name="more" size={18} /></button>}>
+        <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Project options"><Icon name="more" size={20} /></button>}>
           <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setDialog("dates")}>Key dates…</MenuItem>
           <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setDialog("rounds")}>Rounds included…</MenuItem>
           <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setDialog("next")}>Next step…</MenuItem>
