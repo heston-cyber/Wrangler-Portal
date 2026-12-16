@@ -201,15 +201,15 @@ describe("H1 Dropbox script against a stand-in", () => {
 
       expect((await run("list", "/convex/prod")).out.trim()).toBe("[]"); // no copies yet is not an error
 
-      // H1-T9: the practice switch sends even a small copy as a session in 4 MiB pieces (start, append, finish)
+      // H1-T9: the practice switch sends even a small copy as a session in 1 MiB pieces (start, append, finish)
       const mid = join(dir, "mid"); writeFileSync(mid, bytes(BLOCK + 100)); // under the stand-in's limit: one go without the switch
       extraEnv = { DROPBOX_FORCE_SESSION: "1" };
       const forced = await run("upload", mid, "/convex/dev", "2026-12-16.zip.enc");
       extraEnv = {};
       expect(forced.code, forced.out).toBe(0);
-      expect(forced.out).toMatch(/sent in 2 pieces · size and fingerprint checked/);
+      expect(forced.out).toMatch(/sent in 5 pieces · size and fingerprint checked/); // four of 1 MiB and one of 100 bytes
       expect(sessions.size).toBe(2);
-      expect(appends).toBe(1 + 1); // the big file went as two pieces (one append); this one adds its own
+      expect(appends).toBe(1 + 4); // the big file went as two pieces (one append); this one adds four
       expect(files.get("/convex/dev/2026-12-16.zip.enc")?.length).toBe(BLOCK + 100);
 
       corrupt = true; // Dropbox stores something else: the fingerprint check must catch it

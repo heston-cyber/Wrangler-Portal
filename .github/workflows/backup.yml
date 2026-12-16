@@ -100,7 +100,7 @@ jobs:
             [ "$KEEP" -ge 1 ] || { echo "keep must be a whole number of at least 1"; exit 1; }
           fi
           echo "keep: $KEEP"
-          # H1-T9, practice copies only: the Dropbox copy goes up as a session in 4 MiB pieces, the path a large copy takes.
+          # H1-T9, practice copies only: the Dropbox copy goes up as a session in 1 MiB pieces, the path a large copy takes.
           unset DROPBOX_FORCE_SESSION
           if [ "$TARGET" = "dev" ] && [ "${SESSION_INPUT:-false}" = "true" ]; then export DROPBOX_FORCE_SESSION=1; echo "test: Dropbox copy sent in pieces"; fi
           if [ -n "${DROPBOX_APP_KEY:-}" ]; then

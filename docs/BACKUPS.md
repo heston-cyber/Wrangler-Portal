@@ -13,7 +13,7 @@
 - Convex's own dashboard backups still work as before: two at a time on the Starter plan, kept 7 days.
 
 ## Running one by hand
-GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live). For practice copies only, **keep** can be set lower to test the clean-up; live always keeps 12. Also for practice copies only, **session_test** sends the Dropbox copy in 4 MiB pieces, the way a copy over 140 MB goes, so that path is proven long before a live copy is that large.
+GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live). For practice copies only, **keep** can be set lower to test the clean-up; live always keeps 12. Also for practice copies only, **session_test** sends the Dropbox copy in 1 MiB pieces, the way a copy over 140 MB goes, so that path is proven long before a live copy is that large.
 
 ## Setting up Dropbox (once)
 1. dropbox.com/developers/apps › **Create app** › Scoped access › **App folder** › name it `Wrangler Portal Backups`.

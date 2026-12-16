@@ -21,11 +21,12 @@ const AUTH = BASE ?? "https://api.dropbox.com";
 const API = BASE ?? "https://api.dropboxapi.com";
 const CONTENT = BASE ?? "https://content.dropboxapi.com";
 // files/upload takes up to 150 MB; above this, an upload session. Lowered only with the local stand-in.
-// DROPBOX_FORCE_SESSION=1 (backup.yml sets it for a practice run only, H1-T9) sends any copy as a session in 4 MiB
-// pieces, so the large-file path meets real Dropbox long before a live copy grows past the limit.
+// DROPBOX_FORCE_SESSION=1 (backup.yml sets it for a practice run only, H1-T9) sends any copy as a session in 1 MiB
+// pieces, so the large-file path meets real Dropbox long before a live copy grows past the limit. (1 MiB because a
+// practice copy is about 2.5 MB: at 4 MiB it would go as one piece and never reach "append".)
 const FORCE_SESSION = process.env.DROPBOX_FORCE_SESSION === "1";
 const SINGLE_MAX = FORCE_SESSION ? 0 : BASE && process.env.DROPBOX_TEST_SINGLE_MAX ? Number(process.env.DROPBOX_TEST_SINGLE_MAX) : 140 * 1024 * 1024;
-const CHUNK = FORCE_SESSION ? BLOCK : 8 * BLOCK; // 32 MiB; session chunks must be multiples of 4 MiB
+const CHUNK = FORCE_SESSION ? BLOCK / 4 : 8 * BLOCK; // 32 MiB, a multiple of Dropbox's 4 MiB block; 1 MiB for the test switch
 
 function fail(msg) {
   console.error(`Dropbox: ${msg}`);
