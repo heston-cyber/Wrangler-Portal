@@ -63,6 +63,27 @@ login. It's emptied at the end of the run.
 
 **Last drill:** Dec 16, 2026 · Dropbox (run 49851488558) and Bunny (run 49852481526) · 145 tables · 4,338 records · 65 stored files · fetch 2 s, decrypt 1 s, restore 50 s, compare 4 s, empty 7 s.
 
+## Changing the passphrase: re-lock every copy (Dec 16, 2026)
+Nobody held a copy of the first `BACKUP_PASSPHRASE`, so Heston chose a new one he keeps, with every old copy re-locked
+(`.github/workflows/backup-relock.yml`, run by hand from `main`; the work is in `scripts/backup/relock.sh`).
+1. Heston makes a new passphrase in his password manager (32+ random characters), saves it, and adds it in GitHub as a
+   new secret `BACKUP_PASSPHRASE_NEW`. `BACKUP_PASSPHRASE` stays as it is.
+2. Run **Re-lock backups with the new passphrase** with *dry run* ticked. It lists every copy in both homes as
+   "would re-lock" or "already new", replaces nothing, and uploads one proof copy (the newest practice copy, locked
+   with the new passphrase) to Dropbox › Apps › Wrangler Portal Backups › convex › relock-proof.
+3. Heston downloads the proof and opens it on his Mac with his saved passphrase (the openssl line under Restoring, then
+   `unzip -t`). This proves what he saved is what GitHub holds.
+4. Run it again with *dry run* off and *I opened the proof copy* ticked. It first checks the proof copy is still in
+   Dropbox and opens with the new passphrase (so the secret can't have changed since step 3); without that it replaces
+   nothing. Each copy is then re-locked, uploaded over the same name one home at a time, downloaded again, compared
+   byte for byte and opened with the new passphrase. If that check fails, the original is put back and the run fails.
+   A copy that opens with neither passphrase is left as it is and fails the run. Rerunning is safe: copies already
+   re-locked are skipped. At the end, with nothing failed, the proof folder is removed.
+5. Straight away, with nothing merged to `main` and no backup run in between (either would make a copy with the old passphrase; the weekly one starts Sundays 3:43 am): Heston
+   pastes the new passphrase into `BACKUP_PASSPHRASE` (Update) and deletes `BACKUP_PASSPHRASE_NEW`.
+6. Run it once more with *dry run* ticked: with no `BACKUP_PASSPHRASE_NEW` it only checks that every copy opens with
+   `BACKUP_PASSPHRASE` ("opens"). Then a Restore drill from Dropbox.
+
 ## After restoring a live copy onto dev: clear the W-9s (required)
 A live backup holds vendors' real W-9s (tax forms with names, addresses and tax ID numbers). Restored onto dev, they would show on the preview, which is less protected than live. So, every time a live copy goes onto dev, before anyone opens the preview:
 1. **Once only:** in the Convex dashboard, open the **development** deployment › Settings › Environment variables and add `W9_STRIP_OK` with that deployment's own name as the value (the first part of its address, `<name>.convex.cloud`). **Never add it to live:** Deploy refuses to ship while live has it.

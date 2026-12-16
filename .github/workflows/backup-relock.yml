@@ -1,0 +1,60 @@
+name: Re-lock backups with the new passphrase
+
+# Dec 16, 2026 (Heston's choice: "New one, re-lock old copies"). Nobody holds a copy of the old BACKUP_PASSPHRASE, so
+# Heston made a new one, kept in his password manager and pasted as BACKUP_PASSPHRASE_NEW. This re-locks every copy in
+# both homes with it, so the whole history opens with the passphrase he holds. Started by hand only, from main.
+#   1. dry_run (default): reports what it would do and uploads ONE proof copy (the newest practice copy, locked with the
+#      new passphrase) to Dropbox /convex/relock-proof. Heston opens it on his Mac with his saved passphrase.
+#   2. dry_run off + confirm_proof_opened: re-locks for real; rerun reports every copy "already new".
+#   3. Heston pastes the new passphrase into BACKUP_PASSPHRASE and deletes BACKUP_PASSPHRASE_NEW; a dry run then only
+#      checks every copy opens with BACKUP_PASSPHRASE. Then a Restore drill.
+# Between step 2 and step 3, merge nothing to main and start no backup: a copy made then would be locked with the old
+# passphrase, which is about to be replaced. How it works: scripts/backup/relock.sh. Logs: dates, sizes, results only.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: replace nothing, upload only the proof copy"
+        required: false
+        default: true
+        type: boolean
+      confirm_proof_opened:
+        description: "Real run only: I opened the proof copy on my Mac with my saved passphrase"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup # never while a backup, freshness check or drill runs
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  relock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Only from main
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Runs only from main"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Re-lock
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONFIRM_PROOF: ${{ inputs.confirm_proof_opened }}
+          ZONE: ${{ secrets.BUNNY_BACKUP_ZONE }}
+          ZONE_PASSWORD: ${{ secrets.BUNNY_BACKUP_PASSWORD }}
+          HOST: ${{ secrets.BUNNY_BACKUP_HOST }}
+          OLD: ${{ secrets.BACKUP_PASSPHRASE }}
+          NEW: ${{ secrets.BACKUP_PASSPHRASE_NEW }}
+          DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+        run: bash scripts/backup/relock.sh
+      - name: Clear temporary files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/relock*
