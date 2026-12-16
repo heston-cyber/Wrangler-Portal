@@ -1,3 +1,4 @@
+import { setSentryUser } from "./lib/sentry";
 import { useDeviceCheckIn } from "./modules/security/Security";
 import { NotificationsPage } from "./modules/bell/Bell";
 import { ConfirmPage } from "./modules/connector/Confirm";
@@ -203,6 +204,7 @@ export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  useEffect(() => { if (!isLoading && !isAuthenticated) setSentryUser(null); }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
   if (Kit && path.startsWith("/__kit")) return <Suspense fallback={<Loading />}><Kit /></Suspense>;
@@ -331,6 +333,7 @@ function LockedOut({ onSignOut, ended }: { onSignOut: () => void; ended?: boolea
 
 function SignedIn() {
   const me = useQuery(api.users.me);
+  useEffect(() => { setSentryUser(me ? String(me.id) : null); }, [me?.id]); // H3: the error reports carry the account id only
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
   const { signOut } = useAuthActions();

@@ -1,11 +1,26 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { resolve } from "node:path";
 
+// H3 (Dec 16): source maps are made only when SENTRY_AUTH_TOKEN is set (the live and preview builds), uploaded to
+// Sentry, then deleted from dist: the repo and the site are public, so no .map file may be deployed (the workflows fail
+// if one is left). The token is read here from the build step's environment, never put into VITE_* or the bundle.
+const token = process.env.SENTRY_AUTH_TOKEN;
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    ...(token ? [sentryVitePlugin({
+      org: "wrangler-productions", project: "portal-web", authToken: token,
+      release: { name: process.env.VITE_SENTRY_RELEASE },
+      sourcemaps: { delete: true }, // every map is removed from dist, also when the upload fails
+      telemetry: false,
+    })] : []),
+  ],
   base: "/",
   build: {
+    sourcemap: token ? "hidden" : false,
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
