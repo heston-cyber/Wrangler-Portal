@@ -20,7 +20,7 @@ const ROUTE_WORD = /^[a-z][a-z-]{0,14}$/;
  *  segment that isn't a short route word is `:id` (sign-host links with no prefix, Bunny directory tokens, stored-file ids,
  *  record ids); a segment holding = & @ % is `:token`. A value with white space isn't an address: it gets the text rules. */
 export function scrubUrl(input: unknown): string {
-  const raw = String(input ?? "");
+  const raw = String(input ?? "").replace(/\\/g, "/"); // a browser reads "\" in a web address as "/"
   if (/\s/.test(raw)) return scrubText(raw);
   const m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)?([^?#]*)/i.exec(raw);
   const origin = (m?.[1] ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1"); // no user:password@
@@ -58,6 +58,12 @@ function cutConvexValues(s: string): string {
   return i < 0 ? s : s.slice(0, i).trimEnd() + "\n…";
 }
 
+/** A ConvexError's own value is written for people and can name them: keep only the "[CONVEX M(module:function)]" head. */
+function convexHead(v: unknown): string {
+  const m = /^\[CONVEX [A-Z]\([^)\s]{1,80}\)\]/.exec(String(v ?? ""));
+  return m ? `${m[0]} …` : "…";
+}
+
 /** Text rules for any string that came from the app or the page. */
 export function scrubText(input: unknown): string {
   return maskDigits(maskText(cutConvexValues(String(input ?? ""))));
@@ -69,7 +75,7 @@ function deep(v: unknown, depth = 0): unknown {
   if (depth > 8) return "…";
   if (typeof v === "string") return /^https?:\/\/|^\//.test(v) && !/\s/.test(v) ? scrubUrl(v) : scrubText(v);
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => deep(x, depth + 1));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, deep(x, depth + 1)]));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [scrubText(k), deep(x, depth + 1)]));
   return v;
 }
 
@@ -108,7 +114,7 @@ export function scrub(event: Obj): Obj {
       ...e.exception,
       values: e.exception.values.map((x: Obj) => ({
         ...x,
-        value: x.value === undefined ? undefined : x.type === "ConvexError" ? "…" : scrubText(x.value), // a ConvexError's text is for people, and can name them
+        value: x.value === undefined ? undefined : x.type === "ConvexError" ? convexHead(x.value) : scrubText(x.value), // a ConvexError's text is for people, and can name them
         stacktrace: x.stacktrace ? { ...x.stacktrace, frames: (x.stacktrace.frames ?? []).map((f: Obj) => ({ ...f, abs_path: f.abs_path ? scrubFileUrl(f.abs_path) : f.abs_path, filename: f.filename ? scrubFileUrl(f.filename) : f.filename, vars: undefined, pre_context: undefined, context_line: undefined, post_context: undefined })) } : undefined,
         mechanism: x.mechanism ? { ...x.mechanism, data: undefined } : undefined,
       })),
