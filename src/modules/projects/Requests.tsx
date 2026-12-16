@@ -222,7 +222,7 @@ export function ClientRequestPage({ requestId }: { requestId: string }) {
                 {d.open && (total === 0 || shown.length > 0) && (
                   <label className={`rq-drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
                     <input ref={input} type="file" multiple hidden onChange={(e) => add(e.target.files)} />
-                    <Icon name="upload" size={18} /><span>Drag files here, or <span className="lnk">browse</span></span>
+                    <Icon name="upload" size={20} /><span>Drag files here, or <span className="lnk">browse</span></span>
                   </label>
                 )}
                 {d.open && (total === 0 || shown.length > 0) && <p className="wp-small secondary">Up to 2 GB a file: images, video, audio, PDFs, fonts and zips. They go straight to the project folder at {d.business}.</p>}

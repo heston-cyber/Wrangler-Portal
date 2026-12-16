@@ -27,7 +27,7 @@ function Landing({ title, sub, cards, action, children, flat }: { title: string;
         <div className={flat ? "land-grid" : "land-links"}>
           {shown.map((c) => (
             <a key={c.to} className={flat ? "land-card" : "land-link"} {...linkProps(c.to)}>
-              <span className="ic"><Icon name={c.icon} size={flat ? 20 : 18} /></span>
+              <span className="ic"><Icon name={c.icon} size={20} /></span>
               <span className="tt">{c.title}{c.soon && <span className="wp-soon">Soon</span>}</span>
               {!flat && <Icon name="chevron-right" size={14} />}
               {flat && <span className="ln">{c.line}</span>}

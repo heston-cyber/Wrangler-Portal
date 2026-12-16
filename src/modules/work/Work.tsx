@@ -94,7 +94,7 @@ export function TodoLists() {
   const row = (i: Item) => (
     <Holdable key={i.id} id={i.id} spec={itemSpec(i)} drag={canMove} className={`td-item${i.done ? " done" : ""}`}>
       <RoundTick done={i.done} label={i.text} onToggle={() => patch(i.id, { done: !i.done })} />
-      <span className="t">{i.text}{i.due && <span className={`due${!i.done && i.due < today ? " late" : i.due === today ? " today" : ""}`}><Icon name="calendar" size={12} />{dayLabel(i.due, today)}</span>}</span>
+      <span className="t">{i.text}{i.due && <span className={`due${!i.done && i.due < today ? " late" : i.due === today ? " today" : ""}`}><Icon name="calendar" size={14} />{dayLabel(i.due, today)}</span>}</span>
       {!i.done && <button type="button" className="td-conv" onClick={() => convert(i)}>Convert to task</button>}
       <Menu label="Item options" align="end" trigger={(p) => <button type="button" className="td-more" aria-label={`Options: ${i.text}`} {...p}><Icon name="more" size={16} /></button>}>
         <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => convert(i)}>Convert to task</MenuItem>
@@ -129,7 +129,7 @@ export function TodoLists() {
               <header className="td-head">
                 <h2>{open.name}</h2><span className="sp" />
                 {open.home ? <a className="td-home" {...linkProps(homeLink(open.home))}><Icon name={open.home.type === "shoot" ? "camera" : open.home.type === "client" ? "building" : open.home.type === "lead" ? "funnel" : "folder"} size={14} /><span>{open.home.name}</span></a> : null}
-                <Menu label="List options" align="end" trigger={(p) => <button type="button" className="td-more on" aria-label="List options" {...p}><Icon name="more" size={18} /></button>}>
+                <Menu label="List options" align="end" trigger={(p) => <button type="button" className="td-more on" aria-label="List options" {...p}><Icon name="more" size={20} /></button>}>
                   <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setRenaming(open.name)}>Rename</MenuItem>
                   <MenuItem icon={<Icon name="attach" size={16} />} onSelect={() => setMoving(true)}>{open.home ? "Move to…" : "Link to a project or client"}</MenuItem>
                   <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => void dup({ listId: open._id }).then((id) => setOpenId(id), (e) => show(errLine(e)))}>Duplicate</MenuItem>
@@ -229,7 +229,7 @@ function TemplateEditor({ tpl, onCancel, onSave }: { tpl: { _id?: string; name: 
                   </select></span>
                 <input className="input sm" value={i.role} onChange={(e) => up(i.id, { role: e.target.value })} placeholder="Role" aria-label="Who (a role)" list="wk-roles" />
                 <select className="input sm" value={i.audience} onChange={(e) => up(i.id, { audience: e.target.value as "team" })} aria-label="Who sees it"><option value="team">Only the team</option><option value="client">For the client</option><option value="vendor">For a vendor</option></select>
-                <button className="icon-btn sm" aria-label="Remove" onClick={() => setItems(items.filter((x) => x.id !== i.id))}><Icon name="close" size={12} /></button>
+                <button className="icon-btn sm" aria-label="Remove" onClick={() => setItems(items.filter((x) => x.id !== i.id))}><Icon name="close" size={14} /></button>
               </div>
             ))}
             <button type="button" className="rt-add" onClick={() => addIn(s.k)}><Icon name="plus" size={14} />Add a task</button>

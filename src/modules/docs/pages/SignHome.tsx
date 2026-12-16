@@ -60,7 +60,7 @@ export default function SignHome() {
                       <td className="hide-sm">{d.signers.filter(Boolean).join(", ") || "—"}</td>
                       <td><StatusChip status={d.status} /></td>
                       <td className="hide-sm" title={central(d.updatedAt)}>{shortWhen(d.updatedAt)}</td>
-                      <td className="ws-more"><button className="icon-btn bare sm" aria-label={`Actions for ${d.label === "—" ? d.title : d.label}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ doc: md(d), x: r.right - 200, y: r.bottom + 4 }); }}><Icon name="more" size={18} /></button></td>
+                      <td className="ws-more"><button className="icon-btn bare sm" aria-label={`Actions for ${d.label === "—" ? d.title : d.label}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ doc: md(d), x: r.right - 200, y: r.bottom + 4 }); }}><Icon name="more" size={20} /></button></td>
                     </DocRow>
                   ))}
                 </tbody>

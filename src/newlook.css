@@ -354,7 +354,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 }
 
 /* Phase 9 step 4A: Dashboard — the What's next card, tiles, tables */
-.wp-next { position: relative; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 22px; margin: 0; border-radius: var(--radius-card); background: var(--surface-block); color: var(--text-primary); }
+.wp-next { position: relative; display: flex; align-items: center; gap: 16px; padding: 14px 16px 14px 22px; margin: 0; border-radius: var(--radius-card); background: var(--surface-block); color: var(--text-primary); }
 .wp-next .bar { position: absolute; left: 12px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--accent); }
 .wp-next > .wp-icon { color: var(--text-accent); flex: 0 0 auto; }
 .wp-next .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -508,7 +508,7 @@ a.wp-row:hover, button.wp-row:hover, .wp-row.hover { background: var(--surface-b
 .wp-tabbar { border-radius: 22px; }
 .dialog .eyebrow { color: var(--text-accent); font: 500 12px/16px var(--font-body); letter-spacing: .04em; text-transform: uppercase; }
 .dialog .headline { font-family: var(--font-body); font-weight: 700; }
-.dialog .dhead > .icon-btn .lucide { color: var(--text-secondary); }
+.dialog .dhead > .icon-btn .wp-icon { color: var(--text-secondary); }
 .dialog .btn.danger, .dialog .btn.danger:hover:not(:disabled) { background: var(--accent); border-color: transparent; color: var(--on-accent); box-shadow: none; }
 .dialog .dfoot .btn:not(.ghost):not(.primary):not(.danger) { background: transparent; }
 .dialog .input.sm { border-radius: 10px; height: 36px; }
@@ -611,6 +611,8 @@ textarea.input { height: auto; }
 .dialog .input.sm, .dialog .input { height: var(--control-lg); } .dialog textarea.input, .dialog textarea.input.sm { height: auto; }
 /* Settings: the rows sit on the page with hairlines between them, no box (frame "Settings · Account") */
 .wp-setbody .panel { border-radius: 0; box-shadow: none; background: none; overflow: visible; }
+/* phones: a page's buttons in the top bar wrap onto a second line instead of running off the right edge (icon pass, Dec 16: New invoice at 375 lost Send) */
+@media (max-width: 820px) { .wp-shell:not(.overlay) .main > .topbar .right { max-width: 100%; min-width: 0; flex-wrap: wrap; } }
 /* the top bar: the trail keeps its words; Search gives way first */
 @media (min-width: 821px) {
   /* Search folds down to its icon before the trail loses a word */
@@ -637,7 +639,7 @@ textarea.input { height: auto; }
 .cv-tbtn { color: var(--text-secondary); border-radius: 8px; }
 .cv-tbtn.on { background: var(--accent-tint); color: var(--text-accent); box-shadow: none; }
 .cv-tbtn i, .cv-tbtn.on i { color: var(--text-faint); }
-.cv-dd .lucide { color: var(--text-secondary); }
+.cv-dd .wp-icon { color: var(--text-secondary); }
 .cv-dd kbd, .cv-dd .kbd { color: var(--text-secondary); }
 .cv-panel h4 { font: 500 11px/14px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
 .cv-opt { border-radius: 999px; background: var(--surface-float); box-shadow: inset 0 0 0 1px var(--border-hairline); color: var(--text-primary); }
@@ -805,19 +807,18 @@ textarea.input { height: auto; }
 /* ---------- Dec 6: icons as the Canvas tools and S9 draw them ----------
    Grey everywhere. Red only for the current or picked one, a red link's own arrow, the play button, a spinner, and warnings.
    (The Oct 20 "signal red for icons" rule in styles.css is the old look.) */
-.lucide { color: var(--text-secondary); }
-.btn .lucide, .icon-btn .lucide, .navitem .lucide, .lnk .lucide, .wp-link .lucide { color: currentColor; }
-.mitem .lucide, .mitem .wp-icon, .thumb.ph .lucide { color: var(--text-secondary); }
-.mitem.danger .lucide, .mitem.danger .wp-icon { color: currentColor; }
+.btn .wp-icon, .icon-btn .wp-icon, .navitem .wp-icon, .lnk .wp-icon, .wp-link .wp-icon { color: currentColor; }
+.mitem .wp-icon, .thumb.ph .wp-icon { color: var(--text-secondary); }
+.mitem.danger .wp-icon { color: currentColor; }
 .vctl .icon-btn { color: var(--text-secondary); }
 .vctl .icon-btn:hover { color: var(--text-primary); }
-.icon-btn.on .lucide, .icon-btn.on .wp-icon, .cv-tbtn.on .lucide { color: var(--text-accent); }
-.lucide.spin { color: var(--text-accent); }
-.wp-stagerow .wp-icon, .wp-stagerow .lucide, .wsb-panel .lucide, .wp-setbody .prow.keyrow > .lucide, .pj-lockline .wp-icon, .pj-lock .wp-icon, .vlast > svg,
+.icon-btn.on .wp-icon, .icon-btn.on .wp-icon, .cv-tbtn.on .wp-icon { color: var(--text-accent); }
+.wp-icon.spin { color: var(--text-accent); }
+.wp-stagerow .wp-icon, .wp-stagerow .wp-icon, .wsb-panel .wp-icon, .wp-setbody .prow.keyrow > .wp-icon, .pj-lockline .wp-icon, .pj-lock .wp-icon, .vlast > svg,
 .pay-gets .wp-icon, .pay-banner > .wp-icon, .inv-hist li .wp-icon, .inv-banner .wp-icon, .inv-alt .wp-icon, .inv-secure .wp-icon, .crm-addlead svg, .crm-more svg,
 .rt-fold .chev, .bk-drop svg, .q-preview-label svg, .rt-add.plain svg, .q-banner > svg, .pr-choice .wp-icon, .pr-tcard .wp-icon, .pr-to .wp-icon, .qz-icon-in > .wp-icon,
 .qz-chip .wp-icon, .qz-file .wp-icon, .qz-drop .wp-icon, .pr-gets .wp-icon, .vp-switch .wp-icon, .rq-folder > svg, .rq-name > svg, .rq-drop > svg, .rq-file > svg,
-.cal-who > svg, .prod-stage .wp-icon, .prod-stage .lucide, .cs-addguest .wp-icon, .cs-info > .wp-icon, .cs-way > .wp-icon, .cs-back .wp-icon, .cal-minihead .wp-icon,
+.cal-who > svg, .prod-stage .wp-icon, .prod-stage .wp-icon, .cs-addguest .wp-icon, .cs-info > .wp-icon, .cs-way > .wp-icon, .cs-back .wp-icon, .cal-minihead .wp-icon,
 .cal-arow > .wp-icon, .cal-facts .wp-icon, .cal-newpage .cal-back .wp-icon, .gst-row > .wp-icon, .msg-file .wp-icon, .msg-call > .wp-icon, .msg-opt .wp-icon,
 .yd-notice > .wp-icon, .yd-list li > .wp-icon, .ws-copysigners li > .wp-icon, .wp-stagewrap .wp-stage > .wp-icon, .sl-link .wp-icon, .sl-add .wp-icon,
 .hm-ghead > .wp-icon, .hm-plink > .wp-icon, .hm-khead > .wp-icon, .hm-row > .wp-icon, .hm-what li > .wp-icon, .hm-chip > .wp-icon, .sp-prep li .wp-icon,
@@ -825,7 +826,7 @@ textarea.input { height: auto; }
 .ob-file > .icon, .ob-banner > svg, .ob-banner > .icon, .gst-switch > .wp-icon, .gst-item > .wp-icon:first-child, .gst-item > .wp-icon:last-child,
 .csr-whole > .wp-icon:first-child, .bf-combo > .wp-icon, .flaghead svg, .wsb-insert > svg, .wst-head svg, .wp-sharelist .vline .go, .crv .wp-row .go,
 .pj-block .ghead .gtitle .go { color: var(--text-secondary); }
-.pr-choice.on .wp-icon, .wp-stagerow[aria-current="page"] .wp-icon, .wp-stagerow[aria-current="page"] .lucide { color: var(--text-accent); }
+.pr-choice.on .wp-icon, .wp-stagerow[aria-current="page"] .wp-icon, .wp-stagerow[aria-current="page"] .wp-icon { color: var(--text-accent); }
 
 /* ---------- Dec 6: phone fixes from Heston's screenshots ---------- */
 /* page tab strips (Tasks, Projects…) stay on one line and slide sideways instead of wrapping to two */
@@ -849,7 +850,7 @@ textarea.input { height: auto; }
 .wsb-undo .icon-btn { width: var(--control-md); height: var(--control-md); }
 .ws-select select { height: var(--control-lg); box-sizing: border-box; }
 /* the player's own controls keep their colour with the icon: play is red (as S9 draws it), Hide's arrow follows its word */
-.play .lucide, .hidebtn .lucide, .rtag .lucide, .donepill .lucide, .sharedpill .lucide { color: currentColor; }
+.play .wp-icon, .hidebtn .wp-icon, .rtag .wp-icon, .donepill .wp-icon, .sharedpill .wp-icon { color: currentColor; }
 /* an arrow or plus inside a red link is the link's own */
 .pov-stat .go .wp-icon, .rt-add .wp-icon, .cs-maps .wp-icon { color: currentColor; }
 /* client Home › Waiting for you: a task's icon lines up under the thumbnails and document icons above it */
@@ -925,7 +926,7 @@ textarea.input { height: auto; }
 .mg-tool.on { color: var(--text-accent); border-color: var(--accent); }
 .mg-tool .wp-icon, .mg-chip .wp-icon { color: currentColor; flex: none; }
 /* quick add */
-.mg-add { display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 14px; margin: 14px 0 6px; border: 1px solid var(--border-hairline); border-radius: 8px; background: var(--surface-card); color: var(--text-faint); font: 400 15px/20px var(--font-body); cursor: text; text-align: left; }
+.mg-add { display: flex; align-items: center; gap: 8px; width: 100%; height: 38px; padding: 0 14px; margin: 14px 0 6px; border: 1px solid var(--border-hairline); border-radius: 8px; background: var(--surface-card); color: var(--text-faint); font: 400 15px/20px var(--font-body); cursor: text; text-align: left; }
 .mg-add:hover { border-color: var(--border-strong); }
 .mg-add .wp-icon { color: var(--accent); }
 .mg-add span { flex: 1; }
@@ -1009,7 +1010,7 @@ a.mg-home:hover { color: var(--text-primary); text-decoration: underline; }
 .mg-table tbody tr { cursor: pointer; }
 .mg-table tbody tr:hover { background: var(--surface-block); }
 .mg-table .c-who { width: 70px; } .mg-table .c-st { width: 116px; } .mg-table .c-pr { width: 100px; } .mg-table .c-day { width: 110px; } .mg-table .c-link { width: 24%; }
-.mg-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mg-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mg-cell .mg-tick { margin-top: 0; }
 .mg-cell .ttl { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .mg-cell .sub { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--text-faint); }
@@ -1279,7 +1280,7 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .pjn-stage .wp-stagebar .now .bar { background: color-mix(in srgb, var(--accent) 50%, transparent); }
 .pjn-stage .wp-stagebar .nm { font: 400 12px/16px var(--font-body); text-transform: none; letter-spacing: 0; color: var(--text-primary); }
 .pjn-stage .wp-stagebar .now .nm { font-weight: 600; } .pjn-stage .wp-stagebar .todo .nm { color: var(--text-faint); }
-.pjn-next { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 14px; margin-bottom: 14px; border: 0; border-radius: 4px; text-align: left; cursor: pointer;
+.pjn-next { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 14px; margin-bottom: 14px; border: 0; border-radius: 4px; text-align: left; cursor: pointer;
   background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text-primary); font: 400 14px/20px var(--font-body); }
 .pjn-next .wp-icon { color: var(--accent); flex: none; }
 .pjn-next:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 15%, transparent); } .pjn-next:disabled { cursor: default; }
@@ -1313,7 +1314,7 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .pjn-link { border: 0; background: none; padding: 0 4px; cursor: pointer; font: 400 13px/18px var(--font-body); color: var(--text-secondary); } .pjn-link:hover { color: var(--text-primary); text-decoration: underline; }
 .pjn-item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 4px; border-bottom: 1px solid var(--border-hairline); }
 .pjn-item:hover { background: var(--surface-block); }
-.pjn-item .hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 0; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; text-decoration: none; font: inherit; }
+.pjn-item .hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 0; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; text-decoration: none; font: inherit; }
 .pjn-item span.hit { cursor: default; }
 .pjn-item .hit > .wp-icon { color: var(--text-secondary); flex: none; }
 .pjn-item .pjn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -1379,7 +1380,7 @@ select.mg-chip.sel { height: 28px; padding: 0 8px; }
 .ct-proj { position: relative; margin-left: 12px; }
 .ct-pline { position: relative; }
 .ct-pfold { left: 0; width: 22px; height: 22px; }
-.ct-prow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 30px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
+.ct-prow { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 12px 8px 30px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
 .ct-prow:hover, .ct-proj.open .ct-prow { background: var(--surface-block); }
 .ct-prow > .wp-icon { flex: none; color: var(--text-secondary); }
 .ct-prow .t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -1456,3 +1457,13 @@ body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; use
   .wp-tabbar { width: max-content; max-width: calc(100vw - 24px); gap: 2px; transition: width 200ms var(--ease-out); }
   .wp-tab { flex: 0 1 68px; width: 68px; min-width: 0; white-space: nowrap; }
 }
+
+/* icon pass (Dec 16, Heston: "keep the drawn size with a 44-point invisible touch area"): on a phone every small control keeps the size
+   S9 draws but is tappable over a 44 x 44 box around it. One rule for all of them; the older per-control ones above agree with it. */
+@media (max-width: 820px) {
+  :where(.icon-btn, button.play, button.send, button.cl-fold, button.collapse, .td-more, .mg-views > button, .btn.sm, .help-mark, .wk-tick, .nl-group .fold, .cs-maps, .gst-brand a) { position: relative; }
+  .icon-btn::after, button.play::after, button.send::after, button.cl-fold::after, button.collapse::after, .td-more::after, .mg-views > button::after, .btn.sm::after,
+  .help-mark::after, .wk-tick::after, .nl-group .fold::after, .cs-maps::after, .gst-brand a::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); right: auto; bottom: auto; transform: translate(-50%, -50%); }
+}
+/* the play button is a solid triangle, as it was with the old icons */
+.play .wp-icon svg > g > path[stroke="currentColor"]:not([stroke-width="0.75"]) { fill: currentColor; }

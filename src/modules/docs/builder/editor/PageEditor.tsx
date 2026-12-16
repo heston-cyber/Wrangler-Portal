@@ -2,12 +2,12 @@
 // the special blocks sit between them. Hover a block for its drag handle; drag Insert items or library clauses in;
 // select across lines (or Esc for block selection) and format them together.
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "../../../../ui/Icon";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
-import { Ellipsis, GripVertical } from "lucide-react";
 import { CALL_ONLY, isAtom, type Page, type PNode } from "../../../../../convex/lib/wsBuilder";
 import { Atoms, BlockSelect, FieldHighlight, Line, Section, fieldsKey } from "./schema";
 import { BlockSelection, PickSelection, blockStartAt, unitAt, unitsBetween } from "./blockSelection";
@@ -305,12 +305,12 @@ export function PageEditor({ page, onChange, onEditor, onSelectText, onMenu, mis
       {handle && (
         <span className="wsb-handle" style={{ top: handle.top, left: handle.left }} draggable onDragStart={onDragStart} onDragEnd={() => setHandle(null)} onMouseEnter={keepHandle} onMouseLeave={hideSoon}
           onMouseDown={(e) => e.stopPropagation()} onClick={onHandleClick} title="Drag to move · click to select (Shift or ⌘ to select more)" aria-label="Drag to move, click to select" role="button">
-          <GripVertical size={15} />
+          <Icon name="grip" size={16} />
         </span>
       )}
       {handle && (
         <button type="button" className="wsb-more" style={{ top: handle.top, left: handle.right }} onMouseEnter={keepHandle} onMouseLeave={hideSoon} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={onMoreClick} title="Select this block and show its menu" aria-label="Block menu">
-          <Ellipsis size={14} />
+          <Icon name="more" size={14} />
         </button>
       )}
       <EditorContent editor={editor} />

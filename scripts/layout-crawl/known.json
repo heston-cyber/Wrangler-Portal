@@ -1,0 +1,26 @@
+{
+ "docOverflow": [],
+ "offscreen": [],
+ "clipped": [
+  "div.main > div.review > header.topbar > div.crumbs by height",
+  "div.sharewrap.inshell > div.review > header.topbar > div.crumbs by height"
+ ],
+ "coveredAtBottom": [
+  "article.note > div.nfoot > span.right > button.icon-btn BY div.toast",
+  "div.sbody > article.note > div.nfoot > button.donepill BY div.toast"
+ ],
+ "overlap": [
+  "article.note > div.nline > div.rtags > span.rtag | div.toast",
+  "aside.side > div.sbody > article.note > div.ntext | div.toast",
+  "div.sbody > article.note > div.nline > button.rbold.jump | div.toast",
+  "span.txt > span.ttl > span > span.ph-only | div.wp-rows > div.wp-rowwrap > a.wp-row.ilead > span.wp-status.warning",
+  "span.txt > span.ttl > span > span.ph-only | div.wp-rows > div.wp-rowwrap > div.wp-row > a.btn.sm",
+  "span.txt > span.ttl > span > span.ph-only | div.wp-rows > div.wp-rowwrap > div.wp-row.ilead > a.btn.primary.sm",
+  "span.txt > span.ttl > span > span.ph-only | div.wp-rows > div.wp-rowwrap > div.wp-row.ilead > button.btn.sm",
+  "span.txt > span.ttl > span > span.ph-only | div.wp-rows > div.wp-rowwrap > div.wp-row.ilead.ch-doc > a.btn.primary.sm",
+  "tbody > tr > td.ttl > a | tbody > tr > td > span.wp-status.neutral",
+  "tbody > tr > td.ttl > a | tbody > tr > td > span.wp-status.warning"
+ ],
+ "small": [],
+ "badIconSize": []
+}

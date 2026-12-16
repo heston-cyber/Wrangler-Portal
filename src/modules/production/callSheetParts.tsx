@@ -55,7 +55,7 @@ export function PeoplePicker({ cs, show, compact }: { cs: CallSheetInfo; show: (
       <span className="cs-group">Guests · talent and others</span>
       {g.guests.map(row)}
       <button type="button" className="cs-addguest" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a guest</button>
-      {!compact && <div className="cs-info"><Icon name="info" size={18} /><span><b>Guests are one-off people for this shoot</b><br />
+      {!compact && <div className="cs-info"><Icon name="info" size={20} /><span><b>Guests are one-off people for this shoot</b><br />
         They sign in with their email and a 6-digit code, and see only this call sheet. They can read it until the day after its shoot. They can be added to any number of shoots, and everyone on the sheet sees the whole sheet.</span></div>}
       {adding && <AddGuest callSheetId={cs._id} onClose={() => setAdding(false)} show={show} />}
     </div>
@@ -88,7 +88,7 @@ export function AddGuest({ callSheetId, onClose, show }: { callSheetId: Id<"call
           <div className="qz-chips">{(["Talent", "Other"] as const).map((k) => <button key={k} type="button" className={`qz-chip${kind === k ? " on" : ""}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{k}</button>)}</div>
           {kind === "Other" && <input className="input" value={other} placeholder="Their role, e.g. Stylist" aria-label="Their role" onChange={(e) => setOther(e.target.value)} style={{ marginTop: 8 }} />}
         </div>
-        <div className="cs-info"><Icon name="info" size={18} /><span><b>They can read it until the day after its shoot</b><br />They sign in with their email and a 6-digit code. You can also add them to other shoots, and end their access by hand from the call sheet.</span></div>
+        <div className="cs-info"><Icon name="info" size={20} /><span><b>They can read it until the day after its shoot</b><br />They sign in with their email and a 6-digit code. You can also add them to other shoots, and end their access by hand from the call sheet.</span></div>
         {err && <p className="error" role="alert">{err}</p>}
         <div className="dfoot"><button type="button" className="btn outline" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} disabled={!name.trim() || !email.trim()} onClick={() => void go()}>Add guest</Button></div>
       </div>

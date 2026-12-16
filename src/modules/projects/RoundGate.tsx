@@ -59,7 +59,7 @@ function ChangeOrderDialog({ o, onClose, onUpload }: { o: Over; onClose: () => v
             <h2 className="headline">v{o.next} would be round {o.next}.</h2>
             <p className="secondary" style={{ margin: 0 }}>{project} includes {o.included} {o.included === 1 ? "round" : "rounds"} per video ({inclText}). A {ordinal(o.next)} version needs a change order.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <p className="secondary" style={{ margin: 0, fontSize: "var(--fs-text-small)" }}>{drafted
           ? `The change order draft opened in a new tab. Upload now, or cancel and upload again once ${client} has signed.`

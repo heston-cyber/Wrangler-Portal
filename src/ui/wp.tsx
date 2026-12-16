@@ -4,7 +4,7 @@ import { SelectTick, useHold, useSelectable, type ItemSpec } from "./hold";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse } from "../lib/motion";
 import { linkProps } from "../lib/router";
-import { Icon, type IconName } from "./Icon";
+import { Icon, type IconName, type IconSize } from "./Icon";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -19,7 +19,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return (
     <button ref={ref} type={type} className={cx("btn", variant !== "secondary" && variant, size === "sm" && "sm", loading && "loading", className)}
       disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
-      {icon && <Icon name={icon} size={size === "sm" ? 16 : 18} />}
+      {icon && <Icon name={icon} size={size === "sm" ? 16 : 20} />}
       {children}
       {iconEnd && <Icon name={iconEnd} size={size === "sm" ? 14 : 16} className="end" />}
       {loading && <span className="wp-spin" aria-hidden />}
@@ -32,14 +32,14 @@ export function ButtonLink({ to, variant = "secondary", size = "md", icon, iconE
   const end = iconEnd === false ? null : iconEnd ?? (variant === "ghost" && !icon ? "arrow-right" : null);
   return (
     <a {...linkProps(to)} className={cx("btn", variant !== "secondary" && variant, size === "sm" && "sm", className)}>
-      {icon && <Icon name={icon} size={size === "sm" ? 16 : 18} />}{children}
+      {icon && <Icon name={icon} size={size === "sm" ? 16 : 20} />}{children}
       {end && <Icon name={end} size={size === "sm" ? 14 : 16} className="end" />}
     </a>
   );
 }
 
 // ---------- Icon button ----------
-export const IconButton = forwardRef<HTMLButtonElement, Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { icon: IconName; label: string; touch?: boolean; on?: boolean; bare?: boolean; iconSize?: number }>(
+export const IconButton = forwardRef<HTMLButtonElement, Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { icon: IconName; label: string; touch?: boolean; on?: boolean; bare?: boolean; iconSize?: IconSize }>(
   function IconButton({ icon, label, touch, on, bare, iconSize = 20, className, type = "button", ...rest }, ref) {
     return (
       <button ref={ref} type={type} className={cx("icon-btn", touch && "touch", on && "on", bare && "bare", className)} aria-label={label} title={label} aria-pressed={on === undefined ? undefined : on} {...rest}>
@@ -315,7 +315,7 @@ export function PageHeader({ eyebrow, title, sub, actions, help }: { eyebrow?: R
 export function EmptyState({ icon = "check-circle", title, body, actions }: { icon?: IconName; title: React.ReactNode; body?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="wp-empty glass">
-      <span className="ring"><Icon name={icon} size={26} /></span>
+      <span className="ring"><Icon name={icon} size={24} /></span>
       <h2 className="wp-h4">{title}</h2>
       {body && <p className="wp-body">{body}</p>}
       {actions && <div className="acts">{actions}</div>}
@@ -331,7 +331,7 @@ export function DialogHeader({ eyebrow, title, body, onClose }: { eyebrow?: Reac
         <h2 className="wp-h4">{title}</h2>
         {body && <p className="wp-body">{body}</p>}
       </div>
-      {onClose && <IconButton icon="close" label="Close" bare iconSize={18} className="x" onClick={onClose} />}
+      {onClose && <IconButton icon="close" label="Close" bare iconSize={20} className="x" onClick={onClose} />}
     </div>
   );
 }

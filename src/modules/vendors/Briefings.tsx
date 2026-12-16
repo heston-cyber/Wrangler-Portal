@@ -8,7 +8,6 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, Divider, EmptyState, ListRow, PageHeader, PillTabs, SectionHead, SkeletonRows } from "../../ui/wp";
 import { useToast } from "../../ui/kit";
-import { Copy, Trash2 } from "lucide-react";
 import { Icon } from "../../ui/Icon";
 import { HoldA } from "../../ui/hold";
 import { dateShort } from "../payments/common";
@@ -77,8 +76,8 @@ export default function BriefingsPage() {
                       <HoldA className="wp-row ilead bf-trow" to={`/vendors/briefings/${x._id}`} spec={{
                         id: x._id, title: x.title,
                         actions: x.state === "draft"
-                          ? [{ key: "delete", label: "Delete draft", icon: <Trash2 size={16} />, danger: true, confirm: { title: `Delete "${x.title}"?`, body: "The draft is deleted. Nothing was sent. This can't be undone.", yes: "Delete" }, run: () => dropDraft({ briefingId: x._id as Id<"briefings"> }), done: "Draft deleted." }]
-                          : [{ key: "copy", label: "Make a copy as a new draft", icon: <Copy size={16} />, run: async () => { const id = await copyBriefing({ briefingId: x._id as Id<"briefings"> }); navigate(`/vendors/briefings/${id}`); } }] }}>
+                          ? [{ key: "delete", label: "Delete draft", icon: <Icon name="trash" size={16} />, danger: true, confirm: { title: `Delete "${x.title}"?`, body: "The draft is deleted. Nothing was sent. This can't be undone.", yes: "Delete" }, run: () => dropDraft({ briefingId: x._id as Id<"briefings"> }), done: "Draft deleted." }]
+                          : [{ key: "copy", label: "Make a copy as a new draft", icon: <Icon name="copy" size={16} />, run: async () => { const id = await copyBriefing({ briefingId: x._id as Id<"briefings"> }); navigate(`/vendors/briefings/${id}`); } }] }}>
                         <Icon name="note" size={20} className="lead-icon" />
                         <span className="txt"><span className="ttl">{x.title}</span><span className="meta">{sentLine(x)}</span></span>
                         <span className="txt bf-col"><span className="ttl">{t1}</span>{t2 && <span className="meta">{t2}</span>}</span>

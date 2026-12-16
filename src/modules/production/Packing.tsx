@@ -112,7 +112,7 @@ function AddFromGear({ listId, onClose, show }: { listId: string; onClose: () =>
             const on = g.on || pick.includes(g._id);
             return (
               <button key={g._id} type="button" className="hm-row" disabled={g.on} aria-pressed={on} onClick={() => setPick(on ? pick.filter((x) => x !== g._id) : [...pick, g._id])}>
-                <Icon name={on ? "check-circle" : "case"} size={18} />
+                <Icon name={on ? "check-circle" : "case"} size={20} />
                 <span className="t"><b>{g.name}</b><span className="secondary">{[g.serial4 ? `···${g.serial4}` : null, g.repair ? "In repair" : null, g.on ? "On the list" : null].filter(Boolean).join(" · ") || g.kind}</span></span>
               </button>
             );
@@ -207,11 +207,11 @@ export function GearTab({ shootId, show }: { shootId: string; show: (t: string) 
             <div className="hm-list">
               {(saved ?? []).map((l) => (
                 <button key={l._id} type="button" className="hm-row" onClick={() => void use({ shootId, listId: l._id }).then(() => setChoosing(false), (e) => show(errLine(e)))}>
-                  <Icon name="case" size={18} /><span className="t"><b>{l.name}</b><span className="secondary">{l.lines} lines</span></span>
+                  <Icon name="case" size={20} /><span className="t"><b>{l.name}</b><span className="secondary">{l.lines} lines</span></span>
                 </button>
               ))}
               <button type="button" className="hm-row" onClick={() => void use({ shootId }).then(() => setChoosing(false), (e) => show(errLine(e)))}>
-                <Icon name="plus" size={18} /><span className="t"><b>Start an empty list</b></span>
+                <Icon name="plus" size={20} /><span className="t"><b>Start an empty list</b></span>
               </button>
             </div>
           </div>

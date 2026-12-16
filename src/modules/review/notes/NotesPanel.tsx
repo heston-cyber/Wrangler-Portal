@@ -1,9 +1,9 @@
 // The Notes tab of the review page's side panel.
 import { EmptyState } from "../../../ui/wp";
+import { Icon } from "../../../ui/Icon";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BrandImg } from "../../../ui/BrandImg";
 import { useMutation } from "convex/react";
-import { Check, Copy, Ellipsis, Eye, EyeOff, Mic, Pencil, Reply, Trash2 } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import type { FrameClock } from "../player/useFramePlayer";
@@ -141,10 +141,10 @@ function NoteCard({ n, here, focused, focusTick, tc, fromTc, onJump, onCopied, o
         {n.kind === "frame" && <span className="rtag">1 frame</span>}
         {n.kind === "range" && <span className="rtag">{len} frames</span>}
         {n.drawing ? <span className="rtag">Drawing</span> : null}
-        {n.voice ? <span className="rtag"><Mic size={11} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(n.voice.durationMs)}</span> : null}
+        {n.voice ? <span className="rtag"><Icon name="mic" size={14} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(n.voice.durationMs)}</span> : null}
         {n.replies.length > 0 && <span className="rtag">{n.replies.length} {n.replies.length === 1 ? "reply" : "replies"}</span>}
         {n.status === "done" && <span className="rtag">Done</span>}
-        {owner && (shared ? <span className="rtag shared"><Eye size={11} style={{ marginRight: 4, verticalAlign: -1 }} />Shared</span> : <span className="rtag"><EyeOff size={11} style={{ marginRight: 4, verticalAlign: -1 }} />Private</span>)}
+        {owner && (shared ? <span className="rtag shared"><Icon name="eye" size={14} style={{ marginRight: 4, verticalAlign: -1 }} />Shared</span> : <span className="rtag"><Icon name="eye-off" size={14} style={{ marginRight: 4, verticalAlign: -1 }} />Private</span>)}
       </div>
       </div>
 
@@ -218,18 +218,18 @@ function NoteCard({ n, here, focused, focusTick, tc, fromTc, onJump, onCopied, o
           {owner ? (
             <button className={`donepill${n.status === "done" ? " is" : ""}`} onClick={() => void setStatus({ noteId: n._id, status: n.status === "done" ? "open" : "done" })}
               aria-pressed={n.status === "done"}>
-              <Check size={13} />{n.status === "done" ? "Done" : "Mark done"}
+              <Icon name="check" size={14} />{n.status === "done" ? "Done" : "Mark done"}
             </button>
-          ) : n.status === "done" ? <span className="donepill is" aria-label="Marked done"><Check size={13} />Done</span> : <span />}
+          ) : n.status === "done" ? <span className="donepill is" aria-label="Marked done"><Icon name="check" size={14} />Done</span> : <span />}
           <span className="right">
-            {!replying && canComment && <button className="icon-btn" onClick={() => setReplying(true)} aria-label="Reply" title="Reply"><Reply size={15} /></button>}
-            <Menu align="end" label="Note options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Note options"><Ellipsis size={15} /></button>}>
-              {n.kind !== "general" && <MenuItem icon={<Copy size={16} />} onSelect={() => copy(when, "Timecode copied")}>Copy timecode</MenuItem>}
-              <MenuItem icon={<Copy size={16} />} onSelect={() => copy(`${when} — ${n.text}`, "Note copied")}>Copy note</MenuItem>
-              {owner && <MenuItem icon={shared ? <EyeOff size={16} /> : <Eye size={16} />} onSelect={() => void setVisibility({ noteId: n._id, visibility: shared ? "private" : "shared" })}>{shared ? "Make private" : "Share with clients"}</MenuItem>}
-              {mine && canComment && <MenuItem icon={<Pencil size={16} />} onSelect={startEdit}>Edit</MenuItem>}
+            {!replying && canComment && <button className="icon-btn" onClick={() => setReplying(true)} aria-label="Reply" title="Reply"><Icon name="reply" size={16} /></button>}
+            <Menu align="end" label="Note options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Note options"><Icon name="more" size={16} /></button>}>
+              {n.kind !== "general" && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => copy(when, "Timecode copied")}>Copy timecode</MenuItem>}
+              <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => copy(`${when} — ${n.text}`, "Note copied")}>Copy note</MenuItem>
+              {owner && <MenuItem icon={shared ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />} onSelect={() => void setVisibility({ noteId: n._id, visibility: shared ? "private" : "shared" })}>{shared ? "Make private" : "Share with clients"}</MenuItem>}
+              {mine && canComment && <MenuItem icon={<Icon name="edit" size={16} />} onSelect={startEdit}>Edit</MenuItem>}
               {mine && canComment && <MenuSep />}
-              {mine && canComment && <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setConfirming(true)}>Delete</MenuItem>}
+              {mine && canComment && <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => setConfirming(true)}>Delete</MenuItem>}
             </Menu>
           </span>
         </div>

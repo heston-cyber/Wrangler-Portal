@@ -163,7 +163,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
           {[...steps.map((s) => s.title), "Review"].map((t, i) => (
             <span key={t + i} className="qz-stepwrap">{i > 0 && <span className="qz-dash" aria-hidden />}
               <button type="button" className={`qz-step${i === step ? " on" : i < step ? " done" : ""}`} aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
-                <span className="n">{i < step ? <Icon name="check" size={12} plain /> : i + 1}</span>{t}
+                <span className="n">{i < step ? <Icon name="check" size={14} plain /> : i + 1}</span>{t}
               </button>
             </span>
           ))}
@@ -294,7 +294,7 @@ export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
       return wrap(<div className="qz-colors">
         {list.map((hex, i) => <span key={i} className="qz-color"><input type="color" aria-label={`Colour ${i + 1}`} value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#000000"} onChange={(e) => set(list.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)))} />
           <input className="input" aria-label={`Colour ${i + 1} hex`} value={hex} onChange={(e) => set(list.map((x, j) => (j === i ? e.target.value : x)))} />
-          <button type="button" className="icon-btn sm" aria-label="Remove colour" onClick={() => set(list.filter((_, j) => j !== i))}><Icon name="close" size={12} /></button></span>)}
+          <button type="button" className="icon-btn sm" aria-label="Remove colour" onClick={() => set(list.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button></span>)}
         {list.length < 12 && <button type="button" className="btn ghost sm" onClick={() => set([...list, "#"])}><Icon name="plus" size={14} />Add a colour</button>}
       </div>);
     }
@@ -325,7 +325,7 @@ export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
 function AddWord({ onAdd, label }: { onAdd: (w: string) => void; label: string }) {
   const [open, setOpen] = useState(false);
   const [w, setW] = useState("");
-  if (!open) return <button type="button" className="qz-chip add" onClick={() => setOpen(true)}><Icon name="plus" size={12} />{label}</button>;
+  if (!open) return <button type="button" className="qz-chip add" onClick={() => setOpen(true)}><Icon name="plus" size={14} />{label}</button>;
   const add = () => { const t = w.trim(); if (t) onAdd(t.slice(0, 60)); setW(""); setOpen(false); };
   return <span className="qz-addword"><input className="input sm" autoFocus value={w} placeholder="Type it" onChange={(e) => setW(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") setOpen(false); }} onBlur={add} /></span>;
 }
@@ -380,7 +380,7 @@ function FileField({ list, set, proposalId, urls, show, preview }: { list: FileA
   };
   return (
     <div className="qz-list">
-      {list.map((f) => <span key={f.fileId} className="qz-file"><Icon name="document" size={16} />{urls[f.fileId] ? <a href={urls[f.fileId]!} target="_blank" rel="noopener noreferrer">{f.name}</a> : <span>{f.name}</span>}<span className="sp" /><button type="button" className="icon-btn sm" aria-label={`Remove ${f.name}`} onClick={() => set(list.filter((x) => x.fileId !== f.fileId))}><Icon name="close" size={12} /></button></span>)}
+      {list.map((f) => <span key={f.fileId} className="qz-file"><Icon name="document" size={16} />{urls[f.fileId] ? <a href={urls[f.fileId]!} target="_blank" rel="noopener noreferrer">{f.name}</a> : <span>{f.name}</span>}<span className="sp" /><button type="button" className="icon-btn sm" aria-label={`Remove ${f.name}`} onClick={() => set(list.filter((x) => x.fileId !== f.fileId))}><Icon name="close" size={14} /></button></span>)}
       {uploading.map((n) => <span key={n} className="qz-file"><Spinner /><span>{n}</span></span>)}
       <label className={`qz-drop${preview ? " off" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add(e.dataTransfer.files); }}>
         <Icon name="upload" size={16} /> {preview ? "Uploads work on a real proposal" : <>Drop files, or <span className="lnk">browse</span></>}
@@ -408,7 +408,7 @@ function PricingLines({ lines, setLines, dep, r }: { lines: PLine[]; setLines: (
               {changed && <span className="qz-changed"><StatusChip tone="warning">Changed</StatusChip><button type="button" className="lnk" onClick={() => setLine(i, { unitCents: l.suggestedCents! })}>Use suggested ({money(l.suggestedCents!)})</button></span>}
             </div>
             <MoneyInput label={`Price of ${l.description || "the line"}`} value={l.unitCents} onChange={(c) => setLine(i, { unitCents: l.auto?.startsWith("discount:") ? -Math.abs(c) : c })} />
-            {!l.auto && <button type="button" className="icon-btn sm" aria-label="Remove line" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="close" size={12} /></button>}
+            {!l.auto && <button type="button" className="icon-btn sm" aria-label="Remove line" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>}
           </div>
         );
       })}
@@ -527,7 +527,7 @@ export function QuestionnaireEditor({ kind = "proposal" }: { kind?: "proposal" |
               <span className="wp-eyebrow">Step {sel + 1} · {step.title} <span className="secondary">{step.questions.length}</span></span>
               <span className="pr-tacts">
                 <button type="button" className="btn ghost sm" onClick={() => setRenaming(!renaming)}>Rename step</button>
-                <Menu label="More for this step" align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label="More for this step" {...p}><Icon name="more" size={18} /></button>}>
+                <Menu label="More for this step" align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label="More for this step" {...p}><Icon name="more" size={20} /></button>}>
                   <MenuItem disabled={sel === 0} onSelect={() => moveStep(sel, -1)}>Move up</MenuItem>
                   <MenuItem disabled={sel === qn.steps.length - 1} onSelect={() => moveStep(sel, 1)}>Move down</MenuItem>
                   <MenuItem danger disabled={!!step.fixed || qn.steps.length === 1} onSelect={async () => { if (!(await confirm({ title: `Remove "${step.title}"?`, body: "Its questions go too.", yes: "Remove", danger: true }))) return; edit((q) => ({ steps: q.steps.filter((s) => s.id !== step.id) })); setSel(Math.max(0, sel - 1)); }}>Remove step</MenuItem>
@@ -545,7 +545,7 @@ export function QuestionnaireEditor({ kind = "proposal" }: { kind?: "proposal" |
                   <button type="button" className="qz-eqname" onClick={() => setOpen(open === x.id ? null : x.id)} aria-expanded={open === x.id}>{x.label}</button>
                   <span className="qz-type">{TYPE_LABEL[x.type]}</span>
                   <span className="qz-req">Required <Toggle label={`${x.label} required`} checked={!!x.required} disabled={locked(x) && x.bind === "client"} onChange={(on) => setQ(x.id, { required: on })} /></span>
-                  <Menu label={`More for ${x.label}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${x.label}`} {...p}><Icon name="more" size={18} /></button>}>
+                  <Menu label={`More for ${x.label}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${x.label}`} {...p}><Icon name="more" size={20} /></button>}>
                     <MenuItem onSelect={() => setOpen(open === x.id ? null : x.id)}>{open === x.id ? "Close" : "Edit"}</MenuItem>
                     <MenuItem disabled={i === 0} onSelect={() => moveQ(i, -1)}>Move up</MenuItem>
                     <MenuItem disabled={i === step.questions.length - 1} onSelect={() => moveQ(i, 1)}>Move down</MenuItem>

@@ -75,7 +75,7 @@ export function CalendarSettings({ show }: { show: (m: string) => void }) {
       {head}
       <div className="panel pay-card cal-card">
         <span className="wp-eyebrow">Google Calendar</span>
-        <div className="cal-who"><Icon name="calendar" size={18} /><span>Connected as {conn.email}</span>{conn.disconnected ? <StatusChip tone="warning">Disconnected</StatusChip> : <StatusChip tone="success">Connected</StatusChip>}</div>
+        <div className="cal-who"><Icon name="calendar" size={20} /><span>Connected as {conn.email}</span>{conn.disconnected ? <StatusChip tone="warning">Disconnected</StatusChip> : <StatusChip tone="success">Connected</StatusChip>}</div>
         {conn.disconnected ? <>
           <p className="wp-small cal-err">Google stopped letting the portal in. Reconnect to keep Production › Calendar in step with Google; nothing was lost.</p>
           <Button variant="primary" className="cal-off" loading={busy === "connect"} onClick={() => void connect()}>Reconnect Google</Button>

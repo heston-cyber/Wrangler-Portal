@@ -140,7 +140,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
             <p className="wp-body">{ok.videos.length === 0 ? `Nothing to watch yet; check back when ${ok.from} tells you a cut is ready.` : ok.access === "comment" ? "Open a video to watch it and leave notes on exact frames." : "Open a video to watch it."}</p>
           </div>
           {ok.downloads && filesOf(ok.videos).length > 0 && (
-            <Menu align="end" label={`${ok.label} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`${ok.label} options`}><Icon name="more" size={18} /></button>}>
+            <Menu align="end" label={`${ok.label} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`${ok.label} options`}><Icon name="more" size={20} /></button>}>
               <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
               <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void saveAll(filesOf(ok.videos), `${ok.label}.zip`)}>Download all{sizeOf(filesOf(ok.videos)) ? ` · ${sizeOf(filesOf(ok.videos))}` : ""}</MenuItem>
             </Menu>
@@ -162,13 +162,13 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
             <section className="pj-block wp-card glass" key={g.p._id}>
               <div className="wp-rows">
                 <div className="ghead">
-                  <Icon name="folder" size={18} /><span className="ctitle">{pname}</span><span className="wp-tag">{g.videos.length}</span>
+                  <Icon name="folder" size={20} /><span className="ctitle">{pname}</span><span className="wp-tag">{g.videos.length}</span>
                   {ok.downloads && files.length > 0 && (
                     <span className="right">
                       <Button size="sm" disabled={!!busy} onClick={() => void saveAll(files, `${pname}.zip`)} title={`One zip with the latest version of each video${size ? ` (about ${size})` : ""}`}>
                         Download all{size ? <span className="hide-sm"> · {size}</span> : null}
                       </Button>
-                      <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label={`${pname} options`}><Icon name="more" size={18} /></button>}>
+                      <Menu align="end" label="Project options" trigger={(p) => <button {...p} className="icon-btn sm" aria-label={`${pname} options`}><Icon name="more" size={20} /></button>}>
                         <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => sel.start()}>Select videos…</MenuItem>
                         <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void saveAll(files, `${pname}.zip`)}>Download all{size ? ` · ${size}` : ""}</MenuItem>
                       </Menu>
@@ -190,7 +190,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
                           <span className="details"><span>Updated {ago(v.updatedAt)}</span></span>
                         </span>
                       </a>
-                      {!sel.on && <Menu align="end" label="Video options" trigger={(p) => <button {...p} className="icon-btn bare sm vmenu" aria-label={`${v.title} options`}><Icon name="more" size={18} /></button>}>
+                      {!sel.on && <Menu align="end" label="Video options" trigger={(p) => <button {...p} className="icon-btn bare sm vmenu" aria-label={`${v.title} options`}><Icon name="more" size={20} /></button>}>
                         <MenuItem icon={<Icon name="play" size={16} />} onSelect={() => navigate(`/s/${token}/v/${v._id}`)}>Open</MenuItem>
                         {ok.downloads && d && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void saveOne(d)}>Download{d.bytes ? ` · ${bytesText(d.bytes)}` : ""}</MenuItem>}
                       </Menu>}

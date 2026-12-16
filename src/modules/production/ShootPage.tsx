@@ -72,7 +72,7 @@ export default function ShootPage({ shootId, tab }: { shootId: string; tab: Shoo
         </div>
         {d.askConfirm && d.client && (
           <div className="sp-flag">
-            <Icon name="info" size={18} />
+            <Icon name="info" size={20} />
             <span className="t"><b>Moved to {d.client.name}{d.askConfirm.from ? ` from ${d.askConfirm.from}` : ""}.</b> Their people don't know about this shoot yet.</span>
             <Button onClick={() => void askConfirm({ shootId: d._id }).then((r) => show(r.told ? `Asked ${d.client!.name} to confirm.` : "Nobody at the client has the portal yet."), (e) => show(errLine(e)))}>Ask {d.client.name} to confirm</Button>
           </div>
@@ -130,7 +130,7 @@ function Overview({ d, go }: { d: Page; go: (t: ShootTab) => void }) {
         <span className="wp-label">At a glance</span>
         {glance.map((g) => (
           <button key={g.t} type="button" className="sp-gl" onClick={() => go(g.t)}>
-            <Icon name={g.icon} size={18} /><b>{g.label}</b><span className={`v${g.warn ? " warn" : ""}`}>{g.v}</span><Icon name="chevron-right" size={14} />
+            <Icon name={g.icon} size={20} /><b>{g.label}</b><span className={`v${g.warn ? " warn" : ""}`}>{g.v}</span><Icon name="chevron-right" size={14} />
           </button>
         ))}
       </Card>
@@ -261,7 +261,7 @@ function NewRelease({ shootId, data, shotIds, onClose, show }: { shootId: string
         <div className="hm-list">
           {templates.length === 0 ? <SkeletonRows n={3} /> : templates.map((t) => (
             <button key={t._id} type="button" className="hm-row" onClick={() => setPick(t)}>
-              <Icon name={t.kind === "location" ? "map-pin" : t.kind === "minor" ? "users" : "user"} size={18} />
+              <Icon name={t.kind === "location" ? "map-pin" : t.kind === "minor" ? "users" : "user"} size={20} />
               <span className="t"><b>{t.name}</b><span className="secondary">{t.description.replace(/^Release · /, "")}</span></span>
             </button>
           ))}
@@ -344,14 +344,14 @@ export function ReleaseSigning({ releaseId }: { releaseId: string }) {
   // Hand back (1042-23898; Q2, Nov 17): the owner unlocks with Face ID, the phone's passcode or their PIN.
   if (locked && (handing || r.state === "signed" || !token)) return (
     <div className="rl-full"><div className="rl-card glass">
-      {r.state === "signed" ? <><span className="rl-ok"><Icon name="check-circle" size={28} /></span><h1 className="headline">Signed.</h1><p className="secondary">A copy is on its way to {r.email}. Hand the phone back.</p></>
+      {r.state === "signed" ? <><span className="rl-ok"><Icon name="check-circle" size={24} /></span><h1 className="headline">Signed.</h1><p className="secondary">A copy is on its way to {r.email}. Hand the phone back.</p></>
         : <><span className="wp-eyebrow">Signing in person</span><h1 className="headline">{token ? "Hand back" : `Handed to ${r.name}`}</h1><p className="secondary">{token ? `${r.name} hasn't finished signing. Unlock to take the phone back.` : "This phone is with the signer. Unlock to take it back."}</p></>}
       <HandBack name={me?.name ?? null} onDone={() => { setToken(null); navigate(shootUrl); }} />
       {handing && token && <button type="button" className="btn ghost" onClick={() => setHanding(false)}>Back to signing</button>}
     </div></div>
   );
   if (token && locked) return <div className="rl-signer"><div className="rl-bar"><span className="wp-eyebrow">Signing in person</span><button type="button" className="rl-handback" onClick={() => setHanding(true)}>Hand back</button></div><SignerApp token={token} /></div>;
-  if (r.state === "signed") return <div className="rl-full"><div className="rl-card glass"><span className="rl-ok"><Icon name="check-circle" size={28} /></span><h1 className="headline">Signed.</h1><Button variant="primary" onClick={() => navigate(shootUrl)}>Back to the shoot</Button></div></div>;
+  if (r.state === "signed") return <div className="rl-full"><div className="rl-card glass"><span className="rl-ok"><Icon name="check-circle" size={24} /></span><h1 className="headline">Signed.</h1><Button variant="primary" onClick={() => navigate(shootUrl)}>Back to the shoot</Button></div></div>;
   const start = async () => {
     setBusy(true); setErr(null);
     try {

@@ -1,7 +1,7 @@
 // Settings › Clients (C1, Oct 23): the emails invited to make a client account. The Share dialog (C2) invites too.
 import { useState } from "react";
+import { Icon } from "../../ui/Icon";
 import { useMutation, useQuery } from "convex/react";
-import { UserPlus, UserX } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { ago } from "../../lib/format";
 import { errText } from "../../lib/errText";
@@ -33,7 +33,7 @@ export function ClientsSettings({ show }: { show: (m: string) => void }) {
           <span className="pr" style={{ gap: 8, flexWrap: "wrap" }}>
             <input className="input sm" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Name" style={{ width: 150 }} />
             <input className="input sm" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@client.com" type="email" aria-label="Email" style={{ width: 220 }} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
-            <button className="btn primary sm" disabled={busy || !email.trim()} onClick={() => void add()}><UserPlus size={14} />Invite</button>
+            <button className="btn primary sm" disabled={busy || !email.trim()} onClick={() => void add()}><Icon name="user-plus" size={14} />Invite</button>
           </span>
         </div>
         {invites === undefined ? null : live.length === 0 ? (
@@ -47,7 +47,7 @@ export function ClientsSettings({ show }: { show: (m: string) => void }) {
                 {(i.emails.versionsOff || i.emails.repliesOff) && <> · stopped emails about {[i.emails.versionsOff && "new versions", i.emails.repliesOff && "replies"].filter(Boolean).join(" and ")}</>}
               </span>
             </span>
-            <span className="pr"><button className="btn sm" onClick={async () => { await revoke({ inviteId: i._id }); show("Invite removed"); }}><UserX size={14} />Remove</button></span>
+            <span className="pr"><button className="btn sm" onClick={async () => { await revoke({ inviteId: i._id }); show("Invite removed"); }}><Icon name="user-x" size={14} />Remove</button></span>
           </div>
         ))}
       </div>

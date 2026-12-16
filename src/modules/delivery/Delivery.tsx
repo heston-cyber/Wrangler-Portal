@@ -72,7 +72,7 @@ export function DeliveryList() {
       </div>
       {picking && <Modal onClose={() => setPicking(false)} label="New delivery" width={520}><div className="crm-dialog hm-pick">
         <DialogHeader eyebrow="New delivery" title="Which project?" body="One delivery per project. Its files come from the project's Dropbox folder and its finished cuts." onClose={() => setPicking(false)} />
-        <div className="hm-list">{without.length === 0 ? <p className="secondary">Every project has one.</p> : without.map((p) => <button key={p._id} className="hm-row" onClick={() => void ensure({ projectId: p._id }).then(() => navigate(`/delivery/${p._id}`), (e) => show(errLine(e)))}><Icon name="folder" size={18} /><span className="t"><b>{p.label}</b><span className="secondary">{p.client ?? "On its own"}</span></span></button>)}</div>
+        <div className="hm-list">{without.length === 0 ? <p className="secondary">Every project has one.</p> : without.map((p) => <button key={p._id} className="hm-row" onClick={() => void ensure({ projectId: p._id }).then(() => navigate(`/delivery/${p._id}`), (e) => show(errLine(e)))}><Icon name="folder" size={20} /><span className="t"><b>{p.label}</b><span className="secondary">{p.client ?? "On its own"}</span></span></button>)}</div>
       </div></Modal>}
       {toast}
     </>
@@ -123,15 +123,15 @@ export function DeliveryPage({ projectId }: { projectId: string }) {
       {top}
       <div className="wp-page dl-page">
         <PageHeader eyebrow="Delivery" title={g.project.label} sub={<span className="hm-chip-row">{g.project.client ? <a className="hm-chip" {...linkProps(`/clients/${g.project.client._id}`)}><Icon name="building" size={14} />{g.project.client.name}</a> : <span className="hm-chip own">On its own</span>}<a className="hm-chip" {...linkProps(`/projects/${projectId}`)}><Icon name="folder" size={14} />Project</a></span>} />
-        {d.state === "published" && d.changed && <div className="wp-notice glass"><Icon name="info" size={18} /><span className="txt">{fresh ? `${fresh} new file${fresh === 1 ? "" : "s"} the client can't see yet. Press Publish changes when it's ready.` : "Names, order, covers and removals reach the client as you make them; Publish changes is for new files."}</span></div>}
-        {d.state === "ended" && <div className="wp-notice glass"><Icon name="alert" size={18} /><span className="txt">This delivery ended {d.keptUntil ? longDay(d.keptUntil) : ""}: the client can't see it. Nothing was deleted. Change the date to bring it back.</span></div>}
+        {d.state === "published" && d.changed && <div className="wp-notice glass"><Icon name="info" size={20} /><span className="txt">{fresh ? `${fresh} new file${fresh === 1 ? "" : "s"} the client can't see yet. Press Publish changes when it's ready.` : "Names, order, covers and removals reach the client as you make them; Publish changes is for new files."}</span></div>}
+        {d.state === "ended" && <div className="wp-notice glass"><Icon name="alert" size={20} /><span className="txt">This delivery ended {d.keptUntil ? longDay(d.keptUntil) : ""}: the client can't see it. Nothing was deleted. Change the date to bring it back.</span></div>}
         <div className="dl-cols">
           <div className="dl-main">
             {videos && <Card label="Video" head={<SectionHead label="Video" count={videos.assets.length} action={<Button size="sm" onClick={() => setDialog({ k: "add", itemId: videos._id, kind: "videos" })}>Add videos</Button>} />}>
               {videos.assets.length === 0 ? <p className="secondary cr-pad">Add the final videos: from the project's Dropbox folder or its finished cuts.</p> : <div className="dl-list">
                 {videos.assets.map((x) => (
                   <div key={x._id} className={`dl-row${drag === x._id ? " dragging" : ""}`} draggable onDragStart={() => setDrag(x._id)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag && drag !== x._id) dropOn(drag, x._id); setDrag(null); }}>
-                    <span className="grip" aria-hidden><Icon name="menu" size={14} /></span><Icon name="video" size={18} />
+                    <span className="grip" aria-hidden><Icon name="menu" size={14} /></span><Icon name="video" size={20} />
                     <span className="t"><b>{x.name}</b><span className="secondary wp-small">{x.size ? gb(x.size) : ""}{x.source === "version" ? " · from the cuts" : " · Dropbox"}</span></span>
                     {!x.published && <StatusChip tone="accent">New</StatusChip>}
                     {shootSelect(x.shootId, (v) => void editAsset({ assetId: x._id, shootId: v as Id<"shoots"> | null }), `Shoot day for ${x.name}`)}
@@ -262,10 +262,10 @@ function Renewal({ d, onClose, show }: { d: NonNullable<Data["delivery"]>; onClo
       <div className="crm-dialog hm-pick">
         <DialogHeader eyebrow="Renewal" title={d.keptUntil ? `Ends ${longDay(d.keptUntil)}` : "Renewal"} body={d.keptUntil ? `On ${longDay(d.keptUntil)} the files leave Delivery. The client is reminded 7 days before to download them.` : undefined} onClose={onClose} />
         <div className="hm-list">
-          <button className="hm-row" onClick={() => go("offer")}><Icon name="invoice" size={18} /><span className="t"><b>Offer a renewal</b><span className="secondary">A Keep it button in their Delivery, {usd(d.priceCents)} a year. If they choose it, their invoice is drafted for you to send.</span></span></button>
-          <button className="hm-row" onClick={() => go("free")}><Icon name="star" size={18} /><span className="t"><b>Keep it another year, free</b></span></button>
-          <button className="hm-row" onClick={() => go("end")}><Icon name="clock" size={18} /><span className="t"><b>Let it end</b><span className="secondary">Nothing is deleted from Dropbox.</span></span></button>
-          {d.renewal?.status === "kept" && <button className="hm-row" onClick={() => void renewed({ deliveryId: d._id }).then(() => { show("Renewed for a year."); onClose(); }, (e) => show(errLine(e)))}><Icon name="check-circle" size={18} /><span className="t"><b>Mark it renewed</b><span className="secondary">Paid another way, or no invoice: another year now. A paid invoice adds it by itself.</span></span></button>}
+          <button className="hm-row" onClick={() => go("offer")}><Icon name="invoice" size={20} /><span className="t"><b>Offer a renewal</b><span className="secondary">A Keep it button in their Delivery, {usd(d.priceCents)} a year. If they choose it, their invoice is drafted for you to send.</span></span></button>
+          <button className="hm-row" onClick={() => go("free")}><Icon name="star" size={20} /><span className="t"><b>Keep it another year, free</b></span></button>
+          <button className="hm-row" onClick={() => go("end")}><Icon name="clock" size={20} /><span className="t"><b>Let it end</b><span className="secondary">Nothing is deleted from Dropbox.</span></span></button>
+          {d.renewal?.status === "kept" && <button className="hm-row" onClick={() => void renewed({ deliveryId: d._id }).then(() => { show("Renewed for a year."); onClose(); }, (e) => show(errLine(e)))}><Icon name="check-circle" size={20} /><span className="t"><b>Mark it renewed</b><span className="secondary">Paid another way, or no invoice: another year now. A paid invoice adds it by itself.</span></span></button>}
         </div>
       </div>
     </Modal>
@@ -323,7 +323,7 @@ function useAssetUrl(assetId: string, token?: string, on = true) {
 function Thumb({ assetId, name, token }: { assetId: string; name: string; token?: string }) {
   const [seen, setSeen] = useState(false);
   const u = useAssetUrl(assetId, token, seen);
-  return <span className="dl-thumb" ref={(el) => { if (el && !seen) { const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }); io.observe(el); } }}>{u ? <img src={u.url} alt={name} loading="lazy" /> : <Icon name="eye" size={18} />}</span>;
+  return <span className="dl-thumb" ref={(el) => { if (el && !seen) { const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }); io.observe(el); } }}>{u ? <img src={u.url} alt={name} loading="lazy" /> : <Icon name="eye" size={20} />}</span>;
 }
 function DownloadItem({ assetId, label, token }: { assetId: string; label: string; token?: string }) {
   const get = useAction(api.delivery.assetUrl);
@@ -342,7 +342,7 @@ export function ClientView({ items, downloads, token }: { items: ViewItem[]; dow
       {items.map((it) => (
         <section key={it._id} className="dl-sec">
           <h2 className="title-sm">{it.kind === "videos" ? "Video" : it.title}<span className="secondary wp-small"> · {it.assets.length} {it.kind === "videos" ? "video" : "photo"}{it.assets.length === 1 ? "" : "s"}</span></h2>
-          {it.kind === "videos" ? <div className="dl-vids">{it.assets.map((x, i) => <button key={x._id} className="dl-vid glass" onClick={() => setPlaying({ item: it, i })}><Icon name="play" size={22} /><span className="t"><b>{x.name.replace(/\.[^.]+$/, "")}</b><span className="secondary wp-small">{x.size ? gb(x.size) : ""}</span></span></button>)}</div>
+          {it.kind === "videos" ? <div className="dl-vids">{it.assets.map((x, i) => <button key={x._id} className="dl-vid glass" onClick={() => setPlaying({ item: it, i })}><Icon name="play" size={20} /><span className="t"><b>{x.name.replace(/\.[^.]+$/, "")}</b><span className="secondary wp-small">{x.size ? gb(x.size) : ""}</span></span></button>)}</div>
             : <div className="dl-grid">{it.assets.map((x, i) => <button key={x._id} className="dl-tile" onClick={() => setPlaying({ item: it, i })}><Thumb assetId={x._id} name={x.name} token={token} /></button>)}</div>}
         </section>
       ))}
@@ -364,12 +364,12 @@ function Viewer({ item, start, downloads, token, onClose }: { item: ViewItem; st
       <div className="dl-viewer" onTouchStart={(e) => { sx = e.touches[0].clientX; }} onTouchEnd={(e) => { const dx = e.changedTouches[0].clientX - sx; if (dx < -50) setI((n) => Math.min(item.assets.length - 1, n + 1)); if (dx > 50) setI((n) => Math.max(0, n - 1)); }}>
         <div className="dl-stage">{!u ? <SkeletonRows n={1} /> : x.media === "video" ? <video key={u.url} src={u.url} controls autoPlay playsInline /> : <img key={u.url} src={u.url} alt={x.name} />}</div>
         <div className="dl-vbar">
-          <button className="icon-btn" aria-label="Previous" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="arrow-left" size={18} /></button>
+          <button className="icon-btn" aria-label="Previous" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="arrow-left" size={20} /></button>
           <span className="t"><b>{x.name}</b><span className="secondary wp-small">{i + 1} of {item.assets.length}</span></span>
-          <button className="icon-btn" aria-label="Next" disabled={i === item.assets.length - 1} onClick={() => setI(i + 1)}><Icon name="arrow-right" size={18} /></button>
+          <button className="icon-btn" aria-label="Next" disabled={i === item.assets.length - 1} onClick={() => setI(i + 1)}><Icon name="arrow-right" size={20} /></button>
           <span className="sp" />
           {downloads && u && <a className="btn sm" href={u.url} download={u.name} rel="noopener" onClick={() => void noted({ assetId: x._id as Id<"deliveryAssets">, ...(token ? { token } : {}) }).catch(() => null)}><Icon name="download" size={14} />Download {x.media === "photo" ? "this photo" : "original"}</a>}
-          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
         </div>
         {item.kind === "album" && <div className="dl-film">{item.assets.map((a, k) => <button key={a._id} className={k === i ? "on" : ""} onClick={() => setI(k)}><Thumb assetId={a._id} name={a.name} token={token} /></button>)}</div>}
       </div>
@@ -419,7 +419,7 @@ function ShareLink({ d, onClose, show }: { d: NonNullable<ReturnType<typeof useQ
         <p className="secondary wp-small">Without it there's no button, but people watching can still save what they see.</p>
         <div className="dfoot"><span className="sp" /><Button variant="primary" onClick={() => void make({ deliveryId: d._id, ...(what ? { itemId: what as Id<"deliveryItems"> } : {}), downloads: dl }).then(async (r) => show((await copy(shareUrl(r.token))) ? "Link copied." : shareUrl(r.token)), (e) => show(errLine(e)))}>Copy a new link</Button></div>
         {d.links.length > 0 && <div className="cv-people"><span className="wp-field-label">Your links</span>{d.links.map((l) => (
-          <div key={l._id} className="cv-person"><Icon name="globe" size={18} /><span className="t"><b>{l.itemId ? d.items.find((i) => i._id === l.itemId)?.title ?? "One album" : "Everything"}</b><span className="secondary">{l.on ? (l.downloads ? "On · with Download" : "On · no Download button") : "Off"}</span></span>
+          <div key={l._id} className="cv-person"><Icon name="globe" size={20} /><span className="t"><b>{l.itemId ? d.items.find((i) => i._id === l.itemId)?.title ?? "One album" : "Everything"}</b><span className="secondary">{l.on ? (l.downloads ? "On · with Download" : "On · no Download button") : "Off"}</span></span>
             {l.on && <button className="btn ghost sm" onClick={() => void copy(shareUrl(l.token)).then(() => show("Copied."))}>Copy</button>}
             <button className="btn ghost sm" onClick={() => void setL({ linkId: l._id, on: !l.on })}>{l.on ? "Turn off" : "Turn on"}</button></div>
         ))}</div>}

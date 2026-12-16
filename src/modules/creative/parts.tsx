@@ -71,7 +71,7 @@ export function StartBriefing({ docId, onClose, show }: { docId: string; onClose
         <DialogHeader eyebrow="Start a briefing from this" title="Which briefing?" body="It starts with this doc under the briefing's sections, on the same project. The doc itself doesn't change." onClose={onClose} />
         <div className="hm-list">
           {([["shoot", "Shoot brief", "Call sheet, schedule, shot list, gear, contacts"], ["edit", "Edit brief", "Footage, the cut, music, deliverables, deadline"]] as const).map(([k, t, s]) => (
-            <button key={k} type="button" className="hm-row" disabled={!!busy} onClick={() => void go(k)}><Icon name="briefing" size={18} /><span className="t"><b>{t}</b><span className="secondary">{s}</span></span>{busy === k && <span className="secondary">Making…</span>}</button>
+            <button key={k} type="button" className="hm-row" disabled={!!busy} onClick={() => void go(k)}><Icon name="briefing" size={20} /><span className="t"><b>{t}</b><span className="secondary">{s}</span></span>{busy === k && <span className="secondary">Making…</span>}</button>
           ))}
         </div>
       </div>

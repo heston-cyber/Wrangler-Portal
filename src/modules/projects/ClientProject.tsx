@@ -51,7 +51,7 @@ function Documents({ d, show, max }: { d: Data; show: (m: string) => void; max?:
       <ListRow className="ilead" lead={{ icon: "document" }} title={x.title}
         meta={x.status === "completed" ? `Signed ${x.completedAt ? monthDay(x.completedAt) : ""}` : `Sent ${x.sentAt ? monthDay(x.sentAt) : ""} · to sign`}
         action={x.status === "completed"
-          ? <button type="button" className="icon-btn" onClick={() => void download(x._id)} aria-label={`Download ${x.title}`} title="Download the signed copy"><Icon name="download" size={18} /></button>
+          ? <button type="button" className="icon-btn" onClick={() => void download(x._id)} aria-label={`Download ${x.title}`} title="Download the signed copy"><Icon name="download" size={20} /></button>
           : <ButtonLink size="sm" variant="primary" to="/docs">Sign</ButtonLink>} />
     </div>
   ))}</>;
@@ -75,7 +75,7 @@ function FinalFiles({ d, show, wide }: { d: Data; show: (m: string) => void; wid
   if (!d.delivery.open) {
     return (
       <Card className="cpj-final" label="Final files" head={<SectionHead label="Final files" count={d.delivery.count || undefined} />}>
-        <p className="pj-lockline static"><Icon name="lock" size={18} /><span>{d.delivery.expired
+        <p className="pj-lockline static"><Icon name="lock" size={20} /><span>{d.delivery.expired
           ? `The download links expired. Ask ${business} for new ones any time.`
           : `Final files unlock here when ${business} sends them.`}</span></p>
       </Card>

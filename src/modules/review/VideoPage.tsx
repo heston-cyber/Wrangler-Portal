@@ -2,13 +2,9 @@
 // a Notes / Versions panel on the right, and the transport along the bottom.
 // Frame-exact: every note is stored as integer frames from frame 0 of its version.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Icon, type IconSize } from "../../ui/Icon";
 import { BrandImg } from "../../ui/BrandImg";
 import { useAction, useConvex, useMutation, useQuery } from "convex/react";
-import {
-  AlertTriangle, ArrowUp, Brush, Check, ChevronDown, ChevronUp, Circle, CircleCheckBig, Copy, Download, ListOrdered, Ellipsis, EyeOff, Eye, Keyboard, Maximize, Minimize, MoveUpRight, PanelRight, Pause, Pencil, Play,
-  Crosshair, Film, Mic, Plus, Settings, Share2, SlidersHorizontal, Square, Timer, Undo2, Upload, Volume2, VolumeX, X,
-  FolderOpen,
-} from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -87,17 +83,9 @@ type VideoData = NonNullable<FunctionReturnType<typeof api.library.video>>;
 type Version = VideoData["versions"][number];
 type TimeMode = "tc" | "frames" | "clock";
 
-// Range in and out marks: an editor's bracket with a chevron pointing into the range. "Out" is "in" mirrored, so they match in size.
-function InOutIcon({ side, size = 17 }: { side: "in" | "out"; size?: number }) {
-  return (
-    <svg className="lucide" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <g transform={side === "out" ? "translate(24 0) scale(-1 1)" : undefined}>
-        <path d="M8 3H4v18h4" />
-        <path d="M13 7l5 5-5 5" />
-        <path d="M18 12H8" />
-      </g>
-    </svg>
-  );
+// Range in and out marks: an editor's bracket with a chevron pointing into the range ("Out" is "in" mirrored).
+function InOutIcon({ side, size = 16 }: { side: "in" | "out"; size?: IconSize }) {
+  return <Icon name={side === "in" ? "range-in" : "range-out"} size={size} />;
 }
 
 // Re-renders only its own children on every frame, not the whole page.
@@ -708,10 +696,10 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   // Along the bottom on desktop (like Flask); right under the picture on phones.
   const cycleTime = () => { const m: TimeMode = timeMode === "tc" ? "frames" : timeMode === "frames" ? "clock" : "tc"; setTimeMode(m); writePref("wr.timeMode", m); };
   const shownTime = (f: number) => (timeMode === "frames" ? `Fr ${f}` : timeText(f));
-  const playButton = <button className="play" onClick={() => player.toggle()} disabled={!ready} aria-label={player.playing ? "Pause (Space)" : "Play (Space)"}>{player.playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}</button>;
+  const playButton = <button className="play" onClick={() => player.toggle()} disabled={!ready} aria-label={player.playing ? "Pause (Space)" : "Play (Space)"}>{player.playing ? <Icon name="pause" size={16} /> : <Icon name="play" size={16} />}</button>;
   // One cog for speed, picture quality, drawings and shortcuts (Heston, Oct 23).
   const settingsMenu = (
-    <Menu side="top" align="center" label="Playback settings" trigger={(p) => <button {...p} className={`icon-btn${rate !== 1 ? " on" : ""}`} aria-label="Playback settings" title={`Settings · ${rate}×`}><Settings size={16} /></button>}>
+    <Menu side="top" align="center" label="Playback settings" trigger={(p) => <button {...p} className={`icon-btn${rate !== 1 ? " on" : ""}`} aria-label="Playback settings" title={`Settings · ${rate}×`}><Icon name="settings" size={16} /></button>}>
       <MenuLabel>Speed</MenuLabel>
       {SPEEDS.map((s) => <MenuItem key={s} keepOpen checked={rate === s} onSelect={() => setRate(s)}>{s}×</MenuItem>)}
       <MenuSep />
@@ -721,16 +709,16 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       {qOptions.length === 0 && hasStream && <MenuItem checked={quality === "stream" && !(isFile && !scrubHls)} onSelect={() => setQuality("stream")}>{isFile ? "Small copy, 360p (slow connections)" : player.streamTop ? `Stream, ${player.streamTop}p (highest; frames approximate)` : version?.height && version.height > mp4H ? `Stream, up to ${version.height}p (adapts to connection)` : "Stream (adapts to connection)"}</MenuItem>}
       <MenuSep />
       {!noNotes && <MenuItem checked={showDrawings} onSelect={() => setShowDrawings(!showDrawings)}>Show note drawings</MenuItem>}
-      <MenuItem icon={<Keyboard size={16} />} kbd="?" onSelect={() => setDialog("keys")}>Keyboard shortcuts</MenuItem>
+      <MenuItem icon={<Icon name="keyboard" size={16} />} kbd="?" onSelect={() => setDialog("keys")}>Keyboard shortcuts</MenuItem>
     </Menu>
   );
   const speedMenu = settingsMenu, viewMenu = null;
   const fsButton = (
     <button className="icon-btn fsbtn" onClick={toggleFullscreen} disabled={!ready} aria-label={fs ? "Exit full screen (F)" : "Full screen (F)"} title={fs ? "Exit full screen (F)" : "Full screen (F)"}>
-      {fs ? <Minimize size={16} /> : <Maximize size={16} />}
+      {fs ? <Icon name="fullscreen-exit" size={16} /> : <Icon name="fullscreen" size={16} />}
     </button>
   );
-  const muteButton = <button className="icon-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>;
+  const muteButton = <button className="icon-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>{muted ? <Icon name="volume-off" size={16} /> : <Icon name="volume" size={16} />}</button>;
   // The glass box on the picture (desktop): hidden until the mouse is over the video, and never while drawing.
   const controlBox = overlay && ready && !drawing ? (
     <div className="vctl" role="toolbar" aria-label="Playback controls" {...ov.box}>
@@ -782,26 +770,26 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   // Nov 2 (Heston): "Reveal in Finder": this version's render in Dropbox (else its project's folder), the project's
   // folder, or the Wrangler Review folder for Projects. It copies the path for Finder's ⌘⇧G (lib/finder.ts).
   const versionPath = (version as { dropboxPath?: string | null } | null)?.dropboxPath ?? data.projectFolder ?? null;
-  const revealMenu = (e: React.MouseEvent, inApp: string | null, what: string) => openCtx(e, <MenuItem icon={<FolderOpen size={16} />} onSelect={() => void revealInFinder(inApp, showToast, what)}>Reveal in Finder</MenuItem>, "Reveal in Finder");
+  const revealMenu = (e: React.MouseEvent, inApp: string | null, what: string) => openCtx(e, <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(inApp, showToast, what)}>Reveal in Finder</MenuItem>, "Reveal in Finder");
   return (
     <div className={`review${fs ? " fs" : ""}${typing && narrow ? " typing" : ""}`} ref={rootRef}>
       <TopBar right={
         <>
           {showRound && <span className="hide-sm" style={{ display: "contents" }}><RoundChip n={version!.number} of={data.roundsIncluded!} /></span>}
           {owner && <span className="hide-sm" style={{ display: "contents" }}><ViewsChip videoId={data._id} onOpen={() => setDialog("views")} /></span>}
-          {owner && <button className={`btn sm${covering?.some((s) => s.state === "on") ? " on" : ""}`} onClick={() => setDialog("share")} title={covering?.length ? `Shared: ${covering.filter((s) => s.state === "on").length} live ${covering.filter((s) => s.state === "on").length === 1 ? "link" : "links"}` : "Share this video"}><Share2 size={15} /><span className="hide-sm">Share</span></button>}
-          {owner && <button className="btn sm hide-sm" onClick={downloadEdl} disabled={!notes?.length} title="Download the notes as Resolve markers (EDL)"><Download size={15} />Resolve markers</button>}
+          {owner && <button className={`btn sm${covering?.some((s) => s.state === "on") ? " on" : ""}`} onClick={() => setDialog("share")} title={covering?.length ? `Shared: ${covering.filter((s) => s.state === "on").length} live ${covering.filter((s) => s.state === "on").length === 1 ? "link" : "links"}` : "Share this video"}><Icon name="share" size={16} /><span className="hide-sm">Share</span></button>}
+          {owner && <button className="btn sm hide-sm" onClick={downloadEdl} disabled={!notes?.length} title="Download the notes as Resolve markers (EDL)"><Icon name="download" size={16} />Resolve markers</button>}
           {viewer.kind === "client" && version && (viewer.canApprove || myApproval) && (myApproval
-            ? <Button size="sm" disabled title={`You approved v${version.number}`}>Approved ✓</Button>
+            ? <Button size="sm" disabled title={`You approved v${version.number}`}><Icon name="check" size={16} />Approved</Button>
             : <Button variant="primary" size="sm" onClick={() => setApproving(true)}>Approve v{version.number}</Button>)}
-          {!owner && canDownload && !version?.download?.hd && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Download size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
+          {!owner && canDownload && !version?.download?.hd && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={16} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
           {!owner && canDownload && version?.download?.hd && (
-            <Menu label="Download" trigger={(p) => <button {...p} className="btn sm" disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Download size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}>
-              <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")}>{originalLabel(version.download)}</MenuItem>
-              <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")}>1080p</MenuItem>
+            <Menu label="Download" trigger={(p) => <button {...p} className="btn sm" disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={16} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}>
+              <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")}>{originalLabel(version.download)}</MenuItem>
+              <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")}>1080p</MenuItem>
             </Menu>
           )}
-          {!noNotes && <button className={`icon-btn md hide-sm${panel ? " on" : ""}`} onClick={openPanel} aria-label={panel ? "Hide panel" : "Show panel"} title={panel ? "Hide panel" : "Show panel"}><PanelRight size={16} /></button>}
+          {!noNotes && <button className={`icon-btn md hide-sm${panel ? " on" : ""}`} onClick={openPanel} aria-label={panel ? "Hide panel" : "Show panel"} title={panel ? "Hide panel" : "Show panel"}><Icon name="panel-right" size={16} /></button>}
         </>
       }>
         <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)} aria-label="Home" style={{ display: "flex" }}><BrandImg name="wordmark" className="logo" alt={viewer.from ?? "Home"} logo={viewer.logo} /></a>
@@ -821,29 +809,29 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
         {owner && dl && <span className="chip"><Spinner />{dl.pct ? `Downloading ${dl.pct}%` : "Downloading…"}</span>}
         {!owner && viewer.can === "view" && <span className="chip fill hide-sm" title="This link is view only">View only</span>}
         {!owner ? (
-          <Menu label="Options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Options"><Ellipsis size={16} /></button>}>
-            {canDownload && !version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile()}>Download this version</MenuItem>}
-            {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")}>Download · {originalLabel(version.download)}</MenuItem>}
-            {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")}>Download · 1080p</MenuItem>}
-            <MenuItem icon={<Keyboard size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
+          <Menu label="Options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Options"><Icon name="more" size={16} /></button>}>
+            {canDownload && !version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile()}>Download this version</MenuItem>}
+            {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")}>Download · {originalLabel(version.download)}</MenuItem>}
+            {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")}>Download · 1080p</MenuItem>}
+            <MenuItem icon={<Icon name="keyboard" size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
           </Menu>
         ) : (
-        <Menu label="Video options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Video options"><Ellipsis size={16} /></button>}>
-          <MenuItem icon={<Share2 size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>
-          <MenuItem icon={<Upload size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>
+        <Menu label="Video options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Video options"><Icon name="more" size={16} /></button>}>
+          <MenuItem icon={<Icon name="share" size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>
+          <MenuItem icon={<Icon name="upload" size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>
           {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
-          {canDownload && !version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile()} disabled={!!dl}>Download this version</MenuItem>}
-          {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>Download · {originalLabel(version.download)}</MenuItem>}
-          {canDownload && version?.download?.hd && <MenuItem icon={<Download size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>Download · 1080p</MenuItem>}
-          <MenuItem icon={<Pencil size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
-          {REGISTER_ON && !data.number && <MenuItem icon={<ListOrdered size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
-          {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<CircleCheckBig size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}
-          {data.nextFileName && <MenuItem icon={<Copy size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>}
-          <MenuItem icon={<Timer size={16} />} onSelect={() => setDialog("starttc")} disabled={!version}>Start timecode…</MenuItem>
-          <MenuItem icon={<FolderOpen size={16} />} onSelect={() => void revealInFinder(versionPath, showToast, "this video")}>Reveal in Finder</MenuItem>
+          {canDownload && !version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile()} disabled={!!dl}>Download this version</MenuItem>}
+          {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>Download · {originalLabel(version.download)}</MenuItem>}
+          {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>Download · 1080p</MenuItem>}
+          <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
+          {REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
+          {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}
+          {data.nextFileName && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>}
+          <MenuItem icon={<Icon name="clock" size={16} />} onSelect={() => setDialog("starttc")} disabled={!version}>Start timecode…</MenuItem>
+          <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(versionPath, showToast, "this video")}>Reveal in Finder</MenuItem>
           <MenuSep />
-          <MenuItem icon={<Download size={16} />} onSelect={downloadEdl} disabled={!notes?.length}>Download Resolve markers</MenuItem>
-          <MenuItem icon={<Keyboard size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
+          <MenuItem icon={<Icon name="download" size={16} />} onSelect={downloadEdl} disabled={!notes?.length}>Download Resolve markers</MenuItem>
+          <MenuItem icon={<Icon name="keyboard" size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
         </Menu>
         )}
       </TopBar>
@@ -874,22 +862,22 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               {controlBox}
               {noticeOn && qNotice && (
                 <div className="vquality" role="status">
-                  <span>{qNotice.split("⚙").map((part, i) => <span key={i}>{i > 0 && <><Settings size={13} aria-hidden className="cog" /><span className="sr-only">settings</span></>}{part}</span>)}</span>
-                  <button type="button" className="icon-btn bare sm" onClick={() => setNoticeOn(false)} aria-label="Dismiss"><X size={14} /></button>
+                  <span>{qNotice.split("⚙").map((part, i) => <span key={i}>{i > 0 && <><Icon name="settings" size={14} className="cog" /><span className="sr-only">settings</span></>}{part}</span>)}</span>
+                  <button type="button" className="icon-btn bare sm" onClick={() => setNoticeOn(false)} aria-label="Dismiss"><Icon name="close" size={14} /></button>
                 </div>
               )}
               {lastNotice && (
                 <div className="vlast" role="status">
-                  <AlertTriangle size={18} />
+                  <Icon name="alert" size={20} />
                   <div className="ph-only"><b>Last round included.</b><span>Changes after this version need a change order.</span></div>
                   <div className="pc-only"><b>This is the last round included in this project.</b><span>Leave your notes as usual. More changes after this version need a change order, which {data.businessName ?? "the studio"} will send you to sign.</span></div>
-                  <button type="button" className="icon-btn bare sm" onClick={() => { writeFlag(lastKey); setLastSeen(true); }} aria-label="Dismiss"><X size={16} /></button>
+                  <button type="button" className="icon-btn bare sm" onClick={() => { writeFlag(lastKey); setLastSeen(true); }} aria-label="Dismiss"><Icon name="close" size={16} /></button>
                 </div>
               )}
               {!version && (
                 <div className="stage-msg"><div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
                   <span>{owner ? "No versions yet." : "Nothing to play yet."}</span>
-                  {owner && <button className="btn primary" onClick={newVersion}><Upload size={16} />Upload the first version</button>}
+                  {owner && <button className="btn primary" onClick={newVersion}><Icon name="upload" size={16} />Upload the first version</button>}
                 </div></div>
               )}
               {version && !ready && <div className="stage-msg">{st?.busy && <Spinner size={16} />}{version.status === "failed" ? <>{`This version failed: ${version.error ?? "unknown error"}`}{owner && version.dropboxPath && /copy the render/i.test(version.error ?? "") && <button className="btn sm" style={{ marginLeft: 12 }} onClick={() => void retryCopy({ versionId: version._id }).catch(() => undefined)}>Try again</button>}</> : isFile ? `v${version.number} · ${st?.text ?? ""}. It plays here in about a minute.` : `v${version.number} · ${st?.text ?? ""}. It plays here when Bunny is done.`}</div>}
@@ -909,7 +897,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
             <div className="composer-zone">
               <button className="composer-pill" onClick={() => setComposerOpen(true)} aria-expanded={false} title="Open the note box">
                 <span className="dot" style={{ background: whole ? "var(--mk-video)" : sel ? "var(--mk-range)" : "var(--mk-frame)" }} />
-                New note{text.trim() || shapes.length || voiceDraft ? " · draft" : ""}<ChevronUp size={14} />
+                New note{text.trim() || shapes.length || voiceDraft ? " · draft" : ""}<Icon name="chevron-up" size={14} />
               </button>
             </div>
           )}
@@ -917,7 +905,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
             <div className="composer-zone">
               {drawing && (
                 <div className="drawbar" role="toolbar" aria-label="Drawing tools">
-                  {([["pen", <Brush size={16} key="p" />, "Pen"], ["arrow", <MoveUpRight size={16} key="a" />, "Arrow"], ["box", <Square size={16} key="b" />, "Box"], ["ellipse", <Circle size={16} key="e" />, "Circle"]] as const).map(([t, icon, name]) => (
+                  {([["pen", <Icon name="brush" size={16} key="p" />, "Pen"], ["arrow", <Icon name="arrow-up-right" size={16} key="a" />, "Arrow"], ["box", <Icon name="box" size={16} key="b" />, "Box"], ["ellipse", <Icon name="circle" size={16} key="e" />, "Circle"]] as const).map(([t, icon, name]) => (
                     <button key={t} className={`icon-btn${tool === t ? " on" : ""}`} onClick={() => setTool(t)} aria-label={name} title={name}>{icon}</button>
                   ))}
                   <span className="vr" />
@@ -929,14 +917,14 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                     </button>
                   ))}
                   <span className="vr" />
-                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes(shapes.slice(0, -1))} aria-label="Undo" title="Undo"><Undo2 size={16} /></button>
-                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes([])} aria-label="Clear drawing" title="Clear"><X size={16} /></button>
-                  <button className="btn sm" onClick={() => setDrawing(false)}><Check size={14} />Done</button>
+                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes(shapes.slice(0, -1))} aria-label="Undo" title="Undo"><Icon name="undo" size={16} /></button>
+                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes([])} aria-label="Clear drawing" title="Clear"><Icon name="close" size={16} /></button>
+                  <button className="btn sm" onClick={() => setDrawing(false)}><Icon name="check" size={14} />Done</button>
                 </div>
               )}
               <div className="composer rect">
                 <div className="rrow">
-                  <button className="rtag hidebtn" onClick={() => setComposerOpen(false)} aria-label="Hide the note box" title="Hide the note box"><ChevronDown size={12} />Hide</button>
+                  <button className="rtag hidebtn" onClick={() => setComposerOpen(false)} aria-label="Hide the note box" title="Hide the note box"><Icon name="chevron-down" size={14} />Hide</button>
                   <span className="rlabel">
                     <span className="dot" style={{ background: whole ? "var(--mk-video)" : sel ? "var(--mk-range)" : "var(--mk-frame)" }} />
                     New note{whole ? "" : sel ? " · Range" : " · Frame"}
@@ -944,22 +932,22 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                   <span className="right">
                     {owner && (
                       <button className={`sharedpill${sharedNotes ? " is" : ""}`} onClick={() => { setSharedNotes(!sharedNotes); writePref("wr.shareNotes", sharedNotes ? "0" : "1"); }} aria-pressed={sharedNotes} title={sharedNotes ? "New notes are visible to anyone this video is shared with" : "New notes are private to you"}>
-                        {sharedNotes ? <Eye size={13} /> : <EyeOff size={13} />}{sharedNotes ? "Shared" : "Private"}
+                        {sharedNotes ? <Icon name="eye" size={14} /> : <Icon name="eye-off" size={14} />}{sharedNotes ? "Shared" : "Private"}
                       </button>
                     )}
                     <span className="tsep" aria-hidden />
-                    <button className={`icon-btn tool${!whole && !sel ? " on" : ""}`} onClick={() => { setWhole(false); setSel(null); }} aria-label="This frame" title="This frame"><Crosshair size={17} /></button>
+                    <button className={`icon-btn tool${!whole && !sel ? " on" : ""}`} onClick={() => { setWhole(false); setSel(null); }} aria-label="This frame" title="This frame"><Icon name="crosshair" size={16} /></button>
                     <button className={`icon-btn tool${sel ? " on" : ""}`} onClick={setIn} aria-label="Range: start here (I)" title="Range: start here (I)"><InOutIcon side="in" /></button>
                     <button className={`icon-btn tool${sel ? " on" : ""}`} onClick={setOut} aria-label="Range: end here (O)" title="Range: end here (O)"><InOutIcon side="out" /></button>
-                    <button className={`icon-btn tool${whole ? " on" : ""}`} onClick={() => { setWhole(!whole); setSel(null); }} aria-label="Whole video" title="Whole video"><Film size={17} /></button>
+                    <button className={`icon-btn tool${whole ? " on" : ""}`} onClick={() => { setWhole(!whole); setSel(null); }} aria-label="Whole video" title="Whole video"><Icon name="video" size={16} /></button>
                     <span className="tsep" aria-hidden />
                     {canRecord() && !DEMO && (
                       <button className={`icon-btn tool${voice.recording ? " on rec" : ""}`} disabled={!!voiceBusy || voice.state === "starting" || voice.state === "stopping" || (!!voiceDraft && !voice.recording)}
                         onClick={() => void (voice.recording ? stopVoice() : startVoice())} aria-label={voice.recording ? "Stop recording" : "Record a voice note"} title={voice.recording ? "Stop recording" : voiceDraft ? "Post or discard this voice note first" : "Record a voice note"}>
-                        {voice.recording ? <Square size={15} /> : <Mic size={17} />}
+                        {voice.recording ? <Icon name="box" size={16} /> : <Icon name="mic" size={16} />}
                       </button>
                     )}
-                    <button className={`icon-btn tool${drawing ? " on" : ""}`} onClick={() => { if (!voice.recording) player.pause(); setDrawing(!drawing); }} aria-label="Draw (D)" title="Draw (D)"><Pencil size={17} /></button>
+                    <button className={`icon-btn tool${drawing ? " on" : ""}`} onClick={() => { if (!voice.recording) player.pause(); setDrawing(!drawing); }} aria-label="Draw (D)" title="Draw (D)"><Icon name="edit" size={16} /></button>
                   </span>
                 </div>
                 {narrow ? (
@@ -992,16 +980,16 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                     <b>{voice.state === "starting" ? "Starting…" : `Recording ${secondsText(voice.elapsed)}`}</b>
                     <span className="meter"><i style={{ width: `${Math.round(voice.level * 100)}%` }} /></span>
                     <span className="secondary hide-sm">Video muted · play, pause or draw as you talk</span>
-                    <button className="btn sm" onClick={() => void stopVoice()} disabled={voice.state !== "recording"}><Square size={13} />Stop</button>
+                    <button className="btn sm" onClick={() => void stopVoice()} disabled={voice.state !== "recording"}><Icon name="box" size={14} />Stop</button>
                   </div>
                 )}
                 {voiceBusy && <div className="vrec" role="status"><Spinner size={14} /><b>{voiceBusy}…</b></div>}
                 {voiceDraft && !voiceBusy && (
                   <div className="vdraft">
                     <div className="rrow">
-                      <span className="rtag"><Mic size={11} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(voiceDraft.durationMs)}</span>
+                      <span className="rtag"><Icon name="mic" size={14} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(voiceDraft.durationMs)}</span>
                       {voiceDraft.played && <span className="rtag">Played while talking</span>}
-                      <span className="right"><button className="icon-btn" onClick={() => void dropVoiceDraft()} aria-label="Discard voice note" title="Discard voice note"><X size={15} /></button></span>
+                      <span className="right"><button className="icon-btn" onClick={() => void dropVoiceDraft()} aria-label="Discard voice note" title="Discard voice note"><Icon name="close" size={16} /></button></span>
                     </div>
                     <audio src={voiceDraft.audioUrl} controls preload="metadata" />
                     {voiceDraft.pointers.length > 0 && (
@@ -1021,7 +1009,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                   <textarea ref={textRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} onFocus={() => { player.pause(); setTyping(true); }} onBlur={() => setTyping(false)}
                     placeholder={drawing ? "Add words to your drawing…" : "Leave a note…"} aria-label="Note"
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void post(); } }} />
-                  <button className="send" onClick={() => void post()} disabled={posting || voice.recording || !!voiceBusy || (!text.trim() && !shapes.length && !voiceDraft)} aria-label="Add note" title="Add note (Enter)"><ArrowUp size={18} /></button>
+                  <button className="send" onClick={() => void post()} disabled={posting || voice.recording || !!voiceBusy || (!text.trim() && !shapes.length && !voiceDraft)} aria-label="Add note" title="Add note (Enter)"><Icon name="arrow-up" size={20} /></button>
                 </div>
               </div>
             </div>
@@ -1038,7 +1026,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               </div>
               <span className="right">
                 {panel === "notes" ? (
-                  <Menu align="end" label="Filter and sort notes" trigger={(p) => <button {...p} className={`icon-btn${filter !== defaultFilter ? " on" : ""}`} aria-label="Filter and sort notes" title="Filter and sort"><SlidersHorizontal size={15} /></button>}>
+                  <Menu align="end" label="Filter and sort notes" trigger={(p) => <button {...p} className={`icon-btn${filter !== defaultFilter ? " on" : ""}`} aria-label="Filter and sort notes" title="Filter and sort"><Icon name="sliders" size={16} /></button>}>
                     <MenuLabel>Show</MenuLabel>
                     {(["all", "open", "done"] as const).map((s) => <MenuItem key={s} keepOpen checked={filter.status === s} onSelect={() => setFilter({ ...filter, status: s })}>{s === "all" ? "All notes" : s === "open" ? "Open" : "Done"}</MenuItem>)}
                     <MenuSep />
@@ -1054,7 +1042,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                     {filter !== defaultFilter && <><MenuSep /><MenuItem onSelect={() => setFilter(defaultFilter)}>Reset</MenuItem></>}
                   </Menu>
                 ) : panel === "versions" && owner ? (
-                  <button className="icon-btn" onClick={newVersion} aria-label="Upload a new version" title="Upload a new version"><Plus size={16} /></button>
+                  <button className="icon-btn" onClick={newVersion} aria-label="Upload a new version" title="Upload a new version"><Icon name="plus" size={16} /></button>
                 ) : null}
               </span>
             </div>
@@ -1113,7 +1101,7 @@ function GuestName({ onSave }: { onSave: (name: string) => void }) {
       <p className="caption" style={{ margin: 0 }}>It goes on the notes you leave, so {from ?? "the team"} knows who said what. Asked once on this device.</p>
       <div className="cinput">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength={60} autoComplete="name" aria-label="Your name" />
-        <button className="send" type="submit" disabled={!name.trim()} aria-label="Save name"><ArrowUp size={18} /></button>
+        <button className="send" type="submit" disabled={!name.trim()} aria-label="Save name"><Icon name="arrow-up" size={20} /></button>
       </div>
     </form>
   );
@@ -1133,13 +1121,13 @@ function AddToRegister({ videoId, title, onClose, onDone }: { videoId: Id<"video
         try { const r = await add({ videoId, shortTitle: short.trim(), number: n }); onClose(); onDone(`Now ${r.number}. Next render: ${r.next}.mp4`); }
         catch (err) { setError(errText(err)); }
       }}>
-        <div className="dhead"><h2 className="headline">Add to the register. <span className="rest">It gets a number, and its next renders get register names.</span></h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <div className="dhead"><h2 className="headline">Add to the register. <span className="rest">It gets a number, and its next renders get register names.</span></h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
         <div className="row2">
           <label className="field"><span className="label">Short title (file names)</span><input className="input mono" value={short} onChange={(e) => setShort(e.target.value)} spellCheck={false} autoFocus /></label>
           <label className="field"><span className="label">Number (empty = next)</span><input className="input mono" value={num} onChange={(e) => setNum(e.target.value.replace(/\D/g, "").slice(0, 5))} inputMode="numeric" placeholder="next" /></label>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit"><ListOrdered size={15} />Add</button></div>
+        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit"><Icon name="list-ordered" size={16} />Add</button></div>
       </form>
     </Modal>
   );
@@ -1157,7 +1145,7 @@ function StartTcDialog({ versionId, startTc, onClose, onSaved }: { versionId: Id
             <span className="eyebrow">This version</span>
             <h2 className="headline">Start timecode. <span className="rest">The timecode of the render's first frame. 01:00:00:00 when you render the whole timeline.</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <label className="field"><span className="label">Starts at</span><input className="input tnum" value={v} onChange={(e) => setV(e.target.value)} autoFocus placeholder="01:00:00:00" /></label>
         {!ok && <p className="error">Use HH:MM:SS:FF, like 01:00:00:00.</p>}
@@ -1175,7 +1163,7 @@ const KEYS: [string, string][] = [
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal onClose={onClose} label="Keyboard shortcuts">
-      <div className="dhead"><h2 className="headline">Keyboard. <span className="rest">Same feel as Resolve.</span></h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+      <div className="dhead"><h2 className="headline">Keyboard. <span className="rest">Same feel as Resolve.</span></h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
       <div className="panel">
         {KEYS.map(([k, d]) => <div className="prow" key={k} style={{ minHeight: 40, padding: "8px 14px" }}><span className="kbd" style={{ padding: "0 8px" }}>{k}</span><span className="pr" style={{ fontSize: 13 }}>{d}</span></div>)}
       </div>

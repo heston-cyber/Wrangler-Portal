@@ -228,7 +228,7 @@ export function SystemPage({ icon, eyebrow, title, body, children }: { icon?: "a
     <CenterCard>
       <div className="stack">
         <CardLogo />
-        {icon && <Icon name={icon} size={28} />}
+        {icon && <Icon name={icon} size={24} />}
         {eyebrow && <span className="wp-eyebrow">{eyebrow}</span>}
         <h1 className="wp-h3">{title}</h1>
         {body && <p className="wp-body">{body}</p>}

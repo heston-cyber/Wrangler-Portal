@@ -209,7 +209,7 @@ function Editor({ data }: { data: Data }) {
         {editable && <span className={`ws-save ${saveState}`}>{saveState === "saving" ? <><Spinner /> Saving</> : saveState === "error" ? <><Icon name="alert" size={14} /> Not saved</> : <><Icon name="check" size={14} plain /> Saved</>}</span>}
         {doc.buildId && doc.status !== "sent" && doc.status !== "completed" && <ButtonLink variant="ghost" size="sm" className="hide-sm" to={`/sign/b/${doc.buildId}`}>Edit in builder</ButtonLink>}
         <StatusChip status={doc.status} />
-        <Menu align="end" label="Document" trigger={(p) => <button {...p} className="icon-btn sm" aria-label="More"><Icon name="more" size={18} /></button>}>
+        <Menu align="end" label="Document" trigger={(p) => <button {...p} className="icon-btn sm" aria-label="More"><Icon name="more" size={20} /></button>}>
           <MenuItem icon={<Icon name="eye" size={16} />} onSelect={() => void onPreview()}>Preview the PDF</MenuItem>
           {(doc.status === "draft" || doc.status === "approved") && <MenuItem icon={<Icon name="upload" size={16} />} onSelect={() => fileInput.current?.click()}>Replace the PDF (new version)…</MenuItem>}
           {(doc.status === "draft" || doc.status === "approved") && <MenuItem icon={<Icon name="close" size={16} />} danger onSelect={() => setConfirmDelete(true)}>Delete document</MenuItem>}
@@ -603,7 +603,7 @@ function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => 
             <span key={i} className="ws-ccrow">
               <input className="input sm" type="email" placeholder="Email" aria-label={`CC ${i + 1} email`} value={c.email} autoFocus={i === cc.length - 1 && !c.email} onChange={(e) => setCc(cc.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
               <input className="input sm" placeholder="Name (optional)" aria-label={`CC ${i + 1} name`} value={c.name} onChange={(e) => setCc(cc.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-              <button type="button" className="icon-btn sm" aria-label={`Remove CC ${i + 1}`} onClick={() => setCc(cc.filter((_, j) => j !== i))}><Icon name="close" size={12} /></button>
+              <button type="button" className="icon-btn sm" aria-label={`Remove CC ${i + 1}`} onClick={() => setCc(cc.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>
             </span>
           ))}
           {cc.length < 10 && <Button variant="ghost" size="sm" icon="plus" onClick={() => setCc([...cc, { email: "", name: "" }])}>Add someone to copy</Button>}
@@ -758,7 +758,7 @@ function FinishedCard({ data, show }: { data: Data; show: (m: string) => void })
         <ul className="ws-steps">
           <li>
             <Icon name="invoice" size={16} />
-            {doc.invoice?.status === "created" ? <><span>Draft invoice{doc.invoice.amountCents == null ? "" : ` ${money(doc.invoice.amountCents)}`}{doc.invoice.livemode ? "" : " (test mode)"}<br /><a className="ws-sub" href={doc.invoice.url} target="_blank" rel="noreferrer">Review and send in Stripe <Icon name="arrow-up-right" size={11} plain /></a></span><Done /></>
+            {doc.invoice?.status === "created" ? <><span>Draft invoice{doc.invoice.amountCents == null ? "" : ` ${money(doc.invoice.amountCents)}`}{doc.invoice.livemode ? "" : " (test mode)"}<br /><a className="ws-sub" href={doc.invoice.url} target="_blank" rel="noreferrer">Review and send in Stripe <Icon name="arrow-up-right" size={14} plain /></a></span><Done /></>
               : doc.invoice?.status === "none" ? <span className="secondary">No invoice set for this document.</span>
               : doc.invoice?.status === "failed" ? <><span className="ws-err">Stripe draft failed: {doc.invoice.error}</span><Retry step="invoice" /></>
               : <span className="secondary"><Spinner /> Stripe draft…</span>}

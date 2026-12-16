@@ -130,7 +130,7 @@ function W9({ st, foot, go, others }: Part & { others: string[] }) {
   const short = st.kind === "short";
   const drop = (
     <>
-      {st.w9 ? <div className="ob-file"><Icon name="document" size={18} /><span><b>{st.w9.name}</b><span className="wp-small secondary">Uploaded {day(st.w9.uploadedAt)}</span></span>
+      {st.w9 ? <div className="ob-file"><Icon name="document" size={20} /><span><b>{st.w9.name}</b><span className="wp-small secondary">Uploaded {day(st.w9.uploadedAt)}</span></span>
         <StatusChip tone="success">On file</StatusChip><Button size="sm" loading={up} onClick={() => input.current?.click()}>Replace</Button></div>
         : <button type="button" className="ob-drop" disabled={up} onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
           <Icon name="upload" size={16} />{up ? "Uploading…" : <>Drop your W-9{short ? ` for ${st.business}` : ""} (PDF), or <b>browse</b></>}</button>}

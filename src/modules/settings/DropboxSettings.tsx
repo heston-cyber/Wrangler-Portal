@@ -1,8 +1,8 @@
 // Settings › Dropbox drop folder: connect, see recent drops, and how to render into it.
 import { DEFAULT_ROOT, dropboxRoot, setDropboxRoot } from "../../lib/finder";
+import { Icon } from "../../ui/Icon";
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { ArrowUpRight, FolderInput, RotateCw } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { ago } from "../../lib/format";
 import { linkProps } from "../../lib/router";
@@ -71,11 +71,11 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
           <span className="pr">
             {s?.connected ? (
               <>
-                <button className="btn sm" onClick={async () => { await syncNow({}); show("Checking Dropbox now"); }}><RotateCw size={14} />Check now</button>
+                <button className="btn sm" onClick={async () => { await syncNow({}); show("Checking Dropbox now"); }}><Icon name="refresh" size={14} />Check now</button>
                 <button className="btn sm" onClick={() => setConfirmOff(true)}>Disconnect</button>
               </>
             ) : (
-              <button className="btn primary sm" disabled={busy || !s?.configured} onClick={() => void connect()}><FolderInput size={15} />{busy ? "Opening Dropbox…" : "Connect Dropbox"}</button>
+              <button className="btn primary sm" disabled={busy || !s?.configured} onClick={() => void connect()}><Icon name="folder" size={16} />{busy ? "Opening Dropbox…" : "Connect Dropbox"}</button>
             )}
           </span>
         </div>
@@ -142,7 +142,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
                 <b>{e.name}</b>
                 <span className="secondary error" style={{ display: "block", fontSize: 12.5 }}>{KIND[e.kind]} · {e.text} · {ago(e.at)}</span>
               </span>
-              <span className="pr"><button className="btn sm" onClick={async () => { await retryFolder({ kind: e.kind, id: e.id }); show("Trying again"); }}><RotateCw size={14} />Try again</button></span>
+              <span className="pr"><button className="btn sm" onClick={async () => { await retryFolder({ kind: e.kind, id: e.id }); show("Trying again"); }}><Icon name="refresh" size={14} />Try again</button></span>
             </div>
           ))}
         </div>
@@ -162,7 +162,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
                   {f.reason && f.status !== "waiting" && f.status !== "importing" ? ` · ${f.reason}` : ""} · {ago(f.at)}
                 </span>
               </span>
-              {f.videoId && <span className="pr"><a className="btn sm" {...linkProps(`/v/${f.videoId}?version=${f.versionNumber}`)}><ArrowUpRight size={14} />Open</a></span>}
+              {f.videoId && <span className="pr"><a className="btn sm" {...linkProps(`/v/${f.videoId}?version=${f.versionNumber}`)}><Icon name="arrow-up-right" size={14} />Open</a></span>}
             </div>
           ))}
         </div>
