@@ -12,20 +12,36 @@ import { maskText } from "../../convex/lib/mask";
 const TOKEN_KINDS = ["s", "q", "p", "b", "i", "m", "dl", "sub", "call", "x", "join", "cd", "kit", "cv", "guest", "d", "book"];
 const KEEP_SEGMENTS = new Set(["v", "c", "verify"]); // words in a link's own path, never secrets
 
-/** A URL or path cut to origin + path; every segment after a no-login kind becomes `:token`. No query, no hash. */
+/** Short route words (the router's own: "projects", "not-attached", "subscriptions"). Link tokens are 16+ characters and ids
+ *  hold digits or capitals, so anything else in a path is replaced. Privacy check S8 (Dec 16): an allow-list, not a list of kinds. */
+const ROUTE_WORD = /^[a-z][a-z-]{0,14}$/;
+
+/** A URL or path cut to origin + path. No query, no hash. Every segment after a no-login kind is `:token`; every other
+ *  segment that isn't a short route word is `:id` (sign-host links with no prefix, Bunny directory tokens, stored-file ids,
+ *  record ids); a segment holding = & @ % is `:token`. A value with white space isn't an address: it gets the text rules. */
 export function scrubUrl(input: unknown): string {
   const raw = String(input ?? "");
+  if (/\s/.test(raw)) return scrubText(raw);
   const m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)?([^?#]*)/i.exec(raw);
-  const origin = m?.[1] ?? "";
+  const origin = (m?.[1] ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1"); // no user:password@
   const segs = (m?.[2] ?? "").split("/");
   let after = false;
   const out = segs.map((seg, i) => {
     if (i === 0 || seg === "") return seg;
+    if (/[=&@%]/.test(seg)) return ":token";
     if (after) return KEEP_SEGMENTS.has(seg) ? seg : ":token";
-    if (TOKEN_KINDS.includes(seg)) after = true;
-    return seg;
+    if (TOKEN_KINDS.includes(seg)) { after = true; return seg; }
+    return ROUTE_WORD.test(seg) ? seg : ":id";
   });
-  return origin + out.join("/");
+  return origin + maskText(out.join("/")); // the host (ours, or Bunny's) stays readable
+}
+
+/** A script's own address (stack frames): origin + path with the query cut, text rules applied. Bundle names like
+ *  /assets/main-t80yUimY.js stay readable; no page token can be in a script address. */
+export function scrubFileUrl(input: unknown): string {
+  const raw = String(input ?? "");
+  if (/\s/.test(raw)) return scrubText(raw);
+  return maskText(raw.replace(/[?#].*$/, ""));
 }
 
 /** Phone numbers (7+ digits with separators) and any run of 6+ digits. */
@@ -35,9 +51,10 @@ function maskDigits(s: string): string {
     .replace(/\d{6,}/g, "…");
 }
 
-/** Convex's validator and server errors print the offending values after these labels: cut everything from there. */
+/** Convex's validator and server errors print the offending values after these labels, and a ConvexError's text is written
+ *  for people and can name a client, vendor or signer: cut everything from there, keeping the [CONVEX M(fn)] head. */
 function cutConvexValues(s: string): string {
-  const i = s.search(/\b(?:Value|Object|Arguments):/);
+  const i = s.search(/\b(?:Value|Object|Arguments):|(?:Uncaught )?ConvexError\b/);
   return i < 0 ? s : s.slice(0, i).trimEnd() + "\n…";
 }
 
@@ -50,7 +67,7 @@ export function scrubText(input: unknown): string {
 const SKIP_DEEP = new Set(["trace", "device", "os", "browser", "runtime", "culture", "app", "cloud_resource"]);
 function deep(v: unknown, depth = 0): unknown {
   if (depth > 8) return "…";
-  if (typeof v === "string") return /^https?:\/\/|^\//.test(v) ? scrubUrl(v) : scrubText(v);
+  if (typeof v === "string") return /^https?:\/\/|^\//.test(v) && !/\s/.test(v) ? scrubUrl(v) : scrubText(v);
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => deep(x, depth + 1));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, deep(x, depth + 1)]));
   return v;
@@ -91,8 +108,8 @@ export function scrub(event: Obj): Obj {
       ...e.exception,
       values: e.exception.values.map((x: Obj) => ({
         ...x,
-        value: x.value === undefined ? undefined : scrubText(x.value),
-        stacktrace: x.stacktrace ? { ...x.stacktrace, frames: (x.stacktrace.frames ?? []).map((f: Obj) => ({ ...f, abs_path: f.abs_path ? scrubUrl(f.abs_path) : f.abs_path, filename: f.filename ? scrubUrl(f.filename) : f.filename, vars: undefined, pre_context: undefined, context_line: undefined, post_context: undefined })) } : undefined,
+        value: x.value === undefined ? undefined : x.type === "ConvexError" ? "…" : scrubText(x.value), // a ConvexError's text is for people, and can name them
+        stacktrace: x.stacktrace ? { ...x.stacktrace, frames: (x.stacktrace.frames ?? []).map((f: Obj) => ({ ...f, abs_path: f.abs_path ? scrubFileUrl(f.abs_path) : f.abs_path, filename: f.filename ? scrubFileUrl(f.filename) : f.filename, vars: undefined, pre_context: undefined, context_line: undefined, post_context: undefined })) } : undefined,
         mechanism: x.mechanism ? { ...x.mechanism, data: undefined } : undefined,
       })),
     };
@@ -102,7 +119,7 @@ export function scrub(event: Obj): Obj {
     const cleaned = list.map((b: Obj) => scrubCrumb(b)).filter(Boolean);
     e.breadcrumbs = Array.isArray(e.breadcrumbs) ? cleaned : { ...e.breadcrumbs, values: cleaned };
   }
-  if (e.extra) e.extra = deep(e.extra);
+  if (e.extra) { const { __serialized__: _dropped, ...rest } = e.extra; e.extra = deep(rest); } // a thrown plain object's values are copied into __serialized__
   if (e.tags) e.tags = deep(e.tags);
   if (e.contexts) e.contexts = Object.fromEntries(Object.entries(e.contexts).map(([k, v]) => [k, SKIP_DEEP.has(k) ? v : deep(v)]));
   // User: the account id only. Never an email, name, username or IP.
