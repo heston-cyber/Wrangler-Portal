@@ -9,3 +9,4 @@ smoke-*.png
 .notes/
 public/__mail/
 *.log
+.wrangler/

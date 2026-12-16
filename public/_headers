@@ -1,0 +1,19 @@
+# Headers for files Cloudflare serves straight from the assets (never through the Worker): infra/cloudflare-app.
+# Pages the Worker answers get the same security headers from infra/cloudflare-app/app-worker.js. Workers static assets
+# apply this file to plain files only. (GitHub Pages, which still serves the live site until the cutover, ignores it.)
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+# Built files carry a hash in their name: safe to keep for a year.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+# The service worker and the manifest must always be checked fresh.
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+# The app page itself: always checked fresh, so a new deploy reaches open tabs on their next load.
+/
+  Cache-Control: no-cache
