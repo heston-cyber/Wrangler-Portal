@@ -14,3 +14,6 @@
   Cache-Control: no-cache
 /manifest.webmanifest
   Cache-Control: no-cache
+# The app page itself: always checked fresh, so a new deploy reaches open tabs on their next load.
+/
+  Cache-Control: no-cache

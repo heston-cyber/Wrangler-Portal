@@ -63,6 +63,7 @@ describe("the portal's Worker (infra/cloudflare-app)", () => {
       const res = await app.fetch(new Request(`https://next.wranglerportal.com${path}`), { ASSETS: onlyRoot });
       expect(res.status, path).toBe(404);
       expect(await res.text(), path).not.toContain("app"); // never the page in a file's place
+      expect(res.headers.get("cache-control"), path).toBe("no-store"); // never kept, even under _headers' immutable
     }
     // HEAD for a page path works the same; other methods are not turned into pages
     expect((await app.fetch(new Request("https://next.wranglerportal.com/projects/abc", { method: "HEAD" }), { ASSETS: onlyRoot })).status).toBe(200);
@@ -176,13 +177,13 @@ describe("the signing site's Worker (infra/cloudflare-sign) serves its own copy"
 
 describe("the wiring", () => {
   const t = (p: string) => readFileSync(p, "utf8");
-  test("both Workers read the same dist; the portal's runs only for pages and only on next. for now", () => {
+  test("both Workers read the same dist; the portal's runs only for paths with no file and only on next. for now", () => {
     const a = t("infra/cloudflare-app/wrangler.toml"), s = t("infra/cloudflare-sign/wrangler.toml");
     for (const f of [a, s]) { expect(f).toMatch(/directory = "\.\.\/\.\.\/dist"/); expect(f).toMatch(/binding = "ASSETS"/); }
     expect(a).toMatch(/pattern = "next\.wranglerportal\.com", custom_domain = true/);
     expect(a).not.toMatch(/pattern = "app\.wranglerportal\.com/); // app. moves only at the cutover
     expect(a).toMatch(/not_found_handling = "none"/); // the Worker, not the assets, answers page paths with index.html
-    expect(a).toMatch(/run_worker_first = \["\/\*", "!\/assets\/\*", "!\/brand\/\*", "!\/favicon\.png", "!\/manifest\.webmanifest", "!\/sw\.js"\]/);
+    expect(a).not.toMatch(/^run_worker_first/m); // built files straight from the assets; only paths with no file reach the Worker
     expect(s).toMatch(/run_worker_first = true/);
     expect(s).not.toMatch(/not_found_handling/); // a missing file on the signing host stays a 404
   });
@@ -191,6 +192,7 @@ describe("the wiring", () => {
     expect(h).toMatch(/\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable/);
     expect(h).toMatch(/\/sw\.js\n {2}Cache-Control: no-cache/);
     expect(h).toMatch(/\/manifest\.webmanifest\n {2}Cache-Control: no-cache/);
+    expect(h).toMatch(/\n\/\n {2}Cache-Control: no-cache/); // the app page itself
     for (const k of ["Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy: strict-origin-when-cross-origin", "X-Frame-Options: DENY"]) expect(h).toContain(k);
     expect(h.split("\n").filter((l) => /^\S/.test(l) && !l.startsWith("#")).length).toBeLessThan(100);
   });

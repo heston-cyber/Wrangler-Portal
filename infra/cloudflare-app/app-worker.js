@@ -1,6 +1,6 @@
 // The portal's own host (Hardening H4, Dec 16, 2026): serves the built site from Workers static assets and, for share
 // links, writes the link-preview tags into the page (this is the old og-worker folded in: infra/cloudflare/og-worker.js).
-// Runs only for pages. Files (/assets, /brand, the icon, the manifest, sw.js) never reach it (see wrangler.toml).
+// Runs only for paths with no built file: app pages, share links, and missing files (see wrangler.toml).
 //
 // If anything fails (the assets binding throws, or answers with a server error) the visitor gets a small branded
 // "We'll be right back" page with a 503 and retry-after, not a raw error page.
@@ -57,6 +57,10 @@ async function handle(request, env) {
   const isHtml = (upstream.headers.get("content-type") || "").includes("text/html");
   const headers = new Headers(upstream.headers);
   for (const [k, v] of Object.entries(SECURITY)) headers.set(k, v);
+  // A missing file is never kept: _headers' year-long "immutable" for /assets/* also lands on a 404, and a browser that kept
+  // it would fail on that file for a year even once it exists (a tab racing a deploy). Missing built files reach this
+  // Worker because the assets layer hands over any path it has no file for.
+  if (upstream.status === 404) headers.set("cache-control", "no-store");
   if (!isHtml) return new Response(upstream.body, { status: upstream.status, headers });
   headers.set("cache-control", share ? "public, max-age=60" : "no-cache");
   if (!share) return new Response(upstream.body, { status: upstream.status, headers });

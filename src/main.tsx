@@ -19,8 +19,10 @@ import "./states.css";
 import "./type.css";
 import "./newlook.css"; // Phase 9: the new look, loaded last
 import { applyTheme } from "./lib/theme";
+import { installChunkReload } from "./lib/chunkReload";
 
 applyTheme();
+installChunkReload(); // H4: a tab left open across a deploy reloads once instead of breaking
 
 const url = import.meta.env.VITE_CONVEX_URL as string | undefined;
 const convex = new ConvexReactClient(url || "https://handsome-hummingbird-11.convex.cloud");
