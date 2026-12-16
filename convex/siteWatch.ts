@@ -18,6 +18,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMe } from "./lib/access";
+import { maskText } from "./lib/mask";
 import { allowedEmails } from "./lib/owners";
 import { PORTAL_FROM, SITE, SUPPORT, sendEmail } from "./lib/email";
 
@@ -26,14 +27,9 @@ const KEEP_DAYS = 30; // Q47 (Heston, Nov 3): each run's list is kept 30 days, t
 const OPEN = ["found", "fix_ready", "needs_you"] as const;
 const APP_AREAS = ["email", "job", "stored"];
 
-/** Mask first, then cut (review L4): addresses (plain, %40 and "Name <address>"), keys and link tokens. */
+/** Mask first (convex/lib/mask.ts, shared with the site's Sentry reports), then cut (review L4). */
 export function clean(text: string | undefined | null, max = 240) {
-  return String(text ?? "")
-    .replace(/"?[A-Za-z][^"<>@,;:\n]{0,60}"?\s*<[^<>\s]+@[^<>\s]+>/g, "…@…")
-    .replace(/[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,}/gi, "…@…")
-    .replace(/\b(sk|rk|pk|re|whsec|acct|in|pi|cus|sub|ch|py|po|tok)_[A-Za-z0-9_]{6,}/g, "$1_…")
-    // Link tokens are 22–24 characters (randomToken): any 16+ run with a digit, - or _, or mixed case.
-    .replace(/[A-Za-z0-9_-]{16,}/g, (m) => (/[0-9_-]/.test(m) || (/[a-z]/.test(m) && /[A-Z]/.test(m)) ? "…" : m))
+  return maskText(text)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);

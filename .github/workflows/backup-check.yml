@@ -41,6 +41,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # H3 (Dec 16): the live check reports to Sentry Crons (monitor backup-freshness): started, then ok or error, so a check
+      # that stops running is noticed too. Live only; a check-in problem is a warning and never fails the check.
+      - name: Sentry cron check-in, started
+        if: ${{ (inputs.target || 'prod') == 'prod' }}
+        env:
+          SENTRY_DSN_WEB: ${{ vars.SENTRY_DSN_WEB }}
+        run: bash scripts/backup/sentry-checkin.sh start
       - name: Compare the newest copies in Bunny and Dropbox
         env:
           ZONE: ${{ secrets.BUNNY_BACKUP_ZONE }}
@@ -67,3 +74,9 @@ jobs:
           }
           # A backup started by Deploy could be between its two uploads at this very moment: look again before raising the alarm.
           look || { echo "Looking again in 3 minutes"; sleep 180; look; }
+      - name: Sentry cron check-in, finished
+        if: ${{ always() && (inputs.target || 'prod') == 'prod' }}
+        env:
+          SENTRY_DSN_WEB: ${{ vars.SENTRY_DSN_WEB }}
+          RESULT: ${{ job.status }}
+        run: bash scripts/backup/sentry-checkin.sh "$([ "$RESULT" = success ] && echo ok || echo error)"

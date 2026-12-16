@@ -28,6 +28,10 @@ jobs:
     timeout-minutes: 20
     env:
       VITE_BUNNY_CDN_HOST: ${{ vars.BUNNY_CDN_HOST }}
+      # H3 (Dec 16): error reports. The DSN is a public value; the token only uploads source maps (build step, never a VITE_ value).
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN_WEB }}
+      VITE_SENTRY_ENV: preview
+      VITE_SENTRY_RELEASE: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,6 +76,7 @@ jobs:
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
           PREVIEW_EMAILS: ${{ vars.PREVIEW_EMAILS }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }} # H3: only this build step holds it (source-map upload)
         run: |
           export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"
           export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7c/|}"
@@ -99,6 +104,10 @@ jobs:
           name="${CONVEX_DEPLOY_KEY#dev:}"; name="${name%%|*}"
           VITE_CONVEX_URL="https://${name}.convex.cloud" npm run build
           echo "built: $(ls dist | wc -l) files"
+          # H3: the preview is public too: no source map may be published.
+          maps="$(find dist -name '*.map' | wc -l)"
+          [ "$maps" = 0 ] || { echo "::error::$maps source map file(s) in dist. They must be uploaded to Sentry and deleted first."; exit 1; }
+          echo "no source maps in dist"
       - name: Deploy the preview Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
