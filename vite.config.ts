@@ -14,7 +14,7 @@ export default defineConfig({
     ...(token ? [sentryVitePlugin({
       org: "wrangler-productions", project: "portal-web", authToken: token,
       release: { name: process.env.VITE_SENTRY_RELEASE },
-      sourcemaps: { filesToDeleteAfterUpload: ["dist/**/*.map"] },
+      sourcemaps: { delete: true }, // every map is removed from dist, also when the upload fails
       telemetry: false,
     })] : []),
   ],
