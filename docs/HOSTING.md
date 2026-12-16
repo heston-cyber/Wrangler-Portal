@@ -1,0 +1,25 @@
+# Hosting (Hardening H4)
+
+## How the site is served
+- **Today (until the cutover):** `app.wranglerportal.com` is served by GitHub Pages behind Cloudflare. The Worker in `infra/cloudflare` answers only `app.wranglerportal.com/s/*` (link previews); everything else is Pages.
+- **Cloudflare Workers static assets (built Dec 16, goes live on Heston's cutover go):** the same build is put on Cloudflare by the Deploy workflow's *Put the build on Cloudflare Workers* step, with no new tool and no new build.
+  - `infra/cloudflare-app` is the app's Worker (`wrangler-app`): `app-worker.js` plus the built files in `dist/`. Until the cutover it answers **next.wranglerportal.com** only.
+  - `infra/cloudflare-sign` is the signing site's Worker: it now serves its **own copy** of the built files, so signing no longer depends on Pages. Its rules (only `/assets`, `/brand`, the icon as files; everything else the signing page; signing headers) are unchanged.
+  - `public/_headers` sets the headers on built files: a year `immutable` for `/assets/*`, `no-cache` for `sw.js` and the manifest, HSTS and the other security headers on all.
+- **Why `run_worker_first` lists the file paths as exceptions:** built files go straight to the static-assets layer (fast, headers from `_headers`); every other path goes to `app-worker.js`, which returns the app page for page paths, rewrites link-preview tags for `/s/<token>` links, adds the same headers, and answers a **branded "We'll be right back" page (503, not cached)** if the origin fails or the backend is quiet.
+- **Missing files:** a missing `/assets/*.js` is a plain 404, never the app page. (Cloudflare's own single-page fallback would answer 200 with the app page and a year `immutable`, which would pin a stale tab's script to HTML.) Page paths such as `/projects/x` return the app page.
+- **Checked from outside** by `scripts/hosting-check.mjs` (Smoke test, after every deploy and every morning): home page and headers, deep link, a built file's cache header, a missing file's 404, a share link's preview tags, the signing site's headers.
+
+## Cutover (needs Heston's go, after the hardening thread has checked next.)
+1. Merge the one-line cutover change (a separate pull request): add `{ pattern = "app.wranglerportal.com", custom_domain = true }` to `infra/cloudflare-app/wrangler.toml`, and set the Deploy step to stop on failure.
+2. In Cloudflare, remove the DNS record for `app` that points at `heston-cyber.github.io` (the Worker's custom domain replaces it) and the `/s/*` route of the old link-preview Worker.
+3. Run Deploy. Run Smoke test. Open a client link, a signing link, the app signed in and signed out.
+
+## Way back (about a minute)
+In Cloudflare › Workers › `wrangler-app` › Domains, remove `app.wranglerportal.com`; in DNS add `CNAME app → heston-cyber.github.io` (proxied). GitHub Pages keeps publishing for **7 days after the cutover**, so the old copy is current the whole time. After 7 days the Pages jobs come out of `deploy.yml` (separate pull request).
+
+## Merges to main
+Main is changed only through a pull request with Tests green, and only on Heston's "go" in the chat (D1). The branch rule (a ruleset on `main` requiring the Tests check) is set in GitHub › Settings › Rules, by hand; it needs GitHub Pro for a private repository (part B).
+
+## Cloudflare settings
+`CLOUDFLARE_API_TOKEN` (secret) and `CLOUDFLARE_ACCOUNT_ID` (variable) are used by Deploy and by the Cloudflare Worker workflow. Per D2 they move into the `production` environment, which only runs from `main`. The token needs "Edit Cloudflare Workers" and DNS edit on `wranglerportal.com` (the custom domain creates its own DNS record).
