@@ -14,7 +14,8 @@ name: Weekly backup to Bunny
 # Repo secrets: CONVEX_DEPLOY_KEY (live) · CONVEX_DEV_DEPLOY_KEY (practice) · BUNNY_BACKUP_ZONE ·
 # BUNNY_BACKUP_PASSWORD (the zone's FTP & API password) · BUNNY_BACKUP_HOST (e.g. ny.storage.bunnycdn.com) ·
 # BACKUP_PASSPHRASE (long, random, kept in Heston's password manager: without it the backups can't be opened) ·
-# DROPBOX_REFRESH_TOKEN (secret) and DROPBOX_APP_KEY (variable), made once with scripts/backup/dropbox-connect.mjs.
+# DROPBOX_REFRESH_TOKEN (secret) and DROPBOX_APP_KEY (variable), made once with scripts/backup/dropbox-connect.sh
+# (or dropbox-connect.mjs with Node).
 on:
   schedule:
     - cron: "43 8 * * 0" # Sundays 3:43 am Oklahoma City (CDT); 2:43 am in winter

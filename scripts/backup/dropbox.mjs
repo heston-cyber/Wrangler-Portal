@@ -8,7 +8,7 @@
 //   node scripts/backup/dropbox.mjs download <folder>/<name> <local file>  fetch a copy (restore drill, H2)
 //
 // Needs DROPBOX_APP_KEY (repo variable, not secret) and DROPBOX_REFRESH_TOKEN (repo secret, made once with
-// scripts/backup/dropbox-connect.mjs on Heston's Mac). Folders are inside the app's own folder, e.g. /convex/prod.
+// scripts/backup/dropbox-connect.sh, or dropbox-connect.mjs with Node, on Heston's Mac). Folders are inside the app's own folder, e.g. /convex/prod.
 // Prints names, sizes and counts only: run logs are public while the repo is.
 import { createWriteStream, openSync, readSync, closeSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -58,7 +58,7 @@ async function accessToken() {
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: key }),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) fail(`sign-in refused (HTTP ${r.status}: ${redact(j.error_description || j.error || "")}). Run dropbox-connect.mjs again and paste the new token into GitHub.`);
+  if (!r.ok || !j.access_token) fail(`sign-in refused (HTTP ${r.status}: ${redact(j.error_description || j.error || "")}). Run scripts/backup/dropbox-connect.sh again (or dropbox-connect.mjs with Node) and paste the new token into GitHub as DROPBOX_REFRESH_TOKEN.`);
   return j.access_token;
 }
 

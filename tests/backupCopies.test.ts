@@ -86,6 +86,21 @@ describe("H1 run logs stay clean (H1-T7)", () => {
     expect(line).not.toMatch(/abc\.def/);
     expect(redact("uploaded /convex/prod/2026-12-15.zip.enc")).toBe("uploaded /convex/prod/2026-12-15.zip.enc");
   });
+  it("the no-Node connect helper talks only to Dropbox and never shows the token", () => {
+    const sh = readFileSync("scripts/backup/dropbox-connect.sh", "utf8");
+    // every address in it is Dropbox's
+    const hosts = [...sh.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
+    expect(hosts.length).toBeGreaterThan(1);
+    for (const h of hosts) expect(h).toMatch(/^(www\.dropbox\.com|api\.dropbox\.com)$/);
+    // the token is used once, piped to the clipboard; no line prints it, saves it or sends it
+    const uses = sh.split("\n").filter((l) => /\$\{?TOKEN\b/.test(l));
+    expect(uses).toEqual([`if [ -z "$TOKEN" ]; then`, `printf '%s' "$TOKEN" | pbcopy`]);
+    // a refused answer is shown with any access token hidden
+    expect(sh).toMatch(/sed -E 's\/"access_token": \*"\[\^"\]\+"\/"access_token": "\(hidden\)"\/'/);
+    // PKCE: a challenge made from a random verifier, and no app secret anywhere
+    expect(sh).toContain("code_challenge_method=S256");
+    expect(sh).not.toMatch(/client_secret/);
+  });
   it("the Dropbox scripts never print the refresh or access token", () => {
     const src = readFileSync("scripts/backup/dropbox.mjs", "utf8");
     const printing = src.split("\n").filter((l) => /console\.(log|error)|fail\(/.test(l));

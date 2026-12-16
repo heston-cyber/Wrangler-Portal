@@ -19,8 +19,8 @@ GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev`
 1. dropbox.com/developers/apps › **Create app** › Scoped access › **App folder** › name it `Wrangler Portal Backups`.
 2. Its **Permissions** tab: tick `files.metadata.read`, `files.content.read`, `files.content.write` › Submit. Nothing else.
 3. Its **Settings** tab: copy the **App key**. The app secret isn't needed anywhere.
-4. On the Mac, in the portal's folder: `node scripts/backup/dropbox-connect.mjs`. Paste the App key, approve in the browser, paste the code back.
-5. Paste what it prints into GitHub › Settings › Secrets and variables › Actions: the App key as the **variable** `DROPBOX_APP_KEY`, the refresh token as the **secret** `DROPBOX_REFRESH_TOKEN`. Clear the terminal.
+4. On the Mac: `bash scripts/backup/dropbox-connect.sh` (nothing to install; the App key is built in, and the token goes to the clipboard without being shown). Approve in the browser and paste the code back. With Node there is also `node scripts/backup/dropbox-connect.mjs`, which asks for the App key and prints the token.
+5. In GitHub › Settings › Secrets and variables › Actions: the App key as the **variable** `DROPBOX_APP_KEY`, and the refresh token (on the clipboard after the helper; printed by the Node script) as the **secret** `DROPBOX_REFRESH_TOKEN`. If the Node script printed it, clear the terminal.
 6. Until `DROPBOX_APP_KEY` is set, backups go to Bunny only, with a warning. Once it's set, a copy that doesn't reach Dropbox fails the run.
 7. To cut Dropbox off at once: dropbox.com › Settings › Connected apps › remove **Wrangler Portal Backups**.
 
