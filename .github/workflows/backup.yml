@@ -126,8 +126,10 @@ jobs:
           work="$(mktemp -d)"; zip="$work/backup.zip"; enc="$work/backup.zip.enc"
           npx convex export --include-file-storage --path "$zip" > "$work/export.log" 2>&1 || { echo "Export failed:"; tail -n 5 "$work/export.log" | sed -E 's/[A-Za-z0-9_-]{24,}/<redacted>/g'; exit 1; }
           zip_bytes=$(stat -c %s "$zip")
-          tables=$(unzip -Z1 "$zip" | grep -c '/documents.jsonl$' || true)
-          files=$(unzip -Z1 "$zip" | grep -c '^_storage/' || true)
+          # Counted as the restore drill counts them (scripts/backup/lib.mjs): the _tables list is not a table, and
+          # _storage/documents.jsonl is the files' index, not a stored file.
+          tables=$(unzip -Z1 "$zip" | grep '/documents.jsonl$' | grep -vc '^_tables/' || true)
+          files=$(unzip -Z1 "$zip" | grep '^_storage/[^/]' | grep -vc '\.jsonl$' || true)
           echo "export: $zip_bytes bytes · $tables tables · $files stored files"
           [ "$tables" -gt 0 ] || { echo "Export has no tables"; exit 1; }
 
