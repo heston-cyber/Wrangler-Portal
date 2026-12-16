@@ -80,6 +80,18 @@ export async function seedSample(
     await note("frame", "Love this. Keep it.", 40, null, true);
     await note("general", "Overall this is so close. Just the two notes above and we're there!", null, null);
     await db.insert("replies", { ...B, noteId: n1, text: "Good call. I'll give it another second in v3.", authorName: people.owner.name, createdAt: now - day / 2 });
+    // One review link shared with Maya (Harbor Coffee), so the client side of the demo has a cut to open: Review buttons in Home,
+    // Review and the Inbox, and the welcome page's "Watch a cut and leave notes". Demo sample only; added Dec 16 with the demo-links fix.
+    const shareToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+    const shareId = await db.insert("shares", {
+      ...B, token: shareToken, kind: "project", clientId: harbor, projectId: launch, access: "comment", who: "invited", allVersions: true,
+      downloads: false, emailNewVersions: false, createdAt: now - 2 * day, createdBy: users.owner,
+    });
+    await db.insert("shareMembers", { ...B, shareId, email: people.client.email.toLowerCase(), addedAt: now - 2 * day });
+    await db.insert("inboxItems", {
+      ...B, email: people.client.email, kind: "cut_ready", title: "Spring launch · Hero film v2 is ready for review", text: "Version 2 has your notes from last week.",
+      link: `/s/${shareToken}/v/${hero}?version=2`, source: { module: "review", id: String(v2) }, key: `version:${v2}`, createdAt: now - 2 * day,
+    });
     const teaser = await db.insert("videos", { ...B, projectId: launch, title: "Spring launch · 15s social", number: 2, shortTitle: "SpringSocial", createdAt: now - 12 * day, updatedAt: now - 4 * day });
     await ver(teaser, 1, "00002_SpringSocial", now - 4 * day);
     const trailer = await db.insert("videos", { ...B, projectId: trail, title: "Trail series · Episode 1 rough cut", number: 3, shortTitle: "TrailEp1", createdAt: now - 6 * day, updatedAt: now - 6 * day });
