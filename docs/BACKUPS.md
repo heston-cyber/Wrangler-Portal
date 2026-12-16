@@ -61,7 +61,7 @@ didn't finish: clear the drill backend by hand (Data: clear each table; Files: s
 **While it runs** the drill backend holds a full live copy, including vendors' W-9s, reachable only through Heston's Convex
 login. It's emptied at the end of the run.
 
-**Last drill:** _not yet run_ (fill in: date, home, tables, records, files, minutes for each step).
+**Last drill:** Dec 16, 2026 · Dropbox (run 49851488558) and Bunny (run 49852481526) · 145 tables · 4,338 records · 65 stored files · fetch 2 s, decrypt 1 s, restore 50 s, compare 4 s, empty 7 s.
 
 ## After restoring a live copy onto dev: clear the W-9s (required)
 A live backup holds vendors' real W-9s (tax forms with names, addresses and tax ID numbers). Restored onto dev, they would show on the preview, which is less protected than live. So, every time a live copy goes onto dev, before anyone opens the preview:
