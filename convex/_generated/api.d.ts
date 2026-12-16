@@ -117,6 +117,7 @@ import type * as lib_mp4 from "../lib/mp4.js";
 import type * as lib_mp4audio from "../lib/mp4audio.js";
 import type * as lib_peaks from "../lib/peaks.js";
 import type * as lib_waveformDecode from "../lib/waveformDecode.js";
+import type * as lib_sttUpload from "../lib/sttUpload.js";
 import type * as lib_transcript from "../lib/transcript.js";
 import type * as lib_voice from "../lib/voice.js";
 import type * as notes from "../notes.js";
@@ -306,6 +307,7 @@ declare const fullApi: ApiFromModules<{
   "lib/mp4audio": typeof lib_mp4audio;
   "lib/peaks": typeof lib_peaks;
   "lib/waveformDecode": typeof lib_waveformDecode;
+  "lib/sttUpload": typeof lib_sttUpload;
   "lib/transcript": typeof lib_transcript;
   "lib/voice": typeof lib_voice;
   notes: typeof notes;

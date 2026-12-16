@@ -30,6 +30,13 @@ vi.mock("node:https", () => {
 });
 
 const modules = import.meta.glob("../convex/**/*.ts");
+// The real uploader (convex/lib/sttUpload.ts) talks to the network with node:https; these tests give ElevenLabs' answers through
+// their stubbed fetch instead (tests/helpers/sttBridge.ts). The uploader itself is tested in sttUpload.test.ts.
+vi.mock("../convex/lib/sttUpload", async (orig) => {
+  const actual = await orig<typeof import("../convex/lib/sttUpload")>();
+  const { bridgeToFetch } = await import("./helpers/sttBridge");
+  return { ...actual, postMultipart: bridgeToFetch };
+});
 const fx = (name: string) => new Uint8Array(readFileSync(join(__dirname, "fixtures", name)));
 const reader = (b: Uint8Array) => async (s: number, e: number) => b.subarray(s, Math.min(e + 1, b.length));
 

@@ -8,6 +8,14 @@ import { internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
 const modules = import.meta.glob("../convex/**/*.ts");
+
+// The real uploader (convex/lib/sttUpload.ts) talks to the network with node:https; these tests give ElevenLabs' answers through
+// their stubbed fetch instead (tests/helpers/sttBridge.ts). The uploader itself is tested in sttUpload.test.ts.
+vi.mock("../convex/lib/sttUpload", async (orig) => {
+  const actual = await orig<typeof import("../convex/lib/sttUpload")>();
+  const { bridgeToFetch } = await import("./helpers/sttBridge");
+  return { ...actual, postMultipart: bridgeToFetch };
+});
 // 49 frames at 23.976 (about 2.04 s), index at the end of the file.
 const fixture = new Uint8Array(readFileSync(new URL("./fixtures/moov-end-long-audio.mp4", import.meta.url)));
 
@@ -225,5 +233,70 @@ describe("review renders are downloaded and sent as a file", () => {
     world({ [COPY]: 200 }, () => new Response("invalid_api_key", { status: 401 }));
     expect((await k.t.action(internal.transcribe.run, { versionId: k.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 401/);
     expect(await scheduled(k.t)).toHaveLength(0);
+  });
+});
+
+// Dec 16 (site watch: transcribe.run ran out of memory, 11 failures): a job that is killed (out of memory or out of time)
+// never reaches its own error handling, so its row said "running" for ever. A sweep every 15 minutes finds the ones that
+// died (a Node action stops at 10 minutes, so "running" for 20 is dead), tries them again, and after three tries says failed.
+//   T4a a row that died is tried again (pending + a new run)   T4b one still inside its time is left alone
+//   T4c after three tries it is marked failed, nothing scheduled   T4d finished, failed and waiting rows are never touched
+//   T4e the sweep is on the clock every 15 minutes
+describe("a transcript job that was killed is tried again", () => {
+  const MIN = 60_000;
+  async function rows(specs: Array<{ status: "pending" | "running" | "done" | "failed"; attempts: number; agoMin: number }>) {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const projectId = await ctx.db.insert("projects", { name: "UTT Web Headers", createdAt: Date.now() });
+      const videoId = await ctx.db.insert("videos", { projectId, title: "Design Header", createdAt: Date.now(), updatedAt: Date.now() });
+      const out: string[] = [];
+      for (const [i, s] of specs.entries()) {
+        // "processing": a run that gets scheduled by the sweep stops at once ("version not ready") and changes nothing.
+        const versionId = await ctx.db.insert("versions", { videoId, number: i + 1, status: "processing", bunnyGuid: "", fileName: `h${i}.mp4`, startTimecode: "01:00:00:00", createdAt: Date.now() } as never);
+        out.push(await ctx.db.insert("transcripts", { versionId, status: s.status, attempts: s.attempts, updatedAt: Date.now() - s.agoMin * MIN }));
+      }
+      return out;
+    });
+    const get = (i: number) => t.run(async (ctx) => (await ctx.db.get(ids[i] as never)) as { status: string; attempts: number; error?: string; versionId: string } | null);
+    return { t, get };
+  }
+  const runs = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((s) => s.name.includes("transcribe")));
+
+  test("T4a: a row that has said \"running\" for over 20 minutes is put back to pending and run again from the start", async () => {
+    const { t, get } = await rows([{ status: "running", attempts: 1, agoMin: 25 }]);
+    expect(await t.mutation(internal.transcripts.sweepStuck, {})).toEqual({ retried: 1, failed: 0 });
+    expect(await get(0)).toMatchObject({ status: "pending", attempts: 1, error: expect.stringMatching(/Trying again/) });
+    const next = await runs(t);
+    expect(next).toHaveLength(1);
+    expect(next[0].args[0]).toMatchObject({ versionId: (await get(0))!.versionId, attempt: 0 });
+  });
+
+  test("T4b: a row still inside its time is left alone", async () => {
+    const { t, get } = await rows([{ status: "running", attempts: 1, agoMin: 8 }, { status: "running", attempts: 1, agoMin: 19 }]);
+    expect(await t.mutation(internal.transcripts.sweepStuck, {})).toEqual({ retried: 0, failed: 0 });
+    expect(await get(0)).toMatchObject({ status: "running" });
+    expect(await get(1)).toMatchObject({ status: "running" });
+    expect(await runs(t)).toHaveLength(0);
+  });
+
+  test("T4c: after three tries (the one that died counts) it is marked failed and nothing more is scheduled", async () => {
+    const { t, get } = await rows([{ status: "running", attempts: 3, agoMin: 40 }, { status: "running", attempts: 2, agoMin: 40 }]);
+    expect(await t.mutation(internal.transcripts.sweepStuck, {})).toEqual({ retried: 1, failed: 1 });
+    expect(await get(0)).toMatchObject({ status: "failed", error: expect.stringMatching(/stopped before it finished/) });
+    expect(await get(1)).toMatchObject({ status: "pending" });
+    expect(await runs(t)).toHaveLength(1);
+  });
+
+  test("T4d: done, failed and waiting rows are never touched, however old", async () => {
+    const { t, get } = await rows([{ status: "done", attempts: 1, agoMin: 600 }, { status: "failed", attempts: 3, agoMin: 600 }, { status: "pending", attempts: 0, agoMin: 600 }]);
+    expect(await t.mutation(internal.transcripts.sweepStuck, {})).toEqual({ retried: 0, failed: 0 });
+    expect([(await get(0))!.status, (await get(1))!.status, (await get(2))!.status]).toEqual(["done", "failed", "pending"]);
+    expect(await runs(t)).toHaveLength(0);
+  });
+
+  test("T4e: the sweep runs every 15 minutes on live (not on the demo deployment)", () => {
+    const src = readFileSync(new URL("../convex/crons.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/crons\.interval\("transcripts that stopped", \{ minutes: 15 \}, internal\.transcripts\.sweepStuck, \{\}\)/);
+    expect(src.indexOf("transcripts that stopped")).toBeGreaterThan(src.indexOf("} else {"));
   });
 });

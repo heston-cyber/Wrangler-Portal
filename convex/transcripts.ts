@@ -52,6 +52,32 @@ export const fail = internalMutation({
   },
 });
 
+// Dec 16 (site watch: transcribe.run ran out of memory): a job that is killed (out of memory or out of time) never reaches
+// its own error handling, so its row said "running" for ever and nothing tried again. A Node action stops at 10 minutes, so
+// a row still "running" 20 minutes after it started has surely died. It is tried again (three tries in all, counting the one
+// that died), then marked failed so the page, the connector and Site watch say so. Runs every 15 minutes (crons.ts).
+export const STUCK_AFTER_MS = 20 * 60_000;
+export const sweepStuck = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ retried: number; failed: number }> => {
+    const now = Date.now();
+    let retried = 0, failed = 0;
+    // (A small table, one row per version, and `running` is rare: a scan is fine.)
+    for (const row of await ctx.db.query("transcripts").filter((q) => q.eq(q.field("status"), "running")).take(100)) {
+      if (row.updatedAt > now - STUCK_AFTER_MS) continue;
+      if (row.attempts < 3) {
+        await ctx.db.patch(row._id, { status: "pending", error: "Trying again: the last try stopped before it finished.", updatedAt: now });
+        await ctx.scheduler.runAfter(0, internal.transcribe.run, { versionId: row.versionId, attempt: 0 });
+        retried++;
+      } else {
+        await ctx.db.patch(row._id, { status: "failed", error: "Transcribing stopped before it finished (three tries).", updatedAt: now });
+        failed++;
+      }
+    }
+    return { retried, failed };
+  },
+});
+
 // Transcribe every ready version that doesn't have a transcript yet (run once from CI after setup). Returns a count.
 export const backfill = internalMutation({
   args: {},
