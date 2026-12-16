@@ -81,6 +81,14 @@ describe("the portal's Worker (infra/cloudflare-app)", () => {
     expect(body.match(/og:title/g)).toHaveLength(1); // the app's own default tag was removed
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("etag")).toBeNull(); // index.html's etag doesn't describe a rewritten share page
+  });
+  test("a share link is always fetched as the full page (the visitor's cache validators are not passed on)", async () => {
+    globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;
+    let inm: string | null = "unset";
+    const res = await app.fetch(new Request(`https://next.wranglerportal.com/s/${TOKEN}`, { headers: { "if-none-match": '"x"' } }), { ASSETS: assets((_, r) => { inm = r.headers.get("if-none-match"); return html(200); }) });
+    expect(inm).toBeNull();
+    expect(res.status).toBe(200);
   });
   test("a share link with the backend quiet: the plain page, still 200", async () => {
     globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;

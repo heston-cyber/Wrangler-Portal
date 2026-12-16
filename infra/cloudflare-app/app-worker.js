@@ -46,7 +46,7 @@ async function handle(request, env) {
   const url = new URL(request.url);
   const share = request.method === "GET" ? SHARE.exec(url.pathname) : null;
   // A share link is the app's page (index.html), asked for as "/" so the answer is always the page, never a 404.
-  let upstream = await env.ASSETS.fetch(share ? new Request(new URL("/", request.url), request) : request);
+  let upstream = await env.ASSETS.fetch(share ? new Request(new URL("/", request.url)) : request);
   // Pages are the app's index.html at any path (the app draws the page from the address). This is done here, not by the
   // assets' own single-page fallback: that fallback also answers a missing /assets/*.js with the page, under the year-long
   // "immutable" cache header (H4 test, local Workers runtime). A path that looks like a file and isn't there is a plain 404.
@@ -61,7 +61,10 @@ async function handle(request, env) {
   headers.set("cache-control", share ? "public, max-age=60" : "no-cache");
   if (!share) return new Response(upstream.body, { status: upstream.status, headers });
 
-  // Chat apps skip previews on a non-200 answer, so a share page always goes out as 200.
+  // Chat apps skip previews on a non-200 answer, so a share page always goes out as 200. Every share link is a different
+  // page made from the same index.html, so index.html's own etag and length don't describe it.
+  headers.delete("etag");
+  headers.delete("content-length");
   const data = await previewData(share);
   if (!data) return new Response(upstream.body, { status: 200, headers });
   const tags = [
