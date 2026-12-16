@@ -504,3 +504,32 @@ describe("DM11 the re-review's fixes", () => {
     expect(live).toContain('before="$(npx convex env list --names-only)" || {');
   });
 });
+
+// Dec 16: the demo's client had no shared cut (the sample made no shares), so every "Review" button was empty. The sample now
+// shares the Spring launch project with Maya and puts the cut-ready item in her Inbox, pointing at that share.
+describe("DM12 the demo client has a cut to review", () => {
+  test("Maya sees the hero film on her shares, her Inbox link opens that share, and it is cleared with the copy", async () => {
+    const { t } = await setup();
+    const one = await link(t);
+    const client = await one.as("client");
+    const biz = (await one.l()).businessId!;
+    const shares = await client.query(api.shares.mine, {});
+    expect(shares).toHaveLength(1);
+    expect(JSON.stringify(shares)).toContain("Spring launch");
+    const item = await t.run(async (ctx) => (await ctx.db.query("inboxItems").collect()).find((i) => i.businessId === biz && i.kind === "cut_ready")!);
+    const share = await t.run(async (ctx) => (await ctx.db.query("shares").collect()).find((s) => s.businessId === biz)!);
+    expect(share).toMatchObject({ kind: "project", who: "invited", access: "comment", downloads: false, emailNewVersions: false });
+    expect(item.link).toMatch(new RegExp(`^/s/${share.token}/v/[a-z0-9]+\\?version=2$`));
+    expect(item.email).toBe(await t.run(async (ctx) => (await ctx.db.query("shareMembers").collect()).find((m) => m.businessId === biz)!.email));
+    // another demo copy's client does not see this copy's share
+    const two = await link(t, "Priya Shah");
+    expect(await (await two.as("client")).query(api.shares.mine, {})).toHaveLength(1); // its own, not copy 1's
+    expect((await two.l()).businessId).not.toBe(biz);
+    // End now clears the share and its member with the copy
+    const rows = await t.mutation(internal.demo.adminEnd, { id: (await t.query(internal.demo.adminList, {})).find((r: { name: string }) => r.name === "Sam Ortega")!.id });
+    expect(rows).toMatchObject({ ended: true });
+    await settle(t);
+    expect(await t.run(async (ctx) => (await ctx.db.query("shares").collect()).filter((s) => s.businessId === biz).length)).toBe(0);
+    expect(await t.run(async (ctx) => (await ctx.db.query("shareMembers").collect()).filter((m) => m.businessId === biz).length)).toBe(0);
+  });
+});

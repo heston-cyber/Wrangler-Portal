@@ -198,6 +198,9 @@ const isSignHost = () => /^sign\./i.test(location.hostname);
 
 const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
 
+/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board. */
+export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv)\/[A-Za-z0-9_-]{16,64})\/?$/;
+
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const { path, search } = useLocation();
@@ -213,8 +216,19 @@ export default function App() {
     if (d) return <DemoWelcome token={d[1]} />;
     if (isLoading) return <Loading />;
     if (!isAuthenticated) return <DemoSignedOut />;
+    // Dec 16: a link inside the demo (a cut's Review, an invoice's View and pay, a quote or proposal, a briefing, a Delivery
+    // link) opens its own page, as it does on the live site, with the demo bar over it. Before this, every address went
+    // straight to the signed-in pages, so those buttons landed on Home. Signing links (/x/) were already handled by SignedIn.
+    if (DEMO_LINK.test(path)) return <><DemoBar /><Links /></>;
     return <><DemoBar /><SignedIn /></>;
   }
+  return <Links />;
+}
+
+/** The link pages that work signed in or out (and, signed in on the demo site, under the demo bar), then the signed-in app. */
+function Links() {
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { path, search } = useLocation();
   const kit = kitSide();
   if (KitApp && kit) {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
