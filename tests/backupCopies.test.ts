@@ -107,6 +107,14 @@ describe("H1 backup workflow order", () => {
     expect(yml.match(/DROPBOX_FORCE_SESSION/g)).toHaveLength(2);
     expect(yml.indexOf("export DROPBOX_FORCE_SESSION=1")).toBeLessThan(yml.indexOf("dropbox.mjs upload"));
   });
+  it("the wrong-token test switch applies to practice copies only, and sits before the Dropbox copy (H1-T4)", () => {
+    expect(yml).toMatch(/if \[ "\$TARGET" = "dev" \] && \[ "\$\{FAULT_INPUT:-false\}" = "true" \] && \[ "\$dropbox" = 1 \]; then\n\s+DROPBOX_REFRESH_TOKEN="wrong-on-purpose";/);
+    expect(yml.match(/DROPBOX_REFRESH_TOKEN="/g)).toHaveLength(1);
+    const swap = yml.indexOf('DROPBOX_REFRESH_TOKEN="wrong-on-purpose"');
+    expect(swap).toBeLessThan(yml.indexOf("dropbox.mjs upload"));
+    // the Bunny copy is uploaded and checked before the Dropbox copy is tried, and both clean-ups come after it
+    expect(yml.indexOf('echo "uploaded: $dir/$name')).toBeLessThan(yml.indexOf("dropbox.mjs upload"));
+  });
   it("a smaller keep applies to practice copies only", () => {
     expect(yml).toMatch(/if \[ "\$TARGET" = "dev" \] && \[ -n "\$\{KEEP_INPUT:-\}" \]/);
   });

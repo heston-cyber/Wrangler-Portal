@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      fault_test:
+        description: "Practice only (dev): use a wrong Dropbox token for this run, to prove a refused sign-in fails it cleanly (H1-T4)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -82,6 +87,7 @@ jobs:
           DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
           KEEP_INPUT: ${{ inputs.keep }}
           SESSION_INPUT: ${{ inputs.session_test }}
+          FAULT_INPUT: ${{ inputs.fault_test }}
         run: |
           set -euo pipefail
           for n in ZONE ZONE_PASSWORD HOST PASSPHRASE; do [ -n "${!n}" ] || { echo "Missing secret for $n"; exit 1; }; done
@@ -108,6 +114,11 @@ jobs:
             dropbox=1
           else
             dropbox=0; echo "::warning::Dropbox isn't set up yet (no DROPBOX_APP_KEY): this copy goes to Bunny only"
+          fi
+          # H1-T4, practice copies only: a wrong token for this one run. The run must fail at the Dropbox copy with
+          # "sign-in refused", after the Bunny copy is checked and before anything is pruned in either home.
+          if [ "$TARGET" = "dev" ] && [ "${FAULT_INPUT:-false}" = "true" ] && [ "$dropbox" = 1 ]; then
+            DROPBOX_REFRESH_TOKEN="wrong-on-purpose"; echo "test: Dropbox token swapped for a wrong one for this run"
           fi
           export CONVEX_DEPLOY_KEY="$KEY"
 
