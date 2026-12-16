@@ -36,7 +36,7 @@ describe("source maps and the upload token", () => {
   it("maps are made only with the token, hidden, uploaded and deleted; no telemetry", () => {
     const v = read("vite.config.ts");
     expect(v).toMatch(/sourcemap: token \? "hidden" : false/);
-    expect(v).toMatch(/filesToDeleteAfterUpload: \["dist\/\*\*\/\*\.map"\]/);
+    expect(v).toMatch(/sourcemaps: \{ delete: true \}/);
     expect(v).toMatch(/telemetry: false/);
     expect(v).toMatch(/org: "wrangler-productions", project: "portal-web"/);
   });
