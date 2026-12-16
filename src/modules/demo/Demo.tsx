@@ -150,7 +150,7 @@ export function DemoBar() {
           <div className="crm-dialog">
             <div className="dhead"><div><span className="wp-eyebrow">Demo</span><h2 className="headline">Start over?</h2>
               <p className="caption">Your copy goes back to the start: anything you changed or made is cleared. Your link keeps working.</p></div>
-              <button type="button" className="icon-btn" onClick={() => setConfirm(false)} aria-label="Close"><Icon name="close" size={18} /></button></div>
+              <button type="button" className="icon-btn" onClick={() => setConfirm(false)} aria-label="Close"><Icon name="close" size={20} /></button></div>
             <div className="dfoot"><button type="button" className="btn ghost" onClick={() => setConfirm(false)}>Keep my changes</button>
               <Button variant="primary" onClick={() => { setConfirm(false); void startOver({}).then(() => navigate("/"), () => setMsg("That didn't work. Try again.")); }}>Start over</Button></div>
           </div>

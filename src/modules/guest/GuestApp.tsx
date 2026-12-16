@@ -200,7 +200,7 @@ function GuestHome({ me }: { me: Me }) {
                   <Icon name="document" size={20} />
                   <span className="txt"><span className="t"><b>{s.title}</b>{s.updatedToday && <span className="gst-chip warn">Updated today</span>}{ended && <span className="gst-chip">Ended</span>}</span>
                     <span className="secondary">{sub.filter(Boolean).join(" · ")}</span></span>
-                  <Icon name="chevron-right" size={18} />
+                  <Icon name="chevron-right" size={20} />
                 </a>
               );
             })}

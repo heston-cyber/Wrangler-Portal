@@ -84,7 +84,7 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
             <span className="eyebrow">{projectOnly ? "Project" : "Upload"}</span>
             <h2 className="headline">{projectOnly ? "New project." : "Add a video."} <span className="rest">{projectOnly ? "Name it and add the job number." : "Any format. Bunny converts it."}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
 
         {!projectOnly && (

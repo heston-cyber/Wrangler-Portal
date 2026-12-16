@@ -305,7 +305,7 @@ export function PageEditor({ page, onChange, onEditor, onSelectText, onMenu, mis
       {handle && (
         <span className="wsb-handle" style={{ top: handle.top, left: handle.left }} draggable onDragStart={onDragStart} onDragEnd={() => setHandle(null)} onMouseEnter={keepHandle} onMouseLeave={hideSoon}
           onMouseDown={(e) => e.stopPropagation()} onClick={onHandleClick} title="Drag to move · click to select (Shift or ⌘ to select more)" aria-label="Drag to move, click to select" role="button">
-          <Icon name="grip" size={15} />
+          <Icon name="grip" size={16} />
         </span>
       )}
       {handle && (

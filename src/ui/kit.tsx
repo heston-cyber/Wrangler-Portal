@@ -1,6 +1,6 @@
 // Small shared pieces: popover menus, dialogs, avatars, thumbnails, toasts.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Icon } from "./Icon";
+import { Icon, type IconSize } from "./Icon";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "../config";
 
@@ -288,7 +288,7 @@ export function useIsNarrow(px = 820) {
 }
 
 // ---------- Spinner (for anything still uploading, converting or importing) ----------
-export function Spinner({ size = 12 }: { size?: number }) {
+export function Spinner({ size = 14 }: { size?: IconSize }) {
   return <Icon name="loader" size={size} className="spin" />;
 }
 

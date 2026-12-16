@@ -84,7 +84,7 @@ export function BrandKitEditor({ clientId, kitId, show }: { clientId?: Id<"clien
               <span key={i} className="bk-swatch">
                 <input type="color" aria-label={`Colour ${i + 1}`} value={/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#000000"} onChange={(e) => up({ colors: d.colors.map((x, j) => (j === i ? { ...x, hex: e.target.value } : x)) })} />
                 <input className="hex" aria-label={`Colour ${i + 1} hex`} value={c.hex} onChange={(e) => up({ colors: d.colors.map((x, j) => (j === i ? { ...x, hex: e.target.value } : x)) })} />
-                <button type="button" aria-label="Remove colour" onClick={() => up({ colors: d.colors.filter((_, j) => j !== i) })}><Icon name="close" size={12} /></button>
+                <button type="button" aria-label="Remove colour" onClick={() => up({ colors: d.colors.filter((_, j) => j !== i) })}><Icon name="close" size={14} /></button>
               </span>
             ))}
           </div>

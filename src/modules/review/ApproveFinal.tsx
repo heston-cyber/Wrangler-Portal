@@ -58,12 +58,12 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
             <span className="eyebrow">Approve final</span>
             <h2 className="headline">{title}. <span className="rest">Pick the version to keep.</span></h2>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
 
         {data?.final && (
           <p className="caption" style={{ margin: 0 }}>
-            <Icon name="check-circle" size={13} style={{ verticalAlign: -2 }} /> Final since {day(data.final.at)}: v{data.final.version}.{" "}
+            <Icon name="check-circle" size={14} style={{ verticalAlign: -2 }} /> Final since {day(data.final.at)}: v{data.final.version}.{" "}
             <button className="linkbtn" onClick={async () => { await clearFinal({ videoId }); onDone("Final badge removed. Nothing was deleted."); onClose(); }}>Remove the Final badge</button>
           </p>
         )}
@@ -98,7 +98,7 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
         <div className="dfoot">
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className={`btn primary${armed ? " armed" : ""}`} disabled={busy || keep === null} onClick={() => void go()}>
-            <Icon name="check-circle" size={15} />{busy ? "Deleting…" : label}
+            <Icon name="check-circle" size={16} />{busy ? "Deleting…" : label}
           </button>
         </div>
       </div>

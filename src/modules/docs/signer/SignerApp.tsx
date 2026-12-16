@@ -143,7 +143,7 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
           <span className="wsx-ico ok"><Icon name="check-circle" size={20} /></span>
           <h1 className="headline">Signed. Thank you.</h1>
           <p className="caption">{signed?.complete ? "Everyone has signed." : "We'll let you know when everyone has signed."} You'll get the signed PDF by email, with a record of every step.</p>
-          <div className="wsx-btns"><a className="btn" href={doc.fileUrl} target="_blank" rel="noreferrer" download={doc.fileName}><Icon name="download" size={18} />Download the document you read</a>
+          <div className="wsx-btns"><a className="btn" href={doc.fileUrl} target="_blank" rel="noreferrer" download={doc.fileName}><Icon name="download" size={20} />Download the document you read</a>
           <Button variant="ghost" size="sm" onClick={onDone}>Done</Button></div>
         </div>
       </Frame>

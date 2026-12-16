@@ -32,7 +32,7 @@
 .cs-read .gst-main.csr { width: 100%; padding: 0; grid-template-columns: minmax(0, 1fr) 320px; }
 .csr-head { grid-column: 1 / -1; display: grid; gap: 4px; }
 .csr-head .wp-h2 { margin: 0; overflow-wrap: anywhere; }
-.csr-whole { display: flex; align-items: center; gap: 12px; width: 100%; }
+.csr-whole { display: flex; align-items: center; gap: 16px; width: 100%; }
 .csr-whole > .wp-icon:first-child { color: var(--text-accent); flex: none; }
 .csr-whole .txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .csr-whole .txt b { font-weight: 500; }

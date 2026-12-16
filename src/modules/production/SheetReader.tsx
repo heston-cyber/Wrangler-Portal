@@ -74,7 +74,7 @@ export function SheetReader({ d, head = false, tick }: { d: ReaderData; head?: b
         {producerCard}
         <details className="gst-card glass gst-narrow gst-whole">
           <summary><span className="wp-eyebrow">The whole sheet</span>
-            <span className="csr-whole"><Icon name="document" size={18} /><span className="txt"><b>Read the whole sheet</b><span className="secondary">The call sheet as a page, as {d.business} last sent it.</span></span><Icon name="chevron-down" size={18} /></span>
+            <span className="csr-whole"><Icon name="document" size={20} /><span className="txt"><b>Read the whole sheet</b><span className="secondary">The call sheet as a page, as {d.business} last sent it.</span></span><Icon name="chevron-down" size={20} /></span>
           </summary>
           <SheetView page={page} values={d.values} accent={d.accent} />
         </details>

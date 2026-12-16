@@ -21,7 +21,7 @@ export function StageBar({ stage, onPick }: { stage: Stage; onPick?: (s: Stage) 
     <ol className="wp-stagebar" aria-label={`Stage: ${stageName(stage)}, ${at + 1} of 5`}>
       {STAGES.map((s, i) => {
         const cls = i < at ? "done" : i === at ? "now" : "todo";
-        const inner = <><span className="bar" /><span className="nm">{i < at && <Icon name="check" size={12} />}{stageName(s)}</span></>;
+        const inner = <><span className="bar" /><span className="nm">{i < at && <Icon name="check" size={14} />}{stageName(s)}</span></>;
         return (
           <li key={s} className={cls} aria-current={i === at ? "step" : undefined}>
             {onPick ? <button type="button" onClick={() => onPick(s)} title={i === at ? `${stageName(s)} (now)` : `Move to ${stageName(s)}`}>{inner}</button> : inner}

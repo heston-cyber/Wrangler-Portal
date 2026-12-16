@@ -22,7 +22,7 @@ export function BellButton({ phone }: { phone?: boolean }) {
   const label = n ? `Notifications, ${n} unread` : "Notifications";
   return (
     <span className="bell-wrap" ref={wrap}>
-      <IconButton icon="bell" label={label} iconSize={phone ? 22 : 20} on={open || undefined} onClick={() => (phone ? navigate("/notifications") : setOpen((o) => !o))} />
+      <IconButton icon="bell" label={label} iconSize={20} on={open || undefined} onClick={() => (phone ? navigate("/notifications") : setOpen((o) => !o))} />
       {n > 0 && <span className="bell-badge" aria-hidden>{n > 9 ? "9+" : n}</span>}
       {open && !phone && createPortal(<BellPanel anchor={wrap} onClose={() => setOpen(false)} />, document.body)}
     </span>
@@ -64,7 +64,7 @@ function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElemen
       <div className="bell-list">
         {d === undefined ? <SkeletonRows n={4} label="Loading notifications" />
           : !rows.length ? (
-            <div className="bell-empty"><span className="ring"><Icon name="bell" size={22} /></span><b className="wp-h4">{group === "all" ? "You are all caught up" : "Nothing here yet"}</b><span className="wp-body secondary">New activity shows up here.</span></div>
+            <div className="bell-empty"><span className="ring"><Icon name="bell" size={20} /></span><b className="wp-h4">{group === "all" ? "You are all caught up" : "Nothing here yet"}</b><span className="wp-body secondary">New activity shows up here.</span></div>
           ) : rows.map((r) => (
             <ListRow key={r._id} lead={{ icon: ICON[r.kind] }} title={r.title} meta={`${BELL_NAMES[r.kind].label} · ${ago(r.at)}`} chip={r.unread ? NEW : undefined} onClick={() => openRow(r, onClose)} />
           ))}

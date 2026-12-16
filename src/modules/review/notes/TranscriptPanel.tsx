@@ -40,7 +40,7 @@ export function TranscriptList({ versionId, clock, tc, onSeek }: { versionId: Id
     return (
       <div className="tempty rect">
         <span className="rlabel">Transcript</span>
-        <div className="rbold busyline">{info && <Spinner size={18} />}{info ? "Transcribing" : "Not yet"}</div>
+        <div className="rbold busyline">{info && <Spinner size={20} />}{info ? "Transcribing" : "Not yet"}</div>
         <p className="caption" style={{ margin: 0 }}>{info ? "ElevenLabs is transcribing this version. It shows up here by itself in a minute or two." : "Versions are transcribed after they finish processing."}</p>
         {!info && can === "owner" && <button className="btn sm" onClick={() => void retry({ versionId })}><Icon name="refresh" size={14} />Transcribe now</button>}
       </div>

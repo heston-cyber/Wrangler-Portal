@@ -75,7 +75,7 @@ export default function ClientSubscription({ token, inShell }: { token: string; 
           ) : (
             <section className="inv-pay glass" aria-label="Payment method">
               <span className="wp-eyebrow">Payment method</span>
-              <div className="sub-method"><Icon name="lock" size={18} /><span>{s.method ?? "None saved"}</span></div>
+              <div className="sub-method"><Icon name="lock" size={20} /><span>{s.method ?? "None saved"}</span></div>
               {s.canSetup && st !== "canceled" && <Button onClick={() => setUpdating(true)}>Update payment method</Button>}
             </section>
           )}
@@ -92,7 +92,7 @@ export default function ClientSubscription({ token, inShell }: { token: string; 
             <div className="dhead">
               <div style={{ display: "grid", gap: 6 }}><h2 className="headline">Update payment method</h2>
                 <p className="secondary" style={{ margin: 0 }}>This card or bank account is used for {s.plan} from the next charge.{st === "past_due" ? " Saving it tries the missed payment again straight away." : ""}</p></div>
-              <button type="button" className="icon-btn" onClick={() => setUpdating(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setUpdating(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <SetupForm token={token} label={st === "past_due" ? "Save and retry payment" : "Save payment method"} onDone={done} />
           </div>

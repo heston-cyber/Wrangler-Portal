@@ -139,7 +139,7 @@ function HeaderTable({ page, editable, onMove, onDialog, onHome, goTab }: {
       <div className="pjn-row" role="row">
         <span className="k" role="rowheader">Client</span>
         <span className="v" role="cell">
-          {page.client ? <a className="pjn-client" {...linkProps(`/clients/${page.client._id}`)}><Icon name="building" size={15} />{page.client.name}</a> : <span className="pjn-faint">On its own</span>}
+          {page.client ? <a className="pjn-client" {...linkProps(`/clients/${page.client._id}`)}><Icon name="building" size={16} />{page.client.name}</a> : <span className="pjn-faint">On its own</span>}
           {onHome && <button type="button" className="pjn-mini" onClick={onHome}>{page.client ? "Move…" : "Move to a client…"}</button>}
         </span>
       </div>
@@ -147,7 +147,7 @@ function HeaderTable({ page, editable, onMove, onDialog, onHome, goTab }: {
         <span className="k" role="rowheader">Stage</span>
         <span className="v" role="cell">
           {editable ? (
-            <Menu label="Stage" trigger={(p) => <button {...p} type="button" className={`pj-stagechip t-${STAGE_TONE[page.stage]} pjn-stagebtn`}>{stageName(page.stage)}<Icon name="chevron-down" size={12} /></button>}>
+            <Menu label="Stage" trigger={(p) => <button {...p} type="button" className={`pj-stagechip t-${STAGE_TONE[page.stage]} pjn-stagebtn`}>{stageName(page.stage)}<Icon name="chevron-down" size={14} /></button>}>
               {STAGES.map((s) => <MenuItem key={s} checked={s === page.stage} onSelect={() => s !== page.stage && onMove(s)}>{stageName(s)}</MenuItem>)}
             </Menu>
           ) : <span className={`pj-stagechip t-${STAGE_TONE[page.stage]}`}>{stageName(page.stage)}</span>}
@@ -246,7 +246,7 @@ function Notes({ page, editable, show }: { page: ProjectPageData; editable: bool
     <div className="pjn-notes" ref={wrap} onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node)) { setSlash(null); flush(); } }}>
       {shown.map((b, i) => (
         <div key={b.id} className={`pjn-block t-${b.type}${b.done ? " done" : ""}`}>
-          {b.type === "check" && <button type="button" className={`pjn-box${b.done ? " on" : ""}`} aria-pressed={!!b.done} aria-label={b.done ? "Mark not done" : "Mark done"} disabled={!editable} onClick={() => put(i, { done: !b.done })}>{b.done && <Icon name="check" size={12} plain />}</button>}
+          {b.type === "check" && <button type="button" className={`pjn-box${b.done ? " on" : ""}`} aria-pressed={!!b.done} aria-label={b.done ? "Mark not done" : "Mark done"} disabled={!editable} onClick={() => put(i, { done: !b.done })}>{b.done && <Icon name="check" size={14} plain />}</button>}
           <Grow label={b.type === "h" ? "Heading" : b.type === "check" ? "Checklist item" : "Notes"} value={b.text} readOnly={!editable}
             inputRef={(el) => { if (el) refs.current.set(b.id, el); else refs.current.delete(b.id); }}
             placeholder={shown.length === 1 && i === 0 ? "Type / for a heading or checklist" : b.type === "h" ? "Heading" : b.type === "check" ? "To-do" : undefined}
@@ -254,7 +254,7 @@ function Notes({ page, editable, show }: { page: ProjectPageData; editable: bool
           {slash === b.id && (
             <div className="pjn-slash" role="listbox" aria-label="Turn into">
               {slashMatches(b).length ? slashMatches(b).map((s, k) => (
-                <button key={s.type} type="button" role="option" aria-selected={k === 0} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(b.id, s.type)}><Icon name={s.icon} size={15} />{s.label}</button>
+                <button key={s.type} type="button" role="option" aria-selected={k === 0} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(b.id, s.type)}><Icon name={s.icon} size={16} />{s.label}</button>
               )) : <span className="none">No match. Images, tables and embeds come later.</span>}
             </div>
           )}
@@ -374,8 +374,8 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
         <ItemRow key={x.id} to={`/work/all?task=${x.id}`} title={x.title}
           pre={<button type="button" className={`mg-tick p-${x.priority === "medium" ? "medium" : x.priority}`} aria-pressed={false} aria-label={`Mark "${x.title}" done`} onClick={() => { void done({ taskId: x.id, done: true }).then(() => show("Done."), (er) => show(errLine(er))); }} />}
           right={<>
-            {x.due ? <span className={`pjn-when${x.due < today ? " late" : ""}`}><Icon name="calendar" size={12} />{x.due === today ? "Today" : dateText(x.due)}</span>
-              : x.deadline ? <span className={`pjn-when${x.deadline < today ? " late" : ""}`}><Icon name="flag" size={12} />Deadline {dateText(x.deadline)}</span> : null}
+            {x.due ? <span className={`pjn-when${x.due < today ? " late" : ""}`}><Icon name="calendar" size={14} />{x.due === today ? "Today" : dateText(x.due)}</span>
+              : x.deadline ? <span className={`pjn-when${x.deadline < today ? " late" : ""}`}><Icon name="flag" size={14} />Deadline {dateText(x.deadline)}</span> : null}
             {x.who && <i className="pjn-av" title={x.who.name}>{x.who.initials}</i>}
           </>} />
       )),
@@ -500,7 +500,7 @@ export function ProjectHome({ page, show, onMove, onDialog, onHome, goTab, onAdd
   const editable = perms.projects && role !== "editor"; // the description and notes save with requireAll (not an Editor)
   return (
     <div className="pjn">
-      <span className={`pjn-tile t-${STAGE_TONE[page.stage]}`} aria-hidden><Icon name="folder" size={22} /></span>
+      <span className={`pjn-tile t-${STAGE_TONE[page.stage]}`} aria-hidden><Icon name="folder" size={20} /></span>
       <h1 className="pjn-title" title={page.label}>{page.label}</h1>
       <Description page={page} editable={editable} show={show} />
       <HeaderTable page={page} editable={perms.projects} onMove={onMove} onDialog={onDialog} onHome={onHome} goTab={goTab} />

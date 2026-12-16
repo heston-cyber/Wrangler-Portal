@@ -59,7 +59,7 @@ export function DemosTab({ show, making, setMaking }: { show: (m: string) => voi
           <div className="crm-dialog">
             <div className="dhead"><div><span className="wp-eyebrow">Demo link</span><h2 className="headline">End {ending.name}'s demo?</h2>
               <p className="caption">Their copy of the sample business is cleared and the link shows “This demo has ended.” It can't be undone.</p></div>
-              <button type="button" className="icon-btn" onClick={() => setEnding(null)} aria-label="Close"><Icon name="close" size={18} /></button></div>
+              <button type="button" className="icon-btn" onClick={() => setEnding(null)} aria-label="Close"><Icon name="close" size={20} /></button></div>
             <div className="dfoot"><button type="button" className="btn ghost" onClick={() => setEnding(null)}>Keep it</button>
               <Button variant="primary" onClick={() => { const r = ending; setEnding(null); void end({ id: r.id }).then((x) => { put(x); show(`${r.name}'s demo has ended.`); }, (e) => show(errLine(e))); }}>End now</Button></div>
           </div>
@@ -89,7 +89,7 @@ function MakeDemoLink({ onClose, onMade }: { onClose: () => void; onMade: (r: De
         <div className="crm-dialog">
           <div className="dhead"><div><span className="wp-eyebrow">Demo link</span><h2 className="headline">{first}'s link is ready.</h2>
             <p className="caption">Send it to {first} yourself, by text or email. It works for 14 days.</p></div>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
           <div className="pa-linkrow"><input className="input mono" readOnly value={made.link} onFocus={(e) => e.currentTarget.select()} aria-label="Demo link" />
             <Button onClick={() => void copyText(made.link).then(setCopied)}>{copied ? "Copied" : "Copy"}</Button></div>
           <div className="dfoot"><Button variant="primary" onClick={onClose}>Done</Button></div>
@@ -98,7 +98,7 @@ function MakeDemoLink({ onClose, onMade }: { onClose: () => void; onMade: (r: De
         <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
           <div className="dhead"><div><span className="wp-eyebrow">Demos</span><h2 className="headline">Make a demo link.</h2>
             <p className="caption">They get their own copy of the sample business, with no sign-in. Nothing is emailed: you copy the link and send it yourself.</p></div>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
           <TextField label="Who it's for" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. Sam Ortega" autoFocus required />
           <TextField label="Their email (optional, for your list only)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <TextArea label="Note (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Met at the Austin expo." />

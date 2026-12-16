@@ -28,9 +28,12 @@ export type IconName =
 
 export const ICON_NAMES = Object.keys(SVG).sort() as IconName[];
 
-/** One icon. size in px (the design uses 12–24); label makes it announced, otherwise it's decorative. */
+/** The only icon sizes (Heston, Dec 16): 14 inline in small text and tags, 16 in buttons, rows and menus, 20 in bars and icon buttons (the phone tab bar too), 24 for page and empty-state marks. */
+export type IconSize = 14 | 16 | 20 | 24;
+
+/** One icon. size is one of the four IconSizes (default 24); label makes it announced, otherwise it's decorative. */
 export function Icon({ name, size = 24, label, className, plain, style }: {
-  name: IconName; size?: number; label?: string; className?: string; plain?: boolean; style?: React.CSSProperties;
+  name: IconName; size?: IconSize; label?: string; className?: string; plain?: boolean; style?: React.CSSProperties;
 }) {
   return (
     <span

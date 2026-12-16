@@ -51,7 +51,7 @@ function CallLine({ m, owner, dealId }: { m: Msg; owner: boolean; dealId?: strin
   const title = c.what === "booked" ? "Call booked" : c.what === "moved" ? "Call moved" : "Call cancelled";
   return (
     <div className={`msg-call${c.what === "cancelled" ? " off" : ""}`}>
-      <Icon name="calendar" size={18} />
+      <Icon name="calendar" size={20} />
       <span className="txt"><b>{title}</b><small>{whenLabel(c.start, c.end, Intl.DateTimeFormat().resolvedOptions().timeZone).split(" (")[0]}{c.meet && c.what !== "cancelled" ? " · Google Meet" : ""}</small></span>
       {owner && dealId && <a className="btn sm" {...linkProps(`/clients/deals/${dealId}`)}>Open call</a>}
     </div>
@@ -264,10 +264,10 @@ function NewMessage({ onClose }: { onClose: () => void }) {
         {o === undefined ? <SkeletonRows n={4} /> : <div className="msg-start">
           <span className="wp-label">Projects</span>
           {o.projects.length === 0 ? <p className="wp-small secondary">No project has client people in the portal yet.</p>
-            : o.projects.map((p) => <button key={p._id} type="button" className="msg-opt" onClick={() => void go({ projectId: p._id })}><Icon name="folder" size={18} /><span>{p.title}</span><small>{p.people} {p.people === 1 ? "person" : "people"}</small></button>)}
+            : o.projects.map((p) => <button key={p._id} type="button" className="msg-opt" onClick={() => void go({ projectId: p._id })}><Icon name="folder" size={20} /><span>{p.title}</span><small>{p.people} {p.people === 1 ? "person" : "people"}</small></button>)}
           <span className="wp-label">Leads</span>
           {o.leads.length === 0 ? <p className="wp-small secondary">No open leads with an email address.</p>
-            : o.leads.map((d) => <button key={d._id} type="button" className="msg-opt" onClick={() => void go({ dealId: d._id })}><Icon name="user" size={18} /><span>{d.title}</span><small>{d.sub}</small></button>)}
+            : o.leads.map((d) => <button key={d._id} type="button" className="msg-opt" onClick={() => void go({ dealId: d._id })}><Icon name="user" size={20} /><span>{d.title}</span><small>{d.sub}</small></button>)}
         </div>}
         {toast}
       </div>

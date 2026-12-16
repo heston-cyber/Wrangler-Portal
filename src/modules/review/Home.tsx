@@ -71,7 +71,7 @@ export default function Home() {
                 <button role="tab" type="button" className="wp-utab" aria-selected={shownTab === "activity"} onClick={() => setTab("activity")}>Activity</button>
               </div>
               <span style={{ flex: 1 }} />
-              <IconButton icon="search" label="Search" iconSize={18} className="sm" onClick={openSearch} />
+              <IconButton icon="search" label="Search" iconSize={20} className="sm" onClick={openSearch} />
             </div>
             <hr className="wp-divider" />
             {overview === undefined ? <p className="wp-small rv-pad">Loading…</p>

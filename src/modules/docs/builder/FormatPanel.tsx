@@ -46,10 +46,10 @@ function BlockBar({ editor }: { editor: Editor }) {
   return (
     <div className="field"><span className="ws-flabel">Block</span><div className="ws-seg wsb-marks">
       {/* Selected blocks (by handle, ⌘-click or a drag) move, copy and delete together. */}
-      <button aria-label="Move up" title="Move up" onMouseDown={keep} onClick={() => shown(picks(editor).length ? movePicked(editor, -1) : moveBlock(editor, -1, { scroll: false }))}><Icon name="arrow-up" size={15} /></button>
-      <button aria-label="Move down" title="Move down" onMouseDown={keep} onClick={() => shown(picks(editor).length ? movePicked(editor, 1) : moveBlock(editor, 1, { scroll: false }))}><Icon name="arrow-down" size={15} /></button>
-      <button aria-label="Duplicate" title="Duplicate" onMouseDown={keep} onClick={() => shown(picks(editor).length ? duplicatePicked(editor) > 0 : duplicateBlock(editor))}><Icon name="copy" size={15} /></button>
-      <button aria-label="Delete" title="Delete" onMouseDown={keep} onClick={() => (picks(editor).length ? deletePicked(editor) : deleteBlock(editor))}><Icon name="trash" size={15} /></button>
+      <button aria-label="Move up" title="Move up" onMouseDown={keep} onClick={() => shown(picks(editor).length ? movePicked(editor, -1) : moveBlock(editor, -1, { scroll: false }))}><Icon name="arrow-up" size={16} /></button>
+      <button aria-label="Move down" title="Move down" onMouseDown={keep} onClick={() => shown(picks(editor).length ? movePicked(editor, 1) : moveBlock(editor, 1, { scroll: false }))}><Icon name="arrow-down" size={16} /></button>
+      <button aria-label="Duplicate" title="Duplicate" onMouseDown={keep} onClick={() => shown(picks(editor).length ? duplicatePicked(editor) > 0 : duplicateBlock(editor))}><Icon name="copy" size={16} /></button>
+      <button aria-label="Delete" title="Delete" onMouseDown={keep} onClick={() => (picks(editor).length ? deletePicked(editor) : deleteBlock(editor))}><Icon name="trash" size={16} /></button>
     </div></div>
   );
 }
@@ -108,14 +108,14 @@ function FormatBody({ editor, accent, onSaveClause }: { editor: Editor; accent: 
         <div className="wsb-sizes">{TEXT_SIZES.map((z, i) => <button key={z.key} className={`wsb-size ${z.key}${size === z.key ? " on" : ""}`} onMouseDown={keep} onClick={() => setSize(editor, z.key)} title={`${z.label} (${z.hint}) · Ctrl+${i + 1}`}>{z.label}</button>)}</div>
       </div>
       <div className="ws-seg wsb-marks">
-        {MARKS.map((m) => <button key={m.key} className={editor.isActive(m.key) ? "on" : ""} aria-pressed={editor.isActive(m.key)} aria-label={m.label} title={`${m.label} (${m.kbd})`} onMouseDown={keep} onClick={() => m.run(editor)}><Icon name={m.icon} size={15} /></button>)}
+        {MARKS.map((m) => <button key={m.key} className={editor.isActive(m.key) ? "on" : ""} aria-pressed={editor.isActive(m.key)} aria-label={m.label} title={`${m.label} (${m.kbd})`} onMouseDown={keep} onClick={() => m.run(editor)}><Icon name={m.icon} size={16} /></button>)}
       </div>
       <div className="ws-seg wsb-marks">
-        <button className={listOn("bulletList") ? "on" : ""} aria-label="Bulleted list" title="Bulleted list" onMouseDown={keep} onClick={() => list("bulletList")}><Icon name="list" size={15} /></button>
-        <button className={listOn("orderedList") ? "on" : ""} aria-label="Numbered list" title="Numbered list" onMouseDown={keep} onClick={() => list("orderedList")}><Icon name="list-ordered" size={15} /></button>
-        <button aria-label="Outdent" title="Outdent (⇧Tab)" disabled={!inList} onMouseDown={keep} onClick={() => editor.chain().focus().liftListItem("listItem").run()}><Icon name="outdent" size={15} /></button>
-        <button aria-label="Indent" title="Indent (Tab)" disabled={!inList} onMouseDown={keep} onClick={() => editor.chain().focus().sinkListItem("listItem").run()}><Icon name="indent" size={15} /></button>
-        <button aria-label="Clear formatting" title="Clear formatting" onMouseDown={keep} onClick={() => clearFormatting(editor)}><Icon name="clear-format" size={15} /></button>
+        <button className={listOn("bulletList") ? "on" : ""} aria-label="Bulleted list" title="Bulleted list" onMouseDown={keep} onClick={() => list("bulletList")}><Icon name="list" size={16} /></button>
+        <button className={listOn("orderedList") ? "on" : ""} aria-label="Numbered list" title="Numbered list" onMouseDown={keep} onClick={() => list("orderedList")}><Icon name="list-ordered" size={16} /></button>
+        <button aria-label="Outdent" title="Outdent (⇧Tab)" disabled={!inList} onMouseDown={keep} onClick={() => editor.chain().focus().liftListItem("listItem").run()}><Icon name="outdent" size={16} /></button>
+        <button aria-label="Indent" title="Indent (Tab)" disabled={!inList} onMouseDown={keep} onClick={() => editor.chain().focus().sinkListItem("listItem").run()}><Icon name="indent" size={16} /></button>
+        <button aria-label="Clear formatting" title="Clear formatting" onMouseDown={keep} onClick={() => clearFormatting(editor)}><Icon name="clear-format" size={16} /></button>
       </div>
       <div className="field"><span className="ws-flabel">Alignment</span><div className="ws-seg">
         {ALIGNS.map(([a, label, ic]) => <button key={a} className={align === a ? "on" : ""} aria-label={label} title={label} onMouseDown={keep} onClick={() => setLines(editor, { align: a === "left" ? null : a })}><Icon name={ic} size={14} /></button>)}
@@ -141,14 +141,14 @@ function FormatBody({ editor, accent, onSaveClause }: { editor: Editor; accent: 
         </div>
         <label className="wsb-check"><input type="checkbox" checked={!!sec.node.attrs.initials} onChange={(e) => setSection(editor, { initials: e.target.checked })} />Client initials at the end</label>
         <div className="wsb-row">
-          <button className="btn ghost sm" onMouseDown={keep} onClick={() => onSaveClause(sec.node.toJSON() as PNode)}><Icon name="bookmark-plus" size={13} />Save to clause library</button>
-          <button className="btn ghost sm" onMouseDown={keep} onClick={() => unwrapSection(editor)}><Icon name="ungroup" size={13} />Take lines out</button>
+          <button className="btn ghost sm" onMouseDown={keep} onClick={() => onSaveClause(sec.node.toJSON() as PNode)}><Icon name="bookmark-plus" size={14} />Save to clause library</button>
+          <button className="btn ghost sm" onMouseDown={keep} onClick={() => unwrapSection(editor)}><Icon name="ungroup" size={14} />Take lines out</button>
         </div>
       </> : <>
         <p className="caption secondary">Group the selected lines in a container: a section (a clause, which can ask for the client's initials) or a card.</p>
         <div className="wsb-row">
-          <button className="btn ghost sm" onMouseDown={keep} onClick={() => wrapInSection(editor, "plain")}><Icon name="group" size={13} />Make a section</button>
-          <button className="btn ghost sm" onMouseDown={keep} onClick={() => wrapInSection(editor, "card")}><Icon name="dashed-box" size={13} />Make a card</button>
+          <button className="btn ghost sm" onMouseDown={keep} onClick={() => wrapInSection(editor, "plain")}><Icon name="group" size={14} />Make a section</button>
+          <button className="btn ghost sm" onMouseDown={keep} onClick={() => wrapInSection(editor, "card")}><Icon name="dashed-box" size={14} />Make a card</button>
         </div>
       </>}</>}
     </>
@@ -173,46 +173,46 @@ export function QuickMenu({ editor, at, accent, onClose, onMore, onSaveClause }:
   return (
     <ContextMenu at={at} onClose={onClose} label="Format">
       {block && <MenuLabel>{n} block{n === 1 ? "" : "s"}</MenuLabel>}
-      <MenuSub icon={<Icon name="text" size={15} />} label="Text">
+      <MenuSub icon={<Icon name="text" size={16} />} label="Text">
         {TEXT_SIZES.map((z, i) => <MenuItem key={z.key} kbd={`⌃${i + 1}`} checked={size === z.key} onSelect={() => setSize(editor, z.key)}>{z.label} <span className="mhint">({sizeHint[z.key]})</span></MenuItem>)}
       </MenuSub>
-      {MARKS.map((m) => <MenuItem key={m.key} icon={<Icon name={m.icon} size={15} />} kbd={m.kbd} checked={editor.isActive(m.key)} onSelect={() => m.run(editor)}>{m.label}</MenuItem>)}
-      <MenuSub icon={<Icon name="list" size={15} />} label="List">
-        <MenuItem icon={<Icon name="list" size={15} />} checked={editor.isActive("bulletList")} onSelect={() => editor.chain().focus().toggleBulletList().run()}>Bulleted list</MenuItem>
-        <MenuItem icon={<Icon name="list-ordered" size={15} />} checked={editor.isActive("orderedList")} onSelect={() => editor.chain().focus().toggleOrderedList().run()}>Numbered list</MenuItem>
+      {MARKS.map((m) => <MenuItem key={m.key} icon={<Icon name={m.icon} size={16} />} kbd={m.kbd} checked={editor.isActive(m.key)} onSelect={() => m.run(editor)}>{m.label}</MenuItem>)}
+      <MenuSub icon={<Icon name="list" size={16} />} label="List">
+        <MenuItem icon={<Icon name="list" size={16} />} checked={editor.isActive("bulletList")} onSelect={() => editor.chain().focus().toggleBulletList().run()}>Bulleted list</MenuItem>
+        <MenuItem icon={<Icon name="list-ordered" size={16} />} checked={editor.isActive("orderedList")} onSelect={() => editor.chain().focus().toggleOrderedList().run()}>Numbered list</MenuItem>
       </MenuSub>
-      <MenuSub icon={<Icon name="align-left" size={15} />} label="Align">
-        {ALIGNS.map(([a, label, ic]) => <MenuItem key={a} icon={<Icon name={ic} size={15} />} checked={align === a} onSelect={() => setLines(editor, { align: a === "left" ? null : a })}>{label}</MenuItem>)}
+      <MenuSub icon={<Icon name="align-left" size={16} />} label="Align">
+        {ALIGNS.map(([a, label, ic]) => <MenuItem key={a} icon={<Icon name={ic} size={16} />} checked={align === a} onSelect={() => setLines(editor, { align: a === "left" ? null : a })}>{label}</MenuItem>)}
       </MenuSub>
-      <MenuSub icon={<Icon name="palette" size={15} />} label="Colour">
+      <MenuSub icon={<Icon name="palette" size={16} />} label="Colour">
         {SWATCHES.map((c) => <MenuItem key={c || "d"} icon={<span className="wsb-dot" style={{ background: c === "accent" ? accent : c || "transparent" }} />} checked={(color ?? "") === c} onSelect={() => setLines(editor, { color: c || null })}>{SWATCH_NAME[c]}</MenuItem>)}
       </MenuSub>
-      <MenuSub icon={<Icon name="brush" size={15} />} label="Decoration">
+      <MenuSub icon={<Icon name="brush" size={16} />} label="Decoration">
         <MenuItem checked={!deco} onSelect={() => setLines(editor, { deco: null })}>None</MenuItem>
         <MenuItem checked={deco === "focus"} onSelect={() => setLines(editor, { deco: "focus" })}>Focus line</MenuItem>
         <MenuItem checked={deco === "block"} onSelect={() => setLines(editor, { deco: "block" })}>Block</MenuItem>
       </MenuSub>
-      <MenuItem icon={<Icon name="clear-format" size={15} />} onSelect={() => clearFormatting(editor)}>Clear formatting</MenuItem>
+      <MenuItem icon={<Icon name="clear-format" size={16} />} onSelect={() => clearFormatting(editor)}>Clear formatting</MenuItem>
       <MenuSep />
       {sec ? <>
-        <MenuItem icon={<Icon name="bookmark-plus" size={15} />} onSelect={() => onSaveClause(sec.node.toJSON() as PNode)}>Save container to clause library</MenuItem>
-        <MenuItem icon={<Icon name="ungroup" size={15} />} onSelect={() => unwrapSection(editor)}>Take lines out of the container</MenuItem>
-      </> : <MenuSub icon={<Icon name="group" size={15} />} label="Turn into">
-        <MenuItem icon={<Icon name="group" size={15} />} onSelect={() => wrapInSection(editor, "plain")}>Section (a clause)</MenuItem>
-        <MenuItem icon={<Icon name="dashed-box" size={15} />} onSelect={() => wrapInSection(editor, "card")}>Card</MenuItem>
+        <MenuItem icon={<Icon name="bookmark-plus" size={16} />} onSelect={() => onSaveClause(sec.node.toJSON() as PNode)}>Save container to clause library</MenuItem>
+        <MenuItem icon={<Icon name="ungroup" size={16} />} onSelect={() => unwrapSection(editor)}>Take lines out of the container</MenuItem>
+      </> : <MenuSub icon={<Icon name="group" size={16} />} label="Turn into">
+        <MenuItem icon={<Icon name="group" size={16} />} onSelect={() => wrapInSection(editor, "plain")}>Section (a clause)</MenuItem>
+        <MenuItem icon={<Icon name="dashed-box" size={16} />} onSelect={() => wrapInSection(editor, "card")}>Card</MenuItem>
       </MenuSub>}
       <MenuSep />
-      <MenuItem icon={<Icon name="scissors" size={15} />} kbd="⌘X" onSelect={() => clip("cut")}>Cut</MenuItem>
-      <MenuItem icon={<Icon name="copy" size={15} />} kbd="⌘C" onSelect={() => clip("copy")}>Copy</MenuItem>
-      <MenuItem icon={<Icon name="paste" size={15} />} kbd="⌘V" onSelect={() => void paste()}>Paste</MenuItem>
+      <MenuItem icon={<Icon name="scissors" size={16} />} kbd="⌘X" onSelect={() => clip("cut")}>Cut</MenuItem>
+      <MenuItem icon={<Icon name="copy" size={16} />} kbd="⌘C" onSelect={() => clip("copy")}>Copy</MenuItem>
+      <MenuItem icon={<Icon name="paste" size={16} />} kbd="⌘V" onSelect={() => void paste()}>Paste</MenuItem>
       {block && <>
-        <MenuItem icon={<Icon name="duplicate" size={15} />} onSelect={() => duplicatePicked(editor)}>Duplicate</MenuItem>
-        <MenuItem icon={<Icon name="arrow-up" size={15} />} disabled={!canMovePicked(editor)} onSelect={() => movePicked(editor, -1)}>Move up</MenuItem>
-        <MenuItem icon={<Icon name="arrow-down" size={15} />} disabled={!canMovePicked(editor)} onSelect={() => movePicked(editor, 1)}>Move down</MenuItem>
-        <MenuItem icon={<Icon name="trash" size={15} />} danger kbd="⌫" onSelect={() => { deletePicked(editor); editor.commands.focus(); }}>Delete {n === 1 ? "block" : "blocks"}</MenuItem>
+        <MenuItem icon={<Icon name="duplicate" size={16} />} onSelect={() => duplicatePicked(editor)}>Duplicate</MenuItem>
+        <MenuItem icon={<Icon name="arrow-up" size={16} />} disabled={!canMovePicked(editor)} onSelect={() => movePicked(editor, -1)}>Move up</MenuItem>
+        <MenuItem icon={<Icon name="arrow-down" size={16} />} disabled={!canMovePicked(editor)} onSelect={() => movePicked(editor, 1)}>Move down</MenuItem>
+        <MenuItem icon={<Icon name="trash" size={16} />} danger kbd="⌫" onSelect={() => { deletePicked(editor); editor.commands.focus(); }}>Delete {n === 1 ? "block" : "blocks"}</MenuItem>
       </>}
       <MenuSep />
-      <MenuItem icon={<Icon name="sliders" size={15} />} onSelect={onMore}>More in Format…</MenuItem>
+      <MenuItem icon={<Icon name="sliders" size={16} />} onSelect={onMore}>More in Format…</MenuItem>
     </ContextMenu>
   );
 }

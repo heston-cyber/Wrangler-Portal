@@ -104,7 +104,7 @@ function ProjectLine({ p, row, owner, open, onFold, payOn, today }: { p: { _id: 
           <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
         </button>
         <a className="ct-prow" {...viaClientProps(p._id, `/projects/${p._id}`)}>
-          <Icon name="folder" size={18} />
+          <Icon name="folder" size={20} />
           <span className="t"><b>{p.label}</b>{sub && <small>{sub}</small>}</span>
           {row && <span className={`pj-stagechip ct-stage t-${STAGE_TONE[row.stage]}`}>{stageName(row.stage as Stage)}</span>}
           {owner && <i className="pjn-av" title={owner}>{ownerInitials(owner)}</i>}

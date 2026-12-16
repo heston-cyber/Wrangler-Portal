@@ -119,7 +119,7 @@ export function NewProposal({ clientId, dealId }: { clientId: string | null; dea
           <div className="pr-tgrid">
             {templates.map((t) => (
               <button key={t._id} type="button" className="pr-tcard glass" disabled={!!busy} onClick={() => void start(t._id, t._id)}>
-                <Icon name="folder" size={18} /><b>{t.name}{busy === t._id && <span className="pr-wait"> · opening…</span>}</b>
+                <Icon name="folder" size={20} /><b>{t.name}{busy === t._id && <span className="pr-wait"> · opening…</span>}</b>
                 <span>{t.sections} section{t.sections === 1 ? "" : "s"} · {t.used ? `used ${t.used} time${t.used === 1 ? "" : "s"}` : "new"}</span>
               </button>
             ))}
@@ -177,7 +177,7 @@ export function ProposalTemplates() {
                   meta={`${t.sections} section${t.sections === 1 ? "" : "s"} · ${t.used ? `used ${t.used} time${t.used === 1 ? "" : "s"}` : "new"} · edited ${updatedWord(t.updatedAt)}`}
                   action={<span className="pr-tacts">
                     <Button size="sm" variant="secondary" loading={busy === t._id} onClick={() => void use(t._id)}>Use</Button>
-                    <Menu label={`More for ${t.name}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${t.name}`} {...p}><Icon name="more" size={18} /></button>}>
+                    <Menu label={`More for ${t.name}`} align="end" trigger={(p) => <button type="button" className="icon-btn sm" aria-label={`More for ${t.name}`} {...p}><Icon name="more" size={20} /></button>}>
                       <MenuItem onSelect={async () => { try { await duplicate({ templateId: t._id }); show("Duplicated"); } catch (e) { show(errText(e)); } }}>Duplicate</MenuItem>
                       <MenuItem danger onSelect={async () => {
                         if (!(await confirm({ title: `Delete "${t.name}"?`, body: "Proposals made from it keep their own copy.", yes: "Delete", danger: true }))) return;

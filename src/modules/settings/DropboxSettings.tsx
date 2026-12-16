@@ -75,7 +75,7 @@ export function DropboxSettings({ show }: { show: (m: string) => void }) {
                 <button className="btn sm" onClick={() => setConfirmOff(true)}>Disconnect</button>
               </>
             ) : (
-              <button className="btn primary sm" disabled={busy || !s?.configured} onClick={() => void connect()}><Icon name="folder" size={15} />{busy ? "Opening Dropbox…" : "Connect Dropbox"}</button>
+              <button className="btn primary sm" disabled={busy || !s?.configured} onClick={() => void connect()}><Icon name="folder" size={16} />{busy ? "Opening Dropbox…" : "Connect Dropbox"}</button>
             )}
           </span>
         </div>

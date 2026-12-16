@@ -252,7 +252,7 @@ export default function InvoiceEditor({ invoiceId, clientId: initClient, project
                 <h2 className="headline">{asking === "create" ? "Create" : "Send"} {d.kind === "final" ? "the final invoice" : d.kind === "deposit" ? "the deposit invoice" : "this invoice"} {asking === "create" ? "for" : "to"} {d.billTo.name || d.billTo.email}{asking === "create" ? " without emailing" : ""}?</h2>
                 <p className="secondary" style={{ margin: 0 }}>The portal makes it in your Stripe account as {number} for {money(t.total)}, due {dateLong(d.dueDate)}. Once {asking === "create" ? "made" : "sent"}, it can't be edited, only voided.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <dl className="pay-rows boxed">
               <dt>Bill to</dt><dd>{d.billTo.email}</dd>

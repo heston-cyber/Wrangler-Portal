@@ -28,7 +28,7 @@ export function ShowDetails({ fields, onChange, onClose }: { fields: FieldKey[];
             <span className="eyebrow">Show details</span>
             <h2 className="headline">Next to each video. <span className="rest">Same on every device you sign in on. Drag to reorder.</span></h2>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <ul className="fieldlist">
           {order.map((k, i) => {
@@ -40,7 +40,7 @@ export function ShowDetails({ fields, onChange, onClose }: { fields: FieldKey[];
                 onDragEnd={() => setDragging(null)}
                 onDragOver={(e) => { e.preventDefault(); }}
                 onDrop={(e) => { e.preventDefault(); if (dragging && dragging !== k) move(dragging, i); setDragging(null); }}>
-                <Icon name="grip" size={15} className="grip" />
+                <Icon name="grip" size={16} className="grip" />
                 <label className="fl">
                   <input type="checkbox" checked={on} onChange={() => toggle(k)} />
                   <span>{f.label} <span className="secondary">· {f.hint}</span></span>

@@ -202,7 +202,7 @@ export function CallSheetQuestions({ callSheetId }: { callSheetId: string }) {
           {STEPS.map((t, i) => (
             <span key={t} className="qz-stepwrap">{i > 0 && <span className="qz-dash" aria-hidden />}
               <button type="button" className={`qz-step${i === step ? " on" : i < step ? " done" : ""}`} aria-current={i === step ? "step" : undefined} onClick={() => void goStep(i)}>
-                <span className="n">{i < step ? <Icon name="check" size={12} plain /> : i + 1}</span>{t}
+                <span className="n">{i < step ? <Icon name="check" size={14} plain /> : i + 1}</span>{t}
               </button>
             </span>
           ))}
@@ -320,7 +320,7 @@ export function CallSheetDetail({ callSheetId }: { callSheetId: string }) {
     <>
       <Crumbs>{CS}<Sep /><span className="here">{cs.client ? `${cs.client} · ${short}` : short}</span></Crumbs>
       <div className="wp-page prod cs-detail">
-        <a {...linkProps("/production/call-sheets")} className="cs-back"><Icon name="arrow-left" size={18} />Call sheets</a>
+        <a {...linkProps("/production/call-sheets")} className="cs-back"><Icon name="arrow-left" size={20} />Call sheets</a>
         <PageHeader title={cs.title} sub={[sheetDay(cs.shoot.date), `Crew call ${clockOf(cs.crewCall)}`, cs.place].filter(Boolean).join(" · ")}
           actions={<><ButtonLink to={`/production/call-sheets/${cs._id}/edit`} iconEnd={false} className="hide-sm">Open in editor</ButtonLink>
             {cs.status === "sent" ? <Button variant="primary" onClick={() => setDialog("update")}>Send an update</Button> : <ButtonLink variant="primary" to={`/production/call-sheets/${cs._id}/edit?send=1`} iconEnd={false}>Send call sheet</ButtonLink>}</>} />
@@ -373,7 +373,7 @@ function SheetPreview({ cs, onClose }: { cs: CallSheetInfo; onClose: () => void 
   return (
     <Modal onClose={onClose} label="Preview" width={820}>
       <div className="crm-dialog">
-        <div className="wp-listhead"><span className="wp-eyebrow">{cs.changed ? "Preview · with your changes (not sent yet)" : "Preview · what everyone reads"}</span><button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
+        <div className="wp-listhead"><span className="wp-eyebrow">{cs.changed ? "Preview · with your changes (not sent yet)" : "Preview · what everyone reads"}</span><button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button></div>
         {b === undefined ? <SkeletonRows n={4} /> : !b ? <p className="secondary">Nothing to preview yet.</p> : <PreviewBody b={b} />}
       </div>
     </Modal>

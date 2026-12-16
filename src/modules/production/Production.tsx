@@ -149,7 +149,7 @@ function StageCards({ o }: { o: { tiles: { week: number; edits: number }; callSh
       {rows.map((s, i) => (
         <a key={s.to} className="prod-stage glass" {...linkProps(s.to)}>
           <span className="n">{i + 1}</span>
-          <Icon name={s.icon} size={22} />
+          <Icon name={s.icon} size={20} />
           <b>{s.name}</b>
           <span className="secondary wp-small">{line[s.to]}</span>
         </a>

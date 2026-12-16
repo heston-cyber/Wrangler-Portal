@@ -46,7 +46,7 @@ type RowProps = {
 };
 
 export function SelectBox({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
-  return <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>{on && <Icon name="check" size={13} />}</button>;
+  return <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>{on && <Icon name="check" size={14} />}</button>;
 }
 
 export function RoundChip({ n, of }: { n: number; of: number }) {
@@ -123,7 +123,7 @@ export function useVideoOptions(x: VideoItem) {
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Delete {x.title}? <span className="rest">This can't be undone.</span></h2>
-              <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {x.versionCount} {x.versionCount === 1 ? "version" : "versions"} and {x.noteCount} {x.noteCount === 1 ? "note" : "notes"} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched{REGISTER_ON && x.number ? `; the register keeps number ${pad5(x.number)} as used` : ""}.</p>
             {error && <p className="error">{error}</p>}
@@ -132,7 +132,7 @@ export function useVideoOptions(x: VideoItem) {
               <button className="btn primary" disabled={busy} onClick={async () => {
                 setBusy(true);
                 try { await del({ videoId: x._id }); setDialog(null); } catch (e) { setError(errText(e)); setBusy(false); }
-              }}><Icon name="trash" size={15} />{busy ? "Deleting…" : "Delete video"}</button>
+              }}><Icon name="trash" size={16} />{busy ? "Deleting…" : "Delete video"}</button>
             </div>
           </div>
         </Modal>
@@ -151,7 +151,7 @@ export function videoSpec(x: VideoItem, actions: ItemAction[], select?: Selectio
 // The ⋯ menu at the end of a video row or card.
 export function VideoMenu({ x, opts }: { x: VideoItem; opts: ReturnType<typeof useVideoOptions> }) {
   return (
-    <Menu align="end" label="Video options" trigger={(p) => <button {...p} className="icon-btn bare vmenu" aria-label={`${x.title} options`}><Icon name="more" size={18} /></button>}>
+    <Menu align="end" label="Video options" trigger={(p) => <button {...p} className="icon-btn bare vmenu" aria-label={`${x.title} options`}><Icon name="more" size={20} /></button>}>
       {opts.actions.map((a, i) => (
         <span key={a.key} style={{ display: "contents" }}>
           {a.danger && i > 0 && <MenuSep />}

@@ -110,7 +110,7 @@ function NewCanvas({ kind, onClose, show }: { kind: "canvas" | "mood"; onClose: 
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={k === "mood" ? "Mood board" : "Untitled canvas"} autoFocus />
         <div className="hm-list" role="radiogroup" aria-label="Start from">
           {([["canvas", "Blank canvas", "An empty board"], ["mood", "Mood board", "Frames for Look, Colour, Type, Words and References"]] as const).map(([v, t, s]) => (
-            <button key={v} type="button" role="radio" aria-checked={k === v} className={`hm-row${k === v ? " on" : ""}`} onClick={() => setK(v)}><Icon name={k === v ? "check-circle" : "creative"} size={18} /><span className="t"><b>{t}</b><span className="secondary">{s}</span></span></button>
+            <button key={v} type="button" role="radio" aria-checked={k === v} className={`hm-row${k === v ? " on" : ""}`} onClick={() => setK(v)}><Icon name={k === v ? "check-circle" : "creative"} size={20} /><span className="t"><b>{t}</b><span className="secondary">{s}</span></span></button>
           ))}
         </div>
         <HomeSelect kind="canvas" value={home} onChange={setHome} />
@@ -208,12 +208,12 @@ function ShareCanvas({ c, onClose, show }: { c: NonNullable<ReturnType<typeof us
           <select className="input" value={role} onChange={(e) => setRoleNew(e.target.value as "view")} aria-label="Access"><option value="view">Can view</option><option value="edit">Can edit</option></select>
           <Button type="submit" loading={busy} disabled={!email.trim()}>Add</Button>
         </form>
-        {sugg.length > 0 && <div className="hm-list">{sugg.slice(0, 6).map((p) => <button key={p.email} type="button" className="hm-row" disabled={busy} onClick={() => void addOne(p.email, p.name)}><Icon name={p.who === "crew" ? "users" : "building"} size={18} /><span className="t"><b>{p.name ?? p.email}</b><span className="secondary">{p.who === "crew" ? "Crew" : "Client"}{p.name ? ` · ${p.email}` : ""}</span></span></button>)}</div>}
+        {sugg.length > 0 && <div className="hm-list">{sugg.slice(0, 6).map((p) => <button key={p.email} type="button" className="hm-row" disabled={busy} onClick={() => void addOne(p.email, p.name)}><Icon name={p.who === "crew" ? "users" : "building"} size={20} /><span className="t"><b>{p.name ?? p.email}</b><span className="secondary">{p.who === "crew" ? "Crew" : "Client"}{p.name ? ` · ${p.email}` : ""}</span></span></button>)}</div>}
         <div className="cv-people">
           <span className="wp-field-label">People with access</span>
-          <div className="cv-person"><Icon name="user" size={18} /><span className="t"><b>Your business</b><span className="secondary">Owner and team with Projects</span></span><span className="secondary">Can edit</span></div>
+          <div className="cv-person"><Icon name="user" size={20} /><span className="t"><b>Your business</b><span className="secondary">Owner and team with Projects</span></span><span className="secondary">Can edit</span></div>
           {c.people.map((p) => (
-            <div key={p._id} className="cv-person"><Icon name="user" size={18} /><span className="t"><b>{p.name ?? p.email}</b><span className="secondary">{p.name ? `${p.email} · ` : ""}{p.openedAt ? `opened ${ago(p.openedAt)}` : "not opened yet"}</span></span>
+            <div key={p._id} className="cv-person"><Icon name="user" size={20} /><span className="t"><b>{p.name ?? p.email}</b><span className="secondary">{p.name ? `${p.email} · ` : ""}{p.openedAt ? `opened ${ago(p.openedAt)}` : "not opened yet"}</span></span>
               <button type="button" className="btn ghost sm" onClick={() => void copyText(shareUrl("cv", p.token)).then((ok) => show(ok ? "Their link is copied." : shareUrl("cv", p.token)))}>Copy link</button>
               <select className="input sm" value={p.role} aria-label={`Access for ${p.email}`} onChange={(e) => { if (e.target.value === "remove") void removePerson({ personId: p._id as Id<"canvasPeople"> }).then(() => show("Removed. Their link stopped working."), (er) => show(errLine(er))); else void setRole({ personId: p._id as Id<"canvasPeople">, role: e.target.value as "view" }); }}>
                 <option value="view">Can view</option><option value="edit">Can edit</option><option value="remove">Remove</option>
@@ -258,24 +258,24 @@ type BoardMenuItem = { label: string; onClick: () => void; danger?: boolean };
 
 type Tool = "select" | "pan" | "box" | "ellipse" | "arrow" | "line" | "pen" | "text" | "image" | "eraser" | "note" | "table" | "frame" | "link" | "import" | "doc";
 const MAIN: Array<{ k: Tool; label: string; icon: React.ReactNode; n?: string; key?: string; phone?: boolean }> = [
-  { k: "pan", label: "Hand", icon: <Icon name="pan" size={18} />, key: "h", phone: true },
-  { k: "select", label: "Select", icon: <Icon name="select" size={18} />, n: "1", key: "v", phone: true },
-  { k: "box", label: "Rectangle", icon: <Icon name="box" size={18} />, n: "2", key: "r" },
-  { k: "ellipse", label: "Circle", icon: <Icon name="circle" size={18} />, n: "3", key: "o" },
-  { k: "arrow", label: "Arrow", icon: <Icon name="arrow-right" size={18} />, n: "4", key: "a" },
-  { k: "line", label: "Line", icon: <Icon name="minus" size={18} style={{ transform: "rotate(-45deg)" }} />, n: "5", key: "l" },
-  { k: "pen", label: "Draw", icon: <Icon name="edit" size={18} />, n: "6", key: "p" },
-  { k: "text", label: "Text", icon: <Icon name="text" size={18} />, n: "7", key: "t", phone: true },
-  { k: "image", label: "Image", icon: <Icon name="image" size={18} />, n: "8", phone: true },
-  { k: "eraser", label: "Eraser", icon: <Icon name="eraser" size={18} />, n: "9", key: "e" },
+  { k: "pan", label: "Hand", icon: <Icon name="pan" size={20} />, key: "h", phone: true },
+  { k: "select", label: "Select", icon: <Icon name="select" size={20} />, n: "1", key: "v", phone: true },
+  { k: "box", label: "Rectangle", icon: <Icon name="box" size={20} />, n: "2", key: "r" },
+  { k: "ellipse", label: "Circle", icon: <Icon name="circle" size={20} />, n: "3", key: "o" },
+  { k: "arrow", label: "Arrow", icon: <Icon name="arrow-right" size={20} />, n: "4", key: "a" },
+  { k: "line", label: "Line", icon: <Icon name="minus" size={20} style={{ transform: "rotate(-45deg)" }} />, n: "5", key: "l" },
+  { k: "pen", label: "Draw", icon: <Icon name="edit" size={20} />, n: "6", key: "p" },
+  { k: "text", label: "Text", icon: <Icon name="text" size={20} />, n: "7", key: "t", phone: true },
+  { k: "image", label: "Image", icon: <Icon name="image" size={20} />, n: "8", phone: true },
+  { k: "eraser", label: "Eraser", icon: <Icon name="eraser" size={20} />, n: "9", key: "e" },
 ];
 const MORE: Array<{ k: Tool; label: string; icon: React.ReactNode; key?: string }> = [
-  { k: "note", label: "Note", icon: <Icon name="note" size={18} />, key: "n" },
-  { k: "table", label: "Table", icon: <Icon name="table" size={18} /> },
-  { k: "frame", label: "Frame", icon: <Icon name="frame" size={18} />, key: "f" },
-  { k: "link", label: "Link", icon: <Icon name="link" size={18} /> },
-  { k: "doc", label: "Doc", icon: <Icon name="document" size={18} /> }, // Nov 17 (Heston): a creative doc on the board
-  { k: "import", label: "Import", icon: <Icon name="upload" size={18} /> },
+  { k: "note", label: "Note", icon: <Icon name="note" size={20} />, key: "n" },
+  { k: "table", label: "Table", icon: <Icon name="table" size={20} /> },
+  { k: "frame", label: "Frame", icon: <Icon name="frame" size={20} />, key: "f" },
+  { k: "link", label: "Link", icon: <Icon name="link" size={20} /> },
+  { k: "doc", label: "Doc", icon: <Icon name="document" size={20} /> }, // Nov 17 (Heston): a creative doc on the board
+  { k: "import", label: "Import", icon: <Icon name="upload" size={20} /> },
 ];
 const HINT: Partial<Record<Tool, string>> = {
   select: "To move canvas, hold Scroll wheel or Space while dragging, or use the hand tool",
@@ -779,7 +779,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
           {marquee && <div className="cv-marquee" style={{ left: Math.min(marquee.x0, marquee.x1), top: Math.min(marquee.y0, marquee.y1), width: Math.abs(marquee.x1 - marquee.x0), height: Math.abs(marquee.y1 - marquee.y0), borderWidth: 1 / zoom }} />}
           {selBox && canEdit && !(one && LINES.has(one.type)) && <div className="cv-selbox" style={{ left: selBox.x0 - 6 / zoom, top: selBox.y0 - 6 / zoom, width: selBox.x1 - selBox.x0 + 12 / zoom, height: selBox.y1 - selBox.y0 + 12 / zoom, borderWidth: 1 / zoom }}>
             {one && !one.locked && editing !== one.id && <span data-handle="r" className="cv-handle" style={{ width: 10 / zoom, height: 10 / zoom, right: -5 / zoom, bottom: -5 / zoom, borderWidth: 1 / zoom, borderRadius: 2 / zoom }} />}
-            {one?.locked && <span className="cv-lock" style={{ fontSize: 12 / zoom }}><Icon name="lock" size={12 / zoom} /></span>}
+            {one?.locked && <span className="cv-lock" style={{ fontSize: 12 / zoom }}><Icon name="lock" size={14} style={{ transform: `scale(${1 / zoom})`, transformOrigin: "100% 100%" }} /></span>}
           </div>}
           {one && canEdit && LINES.has(one.type) && one.points && !one.locked && ([0, 1] as const).map((k) => <span key={k} data-handle={k === 0 ? "a" : "b"} className="cv-handle end" style={{ left: one.x + one.points![k * 2] - 6 / zoom, top: one.y + one.points![k * 2 + 1] - 6 / zoom, width: 12 / zoom, height: 12 / zoom, borderWidth: 1.5 / zoom }} />)}
         </div>
@@ -787,7 +787,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
 
       {/* ☰ the board's menu, top left */}
       <div className="cv-ui cv-menubtn">
-        <button className={`cv-tbtn${pop === "menu" ? " on" : ""}`} aria-label="Board menu" onClick={() => setPop(pop === "menu" ? null : "menu")}><Icon name="menu" size={18} /></button>
+        <button className={`cv-tbtn${pop === "menu" ? " on" : ""}`} aria-label="Board menu" onClick={() => setPop(pop === "menu" ? null : "menu")}><Icon name="menu" size={20} /></button>
         {pop === "menu" && <div className="cv-pop cv-dd" role="menu">
           {(menu ?? []).map((m) => <button key={m.label} role="menuitem" className={m.danger ? "danger" : ""} onClick={() => { setPop(null); m.onClick(); }}>{m.label}</button>)}
           {(menu ?? []).length > 0 && <hr />}
@@ -799,12 +799,12 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
       {/* The toolbar, top centre (a phone gets Select, Text, Photo and Tools at the bottom, D185) */}
       {!phone && <div className="cv-ui cv-top">
         <nav className="cv-toolbar" aria-label="Tools">
-          {canEdit && <><button className={`cv-tbtn${keep ? " on" : ""}`} aria-pressed={keep} aria-label="Keep the tool picked after drawing" title="Keep the tool picked after drawing (Q)" onClick={() => setKeep(!keep)}>{keep ? <Icon name="lock" size={17} /> : <Icon name="lock-open" size={17} />}</button><span className="cv-sep" /></>}
+          {canEdit && <><button className={`cv-tbtn${keep ? " on" : ""}`} aria-pressed={keep} aria-label="Keep the tool picked after drawing" title="Keep the tool picked after drawing (Q)" onClick={() => setKeep(!keep)}>{keep ? <Icon name="lock" size={16} /> : <Icon name="lock-open" size={16} />}</button><span className="cv-sep" /></>}
           {MAIN.filter((t) => canEdit || t.k === "select" || t.k === "pan").filter((t) => uploads || t.k !== "image").map((t) => (
             <button key={t.k} className={`cv-tbtn${tool === t.k ? " on" : ""}`} aria-pressed={tool === t.k} aria-label={t.label} title={`${t.label}${t.n ? ` (${t.n})` : t.key ? ` (${t.key.toUpperCase()})` : ""}`} onClick={() => pick(t.k)}>{t.icon}{t.n && <i>{t.n}</i>}</button>
           ))}
           {canEdit && <><span className="cv-sep" /><span className="cv-morewrap">
-            <button className={`cv-tbtn${MORE.some((m) => m.k === tool) || pop === "more" ? " on" : ""}`} aria-label="More tools" title="More tools: Note, Table, Frame, Link, Doc, Import" onClick={() => setPop(pop === "more" ? null : "more")}><Icon name="box" size={18} /></button>
+            <button className={`cv-tbtn${MORE.some((m) => m.k === tool) || pop === "more" ? " on" : ""}`} aria-label="More tools" title="More tools: Note, Table, Frame, Link, Doc, Import" onClick={() => setPop(pop === "more" ? null : "more")}><Icon name="box" size={20} /></button>
             {pop === "more" && <div className="cv-pop cv-dd right" role="menu">{MORE.filter((m) => (uploads || m.k !== "import") && (docTools || m.k !== "doc")).map((m) => <button key={m.k} role="menuitem" onClick={() => pick(m.k)}>{m.icon}{m.label}{m.key && <kbd>{m.key.toUpperCase()}</kbd>}</button>)}</div>}
           </span></>}
         </nav>
@@ -813,7 +813,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
 
       {/* The style panel, on the left */}
       {editingDoc && docEd && <div className="cv-ui cv-panel cv-docpanel" aria-label="Format" onPointerDown={(e) => e.stopPropagation()}>
-        <div className="cv-docpanel-h"><Icon name="document" size={15} /><b>{docs[one!.docId ?? ""]?.title ?? "Doc"}</b><button className="cv-tbtn" aria-label="Done editing" title="Done (Esc)" onClick={() => setEditing(null)}><Icon name="check" size={16} /></button></div>
+        <div className="cv-docpanel-h"><Icon name="document" size={16} /><b>{docs[one!.docId ?? ""]?.title ?? "Doc"}</b><button className="cv-tbtn" aria-label="Done editing" title="Done (Esc)" onClick={() => setEditing(null)}><Icon name="check" size={16} /></button></div>
         <BuilderCtx.Provider value={docCtx(docEd.doc)}><FormatPanel editor={docEd.editor} accent={docEd.doc.style.accent} onSaveClause={(s) => void saveDocClause(s)} /></BuilderCtx.Provider>
       </div>}
       {editingDoc && docEd && docMenu && <div className="cv-ui"><BuilderCtx.Provider value={docCtx(docEd.doc)}><QuickMenu editor={docEd.editor} at={docMenu} accent={docEd.doc.style.accent} onClose={() => { setDocMenu(null); if (!docEd.editor.isDestroyed) docEd.editor.view.focus(); }} onMore={() => setDocMenu(null)} onSaveClause={(s) => void saveDocClause(s)} /></BuilderCtx.Provider></div>}
@@ -822,8 +822,8 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
       {phone && editing && <button className="cv-ui cv-done" onPointerDown={(e) => e.preventDefault()} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setEditing(null); }}>Done</button>}
       {phone && !editing && <nav className="cv-ui cv-phonebar" aria-label="Tools">
         {MAIN.filter((t) => t.phone && (canEdit || t.k === "select" || t.k === "pan")).filter((t) => uploads || t.k !== "image").map((t) => <button key={t.k} className={tool === t.k ? "on" : ""} onClick={() => { setPop(null); pick(t.k); }}>{t.icon}<span>{t.k === "image" ? "Photo" : t.label}</span></button>)}
-        {canEdit && <button className={pop === "tools" || sheetTool ? "on" : ""} onClick={() => setPop(pop === "tools" ? null : "tools")}>{sheetTool ? sheetTool.icon : <Icon name="more" size={18} />}<span>{sheetTool ? sheetTool.label : "Tools"}</span></button>}
-        {stylable && <button className={pop === "style" ? "on" : ""} onClick={() => setPop(pop === "style" ? null : "style")}><Icon name="palette" size={18} /><span>Style</span></button>}
+        {canEdit && <button className={pop === "tools" || sheetTool ? "on" : ""} onClick={() => setPop(pop === "tools" ? null : "tools")}>{sheetTool ? sheetTool.icon : <Icon name="more" size={20} />}<span>{sheetTool ? sheetTool.label : "Tools"}</span></button>}
+        {stylable && <button className={pop === "style" ? "on" : ""} onClick={() => setPop(pop === "style" ? null : "style")}><Icon name="palette" size={20} /><span>Style</span></button>}
       </nav>}
       {pop === "tools" && phone && canEdit && <div className="cv-ui cv-sheet" role="dialog" aria-label="Tools">
         <span className="wp-field-label">Tools</span>
@@ -844,40 +844,40 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
           <ContextMenu at={ctxMenu} onClose={() => setCtxMenu(null)} label="Canvas">
             {n > 0 ? <>
               <MenuLabel>{n} item{n === 1 ? "" : "s"}</MenuLabel>
-              {strokes && <MenuSub icon={<Icon name="palette" size={15} />} label="Stroke">
+              {strokes && <MenuSub icon={<Icon name="palette" size={16} />} label="Stroke">
                 {STROKES.map((c) => <MenuItem key={c} icon={<span className="wsb-dot" style={{ background: c }} />} checked={color === c} onSelect={() => restyle({ color: c })}>{STROKE_NAME[c]}</MenuItem>)}
               </MenuSub>}
-              {shapes && <MenuSub icon={<Icon name="paint-bucket" size={15} />} label="Background">
+              {shapes && <MenuSub icon={<Icon name="paint-bucket" size={16} />} label="Background">
                 {FILLS.map((c) => <MenuItem key={c ?? "none"} icon={<span className="wsb-dot" style={{ background: c ?? "transparent" }} />} checked={(one?.fill ?? null) === c} onSelect={() => restyle({ fill: c })}>{c ? FILL_NAME[c] : "None"}</MenuItem>)}
               </MenuSub>}
-              {strokes && <MenuSub icon={<Icon name="minus" size={15} />} label="Stroke style">
+              {strokes && <MenuSub icon={<Icon name="minus" size={16} />} label="Stroke style">
                 {(["solid", "dashed", "dotted"] as const).map((d) => <MenuItem key={d} checked={(one?.dash ?? "solid") === d} onSelect={() => restyle({ dash: d })}>{d[0].toUpperCase() + d.slice(1)}</MenuItem>)}
               </MenuSub>}
-              <MenuSub icon={<Icon name="layers" size={15} />} label="Arrange">
-                <MenuItem icon={<Icon name="arrow-up-to-line" size={15} />} kbd="⇧⌘]" onSelect={() => layer("front")}>Bring to front</MenuItem>
-                <MenuItem icon={<Icon name="arrow-up" size={15} />} kbd="⌘]" onSelect={() => layer("forward")}>Bring forward</MenuItem>
-                <MenuItem icon={<Icon name="arrow-down" size={15} />} kbd="⌘[" onSelect={() => layer("backward")}>Send backward</MenuItem>
-                <MenuItem icon={<Icon name="arrow-down-to-line" size={15} />} kbd="⇧⌘[" onSelect={() => layer("back")}>Send to back</MenuItem>
+              <MenuSub icon={<Icon name="layers" size={16} />} label="Arrange">
+                <MenuItem icon={<Icon name="arrow-up-to-line" size={16} />} kbd="⇧⌘]" onSelect={() => layer("front")}>Bring to front</MenuItem>
+                <MenuItem icon={<Icon name="arrow-up" size={16} />} kbd="⌘]" onSelect={() => layer("forward")}>Bring forward</MenuItem>
+                <MenuItem icon={<Icon name="arrow-down" size={16} />} kbd="⌘[" onSelect={() => layer("backward")}>Send backward</MenuItem>
+                <MenuItem icon={<Icon name="arrow-down-to-line" size={16} />} kbd="⇧⌘[" onSelect={() => layer("back")}>Send to back</MenuItem>
               </MenuSub>
-              <MenuItem icon={selected.every((i) => i.locked) ? <Icon name="lock-open" size={15} /> : <Icon name="lock" size={15} />} onSelect={lock}>{selected.every((i) => i.locked) ? "Unlock" : "Lock"}</MenuItem>
+              <MenuItem icon={selected.every((i) => i.locked) ? <Icon name="lock-open" size={16} /> : <Icon name="lock" size={16} />} onSelect={lock}>{selected.every((i) => i.locked) ? "Unlock" : "Lock"}</MenuItem>
               <MenuSep />
-              <MenuItem icon={<Icon name="scissors" size={15} />} kbd="⌘X" onSelect={cutSel}>Cut</MenuItem>
-              <MenuItem icon={<Icon name="copy" size={15} />} kbd="⌘C" onSelect={copySel}>Copy</MenuItem>
-              <MenuItem icon={<Icon name="paste" size={15} />} kbd="⌘V" disabled={!boardClip.length} onSelect={pasteClip}>Paste</MenuItem>
-              <MenuItem icon={<Icon name="duplicate" size={15} />} kbd="⌘D" onSelect={dup}>Duplicate</MenuItem>
+              <MenuItem icon={<Icon name="scissors" size={16} />} kbd="⌘X" onSelect={cutSel}>Cut</MenuItem>
+              <MenuItem icon={<Icon name="copy" size={16} />} kbd="⌘C" onSelect={copySel}>Copy</MenuItem>
+              <MenuItem icon={<Icon name="paste" size={16} />} kbd="⌘V" disabled={!boardClip.length} onSelect={pasteClip}>Paste</MenuItem>
+              <MenuItem icon={<Icon name="duplicate" size={16} />} kbd="⌘D" onSelect={dup}>Duplicate</MenuItem>
               {one?.type === "doc" && docTools && docs[one.docId ?? ""]?.buildId && <>
-                {!phone && <MenuItem icon={<Icon name="document" size={15} />} onSelect={() => { setEditing(one.id); setCtxMenu(null); }}>Edit here</MenuItem>}
-                <MenuItem icon={<Icon name="external" size={15} />} onSelect={() => { navigate(`/creative/docs/${one.docId}`); setCtxMenu(null); }}>Open in the builder</MenuItem>
+                {!phone && <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => { setEditing(one.id); setCtxMenu(null); }}>Edit here</MenuItem>}
+                <MenuItem icon={<Icon name="external" size={16} />} onSelect={() => { navigate(`/creative/docs/${one.docId}`); setCtxMenu(null); }}>Open in the builder</MenuItem>
               </>}
-              {one?.fileId && files[one.fileId] && <MenuItem icon={<Icon name="download" size={15} />} onSelect={() => { window.open(freshUrl(one.fileId!) ?? files[one.fileId!]!, "_blank", "noreferrer"); setCtxMenu(null); }}>Download</MenuItem>}
+              {one?.fileId && files[one.fileId] && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => { window.open(freshUrl(one.fileId!) ?? files[one.fileId!]!, "_blank", "noreferrer"); setCtxMenu(null); }}>Download</MenuItem>}
               <MenuSep />
-              <MenuItem icon={<Icon name="trash" size={15} />} danger kbd="⌫" onSelect={del}>Delete {n === 1 ? "item" : "items"}</MenuItem>
+              <MenuItem icon={<Icon name="trash" size={16} />} danger kbd="⌫" onSelect={del}>Delete {n === 1 ? "item" : "items"}</MenuItem>
             </> : <>
-              <MenuItem icon={<Icon name="paste" size={15} />} kbd="⌘V" disabled={!boardClip.length} onSelect={pasteClip}>Paste</MenuItem>
-              <MenuItem icon={<Icon name="select" size={15} />} kbd="⌘A" onSelect={() => { setSel(itemsRef.current.map((i) => i.id)); setCtxMenu(null); }}>Select all</MenuItem>
+              <MenuItem icon={<Icon name="paste" size={16} />} kbd="⌘V" disabled={!boardClip.length} onSelect={pasteClip}>Paste</MenuItem>
+              <MenuItem icon={<Icon name="select" size={16} />} kbd="⌘A" onSelect={() => { setSel(itemsRef.current.map((i) => i.id)); setCtxMenu(null); }}>Select all</MenuItem>
               <MenuSep />
-              <MenuItem icon={<Icon name="fullscreen" size={15} />} kbd="⇧1" onSelect={() => { fit(); setCtxMenu(null); }}>Zoom to fit</MenuItem>
-              <MenuItem icon={<Icon name="search" size={15} />} onSelect={() => { zoomTo(1); setCtxMenu(null); }}>Zoom to 100%</MenuItem>
+              <MenuItem icon={<Icon name="fullscreen" size={16} />} kbd="⇧1" onSelect={() => { fit(); setCtxMenu(null); }}>Zoom to fit</MenuItem>
+              <MenuItem icon={<Icon name="search" size={16} />} onSelect={() => { zoomTo(1); setCtxMenu(null); }}>Zoom to 100%</MenuItem>
             </>}
           </ContextMenu>
         );
@@ -891,11 +891,11 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
           <button className="cv-tbtn" aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.25)}><Icon name="plus" size={16} /></button>
         </div>
         {canEdit && <div className="cv-group">
-          <button className="cv-tbtn" aria-label="Undo" title="Undo (⌘Z)" disabled={!hist.current.past.length} onClick={undo}><Icon name="undo" size={17} /></button>
-          <button className="cv-tbtn" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!hist.current.future.length} onClick={redo}><Icon name="redo" size={17} /></button>
+          <button className="cv-tbtn" aria-label="Undo" title="Undo (⌘Z)" disabled={!hist.current.past.length} onClick={undo}><Icon name="undo" size={16} /></button>
+          <button className="cv-tbtn" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!hist.current.future.length} onClick={redo}><Icon name="redo" size={16} /></button>
         </div>}
       </div>}
-      {!phone && <button className="cv-ui cv-tbtn cv-help" aria-label="Keyboard shortcuts" onClick={() => setPop("help")}><Icon name="help" size={18} /></button>}
+      {!phone && <button className="cv-ui cv-tbtn cv-help" aria-label="Keyboard shortcuts" onClick={() => setPop("help")}><Icon name="help" size={20} /></button>}
       </div>
 
       <input ref={fileInput} type="file" hidden multiple onChange={(e) => { if (e.target.files) void uploadMany(e.target.files); e.target.value = ""; }} />
@@ -1051,8 +1051,8 @@ const ItemView = memo(function ItemView({ it, url, freshUrl, editing, canEdit, o
     case "pen": return <svg data-id={it.id} className="cv-item cv-pen" style={base} width={it.w} height={it.h}><path d={smooth(it.points ?? [])} fill="none" stroke={inkOf(it.color ?? "#D3D3D3")} strokeWidth={it.stroke ?? 3} strokeLinecap="round" strokeLinejoin="round" /><polyline className="hit" points={pairs(it.points ?? [])} fill="none" stroke="transparent" strokeWidth={Math.max(16, (it.stroke ?? 3) + 12)} /></svg>;
     case "image": return <div data-id={it.id} className="cv-item cv-image" style={base}>{url ? <img src={url} alt={it.name ?? ""} draggable={false} onError={(e) => { const f = it.fileId && freshUrl ? freshUrl(it.fileId) : null; if (f && e.currentTarget.src !== f) e.currentTarget.src = f; }} /> : <span className="cv-ph">Photo</span>}</div>;
     case "pdf": return <div data-id={it.id} className="cv-item cv-pdf" style={base}><PdfView url={url} page={it.page ?? 1} width={it.w} onPage={(p) => onPatch({ page: p })} name={it.name ?? "PDF"} /></div>;
-    case "file": return <div data-id={it.id} className="cv-item cv-file" style={base}><Icon name="document" size={28} /><span className="t"><b>{it.name}</b><span className="secondary">{(it.name?.split(".").pop() ?? "File").toUpperCase()} · {mb(it.bytes ?? 0)}</span></span>{url && <a className="btn sm" href={url} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()}><Icon name="download" size={14} /> Download</a>}</div>;
-    case "link": return <div data-id={it.id} className="cv-item cv-link" style={base}><span className="fav"><Icon name="globe" size={22} /></span><span className="t">{editing && canEdit ? textEdit("cv-linktitle") : <b>{it.text || it.site}</b>}<a className="secondary" href={it.url} target="_blank" rel="noreferrer noopener" onPointerDown={(e) => e.stopPropagation()}>{it.site}</a></span></div>;
+    case "file": return <div data-id={it.id} className="cv-item cv-file" style={base}><Icon name="document" size={24} /><span className="t"><b>{it.name}</b><span className="secondary">{(it.name?.split(".").pop() ?? "File").toUpperCase()} · {mb(it.bytes ?? 0)}</span></span>{url && <a className="btn sm" href={url} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()}><Icon name="download" size={14} /> Download</a>}</div>;
+    case "link": return <div data-id={it.id} className="cv-item cv-link" style={base}><span className="fav"><Icon name="globe" size={20} /></span><span className="t">{editing && canEdit ? textEdit("cv-linktitle") : <b>{it.text || it.site}</b>}<a className="secondary" href={it.url} target="_blank" rel="noreferrer noopener" onPointerDown={(e) => e.stopPropagation()}>{it.site}</a></span></div>;
     case "table": {
       const rows = it.rows ?? [[""]];
       return <div data-id={it.id} className="cv-item cv-table" style={base}>
@@ -1074,7 +1074,7 @@ function PdfView({ url, page, width, onPage, name }: { url: string | null; page:
   const n = doc?.numPages ?? 1;
   return (
     <>
-      {err ? <div className="cv-ph"><Icon name="document" size={28} />{name}</div> : <canvas ref={ref} style={{ width: "100%", height: "auto" }} />}
+      {err ? <div className="cv-ph"><Icon name="document" size={24} />{name}</div> : <canvas ref={ref} style={{ width: "100%", height: "auto" }} />}
       {n > 1 && <div className="cv-pdfnav" onPointerDown={(e) => e.stopPropagation()}><button className="icon-btn sm" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><Icon name="chevron-left" size={16} /></button><span>{page} / {n}</span><button className="icon-btn sm" aria-label="Next page" disabled={page >= n} onClick={() => onPage(page + 1)}><Icon name="chevron-right" size={16} /></button></div>}
     </>
   );
@@ -1110,7 +1110,7 @@ const DocItem = memo(function DocItem({ it, view, editing, onEditor, onMenu, onE
   const base: React.CSSProperties = { left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.z, ...(it.opacity !== undefined && it.opacity < 100 ? { opacity: it.opacity / 100 } : {}) };
   return (
     <div data-id={it.id} className={`cv-item cv-doc${editing ? " on" : ""}`} style={base}>
-      <div className="cv-doctag"><Icon name="document" size={13} />{view ? <><b>{view.title}</b><span>{view.kindName}</span></> : <b>Doc</b>}</div>
+      <div className="cv-doctag"><Icon name="document" size={14} />{view ? <><b>{view.title}</b><span>{view.kindName}</span></> : <b>Doc</b>}</div>
       <div className={`cv-docbody${editing ? " cv-scroll" : ""}`}>
         {!view ? <div className="cv-docgone">This doc isn't here any more.</div>
           : editing && view.buildId ? <DocLive buildId={view.buildId} width={it.w} onEditor={onEditor} onMenu={onMenu} onError={onError} />

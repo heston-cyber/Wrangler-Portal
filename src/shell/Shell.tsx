@@ -689,7 +689,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
             {it.group && it.group !== items[i - 1]?.group && <div className={`wp-navgroup${i === 0 ? " first" : ""}`} aria-hidden>{it.group}</div>}
             <div className={`wp-navwrap${it.layer || it.tree ? " has-layer" : ""}`}>
               <a className={`wp-nav${!it.match(path) && layerOn(it) ? " in" : ""}`} aria-current={it.match(path) ? "page" : undefined} {...linkProps(it.to)} title={deskMenu?.state === "rail" ? it.label : undefined}>
-                <Icon name={it.icon} size={24} />
+                <Icon name={it.icon} size={20} />
                 <span className="t">{it.label}</span>
                 {it.badge ? <Badge n={it.badge} label={`${it.badge} unread`} /> : null}
               </a>
@@ -709,7 +709,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
             {it.layer && isOpen(it) && (
               <>
                 {it.layer.filter((s) => !s.group).map((s) => (
-                  <a key={s.to} className={`wp-sub${it.layer!.some((x) => x.group) ? " wp-stage wp-stagetop" : ""}`} aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={18} /><span>{s.label}</span>{s.soon && <span className="wp-soon">Soon</span>}</a>
+                  <a key={s.to} className={`wp-sub${it.layer!.some((x) => x.group) ? " wp-stage wp-stagetop" : ""}`} aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span>{s.soon && <span className="wp-soon">Soon</span>}</a>
                 ))}
                 {it.layer.some((s) => s.group) && groupsOf(it.layer).map((g) => {
                   const kids = stageItems(it.layer!, g);
@@ -720,7 +720,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
                     <Fragment key={g}>
                       <div className="wp-stagewrap">
                         <a className={`wp-sub wp-stage${kids.length || only ? "" : " soon"}`} aria-current={starts(path, STAGE_TO[g]) || (only?.match(path) ?? false) ? "page" : undefined} {...linkProps(STAGE_TO[g])} title={only ? g : `${g} overview`}>
-                          <Icon name={STAGE_ICON[g] ?? "folder"} size={18} /><span>{g}</span>{!kids.length && !only && <span className="wp-soon">Soon</span>}
+                          <Icon name={STAGE_ICON[g] ?? "folder"} size={20} /><span>{g}</span>{!kids.length && !only && <span className="wp-soon">Soon</span>}
                         </a>
                         {kids.length > 0 && (
                           <button type="button" className="layer-toggle stage-toggle" aria-expanded={on} aria-label={`${on ? "Close" : "Open"} ${g}`} onClick={() => setOpen((o) => {
@@ -735,7 +735,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
                       </div>
                       {on && kids.map((s) => (
                         <Fragment key={s.to}>
-                          <a className="wp-sub wp-stagesub" aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={18} /><span>{s.label}</span></a>
+                          <a className="wp-sub wp-stagesub" aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span></a>
                           {/* D150: the last-opened cuts sit under Post-pro, while you're in Post-pro */}
                           {s.to === "/activity" && side === "owner" && starts(path, "/review", "/v", "/activity") && recent.length > 0 && <LastOpened recent={recent} path={path} />}
                         </Fragment>
@@ -772,11 +772,11 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
         </button>
       )}>
         <div className="mlabel" style={{ textTransform: "none", letterSpacing: 0, fontFamily: "var(--font-body)", fontSize: 12 }}>{me.email}</div>
-        <MenuItem icon={<Icon name="settings" size={18} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>
+        <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>
         {side === "owner" && <PlatformItem />}
-        {sideSwitch.other && <MenuItem icon={<Icon name="users" size={18} />} onSelect={() => void sideSwitch.go()}>Switch to the {sideWord(sideSwitch.other)}</MenuItem>}
+        {sideSwitch.other && <MenuItem icon={<Icon name="users" size={20} />} onSelect={() => void sideSwitch.go()}>Switch to the {sideWord(sideSwitch.other)}</MenuItem>}
         <MenuSep />
-        <MenuItem icon={<Icon name="sign-out" size={18} />} onSelect={signOut}>Sign out</MenuItem>
+        <MenuItem icon={<Icon name="sign-out" size={20} />} onSelect={signOut}>Sign out</MenuItem>
       </Menu>
       {signOutDialog}
     </nav>
@@ -839,12 +839,12 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
   return (
     <div className="wp-ptop">
       <div className="bar">
-        <IconButton icon="menu" label="Open menu" iconSize={22} onClick={onMenu} />
+        <IconButton icon="menu" label="Open menu" iconSize={20} onClick={onMenu} />
         <a {...linkProps("/")} aria-label={`${bizName} home`}><Logo src={logo} name={bizName} /></a>
         <span className="sp" />
         {bell && <CreateMenu label="New" />}
         {bell && <BellButton phone />}
-        {onSearch && <IconButton icon="search" label="Search" iconSize={22} onClick={onSearch} />}
+        {onSearch && <IconButton icon="search" label="Search" iconSize={20} onClick={onSearch} />}
         <a {...linkProps("/more")} aria-label="Account and more"><Avatar name={me.name || me.email} /></a>
       </div>
       {crumbs && <NavTrail crumbs={crumbs} label={`${section!.label}: where you are`} />}
@@ -879,7 +879,7 @@ function TabBar({ items, create }: { items: Item[]; create: boolean }) {
         const entries = it.to === "/" ? createEntries : holdEntries(it, path);
         return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.to === "/" ? "Create" : it.label} /> : (
           <a key={it.to} className="wp-tab" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} {...linkProps(it.to)}>
-            <Icon name={it.icon} size={24} />
+            <Icon name={it.icon} size={20} />
             {it.label}
             {it.badge ? <Badge n={it.badge} /> : null}
           </a>
@@ -948,7 +948,7 @@ export function HoldTab({ it, path, entries, title }: { it: Item; path: string; 
         onPointerCancel={cancel}
         onContextMenu={(e) => { e.preventDefault(); if (!open) show(); }}
         onClickCapture={(e) => { if (t.current.held) { e.preventDefault(); e.stopPropagation(); t.current.held = false; } }}>
-        <Icon name={it.icon} size={24} />
+        <Icon name={it.icon} size={20} />
         {it.label}
         {it.badge ? <Badge n={it.badge} /> : null}
       </a>
@@ -1014,9 +1014,9 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
             <div key={r.title} style={{ display: "contents" }}>
               {i > 0 && <hr className="wp-divider" style={{ background: "var(--border-faint)" }} />}
               {r.to ? (
-                <a className="wp-row" {...linkProps(r.to)}><Icon name={r.icon} size={22} className="lead-icon" /><span className="txt"><span className="ttl"><span>{r.title}</span></span>{r.sub && <span className="meta">{r.sub}</span>}</span><Icon name="chevron-right" size={16} className="chev" /></a>
+                <a className="wp-row" {...linkProps(r.to)}><Icon name={r.icon} size={20} className="lead-icon" /><span className="txt"><span className="ttl"><span>{r.title}</span></span>{r.sub && <span className="meta">{r.sub}</span>}</span><Icon name="chevron-right" size={16} className="chev" /></a>
               ) : (
-                <button type="button" className="wp-row" onClick={r.onClick}><Icon name={r.icon} size={22} className="lead-icon" /><span className="txt"><span className="ttl"><span>{r.title}</span></span></span><Icon name="chevron-right" size={16} className="chev" /></button>
+                <button type="button" className="wp-row" onClick={r.onClick}><Icon name={r.icon} size={20} className="lead-icon" /><span className="txt"><span className="ttl"><span>{r.title}</span></span></span><Icon name="chevron-right" size={16} className="chev" /></button>
               )}
             </div>
           ))}
@@ -1109,7 +1109,7 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
     <Modal onClose={onClose} label="Search" width={560}>
       <div style={{ display: "grid", gap: 12, margin: -8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 6px" }}>
-          <Icon name="search" size={18} />
+          <Icon name="search" size={20} />
           <input ref={inputRef} className="input" style={{ background: "transparent", border: 0, boxShadow: "none", padding: 0, height: 40, fontSize: 16 }}
             placeholder="Search videos and projects…" value={q}
             onChange={(e) => { setQ(e.target.value); setI(0); }}
@@ -1148,5 +1148,5 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
 function PlatformItem() {
   const admin = useQuery(api.platform.me, {})?.admin;
   if (!admin) return null;
-  return <MenuItem icon={<Icon name="building" size={18} />} onSelect={() => navigate("/admin")}>Platform admin</MenuItem>;
+  return <MenuItem icon={<Icon name="building" size={20} />} onSelect={() => navigate("/admin")}>Platform admin</MenuItem>;
 }

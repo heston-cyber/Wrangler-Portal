@@ -148,7 +148,7 @@ export function LibraryPicker({ onPick, onClose }: { onPick: (item: PickedItem) 
       <div style={{ display: "grid", gap: 16 }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}><span className="eyebrow">Product library</span><h2 className="headline">Add from library</h2></div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <TextField label="Search" value={q} placeholder="Search products" onChange={(e) => setQ(e.target.value)} autoFocus />
         {items === undefined ? <SkeletonRows n={3} />

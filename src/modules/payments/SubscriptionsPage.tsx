@@ -224,7 +224,7 @@ export function StartSubscription({ clientId: initClient }: { clientId?: string 
                 <h2 className="headline">Start this subscription for {client.name}?</h2>
                 <p className="secondary" style={{ margin: 0 }}>The portal emails {who.name.split(/\s+/)[0]} a link to add a payment method{trial ? "" : " and pay the first invoice"}. Stripe charges it {everyText(plan.interval, plan.intervalCount)} after that.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <dl className="pay-rows boxed">
               <dt>Plan</dt><dd>{plan.name}</dd>

@@ -206,7 +206,7 @@ export function useSelectable(spec: ItemSpec | null | undefined) {
 export function SelectTick({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   return (
     <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label}
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(); }}>{on && <Icon name="check" size={13} />}</button>
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(); }}>{on && <Icon name="check" size={14} />}</button>
   );
 }
 
@@ -332,7 +332,7 @@ function FormAsk({ form, n, onYes, onNo }: { form: ActionForm; n: number; onYes:
       <form style={{ display: "grid", gap: 18 }} onSubmit={(e) => { e.preventDefault(); if (ready) onYes(v); }}>
         <div className="dhead">
           <h2 className="headline">{form.title(n)}</h2>
-          <button type="button" className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         {form.fields.map((f, i) => (
           <label key={f.key} className="wp-field"><span className="wp-field-label">{f.label}{f.optional ? " (optional)" : ""}</span>
@@ -365,7 +365,7 @@ function Confirm({ title, body, yes, danger, onYes, onNo }: { title: string; bod
       <div style={{ display: "grid", gap: 18 }}>
         <div className="dhead">
           <h2 className="headline">{title}</h2>
-          <button className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         {body && <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>{body}</p>}
         <div className="dfoot">

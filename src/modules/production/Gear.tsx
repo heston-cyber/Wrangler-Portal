@@ -223,7 +223,7 @@ export function GearItem({ gearId }: { gearId: string }) {
           <div className="col">
             <Card label="Details" head={<SectionHead label="Details" />}>
               <div className="gear-photo">
-                {d.photoUrl ? <img src={d.photoUrl} alt={d.name} /> : <span className="gear-nophoto" aria-hidden><Icon name="video" size={28} /></span>}
+                {d.photoUrl ? <img src={d.photoUrl} alt={d.name} /> : <span className="gear-nophoto" aria-hidden><Icon name="video" size={24} /></span>}
                 <span className="gear-photo-actions">
                   <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
                   <Button size="sm" loading={busy} onClick={() => file.current?.click()}>{d.photoUrl ? "Replace photo" : "Add photo"}</Button>

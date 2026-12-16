@@ -22,7 +22,7 @@ export default function ActivityPage() {
   return (
     <>
       <TopBar right={
-        <Menu align="end" label="Show" trigger={(p) => <button {...p} className="icon-btn" aria-label="Filter activity" title="Filter"><Icon name="menu" size={18} /></button>}>
+        <Menu align="end" label="Show" trigger={(p) => <button {...p} className="icon-btn" aria-label="Filter activity" title="Filter"><Icon name="menu" size={20} /></button>}>
           <MenuLabel>Show</MenuLabel>
           <MenuItem keepOpen checked={show.videos} onSelect={() => setShow({ ...show, videos: !show.videos })}>New videos</MenuItem>
           <MenuItem keepOpen checked={show.versions} onSelect={() => setShow({ ...show, versions: !show.versions })}>New versions</MenuItem>

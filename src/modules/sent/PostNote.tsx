@@ -232,9 +232,9 @@ export default function PostNote({ noteId: noteParam, clientId: clientParam }: {
               <TextArea label="Message" value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2000} placeholder="What do they need to know?" />
               <div className="wp-field"><span className="wp-field-label pc-only">Link (optional)</span>
                 {ask ? (
-                  <div className="pn-link"><Icon name="note" size={18} /><span className="v">Testimonial form · {ask.label}</span><button type="button" className="btn ghost sm" onClick={() => setAsk(null)}>Remove</button></div>
+                  <div className="pn-link"><Icon name="note" size={20} /><span className="v">Testimonial form · {ask.label}</span><button type="button" className="btn ghost sm" onClick={() => setAsk(null)}>Remove</button></div>
                 ) : link ? (
-                  <div className="pn-link"><Icon name={link.icon} size={18} /><span className="v">{link.box}</span><button type="button" className="btn ghost sm" onClick={() => setLink(null)}>Remove</button></div>
+                  <div className="pn-link"><Icon name={link.icon} size={20} /><span className="v">{link.box}</span><button type="button" className="btn ghost sm" onClick={() => setLink(null)}>Remove</button></div>
                 ) : (
                   <div className="pn-attach">
                     <Button size="sm" disabled={!clientId} onClick={() => setDialog("cut")}>Attach a cut</Button>

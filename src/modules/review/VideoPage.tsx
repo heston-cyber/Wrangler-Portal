@@ -2,7 +2,7 @@
 // a Notes / Versions panel on the right, and the transport along the bottom.
 // Frame-exact: every note is stored as integer frames from frame 0 of its version.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconSize } from "../../ui/Icon";
 import { BrandImg } from "../../ui/BrandImg";
 import { useAction, useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -84,7 +84,7 @@ type Version = VideoData["versions"][number];
 type TimeMode = "tc" | "frames" | "clock";
 
 // Range in and out marks: an editor's bracket with a chevron pointing into the range ("Out" is "in" mirrored).
-function InOutIcon({ side, size = 16 }: { side: "in" | "out"; size?: number }) {
+function InOutIcon({ side, size = 16 }: { side: "in" | "out"; size?: IconSize }) {
   return <Icon name={side === "in" ? "range-in" : "range-out"} size={size} />;
 }
 
@@ -696,7 +696,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   // Along the bottom on desktop (like Flask); right under the picture on phones.
   const cycleTime = () => { const m: TimeMode = timeMode === "tc" ? "frames" : timeMode === "frames" ? "clock" : "tc"; setTimeMode(m); writePref("wr.timeMode", m); };
   const shownTime = (f: number) => (timeMode === "frames" ? `Fr ${f}` : timeText(f));
-  const playButton = <button className="play" onClick={() => player.toggle()} disabled={!ready} aria-label={player.playing ? "Pause (Space)" : "Play (Space)"}>{player.playing ? <Icon name="pause" size={15} /> : <Icon name="play" size={15} />}</button>;
+  const playButton = <button className="play" onClick={() => player.toggle()} disabled={!ready} aria-label={player.playing ? "Pause (Space)" : "Play (Space)"}>{player.playing ? <Icon name="pause" size={16} /> : <Icon name="play" size={16} />}</button>;
   // One cog for speed, picture quality, drawings and shortcuts (Heston, Oct 23).
   const settingsMenu = (
     <Menu side="top" align="center" label="Playback settings" trigger={(p) => <button {...p} className={`icon-btn${rate !== 1 ? " on" : ""}`} aria-label="Playback settings" title={`Settings · ${rate}×`}><Icon name="settings" size={16} /></button>}>
@@ -777,14 +777,14 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
         <>
           {showRound && <span className="hide-sm" style={{ display: "contents" }}><RoundChip n={version!.number} of={data.roundsIncluded!} /></span>}
           {owner && <span className="hide-sm" style={{ display: "contents" }}><ViewsChip videoId={data._id} onOpen={() => setDialog("views")} /></span>}
-          {owner && <button className={`btn sm${covering?.some((s) => s.state === "on") ? " on" : ""}`} onClick={() => setDialog("share")} title={covering?.length ? `Shared: ${covering.filter((s) => s.state === "on").length} live ${covering.filter((s) => s.state === "on").length === 1 ? "link" : "links"}` : "Share this video"}><Icon name="share" size={15} /><span className="hide-sm">Share</span></button>}
-          {owner && <button className="btn sm hide-sm" onClick={downloadEdl} disabled={!notes?.length} title="Download the notes as Resolve markers (EDL)"><Icon name="download" size={15} />Resolve markers</button>}
+          {owner && <button className={`btn sm${covering?.some((s) => s.state === "on") ? " on" : ""}`} onClick={() => setDialog("share")} title={covering?.length ? `Shared: ${covering.filter((s) => s.state === "on").length} live ${covering.filter((s) => s.state === "on").length === 1 ? "link" : "links"}` : "Share this video"}><Icon name="share" size={16} /><span className="hide-sm">Share</span></button>}
+          {owner && <button className="btn sm hide-sm" onClick={downloadEdl} disabled={!notes?.length} title="Download the notes as Resolve markers (EDL)"><Icon name="download" size={16} />Resolve markers</button>}
           {viewer.kind === "client" && version && (viewer.canApprove || myApproval) && (myApproval
             ? <Button size="sm" disabled title={`You approved v${version.number}`}><Icon name="check" size={16} />Approved</Button>
             : <Button variant="primary" size="sm" onClick={() => setApproving(true)}>Approve v{version.number}</Button>)}
-          {!owner && canDownload && !version?.download?.hd && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
+          {!owner && canDownload && !version?.download?.hd && <button className="btn sm" onClick={() => void downloadFile()} disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={16} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}
           {!owner && canDownload && version?.download?.hd && (
-            <Menu label="Download" trigger={(p) => <button {...p} className="btn sm" disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={15} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}>
+            <Menu label="Download" trigger={(p) => <button {...p} className="btn sm" disabled={!!dl} title="Download this version">{dl ? <Spinner /> : <Icon name="download" size={16} />}<span className="hide-sm">{dl ? (dl.pct ? `${dl.pct}%` : "Downloading…") : "Download"}</span></button>}>
               <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")}>{originalLabel(version.download)}</MenuItem>
               <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")}>1080p</MenuItem>
             </Menu>
@@ -862,13 +862,13 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               {controlBox}
               {noticeOn && qNotice && (
                 <div className="vquality" role="status">
-                  <span>{qNotice.split("⚙").map((part, i) => <span key={i}>{i > 0 && <><Icon name="settings" size={13} className="cog" /><span className="sr-only">settings</span></>}{part}</span>)}</span>
+                  <span>{qNotice.split("⚙").map((part, i) => <span key={i}>{i > 0 && <><Icon name="settings" size={14} className="cog" /><span className="sr-only">settings</span></>}{part}</span>)}</span>
                   <button type="button" className="icon-btn bare sm" onClick={() => setNoticeOn(false)} aria-label="Dismiss"><Icon name="close" size={14} /></button>
                 </div>
               )}
               {lastNotice && (
                 <div className="vlast" role="status">
-                  <Icon name="alert" size={18} />
+                  <Icon name="alert" size={20} />
                   <div className="ph-only"><b>Last round included.</b><span>Changes after this version need a change order.</span></div>
                   <div className="pc-only"><b>This is the last round included in this project.</b><span>Leave your notes as usual. More changes after this version need a change order, which {data.businessName ?? "the studio"} will send you to sign.</span></div>
                   <button type="button" className="icon-btn bare sm" onClick={() => { writeFlag(lastKey); setLastSeen(true); }} aria-label="Dismiss"><Icon name="close" size={16} /></button>
@@ -924,7 +924,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               )}
               <div className="composer rect">
                 <div className="rrow">
-                  <button className="rtag hidebtn" onClick={() => setComposerOpen(false)} aria-label="Hide the note box" title="Hide the note box"><Icon name="chevron-down" size={12} />Hide</button>
+                  <button className="rtag hidebtn" onClick={() => setComposerOpen(false)} aria-label="Hide the note box" title="Hide the note box"><Icon name="chevron-down" size={14} />Hide</button>
                   <span className="rlabel">
                     <span className="dot" style={{ background: whole ? "var(--mk-video)" : sel ? "var(--mk-range)" : "var(--mk-frame)" }} />
                     New note{whole ? "" : sel ? " · Range" : " · Frame"}
@@ -932,22 +932,22 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                   <span className="right">
                     {owner && (
                       <button className={`sharedpill${sharedNotes ? " is" : ""}`} onClick={() => { setSharedNotes(!sharedNotes); writePref("wr.shareNotes", sharedNotes ? "0" : "1"); }} aria-pressed={sharedNotes} title={sharedNotes ? "New notes are visible to anyone this video is shared with" : "New notes are private to you"}>
-                        {sharedNotes ? <Icon name="eye" size={13} /> : <Icon name="eye-off" size={13} />}{sharedNotes ? "Shared" : "Private"}
+                        {sharedNotes ? <Icon name="eye" size={14} /> : <Icon name="eye-off" size={14} />}{sharedNotes ? "Shared" : "Private"}
                       </button>
                     )}
                     <span className="tsep" aria-hidden />
-                    <button className={`icon-btn tool${!whole && !sel ? " on" : ""}`} onClick={() => { setWhole(false); setSel(null); }} aria-label="This frame" title="This frame"><Icon name="crosshair" size={17} /></button>
+                    <button className={`icon-btn tool${!whole && !sel ? " on" : ""}`} onClick={() => { setWhole(false); setSel(null); }} aria-label="This frame" title="This frame"><Icon name="crosshair" size={16} /></button>
                     <button className={`icon-btn tool${sel ? " on" : ""}`} onClick={setIn} aria-label="Range: start here (I)" title="Range: start here (I)"><InOutIcon side="in" /></button>
                     <button className={`icon-btn tool${sel ? " on" : ""}`} onClick={setOut} aria-label="Range: end here (O)" title="Range: end here (O)"><InOutIcon side="out" /></button>
-                    <button className={`icon-btn tool${whole ? " on" : ""}`} onClick={() => { setWhole(!whole); setSel(null); }} aria-label="Whole video" title="Whole video"><Icon name="video" size={17} /></button>
+                    <button className={`icon-btn tool${whole ? " on" : ""}`} onClick={() => { setWhole(!whole); setSel(null); }} aria-label="Whole video" title="Whole video"><Icon name="video" size={16} /></button>
                     <span className="tsep" aria-hidden />
                     {canRecord() && !DEMO && (
                       <button className={`icon-btn tool${voice.recording ? " on rec" : ""}`} disabled={!!voiceBusy || voice.state === "starting" || voice.state === "stopping" || (!!voiceDraft && !voice.recording)}
                         onClick={() => void (voice.recording ? stopVoice() : startVoice())} aria-label={voice.recording ? "Stop recording" : "Record a voice note"} title={voice.recording ? "Stop recording" : voiceDraft ? "Post or discard this voice note first" : "Record a voice note"}>
-                        {voice.recording ? <Icon name="box" size={15} /> : <Icon name="mic" size={17} />}
+                        {voice.recording ? <Icon name="box" size={16} /> : <Icon name="mic" size={16} />}
                       </button>
                     )}
-                    <button className={`icon-btn tool${drawing ? " on" : ""}`} onClick={() => { if (!voice.recording) player.pause(); setDrawing(!drawing); }} aria-label="Draw (D)" title="Draw (D)"><Icon name="edit" size={17} /></button>
+                    <button className={`icon-btn tool${drawing ? " on" : ""}`} onClick={() => { if (!voice.recording) player.pause(); setDrawing(!drawing); }} aria-label="Draw (D)" title="Draw (D)"><Icon name="edit" size={16} /></button>
                   </span>
                 </div>
                 {narrow ? (
@@ -980,16 +980,16 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                     <b>{voice.state === "starting" ? "Starting…" : `Recording ${secondsText(voice.elapsed)}`}</b>
                     <span className="meter"><i style={{ width: `${Math.round(voice.level * 100)}%` }} /></span>
                     <span className="secondary hide-sm">Video muted · play, pause or draw as you talk</span>
-                    <button className="btn sm" onClick={() => void stopVoice()} disabled={voice.state !== "recording"}><Icon name="box" size={13} />Stop</button>
+                    <button className="btn sm" onClick={() => void stopVoice()} disabled={voice.state !== "recording"}><Icon name="box" size={14} />Stop</button>
                   </div>
                 )}
                 {voiceBusy && <div className="vrec" role="status"><Spinner size={14} /><b>{voiceBusy}…</b></div>}
                 {voiceDraft && !voiceBusy && (
                   <div className="vdraft">
                     <div className="rrow">
-                      <span className="rtag"><Icon name="mic" size={11} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(voiceDraft.durationMs)}</span>
+                      <span className="rtag"><Icon name="mic" size={14} style={{ marginRight: 4, verticalAlign: -1 }} />Voice · {secondsText(voiceDraft.durationMs)}</span>
                       {voiceDraft.played && <span className="rtag">Played while talking</span>}
-                      <span className="right"><button className="icon-btn" onClick={() => void dropVoiceDraft()} aria-label="Discard voice note" title="Discard voice note"><Icon name="close" size={15} /></button></span>
+                      <span className="right"><button className="icon-btn" onClick={() => void dropVoiceDraft()} aria-label="Discard voice note" title="Discard voice note"><Icon name="close" size={16} /></button></span>
                     </div>
                     <audio src={voiceDraft.audioUrl} controls preload="metadata" />
                     {voiceDraft.pointers.length > 0 && (
@@ -1009,7 +1009,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                   <textarea ref={textRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} onFocus={() => { player.pause(); setTyping(true); }} onBlur={() => setTyping(false)}
                     placeholder={drawing ? "Add words to your drawing…" : "Leave a note…"} aria-label="Note"
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void post(); } }} />
-                  <button className="send" onClick={() => void post()} disabled={posting || voice.recording || !!voiceBusy || (!text.trim() && !shapes.length && !voiceDraft)} aria-label="Add note" title="Add note (Enter)"><Icon name="arrow-up" size={18} /></button>
+                  <button className="send" onClick={() => void post()} disabled={posting || voice.recording || !!voiceBusy || (!text.trim() && !shapes.length && !voiceDraft)} aria-label="Add note" title="Add note (Enter)"><Icon name="arrow-up" size={20} /></button>
                 </div>
               </div>
             </div>
@@ -1026,7 +1026,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               </div>
               <span className="right">
                 {panel === "notes" ? (
-                  <Menu align="end" label="Filter and sort notes" trigger={(p) => <button {...p} className={`icon-btn${filter !== defaultFilter ? " on" : ""}`} aria-label="Filter and sort notes" title="Filter and sort"><Icon name="sliders" size={15} /></button>}>
+                  <Menu align="end" label="Filter and sort notes" trigger={(p) => <button {...p} className={`icon-btn${filter !== defaultFilter ? " on" : ""}`} aria-label="Filter and sort notes" title="Filter and sort"><Icon name="sliders" size={16} /></button>}>
                     <MenuLabel>Show</MenuLabel>
                     {(["all", "open", "done"] as const).map((s) => <MenuItem key={s} keepOpen checked={filter.status === s} onSelect={() => setFilter({ ...filter, status: s })}>{s === "all" ? "All notes" : s === "open" ? "Open" : "Done"}</MenuItem>)}
                     <MenuSep />
@@ -1101,7 +1101,7 @@ function GuestName({ onSave }: { onSave: (name: string) => void }) {
       <p className="caption" style={{ margin: 0 }}>It goes on the notes you leave, so {from ?? "the team"} knows who said what. Asked once on this device.</p>
       <div className="cinput">
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength={60} autoComplete="name" aria-label="Your name" />
-        <button className="send" type="submit" disabled={!name.trim()} aria-label="Save name"><Icon name="arrow-up" size={18} /></button>
+        <button className="send" type="submit" disabled={!name.trim()} aria-label="Save name"><Icon name="arrow-up" size={20} /></button>
       </div>
     </form>
   );
@@ -1121,13 +1121,13 @@ function AddToRegister({ videoId, title, onClose, onDone }: { videoId: Id<"video
         try { const r = await add({ videoId, shortTitle: short.trim(), number: n }); onClose(); onDone(`Now ${r.number}. Next render: ${r.next}.mp4`); }
         catch (err) { setError(errText(err)); }
       }}>
-        <div className="dhead"><h2 className="headline">Add to the register. <span className="rest">It gets a number, and its next renders get register names.</span></h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
+        <div className="dhead"><h2 className="headline">Add to the register. <span className="rest">It gets a number, and its next renders get register names.</span></h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
         <div className="row2">
           <label className="field"><span className="label">Short title (file names)</span><input className="input mono" value={short} onChange={(e) => setShort(e.target.value)} spellCheck={false} autoFocus /></label>
           <label className="field"><span className="label">Number (empty = next)</span><input className="input mono" value={num} onChange={(e) => setNum(e.target.value.replace(/\D/g, "").slice(0, 5))} inputMode="numeric" placeholder="next" /></label>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit"><Icon name="list-ordered" size={15} />Add</button></div>
+        <div className="dfoot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" type="submit"><Icon name="list-ordered" size={16} />Add</button></div>
       </form>
     </Modal>
   );
@@ -1145,7 +1145,7 @@ function StartTcDialog({ versionId, startTc, onClose, onSaved }: { versionId: Id
             <span className="eyebrow">This version</span>
             <h2 className="headline">Start timecode. <span className="rest">The timecode of the render's first frame. 01:00:00:00 when you render the whole timeline.</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <label className="field"><span className="label">Starts at</span><input className="input tnum" value={v} onChange={(e) => setV(e.target.value)} autoFocus placeholder="01:00:00:00" /></label>
         {!ok && <p className="error">Use HH:MM:SS:FF, like 01:00:00:00.</p>}
@@ -1163,7 +1163,7 @@ const KEYS: [string, string][] = [
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal onClose={onClose} label="Keyboard shortcuts">
-      <div className="dhead"><h2 className="headline">Keyboard. <span className="rest">Same feel as Resolve.</span></h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
+      <div className="dhead"><h2 className="headline">Keyboard. <span className="rest">Same feel as Resolve.</span></h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></div>
       <div className="panel">
         {KEYS.map(([k, d]) => <div className="prow" key={k} style={{ minHeight: 40, padding: "8px 14px" }}><span className="kbd" style={{ padding: "0 8px" }}>{k}</span><span className="pr" style={{ fontSize: 13 }}>{d}</span></div>)}
       </div>

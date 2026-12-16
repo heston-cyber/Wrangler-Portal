@@ -177,7 +177,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                   : <p className="secondary" style={{ margin: 0 }}>For a payment {first} made outside Stripe. Stripe marks the invoice paid and takes no payment, and {first} can't pay it online any more. No receipt is emailed. This can't be undone.</p>}
                 {!outside.edit && paidEffects.map((t) => <p key={t} className="secondary" style={{ margin: 0 }}>{t}</p>)}
               </div>
-              <button type="button" className="icon-btn" onClick={() => setOutside(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setOutside(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <div className="wp-field"><span className="wp-field-label">How it was paid</span>
               <Segmented label="How it was paid" value={outside.method} onChange={(k) => setOutside({ ...outside, method: k })} items={[{ key: "check", label: "Check" }, { key: "cash", label: "Cash" }, { key: "bank", label: "Bank transfer" }, { key: "other", label: "Other" }]} />
@@ -210,7 +210,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                 <h2 className="headline">Void this invoice?</h2>
                 <p className="secondary" style={{ margin: 0 }}>{first} won't be able to pay it. The invoice page and the PDF will show "Void". This can't be undone.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setAsking(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <dl className="pay-rows boxed"><dt>Total</dt><dd>{money(i.totalCents)}</dd><dt>Amount paid</dt><dd>{money(i.amountPaidCents)}</dd><dt><b>Status after</b></dt><dd><b>Void</b></dd></dl>
             <div className="dfoot">
@@ -229,7 +229,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                 <h2 className="headline">Email it to {i.billTo.name || i.billTo.email}?</h2>
                 <p className="secondary" style={{ margin: 0 }}>The portal emails it to {i.billTo.email} from {i.business?.name ?? "your business"}, with a “View and pay” button (the same link you copied). It goes on their portal, and the automatic reminders start.</p>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setEmailingAsk(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button type="button" className="icon-btn" onClick={() => setEmailingAsk(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             {s === "overdue" && <p className="inv-flag" style={{ margin: 0 }}>Its due date ({dateLong(i.dueDate)}) has passed. The email shows that date, so they'll see it's already due. The automatic overdue reminders start {i.reminders.auto ? "a day or more after it goes" : "only if you turn them on"}.</p>}
             <dl className="pay-rows boxed"><dt>Bill to</dt><dd>{i.billTo.email}</dd><dt><b>Due now</b></dt><dd><b>{money(i.amountRemainingCents)}</b></dd><dt>Due date</dt><dd>{dateLong(i.dueDate)}</dd></dl>

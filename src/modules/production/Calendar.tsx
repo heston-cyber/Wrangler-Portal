@@ -695,7 +695,7 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
   };
   const inner = (
     <div className="cal-pop-in">
-      <div className="cal-pophead"><i style={{ background: colorVar(item.color) }} /><b>{item.title}</b><button type="button" className="x" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
+      <div className="cal-pophead"><i style={{ background: colorVar(item.color) }} /><b>{item.title}</b><button type="button" className="x" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button></div>
       <ul className="cal-facts">
         {item.kind === "date" && <li><Icon name="stage" size={16} />{item.ref.label}</li>}
         <li><Icon name="clock" size={16} />{dayShort(item.date)}{item.endDate !== item.date ? ` – ${dayShort(item.endDate)}` : ""} · {timeText(item)}</li>

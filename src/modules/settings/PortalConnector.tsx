@@ -38,7 +38,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
           <span className="pl">Connector address</span>
           <span className="pr">
             <code className="mono addr">{PORTAL_MCP_URL}</code>
-            <button className="icon-btn" onClick={() => void copy(PORTAL_MCP_URL, show, "Address copied")} aria-label="Copy the connector address" title="Copy"><Icon name="copy" size={15} /></button>
+            <button className="icon-btn" onClick={() => void copy(PORTAL_MCP_URL, show, "Address copied")} aria-label="Copy the connector address" title="Copy"><Icon name="copy" size={16} /></button>
           </span>
         </div>
         <div className="prow">
@@ -47,7 +47,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
             <select className="input sm" value={days ?? "never"} onChange={(e) => setDays(e.target.value === "never" ? null : (Number(e.target.value) as 30 | 90 | 365))} aria-label="How long the new key works">
               <option value="30">Works 30 days</option><option value="90">Works 90 days</option><option value="365">Works a year</option><option value="never">Works until revoked</option>
             </select>
-            <button className="btn primary sm" disabled={busy} onClick={() => void make()}><Icon name="plus" size={15} />{busy ? "Making…" : "Create key"}</button>
+            <button className="btn primary sm" disabled={busy} onClick={() => void make()}><Icon name="plus" size={16} />{busy ? "Making…" : "Create key"}</button>
           </span>
         </div>
         {keys === undefined ? null : keys.length === 0 ? (
@@ -79,7 +79,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Your key. <span className="rest">Copy it now. It won't be shown again.</span></h2>
-              <button className="icon-btn" onClick={() => setMade(null)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button className="icon-btn" onClick={() => setMade(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <KeyLine label="Request header value (for authorization)" value={`Bearer ${made}`} onCopy={(v) => void copy(v, show, "Header value copied")} />
             <KeyLine label="Key only" value={made} onCopy={(v) => void copy(v, show, "Key copied")} />

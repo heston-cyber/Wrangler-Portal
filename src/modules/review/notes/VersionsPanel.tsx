@@ -47,7 +47,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
         <span className="rlabel">Version {v.number}{v.uploaderName ? ` · ${v.uploaderName}` : ""} · {ago(v.createdAt)}</span>
         <span className="right">
           {current && <span className="viewing">Viewing</span>}
-          {owner && <Menu align="end" label={`Version ${v.number} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`Version ${v.number} options`}><Icon name="more" size={15} /></button>}>
+          {owner && <Menu align="end" label={`Version ${v.number} options`} trigger={(p) => <button {...p} className="icon-btn" aria-label={`Version ${v.number} options`}><Icon name="more" size={16} /></button>}>
             <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setEditing(true)}>Edit what changed</MenuItem>
             <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => setConfirming(true)}>Delete version</MenuItem>
           </Menu>}
@@ -77,7 +77,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Delete v{v.number}? <span className="rest">This can't be undone.</span></h2>
-              <button className="icon-btn" onClick={() => setConfirming(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+              <button className="icon-btn" onClick={() => setConfirming(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>
               {v.noteCount ? `Its ${v.noteCount} ${v.noteCount === 1 ? "note" : "notes"}, drawings and transcript are deleted with it.` : "Its transcript is deleted with it."} The other versions keep their numbers, and the original file{v.dropboxPath ? " in Dropbox" : ""} isn't touched.
@@ -88,7 +88,7 @@ function VersionItem({ videoId, v, current, owner, openIt, approvals }: { videoI
                 setBusy(true);
                 try { await remove({ versionId: v._id }); setConfirming(false); if (current) navigate(`/v/${videoId}`); }
                 finally { setBusy(false); }
-              }}><Icon name="trash" size={15} />{busy ? "Deleting…" : `Delete v${v.number}`}</button>
+              }}><Icon name="trash" size={16} />{busy ? "Deleting…" : `Delete v${v.number}`}</button>
             </div>
           </div>
         </Modal>
