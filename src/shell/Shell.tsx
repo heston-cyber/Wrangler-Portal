@@ -26,8 +26,12 @@ import wpLogo from "../assets/d1/wp-logo.png";
 
 export type Side = "owner" | "client" | "vendor"; // Phase 3c: the vendor side
 type Me = { name: string | null; email: string };
-type ShellCtx = { openSidebar: () => void; peekSidebar: (on: boolean) => void; openSearch: () => void; overlay: boolean; side: Side; trail: TrailCrumb[]; canSearch: boolean; bell: boolean };
-const Ctx = createContext<ShellCtx>({ openSidebar: () => {}, peekSidebar: () => {}, openSearch: () => {}, overlay: false, side: "owner", trail: [], canSearch: false, bell: false });
+// `inApp`: drawn inside the signed-in app's shell. Dec 16 (Heston's report): a share link's video page draws TopBar with no
+// shell around it, and the default side is "owner", so the owner's + New and search showed to signed-out visitors.
+// Owner buttons now need inApp, which only the shell's own provider sets.
+type ShellCtx = { openSidebar: () => void; peekSidebar: (on: boolean) => void; openSearch: () => void; overlay: boolean; side: Side; trail: TrailCrumb[]; canSearch: boolean; bell: boolean; inApp: boolean };
+export const ShellContext = createContext<ShellCtx>({ openSidebar: () => {}, peekSidebar: () => {}, openSearch: () => {}, overlay: false, side: "owner", trail: [], canSearch: false, bell: false, inApp: false });
+const Ctx = ShellContext;
 export const useShell = () => useContext(Ctx);
 
 // ---------- what goes where ----------
@@ -475,7 +479,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
     if (dir) pulse(el, "data-slide", nextSlide(el.getAttribute("data-slide") ?? undefined, dir));
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   const bell = side === "owner" && !navIn; // Phase 5e step 4: the owner's and the team's bell
-  const ctx = useMemo(() => ({ openSidebar: () => setDrawerState("open"), peekSidebar: peek, openSearch: () => setSearch(true), overlay, side, trail, canSearch, bell }), [overlay, side, trail, canSearch, bell]);
+  const ctx = useMemo(() => ({ openSidebar: () => setDrawerState("open"), peekSidebar: peek, openSearch: () => setSearch(true), overlay, side, trail, canSearch, bell, inApp: true }), [overlay, side, trail, canSearch, bell]);
   const showSidebar = !overlay || drawer;
   const onSearch = canSearch ? () => setSearch(true) : undefined;
   return (
@@ -1033,7 +1037,8 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
 // page scrolls, its content fades under the bar (the main area's data-scrolled); a page whose breadcrumb is one crumb
 // shows an empty bar until its own title has scrolled up under it, then its name fades in (.titled).
 export function TopBar({ children, right, className }: { children: React.ReactNode; right?: React.ReactNode; className?: string }) {
-  const { openSidebar, peekSidebar, overlay, trail, openSearch, canSearch, bell, side } = useShell();
+  const { openSidebar, peekSidebar, overlay, trail, openSearch, canSearch, bell, side, inApp } = useShell();
+  const owner = inApp && side === "owner";
   const ref = useRef<HTMLElement>(null);
   // D172: a crumb that is one of the menu's own places gets a small arrow that opens the pages beside it.
   const crumbs: React.ReactNode = overlay || !trail.length ? children : Children.toArray(children).flatMap((el): React.ReactNode[] => {
@@ -1063,11 +1068,11 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
   return (
     <header className={`topbar${className ? " " + className : ""}`} ref={ref}>
       {overlay && <IconButton icon="menu" label="Open menu" onClick={openSidebar} onMouseEnter={() => peekSidebar(true)} onMouseLeave={() => peekSidebar(false)} />}
-      {!overlay && side === "owner" && canSearch && <button type="button" className="topsearch" onClick={openSearch} aria-label="Search (⌘K)"><Icon name="search" size={16} /><span>Search anything…</span><kbd>⌘K</kbd></button>}
+      {!overlay && owner && canSearch && <button type="button" className="topsearch" onClick={openSearch} aria-label="Search (⌘K)"><Icon name="search" size={16} /><span>Search anything…</span><kbd>⌘K</kbd></button>}
       <div className="crumbs">{crumbs}</div>
       {right && <div className="right">{right}</div>}
       {/* Phase 9 (D233): Search at the left; the bell and + New at the right */}
-      {!overlay && side === "owner" && <div className="topglobal r"><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {!overlay && owner && <div className="topglobal r"><CreateMenu label="New" />{bell && <BellButton />}</div>}
     </header>
   );
 }
