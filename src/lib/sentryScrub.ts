@@ -36,12 +36,14 @@ export function scrubUrl(input: unknown): string {
   return origin + maskText(out.join("/")); // the host (ours, or Bunny's) stays readable
 }
 
-/** A script's own address (stack frames): origin + path with the query cut, text rules applied. Bundle names like
- *  /assets/main-t80yUimY.js stay readable; no page token can be in a script address. */
+/** A script's own address (stack frames). Sentry matches a frame to its source map by this name (and the debug id), so the
+ *  site's own bundle files, /assets/<name>.js, are kept as they are (query cut): the build makes those names and no page
+ *  token can be in them. Any other address (an inline script reports the page's own address) gets the page rules. */
 export function scrubFileUrl(input: unknown): string {
-  const raw = String(input ?? "");
-  if (/\s/.test(raw)) return scrubText(raw);
-  return maskText(raw.replace(/[?#].*$/, ""));
+  const raw = String(input ?? "").replace(/\\/g, "/");
+  const bare = raw.replace(/[?#].*$/, "");
+  if (/^(?:[a-z][a-z0-9+.-]*:\/\/[^/@\s]*)?\/assets\/[A-Za-z0-9._-]+\.m?js$/i.test(bare)) return bare;
+  return scrubUrl(bare);
 }
 
 /** Phone numbers (7+ digits with separators) and any run of 6+ digits. */

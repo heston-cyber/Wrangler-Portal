@@ -104,6 +104,19 @@ describe("F5 strings that start with / or http still get the text rules", () => 
   });
 });
 
+describe("stack frames keep the site's bundle names (Sentry matches source maps by them), nothing else", () => {
+  const frame = (filename: string) => scrub({ exception: { values: [{ type: "Error", value: "x", stacktrace: { frames: [{ filename, abs_path: filename, lineno: 1 }] } }] } }).exception.values[0].stacktrace.frames[0];
+  it("a long chunk name is kept", () => {
+    expect(frame("https://app.wranglerportal.com/assets/ClientSubscription-BGpA-gjT.js?x=1").filename).toBe("https://app.wranglerportal.com/assets/ClientSubscription-BGpA-gjT.js");
+    expect(frame("https://app.wranglerportal.com/assets/react-pdf.browser-JYPQFK5P.js").abs_path).toBe("https://app.wranglerportal.com/assets/react-pdf.browser-JYPQFK5P.js");
+  });
+  it("an inline script reports the page's address: masked", () => {
+    expect(frame(`https://sign.wranglerportal.com/${TOKEN}`).filename).not.toContain(TOKEN);
+    expect(frame(`https://app.wranglerportal.com/s/${TOKEN}?note=1`).abs_path).toBe("https://app.wranglerportal.com/s/:token");
+    expect(frame(`https://app.wranglerportal.com/assets/../s/${TOKEN}`).filename).not.toContain(TOKEN);
+  });
+});
+
 describe("S8 recheck extras", () => {
   it("a backslash in an address counts as a slash", () => {
     expect(scrubUrl(`https://app.wranglerportal.com\\${TOKEN}`)).not.toContain(TOKEN);
