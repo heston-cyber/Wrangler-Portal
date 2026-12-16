@@ -1,7 +1,7 @@
 // C9 (Oct 26): who watched a video, and how far (owner only). A chip in the video page's bar ("7 views") opens it.
 // Dec 14 (step 9): and who downloaded it (the chip shows the count beside the views; the panel lists each one).
 import { useQuery } from "convex/react";
-import { Download, Eye, X } from "lucide-react";
+import { Icon } from "../../ui/Icon";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
@@ -22,7 +22,7 @@ export function ViewsChip({ videoId, onOpen }: { videoId: Id<"videos">; onOpen: 
   const views = d.views ? `${d.views} ${d.views === 1 ? "view" : "views"} · ${d.people} ${d.people === 1 ? "person" : "people"}${d.last ? ` · last ${d.last.who}, ${ago(d.last.at)}` : ""}` : "No views yet";
   const title = dl?.downloads ? `${views} · ${dl.downloads} ${dl.downloads === 1 ? "download" : "downloads"}${dl.last ? ` · last ${dl.last.who}, ${ago(dl.last.at)}` : ""}` : views;
   return (
-    <button className="btn sm" onClick={onOpen} title={title} aria-label={title}><Eye size={15} /><span className="hide-sm">{d.views}</span>{dl && dl.downloads > 0 && <><Download size={14} /><span className="hide-sm">{dl.downloads}</span></>}</button>
+    <button className="btn sm" onClick={onOpen} title={title} aria-label={title}><Icon name="eye" size={15} /><span className="hide-sm">{d.views}</span>{dl && dl.downloads > 0 && <><Icon name="download" size={14} /><span className="hide-sm">{dl.downloads}</span></>}</button>
   );
 }
 
@@ -38,7 +38,7 @@ export function ViewsDialog({ videoId, title, onClose }: { videoId: Id<"videos">
             <span className="eyebrow">Views</span>
             <h2 className="headline">{title}. <span className="rest">{d ? (d.views ? `${d.views} ${d.views === 1 ? "view" : "views"} by ${d.people} ${d.people === 1 ? "person" : "people"}, ${d.completed} to the end.` : "Nobody has watched it yet.") : "…"}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         {versions.length > 1 && (
           <p className="caption secondary" style={{ margin: 0 }}>{versions.map((v) => `v${v.n}: ${v.views} ${v.views === 1 ? "view" : "views"} (${v.people})`).join(" · ")}</p>

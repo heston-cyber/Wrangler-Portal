@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { useConvex, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Check, Pencil, Share2, Trash2, Upload, X } from "lucide-react";
 import { Icon } from "../../ui/Icon";
 import { linkProps, navigate } from "../../lib/router";
 import { Menu, MenuItem, MenuSep, Modal, Spinner, Thumb, useToast } from "../../ui/kit";
@@ -47,7 +46,7 @@ type RowProps = {
 };
 
 export function SelectBox({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
-  return <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>{on && <Check size={13} />}</button>;
+  return <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>{on && <Icon name="check" size={13} />}</button>;
 }
 
 export function RoundChip({ n, of }: { n: number; of: number }) {
@@ -107,10 +106,10 @@ export function useVideoOptions(x: VideoItem) {
   const [toast, show] = useToast();
   const [uploadVersion, roundGate] = useRoundGate();
   const actions: ItemAction[] = [
-    { key: "share-video", label: "Share with the client…", icon: <Share2 size={16} />, run: () => setDialog("share") },
-    { key: "rename", label: x.number ? "Rename or change short title…" : "Rename video…", icon: <Pencil size={16} />, run: () => setDialog("rename") },
-    { key: "upload", label: "Upload a new version", icon: <Upload size={16} />, run: () => fileRef.current?.click() },
-    { key: "delete", label: "Delete video", icon: <Trash2 size={16} />, danger: true, run: () => setDialog("delete") },
+    { key: "share-video", label: "Share with the client…", icon: <Icon name="share" size={16} />, run: () => setDialog("share") },
+    { key: "rename", label: x.number ? "Rename or change short title…" : "Rename video…", icon: <Icon name="edit" size={16} />, run: () => setDialog("rename") },
+    { key: "upload", label: "Upload a new version", icon: <Icon name="upload" size={16} />, run: () => fileRef.current?.click() },
+    { key: "delete", label: "Delete video", icon: <Icon name="trash" size={16} />, danger: true, run: () => setDialog("delete") },
   ];
   const node = (
     <>
@@ -124,7 +123,7 @@ export function useVideoOptions(x: VideoItem) {
           <div style={{ display: "grid", gap: 18 }}>
             <div className="dhead">
               <h2 className="headline">Delete {x.title}? <span className="rest">This can't be undone.</span></h2>
-              <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><X size={18} /></button>
+              <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><Icon name="close" size={18} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {x.versionCount} {x.versionCount === 1 ? "version" : "versions"} and {x.noteCount} {x.noteCount === 1 ? "note" : "notes"} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched{REGISTER_ON && x.number ? `; the register keeps number ${pad5(x.number)} as used` : ""}.</p>
             {error && <p className="error">{error}</p>}
@@ -133,7 +132,7 @@ export function useVideoOptions(x: VideoItem) {
               <button className="btn primary" disabled={busy} onClick={async () => {
                 setBusy(true);
                 try { await del({ videoId: x._id }); setDialog(null); } catch (e) { setError(errText(e)); setBusy(false); }
-              }}><Trash2 size={15} />{busy ? "Deleting…" : "Delete video"}</button>
+              }}><Icon name="trash" size={15} />{busy ? "Deleting…" : "Delete video"}</button>
             </div>
           </div>
         </Modal>
@@ -216,9 +215,9 @@ export function SelectBar({ count, size, onAll, allCount, onDownload, onDelete, 
       <span className="right">
         {busy ? <span className="secondary">{busy}</span> : <>
           {onDownload && <button className="btn sm primary" disabled={!count} onClick={onDownload}>Download selected</button>}
-          {onDelete && <button className="btn sm" disabled={!count} onClick={onDelete}><Trash2 size={14} />Delete selected</button>}
+          {onDelete && <button className="btn sm" disabled={!count} onClick={onDelete}><Icon name="trash" size={14} />Delete selected</button>}
         </>}
-        <button className="btn sm ghost" onClick={onCancel} disabled={!!busy}><X size={14} />Done</button>
+        <button className="btn sm ghost" onClick={onCancel} disabled={!!busy}><Icon name="close" size={14} />Done</button>
       </span>
     </div>
   );

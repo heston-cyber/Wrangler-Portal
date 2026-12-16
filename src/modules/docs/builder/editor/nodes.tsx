@@ -1,8 +1,8 @@
 // The page editor's containers and special blocks, drawn by React inside the editor (E1–E2, Oct 27). They read the
 // document's fields, totals and style from BuilderCtx, and change their own settings with updateAttributes.
 import { createContext, useContext } from "react";
+import { Icon } from "../../../../ui/Icon";
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { BookmarkPlus, Plus, X } from "lucide-react";
 import { fill, money, type BuildDoc, type ItemRow, type PNode, newId, totals } from "../../../../../convex/lib/wsBuilder";
 import { ShotBlockDoc, type LiveList } from "../../../production/shotBlock";
 import { blockList } from "../../../../../convex/lib/shotList";
@@ -43,7 +43,7 @@ export function SectionView({ node, updateAttributes }: NodeViewProps) {
       <NodeViewContent className="wsb-sec-body" />
       {!ctx?.callSheet && a.look !== "note" && <div className="wsb-secfoot" contentEditable={false}>
         <label className="wsb-check"><input type="checkbox" checked={!!a.initials} onChange={(e) => updateAttributes({ initials: e.target.checked })} />Client initials here</label>
-        <button type="button" className="btn ghost sm" onClick={() => ctx?.onSaveClause(node.toJSON() as PNode)}><BookmarkPlus size={13} />Save to clause library</button>
+        <button type="button" className="btn ghost sm" onClick={() => ctx?.onSaveClause(node.toJSON() as PNode)}><Icon name="bookmark-plus" size={13} />Save to clause library</button>
       </div>}
     </NodeViewWrapper>
   );
@@ -86,10 +86,10 @@ function Atom({ node, updateAttributes, ctx }: NodeViewProps & { ctx: BuilderCtx
               <td><input type="number" min={0} step="any" value={r.qty} onChange={(e) => setRow(r.id, { qty: Number(e.target.value) })} /></td>
               <td><input type="number" min={0} step="any" value={r.rate} onChange={(e) => setRow(r.id, { rate: Number(e.target.value) })} /></td>
               <td className="num">{money((Number(r.qty) || 0) * (Number(r.rate) || 0))}</td>
-              <td><button type="button" className="icon-btn" aria-label="Remove line" onClick={() => set(rows.filter((x) => x.id !== r.id))}><X size={13} /></button></td>
+              <td><button type="button" className="icon-btn" aria-label="Remove line" onClick={() => set(rows.filter((x) => x.id !== r.id))}><Icon name="close" size={13} /></button></td>
             </tr>
           ))}</tbody>
-          <tfoot><tr><td colSpan={2}><button type="button" className="btn ghost sm" onClick={() => set([...rows, { id: newId(), description: "", qty: 1, rate: 0 }])}><Plus size={13} />Add a line</button></td><td className="num"><b>Total</b></td><td className="num"><b>{money(sum)}</b></td><td /></tr></tfoot>
+          <tfoot><tr><td colSpan={2}><button type="button" className="btn ghost sm" onClick={() => set([...rows, { id: newId(), description: "", qty: 1, rate: 0 }])}><Icon name="plus" size={13} />Add a line</button></td><td className="num"><b>Total</b></td><td className="num"><b>{money(sum)}</b></td><td /></tr></tfoot>
         </table>
       );
     }
@@ -163,10 +163,10 @@ function Atom({ node, updateAttributes, ctx }: NodeViewProps & { ctx: BuilderCtx
           <tbody>{rows.map((r) => (
             <tr key={r.id}>
               {cols.map(([k, label, type]) => <td key={k}><input type={type} value={r[k] ?? ""} placeholder={label} aria-label={label} onChange={(e) => set(rows.map((x) => (x.id === r.id ? { ...x, [k]: e.target.value } : x)))} /></td>)}
-              <td><button type="button" className="icon-btn" aria-label="Remove row" onClick={() => set(rows.filter((x) => x.id !== r.id))}><X size={13} /></button></td>
+              <td><button type="button" className="icon-btn" aria-label="Remove row" onClick={() => set(rows.filter((x) => x.id !== r.id))}><Icon name="close" size={13} /></button></td>
             </tr>
           ))}</tbody>
-          <tfoot><tr><td colSpan={cols.length + 1}><button type="button" className="btn ghost sm" onClick={() => set([...rows, blank()])}><Plus size={13} />Add a row</button></td></tr></tfoot>
+          <tfoot><tr><td colSpan={cols.length + 1}><button type="button" className="btn ghost sm" onClick={() => set([...rows, blank()])}><Icon name="plus" size={13} />Add a row</button></td></tr></tfoot>
         </table>
       );
     }

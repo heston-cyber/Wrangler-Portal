@@ -1,8 +1,8 @@
 // Approve final (R2b, Oct 22): pick the version to keep; the second press deletes every other version of the video
 // for good (Bunny files, notes, drawings, replies, stills, transcripts, voice notes). Dropbox originals stay.
 import { useEffect, useState } from "react";
+import { Icon } from "../../ui/Icon";
 import { useMutation, useQuery } from "convex/react";
-import { CircleCheckBig, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
@@ -58,12 +58,12 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
             <span className="eyebrow">Approve final</span>
             <h2 className="headline">{title}. <span className="rest">Pick the version to keep.</span></h2>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
 
         {data?.final && (
           <p className="caption" style={{ margin: 0 }}>
-            <CircleCheckBig size={13} style={{ verticalAlign: -2 }} /> Final since {day(data.final.at)}: v{data.final.version}.{" "}
+            <Icon name="check-circle" size={13} style={{ verticalAlign: -2 }} /> Final since {day(data.final.at)}: v{data.final.version}.{" "}
             <button className="linkbtn" onClick={async () => { await clearFinal({ videoId }); onDone("Final badge removed. Nothing was deleted."); onClose(); }}>Remove the Final badge</button>
           </p>
         )}
@@ -98,7 +98,7 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
         <div className="dfoot">
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className={`btn primary${armed ? " armed" : ""}`} disabled={busy || keep === null} onClick={() => void go()}>
-            <CircleCheckBig size={15} />{busy ? "Deleting…" : label}
+            <Icon name="check-circle" size={15} />{busy ? "Deleting…" : label}
           </button>
         </div>
       </div>

@@ -24,7 +24,7 @@ export type IconName =
   | "list" | "list-ordered" | "loader" | "location" | "lock-open" | "mic" | "outdent" | "paint-bucket" | "palette" | "pan"
   | "panel-right" | "paste" | "power" | "redo" | "refresh" | "reply" | "rows" | "select" | "shapes" | "share"
   | "sliders" | "strikethrough" | "swatch" | "table" | "text" | "trash" | "underline" | "undo" | "ungroup" | "user-plus"
-  | "user-x" | "volume" | "volume-off";
+  | "user-x" | "volume" | "volume-off" | "range-in" | "range-out";
 
 export const ICON_NAMES = Object.keys(SVG).sort() as IconName[];
 

@@ -1,7 +1,7 @@
 // Small shared pieces: popover menus, dialogs, avatars, thumbnails, toasts.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
-import { Film, LoaderCircle } from "lucide-react";
 import { mediaUrl } from "../config";
 
 // ---------- Menu: a button that opens a popover list ----------
@@ -84,7 +84,7 @@ export function MenuItem({ icon, children, onSelect, kbd, checked, danger, disab
       {icon}
       <span>{children}</span>
       {kbd && <span className="kbd">{kbd}</span>}
-      {checked !== undefined && <span className="tick" aria-hidden>{checked ? "✓" : ""}</span>}
+      {checked !== undefined && <span className="tick" aria-hidden>{checked ? <Icon name="check" size={14} style={{ color: "currentColor" }} /> : null}</span>}
     </button>
   );
 }
@@ -268,7 +268,7 @@ export function Avatar({ name, size }: { name: string | null | undefined; size?:
 export function Thumb({ guid, src, className = "thumb", alt = "" }: { guid?: string | null; src?: string | null; className?: string; alt?: string }) {
   const url = src !== undefined ? src : guid ? mediaUrl(guid, "thumbnail.jpg") : null;
   const [badUrl, setBadUrl] = useState<string | null>(null);
-  if (!url || badUrl === url) return <span className={`${className} ph`} aria-hidden><Film size={14} /></span>;
+  if (!url || badUrl === url) return <span className={`${className} ph`} aria-hidden><Icon name="video" size={14} /></span>;
   return <img className={className} src={url} alt={alt} loading="lazy" onError={() => setBadUrl(url)} />;
 }
 
@@ -289,7 +289,7 @@ export function useIsNarrow(px = 820) {
 
 // ---------- Spinner (for anything still uploading, converting or importing) ----------
 export function Spinner({ size = 12 }: { size?: number }) {
-  return <LoaderCircle size={size} className="spin" aria-hidden />;
+  return <Icon name="loader" size={size} className="spin" />;
 }
 
 /** Nov 2: a right-click menu. `open(e, items)` from an onContextMenu handler; render `node` once. Closes on a click

@@ -3,8 +3,8 @@
 // separator, fonts (Default / Serif / Mono / Rounded, any Google font, a font file, or one installed on this computer)
 // and the page itself.
 import { useRef, useState } from "react";
+import { Icon } from "../../../ui/Icon";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Check, Image as ImageIcon, Laptop, Palette, Star, Trash2, Upload, X } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { Modal, Spinner, useConfirm } from "../../../ui/kit";
@@ -43,13 +43,13 @@ export function StylePanel({ style, onChange, fonts, files, show }: { style: Sty
         <span className="wsb-mini" style={{ background: style.page, color: style.heading, fontFamily: cssFamily(style.fonts.heading.family) }}>{style.name}</span>
       </button>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
-        <button className="btn ghost sm" onClick={() => setGallery(true)}><Palette size={13} />All styles</button>
+        <button className="btn ghost sm" onClick={() => setGallery(true)}><Icon name="palette" size={13} />All styles</button>
         <button className="btn ghost sm" disabled={busy === "save"} onClick={async () => {
           const name = saved ? style.name : window.prompt("Name this style", style.name === "Wrangler" ? "My style" : `${style.name} (mine)`)?.trim();
           if (!name) return;
           setBusy("save");
           try { await saveStyle({ styleId: saved?._id as Id<"wsStyles"> | undefined, name, style: { ...style, name } }); set({ name }); show(saved ? `Updated "${name}"` : `Saved "${name}" to your styles`); } catch (e) { show(errText(e)); } finally { setBusy(null); }
-        }}>{busy === "save" ? <Spinner /> : <Check size={13} />}{saved ? `Update "${style.name}"` : "Save as my style"}</button>
+        }}>{busy === "save" ? <Spinner /> : <Icon name="check" size={13} />}{saved ? `Update "${style.name}"` : "Save as my style"}</button>
       </div>
 
       <span className="label">Colour</span>
@@ -58,11 +58,11 @@ export function StylePanel({ style, onChange, fonts, files, show }: { style: Sty
       <span className="label">Backdrop image</span>
       <p className="caption secondary">Behind the page here, and behind the pages on the client's signing page. Not in the PDF.</p>
       {picker(backIn, (id) => set({ backdropImage: { fileId: id } }))}
-      <div className="wsb-imgrow">{style.backdropImage ? <><img src={files[style.backdropImage.fileId] ?? undefined} alt="" /><button className="btn ghost sm" onClick={() => set({ backdropImage: null })}><X size={13} />Remove</button></> : <button className="btn ghost sm" onClick={() => backIn.current?.click()} disabled={busy === "image"}><ImageIcon size={13} />Add an image</button>}</div>
+      <div className="wsb-imgrow">{style.backdropImage ? <><img src={files[style.backdropImage.fileId] ?? undefined} alt="" /><button className="btn ghost sm" onClick={() => set({ backdropImage: null })}><Icon name="close" size={13} />Remove</button></> : <button className="btn ghost sm" onClick={() => backIn.current?.click()} disabled={busy === "image"}><Icon name="image" size={13} />Add an image</button>}</div>
 
       <span className="label">Cover</span>
       {picker(coverIn, (id) => set({ cover: { fileId: id, height: 140 } }))}
-      <div className="wsb-imgrow">{style.cover ? <><img src={files[style.cover.fileId] ?? undefined} alt="" /><label className="wsb-num">Height <input type="number" min={40} max={400} value={style.cover.height} onChange={(e) => set({ cover: { ...style.cover!, height: Math.max(40, Math.min(400, Number(e.target.value) || 140)) } })} /></label><button className="btn ghost sm" onClick={() => set({ cover: null })}><X size={13} />Remove</button></> : <button className="btn ghost sm" onClick={() => coverIn.current?.click()} disabled={busy === "image"}><ImageIcon size={13} />Add a cover image</button>}</div>
+      <div className="wsb-imgrow">{style.cover ? <><img src={files[style.cover.fileId] ?? undefined} alt="" /><label className="wsb-num">Height <input type="number" min={40} max={400} value={style.cover.height} onChange={(e) => set({ cover: { ...style.cover!, height: Math.max(40, Math.min(400, Number(e.target.value) || 140)) } })} /></label><button className="btn ghost sm" onClick={() => set({ cover: null })}><Icon name="close" size={13} />Remove</button></> : <button className="btn ghost sm" onClick={() => coverIn.current?.click()} disabled={busy === "image"}><Icon name="image" size={13} />Add a cover image</button>}</div>
 
       <span className="label">Logo</span>
       {picker(logoIn, (id) => set({ logo: { fileId: id, width: 120, align: "left" } }))}
@@ -70,8 +70,8 @@ export function StylePanel({ style, onChange, fonts, files, show }: { style: Sty
         <img src={files[style.logo.fileId] ?? undefined} alt="" />
         <label className="wsb-num">Width <input type="number" min={30} max={400} value={style.logo.width} onChange={(e) => set({ logo: { ...style.logo!, width: Math.max(30, Math.min(400, Number(e.target.value) || 120)) } })} /></label>
         <select className="input sm" value={style.logo.align} onChange={(e) => set({ logo: { ...style.logo!, align: e.target.value as "left" } })}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
-        <button className="btn ghost sm" onClick={() => set({ logo: null })}><X size={13} />Remove</button>
-      </> : <button className="btn ghost sm" onClick={() => logoIn.current?.click()} disabled={busy === "image"}><Upload size={13} />Upload your logo</button>}</div>
+        <button className="btn ghost sm" onClick={() => set({ logo: null })}><Icon name="close" size={13} />Remove</button>
+      </> : <button className="btn ghost sm" onClick={() => logoIn.current?.click()} disabled={busy === "image"}><Icon name="upload" size={13} />Upload your logo</button>}</div>
 
       <span className="label">Separator</span>
       <p className="caption secondary">How Divider blocks look (add one from Insert).</p>
@@ -102,7 +102,7 @@ export function StylePanel({ style, onChange, fonts, files, show }: { style: Sty
       {gallery && styles && (
         <Modal onClose={() => setGallery(false)} label="Style gallery" width={760}>
           <div style={{ display: "grid", gap: 14 }}>
-            <div className="dhead"><h2 className="headline">Style gallery</h2><button className="icon-btn" onClick={() => setGallery(false)} aria-label="Close"><X size={18} /></button></div>
+            <div className="dhead"><h2 className="headline">Style gallery</h2><button className="icon-btn" onClick={() => setGallery(false)} aria-label="Close"><Icon name="close" size={18} /></button></div>
             {styles.saved.length > 0 && <><span className="label">Your styles</span><div className="wsb-gallery">
               {styles.saved.map((s) => <StyleCard key={s._id} s={s.style} files={files} isDefault={s.isDefault} onPick={() => { onChange(s.style); setGallery(false); }}
                 onDefault={() => void setDefault({ styleId: s._id as Id<"wsStyles"> }).then(() => show(`New documents start with "${s.name}"`))}
@@ -130,8 +130,8 @@ function StyleCard({ s, files, isDefault, onPick, onDefault, onDelete }: { s: St
     <div className="wsb-stylecard" style={cardBg(s, files)}>
       <button className="wsb-mini" onClick={onPick} style={{ background: s.page, color: s.heading, fontFamily: cssFamily(s.fonts.heading.family), borderTop: `3px solid ${s.accent}` }}>{s.name}</button>
       <div className="wsb-cardtools">
-        <button className={`icon-btn${isDefault ? " on" : ""}`} title={isDefault ? "New documents start with this" : "Use for new documents"} aria-label="Use for new documents" onClick={onDefault}><Star size={13} /></button>
-        {onDelete && <button className="icon-btn" title="Delete style" aria-label="Delete style" onClick={onDelete}><Trash2 size={13} /></button>}
+        <button className={`icon-btn${isDefault ? " on" : ""}`} title={isDefault ? "New documents start with this" : "Use for new documents"} aria-label="Use for new documents" onClick={onDefault}><Icon name="star" size={13} /></button>
+        {onDelete && <button className="icon-btn" title="Delete style" aria-label="Delete style" onClick={onDelete}><Icon name="trash" size={13} /></button>}
       </div>
     </div>
   );
@@ -191,8 +191,8 @@ function FontPicker({ label, value, fonts, onChange, show }: { label: string; va
       </select>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <input ref={fileIn} type="file" accept=".ttf,.otf,font/ttf,font/otf" multiple hidden onChange={(e) => { void fromFile(e.target.files); e.target.value = ""; }} />
-        <button className="btn ghost sm" onClick={() => fileIn.current?.click()} disabled={busy}><Upload size={13} />Upload a font file</button>
-        {canReadLocalFonts() && <button className="btn ghost sm" onClick={() => void fromComputer()} disabled={busy}><Laptop size={13} />From this computer</button>}
+        <button className="btn ghost sm" onClick={() => fileIn.current?.click()} disabled={busy}><Icon name="upload" size={13} />Upload a font file</button>
+        {canReadLocalFonts() && <button className="btn ghost sm" onClick={() => void fromComputer()} disabled={busy}><Icon name="laptop" size={13} />From this computer</button>}
       </div>
       {local && <LocalFonts list={local} onClose={() => setLocal(null)} onPick={(f) => void pickLocal(f)} busy={busy} />}
     </div>
@@ -205,7 +205,7 @@ function LocalFonts({ list, onClose, onPick, busy }: { list: LocalFont[]; onClos
   return (
     <Modal onClose={onClose} label="Fonts on this computer" width={480}>
       <div style={{ display: "grid", gap: 10 }}>
-        <div className="dhead"><h2 className="headline">Fonts on this computer</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <div className="dhead"><h2 className="headline">Fonts on this computer</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button></div>
         <p className="caption secondary">The one you pick is uploaded (regular, bold and italics) so the PDF can embed it. Check the font's licence allows embedding in documents.</p>
         <input className="input sm" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         <div className="wsb-locallist">{families.slice(0, 300).map((f) => <button key={f} className="wsb-libitem" disabled={busy} onClick={() => onPick(f)}>{f}</button>)}</div>

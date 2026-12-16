@@ -3,6 +3,7 @@
 // (/production/shoots/<id>/shot-list), opened from the shot list, the Shoots list and the project's Shoots card.
 // The setups part is shared with the Shot list block on a call sheet (crew tick there, D180).
 import { useState } from "react";
+import { Icon } from "../../ui/Icon";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button, ButtonLink, Card, EmptyState, SkeletonRows, Toggle } from "../../ui/wp";
@@ -39,7 +40,7 @@ export function ChecklistSetups({ setups, isDone, onTick, hideFinished, paper }:
             {shots.filter((s) => !(hideFinished && s.on)).map((s) => (
               <div key={s._id} className={`sl-shot touch${s.on ? " done" : ""}`}>
                 {onTick ? <ShotTick done={s.on} label={`#${s.number} ${s.text}`} onToggle={() => onTick(s._id, !s.on)} />
-                  : <span className={`sl-tick ro${s.on ? " on" : ""}`} aria-hidden={!s.on}><span className="box">{s.on && "✓"}</span></span>}
+                  : <span className={`sl-tick ro${s.on ? " on" : ""}`} aria-hidden={!s.on}><span className="box">{s.on && <Icon name="check" size={14} style={{ color: "currentColor" }} />}</span></span>}
                 <span className="num">#{s.number}</span>
                 <span className="txt"><span className="t">{s.text}</span>{s.note && <span className="n">{s.note}</span>}</span>
                 {s.on && s.done && <span className="who" title={`Ticked by ${s.done.name}`}>{s.done.initials}</span>}

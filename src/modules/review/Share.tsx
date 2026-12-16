@@ -2,9 +2,9 @@
 // someone outside see it (anyone with the link, or invited emails who sign in), with View or Comment access
 // and the settings from the plan. Settings › Shares lists every share (SharesSettings, below).
 import { ExpiryPick, expiryOf } from "../../ui/LinkExpiry";
+import { Icon } from "../../ui/Icon";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Check, Copy, Link2, Mail, Pencil, Plus, Power, Trash2, UserPlus, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { PublicShare } from "../../../convex/shares";
@@ -26,7 +26,7 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
   return (
     <label className="check sharecheck">
       <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span className="box">{on && <Check size={13} />}</span>
+      <span className="box">{on && <Icon name="check" size={13} />}</span>
       <span>{label}{hint && <span className="secondary"> · {hint}</span>}</span>
     </label>
   );
@@ -81,19 +81,19 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
             <span className="eyebrow">Share {kindWord}</span>
             <h2 className="headline">{made ? "Your link is ready." : `Share ${label}.`} <span className="rest">{made ? (made.who === "link" ? "Anyone with it can open it." : "Each person gets an email with it.") : target.kind === "video" ? "One video and its versions." : target.kind === "project" ? "Every video in the project, including ones added later." : "Every project and video for this client, including ones added later."}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
 
         {made ? (
           <div style={{ display: "grid", gap: 14 }}>
-            <div className="prow linkrow"><Link2 size={15} /><code className="addr">{made.url}</code><span className="pr"><button className="btn primary sm" onClick={() => void copyLink(made.url, show)}><Copy size={14} />Copy</button></span></div>
+            <div className="prow linkrow"><Icon name="link" size={15} /><code className="addr">{made.url}</code><span className="pr"><button className="btn primary sm" onClick={() => void copyLink(made.url, show)}><Icon name="copy" size={14} />Copy</button></span></div>
             {made.who === "invited" && <p className="caption" style={{ margin: 0 }}>Sent to {made.added.join(", ")}. First-timers make an account with that email; the link then opens for them. You can add or remove people under Settings › Shares.</p>}
             <div className="dfoot"><button className="btn" onClick={() => { setMade(null); setMode("list"); }}>All links for this {kindWord}</button><button className="btn primary" onClick={onClose}>Done</button></div>
           </div>
         ) : mode === "list" ? (
           <div style={{ display: "grid", gap: 12 }}>
             {list.length === 0 ? <p className="caption" style={{ margin: 0 }}>No links yet for this {kindWord}.</p> : <div className="panel">{list.map((s) => <ShareRow key={s._id} s={s} show={show} onEdit={() => setEditing(s)} compact />)}</div>}
-            <div className="dfoot"><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => setMode("new")}><Plus size={15} />New link</button></div>
+            <div className="dfoot"><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => setMode("new")}><Icon name="plus" size={15} />New link</button></div>
           </div>
         ) : (
           <form style={{ display: "grid", gap: 16 }} onSubmit={submit}>
@@ -125,7 +125,7 @@ export function ShareDialog({ target, label, onClose, show }: { target: ShareTar
             <div className="dfoot">
               {list.length > 0 && <button type="button" className="btn ghost" style={{ marginRight: "auto" }} onClick={() => setMode("list")}>{list.length} existing {list.length === 1 ? "link" : "links"}</button>}
               <button type="button" className="btn" onClick={onClose}>Cancel</button>
-              <button className="btn primary" type="submit" disabled={busy}>{who === "link" ? <Link2 size={15} /> : <Mail size={15} />}{busy ? "Making…" : who === "link" ? "Make link and copy" : "Make link and email"}</button>
+              <button className="btn primary" type="submit" disabled={busy}>{who === "link" ? <Icon name="link" size={15} /> : <Icon name="mail" size={15} />}{busy ? "Making…" : who === "link" ? "Make link and copy" : "Make link and email"}</button>
             </div>
           </form>
         )}
@@ -167,12 +167,12 @@ export function ShareRow({ s, show, onEdit, compact }: { s: PublicShare; show: (
         </span>
       </span>
       <span className="pr" style={{ gap: 6 }}>
-        <button className="icon-btn" title="Copy link" aria-label="Copy link" onClick={() => void copyLink(s.url, show)}><Copy size={15} /></button>
-        <button className="icon-btn" title="Edit" aria-label="Edit share" onClick={onEdit}><Pencil size={15} /></button>
-        <button className={`icon-btn${s.state === "off" ? "" : " on"}`} title={s.state === "off" ? "Switch on" : "Switch off"} aria-label={s.state === "off" ? "Switch on" : "Switch off"} onClick={async () => { await setOff({ shareId: s._id, off: s.state !== "off" }); show(s.state === "off" ? "Link on" : "Link off"); }}><Power size={15} /></button>
+        <button className="icon-btn" title="Copy link" aria-label="Copy link" onClick={() => void copyLink(s.url, show)}><Icon name="copy" size={15} /></button>
+        <button className="icon-btn" title="Edit" aria-label="Edit share" onClick={onEdit}><Icon name="edit" size={15} /></button>
+        <button className={`icon-btn${s.state === "off" ? "" : " on"}`} title={s.state === "off" ? "Switch on" : "Switch off"} aria-label={s.state === "off" ? "Switch on" : "Switch off"} onClick={async () => { await setOff({ shareId: s._id, off: s.state !== "off" }); show(s.state === "off" ? "Link on" : "Link off"); }}><Icon name="power" size={15} /></button>
         {confirm
           ? <><button className="btn sm primary" title="Deletes the link, its activity and its download records" onClick={async () => { await remove({ shareId: s._id }); show("Link deleted"); }}>Delete</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
-          : <button className="icon-btn" title="Delete" aria-label="Delete share" onClick={() => setConfirm(true)}><Trash2 size={15} /></button>}
+          : <button className="icon-btn" title="Delete" aria-label="Delete share" onClick={() => setConfirm(true)}><Icon name="trash" size={15} /></button>}
       </span>
     </div>
   );
@@ -208,9 +208,9 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
             <span className="eyebrow">{s.who === "link" ? "Anyone with the link" : "Invited emails"}</span>
             <h2 className="headline">{s.label} <span className="rest">{s.sub ? `· ${s.sub}` : ""}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
-        <div className="prow linkrow" style={{ padding: "8px 0" }}><Link2 size={15} /><code className="addr">{s.url}</code><span className="pr"><button type="button" className="btn sm" onClick={() => void copyLink(s.url, show)}><Copy size={14} />Copy</button></span></div>
+        <div className="prow linkrow" style={{ padding: "8px 0" }}><Icon name="link" size={15} /><code className="addr">{s.url}</code><span className="pr"><button type="button" className="btn sm" onClick={() => void copyLink(s.url, show)}><Icon name="copy" size={14} />Copy</button></span></div>
         <div className="sharegrid">
           <span className="label">They can</span>
           <Seg label="Access" value={access} onChange={setAccess} options={[{ v: "view", label: "View only" }, { v: "comment", label: "Comment" }]} />
@@ -224,8 +224,8 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
                 <div className="prow" key={p.email}>
                   <span className="pl">{p.name ? <>{p.name} <span className="secondary">· {p.email}</span></> : p.email}<span className="secondary" style={{ display: "block", fontSize: 12.5 }}>{!p.invited ? "Invite removed in Settings › Clients; can't open this" : p.hasAccount ? "Has an account" : "No account yet"}{p.emailedAt ? ` · emailed ${ago(p.emailedAt)}` : ""}</span></span>
                   <span className="pr">
-                    <button type="button" className="btn sm" title="Send the invite email again" onClick={async () => { try { await resendInvite({ shareId: s._id, email: p.email }); show("Invite sent again"); } catch (ex) { show(err(ex)); } }}><Mail size={14} />Resend</button>
-                    <button type="button" className="btn sm" onClick={async () => { await removeMember({ shareId: s._id, email: p.email }); show("Removed"); }}><X size={14} />Remove</button>
+                    <button type="button" className="btn sm" title="Send the invite email again" onClick={async () => { try { await resendInvite({ shareId: s._id, email: p.email }); show("Invite sent again"); } catch (ex) { show(err(ex)); } }}><Icon name="mail" size={14} />Resend</button>
+                    <button type="button" className="btn sm" onClick={async () => { await removeMember({ shareId: s._id, email: p.email }); show("Removed"); }}><Icon name="close" size={14} />Remove</button>
                   </span>
                 </div>
               ))}
@@ -233,7 +233,7 @@ export function EditShare({ s, onClose, show }: { s: PublicShare; onClose: () =>
                 <span className="pr" style={{ marginLeft: 0, width: "100%" }}>
                   <input className="input sm" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Add an email" aria-label="Add an email" style={{ flex: 1 }}
                     onKeyDown={async (e) => { if (e.key === "Enter") { e.preventDefault(); if (newEmail.trim()) { try { await addMember({ shareId: s._id, email: newEmail }); setNewEmail(""); show("Added and emailed"); } catch (ex) { setError(err(ex)); } } } }} />
-                  <button type="button" className="btn sm" disabled={!newEmail.trim()} onClick={async () => { try { await addMember({ shareId: s._id, email: newEmail }); setNewEmail(""); show("Added and emailed"); } catch (ex) { setError(err(ex)); } }}><UserPlus size={14} />Add</button>
+                  <button type="button" className="btn sm" disabled={!newEmail.trim()} onClick={async () => { try { await addMember({ shareId: s._id, email: newEmail }); setNewEmail(""); show("Added and emailed"); } catch (ex) { setError(err(ex)); } }}><Icon name="user-plus" size={14} />Add</button>
                 </span>
               </div>
             </div>

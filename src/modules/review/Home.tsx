@@ -1,7 +1,6 @@
 // Home: drop a render anywhere on the page to upload it; recent videos and activity underneath.
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import { Link2 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { Sep, TopBar, useShell } from "../../shell/Shell";
 import { useUpload } from "../../shell/UploadDialog";
@@ -101,7 +100,7 @@ function RecentActivity() {
     <>
       {feed.map((e, i) => e.type === "share" ? (
         <a key={i} className="vrow" style={{ gridTemplateColumns: "52px minmax(0,1fr) auto" }} {...linkProps("/settings/shares")}>
-          <span className="thumb ph" aria-hidden><Link2 size={14} /></span>
+          <span className="thumb ph" aria-hidden><Icon name="link" size={14} /></span>
           <span className="t" style={{ gap: 6 }}>
             <Avatar name={e.actor} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

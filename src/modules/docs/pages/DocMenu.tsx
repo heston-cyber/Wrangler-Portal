@@ -2,8 +2,8 @@
 // signed copy, copy its number, cancel signing, delete, and remove from the list (or put back). Each item only shows
 // when it can work for that status; cancelling and deleting ask first. Removing from the list keeps everything.
 import { useState } from "react";
+import { Icon } from "../../../ui/Icon";
 import { useConvex, useMutation } from "convex/react";
-import { Ban, Copy, Download, ExternalLink, Eye, EyeOff, PencilLine, Send, Trash2 } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { navigate } from "../../../lib/router";
@@ -57,20 +57,20 @@ export function DocMenu({ at, onClose, show }: { at: MenuAt; onClose: () => void
 
   return (
     <MenuSurface at={at} onClose={onClose} title={d.label === "—" ? d.title : `${d.label} · ${d.title}`} label={`${d.label === "—" ? d.title : d.label} actions`}>
-      <MenuItem icon={<ExternalLink size={15} />} onSelect={() => navigate(d.inBuilder ? `/sign/b/${d._id}` : `/sign/d/${d._id}`)}>Open</MenuItem>
-      {builderHref && !d.inBuilder && <MenuItem icon={<PencilLine size={15} />} onSelect={() => navigate(builderHref)}>Edit in the builder</MenuItem>}
-      {d.inBuilder && <MenuItem icon={<PencilLine size={15} />} onSelect={() => navigate(builderHref!)}>Edit</MenuItem>}
-      {!d.inBuilder && d.status === "draft" && !d.buildId && <MenuItem icon={<PencilLine size={15} />} onSelect={() => navigate(`/sign/d/${d._id}`)}>Edit boxes and signers</MenuItem>}
-      {d.status === "approved" && <MenuItem icon={<Send size={15} />} onSelect={() => navigate(`/sign/d/${d._id}?send=1`)}>Send for signature…</MenuItem>}
-      {d.status === "completed" && <MenuItem icon={<Download size={15} />} onSelect={() => void download()}>Download the signed copy</MenuItem>}
-      {d.label !== "—" && <MenuItem icon={<Copy size={15} />} onSelect={() => void copy()}>Copy {d.label}</MenuItem>}
+      <MenuItem icon={<Icon name="external" size={15} />} onSelect={() => navigate(d.inBuilder ? `/sign/b/${d._id}` : `/sign/d/${d._id}`)}>Open</MenuItem>
+      {builderHref && !d.inBuilder && <MenuItem icon={<Icon name="edit" size={15} />} onSelect={() => navigate(builderHref)}>Edit in the builder</MenuItem>}
+      {d.inBuilder && <MenuItem icon={<Icon name="edit" size={15} />} onSelect={() => navigate(builderHref!)}>Edit</MenuItem>}
+      {!d.inBuilder && d.status === "draft" && !d.buildId && <MenuItem icon={<Icon name="edit" size={15} />} onSelect={() => navigate(`/sign/d/${d._id}`)}>Edit boxes and signers</MenuItem>}
+      {d.status === "approved" && <MenuItem icon={<Icon name="send" size={15} />} onSelect={() => navigate(`/sign/d/${d._id}?send=1`)}>Send for signature…</MenuItem>}
+      {d.status === "completed" && <MenuItem icon={<Icon name="download" size={15} />} onSelect={() => void download()}>Download the signed copy</MenuItem>}
+      {d.label !== "—" && <MenuItem icon={<Icon name="copy" size={15} />} onSelect={() => void copy()}>Copy {d.label}</MenuItem>}
       {(d.status === "sent" || canDelete) && <MenuSep />}
-      {d.status === "sent" && <MenuItem icon={<Ban size={15} />} danger keepOpen onSelect={() => setConfirm("cancel")}>Cancel signing…</MenuItem>}
-      {canDelete && <MenuItem icon={<Trash2 size={15} />} danger keepOpen onSelect={() => setConfirm("delete")}>Delete…</MenuItem>}
+      {d.status === "sent" && <MenuItem icon={<Icon name="ban" size={15} />} danger keepOpen onSelect={() => setConfirm("cancel")}>Cancel signing…</MenuItem>}
+      {canDelete && <MenuItem icon={<Icon name="trash" size={15} />} danger keepOpen onSelect={() => setConfirm("delete")}>Delete…</MenuItem>}
       {!d.inBuilder && !canDelete && <MenuSep />}
       {!d.inBuilder && (d.hidden
-        ? <MenuItem icon={<Eye size={15} />} onSelect={() => void hide(false)}>Put back in the list</MenuItem>
-        : <MenuItem icon={<EyeOff size={15} />} onSelect={() => void hide(true)}>Remove from list</MenuItem>)}
+        ? <MenuItem icon={<Icon name="eye" size={15} />} onSelect={() => void hide(false)}>Put back in the list</MenuItem>
+        : <MenuItem icon={<Icon name="eye-off" size={15} />} onSelect={() => void hide(true)}>Remove from list</MenuItem>)}
     </MenuSurface>
   );
 }
@@ -94,7 +94,7 @@ function ConfirmDelete({ d, onClose, show }: { d: MenuDoc; onClose: () => void; 
               else await remove({ documentId: d._id as Id<"wsDocuments"> });
               show(`Deleted ${name}`); onClose();
             } catch (e) { show(errText(e)); setBusy(false); }
-          }}>{busy ? <Spinner /> : <Trash2 size={15} />}Delete</button>
+          }}>{busy ? <Spinner /> : <Icon name="trash" size={15} />}Delete</button>
         </div>
       </div>
     </Modal>
@@ -117,7 +117,7 @@ function ConfirmCancel({ d, onClose, show }: { d: MenuDoc; onClose: () => void; 
             setBusy(true);
             try { await voidDocument({ documentId: d._id as Id<"wsDocuments">, reason: reason.trim() || undefined }); show(`${d.label} cancelled`); onClose(); }
             catch (e) { show(errText(e)); setBusy(false); }
-          }}>{busy ? <Spinner /> : <Ban size={15} />}Cancel signing</button>
+          }}>{busy ? <Spinner /> : <Icon name="ban" size={15} />}Cancel signing</button>
         </div>
       </div>
     </Modal>

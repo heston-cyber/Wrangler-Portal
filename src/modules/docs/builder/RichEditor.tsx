@@ -1,9 +1,9 @@
 // A text area for the builder (B2): Tiptap with bold, italic, underline and lists. Stores Tiptap's JSON (the same
 // shape the PDF renderer and the clause library use).
 import { createContext, useContext, useEffect, useRef } from "react";
+import { Icon } from "../../../ui/Icon";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { Bold, Italic, List, ListOrdered, Underline } from "lucide-react";
 import type { Rich } from "../../../../convex/lib/wsBuilder";
 
 /** The builder listens here for the text editor that has the cursor, so its Format tab can format the selected text. */
@@ -42,11 +42,11 @@ export function RichEditor({ value, onChange, placeholder, style, className }: {
   return (
     <div className={`wsb-richwrap${className ? ` ${className}` : ""}`} style={style}>
       <div className="wsb-richbar" role="toolbar" aria-label="Text format">
-        {btn(editor.isActive("bold"), "Bold", <Bold size={14} />, () => editor.chain().focus().toggleBold().run())}
-        {btn(editor.isActive("italic"), "Italic", <Italic size={14} />, () => editor.chain().focus().toggleItalic().run())}
-        {btn(editor.isActive("underline"), "Underline", <Underline size={14} />, () => editor.chain().focus().toggleUnderline().run())}
-        {btn(editor.isActive("bulletList"), "Bulleted list", <List size={14} />, () => editor.chain().focus().toggleBulletList().run())}
-        {btn(editor.isActive("orderedList"), "Numbered list", <ListOrdered size={14} />, () => editor.chain().focus().toggleOrderedList().run())}
+        {btn(editor.isActive("bold"), "Bold", <Icon name="bold" size={14} />, () => editor.chain().focus().toggleBold().run())}
+        {btn(editor.isActive("italic"), "Italic", <Icon name="italic" size={14} />, () => editor.chain().focus().toggleItalic().run())}
+        {btn(editor.isActive("underline"), "Underline", <Icon name="underline" size={14} />, () => editor.chain().focus().toggleUnderline().run())}
+        {btn(editor.isActive("bulletList"), "Bulleted list", <Icon name="list" size={14} />, () => editor.chain().focus().toggleBulletList().run())}
+        {btn(editor.isActive("orderedList"), "Numbered list", <Icon name="list-ordered" size={14} />, () => editor.chain().focus().toggleOrderedList().run())}
       </div>
       {empty && placeholder && <span className="wsb-ph" aria-hidden>{placeholder}</span>}
       <EditorContent editor={editor} />

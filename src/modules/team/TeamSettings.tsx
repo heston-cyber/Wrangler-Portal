@@ -205,7 +205,7 @@ function RolesPage({ show }: { show: (m: string) => void }) {
   return (
     <>
       <SetHead title="Team." sub="Choose what each role can use. Changes apply to everyone in that role." />
-      <p className="wp-small"><a {...linkProps("/settings/team")}>← Back to the team</a></p>
+      <p className="wp-small"><a {...linkProps("/settings/team")} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="arrow-left" size={14} />Back to the team</a></p>
       {page === undefined ? <Card label="Roles"><SkeletonRows n={6} label="Loading" /></Card> : (
         <Card className="team-matrix" label="Roles and what they can use" head={<SectionHead label="Roles and what they can use" action={<Button size="sm" variant="ghost" onClick={() => void doReset()}>Reset all to suggested</Button>} />}>
           <div className="team-mrow head" role="row"><span className="wp-label">Permission</span><span className="wp-label">Owner</span>{TEAM_ROLES.map((r) => <span key={r} className="wp-label">{ROLE_NAMES[r]}</span>)}</div>

@@ -8,10 +8,6 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import {
-  BookmarkPlus, Check, Eye, FileSignature, Palette, Heading, Heading1, LayoutTemplate, List, Minus, PanelTop, PenLine, Plus, Receipt, Redo2, Undo2,
-  ScrollText, Send, SeparatorHorizontal, Space, TriangleAlert, Type, Users, X, CircleCheck, Trash2, Ellipsis, ArrowUp, ArrowDown, Copy, CopyPlus, ListChecks, CircleSlash, CloudSun,
-} from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../../shell/Shell";
@@ -88,7 +84,7 @@ const INSERT: Array<{ kind: InsertKind; icon: React.ReactNode; hint: string }> =
   { kind: "schedule", icon: <Icon name="calendar" size={18} />, hint: "Times, and what happens" },
   { kind: "location", icon: <Icon name="map-pin" size={18} />, hint: "Call times, address, parking and a map link" },
   { kind: "contacts", icon: <Icon name="phone" size={18} />, hint: "Who to call on the day" },
-  { kind: "weather", icon: <CloudSun size={18} />, hint: "The forecast for the shoot's address, or your own line" },
+  { kind: "weather", icon: <Icon name="cloud-sun" size={18} />, hint: "The forecast for the shoot's address, or your own line" },
   // Nov 16 (D181): call sheets, briefings and proposals (never a contract)
   { kind: "shotlist", icon: <Icon name="shot-list" size={18} />, hint: "A shoot day's setups and shots, live from the shot list" },
   // 5l: only on a creative doc
@@ -623,32 +619,32 @@ export default function Builder({ mode }: { mode: Mode }) {
       {/* Phones: the panel's tabs as a bar at the bottom; tapping one slides the panel up as a sheet. */}
       {!picking && (
         <nav className="wsb-phonebar" aria-label="Builder panel">
-          {([["insert", <Plus size={18} key="i" />, "Insert"], ["format", <Type size={18} key="f" />, "Format"], ["style", <Palette size={18} key="s" />, "Style"], ["details", <Users size={18} key="d" />, "Details"]] as const).map(([k, icon, label]) => (
+          {([["insert", <Icon name="plus" size={18} key="i" />, "Insert"], ["format", <Icon name="text" size={18} key="f" />, "Format"], ["style", <Icon name="palette" size={18} key="s" />, "Style"], ["details", <Icon name="users" size={18} key="d" />, "Details"]] as const).map(([k, icon, label]) => (
             <button key={k} className={sheet && tab === k ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (sheet && tab === k) setSheet(false); else { setTab(k); setSheet(true); } }}>{icon}<span>{label}</span></button>
           ))}
-          <button onMouseDown={(e) => e.preventDefault()} onClick={() => startPick()}><CircleCheck size={18} /><span>Select</span></button>
+          <button onMouseDown={(e) => e.preventDefault()} onClick={() => startPick()}><Icon name="check-circle" size={18} /><span>Select</span></button>
         </nav>
       )}
       {/* Select mode (phones, and the Select button on a computer): what's ticked, the actions for it, and the ✓ to finish. */}
       {blockBar && editor && <>
-        <button className="wsb-pickdone" aria-label="Done selecting" onClick={endPick}><Check size={24} strokeWidth={3} /></button>
+        <button className="wsb-pickdone" aria-label="Done selecting" onClick={endPick}><Icon name="check" size={24} /></button>
         <div className="wsb-pickcount" role="status">{ticked ? `${ticked} selected` : "Tap blocks to select them"}</div>
         <nav className="wsb-phonebar wsb-pickbar" aria-label="Selected blocks">
           <span className="wsb-pickn" role="status">{ticked ? `${ticked} selected` : "Tap blocks to select them"}</span>
-          <button disabled={!ticked} onClick={() => { setTab("format"); setActions(false); setSheet(!(sheet && tab === "format")); }} className={sheet && tab === "format" ? "on" : ""}><Type size={18} /><span>Style</span></button>
-          <button onClick={() => { insertAfterPicked(editor); setTab("insert"); setActions(false); setSheet(true); }}><Plus size={18} /><span>+ Content</span></button>
-          <button className={actions ? "on" : ""} onClick={() => { setSheet(false); setActions(!actions); }}><Ellipsis size={18} /><span>Actions</span></button>
-          <button className="danger" disabled={!ticked} onClick={() => { const n = deletePicked(editor); setSheet(false); setActions(false); show(`Deleted ${n} block${n === 1 ? "" : "s"}. Undo brings ${n === 1 ? "it" : "them"} back.`); }}><Trash2 size={18} /><span>Delete</span></button>
-          <button className="wsb-pickfin" onClick={endPick} title="Back to typing (Esc)"><Check size={18} /><span>Done</span></button>
+          <button disabled={!ticked} onClick={() => { setTab("format"); setActions(false); setSheet(!(sheet && tab === "format")); }} className={sheet && tab === "format" ? "on" : ""}><Icon name="text" size={18} /><span>Style</span></button>
+          <button onClick={() => { insertAfterPicked(editor); setTab("insert"); setActions(false); setSheet(true); }}><Icon name="plus" size={18} /><span>Content</span></button>
+          <button className={actions ? "on" : ""} onClick={() => { setSheet(false); setActions(!actions); }}><Icon name="more" size={18} /><span>Actions</span></button>
+          <button className="danger" disabled={!ticked} onClick={() => { const n = deletePicked(editor); setSheet(false); setActions(false); show(`Deleted ${n} block${n === 1 ? "" : "s"}. Undo brings ${n === 1 ? "it" : "them"} back.`); }}><Icon name="trash" size={18} /><span>Delete</span></button>
+          <button className="wsb-pickfin" onClick={endPick} title="Back to typing (Esc)"><Icon name="check" size={18} /><span>Done</span></button>
         </nav>
         {actions && (
           <div className="wsb-pickactions" role="menu">
-            <button role="menuitem" disabled={!canMovePicked(editor)} onClick={() => movePicked(editor, -1)}><ArrowUp size={16} />Move up</button>
-            <button role="menuitem" disabled={!canMovePicked(editor)} onClick={() => movePicked(editor, 1)}><ArrowDown size={16} />Move down</button>
-            <button role="menuitem" disabled={!ticked} onClick={() => { duplicatePicked(editor); setActions(false); }}><CopyPlus size={16} />Duplicate</button>
-            <button role="menuitem" disabled={!ticked} onClick={() => { void navigator.clipboard?.writeText(pickedText(editor)).then(() => show("Copied the text"), () => show("Couldn't copy")); setActions(false); }}><Copy size={16} />Copy text</button>
-            <button role="menuitem" onClick={() => { pickAll(editor, pickableBlocks(editor.state.doc)); setActions(false); }}><ListChecks size={16} />Select all</button>
-            <button role="menuitem" disabled={!ticked} onClick={() => { if (isPicking(editor)) pickAll(editor, []); else endPick(); setActions(false); }}><CircleSlash size={16} />Clear selection</button>
+            <button role="menuitem" disabled={!canMovePicked(editor)} onClick={() => movePicked(editor, -1)}><Icon name="arrow-up" size={16} />Move up</button>
+            <button role="menuitem" disabled={!canMovePicked(editor)} onClick={() => movePicked(editor, 1)}><Icon name="arrow-down" size={16} />Move down</button>
+            <button role="menuitem" disabled={!ticked} onClick={() => { duplicatePicked(editor); setActions(false); }}><Icon name="duplicate" size={16} />Duplicate</button>
+            <button role="menuitem" disabled={!ticked} onClick={() => { void navigator.clipboard?.writeText(pickedText(editor)).then(() => show("Copied the text"), () => show("Couldn't copy")); setActions(false); }}><Icon name="copy" size={16} />Copy text</button>
+            <button role="menuitem" onClick={() => { pickAll(editor, pickableBlocks(editor.state.doc)); setActions(false); }}><Icon name="shot-list" size={16} />Select all</button>
+            <button role="menuitem" disabled={!ticked} onClick={() => { if (isPicking(editor)) pickAll(editor, []); else endPick(); setActions(false); }}><Icon name="ban" size={16} />Clear selection</button>
             {!canMovePicked(editor) && ticked > 1 && <p className="caption secondary">Move works on blocks next to each other.</p>}
           </div>
         )}
@@ -656,7 +652,7 @@ export default function Builder({ mode }: { mode: Mode }) {
       {preview && (
         <Modal onClose={() => { URL.revokeObjectURL(preview); setPreview(null); }} label="PDF preview" width={900}>
           <div className="wsb-preview">
-            <div className="dhead"><h2 className="headline">Preview <span className="rest">{isProp ? (locked ? "This page now; the client has the PDF that was sent." : "Exactly what the client will read.") : isBrief ? (briefSent && brief?.changed ? "This page now. Update the link so everyone reads it." : "Exactly what the vendor will read.") : isCall ? "A PDF of this page. Everyone on it reads it in the portal." : "Exactly what will be signed (the signature spots are invisible markers)."}</span></h2><button className="icon-btn" onClick={() => { URL.revokeObjectURL(preview); setPreview(null); }} aria-label="Close"><X size={18} /></button></div>
+            <div className="dhead"><h2 className="headline">Preview <span className="rest">{isProp ? (locked ? "This page now; the client has the PDF that was sent." : "Exactly what the client will read.") : isBrief ? (briefSent && brief?.changed ? "This page now. Update the link so everyone reads it." : "Exactly what the vendor will read.") : isCall ? "A PDF of this page. Everyone on it reads it in the portal." : "Exactly what will be signed (the signature spots are invisible markers)."}</span></h2><button className="icon-btn" onClick={() => { URL.revokeObjectURL(preview); setPreview(null); }} aria-label="Close"><Icon name="close" size={18} /></button></div>
             <iframe title="PDF preview" src={preview} />
             <a className="btn ghost sm" href={preview} download={`${doc.title}.pdf`}>Download this preview</a>
           </div>
@@ -732,7 +728,7 @@ function DetailsPane({ doc, setDoc, extraKeys, mode, proposal, briefing, guide, 
   );
   return (
     <div className="wsb-pane">
-      {problems.length > 0 && mode === "build" && <ul className="ws-problems">{problems.map((p) => <li key={p}><TriangleAlert size={13} />{p}</li>)}</ul>}
+      {problems.length > 0 && mode === "build" && <ul className="ws-problems">{problems.map((p) => <li key={p}><Icon name="alert" size={13} />{p}</li>)}</ul>}
       {mode === "template" ? <>
         {input("Template name", meta.name, (v) => setMeta({ ...meta, name: v }))}
         {input("Description", meta.description, (v) => setMeta({ ...meta, description: v }))}
@@ -766,10 +762,10 @@ function DetailsPane({ doc, setDoc, extraKeys, mode, proposal, briefing, guide, 
           <div key={i} className="wsb-custom">
             <input className="input sm" placeholder="name (e.g. shoot.date)" value={c.key} onChange={(e) => setF({ custom: f.custom.map((x, j) => (j === i ? { ...x, key: e.target.value.replace(/[^a-z0-9_.]/gi, "").toLowerCase() } : x)) })} />
             {mode === "build" && <input className="input sm" placeholder="value" value={c.value} onChange={(e) => setF({ custom: f.custom.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />}
-            <button className="icon-btn" aria-label="Remove field" onClick={() => setF({ custom: f.custom.filter((_, j) => j !== i) })}><X size={13} /></button>
+            <button className="icon-btn" aria-label="Remove field" onClick={() => setF({ custom: f.custom.filter((_, j) => j !== i) })}><Icon name="close" size={13} /></button>
           </div>
         ))}
-        <button className="btn ghost sm" onClick={() => setF({ custom: [...f.custom, { key: "", label: "", value: "" }] })}><Plus size={13} />Add a field</button>
+        <button className="btn ghost sm" onClick={() => setF({ custom: [...f.custom, { key: "", label: "", value: "" }] })}><Icon name="plus" size={13} />Add a field</button>
       </div>
       <div className="field"><span className="ws-flabel">Fill-in fields (click to copy)</span><div className="wsb-fields">
         {[...FIELD_HELP, ...f.custom.filter((c) => c.key).map((c) => ({ key: c.key, label: c.key }))].map((x) => <button key={x.key} className="chip" onClick={() => { void navigator.clipboard.writeText(`{${x.key}}`); show(`Copied {${x.key}}`); }} title={x.label}>{`{${x.key}}`}</button>)}
@@ -783,7 +779,7 @@ function DetailsPane({ doc, setDoc, extraKeys, mode, proposal, briefing, guide, 
       {input("Email", f.business.email, (v) => setBiz("email", v))}
       {input("Phone", f.business.phone, (v) => setBiz("phone", v))}
       {input("Address", f.business.address, (v) => setBiz("address", v))}
-      <button className="btn ghost sm" onClick={async () => { try { await saveProfile({ business: f.business }); show("Saved as your default business details"); } catch (e) { show(errText(e)); } }}><Check size={13} />Use these for new documents</button>
+      <button className="btn ghost sm" onClick={async () => { try { await saveProfile({ business: f.business }); show("Saved as your default business details"); } catch (e) { show(errText(e)); } }}><Icon name="check" size={13} />Use these for new documents</button>
     </div>
   );
 }
@@ -799,7 +795,7 @@ function SaveTemplate({ doc, proposal, briefing, callSheet, onClose, onSave }: {
         <p className="caption secondary">{proposal ? "The sections, wording and style are saved; the client's details and the prices aren't (they come from Settings › Pricing each time)." : briefing ? "The sections, wording and style are saved; who it's for comes from each booking." : "The page, fields and style are saved; the client's details aren't."}</p>
         <label className="field"><span className="ws-flabel">Name</span><input className="input sm" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field"><span className="ws-flabel">Description (optional)</span><input className="input sm" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!name.trim() || busy} onClick={async () => { setBusy(true); await onSave(name, desc); setBusy(false); }}>{busy ? <Spinner /> : <LayoutTemplate size={15} />}Save template</button></div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!name.trim() || busy} onClick={async () => { setBusy(true); await onSave(name, desc); setBusy(false); }}>{busy ? <Spinner /> : <Icon name="template" size={15} />}Save template</button></div>
       </div>
     </Modal>
   );

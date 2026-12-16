@@ -1,7 +1,7 @@
 // "Upload a video": pick or name a project, title it, drop the file. Opens from Home, Projects and drops.
 import { createContext, useContext, useRef, useState } from "react";
+import { Icon } from "../ui/Icon";
 import { useConvex, useMutation, useQuery } from "convex/react";
-import { X } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { navigate } from "../lib/router";
@@ -84,7 +84,7 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
             <span className="eyebrow">{projectOnly ? "Project" : "Upload"}</span>
             <h2 className="headline">{projectOnly ? "New project." : "Add a video."} <span className="rest">{projectOnly ? "Name it and add the job number." : "Any format. Bunny converts it."}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
 
         {!projectOnly && (

@@ -11,9 +11,9 @@
 //   actions every selected item has (bulk). Each item goes through its own action, so its own checks; the bar says what
 //   couldn't be done.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Icon } from "./Icon";
 import { hapticHold } from "../lib/haptic";
 import { createPortal } from "react-dom";
-import { Check, CheckSquare, Copy, ExternalLink, Share2, X } from "lucide-react";
 import { navigate } from "../lib/router";
 import { linkProps } from "../lib/router";
 import { ContextMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
@@ -206,7 +206,7 @@ export function useSelectable(spec: ItemSpec | null | undefined) {
 export function SelectTick({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   return (
     <button type="button" className={`selbox${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-label={label}
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(); }}>{on && <Check size={13} />}</button>
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(); }}>{on && <Icon name="check" size={13} />}</button>
   );
 }
 
@@ -258,12 +258,12 @@ function SelectBarFor({ name, ids, specs, all, onDone, onNote }: { name: string;
         {ids.length < total && <button className="linkbtn" onClick={all}>Select all {total}</button>}
         <span className="right">
           {busy ? <span className="secondary">{busy}</span> : <>
-            {links.length > 0 && <button className="btn sm" disabled={!ids.length} onClick={() => void shareMany()}><Share2 size={14} />Share</button>}
+            {links.length > 0 && <button className="btn sm" disabled={!ids.length} onClick={() => void shareMany()}><Icon name="share" size={14} />Share</button>}
             {common.map((a) => (
               <button key={a.key} className={`btn sm${a.danger ? " danger" : ""}`} disabled={!ids.length} onClick={() => (a.form ? setForm(a) : a.confirm || a.danger ? setAsk(a) : void runAll(a))}>{a.icon}{a.bulk}</button>
             ))}
           </>}
-          <button className="btn sm ghost" onClick={onDone} disabled={!!busy}><X size={14} />Done</button>
+          <button className="btn sm ghost" onClick={onDone} disabled={!!busy}><Icon name="close" size={14} />Done</button>
         </span>
       </div>
       {form?.form && <FormAsk form={form.form} n={ids.length} onNo={() => setForm(null)} onYes={(v) => void runAll(form, v)} />}
@@ -292,12 +292,12 @@ export function ItemMenuHost() {
     const { spec, list } = open;
     const href = spec.href;
     const entries: React.ReactNode[] = [];
-    if (href) entries.push(<Entry key="open" icon={<ExternalLink size={16} />} onSelect={() => { closeItemMenu(); navigate(href); }}>Open</Entry>);
-    if (href && !spec.noShare) entries.push(<Entry key="share" icon={<Share2 size={16} />} onSelect={async () => { closeItemMenu(); const r = await shareOrCopy({ title: spec.title, url: abs(href) }); if (r === "copied") setNote("Link copied."); }}>Share</Entry>);
-    if (href && !spec.noShare) entries.push(<Entry key="copy" icon={<Copy size={16} />} onSelect={async () => { closeItemMenu(); setNote((await copy(abs(href))) ? "Link copied." : "Couldn't copy the link."); }}>Copy link</Entry>);
-    for (const s of spec.share ?? []) entries.push(<Entry key={`s-${s.label}`} icon={<Share2 size={16} />} onSelect={async () => { closeItemMenu(); const r = await shareOrCopy({ title: spec.title, url: s.url }); if (r === "copied") setNote("Link copied."); }}>{s.label}</Entry>);
-    if (spec.select) entries.push(<Entry key="select" icon={<CheckSquare size={16} />} onSelect={() => { closeItemMenu(); spec.select!(); }}>Select</Entry>);
-    else if (list && !list.on) entries.push(<Entry key="select" icon={<CheckSquare size={16} />} onSelect={() => { closeItemMenu(); list.start(spec.id); }}>Select</Entry>);
+    if (href) entries.push(<Entry key="open" icon={<Icon name="external" size={16} />} onSelect={() => { closeItemMenu(); navigate(href); }}>Open</Entry>);
+    if (href && !spec.noShare) entries.push(<Entry key="share" icon={<Icon name="share" size={16} />} onSelect={async () => { closeItemMenu(); const r = await shareOrCopy({ title: spec.title, url: abs(href) }); if (r === "copied") setNote("Link copied."); }}>Share</Entry>);
+    if (href && !spec.noShare) entries.push(<Entry key="copy" icon={<Icon name="copy" size={16} />} onSelect={async () => { closeItemMenu(); setNote((await copy(abs(href))) ? "Link copied." : "Couldn't copy the link."); }}>Copy link</Entry>);
+    for (const s of spec.share ?? []) entries.push(<Entry key={`s-${s.label}`} icon={<Icon name="share" size={16} />} onSelect={async () => { closeItemMenu(); const r = await shareOrCopy({ title: spec.title, url: s.url }); if (r === "copied") setNote("Link copied."); }}>{s.label}</Entry>);
+    if (spec.select) entries.push(<Entry key="select" icon={<Icon name="check" size={16} />} onSelect={() => { closeItemMenu(); spec.select!(); }}>Select</Entry>);
+    else if (list && !list.on) entries.push(<Entry key="select" icon={<Icon name="check" size={16} />} onSelect={() => { closeItemMenu(); list.start(spec.id); }}>Select</Entry>);
     const acts = spec.actions ?? [];
     if (acts.length && entries.length) entries.push(<MenuSep key="sep" />);
     for (const a of acts) entries.push(<Entry key={a.key} icon={a.icon} danger={a.danger} onSelect={() => choose(a, spec)}>{a.label}</Entry>);
@@ -332,7 +332,7 @@ function FormAsk({ form, n, onYes, onNo }: { form: ActionForm; n: number; onYes:
       <form style={{ display: "grid", gap: 18 }} onSubmit={(e) => { e.preventDefault(); if (ready) onYes(v); }}>
         <div className="dhead">
           <h2 className="headline">{form.title(n)}</h2>
-          <button type="button" className="icon-btn" onClick={onNo} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         {form.fields.map((f, i) => (
           <label key={f.key} className="wp-field"><span className="wp-field-label">{f.label}{f.optional ? " (optional)" : ""}</span>
@@ -365,7 +365,7 @@ function Confirm({ title, body, yes, danger, onYes, onNo }: { title: string; bod
       <div style={{ display: "grid", gap: 18 }}>
         <div className="dhead">
           <h2 className="headline">{title}</h2>
-          <button className="icon-btn" onClick={onNo} aria-label="Close"><X size={18} /></button>
+          <button className="icon-btn" onClick={onNo} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         {body && <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>{body}</p>}
         <div className="dfoot">

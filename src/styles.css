@@ -596,12 +596,11 @@ button.tcpill:hover { background: var(--fill-chip-hover); }
 }
 
 /* Signal red for controls, timecodes and icons (Heston, Oct 20). Note-type dots keep Resolve's colours. */
-.lucide { color: var(--text-accent); }
-.mitem .lucide, .icon-btn .lucide, .navitem .lucide, .btn .lucide, .thumb.ph .lucide { color: var(--text-accent); }
+.mitem .wp-icon, .icon-btn .wp-icon, .navitem .wp-icon, .btn .wp-icon, .thumb.ph .wp-icon { color: var(--text-accent); }
 /* on a red fill, icons go black so they don't vanish */
-.btn.primary .lucide, .btn.on .lucide, .btn.danger .lucide, .composer .send .lucide, .donepill.is .lucide, .chip.red .lucide { color: inherit; }
-.composer .send:disabled .lucide { color: var(--text-secondary); }
-.icon-btn:disabled .lucide { color: var(--text-secondary); }
+.btn.primary .wp-icon, .btn.on .wp-icon, .btn.danger .wp-icon, .composer .send .wp-icon, .donepill.is .wp-icon, .chip.red .wp-icon { color: inherit; }
+.composer .send:disabled .wp-icon { color: var(--text-secondary); }
+.icon-btn:disabled .wp-icon { color: var(--text-secondary); }
 /* video controls */
 .transport .play, .composer .play { color: var(--text-accent); }
 .timebtn, .timebtn .of { color: var(--text-accent); }
@@ -723,7 +722,7 @@ button.tcpill:hover, .composer .target:hover { background: var(--surface-inset);
 
 /* ---------- Settings › Claude connector ---------- */
 .prow code.addr { font-size: 12.5px; line-height: 1.4; color: var(--text-primary); background: var(--surface-base); padding: 7px 10px; border-radius: 10px; word-break: break-all; min-width: 0; max-width: 380px; user-select: all; }
-.prow.keyrow > .lucide { flex: none; }
+.prow.keyrow > .wp-icon { flex: none; }
 .prow.keyrow code { font-size: 12.5px; color: var(--text-secondary); }
 .setup .steps { margin: 0; padding: 2px 20px 18px 38px; display: grid; gap: 10px; font-size: 13.5px; line-height: 1.5; border-top: 1px solid var(--border-hairline); padding-top: 14px; }
 .setup .steps li::marker { color: var(--text-accent); font-weight: 600; }
@@ -751,8 +750,8 @@ button.tcpill:hover, .composer .target:hover { background: var(--surface-inset);
 
 /* ---------- Spinner: anything still uploading, converting or importing ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
-.lucide.spin { animation: spin .9s linear infinite; color: var(--text-accent); flex: none; }
-@media (prefers-reduced-motion: reduce) { .lucide.spin { animation-duration: 2.4s; } }
+.wp-icon.spin { animation: spin .9s linear infinite; color: var(--text-accent); flex: none; }
+@media (prefers-reduced-motion: reduce) { .wp-icon.spin { animation-duration: 2.4s; } }
 .chip .spin, .rtag .spin { margin-right: 5px; vertical-align: -2px; }
 .busyline { display: flex; align-items: center; gap: 6px; }
 .stage-msg .spin { margin-right: 8px; vertical-align: -3px; }
@@ -769,7 +768,7 @@ button.tcpill:hover, .composer .target:hover { background: var(--surface-inset);
 
 /* ---------- Voice notes (Phase 3) ---------- */
 .icon-btn.tool.rec { background: var(--text-accent); color: #fff; }
-.icon-btn.tool.rec .lucide { color: #fff; }
+.icon-btn.tool.rec .wp-icon { color: #fff; }
 @keyframes recpulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 .vrec { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: var(--surface-base); font-size: 13px; flex-wrap: wrap; }
 .vrec b { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -915,11 +914,11 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .sharegrid { display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; align-items: center; }
 .sharechecks { display: grid; gap: 10px; }
 .sharecheck { color: var(--text-primary); }
-.check input:checked + .box .lucide { color: inherit; }
+.check input:checked + .box .wp-icon { color: inherit; }
 .expires { display: flex; align-items: center; gap: 10px; font-size: var(--fs-caption); flex-wrap: wrap; }
 .expires .input.sm { width: 160px; height: 32px; }
 .prow.linkrow { padding: 10px 12px; background: var(--surface-base); border-radius: 12px; gap: 10px; }
-.prow.linkrow > .lucide { flex: none; color: var(--text-secondary); }
+.prow.linkrow > .wp-icon { flex: none; color: var(--text-secondary); }
 .prow.linkrow code.addr { max-width: none; flex: 1; background: transparent; padding: 0; }
 .sharerow .pr .icon-btn.on { color: var(--text-accent); }
 .sharelog { margin: 0; padding: 0 0 6px 0; list-style: none; display: grid; gap: 4px; font-size: 12.5px; }
@@ -935,7 +934,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .sharelist .logo { height: 26px; }
 .sharelist .group { display: grid; gap: 2px; }
 .sharelist .vrow { padding-left: 10px; }
-.sharelist .vrow .meta .lucide { color: var(--text-secondary); }
+.sharelist .vrow .meta .wp-icon { color: var(--text-secondary); }
 .sharenote { max-width: 380px; margin: 24px auto -8px; text-align: center; position: relative; z-index: 1; }
 .sharedpanel .prow.vlink { color: var(--text-primary); text-decoration: none; }
 .sharedpanel .prow.vlink:hover { background: var(--surface-block); }
@@ -953,7 +952,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 /* ---------- Selecting videos (Oct 23) ---------- */
 .selbox { width: 20px; height: 20px; flex: none; border: 0; border-radius: 6px; display: grid; place-items: center; background: var(--surface-raised); box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--on-accent); cursor: pointer; margin-left: 10px; }
 .selbox.on { background: var(--accent); box-shadow: none; }
-.selbox .lucide { color: inherit; }
+.selbox .wp-icon { color: inherit; }
 .vline.picked > .vrow { background: var(--accent-tint); }
 .cardwrap .cardsel { position: absolute; top: 8px; left: 8px; z-index: 1; }
 .cardwrap .cardsel .selbox { margin: 0; }
@@ -975,7 +974,7 @@ code.mono, .input.mono, .chip.num, .fname code { font-family: ui-monospace, "SF 
 .composer-pill .dot { width: 8px; height: 8px; border-radius: 50%; }
 .composer .rtag.hidebtn { color: var(--text-accent); box-shadow: inset 0 0 0 1px var(--accent); background: transparent; border: 0; cursor: pointer; gap: 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
 .composer .rtag.hidebtn:hover { background: var(--accent-tint); }
-.composer .rtag.hidebtn .lucide { color: inherit; }
+.composer .rtag.hidebtn .wp-icon { color: inherit; }
 
 /* C9: views list — how far each sitting got */
 .viewbar { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--fill-chip); overflow: hidden; flex: none; }

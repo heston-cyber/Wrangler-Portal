@@ -1,7 +1,6 @@
 // The register (Phase R2, Oct 22): every numbered video in one table, New video, and the file name to render next.
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Check, Copy, ListOrdered, Plus, RotateCw, Rows3, Search, TriangleAlert, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { REGISTER_ON, shortTitleError, shortTitleFrom } from "../../../convex/lib/register";
@@ -28,7 +27,7 @@ export function FileName({ name, show, compact }: { name: string; show: (m: stri
   return (
     <span className={`fname${compact ? " compact" : ""}`}>
       <code className="mono">{name}</code>
-      <button className="icon-btn" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void copyText(name, show, "File name copied"); }} aria-label={`Copy ${name}`} title="Copy the file name"><Copy size={14} /></button>
+      <button className="icon-btn" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void copyText(name, show, "File name copied"); }} aria-label={`Copy ${name}`} title="Copy the file name"><Icon name="copy" size={14} /></button>
     </span>
   );
 }
@@ -137,7 +136,7 @@ function FlaggedDrops({ show, videos }: { show: (m: string) => void; videos: Pic
   return (
     <div className="flagbox" role="status">
       {registering && <RegisterFlagged file={registering} videos={videos} show={show} onClose={() => setRegistering(null)} />}
-      <p className="flaghead"><TriangleAlert size={15} /> <b>{flagged.length === 1 ? "1 render in Dropbox needs a new name" : `${flagged.length} renders in Dropbox need new names`}</b></p>
+      <p className="flaghead"><Icon name="alert" size={15} /> <b>{flagged.length === 1 ? "1 render in Dropbox needs a new name" : `${flagged.length} renders in Dropbox need new names`}</b></p>
       {flagged.map((f) => (
         <div className="flagrow" key={f._id}>
           <span className="fl">
@@ -145,8 +144,8 @@ function FlaggedDrops({ show, videos }: { show: (m: string) => void; videos: Pic
             <span className="secondary">{f.reason} · {ago(f.at)}</span>
           </span>
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            {(f.project || videos.length > 0) && <button className="btn sm primary" onClick={() => setRegistering(f)}><Plus size={14} />Register & import</button>}
-            <button className="btn sm" onClick={async () => { await retry({ fileId: f._id }); show("Trying it again"); }}><RotateCw size={14} />Try again</button>
+            {(f.project || videos.length > 0) && <button className="btn sm primary" onClick={() => setRegistering(f)}><Icon name="plus" size={14} />Register & import</button>}
+            <button className="btn sm" onClick={async () => { await retry({ fileId: f._id }); show("Trying it again"); }}><Icon name="refresh" size={14} />Try again</button>
           </span>
         </div>
       ))}
@@ -194,7 +193,7 @@ function RegisterFlagged({ file, videos, show, onClose }: { file: { _id: Id<"dro
             <span className="eyebrow">Register</span>
             <h2 className="headline">{mode === "new" ? <>New video in {where}. <span className="rest">Then this render imports as its v1.</span></> : <>Next version. <span className="rest">This render imports as v{(picked?.latest ?? 0) + 1} of the video you pick.</span></>}</h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         <p className="caption secondary" style={{ margin: 0 }}><code className="mono">{file.path.split("/").filter(Boolean).join(" › ")}</code> keeps its name in Dropbox; the site's copy gets the register name.</p>
         <span className="seg" role="radiogroup" aria-label="What this render is">
@@ -218,7 +217,7 @@ function RegisterFlagged({ file, videos, show, onClose }: { file: { _id: Id<"dro
         {(error || (mode === "new" && shortBad)) && <p className="error" role="alert">{error ?? shortBad}</p>}
         <div className="dfoot">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy}><Check size={15} />{busy ? "One moment…" : mode === "new" ? "Register & import" : "Import as next version"}</button>
+          <button className="btn primary" disabled={busy}><Icon name="check" size={15} />{busy ? "One moment…" : mode === "new" ? "Register & import" : "Import as next version"}</button>
         </div>
       </form>
     </Modal>
@@ -277,7 +276,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
                 ? <h2 className="headline"><span className="mono">{made.numberText}</span>. <span className="rest">Render v1 with this name.</span></h2>
                 : <h2 className="headline">{made.title}. <span className="rest">Render v1 into its folder.</span></h2>}
             </div>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
           </div>
           {REGISTER_ON ? (
             <>
@@ -305,7 +304,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
           )}
           <div className="dfoot">
             <button className="btn" onClick={onClose}>Done</button>
-            <button className="btn primary" onClick={() => { onClose(); navigate(`/v/${made.videoId}`); }}><Check size={15} />Open the video</button>
+            <button className="btn primary" onClick={() => { onClose(); navigate(`/v/${made.videoId}`); }}><Icon name="check" size={15} />Open the video</button>
           </div>
         </div>
       </Modal>
@@ -320,7 +319,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
             <span className="eyebrow">{REGISTER_ON ? "Register" : "Review"}</span>
             <h2 className="headline">New video. <span className="rest">{REGISTER_ON ? "It gets the next number and its file name." : "It gets its own folder in Dropbox to render into."}</span></h2>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         <div className="row2">
           <label className="field"><span className="label">Title</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="LC Arizona" autoFocus /></label>
@@ -355,7 +354,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot">
           <button className="btn" type="button" onClick={onClose}>Cancel</button>
-          <button className="btn primary" type="submit" disabled={busy}><Plus size={15} />{REGISTER_ON ? (busy ? "Registering…" : "Register video") : busy ? "Making…" : "Make video"}</button>
+          <button className="btn primary" type="submit" disabled={busy}><Icon name="plus" size={15} />{REGISTER_ON ? (busy ? "Registering…" : "Register video") : busy ? "Making…" : "Make video"}</button>
         </div>
       </form>
     </Modal>
