@@ -37,6 +37,10 @@ jobs:
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
       # Public value (not a secret): Bunny's video CDN host name.
       VITE_BUNNY_CDN_HOST: ${{ vars.BUNNY_CDN_HOST }}
+      # H3 (Dec 16): error reports. The DSN is a public value; the token only uploads source maps (build step, never a VITE_ value).
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN_WEB }}
+      VITE_SENTRY_ENV: live
+      VITE_SENTRY_RELEASE: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +59,8 @@ jobs:
           case "$k" in \"*|\'*) echo "starts with a quote: yes";; *) echo "starts with a quote: no";; esac
       - name: Deploy the backend, then build the site against it
         if: ${{ env.CONVEX_DEPLOY_KEY != '' }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }} # H3: only this build step holds it (source-map upload)
         run: |
           # Some copy paths turn the key's "|" into "%7C". A real key never contains "%7C", so undo it.
           export CONVEX_DEPLOY_KEY="${CONVEX_DEPLOY_KEY//%7C/|}"
@@ -75,7 +81,14 @@ jobs:
           case " $names " in *" EMAIL_ONLY_TO "*) echo "::warning::EMAIL_ONLY_TO is set on live: client emails are being held";; esac
       - name: Build the site only (no backend key yet)
         if: ${{ env.CONVEX_DEPLOY_KEY == '' }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run build
+      - name: No source map may be published (the repo and the site are public)
+        run: |
+          maps="$(find dist -name '*.map' | wc -l)"
+          [ "$maps" = 0 ] || { echo "::error::$maps source map file(s) in dist. They must be uploaded to Sentry and deleted before anything is published."; exit 1; }
+          echo "no source maps in dist"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

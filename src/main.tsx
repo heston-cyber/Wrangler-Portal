@@ -1,3 +1,4 @@
+import "./lib/sentry"; // first: so start-up errors are caught
 import React from "react";
 import { HoverGlow } from "./ui/HoverGlow"; // Nov 21: the gliding hover highlight, site-wide
 import ReactDOM from "react-dom/client";
@@ -5,6 +6,7 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { PreviewTestThrow } from "./lib/sentryTest";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";
@@ -26,7 +28,7 @@ const convex = new ConvexReactClient(url || "https://handsome-hummingbird-11.con
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ConvexAuthProvider client={convex}>
-      <ErrorBoundary><App /></ErrorBoundary>
+      <ErrorBoundary><PreviewTestThrow /><App /></ErrorBoundary>
       <HoverGlow />
     </ConvexAuthProvider>
   </React.StrictMode>,
