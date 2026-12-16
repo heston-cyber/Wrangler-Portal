@@ -102,15 +102,16 @@ const MEASURE = (rootSel) => {
   for (const el of ctrls) {
     const r = el.getBoundingClientRect(); if (r.width >= 44 && r.height >= 44) continue;
     const [aw, ah] = area(el); if (Math.max(r.width, aw) >= 43.5 && Math.max(r.height, ah) >= 43.5) continue;
+    if (!/^(BUTTON|A)$/.test(el.tagName) || el.classList.contains('tl-mark')) continue; // fields tap anywhere in their label; the timeline's note marks are drag handles
     const iconOnly = !el.innerText.trim(); res.small.push({ el: path(el), text: txt(el), w: Math.round(r.width), h: Math.round(r.height), iconOnly });
   }
   // 7. icons: family, drawn size, gap to the label
   for (const ic of scope.querySelectorAll('.wp-icon')) {
     if (!vis(ic)) continue; const r = ic.getBoundingClientRect();
-    const fam = ic.classList.contains('wp-icon') ? 'wp' : 'lucide';
+    const fam = 'wp';
     const nm = fam === 'wp' ? '' : [...ic.classList].find((c) => c.startsWith('lucide-')) || '';
     const host = ic.closest('button, a, [role=button], .mitem, li, .row, .vrow, .prow') || ic.parentElement;
-    res.icons.push({ fam, nm, size: Math.round(r.width), host: path(host), label: txt(host).slice(0, 30) });
+    res.icons.push({ fam, nm, size: ic.offsetWidth || Math.round(r.width), host: path(host), label: txt(host).slice(0, 30) });
     // gap to the next sibling with text
     const sib = ic.nextElementSibling || (ic.nextSibling && ic.nextSibling.nodeType === 3 && ic.nextSibling.textContent.trim() ? ic.parentElement : null);
     if (ic.nextElementSibling && ic.nextElementSibling.innerText && ic.nextElementSibling.innerText.trim()) {
