@@ -31,13 +31,14 @@ Heston's rule: the portal uses only this set ("custom made to look like masking 
   end of `src/newlook.css`).
 - **Typed glyphs** (✓, ←, +) are never used as icons; use `<Icon name="check" | "arrow-left" | "plus">`. A `+ New client…` inside an
   `<option>` is text and stays.
-- **Drawn here, not in Figma yet:** `scripts/icons/make-set2.py` writes 13 canvas icons that are in Figma but were never imported
-  (box, canvas, eraser, frame, image, import, location, pan, redo, select, table, text, undo, exact paths) and about 60 stand-ins in the
-  same style for icons Figma doesn't have: align-center/justify/left/right, archive, arrow-down-to-line, arrow-up-to-line, ban, bold,
-  bookmark-plus, bot, brush, chevron-left, chevron-up, circle, clear-format, cloud-sun, copy, crosshair, dashed-box, duplicate, eye-off,
-  folder-plus, fullscreen, fullscreen-exit, grip, group, help, indent, italic, key, keyboard, laptop, link, list, list-ordered, loader,
-  lock-open, mic, outdent, paint-bucket, palette, panel-right, paste, power, range-in, range-out, refresh, reply, rows, shapes, share,
-  sliders, strikethrough, swatch, trash, underline, ungroup, user-plus, user-x, volume, volume-off. The design chat redraws them in Figma
-  (02 · Components › Icons); then refresh them as above.
+- **All icons are in Figma now (Dec 16):** `scripts/icons/make-set2.py` writes the 13 canvas icons and 62 more (align-*, archive,
+  arrow-up/down-to-line, ban, bold, bookmark-plus, bot, brush, chevron-left/up, circle, clear-format, cloud-sun, copy, crosshair,
+  dashed-box, duplicate, eye-off, folder-plus, fullscreen(-exit), grip, group, help, indent, italic, key, keyboard, laptop, link, list,
+  list-ordered, loader, lock-open, mic, outdent, paint-bucket, palette, panel-right, paste, power, range-in/out, refresh, reply, rows,
+  shapes, share, sliders, strikethrough, swatch, trash, underline, ungroup, user-plus/x, volume, volume-off). They began as stand-ins drawn
+  here; the design chat redrew all 62 in Figma (page 02 · Components, frame 6:2, "Icon / <Name>") and the exact paths are read back into
+  `scripts/icons/figma-set2.json` (viewBox origin = the export filter's x/y + 6). Arcs became curves in Figma. One rule on our side: the
+  dot strokes (palette, bot, keyboard, help) are drawn with square ends in Figma and nearly vanish, so the script rounds their ends.
+  To refresh after a Figma change: export the component's SVG, update the entry in the json, run the script.
 - **Layout crawl:** `scripts/layout-crawl/` opens every page of the sample-data harness at 375 and 390 wide and reports anything cut off,
   covered, crowded, under 44 pt or in a wrong icon size (see the header of `crawl.cjs`).

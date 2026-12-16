@@ -3,8 +3,8 @@
 in the portal, so lucide-react is gone. This writes the icons the set did not have yet into src/assets/icons:
   FIGMA: the 13 canvas icons from Figma page 6:2 (Components · Icons) that were never imported, exact paths from the file
          (box, canvas, eraser, frame, image, import, location, pan, redo, select, table, text, undo).
-  STAND_INS: stand-ins drawn here in the same style (24 px grid, 1.5 px strokes, square anchor points) for icons Figma does not
-         have yet, like make-submenu.py did for D176. The design chat redraws them in Figma; list in docs/ICONS.md.
+  SET2: 62 more icons (copy, trash, share, bold ...). They began as stand-ins drawn here; on Dec 16 the design chat redrew all of them
+         in Figma (02 · Components › Icons) and they are now read back from there (figma-set2.json, exact paths).
 Run from the repo root: python3 -I scripts/icons/make-set2.py"""
 import os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "assets", "icons")
@@ -53,81 +53,21 @@ FIGMA = {
             [(13.1161,23.95)]),
 }
 
-# ---- stand-ins on a plain 24 px grid: (paths, anchors[, anchor size])
-CIRC = lambda cx, cy, r: f"M{fmt(cx+r)} {fmt(cy)}A{r} {r} 0 1 1 {fmt(cx-r)} {fmt(cy)}A{r} {r} 0 0 1 {fmt(cx+r)} {fmt(cy)}Z"
-USER = ["M14 8A3.5 3.5 0 1 1 7 8A3.5 3.5 0 0 1 14 8Z", "M3 20V18A4 4 0 0 1 7 14H10A4 4 0 0 1 14 18V20"]
-SPEAKER = ["M4 9.5H8L12.5 5.5V18.5L8 14.5H4Z"]
-STAND_INS = {
-  "copy": (["M4 4H15.5V15.5H4Z", "M8.5 20H20V8.5H15.5", "M8.5 20V15.5"], [(4, 4), (20, 20)]),
-  "trash": (["M4 6.5H20", "M9.5 6.5V4H14.5V6.5", "M6 6.5V20.5H18V6.5", "M10 10V17", "M14 10V17"], [(6, 20.5), (18, 20.5)]),
-  "archive": (["M3.5 4.5H20.5V9H3.5Z", "M5 9V20H19V9", "M10 13H14"], [(3.5, 4.5), (20.5, 9)]),
-  "link": (["M9.5 8H7A4 4 0 0 0 7 16H9.5", "M14.5 8H17A4 4 0 0 1 17 16H14.5", "M8.5 12H15.5"], [(8.5, 12), (15.5, 12)]),
-  "brush": (["M20.5 3.5L12 12", "M12 12L9.5 10.5L6.5 14C5.5 15.5 5 18 4 20.5C7 20.5 9 20 10.5 18.5L13.5 15.5Z"], [(20.5, 3.5), (4, 20.5)]),
-  "chevron-left": (["M15 5.5L9 12L15 18.5"], [(15, 5.5), (9, 12), (15, 18.5)]),
-  "chevron-up": (["M5.5 15L12 9L18.5 15"], [(5.5, 15), (12, 9), (18.5, 15)]),
-  "circle": ([CIRC(12, 12, 8)], [(12, 4), (12, 20)]),
-  "list": (["M9 6.5H20.5", "M9 12H20.5", "M9 17.5H20.5"], [(4.5, 6.5), (4.5, 12), (4.5, 17.5)]),
-  "list-ordered": (["M9.5 6.5H20.5", "M9.5 12H20.5", "M9.5 17.5H20.5", "M3.5 5.5L5 4.5V8.5", "M3.5 11H6.5V13H3.5V15H6.5", "M3.5 17H6.5V20.5H3.5"], []),
-  "rows": (["M4 4.5H20V19.5H4Z", "M4 9.5H20", "M4 14.5H20"], [(4, 4.5), (20, 19.5)]),
-  "eye-off": (["M3.5 12C5.5 7.5 8.5 6 12 6C15.5 6 18.5 7.5 20.5 12C18.5 16.5 15.5 18 12 18C8.5 18 5.5 16.5 3.5 12Z", CIRC(12, 12, 2.5), "M4.5 4.5L19.5 19.5"], [(4.5, 4.5), (19.5, 19.5)]),
-  "mic": (["M9 4.5H15V12.5A3 3 0 0 1 9 12.5Z", "M5.5 11.5V12.5A6.5 6.5 0 0 0 18.5 12.5V11.5", "M12 19V21.5"], [(5.5, 11.5), (18.5, 11.5)]),
-  "fullscreen": (["M4 9V4H9", "M15 4H20V9", "M20 15V20H15", "M9 20H4V15"], [(4, 4), (20, 4), (20, 20), (4, 20)]),
-  "fullscreen-exit": (["M9 4V9H4", "M15 4V9H20", "M20 15H15V20", "M4 15H9V20"], [(9, 9), (15, 9), (15, 15), (9, 15)]),
-  "panel-right": (["M3.5 4.5H20.5V19.5H3.5Z", "M15 4.5V19.5"], [(3.5, 4.5), (20.5, 19.5)]),
-  "crosshair": ([CIRC(12, 12, 7), "M12 2.5V8", "M12 16V21.5", "M2.5 12H8", "M16 12H21.5"], [(12, 2.5), (21.5, 12), (12, 21.5), (2.5, 12)]),
-  "share": (["M8 11L16 7", "M8 13L16 17"], [(18, 6), (6, 12), (18, 18)], 4),
-  "sliders": (["M4 8H7", "M11 8H20", "M7 6H11V10H7Z", "M4 16H13", "M17 16H20", "M13 14H17V18H13Z"], [(4, 8), (20, 16)]),
-  "volume": (SPEAKER + ["M15.5 9C16.8 10.5 16.8 13.5 15.5 15", "M18 6.5C20.7 9.5 20.7 14.5 18 17.5"], [(4, 9.5), (4, 14.5)]),
-  "volume-off": (SPEAKER + ["M16 9.5L21 14.5", "M21 9.5L16 14.5"], [(4, 9.5), (4, 14.5)]),
-  "grip": ([], [(9, 6), (15, 6), (9, 12), (15, 12), (9, 18), (15, 18)], 2.5),
-  "folder-plus": (["M3.5 6.5H9.5L11 8.5H20.5V19.5H3.5Z", "M12 11.5V16.5", "M9.5 14H14.5"], [(3.5, 6.5), (20.5, 19.5)]),
-  "power": (["M12 3.5V11.5", "M7 6.5A8 8 0 1 0 17 6.5"], [(12, 3.5)]),
-  "user-plus": (USER + ["M18 8V14", "M15 11H21"], [(3, 20), (14, 20)]),
-  "user-x": (USER + ["M16.5 9L21.5 14", "M21.5 9L16.5 14"], [(3, 20), (14, 20)]),
-  "refresh": (["M19.5 12A7.5 7.5 0 1 1 17.3 6.7", "M19.5 4V8.5H15"], [(19.5, 4), (15, 8.5)]),
-  "reply": (["M10 6.5L4.5 12L10 17.5", "M4.5 12H13.5A6 6 0 0 1 19.5 18V19"], [(4.5, 12), (19.5, 19)]),
-  "key": ([CIRC(8, 16, 3.5), "M10.5 13.5L20.5 3.5", "M17.5 6.5L20 9", "M14.5 9.5L16.5 11.5"], [(20.5, 3.5), (4.5, 16)]),
-  "lock-open": (["M5 11H19V20.5H5Z", "M8 11V7A4 4 0 0 1 15.4 5.5"], [(5, 11), (19, 20.5)]),
-  "help": ([CIRC(12, 12, 9), "M9.5 9.5C9.5 6.8 14.5 6.8 14.5 9.5C14.5 11.5 12 11.5 12 13.5", "M12 16.5V17"], [(12, 3), (12, 21)]),
-  "arrow-up-to-line": (["M12 20V8", "M7.5 12.5L12 8L16.5 12.5", "M5 4H19"], [(5, 4), (19, 4), (12, 20)]),
-  "arrow-down-to-line": (["M12 4V16", "M7.5 11.5L12 16L16.5 11.5", "M5 20H19"], [(5, 20), (19, 20), (12, 4)]),
-  "palette": (["M12 3.5C7 3.5 3.5 7 3.5 11.5C3.5 16.5 7.5 20.5 12.5 20.5C14 20.5 14.5 19.5 14 18.5C13 16.5 14.5 15 16.5 15H18.5C19.8 15 20.5 14 20.5 12.5C20.5 7.5 17 3.5 12 3.5Z", "M7.5 11.5H7.6", "M10.5 7.5H10.6", "M15 8H15.1"], [(12, 3.5), (12.5, 20.5)]),
-  "paint-bucket": (["M5 13L12 6L19 13L12 20Z", "M5 13H19", "M20.5 16C20.5 16 22 18 22 19.2A1.5 1.5 0 0 1 19 19.2C19 18 20.5 16 20.5 16Z"], [(12, 6), (12, 20)]),
-  "paste": (["M5 5.5H19V20.5H5Z", "M9 3.5H15V7H9Z", "M12 10V16", "M9 13L12 16L15 13"], [(5, 5.5), (19, 20.5)]),
-  "duplicate": (["M4 9.5H14.5V20H4Z", "M9.5 9.5V4H20V14.5H14.5", "M9.25 12.5V17", "M7 14.75H11.5"], [(4, 9.5), (20, 4)]),
-  "shapes": (["M3.5 3.5H10.5V10.5H3.5Z", CIRC(17, 7, 3.5), "M12 13.5L17.5 20.5H6.5Z"], [(3.5, 3.5), (10.5, 10.5), (12, 13.5)]),
-  "swatch": (["M4 3.5H10.5V20.5H4Z", "M10.5 8.5H20.5V20.5H10.5", "M4 8.5H10.5"], [(4, 3.5), (20.5, 20.5)]),
-  "bookmark-plus": (["M6.5 3.5H17.5V20.5L12 16.5L6.5 20.5Z", "M12 7.5V12", "M9.75 9.75H14.25"], [(6.5, 3.5), (17.5, 3.5)]),
-  "ban": ([CIRC(12, 12, 9), "M5.7 5.7L18.3 18.3"], [(5.7, 5.7), (18.3, 18.3)]),
-  "cloud-sun": (["M4.5 19H16.5A4 4 0 0 0 16.5 11H16A5.5 5.5 0 0 0 6 13A3 3 0 0 0 4.5 19Z", "M12 2.5V4.5", "M4.5 5L6 6.5", "M19.5 5L18 6.5"], [(4.5, 19), (16.5, 19)]),
-  "bold": (["M7 4.5H13A3.5 3.5 0 0 1 13 11.5H7Z", "M7 11.5H14A3.75 3.75 0 0 1 14 19.5H7Z"], [(7, 4.5), (7, 19.5)]),
-  "italic": (["M10 4.5H18", "M6 19.5H14", "M15 4.5L9 19.5"], [(18, 4.5), (6, 19.5)]),
-  "underline": (["M6.5 4V10.5A5.5 5.5 0 0 0 17.5 10.5V4", "M5 20.5H19"], [(6.5, 4), (17.5, 4)]),
-  "strikethrough": (["M17 7C16.5 5 14.5 4.5 12 4.5C9 4.5 7 6 7 8C7 10.5 9.5 11 12 12", "M4 12H20", "M17 16C17 18 15 19.5 12 19.5C9.5 19.5 7.5 18.5 7 16.5"], [(4, 12), (20, 12)]),
-  "laptop": (["M5 5H19V16H5Z", "M2.5 19.5H21.5"], [(5, 5), (19, 16)]),
-  "align-left": (["M4 5.5H20", "M4 10H14", "M4 14.5H20", "M4 19H14"], [(4, 5.5), (4, 19)]),
-  "align-center": (["M4 5.5H20", "M7 10H17", "M4 14.5H20", "M7 19H17"], [(4, 5.5), (20, 14.5)]),
-  "align-right": (["M4 5.5H20", "M10 10H20", "M4 14.5H20", "M10 19H20"], [(20, 5.5), (20, 19)]),
-  "align-justify": (["M4 5.5H20", "M4 10H20", "M4 14.5H20", "M4 19H20"], [(4, 5.5), (20, 19)]),
-  "indent": (["M4 5.5H20", "M12 10H20", "M12 14.5H20", "M4 19H20", "M4 9.5L7.5 12L4 14.5"], [(4, 5.5), (4, 19)]),
-  "outdent": (["M4 5.5H20", "M12 10H20", "M12 14.5H20", "M4 19H20", "M8 9.5L4.5 12L8 14.5"], [(4, 5.5), (4, 19)]),
-  "clear-format": (["M6 5H18", "M12 5V19", "M9.5 19H14.5", "M4 4L20 20"], [(4, 4), (20, 20)]),
-  "dashed-box": (["M4 8V4H8", "M11 4H13", "M16 4H20V8", "M20 11V13", "M20 16V20H16", "M13 20H11", "M8 20H4V16", "M4 13V11"], [(4, 4), (20, 20)]),
-  "group": (["M3.5 3.5H9.5V9.5H3.5Z", "M14.5 14.5H20.5V20.5H14.5Z", "M12.5 3.5H20.5V11.5", "M3.5 12.5V20.5H11.5"], [(3.5, 3.5), (20.5, 20.5)]),
-  "ungroup": (["M3.5 3.5H9.5V9.5H3.5Z", "M14.5 14.5H20.5V20.5H14.5Z", "M14.5 3.5H20.5V9.5H14.5Z", "M3.5 14.5H9.5V20.5H3.5Z"], [(3.5, 3.5), (20.5, 20.5)]),
-  "bot": (["M5 8.5H19V19.5H5Z", "M12 8.5V4.5", "M9.5 13H9.6", "M14.5 13H14.6", "M9.5 16.5H14.5", "M3 12.5V15.5", "M21 12.5V15.5"], [(12, 4.5)]),
-  "loader": (["M20.5 12A8.5 8.5 0 1 1 12 3.5"], [(12, 3.5), (20.5, 12)]),
-  "range-in": (["M8.5 4H4.5V20H8.5", "M13 7.5L17.5 12L13 16.5", "M17.5 12H8.5"], [(4.5, 4), (4.5, 20), (17.5, 12)]),
-  "range-out": (["M15.5 4H19.5V20H15.5", "M11 7.5L6.5 12L11 16.5", "M6.5 12H15.5"], [(19.5, 4), (19.5, 20), (6.5, 12)]),
-  "keyboard": (["M3 6.5H21V17.5H3Z", "M7 10.5H7.1", "M10 10.5H10.1", "M14 10.5H14.1", "M17 10.5H17.1", "M8 14H16"], [(3, 6.5), (21, 17.5)]),
-}
+# ---- the 62 icons the design chat drew in Figma on Dec 16 (page 02 · Components, "Icon / <Name>"), exact paths, from figma-set2.json
+# (name -> viewBox origin, [path, round linecap, round linejoin], anchors [x, y, size] as top-left squares). Arcs became curves in Figma.
+import json
+SET2 = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "figma-set2.json")))
 
 n = 0
 for name, ((ox, oy), paths, anchors) in FIGMA.items():
     body = "".join(stroke(d, bool(c), bool(j)) for d, c, j in paths) + "".join(anchor(x, y) for x, y in anchors)
     write(name, f"{fmt(ox)} {fmt(oy)}", body); n += 1
-for name, spec in STAND_INS.items():
-    paths, anchors = spec[0], spec[1]; s = spec[2] if len(spec) > 2 else 1.75
-    body = "".join(stroke(d) for d in paths) + "".join(anchor(x, y, s) for x, y in anchors)
-    write(name, "0 0", body); n += 1
+import re
+def dot(d):  # a dot is a straight stroke 0.5 long or less (palette, bot, keyboard, help): Figma left its ends square, so it all but vanishes
+    m = re.fullmatch(r"M([\d.]+) ([\d.]+)([HV])([\d.]+)", d)
+    return bool(m) and abs(float(m.group(4)) - float(m.group(2 if m.group(3) == "V" else 1))) <= 0.5
+for title, spec in SET2.items():
+    ox, oy = spec["vb"]
+    body = "".join(stroke(d, bool(c) or dot(d), bool(j) or dot(d)) for d, c, j in spec["paths"]) + "".join(anchor(x + s / 2, y + s / 2, s) for x, y, s in spec["anchors"])
+    write(title.lower().replace(" ", "-"), f"{fmt(ox)} {fmt(oy)}", body); n += 1
 print(n, "icons")
