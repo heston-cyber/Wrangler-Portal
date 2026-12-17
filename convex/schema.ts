@@ -2405,6 +2405,8 @@ export default defineSchema({
     label: v.string(),
     firstSeen: v.number(),
     lastSeen: v.number(),
+    // Dec 17 (Mac test N7-T3): the iPhone or Mac app's own row. The pages it opens are this device, never new ones.
+    app: v.optional(v.boolean()),
   }).index("by_user", ["userId"]).index("by_session", ["sessionId"]),
   // Q2 (Heston, Nov 17): handing a phone over for a release locks that sign-in (this browser's session) until the owner
   // hands it back with Face ID or the phone's passcode (a passkey) or their 4-digit PIN. While locked, nothing of the
