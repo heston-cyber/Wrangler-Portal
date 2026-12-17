@@ -201,6 +201,12 @@ describe("the wiring", () => {
     expect(d.indexOf("No source map may be published")).toBeLessThan(d.indexOf("Put the build on Cloudflare Workers"));
     expect(d).toMatch(/id: cf\n[\s\S]*continue-on-error: true/);
     expect(d).toContain("cd infra/cloudflare-app && npx --yes wrangler@4 deploy");
+    expect(d.indexOf("bash scripts/cf-release-app-cname.sh")).toBeLessThan(d.indexOf("cd infra/cloudflare-app && npx")); // frees app. first
+    const rel = t("scripts/cf-release-app-cname.sh");
+    expect(rel).toContain('select(.content == "heston-cyber.github.io")'); // only the old Pages record, nothing else on app.
+    expect(rel).toContain('type=CNAME&name=app.wranglerportal.com');
+    expect(rel).toContain("{id, type, name, content, proxied, ttl}"); // the removed record is logged for the way back
+    expect(d.indexOf("npx --yes wrangler@4 --version")).toBeLessThan(d.indexOf("bash scripts/cf-release-app-cname.sh")); // no install inside the gap
     expect(d).toContain("cd infra/cloudflare-sign && npx --yes wrangler@4 deploy");
     expect(d).toMatch(/workers-check:\n {4}needs: build\n {4}if: \$\{\{ needs\.build\.outputs\.workers == 'failure' \}\}/);
     expect(d).toMatch(/deploy:\n {4}needs: build\n/); // Pages still waits for the build only
