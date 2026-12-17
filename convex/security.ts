@@ -59,12 +59,18 @@ export const state = query({
     type Device = { sessionId: Id<"authSessions">; label: string; lastSeen: number; current: boolean; family?: true; unnamed?: true };
     const devices: Device[] = [];
     // The caller's own family (the app and the pages it opened) is this device: no Sign out on its rows (Fable L-D).
-    const mineFam = new Set<string>(fam?.members ?? []);
+    // From the app or a browser itself, its pages keep their Sign out (the server allows it; Fable re-check M-1).
+    const mineFam = new Set<string>(fam?.isPage ? fam.members : []);
     // In a page, the app's row is "This device" only when the page has no row of its own (Fable review L3).
     const pageHasRow = !!current && rows.some((r) => r.sessionId === current);
     const live = async (id: Id<"authSessions">) => { const x = await ctx.db.get(id); return x && x.userId === me.userId && x.expirationTime >= now ? x : null; };
+    const parentOf = new Map<string, Id<"authSessions">>();
+    // Newest ties first (Fable re-check L-3).
+    for (const h of await ctx.db.query("appHandoffs").withIndex("by_user", (q) => q.eq("userId", me.userId)).order("desc").take(2000)) if (h.childSessionId && !parentOf.has(h.childSessionId)) parentOf.set(h.childSessionId, h.parentSessionId);
     for (const r of rows.sort((a, b) => b.lastSeen - a.lastSeen)) {
       if (!(await live(r.sessionId))) continue; // signed out or expired (Fable L-B)
+      const rp = parentOf.get(r.sessionId);
+      if (rp && !(await live(rp))) continue; // a page whose app or browser has ended no longer answers (Fable re-check L-2)
       const isCurrent = r.sessionId === current || (!!fam?.isPage && !pageHasRow && r.sessionId === fam.root);
       devices.push({ sessionId: r.sessionId, label: r.label, lastSeen: r.lastSeen, current: isCurrent, ...(mineFam.has(r.sessionId) ? { family: true as const } : {}) });
     }
@@ -73,8 +79,6 @@ export const state = query({
     // Newest live sign-ins first, expired ones left out before the limit (Fable M-A); the login's page ties read once (L-C).
     const listed = new Set<string>(rows.map((r) => r.sessionId));
     const appRoots = new Set<string>(rows.filter((r) => r.app || r.deviceKey === `app:${r.sessionId}`).map((r) => r.sessionId));
-    const parentOf = new Map<string, Id<"authSessions">>();
-    for (const h of await ctx.db.query("appHandoffs").withIndex("by_user", (q) => q.eq("userId", me.userId)).take(2000)) if (h.childSessionId) parentOf.set(h.childSessionId, h.parentSessionId);
     const LIMIT = 200;
     const sessions = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", me.userId)).order("desc")
       .filter((q) => q.gte(q.field("expirationTime"), now)).take(LIMIT + 1);
@@ -326,13 +330,16 @@ export const seenDevice = mutation({
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
     if (here) {
-      const patch: { lastSeen?: number; app?: true; label?: string; deviceKey?: string } = {};
+      const patch: { lastSeen?: number; app?: true | undefined; label?: string; deviceKey?: string } = {};
       if (now - here.lastSeen > 60_000) patch.lastSeen = now;
       // A row already made as a browser's is never turned into the app's afterwards (Fable M-B: with a copied device key
       // that hid the pages it opened). The app says so on its first check-in.
       // A page checked in first and named the row after its browser: the app's own name and key take its place, once
       // (Fable review L2: the phone is then known when it signs in again).
       if (app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: true });
+      // A browser whose page checked in before it did: it says it isn't the app, so its row is a browser's again and its
+      // pages are announced (Fable re-check L-1). The apps always send the flag.
+      else if (!app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: undefined });
       if (Object.keys(patch).length) await ctx.db.patch(here._id, patch);
       return null;
     }
@@ -403,12 +410,12 @@ export const signOutDevice = mutation({
   },
 });
 
-/** The caller's session and the app family it belongs to (the app's own session and the pages it opened). */
 /** What a password or email change keeps signed in: the caller's session and, in a page, the app that opened it. */
 export const keepOnChange = internalQuery({
   args: { sessionId: v.id("authSessions") },
   handler: async (ctx, { sessionId }) => [...new Set([sessionId, (await familyOf(ctx, sessionId)).root])],
 });
+/** The caller's session and the app family it belongs to (the app's own session and the pages it opened). */
 export const familyMembers = internalQuery({
   args: { sessionId: v.id("authSessions") },
   handler: async (ctx, { sessionId }) => (await familyOf(ctx, sessionId)).members,
