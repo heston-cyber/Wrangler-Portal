@@ -45,7 +45,7 @@ export default function PaymentsPage() {
           return rows.length === 0 ? <EmptyState icon="invoice" title={empty[0]} body={empty[1]} /> : (
             <Card className="vpay-list" label={tab === "approve" ? "To approve" : tab === "approved" ? "Approved" : "Paid"}>
               {rows.map((x, i) => <div key={x._id} className="wp-rowwrap">{i > 0 && <Divider />}
-                <ListRow lead={{ avatar: x.vendor, two: true }} to={`/vendors/payments/${x._id}`} title={`${x.number} · ${x.vendor}`}
+                <ListRow lead={{ avatar: x.vendor, two: true, src: x.picture }} to={`/vendors/payments/${x._id}`} title={`${x.number} · ${x.vendor}`}
                   meta={[x.project, x.what, x.status === "paid" && x.paidOn ? `paid ${dayShort(x.paidOn)}${x.paidMethod ? ` · ${x.paidMethod}` : ""}` : x.status === "approved" && x.approvedAt ? `approved ${when(x.approvedAt)}` : x.sentAt ? `sent ${when(x.sentAt)}` : null].filter(Boolean).join(" · ")}
                   trailing={money(x.paidCents ?? x.totalCents)} action={<span className="btn sm vp-review">{x.status === "sent" ? "Review" : x.status === "approved" ? "Mark paid" : "Open"}</span>} /></div>)}
             </Card>
@@ -93,7 +93,7 @@ function Totals1099() {
       {r.rows.length === 0 ? <EmptyState icon="invoice" title={`Nothing paid in ${r.year}.`} body="Each vendor's total shows here once you mark their invoices paid." /> : (
         <Card className="vpay-list" label={`Paid in ${r.year}`}>
           {r.rows.map((x, i) => <div key={x.vendorId} className="wp-rowwrap">{i > 0 && <Divider />}
-            <ListRow lead={{ avatar: x.name, two: true }} to={`/vendors/${x.vendorId}`} title={x.name} meta={`${x.payments} payment${x.payments === 1 ? "" : "s"}${x.last ? ` · last ${dayShort(x.last)}` : ""}`}
+            <ListRow lead={{ avatar: x.name, two: true, src: x.picture }} to={`/vendors/${x.vendorId}`} title={x.name} meta={`${x.payments} payment${x.payments === 1 ? "" : "s"}${x.last ? ` · last ${dayShort(x.last)}` : ""}`}
               trailing={money(x.totalCents)} chip={<span className="pc-only">{x.w9 ? <StatusChip tone="success">W-9 on file</StatusChip> : <StatusChip tone="warning">W-9 missing</StatusChip>}</span>}
               titleChip={<span className="ph-only">{x.w9 ? <StatusChip tone="success">W-9</StatusChip> : <StatusChip tone="warning">No W-9</StatusChip>}</span>} chevron /></div>)}
         </Card>

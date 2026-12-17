@@ -84,6 +84,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // Phase 2 Part A (Oct 29)
     "clients.setSettings": { clientId: ids.clientRecId, rounds: 3 },
     "clients.setBilling": { clientId: ids.clientRecId, phone: "(405) 555-0100" },
+    "clients.setAbout": { clientId: ids.clientRecId, blocks: [] },
     "projects.page": { projectId: ids.projectId }, "projects.setStage": { projectId: ids.projectId, stage: "polish", post: false }, "projects.setDone": { projectId: ids.projectId, done: false }, "projects.setNextStep": { projectId: ids.projectId, text: "x" }, "projects.setDescription": { projectId: ids.projectId, text: "x" }, "projects.setNotes": { projectId: ids.projectId, blocks: [] }, "projectItems.forProject": { projectId: ids.projectId },
     "projects.setKeyDates": { projectId: ids.projectId, dates: [] }, "projects.setRounds": { projectId: ids.projectId, rounds: 2 }, "projects.nextRound": { videoId: ids.videoId },
     "projects.addDeliveryFile": { projectId: ids.projectId, file: { kind: "version", versionId: ids.versionId } }, "projects.removeDeliveryFile": { fileId: ids.deliveryFileId },
@@ -115,6 +116,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "proposals.dismissDrafted": { proposalId: ids.proposalId }, "proposals.forCompany": { clientId: ids.clientRecId },
     "vendors.list": {}, "vendors.get": { vendorId: "nope" }, "vendors.add": { name: "V", email: "v@x.example", roles: [], rates: [], invite: false },
     "vendors.update": { vendorId: ids.vendorId, name: "V", email: "v@x.example", roles: [], rates: [] }, "vendors.archive": { vendorId: ids.vendorId, archived: true },
+    "vendors.pictureUploadUrl": { vendorId: ids.vendorId }, "vendors.setPicture": { vendorId: ids.vendorId, storageId: ids.storageId }, "vendors.removePicture": { vendorId: ids.vendorId }, "vendors.setAbout": { vendorId: ids.vendorId, blocks: [] },
     "bookings.form": {}, "bookings.list": {}, "bookings.forProject": { projectId: "nope" }, "bookings.forVendor": { vendorId: "nope" }, "bookings.get": { bookingId: "nope" },
     "bookings.create": { vendorId: ids.vendorId, projectId: ids.projectId, role: "Shooter", start: "2030-01-01", end: "2030-01-02", cents: 100000, unit: "day" }, "bookings.cancel": { bookingId: ids.bookingId },
     "briefings.templates": {}, "briefings.list": {}, "briefings.forVendor": { vendorId: "nope" }, "briefings.get": { briefingId: "nope" }, "briefings.create": { bookingId: ids.bookingId },

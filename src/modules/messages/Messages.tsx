@@ -219,7 +219,7 @@ export function OwnerMessages() {
         : shown.length === 0 ? <div className="msg-none">{q.trim() ? `Nothing matches “${q.trim()}”.` : f === "unread" ? "Everything's read." : f === "leads" ? "No lead conversations yet." : "No conversations yet."}</div>
         : shown.map((r) => (
           <a key={r._id} className={`msg-item${sel === r._id ? " on" : ""}`} {...linkProps(`/messages?thread=${r._id}`)} aria-current={sel === r._id ? "page" : undefined}>
-            <Avatar name={r.title} size={36} two />
+            <Avatar name={r.title} size={36} two src={r.picture} />
             <span className="txt"><b>{r.title}</b><small>{r.sub}</small><span className="last">{r.lastText || "No messages yet"}</span></span>
             <span className="meta"><small>{listTime(r.lastAt)}</small>{r.unread && <i className="dot" aria-label="Unread" />}</span>
           </a>

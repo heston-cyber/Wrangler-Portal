@@ -17,6 +17,7 @@ import { mailBrandOf } from "./lib/mail";
 import { vendorInvoiceApprovedMail, vendorInvoiceDeclinedMail, vendorInvoicePaidMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
 import { SITE } from "./lib/site";
+import { vendorPicture } from "./lib/profiles";
 
 type Ctx = QueryCtx | MutationCtx;
 const clip = (s: string | undefined, n: number) => (s ?? "").trim().slice(0, n);
@@ -41,7 +42,7 @@ async function rowOf(ctx: Ctx, x: Doc<"vendorInvoices">) {
   const role = k?.role ?? "";
   const what = x.mode === "hours" ? `${qtyText(x)} ${role.toLowerCase()}`.trim() : `${x.lines.length} line${x.lines.length === 1 ? "" : "s"}`;
   return {
-    _id: x._id, number: x.number, status: x.status, vendorId: x.vendorId, vendor: vendor?.name ?? "A vendor", project: p ? label(p) : "A project",
+    _id: x._id, number: x.number, status: x.status, vendorId: x.vendorId, vendor: vendor?.name ?? "A vendor", picture: await vendorPicture(ctx, vendor), project: p ? label(p) : "A project",
     role, what, totalCents: x.totalCents, sentAt: x.sentAt ?? null, approvedAt: x.approvedAt ?? null, paidAt: x.paidAt ?? null, paidOn: paidDay(x),
     paidCents: x.status === "paid" ? paidAmount(x) : null, paidMethod: x.paidMethod ?? null, declinedAt: x.declinedAt ?? null,
   };
@@ -81,7 +82,7 @@ export const totals1099 = query({
     for (const [vendorId, xs] of byVendor) {
       const vd = await ctx.db.get(vendorId);
       const last = xs.map((x) => paidDay(x) ?? "").sort().pop() ?? null;
-      rows.push({ vendorId, name: vd?.name ?? "A vendor", businessName: vd?.businessName ?? null, address: vd?.address ?? null, email: vd?.email ?? null,
+      rows.push({ vendorId, name: vd?.name ?? "A vendor", picture: await vendorPicture(ctx, vd), businessName: vd?.businessName ?? null, address: vd?.address ?? null, email: vd?.email ?? null,
         w9: !!vd?.w9, payments: xs.length, last, totalCents: xs.reduce((t, x) => t + paidAmount(x), 0) });
     }
     rows.sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name));

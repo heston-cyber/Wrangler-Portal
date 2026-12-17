@@ -69,7 +69,7 @@ function Row({ c, add, projectsOpen }: { c: ClientRow; add: Parameters<typeof cl
   const projects = projectsOpen > 0 ? plural(projectsOpen, "project", "projects") : null;
   const line = projects ? `${people} · ${projects}` : c.people ? `${people} · No projects yet` : "No projects yet";
   return (
-    <ListRow to={`/clients/${c._id}`} lead={{ avatar: c.name, two: true }} title={c.name} menu={clientMenu(c, add)}
+    <ListRow to={`/clients/${c._id}`} lead={{ avatar: c.name, two: true, src: c.picture }} title={c.name} menu={clientMenu(c, add)}
       meta={<><span className="pc-only">{line}</span><span className="ph-only">{waiting || line}</span></>}
       chip={waiting ? <span className="pc-only"><StatusChip tone="warning">{waiting}</StatusChip></span> : undefined} />
   );

@@ -20,6 +20,7 @@ import { docLabel } from "./lib/wsLayout";
 import { crmProject } from "./crm";
 import { deliveredBefore, offerOnDelivery } from "./footage";
 import { cutStillThere, fileStillThere } from "./lib/audience";
+import { cleanBlocks } from "./lib/profiles";
 
 export const STAGES = ["discovery", "strategy", "production", "polish", "delivery"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -190,10 +191,7 @@ export const setNotes = mutation({
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects"); // not an Editor
     const p = await ownedProject(ctx, a.projectId);
-    if (a.blocks.length > 300) throw new ConvexError("Up to 300 lines of notes.");
-    const blocks = a.blocks.map((b) => ({ id: b.id.slice(0, 40) || Math.random().toString(36).slice(2, 10), type: b.type, text: b.text.slice(0, 2000), ...(b.type === "check" ? { done: !!b.done } : {}) }));
-    const empty = blocks.every((b) => !b.text.trim()); // an empty page of notes is no notes
-    await ctx.db.patch(p._id, { notes: empty ? undefined : blocks, updatedAt: Date.now() });
+    await ctx.db.patch(p._id, { notes: cleanBlocks(a.blocks), updatedAt: Date.now() }); // an empty page of notes is no notes
     return null;
   },
 });

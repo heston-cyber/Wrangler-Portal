@@ -297,6 +297,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "clientOnboard.requests": CLIENTS, "clientOnboard.decide": CLIENTS, // Phase 7 step 3 (D112)
     "clients.page": CLIENTS,
     "clients.setSettings": CLIENTS, "clients.setBilling": CLIENTS,
+    "clients.setAbout": CLIENTS, // Dec 17: the client page's About (the team's own notes, never shown to the client)
     "clients.directory": CLIENTS,
     "clients.menu": CLIENTS, // D247: the side menu's Clients tree (the projects in it also need Projects; clientsMenu.test.ts)
     "crm.rates": BUDGETS,
@@ -515,6 +516,8 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "vendors.update": PRODUCTION,
     "vendors.archive": PRODUCTION,
     "vendors.invite": PRODUCTION,
+    // Dec 17: a vendor's picture and About (the team's own; profiles.test.ts)
+    "vendors.pictureUploadUrl": PRODUCTION, "vendors.setPicture": PRODUCTION, "vendors.removePicture": PRODUCTION, "vendors.setAbout": PRODUCTION,
     "views.beat": REVIEW,
     "views.forVideo": REVIEW,
     "downloads.forVideo": REVIEW, // step 9 (Dec 14): who downloaded a video's cuts, as its views
