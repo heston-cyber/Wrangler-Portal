@@ -17,7 +17,7 @@ import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./lib/hash";
 import { bump } from "./lib/rate";
-import { sessionBlocked } from "./lib/sessionLock";
+import { endSessionFamily, sessionBlocked } from "./lib/sessionLock";
 
 export const CODE_SECONDS = 60;
 export const MAX_OPEN_CODES = 5; // unused codes one app session may hold at once
@@ -108,7 +108,10 @@ export const endPages = mutation({
     if (!userId || !sessionId) throw new ConvexError("Sign in first.");
     const user = await ctx.db.get(userId);
     if (!user || user.role === "guest") throw new ConvexError("Not allowed.");
-    // Works on a handed-over phone too: signing out should always be able to end its pages.
+    // Works on a handed-over phone too: signing out should always be able to end its pages. A hand-over lock on one of
+    // them would go with it: end the whole family instead, as signing out does (Fable re-check L-4).
+    const ties = await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", sessionId)).collect();
+    for (const h of ties) if (h.childSessionId && (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", h.childSessionId!)).first())) { await endSessionFamily(ctx, sessionId); return null; }
     for (const h of await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", sessionId)).collect()) {
       if (h.childSessionId) await endSession(ctx, h.childSessionId);
       await ctx.db.delete(h._id);

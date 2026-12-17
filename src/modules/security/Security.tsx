@@ -133,10 +133,12 @@ export function DevicesCard({ show }: { show: (m: string) => void }) {
     <Card label="Your signed-in devices" head={<SectionHead label="Your signed-in devices" count={st.devices.length || undefined} />}>
       {st.devices.length === 0 ? <p className="wp-small secondary team-pad">This list fills in as you sign in.</p>
         : st.devices.map((d) => (
-          <ListRow key={d.sessionId} lead={{ icon: /iPhone|Android|iPad/.test(d.label) ? "phone" : "globe" }} title={d.label} meta={d.current ? "Now" : `Last seen ${ago(d.lastSeen)}`}
+          <ListRow key={d.sessionId} lead={{ icon: /iPhone|Android|iPad/.test(d.label) ? "phone" : "globe" }} title={d.label}
+            meta={d.current ? "Now" : d.unnamed ? `Signed in ${ago(d.lastSeen)}` : `Last seen ${ago(d.lastSeen)}`}
             chip={d.current ? <StatusChip tone="success">This device</StatusChip> : undefined}
-            action={d.current ? undefined : <Button size="sm" onClick={() => void go(d.sessionId, d.label)}>Sign out</Button>} />
+            action={d.current || d.family ? undefined : <Button size="sm" onClick={() => void go(d.sessionId, d.label)}>Sign out</Button>} />
         ))}
+      {st.more ? <p className="wp-small secondary team-pad">There are more sign-ins than this list shows. Changing your password signs every other device out.</p> : null}
       {confirmNode}
     </Card>
   );
@@ -170,8 +172,14 @@ function deviceKey(): string {
       localStorage.setItem("wr.device", k);
     }
     return k;
-  } catch { return "nostorage00000000"; }
+  } catch {
+    // No storage (blocked or private): a key of its own for this page load, marked so the server never takes it for a
+    // browser it has seen before (Fable review L4: a shared fixed key made every such browser "known").
+    if (!loadKey) { const b = new Uint8Array(12); crypto.getRandomValues(b); loadKey = "nostorage" + Array.from(b, (x) => (x % 36).toString(36)).join(""); }
+    return loadKey;
+  }
 }
+let loadKey = "";
 
 /** Once per page load, signed in: tells the server which browser this session is (Settings › Security's list, email 47). */
 export function useDeviceCheckIn(signedIn: boolean) {
