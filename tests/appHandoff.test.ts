@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T25.
+// page it opened when it signs out. AH-T1..AH-T26.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -417,6 +417,22 @@ describe("pages the app opens are one device", () => {
     expect(await mailsIn(t)).toBe(1);
     const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
     expect(rows.map((r) => r.label).sort()).toEqual(["Chrome on Mac", "iPhone app · Heston's iPhone"]);
+    // Renamed once only, and the phone is known when it signs in again: no second email.
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "Something else", app: true });
+    expect((await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", o.app)).unique()))?.label).toBe("iPhone app · Heston's iPhone");
+    const again = await t.run(async (ctx) => `${o.u}|${await ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 })}`);
+    await t.withIdentity({ subject: again }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Heston's iPhone", app: true });
+    expect(await mailsIn(t)).toBe(1);
+  });
+
+  test("AH-T26: a flagged check-in with another key doesn't turn a browser's row into the app; its pages are still announced (Fable L1)", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    await t.withIdentity({ subject: o.deskSub }).mutation(api.security.seenDevice, { deviceKey: "made-up-key-000000001", label: "x", app: true });
+    const desk = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", o.desk)).unique());
+    expect(desk?.app).toBeUndefined();
+    await page(t, { u: o.u, sub: o.deskSub }, 0);
+    expect(await mailsIn(t)).toBe(1);
   });
 
   test("AH-T25: a page saying it is the app gets no app row of its own; a browser root without the flag still has its pages announced", async () => {

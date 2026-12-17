@@ -293,12 +293,14 @@ export const seenDevice = mutation({
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
     if (here) {
-      const patch: { lastSeen?: number; app?: true; label?: string } = {};
+      const patch: { lastSeen?: number; app?: true; label?: string; deviceKey?: string } = {};
       if (now - here.lastSeen > 60_000) patch.lastSeen = now;
-      // An app that checked in before it said so (an older build), now marked; never from one of its own pages.
-      if (app && !here.app && !(await familyOf(ctx, sessionId)).isPage) patch.app = true;
-      // A page checked in first and named the row after its browser: the app's own name is the better one.
-      if (app && here.deviceKey === `app:${sessionId}` && here.label !== lbl) patch.label = lbl;
+      // An app that checked in before it said so (an older build), now marked; never from one of its own pages, and only
+      // with the same device key it checked in with (Fable review L1: a stolen session alone doesn't know it).
+      if (app && !here.app && here.deviceKey === deviceKey && !(await familyOf(ctx, sessionId)).isPage) patch.app = true;
+      // A page checked in first and named the row after its browser: the app's own name and key take its place, once
+      // (Fable review L2: the phone is then known when it signs in again).
+      if (app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: true });
       if (Object.keys(patch).length) await ctx.db.patch(here._id, patch);
       return null;
     }
