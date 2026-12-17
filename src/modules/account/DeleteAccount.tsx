@@ -107,7 +107,9 @@ function DeleteAccountBody() {
       // The done page acts only with this marker (an outside link to it does nothing). A browser that refuses storage
       // still deletes; its done page then can't name the email.
       try { sessionStorage.setItem(DONE_KEY, JSON.stringify({ email: p.email, businesses: p.businesses })); } catch { /* storage refused */ }
-      location.replace(sessionStorage.getItem(DONE_KEY) ? DONE_PATH : `${DONE_PATH}?done=1`); // a fresh page: this login is gone
+      let kept = false;
+      try { kept = !!sessionStorage.getItem(DONE_KEY); } catch { /* storage refused */ }
+      location.replace(kept ? DONE_PATH : `${DONE_PATH}?done=1`); // a fresh page: this login is gone
     } catch (e) { setErr(errText(e)); setBusy(false); }
   };
   return (

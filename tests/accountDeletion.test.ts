@@ -425,6 +425,13 @@ describe("Delete my account", () => {
         view: await ctx.db.insert("views", { businessId: w.A, videoId, versionId, shareId: share._id, session: "s1", kind: "client", who: "Maya Brooks", whoKey: `${share._id}:u:${maya}`, startedAt: 1, lastAt: 2, watchedSec: 3, maxSec: 3, lengthSec: 30, completed: false }),
         log: await ctx.db.insert("emailLog", { key: "invoice-sent:1", kind: "invoice", to: "maya@harbor.example", at: 1 }),
         joLog: await ctx.db.insert("emailLog", { key: "invoice-sent:2", kind: "invoice", to: "jo@harbor.example", at: 1 }),
+        keyLog: await ctx.db.insert("emailLog", { key: "msg44:t1:maya@harbor.example:5", kind: "msg", to: "maya@harbor.example", at: 1 }),
+        noteLine: await (async () => {
+          const n = (await ctx.db.query("notes").collect()).find((x) => x.authorId === maya)!;
+          await ctx.db.patch(n._id, { shareId: share._id }); // left through the link (an older line has no whoKey)
+          return ctx.db.insert("shareActivity", { businessId: w.A, shareId: share._id, kind: "note", who: "Maya Brooks · maya@harbor.example", videoId, noteId: n._id, at: 2 });
+        })(),
+        brief: await ctx.db.insert("briefs", { businessId: w.A, projectId: w.p, questions: [], answers: {}, step: 1, status: "submitted", submittedBy: "maya@harbor.example", updatedBy: "maya@harbor.example", submits: 1, history: [{ at: 1, text: "Sent back by maya@harbor.example" }, { at: 2, text: "Sent to the client" }], createdAt: 0, updatedAt: 1 }),
       };
     });
     await del(w.maya);
@@ -432,7 +439,12 @@ describe("Delete my account", () => {
     const after = await w.t.run(async (ctx) => ({
       dl: await ctx.db.get(ids.dl), act: await ctx.db.get(ids.act), view: await ctx.db.get(ids.view),
       logs: await ctx.db.query("emailLog").collect(),
+      noteLine: await ctx.db.get(ids.noteLine), brief: await ctx.db.get(ids.brief),
     }));
+    expect(after.noteLine?.who).toBe("Former client"); // re-check M1: the link's "left a note" line
+    expect(after.logs.find((l) => l._id === ids.keyLog)).toMatchObject({ to: "", key: "msg44:t1:former:5" }); // re-check M4
+    expect(after.brief).toMatchObject({ history: [{ at: 1, text: "Sent back by Former client" }, { at: 2, text: "Sent to the client" }] }); // re-check M5
+    expect([after.brief?.submittedBy, after.brief?.updatedBy]).toEqual([undefined, undefined]);
     for (const r of [after.dl, after.act, after.view]) { expect(r?.who).toBe("Former client"); expect(JSON.stringify(r)).not.toContain(String(maya)); }
     expect(after.logs.filter((l) => l.to === "maya@harbor.example")).toEqual([]);
     expect(after.logs.find((l) => l._id === ids.joLog)?.to).toBe("jo@harbor.example");
@@ -451,14 +463,24 @@ describe("Delete my account", () => {
       await ctx.db.insert("vendorBookings", { businessId: w.A, vendorId, projectId: w.p, role: "Editor", start: "2026-12-01", end: "2026-12-05", rate: { cents: 50000, unit: "day" }, status: "accepted", offeredAt: 0, reviewShareId: share, createdAt: 0, updatedAt: 0 });
       const videoId = await ctx.db.insert("videos", { businessId: w.A, projectId: w.p, title: "Cut", createdAt: 0, updatedAt: 0 } as never);
       const versionId = await ctx.db.insert("versions", { businessId: w.A, videoId, number: 1, status: "ready", bunnyGuid: "g-ed", fileName: "cut.mp4", startTimecode: "01:00:00:00", createdAt: 0 } as never);
+      await ctx.db.insert("shareActivity", { businessId: w.A, shareId: share, kind: "opened", who: "Jordan Ellis (guest)", whoKey: "g:gk1", at: 0 });
+      const view = await ctx.db.insert("views", { businessId: w.A, videoId, versionId, shareId: share, session: "s1", kind: "guest", who: "Jordan Ellis (guest)", whoKey: `${share}:g:gk1`, startedAt: 1, lastAt: 2, watchedSec: 3, maxSec: 3, lengthSec: 30, completed: false });
       const note = await ctx.db.insert("notes", { businessId: w.A, versionId, videoId, kind: "general", text: "Fixed the fade", status: "open", authorName: "Jordan Ellis (guest)", guestKey: "gk1", shareId: share, authorKind: "guest", createdAt: 0, updatedAt: 0, visibility: "shared" } as never);
       const reply = await ctx.db.insert("replies", { businessId: w.A, noteId: note, text: "And the title", authorName: "Jordan Ellis (guest)", guestKey: "gk1", authorKind: "guest", createdAt: 1 });
-      return { share, note, reply };
+      // Re-check M3: the editor's reply on the owner's note is theirs; someone else's reply on the editor's note isn't.
+      const hestonNote = await ctx.db.insert("notes", { businessId: w.A, versionId, videoId, kind: "general", text: "Trim 2s", status: "open", authorName: "Heston", authorKind: "owner", createdAt: 0, updatedAt: 0, visibility: "shared" } as never);
+      const onOwner = await ctx.db.insert("replies", { businessId: w.A, noteId: hestonNote, text: "Done", authorName: "Jordan Ellis (guest)", guestKey: "gk1", authorKind: "guest", createdAt: 2 });
+      const other = await ctx.db.insert("replies", { businessId: w.A, noteId: note, text: "Looks good", authorName: "Pat (guest)", guestKey: "gk2", authorKind: "guest", createdAt: 3 });
+      return { share, note, reply, onOwner, other, view };
     });
     await del(as);
-    expect((await w.t.run((ctx) => ctx.db.get(ids.share)))?.offAt).toBeTruthy(); // off in the same call
+    const sh = await w.t.run((ctx) => ctx.db.get(ids.share));
+    expect(sh?.offAt).toBeTruthy(); // off in the same call
+    expect(sh?.token).not.toBe("tok-editor-share-0001"); // and a new token: switching it back on doesn't revive the bookmark
     await settle(w);
-    const after = await w.t.run(async (ctx) => ({ note: await ctx.db.get(ids.note), reply: await ctx.db.get(ids.reply) }));
+    const after = await w.t.run(async (ctx) => ({ note: await ctx.db.get(ids.note), reply: await ctx.db.get(ids.reply), onOwner: await ctx.db.get(ids.onOwner), other: await ctx.db.get(ids.other), view: await ctx.db.get(ids.view) }));
+    expect([after.onOwner?.authorName, after.other?.authorName, after.view?.who]).toEqual(["Former vendor", "Pat (guest)", "Former vendor"]);
+    expect(after.other?.guestKey).toBe("gk2");
     expect([after.note?.authorName, after.reply?.authorName]).toEqual(["Former vendor", "Former vendor"]);
     expect([after.note?.guestKey, after.reply?.guestKey]).toEqual([undefined, undefined]);
   });
@@ -540,9 +562,45 @@ describe("Delete my account", () => {
     expect(mails.map((m) => m.to)).toEqual(["maya@harbor.example"]); // the second try went
     expect((await w.t.run((ctx) => ctx.db.get(id)))?.email).toBeUndefined();
     // Replay (after a restore): Jo's login is deleted again without telling the business twice.
-    expect(await w.t.mutation(internal.accountDeletion.replay, { userIds: [(await w.t.run(async (ctx) => (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "jo@harbor.example")).first())!._id))] })).toMatchObject({});
+    const jo = await w.t.run(async (ctx) => (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "jo@harbor.example")).first())!._id);
+    expect(Object.values(await w.t.mutation(internal.accountDeletion.replay, { userIds: [jo] }))).toEqual(["would delete: client login in 1 business(es)"]); // dry run by default
+    expect(await w.jo.query(api.accountDeletion.preview, {})).toMatchObject({ kind: "client" });
+    expect(Object.values(await w.t.mutation(internal.accountDeletion.replay, { userIds: [jo], dryRun: false }))).toEqual(["deleted again"]);
     await settle(w);
     expect(await w.jo.query(api.accountDeletion.preview, {})).toBeNull();
     expect((await w.t.run((ctx) => ctx.db.query("auditLog").collect())).filter((a) => a.who === "Jo")).toEqual([]);
+  });
+
+  test("AD-T24 an address another login used before or holds now: that login's rows stay (re-check M2)", async () => {
+    const w = await world();
+    stub();
+    // Jo used maya@harbor.example before Maya: Jo changed away from it at T1, and Maya signed up with it later.
+    const { joTask, joMsg, mayaMsg } = await w.t.run(async (ctx) => {
+      const t = await thread(ctx as never, w.A, w.p);
+      const joMsg = await ctx.db.insert("messages", { businessId: w.A, threadId: t, side: "client", name: "Jo", email: "maya@harbor.example", text: "Jo, long ago", files: [], createdAt: 1 });
+      const joTask = await ctx.db.insert("tasks", { businessId: w.A, title: "Jo's task", status: "todo", priority: "none", audience: "client", order: 1, assignee: { email: "maya@harbor.example" }, assigneeEmail: "maya@harbor.example", createdAt: 0, updatedAt: 0 } as never);
+      vi.advanceTimersByTime(1000);
+      const jo = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "jo@harbor.example")).first())!;
+      await ctx.db.patch(jo._id, { pastEmails: [{ email: "maya@harbor.example", from: 0, until: Date.now() }] });
+      vi.advanceTimersByTime(1000);
+      const mayaMsg = await ctx.db.insert("messages", { businessId: w.A, threadId: t, side: "client", name: "Maya Brooks", email: "maya@harbor.example", text: "Maya", files: [], createdAt: 2 });
+      return { joTask, joMsg, mayaMsg };
+    });
+    // And Sam holds Maya's old address now (Maya changed away from it; Sam took it): Sam's invite and link place stay.
+    await w.t.run(async (ctx) => {
+      const maya = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "maya@harbor.example")).first())!;
+      await ctx.db.patch(maya._id, { pastEmails: [{ email: "sam@elsewhere.example", from: 0, until: Date.now() - 500 }] });
+    });
+    const samBefore = await w.t.run((ctx) => ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "sam@elsewhere.example")).collect());
+    await del(w.maya);
+    await settle(w);
+    const after = await w.t.run(async (ctx) => ({
+      joMsg: await ctx.db.get(joMsg), mayaMsg: await ctx.db.get(mayaMsg), joTask: await ctx.db.get(joTask),
+      sam: await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "sam@elsewhere.example")).collect(),
+    }));
+    expect([after.joMsg?.name, after.mayaMsg?.name]).toEqual(["Jo", "Former client"]);
+    expect(after.joTask?.assigneeEmail).toBe("maya@harbor.example");
+    expect(after.sam).toEqual(samBefore);
+    expect(await w.sam.query(api.accountDeletion.preview, {})).toMatchObject({ kind: "client" });
   });
 });

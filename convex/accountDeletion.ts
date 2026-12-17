@@ -51,7 +51,7 @@ export const CONFIRM_WORD = "DELETE";
 
 type Ctx = QueryCtx | MutationCtx;
 type Blocked = "onlyOwner" | "admin" | "demo" | "scheduled" | null;
-type Mail = { e: string; until: number };
+type Mail = { e: string; from: number; until: number; held?: boolean }; // held: another login has this address now
 type Role = { b: Id<"businesses">; kind: FormerKind };
 type Facts = {
   userId: Id<"users">; email: string; emails: Mail[]; name: string; kind: FormerKind; label: string; blocked: Blocked;
@@ -77,8 +77,11 @@ async function factsFor(ctx: Ctx, user: Doc<"users">, viewerKind?: string): Prom
   const email = lower(user.email);
   if (!email || user.role === "guest") return null;
   const now = Date.now();
-  const past = ((user as { pastEmails?: Array<{ email: string; until: number }> }).pastEmails ?? []).map((p) => ({ e: lower(p.email), until: p.until }));
-  const emails: Mail[] = [{ e: email, until: now }, ...past.filter((p) => p.e && p.e !== email)];
+  // Re-check M2 (Dec 17): each address counts only for the time it was theirs (from the change that gave it to them until
+  // the change that took it away), so another login that used the same address before or after keeps its rows.
+  const past = ((user as { pastEmails?: Array<{ email: string; from?: number; until: number }> }).pastEmails ?? []).map((p) => ({ e: lower(p.email), from: p.from ?? 0, until: p.until }));
+  const lastChange = past.reduce((m, p) => Math.max(m, p.until), 0);
+  const emails: Mail[] = [{ e: email, from: lastChange, until: now }, ...past.filter((p) => p.e && p.e !== email)];
   // Memberships move with an email change (same transaction), so the current email and the login id find them all.
   const byId = new Map<string, Doc<"memberships">>();
   for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()) byId.set(m._id, m);
@@ -157,7 +160,14 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   const { userId } = f;
   const now = Date.now();
   const inScope = (b: Id<"businesses"> | undefined | null) => !!b && f.scope.includes(b);
-  const theirs = (row: { email: string; businessId?: Id<"businesses"> | null; _creationTime: number }, until: number) => inScope(row.businessId) && row._creationTime <= until;
+  // Another login that used the same address before them (it's in that login's past addresses), or holds it now, keeps
+  // its own rows: the window starts after the other login's time with it, and a held past address opens no lock-out.
+  const others = (await ctx.db.query("users").collect()).filter((u) => u._id !== userId); // a few hundred logins: fine to read whole
+  for (const x of f.emails) {
+    for (const u of others) for (const p of u.pastEmails ?? []) if (lower(p.email) === x.e && p.until > x.from && p.until <= x.until) x.from = p.until;
+    x.held = x.e !== f.email && (others.some((u) => lower(u.email) === x.e) || (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", x.e)).collect()).some((m) => !m.revokedAt));
+  }
+  const theirs = (row: { businessId?: Id<"businesses"> | null; _creationTime: number }, x: Mail) => inScope(row.businessId) && row._creationTime >= x.from && row._creationTime <= x.until;
 
   // 1. Sign-in: the password account (its codes and try counters), every session and its refresh tokens.
   for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", userId)).collect()) {
@@ -178,35 +188,46 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   for (const r of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", f.email)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   const shares: Array<Id<"shares">> = [];
-  for (const { e, until } of f.emails) {
+  for (const x of f.emails) {
+    if (x.held) continue; // moveContacts may have carried the other login's own invites and records onto it
+    const e = x.e;
+    // Invites and records are made before the login exists (the invite itself), so they count from the start.
     for (const t of ["invites", "teamInvites", "shareMembers", "canvasPeople"] as const)
-      for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", e)).collect()) if (theirs(r, until)) await ctx.db.delete(r._id);
+      for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", e)).collect()) if (theirs(r, { ...x, from: 0 })) await ctx.db.delete(r._id);
     for (const r of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", e)).collect()) {
-      if (!theirs(r, until)) continue;
+      if (!theirs(r, { ...x, from: 0 })) continue;
       if (r.invitedAt || r.joinedAt || r.inviteExpiresAt) await ctx.db.patch(r._id, { invitedAt: undefined, inviteExpiresAt: undefined, joinedAt: undefined });
       // A booked editor's Review link (vendorPortal editorShare) goes off, as when the vendor is archived (vendors.ts endAccess).
       for (const k of await ctx.db.query("vendorBookings").withIndex("by_vendor", (q) => q.eq("vendorId", r._id)).collect()) {
         if (!k.reviewShareId) continue;
         shares.push(k.reviewShareId);
         const sh = await ctx.db.get(k.reviewShareId);
-        if (sh && !sh.offAt) await ctx.db.patch(sh._id, { offAt: now });
+        // Off, and a new token, so switching it back on never revives the former vendor's bookmark (re-check L8).
+        if (sh) await ctx.db.patch(sh._id, { offAt: sh.offAt ?? now, token: `x${token()}${token()}` });
       }
     }
     // Call-sheet passes in their businesses are locked (a deleted login would otherwise let an old link sign in as a guest).
     for (const r of await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", e)).collect())
-      if (inScope(r.businessId) && r._creationTime <= until && !r.lockedAt) await ctx.db.patch(r._id, { lockedAt: now, codeHash: undefined, codeExpiresAt: undefined });
+      if (inScope(r.businessId) && r._creationTime <= x.until && !r.lockedAt) await ctx.db.patch(r._id, { lockedAt: now, codeHash: undefined, codeExpiresAt: undefined });
     // A platform invite to start a business, not yet used.
     for (const r of await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", e)).collect())
-      if (!r.acceptedAt && !r.revokedAt && r._creationTime <= until) await ctx.db.patch(r._id, { revokedAt: now });
+      if (!r.acceptedAt && !r.revokedAt && r._creationTime <= x.until) await ctx.db.patch(r._id, { revokedAt: now });
   }
   // 4. The login itself: name, email, phone and picture go now (with no email it is nobody everywhere); the row goes last.
   await ctx.db.patch(userId, { name: undefined, email: undefined, phone: undefined, image: undefined, emailVerificationTime: undefined, phoneVerificationTime: undefined, tools: undefined, pastEmails: undefined } as never);
 
+  // The browsers that used a booked editor's link (its link activity and viewing rows): notes, replies and history left
+  // through it with those browser keys are the editor's (re-check M3).
+  const guestKeys = new Set<string>();
+  for (const sh of new Set(shares)) {
+    for (const r of await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", sh)).collect()) if (r.whoKey?.startsWith("g:") && r.whoKey.length > 2) guestKeys.add(r.whoKey.slice(2));
+    for (const r of await ctx.db.query("views").withIndex("by_share", (q) => q.eq("shareId", sh)).collect()) { const k = r.whoKey.split(":g:")[1]; if (k && k !== "anon") guestKeys.add(k); }
+  }
   const run = token();
   const id = await ctx.db.insert("accountDeletions", {
     at: now, kind: f.kind, businesses: f.businesses.map((b) => b._id), scope: f.scope, roles: f.roles, shares: [...new Set(shares)],
-    status: "running", step: "scan", tableIndex: 0, cursor: null, heartbeat: now, attempts: 1, run,
-    userId, email: f.email, emails: f.emails.map((x) => ({ email: x.e, until: x.until })), name: f.name, counts: {},
+    guestKeys: [...guestKeys].slice(0, 200), status: "running", step: "scan", tableIndex: 0, cursor: null, heartbeat: now, attempts: 1, run,
+    userId, email: f.email, emails: f.emails.map((x) => ({ email: x.e, from: x.from, until: x.until, ...(x.held ? { held: true } : {}) })), name: f.name, counts: {},
   });
   // AD-D4: each business they were in hears about it (bell and Activity). The line keeps their name, like the contact record.
   if (notify) for (const b of f.businesses) {
@@ -239,14 +260,16 @@ export const deleteMine = rawMutation({
 /** After a restore from a backup older than some deletions: the deletions' login ids (saved from the live accountDeletions
  *  table before the restore, docs/BACKUPS.md) are deleted again. A login that isn't back, or is blocked, is skipped. */
 export const replay = internalMutation({
-  args: { userIds: v.array(v.id("users")) },
-  handler: async (ctx, { userIds }) => {
+  args: { userIds: v.array(v.id("users")), dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { userIds, dryRun }) => {
+    if (isDemoDeployment()) throw new ConvexError("Not on the demo.");
     const out: Record<string, string> = {};
     for (const id of userIds) {
       const u = await ctx.db.get(id);
       const f = u ? await factsFor(ctx as unknown as QueryCtx, u) : null;
       if (!f) { out[id] = "not back"; continue; }
-      if (f.blocked && f.blocked !== "demo") { out[id] = `skipped: ${f.blocked}`; continue; }
+      if (f.blocked) { out[id] = `skipped: ${f.blocked}`; continue; }
+      if (dryRun !== false) { out[id] = `would delete: ${f.kind} login in ${f.businesses.length} business(es)`; continue; } // the default: say only
       await lockOut(ctx as unknown as MutationCtx, f, false);
       out[id] = "deleted again";
     }
@@ -265,12 +288,15 @@ const inScopeRun = (d: Run, b: unknown) => typeof b === "string" && (d.scope ?? 
 function mineByEmail(d: Run, email: unknown, row: { businessId?: unknown; _creationTime: number }) {
   if (typeof email !== "string" || !inScopeRun(d, row.businessId)) return false;
   const e = lower(email);
-  return (d.emails ?? (d.email ? [{ email: d.email, until: d.at }] : [])).some((x) => x.email === e && row._creationTime <= Math.min(x.until, d.at));
+  return (d.emails ?? (d.email ? [{ email: d.email, until: d.at }] : [])).some((x) => x.email === e && row._creationTime >= ((x as { from?: number }).from ?? 0) && row._creationTime <= Math.min(x.until, d.at));
 }
 
 async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[number]) {
   const uid = d.userId!, name = d.name ?? "", at = d.at;
   const sharesOff = new Set((d.shares ?? []).map(String));
+  const keys = new Set(d.guestKeys ?? []);
+  const viaLink = (row: Record<string, unknown>) => !row.authorId && inScopeRun(d, row.businessId) && (row._creationTime as number) <= at
+    && ((typeof row.guestKey === "string" && keys.has(row.guestKey)) || (typeof row.shareId === "string" && sharesOff.has(row.shareId) && !row.guestKey));
   const q = table === "emailLog"
     ? ctx.db.query("emailLog").withIndex("by_at", (x) => x.lte("at", at))
     : ctx.db.query(table as "notes");
@@ -282,18 +308,16 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
     const id = row._id as never;
     if (table === "notes") {
       // Theirs by login, or left through a booked editor's Review link of theirs (a guest note with no login on it).
-      const viaShare = !row.authorId && typeof row.shareId === "string" && sharesOff.has(row.shareId) && row._creationTime <= at;
-      if (row.authorId === uid || viaShare) {
+      if (row.authorId === uid || viaLink(row)) {
         const kind = (row.authorKind as string | undefined) ?? (row.shareId || row.guestKey ? (row.authorId ? "client" : "guest") : "owner");
         await ctx.db.patch(id, { authorName: former(row), authorId: undefined, guestKey: undefined, authorKind: kind } as never); n++;
+        // Re-check M1: the link's "left a note" line names them too.
+        if (typeof row.shareId === "string")
+          for (const a of await ctx.db.query("shareActivity").withIndex("by_share", (q) => q.eq("shareId", row.shareId as Id<"shares">)).collect())
+            if (a.noteId === row._id && a.who !== former(row)) await ctx.db.patch(a._id, { who: former(row), whoKey: `former:${d._id}` });
       }
     } else if (table === "replies") {
-      let viaShare = false;
-      if (!row.authorId && row.guestKey && sharesOff.size && row._creationTime <= at) {
-        const note = await ctx.db.get(row.noteId as Id<"notes">);
-        viaShare = !!note?.shareId && sharesOff.has(note.shareId);
-      }
-      if (row.authorId === uid || viaShare) {
+      if (row.authorId === uid || viaLink(row)) {
         const kind = (row.authorKind as string | undefined) ?? (row.guestKey ? "guest" : "owner");
         await ctx.db.patch(id, { authorName: former(row), authorId: undefined, guestKey: undefined, authorKind: kind } as never); n++;
       }
@@ -312,7 +336,7 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
     } else if (table === "msgReads") {
       if (mineByEmail(d, row.who, row as never)) { await ctx.db.delete(id); n++; }
       // The business's own side reads as one; a team member's name on it is replaced.
-      else if (row.who === "owner" && name && row.name === name && inScopeRun(d, row.businessId) && ["team", "owner"].includes(kindInRun(d, row.businessId))) { await ctx.db.patch(id, { name: former(row) } as never); n++; }
+      else if (row.who === "owner" && name && row.name === name && (row.readAt as number) <= at && inScopeRun(d, row.businessId) && ["team", "owner"].includes(kindInRun(d, row.businessId))) { await ctx.db.patch(id, { name: former(row) } as never); n++; }
     } else if (table === "opens") { if (row.userId === uid) { await ctx.db.delete(id); n++; } }
     else if (table === "auditLog") {
       if (row.userId === uid) {
@@ -323,14 +347,23 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
     } else if (table === "fileOwners") { if (row.userId === uid) { await ctx.db.patch(id, { userId: undefined } as never); n++; } }
     else if (table === "shots") { const done = row.done as { userId?: string } | undefined; if (done?.userId === uid) { await ctx.db.patch(id, { done: { ...done, name: former(row), initials: "F", userId: undefined } } as never); n++; } }
     else if (table === "downloads" || table === "shareActivity") {
-      if (row.whoKey === `u:${uid}`) { await ctx.db.patch(id, { who: former(row), whoKey: `former:${d._id}` } as never); n++; }
+      const k = typeof row.whoKey === "string" && row.whoKey.startsWith("g:") ? row.whoKey.slice(2) : "";
+      if (row.whoKey === `u:${uid}` || (k && keys.has(k) && inScopeRun(d, row.businessId) && row._creationTime <= at)) { await ctx.db.patch(id, { who: former(row), whoKey: `former:${d._id}` } as never); n++; }
     } else if (table === "views") {
-      if (typeof row.whoKey === "string" && row.whoKey.endsWith(`:u:${uid}`)) { await ctx.db.patch(id, { who: former(row), whoKey: row.whoKey.replace(`:u:${uid}`, `:former:${d._id}`) } as never); n++; }
+      const k = typeof row.whoKey === "string" ? row.whoKey.split(":g:")[1] : undefined;
+      if (typeof row.whoKey === "string" && (row.whoKey.endsWith(`:u:${uid}`) || (k && keys.has(k) && inScopeRun(d, row.businessId) && row._creationTime <= at)))
+        { await ctx.db.patch(id, { who: former(row), whoKey: row.whoKey.replace(`:u:${uid}`, `:former:${d._id}`).replace(`:g:${k}`, `:former:${d._id}`) } as never); n++; }
     } else if (table === "briefs") {
       const patch: Record<string, undefined> = {};
       if (mineByEmail(d, row.submittedBy, row as never)) patch.submittedBy = undefined;
       if (mineByEmail(d, row.updatedBy, row as never)) patch.updatedBy = undefined;
-      if (Object.keys(patch).length) { await ctx.db.patch(id, patch as never); n++; }
+      // Re-check M5: "Sent back by <email>" lines in its history.
+      const addrs = (d.emails ?? []).map((x) => x.email).filter(Boolean);
+      const hist = row.history as Array<{ at: number; text: string }>;
+      const scrub = (t: string) => addrs.reduce((acc, a) => acc.split(a).join(former(row)), t);
+      const newHist = inScopeRun(d, row.businessId) ? hist.map((h) => ({ ...h, text: scrub(h.text) })) : hist;
+      const histChanged = newHist.some((h, i) => h.text !== hist[i].text);
+      if (Object.keys(patch).length || histChanged) { await ctx.db.patch(id, { ...patch, ...(histChanged ? { history: newHist } : {}) } as never); n++; }
     } else if (table === "deliveryLinks") {
       if (mineByEmail(d, row.by, row as never)) { await ctx.db.patch(id, { by: "", on: false } as never); n++; }
     } else if (table === "fileRequests") {
@@ -338,8 +371,15 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       const mine = (f: { by: string; at: number }) => mineByEmail(d, f.by, { businessId: row.businessId, _creationTime: f.at });
       if (files.some(mine)) { await ctx.db.patch(id, { files: files.map((f) => (mine(f) ? { ...f, by: "" } : f)) } as never); n++; }
     } else if (table === "emailLog") {
+      // Re-check M4: the address is also inside some keys ("msg44:<thread>:<email>:<time>"). A past address nobody else has
+      // now counts up to the deletion (the "email changed" notice went to it just after the change).
       const e = lower(row.to as string);
-      if (e && (d.emails ?? []).some((x) => x.email === e && row._creationTime <= x.until)) { await ctx.db.patch(id, { to: "" } as never); n++; }
+      const hit = (d.emails ?? []).find((x) => x.email && (x.email === e || String(row.key).includes(x.email))
+        && row._creationTime >= ((x as { from?: number }).from ?? 0) && row._creationTime <= ((x as { held?: boolean }).held ? x.until : at));
+      if (hit) {
+        const key = (d.emails ?? []).reduce((k, x) => (x.email ? k.split(x.email).join("former") : k), String(row.key));
+        await ctx.db.patch(id, { to: "", key } as never); n++;
+      }
     }
   }
   return { n, cursor: r.continueCursor, done: r.isDone };
@@ -468,7 +508,7 @@ export const restart = internalMutation({
   args: { deletionId: v.id("accountDeletions") },
   handler: async (ctx, { deletionId }) => {
     const d = await ctx.db.get(deletionId);
-    if (!d || d.status !== "failed" || !d.userId) return false;
+    if (!d || d.status !== "failed" || !d.userId || !d.emails) return false; // past 30 days it no longer knows what to match
     const run = token();
     await ctx.db.patch(deletionId, { status: "running", attempts: 1, heartbeat: Date.now(), run, error: undefined });
     await ctx.scheduler.runAfter(0, internal.accountDeletion.step, { deletionId, run });

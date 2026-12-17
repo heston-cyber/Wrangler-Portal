@@ -195,7 +195,8 @@ export const confirmEmailChange = mutation({
     // The login: the user, its password account (the account id is the email) and its memberships, all in this transaction.
     // Dec 17: the old address is remembered with when it stopped being theirs, so deleting the account later finds rows
     // still under it (moveContacts below runs as its own job) and only those made while it was theirs.
-    const pastEmails = [...((await ctx.db.get(me.userId))?.pastEmails ?? []), { email: old, until: now }].slice(-10);
+    const had = (await ctx.db.get(me.userId))?.pastEmails ?? [];
+    const pastEmails = [...had, { email: old, from: had.reduce((m, p) => Math.max(m, p.until), 0), until: now }].slice(-10);
     await ctx.db.patch(me.userId, { email: next, pastEmails });
     for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", me.userId).eq("provider", "password")).collect()) await ctx.db.patch(a._id, { providerAccountId: next });
     for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(m._id, { email: next });

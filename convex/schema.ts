@@ -28,7 +28,7 @@ export default defineSchema({
     passwordChangedAt: v.optional(v.number()),  // Phase 5e step 2: Settings › Security's "Last changed"
     // Dec 17 (Delete my account review): addresses this login used before an email change, and when each stopped being
     // theirs, so a deletion finds rows still under an old address (and only those made while it was theirs).
-    pastEmails: v.optional(v.array(v.object({ email: v.string(), until: v.number() }))),
+    pastEmails: v.optional(v.array(v.object({ email: v.string(), from: v.optional(v.number()), until: v.number() }))),
   }).index("email", ["email"]).index("phone", ["phone"]),
   // Emails allowed to make a client account. Made by the owner (the Share dialog in C2, or Settings › Clients).
   invites: defineTable({
@@ -2452,7 +2452,8 @@ export default defineSchema({
     // conversation), the booked editors' Review links it had, and the run token (a step of an older run stops).
     scope: v.optional(v.array(v.id("businesses"))),
     roles: v.optional(v.array(v.object({ b: v.id("businesses"), kind: v.union(v.literal("client"), v.literal("vendor"), v.literal("team"), v.literal("owner")) }))),
-    emails: v.optional(v.array(v.object({ email: v.string(), until: v.number() }))),
+    emails: v.optional(v.array(v.object({ email: v.string(), from: v.optional(v.number()), until: v.number(), held: v.optional(v.boolean()) }))),
+    guestKeys: v.optional(v.array(v.string())),  // browsers that used a booked editor's link of theirs
     name: v.optional(v.string()),
     shares: v.optional(v.array(v.id("shares"))),
     run: v.optional(v.string()),
