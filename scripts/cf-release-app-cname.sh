@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# H4 cutover (Dec 16): Cloudflare won't put a Worker custom domain on a hostname that still has its own DNS record
+# ("already has externally managed DNS records", code 100117; wrangler's override doesn't cover it). So, only while
+# infra/cloudflare-app/wrangler.toml asks for app.wranglerportal.com, this removes the one old record that stands in the
+# way: CNAME app -> heston-cyber.github.io. Deploy runs it right before `wrangler deploy` adds the custom domain, so app.
+# is without a record for a few seconds. Anything else on app. is left alone. The way back re-adds the record
+# (.github/workflows/hosting-way-back.yml). Needs CLOUDFLARE_API_TOKEN with DNS edit on wranglerportal.com.
+set -euo pipefail
+grep -q 'pattern = "app.wranglerportal.com", custom_domain = true' infra/cloudflare-app/wrangler.toml || { echo "app. is not on the Worker: nothing to release"; exit 0; }
+api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
+zone="$(api "https://api.cloudflare.com/client/v4/zones?name=wranglerportal.com" | jq -r '.result[0].id // empty')"
+[ -n "$zone" ] || { echo "::error::Couldn't find the wranglerportal.com zone with this token."; exit 1; }
+ids="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com" | jq -r '.result[] | select(.content == "heston-cyber.github.io") | .id')"
+if [ -z "$ids" ]; then echo "no CNAME app -> heston-cyber.github.io: nothing to release"; exit 0; fi
+for id in $ids; do
+  out="$(api -X DELETE "https://api.cloudflare.com/client/v4/zones/$zone/dns_records/$id")"
+  [ "$(printf '%s' "$out" | jq -r .success)" = true ] || { echo "::error::Couldn't remove the app CNAME: $(printf '%s' "$out" | jq -c .errors)"; exit 1; }
+  echo "removed CNAME app -> heston-cyber.github.io (the Worker's custom domain takes its place next)"
+done

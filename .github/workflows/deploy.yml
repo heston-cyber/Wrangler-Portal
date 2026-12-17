@@ -106,8 +106,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          (cd infra/cloudflare-app && npx --yes wrangler@4 deploy)
-          (cd infra/cloudflare-sign && npx --yes wrangler@4 deploy)
+          # Each part runs even if one before it failed; the step fails if any did.
+          set +e
+          bash scripts/cf-release-app-cname.sh; r0=$?  # cutover: frees app. for the Worker's custom domain (no-op afterwards)
+          (cd infra/cloudflare-app && npx --yes wrangler@4 deploy); r1=$?
+          (cd infra/cloudflare-sign && npx --yes wrangler@4 deploy); r2=$?
+          echo "release app CNAME: $r0 · app Worker: $r1 · signing Worker: $r2"
+          [ "$r0" = 0 ] && [ "$r1" = 0 ] && [ "$r2" = 0 ]
 
   deploy:
     needs: build
