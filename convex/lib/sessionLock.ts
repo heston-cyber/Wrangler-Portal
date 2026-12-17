@@ -69,6 +69,9 @@ export async function endSessionFamily(ctx: MutationCtx, sessionId: Id<"authSess
 /** End one page the app (or a browser) opened, and only it: its session, refresh tokens, devices-list row and its tie to
  *  the session that opened it (Fable review L3, Dec 17). That session and its other pages carry on. */
 export async function endPage(ctx: MutationCtx, pageId: Id<"authSessions">) {
+  // A hand-over lock on the page itself would go with its tie and free the rest of the family: end them all instead
+  // (Fable L-A; today locks sit on the app's own session).
+  if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", pageId)).first()) return await endSessionFamily(ctx, pageId);
   for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", pageId)).collect()) await ctx.db.delete(t._id);
   if (await ctx.db.get(pageId)) await ctx.db.delete(pageId);
   for (const d of await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", pageId)).collect()) await ctx.db.delete(d._id);
