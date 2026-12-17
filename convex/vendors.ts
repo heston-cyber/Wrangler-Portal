@@ -23,6 +23,9 @@ import type { Rates } from "./lib/estimate";
 import { ratesOf } from "./crm";
 import { todayCentral } from "./lib/bookings";
 import { paidAmount, paidDay } from "./lib/bookingRows";
+import { cleanBlocks, MAX_PICTURE_BYTES, PICTURE_TYPES, vendorPicture } from "./lib/profiles";
+import { claimUpload, deleteFile } from "./lib/fileOwners";
+import { noteBlocksV } from "./schema";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
 const clip = (s: string | undefined, n: number) => (s ?? "").trim().slice(0, n);
@@ -104,7 +107,7 @@ export const list = query({
     const pay = seesVendorPay(await requireAll(ctx, "production"));
     const rows = (await ctx.db.query("vendors").collect()).filter((x) => !x.archivedAt).sort((a, b) => a.name.localeCompare(b.name));
     const out = [];
-    for (const x of rows) out.push({ _id: x._id, name: x.name, roles: x.roles, basedIn: x.basedIn ?? null, portal: status(x), w9: !!x.w9, paidThisYearCents: pay ? (await totalsOf(ctx, x._id)).paidThisYearCents : null });
+    for (const x of rows) out.push({ _id: x._id, name: x.name, picture: await vendorPicture(ctx, x), roles: x.roles, basedIn: x.basedIn ?? null, portal: status(x), w9: !!x.w9, paidThisYearCents: pay ? (await totalsOf(ctx, x._id)).paidThisYearCents : null });
     return out;
   },
 });
@@ -123,7 +126,7 @@ export const get = query({
     const { payout: _payout, w9, payMethod, rates: theirRates, ...rest } = x;
     void _payout;
     return {
-      ...rest, portal: status(x),
+      ...rest, portal: status(x), picture: await vendorPicture(ctx, x), about: x.about ?? [], // Dec 17: picture + About
       // Phase 7 security review (L2): the file's name (which a vendor types) only for Vendor payments; others see "W-9".
       w9: w9 ? { name: pay ? w9.name : "W-9", uploadedAt: w9.uploadedAt, canOpen: pay } : null, // opened through w9Link (second 5e review)
       payMethod: pay ? payMethod : undefined,
@@ -291,5 +294,59 @@ export const mailInvite = internalAction({
     const d = await ctx.runQuery(internal.vendors.inviteData, { vendorId });
     if (!d) return;
     await deliverOnce(ctx, `vendor-invite:${vendorId}:${at}`, "vendor_invite", d.email, vendorInviteMail(d.brand, { name: d.name, email: d.email, hasAccount: d.hasAccount, vendorElsewhere: d.vendorElsewhere, roles: d.roles, businessId: d.businessId, until: d.until }), d.brand.replyTo);
+  },
+});
+
+// ---------- Dec 17 (Heston): a vendor's picture (logo or photo) and About ----------
+export const pictureUploadUrl = mutation({
+  args: { vendorId: v.id("vendors") },
+  handler: async (ctx, { vendorId }) => {
+    await ownerBiz(ctx);
+    if (!(await ctx.db.get(vendorId))) throw new ConvexError("That vendor isn't here.");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** After the browser uploads: a PNG, JPG, WebP or SVG up to 5 MB, this business's own fresh upload. A refused file is
+ *  deleted and the reason returned (not thrown, so the delete isn't rolled back). The old picture is deleted. */
+export const setPicture = mutation({
+  args: { vendorId: v.id("vendors"), storageId: v.id("_storage") },
+  handler: async (ctx, a) => {
+    const b = await ownerBiz(ctx);
+    const x = await ctx.db.get(a.vendorId);
+    if (!x) throw new ConvexError("That vendor isn't here.");
+    if (!(await claimUpload(ctx, a.storageId, b._id, "vendorPicture")).fresh) return { error: "The file didn't upload. Try again." };
+    const meta = await ctx.db.system.get(a.storageId);
+    const refuse = async (msg: string) => { await deleteFile(ctx, a.storageId, b._id); return { error: msg }; };
+    if (!meta) return refuse("The file didn't upload. Try again.");
+    if (meta.size > MAX_PICTURE_BYTES) return refuse(`That picture is ${Math.ceil(meta.size / 1024 / 1024)} MB. The limit is 5 MB.`);
+    if (!PICTURE_TYPES.test(meta.contentType ?? "")) return refuse("A picture needs to be a PNG, JPG, WebP or SVG.");
+    if (x.pictureFileId) await deleteFile(ctx, x.pictureFileId, b._id);
+    await ctx.db.patch(x._id, { pictureFileId: a.storageId, updatedAt: Date.now() });
+    return { error: null };
+  },
+});
+
+export const removePicture = mutation({
+  args: { vendorId: v.id("vendors") },
+  handler: async (ctx, { vendorId }) => {
+    const b = await ownerBiz(ctx);
+    const x = await ctx.db.get(vendorId);
+    if (!x) throw new ConvexError("That vendor isn't here.");
+    if (x.pictureFileId) await deleteFile(ctx, x.pictureFileId, b._id);
+    await ctx.db.patch(x._id, { pictureFileId: undefined, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** The owner's description of the vendor, like a project's notes. Never shown to the vendor. */
+export const setAbout = mutation({
+  args: { vendorId: v.id("vendors"), blocks: noteBlocksV },
+  handler: async (ctx, a) => {
+    await ownerBiz(ctx);
+    const x = await ctx.db.get(a.vendorId);
+    if (!x) throw new ConvexError("That vendor isn't here.");
+    await ctx.db.patch(x._id, { about: cleanBlocks(a.blocks), updatedAt: Date.now() });
+    return null;
   },
 });

@@ -110,10 +110,11 @@ export const save = mutation({
 });
 
 export const uploadUrl = mutation({
-  args: { clientId: v.optional(v.id("clients")), kitId: v.optional(v.string()) },
-  handler: async (ctx, { clientId, kitId }) => {
+  args: { clientId: v.optional(v.id("clients")), kitId: v.optional(v.string()), logo: v.optional(v.boolean()) },
+  handler: async (ctx, { clientId, kitId, logo }) => {
     const row = await holder(ctx, clientId, kitId);
-    if (kitOf(row).files.length >= MAX_FILES) throw new ConvexError(`A kit holds up to ${MAX_FILES} files. Remove one first, or link to it instead.`);
+    // Dec 17: a logo replaces the old one, so a full kit can still change it.
+    if (!logo && kitOf(row).files.length >= MAX_FILES) throw new ConvexError(`A kit holds up to ${MAX_FILES} files. Remove one first, or link to it instead.`);
     return await ctx.storage.generateUploadUrl();
   },
 });
@@ -125,7 +126,9 @@ export async function attachFile(ctx: MutationCtx, row: Holder, storageId: Id<"_
   if (!meta) return "The file didn't upload. Try again.";
   const kit = kitOf(row);
   // 5e review (Nov 6): the upload must be this business's own fresh one (claimed now), and only then may a refusal delete it.
-  const biz = ("businessId" in row ? row.businessId : row._id) as Id<"businesses"> | undefined;
+  // Dec 17: a client (or kit) row carries its businessId; one made before tenancy may not, and then the business in
+  // scope owns it (never the row's own id, which isn't a business).
+  const biz = (("businessId" in row && row.businessId) || (ctx.db.normalizeId("businesses", row._id) ?? businessInScope(ctx))) as Id<"businesses"> | undefined;
   if (!(await claimUpload(ctx, storageId, biz ?? null, "brandKit")).fresh) return "The file didn't upload. Try again.";
   const refuse = async (msg: string) => { await deleteFile(ctx, storageId, biz ?? null); return msg; };
   if (meta.size > MAX_FILE_BYTES) return refuse(`That file is ${Math.ceil(meta.size / 1024 / 1024)} MB. The limit is 25 MB; link to big files (like videos) instead.`);
@@ -160,7 +163,7 @@ export const removeFile = mutation({
       if (!kit.files.some((f) => f.fileId === a.fileId)) throw new ConvexError("That file isn't in this kit.");
       await ctx.db.patch(row._id, { brandKit: { ...kit, files: kit.files.filter((f) => f.fileId !== a.fileId) } });
     }
-    await deleteFile(ctx, a.fileId, (("businessId" in row ? row.businessId : row._id) as Id<"businesses"> | undefined) ?? null);
+    await deleteFile(ctx, a.fileId, (("businessId" in row && row.businessId) || (ctx.db.normalizeId("businesses", row._id) ?? businessInScope(ctx))) as Id<"businesses"> | null);
     return null;
   },
 });

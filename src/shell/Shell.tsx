@@ -42,7 +42,7 @@ type Sub = { to: string; label: string; match: (p: string) => boolean; group?: s
 export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean };
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
-export type ClientTree = { _id: string; name: string; projects: { _id: string; label: string }[] }[];
+export type ClientTree = { _id: string; name: string; picture?: string | null; projects: { _id: string; label: string }[] }[];
 export type TreeTab = TreeKind;
 const VIA = "wp.via"; // the project last opened from the Clients tree (this browser tab only): on its pages the tree stays open, not Projects
 const treeVia = () => { try { return sessionStorage.getItem(VIA); } catch { return null; } };
@@ -520,7 +520,7 @@ function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabH
         return (
           <Fragment key={c._id}>
             <div className="wp-stagewrap wp-twrap l1">
-              <a className="wp-sub wp-tclient" aria-current={c._id === clientHere ? "page" : undefined} {...linkProps(`/clients/${c._id}`)} title={c.name}><i className="wp-tbadge" aria-hidden>{initialsOf(c.name)}</i><span>{c.name}</span></a>
+              <a className="wp-sub wp-tclient" aria-current={c._id === clientHere ? "page" : undefined} {...linkProps(`/clients/${c._id}`)} title={c.name}>{c.picture ? <i className="wp-tbadge pic" aria-hidden><img src={c.picture} alt="" loading="lazy" /></i> : <i className="wp-tbadge" aria-hidden>{initialsOf(c.name)}</i>}<span>{c.name}</span></a>
               {c.projects.length > 0 && (
                 <button type="button" className="layer-toggle stage-toggle" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${c.name}'s projects`} onClick={() => fold(c._id, !open)}>
                   <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />

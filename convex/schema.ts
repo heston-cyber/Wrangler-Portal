@@ -10,6 +10,9 @@ const responseV = v.object({
   reason: v.optional(v.string()), at: v.number(), ip: v.optional(v.string()), userAgent: v.optional(v.string()), via: v.optional(v.union(v.literal("email"), v.literal("link"))),
 });
 
+// Notes as lines of text, headings and checklists (a project's notes; since Dec 17 a client's and a vendor's About too).
+export const noteBlocksV = v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) }));
+
 export default defineSchema({
   ...authTables,
   // Client side (C1, Oct 23): the auth users table with a role. Owners are the ALLOWED_EMAILS list (Heston);
@@ -168,7 +171,7 @@ export default defineSchema({
     // D248 step 6 (Dec 14): the project page's line under the title, and its notes (headings, text and checklists).
     // The team's own: never on anything a client, vendor or guest reads.
     description: v.optional(v.string()),
-    notes: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) }))),
+    notes: v.optional(noteBlocksV),
     client: v.optional(v.string()),
     clientId: v.optional(v.id("clients")), // Phase 0.5d step 5: the client's record (kept in step with `client`)
     createdAt: v.number(),
@@ -530,6 +533,7 @@ export default defineSchema({
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
+    about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)
     billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company). Dec 9: the owner edits them too (client page), the address keeps its lines, and a phone
   }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
 
@@ -1124,6 +1128,8 @@ export default defineSchema({
     portfolio: v.optional(v.string()),
     gear: v.optional(v.array(v.string())),
     notes: v.optional(v.string()),
+    pictureFileId: v.optional(v.id("_storage")),         // Dec 17 (Heston): their logo or photo, shown in place of their initials
+    about: v.optional(noteBlocksV),                      // Dec 17: the owner's description of them, like a project's notes (never shown to the vendor)
     invitedAt: v.optional(v.number()),                   // invited to the vendor portal
     inviteExpiresAt: v.optional(v.number()),             // Phase 7 (D134): the invite works 14 days, unless they joined; older invites have none
     joinedAt: v.optional(v.number()),                    // signed in to it

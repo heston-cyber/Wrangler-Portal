@@ -19,6 +19,7 @@ import { bump } from "./lib/rate";
 import { randomToken } from "./lib/hash";
 import { SITE } from "./lib/site";
 import { label } from "./lib/bookingRows";
+import { clientPicture } from "./lib/profiles";
 import { businessOf, postToInbox } from "./lib/inbox";
 import { myProjects, portalPeople } from "./projects";
 import { businessContact } from "./lib/business";
@@ -136,7 +137,8 @@ export const threads = query({
           if (!words.every((w) => hay.includes(w))) continue;
         }
       }
-      out.push({ _id: t._id, kind: t.kind, title: h.title, sub: h.sub, lastAt: t.lastAt, lastText: t.lastText, lastSide: t.lastSide ?? null, unread });
+      const pj = t.projectId ? await ctx.db.get(t.projectId) : null; // Dec 17: the client's logo in place of initials
+      out.push({ _id: t._id, kind: t.kind, title: h.title, sub: h.sub, lastAt: t.lastAt, lastText: t.lastText, lastSide: t.lastSide ?? null, unread, picture: pj?.clientId ? await clientPicture(ctx, await ctx.db.get(pj.clientId)) : null });
     }
     return out;
   },

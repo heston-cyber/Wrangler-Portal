@@ -41,7 +41,7 @@ export function BrandKitEditor({ clientId, kitId, show }: { clientId?: Id<"clien
       if (f.size > kit.limits.bytes) { show(`${f.name} is ${mb(f.size)}. The limit is 25 MB; link to big files (like videos) instead.`); continue; }
       setUploading(f.name);
       try {
-        const url = await uploadUrl(who);
+        const url = await uploadUrl({ ...who, ...(logo ? { logo: true } : {}) });
         const res = await fetch(url, { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
         if (!res.ok) throw new Error("The upload didn't finish. Try again.");
         const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };

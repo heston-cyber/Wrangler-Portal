@@ -8,7 +8,7 @@
 //      the contract on an accepted proposal), clients (Rename, Add a person), activity rows and the tiles
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clickableAt } from "../src/ui/HoverGlow";
+import { clickableAt, glowBox } from "../src/ui/HoverGlow";
 
 const box = (el: Element, w = 120, h = 36) => { (el as HTMLElement).getBoundingClientRect = () => ({ width: w, height: h, left: 0, top: 0, right: w, bottom: h, x: 0, y: 0, toJSON: () => ({}) }); return el; };
 const make = (html: string) => { document.body.innerHTML = html; document.querySelectorAll("*").forEach((e) => box(e)); return (sel: string) => document.querySelector(sel)!; };
@@ -52,6 +52,28 @@ describe("the hover highlight", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce) { .wp-hoverglow { transition: opacity 80ms linear; } }");
     expect(css).toContain("@media (hover: none), (pointer: coarse) { .wp-hoverglow { display: none; } }");
     expect(css).toMatch(/\.wp-hoverglow \{[^}]*pointer-events: none/);
+  });
+});
+
+describe("the highlight's size (Dec 17: Heston, \"the selector boxes all need to be checked to size properly\")", () => {
+  const look = (p: [number, number, number, number], bg = "rgba(0, 0, 0, 0)", bt = 0, bb = 0) =>
+    ({ paddingTop: `${p[0]}px`, paddingRight: `${p[1]}px`, paddingBottom: `${p[2]}px`, paddingLeft: `${p[3]}px`, borderTopWidth: `${bt}px`, borderBottomWidth: `${bb}px`, backgroundColor: bg }) as CSSStyleDeclaration;
+  it("G3 a button with its own background or border keeps its own outline", () => {
+    const r = { left: 10, top: 10, width: 120, height: 34 };
+    expect(glowBox(r, look([0, 14, 0, 14], "rgb(40, 40, 40)"))).toBe(r);
+    expect(glowBox(r, look([0, 14, 0, 14], "rgba(0, 0, 0, 0)", 1, 1))).toBe(r);
+  });
+  it("G4 an underline tab (padding only below, for the underline) is boxed around its words, evenly, clear of the line", () => {
+    // Client page tabs: 20px of words, 12px of room for the 2px underline below.
+    const g = glowBox({ left: 893, top: 324, width: 55, height: 34 }, look([0, 0, 12, 0], "rgba(0, 0, 0, 0)", 0, 2));
+    expect(g).toEqual({ left: 887, top: 320, width: 67, height: 28 });
+    expect(g.top + g.height).toBeLessThan(324 + 34 - 2); // ends above the underline
+  });
+  it("G5 plain words never touch the box's edges; a small icon still gets 24px; a padded row keeps its size", () => {
+    expect(glowBox({ left: 100, top: 50, width: 66, height: 18 }, look([0, 0, 0, 0]))).toEqual({ left: 94, top: 46, width: 78, height: 26 });
+    expect(glowBox({ left: 100, top: 50, width: 16, height: 16 }, look([0, 0, 0, 0]))).toEqual({ left: 94, top: 46, width: 28, height: 24 });
+    const row = { left: 8, top: 100, width: 223, height: 28 };
+    expect(glowBox(row, look([4, 8, 4, 28]))).toEqual({ left: 8, top: 100, width: 223, height: 28 });
   });
 });
 
