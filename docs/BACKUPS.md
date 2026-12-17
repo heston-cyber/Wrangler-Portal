@@ -36,6 +36,16 @@ GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev`
 4. **Live: only on Heston's OK, and after a fresh Convex dashboard backup.** Run the same command with `--prod`.
    - `--replace-all` **replaces every table's data.** That's what a restore is.
    - Files in `_storage` are uploaded too.
+5. **Accounts deleted since the copy was taken come back with it** (Delete my account, Dec 17). Before a live restore,
+   save the login ids of the deletions since the copy's date (they stay on each finished deletion; no name or email):
+   ```
+   npx convex data accountDeletions --prod --limit 10000 --format jsonl > deletions.jsonl
+   ```
+   After the restore, delete them again (it skips any that aren't in the restored copy):
+   ```
+   npx convex run --prod accountDeletion:replay '{"userIds": ["<userId>", "..."]}'
+   ```
+   Use the `userId` of every line whose `at` is after the copy was taken.
 
 ## The restore drill (Hardening H2, Dec 15)
 Once a month (the 1st, early morning; from Dropbox in odd months and Bunny in even ones), and whenever it's run by hand
@@ -112,6 +122,9 @@ A live backup holds vendors' real W-9s (tax forms with names, addresses and tax 
 - **The dev deployment itself:** after a live restore, until `migrations:stripW9s` runs (above).
 - **Convex's own dashboard backups:** up to 7 days.
 - **`convex export` copies kept in Dropbox before data changes (CLAUDE.md rule 7):** not covered by any pruning here. Whether they include stored files and how long they're kept is Heston's to decide.
+
+**A deleted portal account (Delete my account):** gone from live at once; in the copies above for the same time (two to
+four weeks, up to about three months, longer if backups stop). A restore brings it back unless step 5 of Restoring is done.
 
 **If someone asks for their W-9 to be gone sooner:**
 1. Make sure it's gone from live first (they upload a replacement, or the business's deletion has finished).

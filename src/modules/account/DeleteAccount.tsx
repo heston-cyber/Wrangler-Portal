@@ -72,19 +72,26 @@ function DeleteAccountBody() {
   if (p === null) return <div className="acctdel"><div className="acctdel-col"><h1 className="wp-h2 acctdel-title">Not allowed.</h1></div></div>;
   if (p.blocked) {
     const biz = and(p.ownerOf);
+    const page: Record<string, { title: string; lines: Line[] }> = {
+      admin: { title: "This login can\u2019t be deleted here.", lines: [{ icon: "lock", text: "This is the portal\u2019s admin login, so it can\u2019t be removed from inside the portal." }] },
+      demo: { title: "Not in the demo.", lines: [{ icon: "lock", text: "The demo\u2019s sample accounts can\u2019t be deleted." }] },
+      onlyOwner: { title: "Delete the business instead.", lines: [
+        { icon: "building", text: `You\u2019re the only owner of ${biz || "your business"}, so your account can\u2019t be removed on its own.` },
+        { icon: "clock", text: "Delete the business in Settings \u203a Your data. Everything is kept for 60 days in case you change your mind, then removed." },
+      ] },
+      scheduled: { title: "A business deletion is waiting.", lines: [
+        { icon: "clock", text: `You\u2019ve asked to delete ${biz || "a business"}. Cancel that in Settings \u203a Your data first, or wait until it\u2019s done.` },
+      ] },
+    };
+    const x = page[p.blocked] ?? page.admin;
     return (
       <div className="acctdel">
         <div className="acctdel-col">
           <Mark icon="trash" tone="danger" />
-          <h1 className="wp-h2 acctdel-title">{p.blocked === "admin" ? "This login can\u2019t be deleted here." : "Delete the business instead."}</h1>
-          {p.blocked === "admin"
-            ? <Lines lines={[{ icon: "lock", text: "This is the portal\u2019s admin login, so it can\u2019t be removed from inside the portal." }]} />
-            : <Lines lines={[
-              { icon: "building", text: `You\u2019re the only owner of ${biz || "your business"}, so your account can\u2019t be removed on its own.` },
-              { icon: "clock", text: "Delete the business in Settings \u203a Your data. Everything is kept for 60 days in case you change your mind, then removed." },
-            ]} />}
+          <h1 className="wp-h2 acctdel-title">{x.title}</h1>
+          <Lines lines={x.lines} />
           <div className="acctdel-acts">
-            {p.blocked === "onlyOwner" && <a className="btn primary" {...linkProps("/settings/data")}>Go to Your data</a>}
+            {(p.blocked === "onlyOwner" || p.blocked === "scheduled") && <a className="btn primary" {...linkProps("/settings/data")}>Go to Your data</a>}
             <Button onClick={back}>Keep my account</Button>
           </div>
         </div>
@@ -95,11 +102,13 @@ function DeleteAccountBody() {
   const go = async () => {
     setBusy(true); setErr(null);
     try {
-      sessionStorage.setItem(DONE_KEY, JSON.stringify({ email: p.email, businesses: p.businesses }));
       const r = await del({ typed });
       if ("error" in r) { setErr("Type DELETE in capitals to confirm."); setBusy(false); return; }
-      location.replace(DONE_PATH); // a fresh page: this login is gone, so nothing of the portal behind it may stay on screen
-    } catch (e) { sessionStorage.removeItem(DONE_KEY); setErr(errText(e)); setBusy(false); }
+      // The done page acts only with this marker (an outside link to it does nothing). A browser that refuses storage
+      // still deletes; its done page then can't name the email.
+      try { sessionStorage.setItem(DONE_KEY, JSON.stringify({ email: p.email, businesses: p.businesses })); } catch { /* storage refused */ }
+      location.replace(sessionStorage.getItem(DONE_KEY) ? DONE_PATH : `${DONE_PATH}?done=1`); // a fresh page: this login is gone
+    } catch (e) { setErr(errText(e)); setBusy(false); }
   };
   return (
     <div className="acctdel">
@@ -122,11 +131,23 @@ function DeleteAccountBody() {
   );
 }
 
-/** The done page (1314:10118). It stands on its own, signed in or out, and signs this browser out. */
+/** The done page (1314:10118). It stands on its own and signs this browser out, but only right after a deletion in this
+ *  tab (the marker); anyone sent here by a link is taken home instead, still signed in. */
 export function AccountDeleted() {
   const { signOut } = useAuthActions();
-  const [facts] = useState<{ email?: string; businesses?: string[] }>(() => { try { return JSON.parse(sessionStorage.getItem(DONE_KEY) ?? "{}"); } catch { return {}; } });
-  useEffect(() => { void signOut().catch(() => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [facts] = useState<{ email?: string; businesses?: string[] } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(DONE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch { /* storage refused */ }
+    return new URLSearchParams(location.search).get("done") === "1" && !storageWorks() ? {} : null;
+  });
+  useEffect(() => {
+    if (!facts) { location.replace("/"); return; }
+    try { sessionStorage.removeItem(DONE_KEY); } catch { /* storage refused */ }
+    void signOut().catch(() => undefined);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!facts) return null;
   const biz = and(facts.businesses ?? []);
   return (
     <div className="acctdel acctdel-done">
@@ -134,11 +155,16 @@ export function AccountDeleted() {
         <Mark icon="check-circle" />
         <h1 className="wp-h2 acctdel-title">Your account is deleted.</h1>
         <p className="wp-body acctdel-sub">
-          {facts.email ? <>We{"\u2019"}ve emailed a confirmation to {facts.email}.</> : <>We{"\u2019"}ve emailed you a confirmation.</>}
+          {facts.email ? <>We{"\u2019"}ll email a confirmation to {facts.email}.</> : <>We{"\u2019"}ll email you a confirmation.</>}
           {biz ? ` Thanks for working with ${biz}.` : ""}
         </p>
-        <div className="acctdel-acts"><Button onClick={() => { sessionStorage.removeItem(DONE_KEY); location.assign("/"); }}>Close</Button></div>
+        <div className="acctdel-acts"><Button onClick={() => location.assign("/")}>Close</Button></div>
       </div>
     </div>
   );
+}
+
+/** True when this browser keeps sessionStorage (so a missing marker means the page wasn't reached by a deletion). */
+function storageWorks() {
+  try { sessionStorage.setItem("wp-probe", "1"); sessionStorage.removeItem("wp-probe"); return true; } catch { return false; }
 }

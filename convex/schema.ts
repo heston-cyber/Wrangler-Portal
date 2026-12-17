@@ -26,6 +26,9 @@ export default defineSchema({
     lastSignInAt: v.optional(v.number()),
     tools: v.optional(v.any()),                // Nov 2: an owner's Settings › Tools (menu order, tools off the menu, Dashboard widgets; lib/tools.ts)
     passwordChangedAt: v.optional(v.number()),  // Phase 5e step 2: Settings › Security's "Last changed"
+    // Dec 17 (Delete my account review): addresses this login used before an email change, and when each stopped being
+    // theirs, so a deletion finds rows still under an old address (and only those made while it was theirs).
+    pastEmails: v.optional(v.array(v.object({ email: v.string(), until: v.number() }))),
   }).index("email", ["email"]).index("phone", ["phone"]),
   // Emails allowed to make a client account. Made by the owner (the Share dialog in C2, or Settings › Clients).
   invites: defineTable({
@@ -1947,7 +1950,7 @@ export default defineSchema({
     token: v.string(),
     openedAt: v.optional(v.number()),
     createdAt: v.number(),
-  }).index("by_canvas", ["canvasId"]).index("by_token", ["token"]),
+  }).index("by_canvas", ["canvasId"]).index("by_token", ["token"]).index("by_email", ["email"]),
   // 5l round 3 (D71, D90): brand kits as creative work: any number, on their own or attached to a client, lead or
   // project; `brandKit` has the same shape as a business's or company's kit (convex/brandKit.ts).
   brandKits: defineTable({
@@ -2442,8 +2445,17 @@ export default defineSchema({
     cursor: v.union(v.string(), v.null()),
     heartbeat: v.number(),
     attempts: v.number(),
-    userId: v.optional(v.id("users")),      // cleared when it ends
-    email: v.optional(v.string()),          // cleared once the confirmation email has gone (or at the end, if none goes)
+    userId: v.optional(v.id("users")),      // kept when it ends (an opaque id): replay re-applies it after a restore (docs/BACKUPS.md)
+    email: v.optional(v.string()),          // cleared once the confirmation email has gone (6 hours at most; 30 days for a stopped run)
+    // Dec 17 review fixes: the businesses the login was ever in (ended memberships too; rows found by email are touched only
+    // there), its kind in each, its addresses and until when each was theirs, its name (for the business's own side of a
+    // conversation), the booked editors' Review links it had, and the run token (a step of an older run stops).
+    scope: v.optional(v.array(v.id("businesses"))),
+    roles: v.optional(v.array(v.object({ b: v.id("businesses"), kind: v.union(v.literal("client"), v.literal("vendor"), v.literal("team"), v.literal("owner")) }))),
+    emails: v.optional(v.array(v.object({ email: v.string(), until: v.number() }))),
+    name: v.optional(v.string()),
+    shares: v.optional(v.array(v.id("shares"))),
+    run: v.optional(v.string()),
     counts: v.optional(v.record(v.string(), v.number())),
     doneAt: v.optional(v.number()),
     error: v.optional(v.string()),

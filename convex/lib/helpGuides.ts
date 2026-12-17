@@ -84,7 +84,7 @@ export const GUIDES: Guide[] = [
     { steps: ["Open Settings from your menu.", "At the bottom, choose Delete my account.", "Read what happens, type DELETE and press Delete my account.", "You're signed out on every device, and we email you a confirmation."] },
     { h: "What stays" },
     { bullets: ["Notes, replies and messages you left stay with the business, shown as \u201cFormer client\u201d (or \u201cFormer vendor\u201d, \u201cFormer team member\u201d).", "Signed documents, invoices and payments stay with the business for its records.", "If you're a vendor, your W-9 and the invoices you sent stay with each business for its tax records.", "Each business keeps its own contact details for you."] },
-    { p: "Deleting your account doesn't cancel a contract or a bill. Copies inside the portal's backups are replaced as old backups age out, within about three months." },
+    { p: "Deleting your account doesn't cancel a contract or a bill. The portal's backup copies still hold your account until they're replaced as old backups age out, usually within about three months." },
     { p: "It can't be undone. To use the portal again, ask the business to invite you again." },
     NEED_HAND] },
 ];
