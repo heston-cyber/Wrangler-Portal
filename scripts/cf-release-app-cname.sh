@@ -10,7 +10,10 @@ grep -q 'pattern = "app.wranglerportal.com", custom_domain = true' infra/cloudfl
 api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
 zone="$(api "https://api.cloudflare.com/client/v4/zones?name=wranglerportal.com" | jq -r '.result[0].id // empty')"
 [ -n "$zone" ] || { echo "::error::Couldn't find the wranglerportal.com zone with this token."; exit 1; }
-records="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com" | jq -c '[.result[] | select(.content == "heston-cyber.github.io")]')"
+list="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com")"
+# A token without Zone > DNS > Edit can see the zone but not its records (Deploy 49978650759, Dec 16): say so, delete nothing.
+[ "$(printf '%s' "$list" | jq -r '.success')" = true ] || { echo "::error::Couldn't read the DNS records of wranglerportal.com: $(printf '%s' "$list" | jq -c '.errors'). The Cloudflare token needs Zone > DNS > Edit. Nothing was changed."; exit 1; }
+records="$(printf '%s' "$list" | jq -c '[.result[] | select(.content == "heston-cyber.github.io")]')"
 ids="$(printf '%s' "$records" | jq -r '.[].id')"
 if [ -z "$ids" ]; then echo "no CNAME app -> heston-cyber.github.io: nothing to release"; exit 0; fi
 # Logged so the way back can put it back exactly as it was (no token, no secret in it).
