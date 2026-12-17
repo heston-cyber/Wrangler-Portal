@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Avatar, Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField, Toggle } from "../../ui/wp";
+import { Button, ButtonLink, Card, Checkbox, Divider, EmptyState, InboxItem, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -19,6 +19,8 @@ import { AddFollowUp, FollowUpRow } from "../crm/common";
 import { BrandKitEditor } from "../settings/BrandKit";
 import { PastInvoicesCard } from "./PastInvoices";
 import { usePerms } from "../../lib/teamAccess";
+import { ProfilePicture, putFile } from "../../ui/ProfilePicture";
+import { NotesEditor } from "../../ui/NotesEditor";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.clients.page>>>;
 type Person = Page["people"][number];
@@ -425,6 +427,10 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
   const crm = useQuery(api.crm.company, { clientId }) ?? undefined;
   const { perms: myPerms, loading: permsLoading } = usePerms();
   const canPay = !permsLoading && !!myPerms.payments; // Dec 9: invoices recorded from outside the portal are Payments'
+  const canLogo = !permsLoading && !!myPerms.settings; // Dec 17: the logo is the brand kit's (Settings)
+  const logoUrl = useMutation(api.brandKit.uploadUrl), addLogo = useMutation(api.brandKit.addFile), dropLogo = useMutation(api.brandKit.removeFile);
+  const kit = useQuery(api.brandKit.get, canLogo ? { clientId } : "skip");
+  const setAbout = useMutation(api.clients.setAbout);
   const [following, setFollowing] = useState(false);
   const [toast, show] = useToast();
   const [sharing, setSharing] = useState(false);
@@ -452,7 +458,9 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
       <div className="wp-page cp">
         <a className="wp-setback" {...linkProps("/clients")}><Icon name="arrow-left" size={20} />Clients</a>
         <header className="cp-head">
-          <Avatar name={name} two size={56} />
+          <ProfilePicture name={name} src={page.client.picture} size={56} editable={canLogo} show={show}
+            onUpload={async (f) => { const storageId = await putFile(await logoUrl({ clientId, logo: true }), f); return (await addLogo({ clientId, storageId: storageId as Id<"_storage">, name: f.name, logo: true })).error; }}
+            onRemove={async () => { const fileId = kit?.logo.fileId; if (fileId) await dropLogo({ clientId, fileId, logo: true }); }} />
           <div className="txt">
             <h1 className="wp-h2" title={name}>{name}</h1>
             <div className="tags pc-only"><span className="wp-tag">{plural(page.people.length, "person", "people")}</span><span className="wp-tag">{plural(page.projects.length, "project", "projects")}</span></div>
@@ -461,6 +469,8 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
           </div>
           <div className="acts">{actions}</div>
         </header>
+        <NotesEditor className="cp-about" label={`About ${name}`} value={page.client.about} editable show={show}
+          placeholder={`Write about ${name}. Type / for a heading or checklist`} onSave={(blocks) => setAbout({ clientId, blocks })} />
         <MoneyTiles crm={crm} />
         <div className="ws-tabs cp-tabs">
           <Tabs label="Client" value={tab} onChange={setTab} items={[

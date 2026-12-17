@@ -17,6 +17,8 @@ import { NewBriefing } from "./NewBriefing";
 import { VendorBriefings } from "./VendorBriefings";
 import { VendorInvoiceChip } from "./Payments";
 import { usePerms } from "../../lib/teamAccess";
+import { ProfilePicture, putFile } from "../../ui/ProfilePicture";
+import { NotesEditor } from "../../ui/NotesEditor";
 
 export const VENDOR_ROLES = ["Shooter", "Editor", "Drone pilot", "Sound", "Colourist", "Production assistant"];
 type Rate = { role: string; unit: "day" | "hour"; cents: number };
@@ -45,7 +47,7 @@ export default function VendorsPage() {
             <Card label="Vendors" className="q-list">
               {shown.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "user" }} title="None here." /> : shown.map((r, i) => (
                 <div key={r._id} className="wp-rowwrap">{i > 0 && <Divider />}
-                  <ListRow lead={{ avatar: r.name }} to={`/vendors/${r._id}`} title={r.name} meta={[r.roles.join(", ") || "No role yet", r.basedIn, r.portal].filter(Boolean).join(" · ")}
+                  <ListRow lead={{ avatar: r.name, src: r.picture }} to={`/vendors/${r._id}`} title={r.name} meta={[r.roles.join(", ") || "No role yet", r.basedIn, r.portal].filter(Boolean).join(" · ")}
                     menu={{ id: r._id, title: r.name, actions: [{ key: "archive", label: "Take off the vendor list", icon: <Icon name="archive" size={16} />, danger: true,
                       confirm: { title: `Take ${r.name} off your vendors?`, body: "Their bookings, invoices and 1099 totals stay. You can add them back later.", yes: "Take off" }, run: () => archiveVendor({ vendorId: r._id as Id<"vendors">, archived: true }), done: `${r.name} is off the list.` }] }}
                     trailing={r.paidThisYearCents == null ? undefined : `${money(r.paidThisYearCents)} this year`} chip={r.w9 ? <StatusChip tone="success">W-9 on file</StatusChip> : <StatusChip tone="warning">W-9 missing</StatusChip>} chevron />
@@ -128,6 +130,8 @@ export function VendorPage({ vendorId }: { vendorId: string }) {
   const archive = useMutation(api.vendors.archive);
   const invite = useMutation(api.vendors.invite);
   const w9Link = useMutation(api.vendors.w9Link);
+  const picUrl = useMutation(api.vendors.pictureUploadUrl), setPicture = useMutation(api.vendors.setPicture), removePicture = useMutation(api.vendors.removePicture);
+  const setAbout = useMutation(api.vendors.setAbout);
   const [editing, setEditing] = useState(false);
   const [booking, setBooking] = useState(false);
   const [briefing, setBriefing] = useState(false);
@@ -145,7 +149,9 @@ export function VendorPage({ vendorId }: { vendorId: string }) {
       <TopBar><a {...linkProps("/pre-pro")}>Pre pro</a><Sep /><a {...linkProps("/vendors")}>Crew</a><Sep /><span className="here">{x.name}</span></TopBar>
       <div className="wp-page cp">
         <header className="cp-head">
-          <Avatar name={x.name} two size={56} />
+          <ProfilePicture name={x.name} src={x.picture} size={56} editable what="picture" show={show}
+            onUpload={async (f) => (await setPicture({ vendorId: x._id, storageId: (await putFile(await picUrl({ vendorId: x._id }), f)) as Id<"_storage"> })).error}
+            onRemove={() => removePicture({ vendorId: x._id })} />
           <div className="txt"><h1 className="wp-h2">{x.name}</h1>
             <div className="tags">{x.roles.map((r) => <span key={r} className="wp-tag">{r}</span>)}<span className="wp-tag">{x.portal === "in the portal" ? "In the portal" : x.portal === "not invited" ? "Not invited" : x.portal.replace(/^invited/, "Invited")}</span></div></div>
           <div className="acts">
@@ -154,6 +160,8 @@ export function VendorPage({ vendorId }: { vendorId: string }) {
             <Button variant="primary" onClick={() => setBooking(true)}>Book</Button>
           </div>
         </header>
+        <NotesEditor className="cp-about" label={`About ${x.name}`} value={x.about} editable show={show}
+          placeholder={`Write about ${first}. Type / for a heading or checklist`} onSave={(blocks) => setAbout({ vendorId: x._id, blocks })} />
         {t && <div className="vd-tiles">
           <section className="vd-tile glass"><span className="wp-eyebrow">Paid this year</span><b>{money(t.paidThisYearCents)}</b><span className="wp-small secondary">for your 1099 total</span></section>
           <section className="vd-tile glass"><span className="wp-eyebrow">Approved, not paid</span><b>{money(t.approvedCents)}</b><span className="wp-small secondary">{t.approvedCount} invoice{t.approvedCount === 1 ? "" : "s"}</span></section>

@@ -189,8 +189,14 @@ export function initials(name: string | null | undefined, two = false) {
   if (!words.length) return "?";
   return two && words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : first(words[0]) || "?";
 }
-export function Avatar({ name, size = 32, two }: { name: string | null | undefined; size?: number; two?: boolean }) {
-  return <span className="avatar" style={{ width: size, height: size, flexBasis: size, fontSize: size >= 30 ? 12 : 11 }} aria-hidden>{initials(name, two)}</span>;
+/** Initials in a circle, or (Dec 17, Heston) the client's or vendor's own logo or photo when they have one. A picture
+ *  that fails to load falls back to the initials. */
+export function Avatar({ name, size = 32, two, src }: { name: string | null | undefined; size?: number; two?: boolean; src?: string | null }) {
+  const [bad, setBad] = useState<string | null>(null);
+  const pic = src && bad !== src;
+  return <span className={pic ? "avatar pic" : "avatar"} style={{ width: size, height: size, flexBasis: size, fontSize: size >= 30 ? 12 : 11 }} aria-hidden>
+    {pic ? <img src={src} alt="" loading="lazy" onError={() => setBad(src)} /> : initials(name, two)}
+  </span>;
 }
 
 // ---------- Cards and lists ----------
@@ -219,7 +225,7 @@ function LeadThumb({ cls, src }: { cls: string; src: string | null }) {
   const [bad, setBad] = useState<string | null>(null);
   return src && bad !== src ? <img className={cls} src={src} alt="" loading="lazy" onError={() => setBad(src)} /> : <span className={cls} aria-hidden />;
 }
-type Lead = { icon: IconName } | { thumb: string | null; size?: 96 | 72 | 64 | 56 } | { avatar: string | null; size?: number; two?: boolean } | null;
+type Lead = { icon: IconName } | { thumb: string | null; size?: 96 | 72 | 64 | 56 } | { avatar: string | null; size?: number; two?: boolean; src?: string | null } | null;
 function LeadView({ lead }: { lead: Lead }) {
   if (!lead) return null;
   if ("icon" in lead) return <Icon name={lead.icon} size={20} className="lead-icon" />;
@@ -227,7 +233,7 @@ function LeadView({ lead }: { lead: Lead }) {
     const cls = cx("lead-thumb", lead.size && lead.size !== 96 && `t${lead.size}`);
     return <LeadThumb cls={cls} src={lead.thumb} />;
   }
-  return <Avatar name={lead.avatar} size={lead.size ?? 32} two={lead.two} />;
+  return <Avatar name={lead.avatar} size={lead.size ?? 32} two={lead.two} src={lead.src} />;
 }
 
 /** List row. Give it `to` (a link), `onClick` (a button), or neither (static). */

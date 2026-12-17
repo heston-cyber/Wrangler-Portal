@@ -17,6 +17,8 @@ import { signedThumbUrl, signStillUrl } from "./lib/media";
 import { docLabel } from "./lib/wsLayout";
 import { label as projectLabel } from "./lib/bookingRows";
 import { addressError, cleanAddress, cleanPhone } from "./lib/postal";
+import { cleanBlocks, clientPicture } from "./lib/profiles";
+import { noteBlocksV } from "./schema";
 
 const cleanEmail = (e: string) => e.trim().toLowerCase();
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
@@ -281,7 +283,7 @@ export const page = query({
     }
     const items = await ctx.db.query("inboxItems").withIndex("by_client", (q) => q.eq("clientId", clientId)).collect();
     return {
-      client: { _id: client._id, name: client.name },
+      client: { _id: client._id, name: client.name, picture: await clientPicture(ctx, client), about: client.about ?? [] }, // Dec 17: logo + About
       // Dec 9: billing details (theirs from onboarding, or typed here); an invoice draft's bill-to starts from them.
       billing: { name: client.billing?.name ?? null, email: client.billing?.email ?? null, address: client.billing?.address ?? null, phone: client.billing?.phone ?? null },
       settings: await (async () => { const b = client.businessId ? await ctx.db.get(client.businessId) : null; return { rounds: client.rounds ?? null, watermarkOff: !!client.watermarkOff, businessRounds: b?.roundsDefault ?? 2, businessRoundsOff: !!b?.roundsOff }; })(),
@@ -381,10 +383,10 @@ export const menu = query({
     // D248: a project marked done leaves the menu (it's still under Done in Manager › Projects).
     const seeProjects = !me.team || me.team.perms.projects;
     const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
-    return (await ctx.db.query("clients").collect()).map((c) => ({
-      _id: c._id, name: c.name,
+    return (await Promise.all((await ctx.db.query("clients").collect()).map(async (c) => ({
+      _id: c._id, name: c.name, picture: await clientPicture(ctx, c), // Dec 17: their logo in place of the initials
       projects: projects.filter((p) => p.clientId === c._id && !p.doneAt).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
-    })).sort((a, b) => a.name.localeCompare(b.name));
+    })))).sort((a, b) => a.name.localeCompare(b.name));
   },
 });
 
@@ -402,8 +404,21 @@ export const directory = query({
       let active = 0;
       for (const p of mine) if ((await accessOf(ctx, p.email)).state === "active") active++;
       const w = await waitingOn(ctx, c._id, mine.map((p) => p.email), projects.filter((p) => p.clientId === c._id).map((p) => p._id));
-      out.push({ _id: c._id, name: c.name, people: mine.length, active, projects: projects.filter((p) => p.clientId === c._id).length, fromProjects: !!c.fromProjects, toSign: w.toSign, toReview: w.toReview });
+      out.push({ _id: c._id, name: c.name, picture: await clientPicture(ctx, c), people: mine.length, active, projects: projects.filter((p) => p.clientId === c._id).length, fromProjects: !!c.fromProjects, toSign: w.toSign, toReview: w.toReview });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/** Dec 17 (Heston): the client's About, written under their name like a project's notes (text, headings, checklists).
+ *  The owner's and team's own; never shown to the client. */
+export const setAbout = mutation({
+  args: { clientId: v.id("clients"), blocks: noteBlocksV },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "clients");
+    const c = await ctx.db.get(a.clientId);
+    if (!c) throw new ConvexError("That client isn't here.");
+    await ctx.db.patch(c._id, { about: cleanBlocks(a.blocks) });
+    return null;
   },
 });

@@ -75,7 +75,7 @@ describe("D247 · the Clients menu tree", () => {
     expect(menu[1].projects.map((p) => p.label)).toEqual(["Spring", "26131 Holiday", "26127 Launch"]); // updated 90, 50, then made at 0
     expect(menu[2].projects).toEqual([]);
     // only names and ids: nothing about people, money or what's waiting
-    expect(Object.keys(menu[1]).sort()).toEqual(["_id", "name", "projects"]);
+    expect(Object.keys(menu[1]).sort()).toEqual(["_id", "name", "picture", "projects"]);
     expect(Object.keys(menu[1].projects[0]).sort()).toEqual(["_id", "label"]);
     expect(JSON.stringify(menu)).not.toContain("Renewals admin"); // a project with no client isn't under any client
   });
