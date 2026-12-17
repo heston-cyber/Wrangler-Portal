@@ -17,6 +17,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   authVerificationCodes: { action: "delete", why: "sign-in codes of the password account" },
   userPrefs: { action: "delete", why: "saved preferences" },
   sessionDevices: { action: "delete", why: "the signed-in devices list" },
+  silentSignins: { action: "delete", why: "which sign-ins without a device name were already told" },
   emailChanges: { action: "delete", why: "an email change waiting for its code" },
   alertPrefs: { action: "delete", why: "bell and phone alert switches" },
   pushSubs: { action: "delete", why: "phone alerts on every device" },

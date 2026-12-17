@@ -366,10 +366,51 @@ export const seenDevice = mutation({
     }
     // A browser that keeps no storage has no key of its own to recognise it by (Fable review L4): never "known".
     const known = !deviceKey.startsWith("nostorage") && mine.some((r) => r.deviceKey === deviceKey);
+    // Rows of signed-out sessions are kept only to recognise a device when it signs in again: the new row now does that
+    // for this key, so older ones go, and so do signed-out rows with no key worth keeping (apps thread, Dec 17).
+    for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
     if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
+  },
+});
+// ---------- a sign-in that never says which device it is (Fable review M-C, Dec 17) ----------
+// Email 47 and the Activity line come from the browser checking in (seenDevice). A sign-in that skips that is still told:
+// two minutes after any new session (auth.ts beforeSessionCreation), one with no device row is announced as "One that
+// didn't say which device it is", the same words the Security list uses. Pages of a listed app are the app.
+export const SILENT_AFTER_MS = 120_000;
+export const SILENT_DEVICE = "One that didn't say which device it is";
+export const silentClaim = internalMutation({
+  args: { userId: v.id("users"), since: v.number() },
+  handler: async (ctx, { userId, since }): Promise<{ to: string; name: string | null; list: { sessionId: Id<"authSessions">; at: number }[] } | null> => {
+    const u = await ctx.db.get(userId);
+    if (!u || !u.email || (u.role !== "owner" && u.role !== "team")) return null; // clients and vendors get no email 47 either
+    const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+    if (rows.length === 0) return null; // a first-ever sign-in isn't news (as in seenDevice)
+    const now = Date.now();
+    const sessions = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).order("desc")
+      .filter((q) => q.and(q.gte(q.field("_creationTime"), since), q.lte(q.field("_creationTime"), since + 5_000))).take(20);
+    const list: { sessionId: Id<"authSessions">; at: number }[] = [];
+    for (const s of sessions) {
+      if (s.expirationTime < now || rows.some((r) => r.sessionId === s._id)) continue; // ended, or it said which device it is
+      const f = await familyOf(ctx, s._id);
+      if (f.isPage && rows.some((r) => r.sessionId === f.root && (r.app || r.deviceKey === `app:${f.root}`))) continue; // part of a listed app
+      if (await ctx.db.query("silentSignins").withIndex("by_session", (q) => q.eq("sessionId", s._id)).first()) continue; // told already
+      await ctx.db.insert("silentSignins", { sessionId: s._id, userId, at: s._creationTime });
+      await ctx.db.insert("auditLog", { at: now, kind: "signin", who: (u.name as string | undefined) ?? u.email, role: u.role === "owner" ? "Owner" : "Team", text: "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE });
+      list.push({ sessionId: s._id, at: s._creationTime });
+    }
+    return list.length ? { to: u.email, name: (u.name as string | undefined) ?? null, list } : null;
+  },
+});
+export const silentCheck = internalAction({
+  args: { userId: v.id("users"), since: v.number() },
+  handler: async (ctx, a): Promise<void> => {
+    const r = await ctx.runMutation(internal.security.silentClaim, a);
+    if (!r) return;
+    const brand = await ctx.runQuery(internal.security.brand, {});
+    for (const s of r.list) await deliverOnce(ctx, `silent-signin:${s.sessionId}`, "new_device", r.to, newDeviceMail(brand, { name: r.name, when: when(s.at), device: SILENT_DEVICE }), brand.replyTo, null);
   },
 });
 export const deviceMail = internalAction({

@@ -120,6 +120,12 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [WranglerPassword, GuestCode, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
+    // Fable review M-C (Dec 17): a sign-in that never says which device it is is still told to the owner or team member,
+    // two minutes on (security.silentCheck; SILENT_AFTER_MS there); one that checks in by then is told as usual, by seenDevice.
+    async beforeSessionCreation(genericCtx, { userId }) {
+      const ctx = genericCtx as unknown as MutationCtx;
+      await ctx.scheduler.runAfter(120_000, internal.security.silentCheck, { userId: userId as Id<"users">, since: Date.now() });
+    },
     // Who may have an account: owners (the allow list) and invited clients. Decided here, on the server, for every
     // sign-up; the page can't get around it.
     async createOrUpdateUser(genericCtx, args) {

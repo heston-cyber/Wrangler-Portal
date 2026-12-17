@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T35.
+// page it opened when it signs out. AH-T1..AH-T37.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -578,5 +578,46 @@ describe("pages the app opens are one device", () => {
     await t.withIdentity({ subject: o.sub }).mutation(api.appHandoff.endPages, {});
     expect(await t.run((ctx) => ctx.db.get(p.child))).toBeNull();
     expect(await t.run((ctx) => ctx.db.get(o.app))).toBeNull();
+  });
+  // Fable review M-C (Dec 17, Heston "onward"): a sign-in that never says which device it is is told anyway.
+  test("AH-T36: a sign-in with no device row two minutes on gets one Activity line and one email 47; checked-in, app pages and clients don't", async () => {
+    const { t, ids } = await setup();
+    const o = await ownerApp(t);
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Phone", app: true });
+    // Every new session schedules the check (here, a page the app opens).
+    const before = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("silentCheck")).length);
+    const p = await page(t, o, 0);
+    expect(await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("silentCheck")).length)).toBe(before + 1);
+    const silent = await t.run((ctx) => ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 }));
+    const at = (await t.run((ctx) => ctx.db.get(silent)))!._creationTime;
+    const told = await t.mutation(internal.security.silentClaim, { userId: o.u, since: at - 1 });
+    expect(told?.list.map((x) => x.sessionId)).toEqual([silent]); // not the app's page (part of the listed app)
+    expect(await t.mutation(internal.security.silentClaim, { userId: o.u, since: at - 1 })).toBeNull(); // told once
+    const lines = await t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((l) => l.text.includes("didn't say")));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ kind: "signin", userId: o.u, device: "One that didn't say which device it is" });
+    // One that checks in within the two minutes is told by seenDevice instead.
+    const honest = await t.run((ctx) => ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 }));
+    await t.withIdentity({ subject: `${o.u}|${honest}` }).mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000001", label: "Firefox on Windows" });
+    const hAt = (await t.run((ctx) => ctx.db.get(honest)))!._creationTime;
+    expect(await t.mutation(internal.security.silentClaim, { userId: o.u, since: hAt - 1 })).toBeNull();
+    // A client gets no email 47.
+    const cs = await t.run((ctx) => ctx.db.insert("authSessions", { userId: ids.maya.u, expirationTime: Date.now() + 86_400_000 }));
+    expect(await t.mutation(internal.security.silentClaim, { userId: ids.maya.u, since: (await t.run((ctx) => ctx.db.get(cs)))!._creationTime - 1 })).toBeNull();
+    expect(p.child).toBeTruthy();
+  });
+
+  test("AH-T37: a device that signs in again replaces its signed-out rows (no pile of hidden rows), and is still known (no new email)", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Phone", app: true });
+    for (let i = 0; i < 3; i++) {
+      await t.run(async (ctx) => { for (const s of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", o.u)).collect()) if (s._id !== o.desk) await ctx.db.delete(s._id); });
+      const s = await t.run((ctx) => ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 }));
+      await t.withIdentity({ subject: `${o.u}|${s}` }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Phone", app: true });
+    }
+    const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
+    expect(rows.map((r) => r.label).sort()).toEqual(["Chrome on Mac", "iPhone app · Phone"]);
+    expect(await mailsIn(t)).toBe(1);
   });
 });
