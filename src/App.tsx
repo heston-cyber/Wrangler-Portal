@@ -34,12 +34,15 @@ import ActivityPage from "./modules/review/ActivityPage";
 import Settings from "./modules/settings/Settings";
 import VideoPage from "./modules/review/VideoPage";
 import SharePage from "./modules/review/SharePage";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { lazy } from "./lib/lazy";
 import { MorePage, Shell } from "./shell/Shell";
 import type { ShootTab } from "./modules/production/ShootPage";
 import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
+import { AppHandoff } from "./modules/app/AppHandoff";
+import { useDesktopBridge } from "./lib/desktop";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -213,6 +216,8 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  // App build N2 (Dec 17): a page opened inside the iPhone or Mac app signs in with the app's one-time code first.
+  if (/^\/app-handoff\/?$/.test(path)) return <AppHandoff />;
   // Dec 16: Delete my account's done page stands on its own, signed in or out (it signs this browser out itself).
   if (/^\/account-deleted\/?$/.test(path)) return <Suspense fallback={<Loading />}><AccountDeleted /></Suspense>;
   // D212/D218 (Dec 4): the demo site. A link's welcome page needs no sign-in; signed out, it asks for the link again
@@ -340,6 +345,7 @@ function SignedIn() {
   useEffect(() => { setSentryUser(me ? String(me.id) : null); }, [me?.id]); // H3: the error reports carry the account id only
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
+  useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // App build N2: the Mac and Windows app's unread number, alerts and navigation
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
   const signer = (isSignHost() ? /^\/(?:x\/)?([A-Za-z0-9_-]{16,64})\/?$/ : /^\/x\/([A-Za-z0-9_-]{16,64})\/?$/).exec(path);

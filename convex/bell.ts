@@ -13,6 +13,7 @@ import { allowedEmails } from "./lib/owners";
 import { demoFlag } from "./lib/demo";
 import { defaultBusiness } from "./lib/business";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
+import { bellBadge, canPush, hasAppPhone } from "./lib/appPush";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
 
 export const KEEP_DAYS = 90;
@@ -72,8 +73,8 @@ export const post = internalMutation({
       if (await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", a.key)).first()) continue;
       await ctx.db.insert("bellItems", { businessId, userId, kind: a.kind, title: a.title.slice(0, 160), ...(a.link ? { link: a.link } : {}), key: a.key, at: now });
       made++;
-      if (p.phoneOn.has(a.kind) && (await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).first())) {
-        await ctx.scheduler.runAfter(0, internal.push.send, { userId, head, body: a.title.slice(0, 160), url: a.link ?? "/notifications", tag: a.key });
+      if (p.phoneOn.has(a.kind) && (await canPush(ctx, userId))) {
+        await ctx.scheduler.runAfter(0, internal.push.send, { userId, head, body: a.title.slice(0, 160), url: a.link ?? "/notifications", tag: a.key, badge: await bellBadge(ctx, userId) });
       }
     }
     return made;
@@ -139,6 +140,7 @@ export const prefs = query({
     return {
       kinds: kinds.map((k) => ({ kind: k, bell: !p.bellOff.has(k), phone: p.phoneOn.has(k) })),
       devices: subs.map((s) => ({ endpoint: s.endpoint, label: s.label, createdAt: s.createdAt })),
+      app: await hasAppPhone(ctx, m.userId), // App build N2: the iPhone app gets these alerts too
     };
   },
 });

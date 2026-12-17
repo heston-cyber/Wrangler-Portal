@@ -1467,3 +1467,8 @@ body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; use
 }
 /* the play button is a solid triangle, as it was with the old icons */
 .play .wp-icon svg > g > path[stroke="currentColor"]:not([stroke-width="0.75"]) { fill: currentColor; }
+
+/* App build N2 (Dec 17): in-app page mode (src/lib/inApp.ts). A page shown inside the iPhone or Mac app has the app's own
+   header (back, title, share), so the portal's tab bar, side menu, trail and top bar hide. */
+html.in-app .wp-tabbar, html.in-app .wp-side, html.in-app .wp-sidegap, html.in-app .wp-trail, html.in-app .topbar { display: none !important; }
+html.in-app .wp-page { padding-top: 16px; }

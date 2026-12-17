@@ -1,9 +1,10 @@
 // Makes the invoice or receipt PDF in the browser (pdf.tsx loads only when asked) and saves it.
 import type { PdfData } from "./pdf";
+import { chunkSafe } from "../../lib/chunkReload";
 export type { PdfData };
 
 export async function downloadPdf(d: PdfData) {
-  const { invoicePdfBlob } = await import("./pdf");
+  const { invoicePdfBlob } = await chunkSafe(import("./pdf"));
   const blob = await invoicePdfBlob(d);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

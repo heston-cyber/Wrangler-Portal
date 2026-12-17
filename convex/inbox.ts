@@ -280,6 +280,7 @@ function checkNote(a: { title: string; text: string; link?: string | null; linkL
   if (!title) throw new ConvexError("Give the note a title.");
   if (title.length > MAX_TITLE) throw new ConvexError(`Keep the title under ${MAX_TITLE} characters.`);
   if (text.length > MAX_TEXT) throw new ConvexError(`Keep the note under ${MAX_TEXT} characters.`);
+  if (link && /\/app-handoff/i.test(link)) throw new ConvexError("A link must be a page in the portal (starting with /) or an https:// address.");
   if (link && (link.length > MAX_LINK || !(/^\/(?![/\\])/.test(link) || /^https:\/\//.test(link)))) throw new ConvexError("A link must be a page in the portal (starting with /) or an https:// address.");
   const linkLabel = link ? a.linkLabel?.trim().replace(/\s+/g, " ").slice(0, 80) || undefined : undefined;
   return { title, text, link, linkLabel };

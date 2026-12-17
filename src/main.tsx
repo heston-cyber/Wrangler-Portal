@@ -20,8 +20,10 @@ import "./type.css";
 import "./newlook.css"; // Phase 9: the new look, loaded last
 import { applyTheme } from "./lib/theme";
 import { installChunkReload } from "./lib/chunkReload";
+import { markInApp } from "./lib/inApp";
 
 applyTheme();
+markInApp(); // App build N2: a page inside the iPhone or Mac app hides the portal's own bars
 installChunkReload(); // H4: a tab left open across a deploy reloads once instead of breaking
 
 const url = import.meta.env.VITE_CONVEX_URL as string | undefined;

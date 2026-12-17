@@ -11,6 +11,8 @@ import { linkProps } from "../../lib/router";
 import { TopBar, Sep } from "../../shell/Shell";
 import { SetHead } from "../settings/Frame";
 import { errText } from "../docs/pages/common";
+import { inApp } from "../../lib/inApp";
+import { desktop } from "../../lib/desktop";
 import { currentEndpoint, isAndroid, isIOS, phoneState, turnOff, turnOn, type PhoneState } from "../../lib/push";
 import { ICON, NEW, TONE, dayHead, time, useOpenRow, type Row } from "./common";
 
@@ -76,7 +78,7 @@ export function BellSettings({ show, emails }: { show: (m: string) => void; emai
   const devices = p?.devices ?? [];
   const here = devices.find((x) => x.endpoint === mine);
   const others = devices.filter((x) => x.endpoint !== mine);
-  const anyPhone = devices.length > 0;
+  const anyPhone = devices.length > 0 || !!p?.app; // App build N2: the iPhone app counts as a phone
 
   const allow = async () => {
     setBusy(true);
@@ -96,7 +98,9 @@ export function BellSettings({ show, emails }: { show: (m: string) => void; emai
   };
 
   let phone: React.ReactNode;
-  if (state === null) phone = <SkeletonRows n={1} label="Checking this phone" />;
+  // App build N2: inside the app, its own alerts take the place of the website's (no install steps).
+  if (inApp() || desktop()) phone = <ListRow lead={{ icon: "phone" }} title="Alerts on this device come from the app" meta="Turn them on or off in your device's Settings for Wrangler Portal." />;
+  else if (state === null) phone = <SkeletonRows n={1} label="Checking this phone" />;
   else if (state === "on" && here) phone = <ListRow lead={{ icon: "phone" }} title="Alerts on this phone" meta={`${here.label} · ${added(here.createdAt)}`} chip={<StatusChip tone="success">On</StatusChip>} action={<Button size="sm" loading={busy} onClick={() => void stop()}>Turn off</Button>} />;
   else if (state === "blocked") phone = <ListRow lead={{ icon: "phone" }} title="Alerts are blocked on this phone" meta="Allow them in your phone or browser settings." />;
   else if (state === "install") phone = <ListRow lead={{ icon: "phone" }} title="Get alerts on your phone" meta="Add the portal to your home screen first, then turn alerts on." action={<Button size="sm" onClick={() => setDialog("install")}>How to install</Button>} />;

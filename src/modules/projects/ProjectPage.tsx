@@ -1,7 +1,8 @@
 // Phase 2 Part A (Oct 29): the owner's project page (S5 · Phase 2 › P2 / Owner / Project): header with the client,
 // tags and actions; tabs Overview · Cuts · Documents · Delivery (Invoices arrive with Part B). Overview holds the
 // stage bar, next step, cuts with their rounds, key dates, rounds, documents, final delivery and people.
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { ProjectHome } from "./ProjectHome";
 import { errLine } from "../../ui/hold";
 import { useAction, useMutation, useQuery } from "convex/react";
