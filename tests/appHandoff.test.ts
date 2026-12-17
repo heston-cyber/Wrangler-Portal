@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T17.
+// page it opened when it signs out. AH-T1..AH-T22.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -294,5 +294,99 @@ describe("app page hand-off", () => {
     expect(inAppShell()).toBe(true);
     vi.stubGlobal("window", { wranglerDesktop: { v: 1 } });
     expect(inAppShell()).toBe(true);
+  });
+});
+
+describe("pages the app opens are one device", () => {
+  test("AH-T18: an owner's app opening three pages records one device and sends one new-device email, not three", async () => {
+    const { t } = await setup();
+    const owner = await t.run(async (ctx) => {
+      const biz = (await ctx.db.query("businesses").first())!._id;
+      const u = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: biz, email: "heston@wranglerproductions.com", userId: u, role: "owner", createdAt: 0 });
+      const app = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 30 * 86_400_000 });
+      const desk = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 30 * 86_400_000 });
+      // The owner's laptop, seen before: so a new device is worth telling them about.
+      await ctx.db.insert("sessionDevices", { userId: u, sessionId: desk, deviceKey: "laptop-key-000000001", label: "Chrome on Mac", firstSeen: 0, lastSeen: 0 });
+      return { u, sub: `${u}|${app}` };
+    });
+    const mails = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("deviceMail")).length);
+    const pages = [];
+    for (let i = 0; i < 3; i++) {
+      const { code } = await t.withIdentity({ subject: owner.sub }).mutation(api.appHandoff.start, {});
+      pages.push(await openPage(t, owner.u, code));
+    }
+    // Each page's web view is a fresh browser: a new device key every time.
+    for (const [i, p] of pages.entries()) await t.withIdentity({ subject: p.sub }).mutation(api.security.seenDevice, { deviceKey: `app-page-key-${i}-00000000`, label: "Safari on iPhone" });
+    expect(await mails()).toBe(1);
+    const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", owner.u)).collect());
+    expect(rows).toHaveLength(2); // the laptop and the app
+    // A real second browser (not one of the app's pages) is still a new device.
+    const other = await t.run(async (ctx) => `${owner.u}|${await ctx.db.insert("authSessions", { userId: owner.u, expirationTime: Date.now() + 86_400_000 })}`);
+    await t.withIdentity({ subject: other }).mutation(api.security.seenDevice, { deviceKey: "another-browser-0001", label: "Firefox on Windows" });
+    expect(await mails()).toBe(2);
+  });
+
+  // Fable review of AH-T18 (Dec 17): the one row hangs on the app's own session, never on a page.
+  async function ownerApp(t: T, laptop = true) {
+    return t.run(async (ctx) => {
+      const biz = (await ctx.db.query("businesses").first())!._id;
+      const u = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: biz, email: "heston@wranglerproductions.com", userId: u, role: "owner", createdAt: 0 });
+      const app = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 30 * 86_400_000 });
+      const desk = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 30 * 86_400_000 });
+      if (laptop) await ctx.db.insert("sessionDevices", { userId: u, sessionId: desk, deviceKey: "laptop-key-000000001", label: "Chrome on Mac", firstSeen: 0, lastSeen: 0 });
+      return { u, app, desk, sub: `${u}|${app}`, deskSub: `${u}|${desk}` };
+    });
+  }
+  const mailsIn = (t: T) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("deviceMail")).length);
+  const page = async (t: T, o: { u: Id<"users">; sub: string }, i: number) => {
+    const { code } = await t.withIdentity({ subject: o.sub }).mutation(api.appHandoff.start, {});
+    const p = await openPage(t, o.u, code);
+    await t.withIdentity({ subject: p.sub }).mutation(api.security.seenDevice, { deviceKey: `app-page-key-${i}-00000000`, label: "Safari on iPhone" });
+    return p;
+  };
+
+  test("AH-T19: more pages than the app keeps (the oldest are ended) still send just the one email", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    for (let i = 0; i < MAX_PAGES + 2; i++) await page(t, o, i);
+    expect(await mailsIn(t)).toBe(1);
+  });
+
+  test("AH-T20: a browser session used as the 'app' (it has its own browser row) gets each page announced, as before", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    await page(t, { u: o.u, sub: o.deskSub }, 0);
+    await page(t, { u: o.u, sub: o.deskSub }, 1);
+    expect(await mailsIn(t)).toBe(2);
+  });
+
+  test("AH-T21: from a page, the app is 'This device', can't be signed out from the list, and Activity names it", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    await page(t, o, 0);
+    const b = await page(t, o, 1);
+    const me = t.withIdentity({ subject: b.sub });
+    const st = await me.query(api.security.state, {});
+    expect(st.devices.find((d: { sessionId: string }) => d.sessionId === o.app)).toMatchObject({ label: "Safari on iPhone", current: true });
+    await expect(me.mutation(api.security.signOutDevice, { sessionId: o.app })).rejects.toThrow(/Use Sign out/);
+    const lines = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(lines.filter((l) => l.kind === "signin").map((l) => l.device)).toEqual(["Safari on iPhone"]);
+  });
+
+  test("AH-T22: the first page ending on its own leaves the app listed; signing the app out from the laptop ends it and its pages", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    const a = await page(t, o, 0);
+    const b = await page(t, o, 1);
+    await t.run((ctx) => ctx.db.delete(a.child));
+    await t.withIdentity({ subject: b.sub }).mutation(api.security.seenDevice, { deviceKey: "app-page-key-9-00000000", label: "Safari on iPhone" });
+    const desk = t.withIdentity({ subject: o.deskSub });
+    expect((await desk.query(api.security.state, {})).devices.map((d: { label: string }) => d.label).sort()).toEqual(["Chrome on Mac", "Safari on iPhone"]);
+    expect(await mailsIn(t)).toBe(1);
+    await desk.mutation(api.security.signOutDevice, { sessionId: o.app });
+    expect(await t.run((ctx) => ctx.db.get(b.child))).toBeNull();
+    expect((await desk.query(api.security.state, {})).devices.map((d: { label: string }) => d.label)).toEqual(["Chrome on Mac"]);
   });
 });

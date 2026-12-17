@@ -53,11 +53,12 @@ export const state = query({
   handler: async (ctx) => {
     const me = await whoAmI(ctx);
     const current = await getAuthSessionId(ctx);
+    const fam = current ? await familyOf(ctx, current) : null; // in an app's page, the app's row is this device
     const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const devices = [];
     for (const r of rows.sort((a, b) => b.lastSeen - a.lastSeen)) {
       if (!(await ctx.db.get(r.sessionId))) continue; // signed out or expired
-      devices.push({ sessionId: r.sessionId, label: r.label, lastSeen: r.lastSeen, current: r.sessionId === current });
+      devices.push({ sessionId: r.sessionId, label: r.label, lastSeen: r.lastSeen, current: r.sessionId === current || (!!fam?.isPage && r.sessionId === fam.root) });
     }
     const pending = await ctx.db.query("emailChanges").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
     return {
@@ -290,6 +291,25 @@ export const seenDevice = mutation({
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
     if (here) { if (now - here.lastSeen > 60_000) await ctx.db.patch(here._id, { lastSeen: now }); return null; }
+    // Dec 17 (app thread's Mac test; Fable review): each page the iPhone or Mac app opens is a new web session with a
+    // fresh browser. The app and its pages are one device, kept on one row anchored on the app's own session (key
+    // "app:<session>", which no browser can send: the key check above refuses ":"). The first page to check in records
+    // it, with the one "new sign-in" email and Activity line; later pages only refresh it. A "root" that already has an
+    // ordinary browser row isn't really an app, so its pages are announced as devices of their own, as before.
+    const fam = await familyOf(ctx, sessionId);
+    if (fam.isPage) {
+      const appKey = `app:${fam.root}`;
+      const rootRow = mine.find((r) => r.sessionId === fam.root);
+      if (rootRow?.deviceKey === appKey) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
+      if (!rootRow) {
+        await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now });
+        if (mine.length > 0 && (me.kind === "owner" || me.kind === "team")) {
+          await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+          await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
+        }
+        return null;
+      }
+    }
     const known = mine.some((r) => r.deviceKey === deviceKey);
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now });
     if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
@@ -312,7 +332,9 @@ export const signOutDevice = mutation({
     const me = await whoAmI(ctx);
     const row = await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).unique();
     if (!row || row.userId !== me.userId) throw new ConvexError("That device isn't yours.");
-    if (sessionId === (await getAuthSessionId(ctx))) throw new ConvexError("Use Sign out for this device.");
+    const mineNow = await getAuthSessionId(ctx);
+    // The app and the pages it opened are this device too (signing them out would end the caller with them).
+    if (sessionId === mineNow || (mineNow && (await familyOf(ctx, mineNow)).members.includes(sessionId))) throw new ConvexError("Use Sign out for this device.");
     const sess = await ctx.db.get(sessionId);
     // App build N2 (Fable review H2): the app's session takes the pages it opened with it (and the reverse).
     if (sess && sess.userId === me.userId) await endSessionFamily(ctx, sessionId);
