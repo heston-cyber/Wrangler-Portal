@@ -4,6 +4,7 @@
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; ALLOWED_EMAILS is Heston's to update).
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
@@ -81,7 +82,9 @@ export const changePassword = action({
     catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
     await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
     const sessionId = await getAuthSessionId(ctx);
-    await invalidateSessions(ctx, { userId: me.userId, except: sessionId ? [sessionId] : [] });
+    // Fable re-check L2: changed in a page the app opened, the app and its pages stay signed in; every other device ends.
+    const keep = sessionId ? await ctx.runQuery(internal.security.familyMembers, { sessionId }) : [];
+    await invalidateSessions(ctx, { userId: me.userId, except: keep });
     const at = Date.now();
     await ctx.runMutation(internal.security.passwordChanged, { userId: me.userId, at });
     if (me.kind === "owner" || me.kind === "team") await ctx.runMutation(internal.auditLog.log, { kind: "signin", text: "changed their password", where: "Settings › Security" });
@@ -202,8 +205,9 @@ export const confirmEmailChange = mutation({
     for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(m._id, { email: next });
     // 5e review M6: every other device is signed out (it signs in again with the new email).
     const here = await getAuthSessionId(ctx);
+    const keep = new Set<string>(here ? (await familyOf(ctx, here)).members : []); // Fable re-check L2: the caller's app and its pages
     for (const sess of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", me.userId)).collect()) {
-      if (sess._id === here) continue;
+      if (keep.has(sess._id)) continue;
       for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", sess._id)).collect()) await ctx.db.delete(t._id);
       await ctx.db.delete(sess._id);
       for (const d of await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sess._id)).collect()) await ctx.db.delete(d._id);
@@ -310,11 +314,15 @@ export const signOutDevice = mutation({
     if (!row || row.userId !== me.userId) throw new ConvexError("That device isn't yours.");
     if (sessionId === (await getAuthSessionId(ctx))) throw new ConvexError("Use Sign out for this device.");
     const sess = await ctx.db.get(sessionId);
-    if (sess && sess.userId === me.userId) {
-      for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(t._id);
-      await ctx.db.delete(sessionId);
-    }
-    await ctx.db.delete(row._id);
+    // App build N2 (Fable review H2): the app's session takes the pages it opened with it (and the reverse).
+    if (sess && sess.userId === me.userId) await endSessionFamily(ctx, sessionId);
+    if (await ctx.db.get(row._id)) await ctx.db.delete(row._id);
     return { ok: true as const };
   },
+});
+
+/** The caller's session and the app family it belongs to (the app's own session and the pages it opened). */
+export const familyMembers = internalQuery({
+  args: { sessionId: v.id("authSessions") },
+  handler: async (ctx, { sessionId }) => (await familyOf(ctx, sessionId)).members,
 });

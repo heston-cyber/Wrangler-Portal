@@ -17,3 +17,7 @@
 # The app page itself: always checked fresh, so a new deploy reaches open tabs on their next load.
 /
   Cache-Control: no-cache
+# App build N2: Apple's link file has no extension and must be served as JSON (written only once APPLE_TEAM_ID is set).
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+  Cache-Control: max-age=3600

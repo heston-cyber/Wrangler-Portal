@@ -103,6 +103,8 @@ const OPEN: Record<string, string> = {
   "team.joinPage": "a team invite's link: answers only for that invite's own long random token (its hash is stored), with the business, role, inviter and the invited email; tested in team.test.ts",
   // Dec 16: Delete my account. The confirm page's "what will happen" (accountDeletion.test.ts).
   "accountDeletion.preview": "the caller's own login only (kind, email, businesses, what blocks it); null for anyone signed out, a guest, a handed-over phone or a login with no side",
+  // App build N2 (Dec 17): the apps ask which versions still work before anyone signs in (appContract.test.ts).
+  "appConfig.versions": "the minimum and latest app version numbers only; no data of any business or person",
 };
 // Functions with their own gate (a key in the arguments): refused with the wrong key, whoever calls.
 const KEYED = new Set(["r1results.report"]);
@@ -626,6 +628,16 @@ for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", 
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;
+// App build N2 (Dec 17): the iPhone and Mac apps open portal pages signed in as the same login, for any real login (owner,
+// team, client, vendor, even one with no access left: its pages then say so). A code only ever signs in its own login, its
+// page is tied to its own app session by the server (never by the page), and endPages only ends the caller's own pages; a call-sheet guest is refused.
+// Tested in appHandoff.test.ts.
+const APP = "the app's page hand-off: their own login and their own app session only (appHandoff.test.ts)";
+// The apps' devices (appDevices.test.ts): a login adds and removes only its own device's alerts.
+for (const f of ["appHandoff.start", "appHandoff.endPages", "appDevices.registerDevice", "appDevices.unregisterDevice"]) {
+  SIGNED_IN.add(f); VENDOR.add(f); STRANGER.add(f);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][f] = APP;
+}
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));
