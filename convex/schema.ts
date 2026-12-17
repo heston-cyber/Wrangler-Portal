@@ -2401,9 +2401,13 @@ export default defineSchema({
 
   // Phase 5e step 2 (Nov 5): Settings › Security. A signed-in browser (one per session): its label ("Mac · Chrome"), and a
   // random key the browser keeps, so a sign-in from a browser not seen before sends email 47 (owner and team).
-  // Dec 17 (Fable review M-C; Heston "onward"): a sign-in that never said which device it is, told to the owner or team
-  // member once (Activity line and email 47) two minutes after it began. One row per such sign-in, so it's told once.
-  silentSignins: defineTable({ sessionId: v.optional(v.id("authSessions")), userId: v.id("users"), at: v.number(), since: v.optional(v.number()) }).index("by_session", ["sessionId"]).index("by_user", ["userId"]),
+  // Dec 17 (Fable review M-C; Heston "onward"): one row per sign-in, written as it happens. Its session's first check-in
+  // clears it; two minutes on, one still not cleared is told to the owner or team member (Activity line and email 47).
+  silentSignins: defineTable({
+    userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()),
+    // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
+    cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
+  }).index("by_user_since", ["userId", "since"]).index("by_user", ["userId"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),

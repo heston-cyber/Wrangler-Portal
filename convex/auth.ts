@@ -5,6 +5,7 @@ import { Password } from "@convex-dev/auth/providers/Password";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { internal } from "./_generated/api";
+import { silentStart } from "./lib/silent";
 import type { Id } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { brandFrom, platformBrand } from "./lib/mail";
@@ -120,13 +121,10 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [WranglerPassword, GuestCode, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
-    // Fable review M-C (Dec 17): a sign-in that never says which device it is is still told to the owner or team member,
-    // two minutes on (security.silentCheck; SILENT_AFTER_MS there); one that checks in by then is told as usual, by seenDevice.
+    // Fable review M-C (Dec 17): every sign-in is noted, so one that never says which device it is is still told
+    // (lib/silent.ts).
     async beforeSessionCreation(genericCtx, { userId }) {
-      const ctx = genericCtx as unknown as MutationCtx;
-      // A failure here would refuse the sign-in (the library's rule): log it and let the sign-in go on (review L6).
-      try { await ctx.scheduler.runAfter(120_000, internal.security.silentClaim, { userId: userId as Id<"users">, since: Date.now() }); }
-      catch (e) { console.error("silent sign-in check not scheduled", String(e)); }
+      await silentStart(genericCtx as unknown as MutationCtx, userId as Id<"users">);
     },
     // Who may have an account: owners (the allow list) and invited clients. Decided here, on the server, for every
     // sign-up; the page can't get around it.

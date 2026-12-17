@@ -19,6 +19,7 @@ import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./lib/hash";
 import { bump } from "./lib/rate";
 import { endSessionFamily, sessionBlocked } from "./lib/sessionLock";
+import { silentStart } from "./lib/silent";
 
 export const CODE_SECONDS = 60;
 export const MAX_OPEN_CODES = 5; // unused codes one app session may hold at once
@@ -91,12 +92,10 @@ export const redeem = internalMutation({
     for (const s of family) if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", s)).first()) return no;
     if (!user || !user.email || user.role === "guest") return no;
     // The page's own session, never longer than the app's.
+    // This session is made here, not by the sign-in library: note the sign-in here (lib/silent.ts; Fable review M-C).
+    await silentStart(ctx, h.userId, true);
     const sessionId = await ctx.db.insert("authSessions", { userId: h.userId, expirationTime: Math.min(parent.expirationTime, now + PAGE_DAYS * 86_400_000) });
     await ctx.db.patch(h._id, { childSessionId: sessionId });
-    // This session is made here, not by the sign-in library, so its "didn't say which device" check is asked for here
-    // (security.silentCheck; a page of a listed app is the app and is never told). Fable review M-C, Dec 17.
-    try { await ctx.scheduler.runAfter(120_000, internal.security.silentClaim, { userId: h.userId, since: now, page: true }); }
-    catch (e) { console.error("silent sign-in check not scheduled", String(e)); }
     // An app opens many pages over time: keep the newest MAX_PAGES, end the rest.
     const tied = (await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", h.parentSessionId)).collect())
       .filter((r) => r.childSessionId).sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0));

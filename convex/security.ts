@@ -24,6 +24,7 @@ import { allowedEmails } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
 import { ROLE_NAMES } from "./lib/perms";
+import { defaultBusiness } from "./lib/business";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -330,6 +331,10 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
+    // This session said which device it is: its sign-in isn't a silent one (security review M-C), and the login has been
+    // seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
+    await clearSilent(ctx, me.userId, sessionId);
+    if (!me.user.seenDeviceAt && mine.length > 0) await ctx.db.patch(me.userId, { seenDeviceAt: now });
     if (here) {
       const patch: { lastSeen?: number; app?: true | undefined; label?: string; deviceKey?: string } = {};
       if (now - here.lastSeen > 60_000) patch.lastSeen = now;
@@ -382,61 +387,68 @@ export const seenDevice = mutation({
   },
 });
 // ---------- a sign-in that never says which device it is (Fable review M-C, Dec 17) ----------
-// Email 47 and the Activity line come from the browser checking in (seenDevice). A sign-in that skips that is still told:
-// two minutes after any new session (auth.ts beforeSessionCreation; appHandoff.redeem for pages), a session with no device
-// row is announced, and so is one that was ended before the two minutes were up without ever saying which device it was
-// (review M2). Pages of a listed app are the app. Scheduled as a mutation, so a failed run is tried again (review L5).
-export const SILENT_AFTER_MS = 120_000;
+// Email 47 and the Activity line come from the browser checking in (seenDevice). A sign-in that skips that is still told.
+// Each sign-in writes a row as it happens (silentStart: auth.ts beforeSessionCreation; appHandoff.redeem for pages), and
+// its session's first check-in clears it (clearSilent). Two minutes on, silentClaim tells a row that is still there,
+// whether its session is still signed in or already ended (re-check M-A). Scheduled as a mutation, so a failed run is
+// tried again; one mail a run.
 export const SILENT_DEVICE = "One that didn't say which device it is";
-type SilentTold = { sessionId: Id<"authSessions"> | null; at: number };
-/** Where a login's Activity line goes: the business it is an owner or team member of now (review M1). */
-async function staffScope(ctx: MutationCtx, userId: Id<"users">) {
-  const ms = (await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect()).filter((m) => !m.revokedAt && (m.role === "owner" || m.role === "team"));
-  const m = ms.find((x) => x.role === "owner") ?? ms[0];
-  return m ? { businessId: m.businessId, role: m.role === "owner" ? "Owner" : m.teamRole ? ROLE_NAMES[m.teamRole] : "Team" } : null;
+/** Where a login's Activity line goes, decided the way viewerOf decides owner and team (re-check H1: an owner's
+ *  membership may carry only the email). Null when the login isn't an owner or team member now. */
+async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: string; role?: string }) {
+  const email = (u.email ?? "").toLowerCase();
+  if (!email || u.role === "guest") return null;
+  const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
+  const owner = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (owner) return { businessId: owner.businessId, role: "Owner" };
+  if (allowedEmails().includes(email)) { const d = await defaultBusiness(ctx); return d ? { businessId: d._id, role: "Owner" } : null; }
+  const team = ms.filter((m) => !m.revokedAt && m.role === "team" && m.teamRole).sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
+  return null;
+}
+/** The session said which device it is: its sign-in's row is cleared. The row is the newest at or just before the
+ *  session's making (the sign-in writes it moments before). */
+async function clearSilent(ctx: MutationCtx, userId: Id<"users">, sessionId: Id<"authSessions">) {
+  const s = await ctx.db.get(sessionId);
+  if (!s) return;
+  const r = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).gte("since", s._creationTime - 2_000).lte("since", s._creationTime)).order("desc").first();
+  if (r && !r.cleared && !r.told) await ctx.db.patch(r._id, { cleared: true, sessionId });
 }
 export const silentClaim = internalMutation({
-  args: { userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()) },
-  handler: async (ctx, { userId, since, page }): Promise<null> => {
+  args: { userId: v.id("users"), since: v.number() },
+  handler: async (ctx, { userId, since }): Promise<null> => {
+    const r = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).eq("since", since)).first();
+    if (!r || r.cleared || r.told) return null; // it said which device it is, or was told already
+    await ctx.db.patch(r._id, { told: Date.now() });
     const u = await ctx.db.get(userId);
     if (!u || !u.email || (u.role !== "owner" && u.role !== "team")) return null; // clients and vendors get no email 47 either
-    const scope = await staffScope(ctx, userId);
+    const scope = await staffScope(ctx, u);
     if (!scope) return null; // no longer an owner or team member anywhere
     const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
     if (!u.seenDeviceAt && rows.length === 0) return null; // a first-ever sign-in isn't news (as in seenDevice)
-    const now = Date.now();
-    // The window: the session the sign-in made (its _creationTime is never before `since`), with room on both sides
-    // (review L3, L7). Read by index, oldest first, without a small cap.
-    const lo = since - 2_000, hi = since + 5_000;
-    const sessions = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", lo).lte("_creationTime", hi)).take(200);
-    const told: SilentTold[] = [];
-    for (const s of sessions) {
-      if (s.expirationTime < now || rows.some((r) => r.sessionId === s._id)) continue; // ended, or it said which device it is
-      const f = await familyOf(ctx, s._id);
-      if (f.isPage && rows.some((r) => r.sessionId === f.root && (r.app || r.deviceKey === `app:${f.root}`))) continue; // part of a listed app
-      if (await ctx.db.query("silentSignins").withIndex("by_session", (q) => q.eq("sessionId", s._id)).first()) continue; // told already
-      await ctx.db.insert("silentSignins", { sessionId: s._id, userId, at: s._creationTime });
-      told.push({ sessionId: s._id, at: s._creationTime });
+    // Its session: the one made right after the row. A page of a listed app is the app.
+    // (Before the next sign-in's row: a session after that is the next sign-in's.)
+    const next = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).gt("since", since)).first();
+    const hi = Math.min(since + 5_000, next ? next.since : Infinity);
+    const sess = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", since).lt("_creationTime", hi)).take(1))[0];
+    if (sess && r.page) {
+      const f = await familyOf(ctx, sess._id);
+      if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return null;
     }
-    // Review M2: the sign-in's session is gone already (signed out, or replaced by signing in again) and no device row was
-    // made since: it never said which device it was. A page that ended is its app's business, not news.
-    if (!page && sessions.length === 0 && !rows.some((r) => r.firstSeen >= lo)) {
-      const mine = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-      if (!mine.some((m) => m.since === since)) { await ctx.db.insert("silentSignins", { userId, at: since, since }); told.push({ sessionId: null, at: since }); }
-    }
-    if (!told.length) return null;
-    for (const x of told)
-      await ctx.db.insert("auditLog", { at: x.at, kind: "signin", who: (u.name as string | undefined) ?? "Someone", role: scope.role, text: "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
-    // One email a run, however many sign-ins it found (review L8).
-    await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: told[0].at, key: `silent-signin:${told[0].sessionId ?? `${userId}:${since}`}` });
+    if (r.page && !sess) return null; // a page that ended is its app's business
+    const ended = !sess || sess.expirationTime < Date.now();
+    const email = u.email.toLowerCase();
+    const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
+    await ctx.db.insert("auditLog", { at: since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+    await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: since, ended, key: `silent-signin:${r._id}` });
     return null;
   },
 });
 export const silentMail = internalAction({
-  args: { userId: v.id("users"), to: v.string(), name: v.union(v.string(), v.null()), at: v.number(), key: v.string() },
+  args: { userId: v.id("users"), to: v.string(), name: v.union(v.string(), v.null()), at: v.number(), ended: v.boolean(), key: v.string() },
   handler: async (ctx, a): Promise<void> => {
     const brand = await ctx.runQuery(internal.security.brand, {});
-    await deliverOnce(ctx, a.key, "new_device", a.to, newDeviceMail(brand, { name: a.name, when: when(a.at), device: SILENT_DEVICE, silent: true }), brand.replyTo, null);
+    await deliverOnce(ctx, a.key, "new_device", a.to, newDeviceMail(brand, { name: a.name, when: when(a.at), device: SILENT_DEVICE, silent: a.ended ? "ended" : "live" }), brand.replyTo, null);
   },
 });
 export const deviceMail = internalAction({
@@ -472,6 +484,7 @@ export const signOutDevice = mutation({
       // App build N2 (Fable review H2): the app's session takes the pages it opened with it.
       await endSessionFamily(ctx, sessionId);
     }
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() }); // re-check M-B
     if (row && (await ctx.db.get(row._id))) await ctx.db.delete(row._id);
     // Review M3: signing another device out is worth a line, so it can't go unseen.
     if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `signed out a device (${row?.label ?? "one that didn't say which it is"})`, where: "Settings › Security" });
