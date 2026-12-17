@@ -1,6 +1,7 @@
 // pdf.js in the browser, loaded only on Wrangler Sign pages (it's large). The legacy build so older iPhones work.
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { scanMarkers, type ScanResult } from "./markers";
+import { chunkSafe } from "../../../lib/chunkReload";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PdfJs = any;
@@ -8,7 +9,7 @@ let lib: Promise<PdfJs> | null = null;
 
 export function pdfjs(): Promise<PdfJs> {
   if (!lib) {
-    lib = import("pdfjs-dist/legacy/build/pdf.mjs").then((m) => {
+    lib = chunkSafe(import("pdfjs-dist/legacy/build/pdf.mjs")).then((m) => {
       m.GlobalWorkerOptions.workerSrc = workerUrl;
       return m;
     });

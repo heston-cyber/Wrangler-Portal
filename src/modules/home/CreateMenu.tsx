@@ -2,7 +2,8 @@
 // Each item opens the page or small dialog that already makes that thing, so nothing here writes to the backend itself.
 // A popup under the button on a computer, the same bottom sheet as the hold menus on a phone (MenuSurface). A team
 // member sees only what their role allows (pathNeeds, the same rule as the side menu); with nothing allowed, no button.
-import { Suspense, lazy, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { Icon } from "../../ui/Icon";
 import { Button } from "../../ui/wp";
 import { MenuItem, MenuSep, useToast } from "../../ui/kit";

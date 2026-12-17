@@ -10,6 +10,7 @@ import {
   STEPS, blank, firstIncomplete, stepIssues, upgrade, warnings, willFor,
   type Gift, type Named, type Pronoun, type StepKey, type WillAnswers,
 } from "./willText";
+import { chunkSafe } from "../../lib/chunkReload";
 
 /** The page's hidden address (no sign-in). Changing it only moves the page; nothing is stored under it. */
 export const WILL_PATH = /^\/will\/r8vq2n5w\/?$/;
@@ -232,7 +233,7 @@ function Review({ a }: { a: WillAnswers }) {
   const [open, setOpen] = useState<number | null>(0);
   if (missing) return <p className="will-lead">“{STEPS.find((s) => s.key === missing)!.title}” still needs an answer. Use the steps on the left to finish it.</p>;
   const run = async (key: string, f: () => Promise<void>) => { setBusy(key); try { await f(); } finally { setBusy(null); } };
-  const pdfs = () => import("./willPdf");
+  const pdfs = () => chunkSafe(import("./willPdf"));
   return <>
     <p className="will-lead">Read your will all the way through. To change something, go back to its step; your will updates as you type.</p>
     <ul className="will-warn">{warnings(a).map((w) => <li key={w}><Icon name="info" size={16} />{w}</li>)}</ul>

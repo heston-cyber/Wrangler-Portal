@@ -14,6 +14,7 @@ import { errText } from "../docs/pages/common";
 import { dateShort, money } from "../payments/common";
 import { PAY_METHODS, dateRange, shortRange, todayCentral } from "../../../convex/lib/bookings";
 import { rateText } from "./Bookings";
+import { chunkSafe } from "../../lib/chunkReload";
 
 type Tab = "approve" | "approved" | "paid" | "1099";
 const TABS: Tab[] = ["approve", "approved", "paid", "1099"];
@@ -130,7 +131,7 @@ export function VendorInvoicePage({ invoiceId }: { invoiceId: string }) {
   };
   const pdf = async () => {
     try {
-      const { vendorInvoicePdf } = await import("./vendorInvoicePdf");
+      const { vendorInvoicePdf } = await chunkSafe(import("./vendorInvoicePdf"));
       const blob = await vendorInvoicePdf({
         number: x.number, status: x.status === "sent" ? "To approve" : x.status, to: x.to, project: x.project.label,
         vendor: { name: x.vendor.name, businessName: x.vendor.businessName, email: x.vendor.email, address: x.vendor.address },
