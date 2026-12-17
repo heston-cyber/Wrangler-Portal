@@ -95,7 +95,8 @@ export const redeem = internalMutation({
     await ctx.db.patch(h._id, { childSessionId: sessionId });
     // This session is made here, not by the sign-in library, so its "didn't say which device" check is asked for here
     // (security.silentCheck; a page of a listed app is the app and is never told). Fable review M-C, Dec 17.
-    await ctx.scheduler.runAfter(120_000, internal.security.silentCheck, { userId: h.userId, since: now });
+    try { await ctx.scheduler.runAfter(120_000, internal.security.silentClaim, { userId: h.userId, since: now, page: true }); }
+    catch (e) { console.error("silent sign-in check not scheduled", String(e)); }
     // An app opens many pages over time: keep the newest MAX_PAGES, end the rest.
     const tied = (await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", h.parentSessionId)).collect())
       .filter((r) => r.childSessionId).sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0));
