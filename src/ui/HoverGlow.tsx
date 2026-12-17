@@ -27,7 +27,7 @@ export function clickableAt(el: Element | null, view = { w: 1280, h: 800 }): HTM
 }
 
 type Box = { left: number; top: number; width: number; height: number };
-type Look = Pick<CSSStyleDeclaration, "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft" | "borderTopWidth" | "borderBottomWidth" | "backgroundColor">;
+type Look = Pick<CSSStyleDeclaration, "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft" | "borderTopWidth" | "borderBottomWidth" | "backgroundColor"> & { borderRadius?: string };
 /** Room the box always leaves around the words or icon, and its smallest size. */
 export const GLOW_PAD = { x: 6, y: 4, min: 24 };
 
@@ -38,7 +38,8 @@ export const GLOW_PAD = { x: 6, y: 4, min: 24 };
 export function glowBox(r: Box, s: Look): Box {
   const n = (v: string) => parseFloat(v) || 0;
   const boxed = !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(s.backgroundColor || "transparent") || (n(s.borderTopWidth) > 0 && n(s.borderBottomWidth) > 0);
-  if (boxed) return r;
+  // Something round (a picture, a round icon button) stays its own circle.
+  if (boxed || n(s.borderRadius ?? "") >= Math.min(r.width, r.height) / 2) return r;
   const pt = n(s.paddingTop) + n(s.borderTopWidth), pb = n(s.paddingBottom) + n(s.borderBottomWidth), pl = n(s.paddingLeft), pr = n(s.paddingRight);
   // The content (words, icon) inside the padding.
   const c = { l: r.left + pl, t: r.top + pt, r: r.left + r.width - pr, b: r.top + r.height - pb };
@@ -67,11 +68,10 @@ export function HoverGlow() {
       const first = !b.dataset.on;
       target = next;
       const cs = getComputedStyle(next);
-      const own = next.getBoundingClientRect();
-      const r = glowBox(own, cs);
-      const same = r === own;
+      const r = glowBox(next.getBoundingClientRect(), cs);
+      // Its own corners when it has them (a round picture stays round), else a soft default.
       const radius = cs.borderRadius;
-      b.style.borderRadius = same && radius && radius !== "0px" ? radius : r.height <= 30 ? "8px" : "10px";
+      b.style.borderRadius = radius && radius !== "0px" ? radius : r.height <= 30 ? "8px" : "10px";
       // Appearing from nothing: jump there, then fade in (gliding in from the last place would look like a slide).
       if (first) b.dataset.jump = "1";
       b.style.transform = `translate(${r.left}px, ${r.top}px)`;
