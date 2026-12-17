@@ -46,6 +46,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "users.me": {}, "users.setName": { name: "N" },
     // App build N2 (Dec 17): the iPhone and Mac apps' page hand-off (appHandoff.test.ts).
     "appHandoff.start": {}, "appHandoff.attach": { code: "0".repeat(64) }, "appHandoff.endPages": {},
+    "appConfig.versions": {},
+    "appDevices.registerDevice": { platform: "ios", token: "a".repeat(64), appVersion: "1.0" }, "appDevices.unregisterDevice": { token: "a".repeat(64) },
     "waveforms.forVersion": { versionId: ids.versionId },
     "sign.list": {}, "sign.get": { documentId: ids.docId }, "sign.ownerSignature": {}, "sign.uploadUrl": {},
     "sign.create": { storageId: ids.storageId, fileName: "a.pdf" }, "sign.replaceFile": { documentId: ids.docId, storageId: ids.storageId, fileName: "a.pdf" },

@@ -23,6 +23,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   handBack: { action: "delete", why: "an owner's PIN and passkeys for handing a phone over" },
   sessionLocks: { action: "delete", why: "a handed-over phone's lock" },
   appHandoffs: { action: "delete", why: "the app's one-time codes for opening portal pages, and which pages it opened" },
+  appDevices: { action: "delete", why: "alerts to the apps on their devices" },
   bellItems: { action: "delete", why: "their own bell" },
   opens: { action: "delete", why: "their \"last opened\" list" },
   msgReads: { action: "delete", why: "where they had read up to in each conversation" },

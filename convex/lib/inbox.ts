@@ -7,6 +7,7 @@
 //   - Each event posts once per person: `key` is checked first, so a retried job or a second run changes nothing.
 //   - The row's business is set from the event's own record, never from whoever happens to be calling.
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { alertClientApp } from "./appPush";
 import type { Doc, Id } from "../_generated/dataModel";
 import { defaultBusiness } from "./business";
 
@@ -70,11 +71,14 @@ export async function postToInbox(ctx: MutationCtx, p: Post): Promise<Id<"inboxI
   const key = `${p.key}:${email}`;
   if (await ctx.db.query("inboxItems").withIndex("by_key", (q) => q.eq("key", key)).first()) return null;
   const clientId = p.clientId ?? (await clientOfEmail(ctx, p.businessId, email));
-  return await ctx.db.insert("inboxItems", {
+  const id = await ctx.db.insert("inboxItems", {
     businessId: p.businessId, email, kind: p.kind, title: p.title.slice(0, 160), text: p.text.slice(0, 400),
     source: p.source, key, createdAt: Date.now(),
     ...(clientId ? { clientId } : {}), ...(p.link ? { link: p.link } : {}), ...(p.linkLabel ? { linkLabel: p.linkLabel.slice(0, 80) } : {}), ...(p.noteId ? { noteId: p.noteId } : {}),
   });
+  // App build N2: the client's iPhone app shows it as an alert too.
+  await alertClientApp(ctx, { email, businessId: p.businessId, title: p.title, text: p.text, link: p.link, key });
+  return id;
 }
 
 /** An item as the portal shows it. */

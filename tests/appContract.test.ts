@@ -25,6 +25,22 @@ export const APP_CONTRACT: Record<string, Fn> = {
   // N2: Delete my account from inside the app (Apple 5.1.1(v)), the same two functions the website calls.
   "accountDeletion:preview": { kind: "query", args: {} },
   "accountDeletion:deleteMine": { kind: "mutation", args: { typed: { type: "string" } } },
+  // N2 (Dec 17, app thread): Home, Inbox, Documents, Payments and sign-in screens.
+  "portal:waiting": { kind: "query", args: {} },
+  "inbox:mine": { kind: "query", args: { limit: { type: "number", optional: true } } },
+  "inbox:markRead": { kind: "mutation", args: { itemId: { type: "id:inboxItems" } } },
+  "inbox:markAllRead": { kind: "mutation", args: {} },
+  "projects:mine": { kind: "query", args: {} },
+  "invoicePay:mine": { kind: "query", args: {} },
+  "documents:mine": { kind: "query", args: {} },
+  "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
+  "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },
+  "security:signInLocked": { kind: "mutation", args: { email: { type: "string" } } },
+  // N2 item 4: where the app's alerts go (appDevices.ts).
+  "appDevices:registerDevice": { kind: "mutation", args: { platform: { type: "oneOf:ios,mac" }, token: { type: "string" }, appVersion: { type: "string" } } },
+  "appDevices:unregisterDevice": { kind: "mutation", args: { token: { type: "string" } } },
+  // N2 item 7: "Update needed" / "Update ready" (appConfig.ts), asked signed out.
+  "appConfig:versions": { kind: "query", args: {} },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };
@@ -77,6 +93,24 @@ describe("app contract", () => {
       for (const [arg, x] of Object.entries(fields)) if (!x.optional) expect(want.args[arg] && !want.args[arg].optional, `${name} now requires "${arg}", which the apps don't send`).toBe(true);
     });
   }
+
+  test("appConfig.versions: 1.0.0 until set; a bad value is ignored", async () => {
+    const f = (await load("appConfig:versions")) as unknown as { _handler: (ctx: unknown, a: unknown) => Promise<unknown> };
+    expect(await f._handler({}, {})).toEqual({ ios: { minimum: "1.0.0", latest: "1.0.0" }, mac: { minimum: "1.0.0", latest: "1.0.0" } });
+    process.env.APP_IOS_MIN = "1.2"; process.env.APP_IOS_LATEST = "<b>";
+    expect(await f._handler({}, {})).toMatchObject({ ios: { minimum: "1.2", latest: "1.0.0" } });
+    delete process.env.APP_IOS_MIN; delete process.env.APP_IOS_LATEST;
+  });
+
+  test("Apple's link file: left out until the Team ID is set; the app's paths and passkeys once it is", async () => {
+    const { appleLinkFile } = await import("../scripts/appleLinks");
+    expect(appleLinkFile(undefined)).toBeNull();
+    expect(appleLinkFile("not-a-team")).toBeNull();
+    const f = JSON.parse(appleLinkFile("ABCDE12345")!);
+    expect(f.webcredentials.apps).toEqual(["ABCDE12345.com.hillcreative.portal"]);
+    expect(f.applinks.details[0].appIDs).toEqual(["ABCDE12345.com.hillcreative.portal"]);
+    expect(f.applinks.details[0].components.map((c: Record<string, string>) => c["/"])).toContain("/review/*");
+  });
 
   test("the test itself notices a break", async () => {
     expect(await load("appHandoff:nothingHere")).toBeUndefined();

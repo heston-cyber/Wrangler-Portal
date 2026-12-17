@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { resolve } from "node:path";
+import { appleLinkFile } from "./scripts/appleLinks";
 
 // H3 (Dec 16): source maps are made only when SENTRY_AUTH_TOKEN is set (the live and preview builds), uploaded to
 // Sentry, then deleted from dist: the repo and the site are public, so no .map file may be deployed (the workflows fail
@@ -17,6 +18,8 @@ export default defineConfig({
       sourcemaps: { delete: true }, // every map is removed from dist, also when the upload fails
       telemetry: false,
     })] : []),
+    // App build N2: Apple's link file, only once the Team ID is set (scripts/appleLinks.ts).
+    { name: "apple-link-file", generateBundle() { const f = appleLinkFile(process.env.APPLE_TEAM_ID); if (f) this.emitFile({ type: "asset", fileName: ".well-known/apple-app-site-association", source: f }); } },
   ],
   base: "/",
   build: {

@@ -43,6 +43,8 @@ jobs:
       VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN_WEB }}
       VITE_SENTRY_ENV: live
       VITE_SENTRY_RELEASE: ${{ github.sha }}
+      # App build N2: Apple's link file is written only once this public value (the Apple Team ID) is set.
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
