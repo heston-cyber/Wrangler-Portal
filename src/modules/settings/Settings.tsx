@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useSignOutAsk } from "../../shell/SignOut";
+import { DeleteAccountRow } from "../account/DeleteAccount";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { TopBar } from "../../shell/Shell";
@@ -207,6 +208,7 @@ function AccountSection({ me, show }: { me: { name: string | null; email: string
         </div>
       </div>
       {signOutDialog}
+      <DeleteAccountRow />
     </>
   );
 }

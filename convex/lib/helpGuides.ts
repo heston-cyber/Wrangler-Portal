@@ -77,6 +77,16 @@ export const GUIDES: Guide[] = [
     { steps: ["Fill in and sign a W-9, and save it as a PDF.", "Open Settings from your menu.", "In the W-9 card, press Upload your W-9 (PDF) and choose the file.", "The card shows it as on file. To change it later, press Replace W-9."] },
     { p: "Each business you work for keeps its own copy, so upload it under each one. Only you and that business can see it." },
     NEED_HAND] },
+  // Dec 16: Delete my account (read-back approved Dec 16).
+  { slug: "deleting-your-account", title: "Deleting your account", summary: "Remove your sign-in for good, and what stays with the business.", audience: "both", parts: [
+    { p: "You can delete your account yourself, at any time. It removes your sign-in from every business you use it with." },
+    { h: "To delete it" },
+    { steps: ["Open Settings from your menu.", "At the bottom, choose Delete my account.", "Read what happens, type DELETE and press Delete my account.", "You're signed out on every device, and we email you a confirmation."] },
+    { h: "What stays" },
+    { bullets: ["Notes, replies and messages you left stay with the business, shown as \u201cFormer client\u201d (or \u201cFormer vendor\u201d, \u201cFormer team member\u201d).", "Signed documents, invoices and payments stay with the business for its records.", "If you're a vendor, your W-9 and the invoices you sent stay with each business for its tax records.", "Each business keeps its own contact details for you."] },
+    { p: "Deleting your account doesn't cancel a contract or a bill. Copies inside the portal's backups are replaced as old backups age out, within about three months." },
+    { p: "It can't be undone. To use the portal again, ask the business to invite you again." },
+    NEED_HAND] },
 ];
 
 export const guideOf = (slug: string) => GUIDES.find((g) => g.slug === slug);

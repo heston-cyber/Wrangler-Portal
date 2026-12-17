@@ -17,9 +17,9 @@ async function who() {
 const slugs = (rows: Array<{ slug: string }>) => rows.map((r) => r.slug).sort();
 
 describe("help", () => {
-  test("There are twelve starter guides; the owner reads all of them, a client the client ones, a vendor the vendor ones", async () => {
+  test("There are thirteen starter guides; the owner reads all of them, a client the client ones, a vendor the vendor ones", async () => {
     const { owner, client, vendor, ids } = await who();
-    expect(GUIDES).toHaveLength(12);
+    expect(GUIDES).toHaveLength(13); // Dec 16: + Deleting your account (both sides)
     expect(slugs(await owner.query(api.help.list, {}))).toEqual(GUIDES.map((g) => g.slug).sort());
     const c = slugs(await client.query(api.help.list, {}));
     expect(c).toEqual(GUIDES.filter((g) => g.audience !== "vendor").map((g) => g.slug).sort());

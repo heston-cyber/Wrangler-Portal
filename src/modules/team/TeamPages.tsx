@@ -10,6 +10,7 @@ import { Button, ButtonLink, Card, EmptyState, ListRow, PageHeader, SectionHead,
 import { Tile } from "../overviews/Tile";
 import { usePerms } from "../../lib/teamAccess";
 import { errText } from "../docs/pages/common";
+import { DeleteAccountRow } from "../account/DeleteAccount";
 import { DevicesCard, SignInRows } from "../security/Security";
 import { OutstandingCard, RevenueYearCard } from "../payments/ReportsWidgets";
 
@@ -103,6 +104,7 @@ export function TeamAccount({ me }: { me: { name: string | null; email: string }
         <DevicesCard show={(m) => setMsg(m)} />
         <div className="team-acts"><Button variant="secondary" onClick={signOut}>Sign out</Button></div>
         {signOutDialog}
+        <DeleteAccountRow />
       </div>
     </>
   );
