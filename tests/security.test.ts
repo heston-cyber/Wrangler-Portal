@@ -247,7 +247,9 @@ describe("Phase 5e · Security", () => {
     await settle(w);
     expect(mails.filter((m) => m.subject === "New sign-in to your portal").map((m) => m.text)).toEqual([expect.stringContaining("iPhone · Safari")]);
     const st = await h1.as.query(api.security.state, {});
-    expect(st.devices.map((d: { label: string; current: boolean }) => [d.label, d.current]).sort()).toEqual([["Mac · Chrome", true], ["iPhone · Safari", false]]);
+    // (The world's own sign-ins never checked in: since Dec 17 they are listed too, unnamed; AH-T27.)
+    const named = (s: { devices: { label: string; current: boolean; unnamed?: boolean }[] }) => s.devices.filter((d) => !d.unnamed);
+    expect(named(st).map((d) => [d.label, d.current]).sort()).toEqual([["Mac · Chrome", true], ["iPhone · Safari", false]]);
     // A client's new browsers don't email.
     const m1 = await session(w, "maya@harbor.example"), m2 = await session(w, "maya@harbor.example");
     await m1.as.mutation(api.security.seenDevice, { deviceKey: "mayakeyone000000000000", label: "Mac · Safari" });
@@ -259,6 +261,6 @@ describe("Phase 5e · Security", () => {
     await expect(h1.as.mutation(api.security.signOutDevice, { sessionId: h1.sessionId })).rejects.toThrow(/Sign out/);
     await h1.as.mutation(api.security.signOutDevice, { sessionId: h2.sessionId });
     expect(await w.t.run((ctx) => ctx.db.get(h2.sessionId))).toBeNull();
-    expect((await h1.as.query(api.security.state, {})).devices.map((d: { label: string }) => d.label)).toEqual(["Mac · Chrome"]);
+    expect(named(await h1.as.query(api.security.state, {})).map((d) => d.label)).toEqual(["Mac · Chrome"]);
   }, 30_000);
 });

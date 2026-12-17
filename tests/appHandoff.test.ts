@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T26.
+// page it opened when it signs out. AH-T1..AH-T30.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -445,5 +445,62 @@ describe("pages the app opens are one device", () => {
     const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
     expect(rows.filter((r) => r.app)).toHaveLength(0);
     expect(await mailsIn(t)).toBe(1);
+  });
+  // Dec 17: the three older points from the Fable review of PR 64 (M1, L3, L4).
+  test("AH-T27: a sign-in that never checks in is listed and can be signed out; a page of a listed app is not listed apart (Fable M1)", async () => {
+    const { t, ids } = await setup();
+    const o = await ownerApp(t);
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Owner's iPhone", app: true });
+    const silent = await t.run((ctx) => ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 }));
+    await page(t, o, 0); // the app's page: folded into the app's row
+    const desk = t.withIdentity({ subject: o.deskSub });
+    const st = await desk.query(api.security.state, {});
+    const unnamed = st.devices.filter((d: { unnamed?: boolean }) => d.unnamed);
+    expect(unnamed.map((d: { sessionId: string }) => d.sessionId)).toEqual([silent]);
+    expect(st.devices).toHaveLength(3); // the laptop, the app, the silent sign-in
+    // Another login can't sign it out; the owner can, and the app carries on.
+    await expect(t.withIdentity({ subject: ids.priya.sub }).mutation(api.security.signOutDevice, { sessionId: silent })).rejects.toThrow(/isn't yours/);
+    await desk.mutation(api.security.signOutDevice, { sessionId: silent });
+    expect(await t.run((ctx) => ctx.db.get(silent))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(o.app))).not.toBeNull();
+  });
+
+  test("AH-T28: the laptop signs out a page it opened (a device of its own) and stays signed in; the page shows one 'This device' (Fable L3)", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    const p = await page(t, { u: o.u, sub: o.deskSub }, 0); // announced as its own device (AH-T20)
+    const fromPage = await t.withIdentity({ subject: p.sub }).query(api.security.state, {});
+    expect(fromPage.devices.filter((d: { current: boolean }) => d.current).map((d: { sessionId: string }) => d.sessionId)).toEqual([p.child]);
+    // From the page, the laptop that opened it is the caller's own family: refused.
+    await expect(t.withIdentity({ subject: p.sub }).mutation(api.security.signOutDevice, { sessionId: o.desk })).rejects.toThrow(/Use Sign out/);
+    const desk = t.withIdentity({ subject: o.deskSub });
+    await desk.mutation(api.security.signOutDevice, { sessionId: p.child });
+    expect(await t.run((ctx) => ctx.db.get(p.child))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(o.desk))).not.toBeNull();
+    // (The app session ownerApp made never checked in, so it is listed unnamed: AH-T27.)
+    expect((await desk.query(api.security.state, {})).devices.filter((d: { unnamed?: boolean }) => !d.unnamed).map((d: { label: string }) => d.label)).toEqual(["Chrome on Mac"]);
+  });
+
+  test("AH-T29: signing out such a page from a third device ends only the page, not the laptop; the app's row still takes its pages with it", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    const p = await page(t, { u: o.u, sub: o.deskSub }, 0);
+    const third = await t.run(async (ctx) => `${o.u}|${await ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 })}`);
+    await t.withIdentity({ subject: third }).mutation(api.security.signOutDevice, { sessionId: p.child });
+    expect(await t.run((ctx) => ctx.db.get(p.child))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(o.desk))).not.toBeNull();
+    const a = await page(t, o, 1);
+    await t.withIdentity({ subject: third }).mutation(api.security.signOutDevice, { sessionId: o.app });
+    expect(await t.run((ctx) => ctx.db.get(a.child))).toBeNull();
+  });
+
+  test("AH-T30: browsers that keep no storage are never taken for one seen before (Fable L4)", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    for (let i = 0; i < 2; i++) {
+      const s = await t.run(async (ctx) => `${o.u}|${await ctx.db.insert("authSessions", { userId: o.u, expirationTime: Date.now() + 86_400_000 })}`);
+      await t.withIdentity({ subject: s }).mutation(api.security.seenDevice, { deviceKey: "nostorage00000000", label: "Safari on iPhone" });
+    }
+    expect(await mailsIn(t)).toBe(2);
   });
 });

@@ -170,8 +170,14 @@ function deviceKey(): string {
       localStorage.setItem("wr.device", k);
     }
     return k;
-  } catch { return "nostorage00000000"; }
+  } catch {
+    // No storage (blocked or private): a key of its own for this page load, marked so the server never takes it for a
+    // browser it has seen before (Fable review L4: a shared fixed key made every such browser "known").
+    if (!loadKey) { const b = new Uint8Array(12); crypto.getRandomValues(b); loadKey = "nostorage" + Array.from(b, (x) => (x % 36).toString(36)).join(""); }
+    return loadKey;
+  }
 }
+let loadKey = "";
 
 /** Once per page load, signed in: tells the server which browser this session is (Settings › Security's list, email 47). */
 export function useDeviceCheckIn(signedIn: boolean) {
