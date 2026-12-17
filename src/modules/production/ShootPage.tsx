@@ -22,6 +22,7 @@ import { uploadToStorage } from "../docs/pages/common";
 import { setSession } from "../docs/lib/client";
 import SignerApp from "../docs/signer/SignerApp";
 import { UnlockSetup, canPasskey, deviceName } from "./HandBackSetup";
+import { chunkSafe } from "../../lib/chunkReload";
 
 export type ShootTab = "overview" | "callsheet" | "shotlist" | "gear" | "releases" | "locations";
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.shootPage.get>>>;
@@ -305,7 +306,7 @@ function useMakeRelease() {
     const st = b.style as { logo?: { fileId: string } | null; cover?: { fileId: string } | null; backdropImage?: { fileId: string } | null };
     const ids = [st.logo?.fileId, st.cover?.fileId, st.backdropImage?.fileId].filter(Boolean) as Id<"_storage">[];
     const files = ids.length ? await convex.query(api.builder.fileUrls, { ids }) : {};
-    const { renderPdf } = await import("../docs/builder/pdf");
+    const { renderPdf } = await chunkSafe(import("../docs/builder/pdf"));
     const blob = await renderPdf({ title: b.title, page: b.blocks, fields: b.fields, signers: b.signers ?? [], style: b.style } as never, { fonts: (fonts ?? []) as never, files: files as Record<string, string | null> });
     const storageId = await uploadToStorage(await uploadUrl({}), new File([blob], `${b.title}.pdf`, { type: "application/pdf" }));
     await prepare({ releaseId, storageId });
@@ -391,7 +392,7 @@ function HandBack({ name, onDone }: { name: string | null; onDone: () => void })
   const withKey = async () => {
     setBusy(true); setMsg(null);
     try {
-      const { startAuthentication } = await import("@simplewebauthn/browser");
+      const { startAuthentication } = await chunkSafe(import("@simplewebauthn/browser"));
       const opts = await options({ origin: location.origin });
       const res = await startAuthentication(opts);
       const out = await unlock({ origin: location.origin, response: res });

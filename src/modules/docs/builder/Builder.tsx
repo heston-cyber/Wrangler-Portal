@@ -41,6 +41,7 @@ import { PeoplePicker, SendSheet, SendUpdate, type CallSheetInfo } from "../../p
 import { HomeTag, ShareCreativeDoc, StartBriefing } from "../../creative/parts";
 import { AttachDialog } from "../../projects/Homes";
 import { dropNotes } from "../../../../convex/lib/creativeTemplates";
+import { chunkSafe } from "../../../lib/chunkReload";
 // 5l (D187–D191): creative docs too: never signed, no signature boxes; the home chip with Move to…, Share link (a
 // view-only PDF, team notes left out) and Start a briefing from this; Script rows and Team notes in Insert.
 export type CreativeInfo = NonNullable<FunctionReturnType<typeof api.creative.doc>>;
@@ -398,7 +399,7 @@ export default function Builder({ mode }: { mode: Mode }) {
   const assets = () => ({ fonts: fontRows, files: files as Record<string, string | null> });
   // D148: a call sheet's preview shows the Weather block's line as it would be sent (typed, or the forecast).
   const render = async () => {
-    const { renderPdf } = await import("./pdf");
+    const { renderPdf } = await chunkSafe(import("./pdf"));
     const wx = call?.weather ? shownWeather(weatherOf(nodesOf(doc.page, "weather")[0]), call.weather) : null;
     const baked = wx ? { ...doc, page: bakeWeather(doc.page, wx) } : doc;
     // Nov 16 (D181): a printed page keeps each Shot list block's list as it stands now.
@@ -408,7 +409,7 @@ export default function Builder({ mode }: { mode: Mode }) {
   // D191: the shared page leaves the team's notes out.
   const crPdf = async () => {
     await saveNow();
-    const { renderPdf } = await import("./pdf");
+    const { renderPdf } = await chunkSafe(import("./pdf"));
     const blob = await renderPdf({ ...doc, page: dropNotes(doc.page) }, assets());
     return uploadToStorage(await uploadUrl({}), new File([blob], `${doc.title}.pdf`, { type: "application/pdf" }));
   };

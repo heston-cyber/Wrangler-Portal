@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import { Button, Card, SectionHead } from "../../ui/wp";
 import { usePerms } from "../../lib/teamAccess";
 import { errLine } from "../../ui/hold";
+import { chunkSafe } from "../../lib/chunkReload";
 
 export const deviceName = () => {
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
@@ -26,7 +27,7 @@ export function UnlockSetup({ pin, passkeys }: { pin: boolean; passkeys: number 
   const addKey = async () => {
     setBusy(true); setMsg(null);
     try {
-      const { startRegistration } = await import("@simplewebauthn/browser");
+      const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
       const opts = await regOptions({ origin: location.origin });
       const res = await startRegistration(opts);
       await register({ origin: location.origin, response: res, device: deviceName() });

@@ -2,7 +2,8 @@
 // New · Start 765:4235, the five questions 766:2956 / 766:3567 / 766:4212 / 766:4876 / 766:5581, the Editor (the Docs
 // builder, 765:2056), Detail · Sent 766:6342 (phone 769:7589). The dialogs and the sheet as readers see it are in
 // callSheetParts.tsx (the builder uses them too).
-import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useEffect, useRef, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
