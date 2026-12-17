@@ -1,8 +1,8 @@
 // App build N2 (Dec 17): a portal page opens inside the iPhone or Mac app already signed in, without the app ever giving
 // its own long-lived login to the web page. Proved in N1 on a practice copy (apps repo practice/handoff.patch, N1-T4).
 //   1. The app (signed in) calls `start`. It gets a one-time code that lasts 60 seconds. Only the code's SHA-256 is kept.
-//   2. The app opens <site>/app-handoff#code=…&to=/path in its web view. The code is after the "#", so it is never sent
-//      to a web server or written to a log, and the page takes it out of the address bar at once.
+//   2. The app opens <site>/app-handoff#to=/path in its web view and puts the code in window.wranglerApp.handoff for
+//      that one load (final-check L1: never in the address, so a link someone sends can't carry a code).
 //   3. The page signs in with the "app-handoff" provider (auth.ts), which calls `redeem`: right code, unused, in time,
 //      the app's session still signed in and not handed over. redeem itself makes the page's new session and ties it to
 //      the app's session in the same step (Fable review M2: tying is never left to the page). The code is spent on the

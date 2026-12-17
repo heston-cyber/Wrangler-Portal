@@ -143,7 +143,7 @@ describe("app devices and alerts", () => {
     expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
   });
 
-  test("AP-T10 (re-check L4): a token Apple calls bad goes only after 3 in a row; a good answer resets the count; gone goes at once", async () => {
+  test("AP-T10 (re-check L4): a token Apple calls bad is skipped after 3 in a row (never deleted, so a fixed setting recovers when the app registers again); gone goes at once", async () => {
     const { t, ids } = await setup();
     await t.withIdentity({ subject: ids.maya.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("4"), appVersion: "1.0" });
     const id = (await devices(t))[0]._id;
@@ -153,6 +153,11 @@ describe("app devices and alerts", () => {
     await answer({ bad: true }); await answer({ bad: true });
     expect(await devices(t)).toHaveLength(1);
     await answer({ bad: true });
+    expect(await devices(t)).toHaveLength(1);
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
+    await t.withIdentity({ subject: ids.maya.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("4"), appVersion: "1.0" });
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toHaveLength(1);
+    await t.mutation(internal.appDevices.result, { deviceId: (await devices(t))[0]._id, gone: true, ok: false });
     expect(await devices(t)).toEqual([]);
   });
 

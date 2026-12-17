@@ -9,7 +9,7 @@ import { appCaller } from "./appHandoff";
 import type { Id } from "./_generated/dataModel";
 import { liveIosDevices } from "./lib/appPush";
 
-export const APNS_BAD_LIMIT = 3; // "bad token" answers in a row before a device goes
+export const APNS_BAD_LIMIT = 3; // "bad token" answers in a row before a device is skipped (until the app registers again)
 export const MAX_DEVICES = 10; // per login; the longest unseen goes
 const TOKEN = /^[0-9a-f]{64,200}$/; // an APNs device token, as hex
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
@@ -60,7 +60,7 @@ export const result = internalMutation({
   handler: async (ctx, { deviceId, gone, bad, ok }) => {
     const d = await ctx.db.get(deviceId);
     if (!d) return;
-    if (gone || (bad && (d.fails ?? 0) + 1 >= APNS_BAD_LIMIT)) await ctx.db.delete(deviceId);
+    if (gone) await ctx.db.delete(deviceId);
     else if (bad) await ctx.db.patch(deviceId, { fails: (d.fails ?? 0) + 1 });
     else if (ok && d.fails) await ctx.db.patch(deviceId, { fails: 0 });
   },

@@ -13,6 +13,11 @@ export function inAppShell(): boolean {
   return w.wranglerApp?.v === 1 || w.wranglerDesktop?.v === 1;
 }
 
+/** The iPhone app's own bridge (the only app that uses the hand-off page; the Mac and Windows app signs in itself). */
+export function inIphoneApp(): boolean {
+  return (window as unknown as { wranglerApp?: { v?: number } }).wranglerApp?.v === 1;
+}
+
 /** True when this tab is a page inside the app. */
 export function inApp(): boolean {
   if (!inAppShell()) return false;

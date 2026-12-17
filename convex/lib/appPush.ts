@@ -8,13 +8,15 @@ import { defaultBusiness } from "./business";
 import { familyLock } from "./sessionLock";
 import { sha256Hex } from "./hash";
 
+const APNS_BAD_LIMIT = 3; // the same as appDevices.APNS_BAD_LIMIT (kept here so this file imports no function module)
+
 /** The person has an iPhone with the app signed in to them. */
 /** The login's iPhones that can get an alert now: the app's session still signed in as them, not run out, and not handed
  *  over (in the app or any page it opened). push.send uses the same list (Fable re-check L5, M-A). */
 export async function liveIosDevices(ctx: QueryCtx | MutationCtx, userId: Id<"users">) {
   const out: Array<{ _id: Id<"appDevices">; token: string }> = [];
   for (const d of await ctx.db.query("appDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) {
-    if (d.platform !== "ios") continue;
+    if (d.platform !== "ios" || (d.fails ?? 0) >= APNS_BAD_LIMIT) continue; // Apple called it bad 3 times: skipped till the app registers again
     const s = await ctx.db.get(d.sessionId);
     if (!s || s.userId !== userId || s.expirationTime < Date.now()) continue;
     if (await familyLock(ctx, d.sessionId)) continue;

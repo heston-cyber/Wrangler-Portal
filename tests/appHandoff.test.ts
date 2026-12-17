@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
-// page opens inside the iPhone or Mac app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T12.
+// page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
+// page it opened when it signs out. AH-T1..AH-T17.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -239,6 +239,48 @@ describe("app page hand-off", () => {
     expect(handoffCode()).toBe(""); // the desktop app doesn't use the hand-off
     vi.stubGlobal("window", { wranglerApp: { v: 1, handoff: "zz" } });
     expect(handoffCode()).toBe("");
+  });
+
+  test("AH-T16 (final check): unlock with the PIN from a page or the app; wrong tries share one count; five wrong end the app and every page", async () => {
+    const { t, ids } = await setup();
+    const app = t.withIdentity({ subject: ids.maya.sub });
+    const a = await openPage(t, ids.maya.u, (await app.mutation(api.appHandoff.start, {})).code);
+    const b = await openPage(t, ids.maya.u, (await app.mutation(api.appHandoff.start, {})).code);
+    const pepper = process.env.HANDBACK_PEPPER || process.env.JWT_PRIVATE_KEY || "";
+    const pinHash = await sha256Hex(`wp-handback:${await sha256Hex(pepper)}:salt:2580`);
+    await t.run(async (ctx) => { await ctx.db.insert("handBack", { userId: ids.maya.u, pinSalt: "salt", pinHash, pinKey: (await sha256Hex(`wp-handback-key:${pepper}`)).slice(0, 12), passkeys: [], updatedAt: 0 }); });
+    const tmp = await lockOn(t, ids, a.child);
+    const releaseId = await t.run(async (ctx) => { const l = (await ctx.db.get(tmp))!; await ctx.db.delete(tmp); return l.releaseId; });
+    const handOver = () => t.withIdentity({ subject: a.sub }).run(async (ctx) => { await lockForRelease(ctx as never, ids.maya.u, releaseId); });
+    await handOver();
+    expect(await t.withIdentity({ subject: b.sub }).mutation(api.handBack.unlockWithPin, { pin: "0000" })).toEqual({ ok: false, left: 4 });
+    expect(await app.mutation(api.handBack.unlockWithPin, { pin: "1111" })).toEqual({ ok: false, left: 3 });
+    expect(await t.withIdentity({ subject: a.sub }).mutation(api.handBack.unlockWithPin, { pin: "2580" })).toEqual({ ok: true });
+    for (const sub of [ids.maya.sub, a.sub, b.sub]) expect((await t.withIdentity({ subject: sub }).query(api.users.me, {}))?.locked).toBeNull();
+    // Again, then five wrong: the app, both pages and the tie rows end.
+    await handOver();
+    for (let i = 0; i < 4; i++) await app.mutation(api.handBack.unlockWithPin, { pin: "0000" });
+    expect(await t.withIdentity({ subject: b.sub }).mutation(api.handBack.unlockWithPin, { pin: "0000" })).toEqual({ ok: false, signedOut: true });
+    expect(await sessionsOf(t, ids.maya.u)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("appHandoffs").collect())).toEqual([]);
+  });
+
+  test("AH-T17 (final check): a password or email change in a page keeps the app's family; an Inbox note can't link to the hand-off page", async () => {
+    const { t, ids } = await setup();
+    const app = t.withIdentity({ subject: ids.maya.sub });
+    const a = await openPage(t, ids.maya.u, (await app.mutation(api.appHandoff.start, {})).code);
+    expect(new Set(await t.query(internal.security.familyMembers, { sessionId: a.child }))).toEqual(new Set([ids.maya.s, a.child]));
+    expect(await t.query(internal.security.familyMembers, { sessionId: ids.priya.s })).toEqual([ids.priya.s]);
+    const owner = await t.run(async (ctx) => {
+      const u = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: ids.biz, email: "heston@wranglerproductions.com", userId: u, role: "owner", createdAt: 0 });
+      const s = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 86_400_000 });
+      const clientId = await ctx.db.insert("clients", { businessId: ids.biz, name: "Harbor", createdAt: 0 } as never);
+      return { sub: `${u}|${s}`, clientId };
+    });
+    process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
+    for (const link of ["/app-handoff#to=/inbox", "https://app.wranglerportal.com/app-handoff", "/APP-HANDOFF"])
+      await expect(t.withIdentity({ subject: owner.sub }).mutation(api.inbox.saveNote, { clientId: owner.clientId, title: "x", text: "", link })).rejects.toThrow(/link/);
   });
 
   test("AH-T13: the page only goes to this site's own pages, and only inside the apps (review M1)", () => {
