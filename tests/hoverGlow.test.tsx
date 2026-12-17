@@ -62,6 +62,8 @@ describe("the highlight's size (Dec 17: Heston, \"the selector boxes all need to
     const r = { left: 10, top: 10, width: 120, height: 34 };
     expect(glowBox(r, look([0, 14, 0, 14], "rgb(40, 40, 40)"))).toBe(r);
     expect(glowBox(r, look([0, 14, 0, 14], "rgba(0, 0, 0, 0)", 1, 1))).toBe(r);
+    const pic = { left: 280, top: 80, width: 56, height: 56 };
+    expect(glowBox(pic, { ...look([0, 0, 0, 0]), borderRadius: "999px" } as CSSStyleDeclaration)).toBe(pic); // a round picture stays round
   });
   it("G4 an underline tab (padding only below, for the underline) is boxed around its words, evenly, clear of the line", () => {
     // Client page tabs: 20px of words, 12px of room for the 2px underline below.
