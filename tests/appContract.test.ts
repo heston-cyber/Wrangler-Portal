@@ -21,6 +21,12 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "approvals:forVideo": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
   "security:seenDevice": { kind: "mutation", args: { deviceKey: { type: "string" }, label: { type: "string" } } },
   "handBack:unlockWithPin": { kind: "mutation", args: { pin: { type: "string" } } },
+  "inbox:unreadCount": { kind: "query", args: {} },
+  "bell:unread": { kind: "query", args: {} },
+  "messages:mine": { kind: "query", args: {} },
+  "messages:clientThreadPage": { kind: "query", args: { threadId: { type: "string" }, before: { type: "number", optional: true } } },
+  "messages:clientSend": { kind: "mutation", args: { threadId: { type: "id:msgThreads", optional: true }, projectId: { type: "id:projects", optional: true }, text: { type: "string" } } },
+  "messages:read": { kind: "mutation", args: { threadId: { type: "id:msgThreads" } } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
   // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
