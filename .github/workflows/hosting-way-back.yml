@@ -1,0 +1,54 @@
+name: Hosting way back (app. to GitHub Pages)
+
+# H4 (Dec 16): puts app.wranglerportal.com back on GitHub Pages in about a minute, without the Cloudflare dashboard.
+# It removes the app Worker's custom domain for app. and re-adds the old CNAME (app -> heston-cyber.github.io, proxied).
+# GitHub Pages keeps publishing for 7 days after the cutover, so the copy it serves is current.
+# Afterwards, also merge a change that takes app. out of infra/cloudflare-app/wrangler.toml, or the next Deploy puts it back.
+# Run from GitHub > Actions > this workflow > Run workflow, on main, typing "way back". Anyone with write access to the repo
+# can run it (Heston, or Claude from a build chat); it uses the same CLOUDFLARE_API_TOKEN as Deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "way back" to move app. back to GitHub Pages'
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  way-back:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm == 'way back' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move app. back to GitHub Pages
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api() { curl -sS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "$@"; }
+          zone="$(api "https://api.cloudflare.com/client/v4/zones?name=wranglerportal.com" | jq -r '.result[0].id')"
+          [ -n "$zone" ] && [ "$zone" != null ] || { echo "::error::Couldn't find the wranglerportal.com zone with this token."; exit 1; }
+          for id in $(api "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/domains?hostname=app.wranglerportal.com" | jq -r '.result[]?.id'); do
+            api -X DELETE "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/domains/$id" | jq -c '{success, errors}'
+            echo "removed the Worker's custom domain app.wranglerportal.com"
+          done
+          sleep 5
+          existing="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?name=app.wranglerportal.com" | jq -r '.result | length')"
+          if [ "$existing" = 0 ]; then
+            api -X POST "https://api.cloudflare.com/client/v4/zones/$zone/dns_records" \
+              --data '{"type":"CNAME","name":"app.wranglerportal.com","content":"heston-cyber.github.io","proxied":true,"comment":"H4 way back: GitHub Pages"}' | jq -c '{success, errors}'
+          else
+            echo "app.wranglerportal.com already has $existing DNS record(s); left as they are:"
+            api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?name=app.wranglerportal.com" | jq -c '.result[] | {type, content, proxied}'
+          fi
+      - name: Check app. answers from GitHub Pages
+        run: |
+          for i in $(seq 1 18); do
+            h="$(curl -s -o /dev/null -D - https://app.wranglerportal.com/ || true)"
+            if printf '%s' "$h" | grep -qi '^x-github-request-id'; then echo "app.wranglerportal.com is served by GitHub Pages again"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::app.wranglerportal.com doesn't show GitHub Pages yet after 3 minutes. Check Cloudflare DNS for app."; exit 1

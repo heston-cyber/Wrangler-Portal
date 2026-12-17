@@ -1,23 +1,21 @@
 # Hosting (Hardening H4)
 
 ## How the site is served
-- **Today (until the cutover):** `app.wranglerportal.com` is served by GitHub Pages behind Cloudflare. The Worker in `infra/cloudflare` answers only `app.wranglerportal.com/s/*` (link previews); everything else is Pages.
-- **Cloudflare Workers static assets (built Dec 16, goes live on Heston's cutover go):** the same build is put on Cloudflare by the Deploy workflow's *Put the build on Cloudflare Workers* step, with no new tool and no new build.
-  - `infra/cloudflare-app` is the app's Worker (`wrangler-app`): `app-worker.js` plus the built files in `dist/`. Until the cutover it answers **next.wranglerportal.com** only.
-  - `infra/cloudflare-sign` is the signing site's Worker: it now serves its **own copy** of the built files, so signing no longer depends on Pages. Its rules (only `/assets`, `/brand`, the icon as files; everything else the signing page; signing headers) are unchanged.
-  - `public/_headers` sets the headers on built files: a year `immutable` for `/assets/*`, `no-cache` for `sw.js` and the manifest, HSTS and the other security headers on all.
+- **Since the cutover (Dec 16, 2026, Heston's go 10:00 PM CT):** `app.wranglerportal.com` and `next.wranglerportal.com` are served by the app's Cloudflare Worker from Workers static assets. The Deploy workflow's *Put the build on Cloudflare Workers* step puts each build there. GitHub Pages keeps publishing the same build for 7 days as the way back.
+  - `infra/cloudflare-app` is the app's Worker (`wrangler-app`): `app-worker.js` plus the built files in `dist/`, on the custom domains `app.` and `next.`. When Deploy adds `app.`, wrangler (running in CI, so without a prompt) replaces the old `app` CNAME to `heston-cyber.github.io` with the Worker's own record (`override_existing_dns_record`). If Cloudflare refuses that, the Cloudflare step fails, `app.` stays on Pages and the Deploy run goes red (workers-check).
+  - `infra/cloudflare-sign` is the signing site's Worker: it serves its **own copy** of the built files. Its rules (only `/assets`, `/brand`, the icon as files; everything else the signing page; signing headers) are unchanged.
+  - `public/_headers` sets the headers on built files: a year `immutable` for `/assets/*`, `no-cache` for `/`, `sw.js` and the manifest, HSTS and the other security headers on all.
+  - The old link-preview Worker (`infra/cloudflare`, route `app.wranglerportal.com/s/*`) stays for the 7 days. A route runs in front of a custom domain, so it still sees `/s/` links: it fetches the page from the app's Worker (which already wrote the tags), removes the tags and writes the same ones again. That is harmless, and it keeps link previews working if the way back is ever used. It goes with the Pages jobs after the 7 days (part B).
 - **Which requests reach the Worker:** any path that is a built file (`/`, `/assets`, `/brand`, the icon, `sw.js`, the manifest) is served straight from the static-assets layer (fast, free, headers from `_headers`). Only paths with no file reach `app-worker.js`: app pages (it returns the app page), `/s/<token>` links (it writes the link-preview tags), and missing files. It adds the same security headers and answers a **branded "We'll be right back" page (503, not cached)** if anything fails.
 - **Missing files:** a missing `/assets/*.js` is a plain 404 with `no-store`, never the app page and never kept by the browser. (Cloudflare's own single-page fallback answered 200 with the app page under a year `immutable`; and with `/assets` listed as a `run_worker_first` exception the assets layer's own 404 carried `immutable`. Both were seen in the local Workers runtime.) Page paths such as `/projects/x` return the app page.
 - **Tabs left open across a deploy** (`src/lib/chunkReload.ts`): when a script file of the old build is gone, the tab reloads once (at most once in 10 minutes), then shows the error page if the file is really missing.
 - **Checked from outside** by `scripts/hosting-check.mjs` (Smoke test, after every deploy and every morning): home page and headers, deep link, a built file's cache header, a missing file's 404, a share link's preview tags, the signing site's headers.
 
-## Cutover (needs Heston's go, after the hardening thread has checked next.)
-1. Merge the one-line cutover change (a separate pull request): add `{ pattern = "app.wranglerportal.com", custom_domain = true }` to `infra/cloudflare-app/wrangler.toml`, and set the Deploy step to stop on failure.
-2. In Cloudflare, remove the DNS record for `app` that points at `heston-cyber.github.io` (the Worker's custom domain replaces it) and the `/s/*` route of the old link-preview Worker.
-3. Run Deploy. Run Smoke test. Open a client link, a signing link, the app signed in and signed out.
-
 ## Way back (about a minute)
-In Cloudflare › Workers › `wrangler-app` › Domains, remove `app.wranglerportal.com`; in DNS add `CNAME app → heston-cyber.github.io` (proxied). GitHub Pages keeps publishing for **7 days after the cutover**, so the old copy is current the whole time. After 7 days the Pages jobs come out of `deploy.yml` (separate pull request).
+- **Without the dashboard:** GitHub › Actions › **Hosting way back (app. to GitHub Pages)** › Run workflow on `main`, type `way back`. It removes the Worker's custom domain for `app.` and re-adds `CNAME app → heston-cyber.github.io` (proxied), then waits until `app.` shows GitHub Pages again. Anyone with write access to the repository can run it: Heston, or Claude from a build chat (`gh api -X POST …/actions/workflows/hosting-way-back.yml/dispatches -f ref=main -f 'inputs[confirm]=way back'`).
+- **Then** merge a change that takes `app.` out of `infra/cloudflare-app/wrangler.toml` (a revert of the cutover change), or the next Deploy puts it back on the Worker.
+- **With the dashboard:** Cloudflare › Workers › `wrangler-app` › Domains: remove `app.wranglerportal.com`; DNS: add `CNAME app → heston-cyber.github.io`, proxied.
+- Pages keeps publishing for **7 days after the cutover**, so the old copy is current the whole time. After that the Pages jobs come out of `deploy.yml` (part B, separate pull request) and the way back is gone.
 
 ## Merges to main
 Main is changed only through a pull request with Tests green, and only on Heston's "go" in the chat (D1). The branch rule (a ruleset on `main` requiring the Tests check) is set in GitHub › Settings › Rules, by hand; it needs GitHub Pro for a private repository (part B).

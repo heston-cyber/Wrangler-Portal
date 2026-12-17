@@ -177,11 +177,11 @@ describe("the signing site's Worker (infra/cloudflare-sign) serves its own copy"
 
 describe("the wiring", () => {
   const t = (p: string) => readFileSync(p, "utf8");
-  test("both Workers read the same dist; the portal's runs only for paths with no file and only on next. for now", () => {
+  test("both Workers read the same dist; the portal's runs only for paths with no file and on next. and (since the cutover) app.", () => {
     const a = t("infra/cloudflare-app/wrangler.toml"), s = t("infra/cloudflare-sign/wrangler.toml");
     for (const f of [a, s]) { expect(f).toMatch(/directory = "\.\.\/\.\.\/dist"/); expect(f).toMatch(/binding = "ASSETS"/); }
     expect(a).toMatch(/pattern = "next\.wranglerportal\.com", custom_domain = true/);
-    expect(a).not.toMatch(/pattern = "app\.wranglerportal\.com/); // app. moves only at the cutover
+    expect(a).toMatch(/pattern = "app\.wranglerportal\.com", custom_domain = true/); // cutover, Heston's go Dec 16 10:00 PM CT
     expect(a).toMatch(/not_found_handling = "none"/); // the Worker, not the assets, answers page paths with index.html
     expect(a).not.toMatch(/^run_worker_first/m); // built files straight from the assets; only paths with no file reach the Worker
     expect(s).toMatch(/run_worker_first = true/);
@@ -206,5 +206,16 @@ describe("the wiring", () => {
     expect(d).toMatch(/deploy:\n {4}needs: build\n/); // Pages still waits for the build only
     expect(c).not.toContain("infra/cloudflare-sign");
     expect(sm).toContain("node scripts/hosting-check.mjs");
+  });
+  test("the way back: dispatch only, main only, typed confirmation; removes the Worker's app. domain and re-adds the Pages CNAME; the hosting check covers app.", () => {
+    const w = t(".github/workflows/hosting-way-back.yml"), hc = t("scripts/hosting-check.mjs"), og = t("infra/cloudflare/wrangler.toml");
+    expect(w).toMatch(/on:\n {2}workflow_dispatch:/);
+    expect(w).not.toMatch(/\n {2}push:/);
+    expect(w).toContain("github.ref == 'refs/heads/main' && inputs.confirm == 'way back'");
+    expect(w).toContain("workers/domains?hostname=app.wranglerportal.com");
+    expect(w).toContain('"type":"CNAME","name":"app.wranglerportal.com","content":"heston-cyber.github.io","proxied":true');
+    expect(hc).toContain('"next.wranglerportal.com app.wranglerportal.com"');
+    expect(hc).toContain("x-github-request-id");
+    expect(og).toContain('pattern = "app.wranglerportal.com/s/*"'); // kept 7 days: harmless in front of the Worker, and the way back needs it
   });
 });
