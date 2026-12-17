@@ -108,6 +108,7 @@ jobs:
         run: |
           # Each part runs even if one before it failed; the step fails if any did.
           set +e
+          npx --yes wrangler@4 --version >/dev/null  # fetch wrangler first, so nothing installs between the DNS release and the deploy
           bash scripts/cf-release-app-cname.sh; r0=$?  # cutover: frees app. for the Worker's custom domain (no-op afterwards)
           (cd infra/cloudflare-app && npx --yes wrangler@4 deploy); r1=$?
           (cd infra/cloudflare-sign && npx --yes wrangler@4 deploy); r2=$?

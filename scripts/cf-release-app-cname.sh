@@ -10,8 +10,11 @@ grep -q 'pattern = "app.wranglerportal.com", custom_domain = true' infra/cloudfl
 api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
 zone="$(api "https://api.cloudflare.com/client/v4/zones?name=wranglerportal.com" | jq -r '.result[0].id // empty')"
 [ -n "$zone" ] || { echo "::error::Couldn't find the wranglerportal.com zone with this token."; exit 1; }
-ids="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com" | jq -r '.result[] | select(.content == "heston-cyber.github.io") | .id')"
+records="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com" | jq -c '[.result[] | select(.content == "heston-cyber.github.io")]')"
+ids="$(printf '%s' "$records" | jq -r '.[].id')"
 if [ -z "$ids" ]; then echo "no CNAME app -> heston-cyber.github.io: nothing to release"; exit 0; fi
+# Logged so the way back can put it back exactly as it was (no token, no secret in it).
+echo "record being removed: $(printf '%s' "$records" | jq -c '[.[] | {id, type, name, content, proxied, ttl}]')"
 for id in $ids; do
   out="$(api -X DELETE "https://api.cloudflare.com/client/v4/zones/$zone/dns_records/$id")"
   [ "$(printf '%s' "$out" | jq -r .success)" = true ] || { echo "::error::Couldn't remove the app CNAME: $(printf '%s' "$out" | jq -c .errors)"; exit 1; }
