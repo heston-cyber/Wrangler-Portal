@@ -1,7 +1,7 @@
 // H4 (Dec 16): a tab left open across a deploy reloads once when a script file is gone, never in a loop.
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
-import { installChunkReload, shouldReload } from "../src/lib/chunkReload";
+import { installChunkReload, reloadingForNewBuild, shouldReload } from "../src/lib/chunkReload";
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 
@@ -21,10 +21,13 @@ describe("reload once on a missing script file", () => {
     let handler: ((e: Event) => void) | null = null, reloads = 0;
     const store = mem();
     const win = { addEventListener: (n: string, h: (e: Event) => void) => { if (n === "vite:preloadError") handler = h; }, sessionStorage: store, location: { reload: () => { reloads++; } } } as unknown as Window;
+    expect(reloadingForNewBuild()).toBe(false);
     installChunkReload(win);
     const fire = () => { let prevented = false; handler!({ preventDefault: () => { prevented = true; } } as Event); return prevented; };
     expect(fire()).toBe(true);
     expect(reloads).toBe(1);
+    expect(reloadingForNewBuild()).toBe(true); // Sentry PORTAL-WEB-2: reports from the moment before the reload are dropped
+    expect(readFileSync("src/lib/sentry.ts", "utf8")).toMatch(/beforeSend: \(event\) => \(reloadingForNewBuild\(\) \? null/);
     expect(fire()).toBe(false);
     expect(reloads).toBe(1);
   });

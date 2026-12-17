@@ -13,9 +13,16 @@ export function shouldReload(store: Pick<Storage, "getItem" | "setItem">, now: n
   return true;
 }
 
+let reloading = false;
+/** True once this tab is reloading onto the new build. Dec 17 (Sentry PORTAL-WEB-2): with Vite's error stopped, the lazy
+ *  import resolves to nothing, so the code that reads it (OwnerHome's Recurring) throws in the moment before the reload;
+ *  error reports from that moment are dropped (lib/sentry.ts), since the reload is the cure. */
+export const reloadingForNewBuild = () => reloading;
+
 export function installChunkReload(win: Window = window): void {
   win.addEventListener("vite:preloadError", (event) => {
     if (!shouldReload(win.sessionStorage, Date.now())) return; // let the error reach the error page
+    reloading = true;
     event.preventDefault(); // stop Vite throwing while the page reloads
     win.location.reload();
   });

@@ -6,6 +6,7 @@
 // addresses on arrival.)
 import * as Sentry from "@sentry/react";
 import { scrub, scrubCrumb } from "./sentryScrub";
+import { reloadingForNewBuild } from "./chunkReload";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 export const sentryEnv = (import.meta.env.VITE_SENTRY_ENV as string | undefined) ?? "";
@@ -23,7 +24,7 @@ export function sentryOptions(dsn: string, environment: string, release?: string
       ...defaults.filter((i) => !["Breadcrumbs", "Console", "BrowserSession"].includes(i.name)), // console crumbs and sessions off
       Sentry.breadcrumbsIntegration({ dom: false }), // fetch, XHR and navigation crumbs only (masked by scrubCrumb)
     ],
-    beforeSend: (event) => scrub(event as never) as never,
+    beforeSend: (event) => (reloadingForNewBuild() ? null : scrub(event as never) as never), // a tab reloading onto a new build
     beforeBreadcrumb: (crumb) => scrubCrumb(crumb as never) as never,
   };
 }
