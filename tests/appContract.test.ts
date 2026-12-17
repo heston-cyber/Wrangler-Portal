@@ -35,6 +35,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "delivery:downloaded": { kind: "mutation", args: { assetId: { type: "id:deliveryAssets" }, token: { type: "string", optional: true } } },
   "work:mine": { kind: "query", args: {} },
   "work:done": { kind: "mutation", args: { taskId: { type: "string" }, done: { type: "boolean" } } },
+  "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
   // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
