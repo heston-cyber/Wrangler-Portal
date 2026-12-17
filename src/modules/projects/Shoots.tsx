@@ -12,7 +12,15 @@ import { linkProps } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { GearOnShoot } from "../production/Gear";
 
-export const clock = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+/** "07:30" → "7:30 AM". Dec 17 (app thread): a call saved without minutes ("6", "06") showed "6:NaN AM"; anything that
+ *  isn't a time is shown as written. */
+export const clock = (hhmm: string) => {
+  const t = /^\s*(\d{1,2})(?::(\d{1,2}))?\s*$/.exec(hhmm ?? "");
+  if (!t) return (hhmm ?? "").trim();
+  const h = Number(t[1]), m = Number(t[2] ?? 0);
+  if (h > 23 || m > 59) return hhmm.trim();
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
 export const shootDay = (ymd: string, long = false) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: long ? "long" : "short", month: "short", day: "numeric" });
 const at = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const todayLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
