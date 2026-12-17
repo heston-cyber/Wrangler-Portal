@@ -205,7 +205,8 @@ describe("the wiring", () => {
     const rel = t("scripts/cf-release-app-cname.sh");
     expect(rel).toContain('select(.content == "heston-cyber.github.io")'); // only the old Pages record, nothing else on app.
     expect(rel).toContain('type=CNAME&name=app.wranglerportal.com');
-    expect(rel).toContain("{id, type, name, content, proxied, ttl}"); // the removed record is logged for the way back
+    expect(rel).toContain("{id, type, name, content, proxied, ttl}");
+    expect(rel.indexOf("The Cloudflare token needs Zone > DNS > Edit")).toBeLessThan(rel.indexOf("-X DELETE")); // an unreadable list stops it before any delete // the removed record is logged for the way back
     expect(d.indexOf("npx --yes wrangler@4 --version")).toBeLessThan(d.indexOf("bash scripts/cf-release-app-cname.sh")); // no install inside the gap
     expect(d).toContain("cd infra/cloudflare-sign && npx --yes wrangler@4 deploy");
     expect(d).toMatch(/workers-check:\n {4}needs: build\n {4}if: \$\{\{ needs\.build\.outputs\.workers == 'failure' \}\}/);
