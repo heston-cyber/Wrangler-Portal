@@ -1,37 +1,30 @@
 // App build N2 (Dec 17): the iPhone and Mac apps tell the portal where their alerts go. An iPhone registers its APNs
 // device token; push.send sends to it. A token belongs to one login: a shared phone signed in as someone else moves to
 // the newest login that registers it. The app unregisters on sign-out.
-import { mutation, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
-import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
+import { mutation, internalMutation, internalQuery } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { v, ConvexError } from "convex/values";
 import { bump } from "./lib/rate";
+import { appCaller } from "./appHandoff";
+import type { Id } from "./_generated/dataModel";
 
 export const MAX_DEVICES = 10; // per login; the longest unseen goes
 const TOKEN = /^[0-9a-f]{64,200}$/; // an APNs device token, as hex
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
 
-async function caller(ctx: MutationCtx) {
-  const userId = await getAuthUserId(ctx), sessionId = await getAuthSessionId(ctx);
-  if (!userId || !sessionId) throw new ConvexError("Sign in first.");
-  const user = await ctx.db.get(userId), session = await ctx.db.get(sessionId);
-  if (!user || !session || session.userId !== userId) throw new ConvexError("Sign in first.");
-  if (!user.email || user.role === "guest") throw new ConvexError("Not allowed.");
-  if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).first()) throw new ConvexError("Not allowed.");
-  return userId;
-}
-
-/** The app is signed in on this device: alerts for this login go to it. */
+/** The app is signed in on this device: alerts for this login go to it. Only from the app's own session (not a page it
+ *  opened, not a handed-over phone); the device stops getting alerts when that session ends (Fable review M3, L6). */
 export const registerDevice = mutation({
   args: { platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string() },
   handler: async (ctx, a): Promise<null> => {
-    const userId = await caller(ctx);
+    const { userId, sessionId } = await appCaller(ctx);
     const token = a.token.trim().toLowerCase();
     if (!TOKEN.test(token) || !VERSION.test(a.appVersion)) throw new ConvexError("That device couldn't be added.");
     await bump(ctx, "appDevice", String(userId));
     const now = Date.now();
     // One row per token: a phone now signed in as this login stops alerting whoever had it before.
     for (const d of await ctx.db.query("appDevices").withIndex("by_token", (q) => q.eq("token", token)).collect()) await ctx.db.delete(d._id);
-    await ctx.db.insert("appDevices", { userId, platform: a.platform, token, appVersion: a.appVersion, lastSeenAt: now });
+    await ctx.db.insert("appDevices", { userId, sessionId, platform: a.platform, token, appVersion: a.appVersion, lastSeenAt: now });
     const mine = (await ctx.db.query("appDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect()).sort((x, y) => y.lastSeenAt - x.lastSeenAt);
     for (const d of mine.slice(MAX_DEVICES)) await ctx.db.delete(d._id);
     return null;
@@ -56,16 +49,29 @@ export const unregisterDevice = mutation({
 // ---------- for push.send ----------
 export const iosOf = internalQuery({
   args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => (await ctx.db.query("appDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect())
-    .filter((d) => d.platform === "ios").map((d) => ({ _id: d._id, token: d.token })),
+  handler: async (ctx, { userId }) => {
+    const out: Array<{ _id: Id<"appDevices">; token: string }> = [];
+    const devices = await ctx.db.query("appDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+    for (const d of devices) {
+      if (d.platform !== "ios") continue;
+      // Only a phone whose app is still signed in as this login, and not handed over.
+      const s = await ctx.db.get(d.sessionId);
+      if (!s || s.userId !== userId || s.expirationTime < Date.now()) continue;
+      if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", d.sessionId)).first()) continue;
+      out.push({ _id: d._id, token: d.token });
+    }
+    return out;
+  },
 });
+/** Apple's answer for one device. Only Apple saying the token is no good removes it; a refused key, a time-out or Apple
+ *  being busy is the portal's or Apple's trouble, not the phone's, and never removes devices (Fable review L3). */
 export const result = internalMutation({
   args: { deviceId: v.id("appDevices"), gone: v.boolean(), ok: v.boolean() },
   handler: async (ctx, { deviceId, gone, ok }) => {
     const d = await ctx.db.get(deviceId);
     if (!d) return;
-    if (gone || (!ok && (d.fails ?? 0) >= 4)) await ctx.db.delete(deviceId);
-    else await ctx.db.patch(deviceId, { fails: ok ? 0 : (d.fails ?? 0) + 1 });
+    if (gone) await ctx.db.delete(deviceId);
+    else if (ok && d.fails) await ctx.db.patch(deviceId, { fails: 0 });
   },
 });
 /** Apple's sign-in token for sending (an hour's life; Apple refuses a new one more than every 20 minutes, so it's kept). */

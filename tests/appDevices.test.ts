@@ -1,5 +1,5 @@
 // App build N2 (Dec 17): phone alerts for the iPhone app through Apple (appDevices.ts, push.ts sendApns, lib/appPush.ts).
-// AP-T1..AP-T8. The send itself to Apple is proved on a real phone once the Apple membership is active (N3).
+// AP-T1..AP-T9. The send itself to Apple is proved on a real phone once the Apple membership is active (N3).
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -99,7 +99,9 @@ describe("app devices and alerts", () => {
     await t.withIdentity({ subject: ids.maya.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("f"), appVersion: "1.0" });
     await post("maya@harbor.example", "n2");
     await post("priya@northline.example", "n3"); // Priya has no app: nothing for her, and nothing of hers to Maya
-    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.maya.u, head: "Wrangler Productions", body: "v2 is up", url: "/review/x", badge: 2, appOnly: true }]);
+    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.maya.u, head: "Wrangler Productions", body: "v2 is up", url: "/inbox", badge: 2, appOnly: true }]);
+    // Fable M4: the alert opens the Inbox, never the item's own link (which can hold a review or signing token Apple would see).
+    expect(JSON.stringify(await scheduledSends(t))).not.toContain("/review/x");
     // A Mac app device gets no Apple alert (the desktop app shows its own).
     await t.withIdentity({ subject: ids.priya.sub }).mutation(api.appDevices.registerDevice, { platform: "mac", token: tok("9"), appVersion: "1.0" });
     await post("priya@northline.example", "n4");
@@ -121,6 +123,23 @@ describe("app devices and alerts", () => {
     expect(apnsConfig()).toBeNull(); // nothing pasted yet: nothing is sent
     Object.assign(process.env, { APNS_KEY_ID: "k", APNS_TEAM_ID: "t", APNS_KEY: pem, APNS_TOPIC: "com.hillcreative.portal", APNS_ENV: "sandbox" });
     expect(apnsConfig()?.host).toBe("https://api.sandbox.push.apple.com");
+  });
+
+  test("AP-T9 (Fable M3): only a phone whose app session is still signed in gets an alert; a page the app opened can't add a device", async () => {
+    const { t, ids } = await setup();
+    const maya = t.withIdentity({ subject: ids.maya.sub });
+    await maya.mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("5"), appVersion: "1.0" });
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toHaveLength(1);
+    const sessionId = ids.maya.sub.split("|")[1];
+    // The session runs out: no alert goes to that phone.
+    await t.run(async (ctx) => { await ctx.db.patch(sessionId as never, { expirationTime: Date.now() - 1 }); });
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
+    // Signed out from Security (session gone): the device row goes with it.
+    await t.run(async (ctx) => { await ctx.db.patch(sessionId as never, { expirationTime: Date.now() + 86_400_000 }); });
+    const { endSessionFamily } = await import("../convex/lib/sessionLock");
+    await t.run(async (ctx) => { await endSessionFamily(ctx as never, sessionId as never); });
+    expect(await devices(t)).toEqual([]);
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
   });
 
   test("AP-T8: Delete my account removes the login's devices", async () => {

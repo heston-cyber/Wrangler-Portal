@@ -2443,9 +2443,9 @@ export default defineSchema({
   }).index("by_code", ["codeHash"]).index("by_parent", ["parentSessionId"]).index("by_child", ["childSessionId"]).index("by_user", ["userId"]),
   // App build N2 (Dec 17): the apps' devices (appDevices.ts). An iPhone's APNs token gets that login's phone alerts.
   appDevices: defineTable({
-    userId: v.id("users"), platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string(),
+    userId: v.id("users"), sessionId: v.id("authSessions"), platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string(),
     lastSeenAt: v.number(), fails: v.optional(v.number()),
-  }).index("by_user", ["userId"]).index("by_token", ["token"]),
+  }).index("by_user", ["userId"]).index("by_token", ["token"]).index("by_session", ["sessionId"]),
   // Apple's push sign-in token, kept for its hour (Apple refuses a new one more often than every 20 minutes).
   apnsTokens: defineTable({ keyId: v.string(), jwt: v.string(), issuedAt: v.number() }).index("by_key", ["keyId"]),
   accountDeletions: defineTable({

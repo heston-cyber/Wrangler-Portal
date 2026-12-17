@@ -4,6 +4,7 @@
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; ALLOWED_EMAILS is Heston's to update).
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { endSessionFamily } from "./lib/sessionLock";
 import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
@@ -310,11 +311,9 @@ export const signOutDevice = mutation({
     if (!row || row.userId !== me.userId) throw new ConvexError("That device isn't yours.");
     if (sessionId === (await getAuthSessionId(ctx))) throw new ConvexError("Use Sign out for this device.");
     const sess = await ctx.db.get(sessionId);
-    if (sess && sess.userId === me.userId) {
-      for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(t._id);
-      await ctx.db.delete(sessionId);
-    }
-    await ctx.db.delete(row._id);
+    // App build N2 (Fable review H2): the app's session takes the pages it opened with it (and the reverse).
+    if (sess && sess.userId === me.userId) await endSessionFamily(ctx, sessionId);
+    if (await ctx.db.get(row._id)) await ctx.db.delete(row._id);
     return { ok: true as const };
   },
 });

@@ -29,13 +29,15 @@ export async function inboxBadge(ctx: QueryCtx | MutationCtx, email: string) {
     .filter((i) => !i.readAt && live.has(String(i.businessId ?? def))).length;
 }
 
-/** A client's own Inbox item (a note, a document, a message to them) as an alert on their iPhone app. Clients get alerts
+/** A client's own Inbox item (a note, a document, a message to them) as an alert on their iPhone app. The alert opens the
+ *  Inbox, never the item's own link: those can hold a signing, invoice or share link's token, and alerts pass through
+ *  Apple (Fable review M4). Clients get alerts
  *  only through the app (the website's phone alerts stay the back office's); iOS's own switch for the app turns them off. */
 export async function alertClientApp(ctx: MutationCtx, a: { email: string; businessId: Id<"businesses">; title: string; text: string; link?: string; key: string }) {
   const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", a.email)).first();
   if (!user || user.role === "guest" || !(await hasAppPhone(ctx, user._id))) return;
   const head = (await ctx.db.get(a.businessId))?.name ?? "WranglerPortal";
   await ctx.scheduler.runAfter(0, internal.push.send, {
-    userId: user._id, head, body: a.title.slice(0, 160), url: a.link ?? "/inbox", tag: a.key, badge: await inboxBadge(ctx, a.email), appOnly: true,
+    userId: user._id, head, body: a.title.slice(0, 160), url: "/inbox", tag: a.key.slice(0, 64), badge: await inboxBadge(ctx, a.email), appOnly: true,
   });
 }

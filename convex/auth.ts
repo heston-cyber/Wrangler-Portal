@@ -92,14 +92,14 @@ const DemoLink = ConvexCredentials({
 });
 
 // App build N2 (Dec 17): a portal page opened inside the iPhone or Mac app, signed in with the app's one-time code
-// (appHandoff.ts: 60 seconds, spent on first use, the app's own session still signed in). It starts a new web session
-// for the same login; nothing here can reach another login.
+// (appHandoff.ts: 60 seconds, spent on first use, the app's own session still signed in). redeem makes the page's own
+// session, tied to the app's, for the same login; nothing here can reach another login.
 const AppHandoff = ConvexCredentials({
   id: "app-handoff",
   authorize: async (credentials, ctx) => {
-    const r: { userId: Id<"users"> } | { error: string } = await ctx.runMutation(internal.appHandoff.redeem, { code: typeof credentials.code === "string" ? credentials.code : "" });
+    const r: { userId: Id<"users">; sessionId: Id<"authSessions"> } | { error: string } = await ctx.runMutation(internal.appHandoff.redeem, { code: typeof credentials.code === "string" ? credentials.code : "" });
     if ("error" in r) throw new ConvexError(r.error);
-    return { userId: r.userId };
+    return { userId: r.userId, sessionId: r.sessionId }; // the page's session, already tied to the app's (Fable review M2)
   },
 });
 

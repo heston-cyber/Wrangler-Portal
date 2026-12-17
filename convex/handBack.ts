@@ -10,7 +10,7 @@ import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireOwner } from "./lib/access";
-import { lockOf } from "./lib/sessionLock";
+import { endSessionFamily, lockOf } from "./lib/sessionLock";
 import { randomToken, sha256Hex } from "./lib/hash";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -99,9 +99,8 @@ async function liveLock(ctx: Ctx) {
 /** Too many wrong tries: this session (only) is signed out; its lock stays, marked, until the token can't be used. */
 async function signOutLocked(ctx: MutationCtx, lock: Doc<"sessionLocks">) {
   await ctx.db.patch(lock._id, { signedOut: true, signedOutAt: Date.now(), tries: PIN_TRIES, challenge: undefined });
-  for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", lock.sessionId)).collect()) await ctx.db.delete(t._id);
-  if (await ctx.db.get(lock.sessionId)) await ctx.db.delete(lock.sessionId);
-  for (const d of await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", lock.sessionId)).collect()) await ctx.db.delete(d._id);
+  // App build N2 (Fable review H2): a phone's app and every page it opened sign out together.
+  await endSessionFamily(ctx, lock.sessionId);
 }
 
 // ---------- for passkeys.ts (its Node actions run these with the caller's sign-in) ----------

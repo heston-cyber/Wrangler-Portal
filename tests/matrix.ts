@@ -45,7 +45,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "uploads.startUpload": { videoId: ids.videoId, fileName: "a.mp4", fileSize: 1 }, "uploads.uploadFinished": { versionId: ids.versionId }, "uploads.uploadFailed": { versionId: ids.versionId, error: "x" },
     "users.me": {}, "users.setName": { name: "N" },
     // App build N2 (Dec 17): the iPhone and Mac apps' page hand-off (appHandoff.test.ts).
-    "appHandoff.start": {}, "appHandoff.attach": { code: "0".repeat(64) }, "appHandoff.endPages": {},
+    "appHandoff.start": {}, "appHandoff.endPages": {},
     "appConfig.versions": {},
     "appDevices.registerDevice": { platform: "ios", token: "a".repeat(64), appVersion: "1.0" }, "appDevices.unregisterDevice": { token: "a".repeat(64) },
     "waveforms.forVersion": { versionId: ids.versionId },
