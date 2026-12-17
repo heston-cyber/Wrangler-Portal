@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T22.
+// page it opened when it signs out. AH-T1..AH-T25.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -311,6 +311,9 @@ describe("pages the app opens are one device", () => {
       return { u, sub: `${u}|${app}` };
     });
     const mails = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("deviceMail")).length);
+    // Mac test N7-T3 (Dec 17): the app checks itself in when it opens, before any page. That is its one email.
+    await t.withIdentity({ subject: owner.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Heston's iPhone", app: true });
+    expect(await mails()).toBe(1);
     const pages = [];
     for (let i = 0; i < 3; i++) {
       const { code } = await t.withIdentity({ subject: owner.sub }).mutation(api.appHandoff.start, {});
@@ -321,6 +324,7 @@ describe("pages the app opens are one device", () => {
     expect(await mails()).toBe(1);
     const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", owner.u)).collect());
     expect(rows).toHaveLength(2); // the laptop and the app
+    expect(rows.find((r) => r.app)?.label).toBe("iPhone app · Heston's iPhone");
     // A real second browser (not one of the app's pages) is still a new device.
     const other = await t.run(async (ctx) => `${owner.u}|${await ctx.db.insert("authSessions", { userId: owner.u, expirationTime: Date.now() + 86_400_000 })}`);
     await t.withIdentity({ subject: other }).mutation(api.security.seenDevice, { deviceKey: "another-browser-0001", label: "Firefox on Windows" });
@@ -388,5 +392,42 @@ describe("pages the app opens are one device", () => {
     await desk.mutation(api.security.signOutDevice, { sessionId: o.app });
     expect(await t.run((ctx) => ctx.db.get(b.child))).toBeNull();
     expect((await desk.query(api.security.state, {})).devices.map((d: { label: string }) => d.label)).toEqual(["Chrome on Mac"]);
+  });
+  test("AH-T23: an app that checked in before it said so is marked on its next launch; then its pages are no new device", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    const app = t.withIdentity({ subject: o.sub });
+    await app.mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Heston's iPhone" });
+    await app.mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Heston's iPhone", app: true });
+    for (let i = 0; i < 3; i++) await page(t, o, i);
+    expect(await mailsIn(t)).toBe(1);
+    const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
+    expect(rows.map((r) => r.label).sort()).toEqual(["Chrome on Mac", "iPhone app · Heston's iPhone"]);
+    // Security from a page: one row is "This device", not two.
+    const p = await page(t, o, 9);
+    const st = await t.withIdentity({ subject: p.sub }).query(api.security.state, {});
+    expect(st.devices.filter((d: { current: boolean }) => d.current)).toHaveLength(1);
+  });
+
+  test("AH-T24: a page that checks in before the app takes the app's name when the app checks in; no second email", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    await page(t, o, 0);
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Heston's iPhone", app: true });
+    expect(await mailsIn(t)).toBe(1);
+    const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
+    expect(rows.map((r) => r.label).sort()).toEqual(["Chrome on Mac", "iPhone app · Heston's iPhone"]);
+  });
+
+  test("AH-T25: a page saying it is the app gets no app row of its own; a browser root without the flag still has its pages announced", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    // The laptop (a browser) opened two pages: each announced, as in AH-T20, even if a page claims to be the app.
+    const { code } = await t.withIdentity({ subject: o.deskSub }).mutation(api.appHandoff.start, {});
+    const p = await openPage(t, o.u, code);
+    await t.withIdentity({ subject: p.sub }).mutation(api.security.seenDevice, { deviceKey: "app-page-key-0-00000000", label: "Safari on iPhone", app: true });
+    const rows = await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", o.u)).collect());
+    expect(rows.filter((r) => r.app)).toHaveLength(0);
+    expect(await mailsIn(t)).toBe(1);
   });
 });

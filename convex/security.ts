@@ -281,8 +281,10 @@ export const nameOf = internalQuery({ args: { userId: v.id("users") }, handler: 
 
 /** The page tells the server which browser this session is (once per session). A browser not seen before for an owner or a team member sends email 47. */
 export const seenDevice = mutation({
-  args: { deviceKey: v.string(), label: v.string() },
-  handler: async (ctx, { deviceKey, label }) => {
+  // `app`: the iPhone or Mac app checking in from its own session (not a page it opened). Optional: older apps and the
+  // website don't send it.
+  args: { deviceKey: v.string(), label: v.string(), app: v.optional(v.boolean()) },
+  handler: async (ctx, { deviceKey, label, app }) => {
     const me = await whoAmI(ctx);
     const sessionId = await getAuthSessionId(ctx);
     if (!sessionId || !/^[A-Za-z0-9_-]{16,64}$/.test(deviceKey)) return null;
@@ -290,19 +292,30 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
-    if (here) { if (now - here.lastSeen > 60_000) await ctx.db.patch(here._id, { lastSeen: now }); return null; }
+    if (here) {
+      const patch: { lastSeen?: number; app?: true; label?: string } = {};
+      if (now - here.lastSeen > 60_000) patch.lastSeen = now;
+      // An app that checked in before it said so (an older build), now marked; never from one of its own pages.
+      if (app && !here.app && !(await familyOf(ctx, sessionId)).isPage) patch.app = true;
+      // A page checked in first and named the row after its browser: the app's own name is the better one.
+      if (app && here.deviceKey === `app:${sessionId}` && here.label !== lbl) patch.label = lbl;
+      if (Object.keys(patch).length) await ctx.db.patch(here._id, patch);
+      return null;
+    }
     // Dec 17 (app thread's Mac test; Fable review): each page the iPhone or Mac app opens is a new web session with a
     // fresh browser. The app and its pages are one device, kept on one row anchored on the app's own session (key
     // "app:<session>", which no browser can send: the key check above refuses ":"). The first page to check in records
     // it, with the one "new sign-in" email and Activity line; later pages only refresh it. A "root" that already has an
     // ordinary browser row isn't really an app, so its pages are announced as devices of their own, as before.
+    // Dec 17 (Mac test N7-T3): the app checks itself in when it opens (app: true), with its own key and name, before any
+    // page does. That row is the app's too: its pages only refresh it.
     const fam = await familyOf(ctx, sessionId);
     if (fam.isPage) {
       const appKey = `app:${fam.root}`;
       const rootRow = mine.find((r) => r.sessionId === fam.root);
-      if (rootRow?.deviceKey === appKey) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
+      if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
       if (!rootRow) {
-        await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now });
+        await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
         if (mine.length > 0 && (me.kind === "owner" || me.kind === "team")) {
           await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
@@ -311,7 +324,7 @@ export const seenDevice = mutation({
       }
     }
     const known = mine.some((r) => r.deviceKey === deviceKey);
-    await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now });
+    await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
     if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;

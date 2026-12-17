@@ -19,7 +19,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "library:video": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
   "approvals:approve": { kind: "mutation", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "approvals:forVideo": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
-  "security:seenDevice": { kind: "mutation", args: { deviceKey: { type: "string" }, label: { type: "string" } } },
+  "security:seenDevice": { kind: "mutation", args: { deviceKey: { type: "string" }, label: { type: "string" }, app: { type: "boolean", optional: true } } },
   "handBack:unlockWithPin": { kind: "mutation", args: { pin: { type: "string" } } },
   "inbox:unreadCount": { kind: "query", args: {} },
   "bell:unread": { kind: "query", args: {} },
