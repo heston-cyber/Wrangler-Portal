@@ -118,7 +118,8 @@ describe("app devices and alerts", () => {
     expect(verify("sha256", Buffer.from(`${h}.${c}`), { key: createPublicKey(publicKey.export({ type: "spki", format: "pem" })), dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url"))).toBe(true);
     expect(JSON.parse(apnsPayload({ head: "Wrangler · Payments", body: "Paid", url: "/payments", tag: "k", badge: 3 }))).toEqual({ aps: { alert: { title: "Wrangler · Payments", body: "Paid" }, sound: "default", "thread-id": "k", badge: 3 }, url: "/payments" });
     expect(APNS_GONE(410, "")).toBe(true);
-    expect(APNS_GONE(400, "BadDeviceToken")).toBe(true);
+    expect(APNS_GONE(400, "Unregistered")).toBe(true);
+    expect(APNS_GONE(400, "BadDeviceToken")).toBe(false); // re-check L4: a wrong APNS_ENV gives this for every phone
     expect(APNS_GONE(429, "TooManyRequests")).toBe(false);
     expect(apnsConfig()).toBeNull(); // nothing pasted yet: nothing is sent
     Object.assign(process.env, { APNS_KEY_ID: "k", APNS_TEAM_ID: "t", APNS_KEY: pem, APNS_TOPIC: "com.hillcreative.portal", APNS_ENV: "sandbox" });
@@ -140,6 +141,19 @@ describe("app devices and alerts", () => {
     await t.run(async (ctx) => { await endSessionFamily(ctx as never, sessionId as never); });
     expect(await devices(t)).toEqual([]);
     expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
+  });
+
+  test("AP-T10 (re-check L4): a token Apple calls bad goes only after 3 in a row; a good answer resets the count; gone goes at once", async () => {
+    const { t, ids } = await setup();
+    await t.withIdentity({ subject: ids.maya.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("4"), appVersion: "1.0" });
+    const id = (await devices(t))[0]._id;
+    const answer = (x: { gone?: boolean; bad?: boolean; ok?: boolean }) => t.mutation(internal.appDevices.result, { deviceId: id, gone: !!x.gone, bad: !!x.bad, ok: !!x.ok });
+    await answer({ bad: true }); await answer({ bad: true });
+    await answer({ ok: true });
+    await answer({ bad: true }); await answer({ bad: true });
+    expect(await devices(t)).toHaveLength(1);
+    await answer({ bad: true });
+    expect(await devices(t)).toEqual([]);
   });
 
   test("AP-T8: Delete my account removes the login's devices", async () => {

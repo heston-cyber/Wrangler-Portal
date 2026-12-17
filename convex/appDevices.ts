@@ -7,7 +7,9 @@ import { v, ConvexError } from "convex/values";
 import { bump } from "./lib/rate";
 import { appCaller } from "./appHandoff";
 import type { Id } from "./_generated/dataModel";
+import { liveIosDevices } from "./lib/appPush";
 
+export const APNS_BAD_LIMIT = 3; // "bad token" answers in a row before a device goes
 export const MAX_DEVICES = 10; // per login; the longest unseen goes
 const TOKEN = /^[0-9a-f]{64,200}$/; // an APNs device token, as hex
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
@@ -49,28 +51,17 @@ export const unregisterDevice = mutation({
 // ---------- for push.send ----------
 export const iosOf = internalQuery({
   args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
-    const out: Array<{ _id: Id<"appDevices">; token: string }> = [];
-    const devices = await ctx.db.query("appDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-    for (const d of devices) {
-      if (d.platform !== "ios") continue;
-      // Only a phone whose app is still signed in as this login, and not handed over.
-      const s = await ctx.db.get(d.sessionId);
-      if (!s || s.userId !== userId || s.expirationTime < Date.now()) continue;
-      if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", d.sessionId)).first()) continue;
-      out.push({ _id: d._id, token: d.token });
-    }
-    return out;
-  },
+  handler: async (ctx, { userId }) => await liveIosDevices(ctx, userId),
 });
 /** Apple's answer for one device. Only Apple saying the token is no good removes it; a refused key, a time-out or Apple
  *  being busy is the portal's or Apple's trouble, not the phone's, and never removes devices (Fable review L3). */
 export const result = internalMutation({
-  args: { deviceId: v.id("appDevices"), gone: v.boolean(), ok: v.boolean() },
-  handler: async (ctx, { deviceId, gone, ok }) => {
+  args: { deviceId: v.id("appDevices"), gone: v.boolean(), bad: v.optional(v.boolean()), ok: v.boolean() },
+  handler: async (ctx, { deviceId, gone, bad, ok }) => {
     const d = await ctx.db.get(deviceId);
     if (!d) return;
-    if (gone) await ctx.db.delete(deviceId);
+    if (gone || (bad && (d.fails ?? 0) + 1 >= APNS_BAD_LIMIT)) await ctx.db.delete(deviceId);
+    else if (bad) await ctx.db.patch(deviceId, { fails: (d.fails ?? 0) + 1 });
     else if (ok && d.fails) await ctx.db.patch(deviceId, { fails: 0 });
   },
 });

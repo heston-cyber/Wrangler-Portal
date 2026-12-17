@@ -3,11 +3,13 @@
 // page it opened when it signs out. AH-T1..AH-T12.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
+import { lockForRelease } from "../convex/handBack";
+import { sha256Hex } from "../convex/lib/hash";
 import schema from "../convex/schema";
 import type { Id } from "../convex/_generated/dataModel";
 import { HANDOFF_ERROR, MAX_OPEN_CODES, MAX_PAGES, PAGE_DAYS } from "../convex/appHandoff";
-import { inAppShell, safeAppPath } from "../src/lib/inApp";
+import { handoffCode, inAppShell, safeAppPath } from "../src/lib/inApp";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -201,6 +203,42 @@ describe("app page hand-off", () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id: "em" }), { status: 200 }));
     await app.mutation(api.accountDeletion.deleteMine, { typed: "DELETE" });
     expect(await t.run((ctx) => ctx.db.query("appHandoffs").collect())).toEqual([]);
+  });
+
+  test("AH-T14: handed over in a page, the lock sits on the app itself: it outlives the page, the sweep and Sign out of pages; no alert to that phone (re-check M-A, M-B)", async () => {
+    const { t, ids } = await setup();
+    const app = t.withIdentity({ subject: ids.maya.sub });
+    await app.mutation(api.appDevices.registerDevice, { platform: "ios", token: "e".repeat(64), appVersion: "1.0" });
+    const a = await openPage(t, ids.maya.u, (await app.mutation(api.appHandoff.start, {})).code);
+    const pepper = process.env.HANDBACK_PEPPER || process.env.JWT_PRIVATE_KEY || "";
+    const releaseLock = await lockOn(t, ids, a.child); // a release row to hand over for
+    const releaseId = await t.run(async (ctx) => { const l = (await ctx.db.get(releaseLock))!; await ctx.db.delete(releaseLock); return l.releaseId; });
+    await t.run(async (ctx) => { await ctx.db.insert("handBack", { userId: ids.maya.u, pinSalt: "s", pinHash: "h", pinKey: (await sha256Hex(`wp-handback-key:${pepper}`)).slice(0, 12), passkeys: [], updatedAt: 0 }); });
+    await t.withIdentity({ subject: a.sub }).run(async (ctx) => { await lockForRelease(ctx as never, ids.maya.u, releaseId); });
+    expect((await t.run((ctx) => ctx.db.query("sessionLocks").collect())).map((l) => l.sessionId)).toEqual([ids.maya.s]);
+    expect(await t.query(internal.appDevices.iosOf, { userId: ids.maya.u })).toEqual([]);
+    // Ending the pages (the app's sign-out stopping half way) leaves the app locked.
+    await app.mutation(api.appHandoff.endPages, {});
+    expect((await app.query(api.users.me, {}))?.locked).toBeTruthy();
+    await expect(app.mutation(api.appHandoff.start, {})).rejects.toThrow(/Not allowed/);
+    // The sweep only clears locks whose own (app) session has ended.
+    vi.useFakeTimers({ now: Date.now() + 4 * 3_600_000, toFake: ["Date"] });
+    await t.run(async (ctx) => { await ctx.db.patch(ids.maya.s, { expirationTime: Date.now() + 86_400_000 }); });
+    expect(await t.mutation(internal.handBack.sweep, {})).toBe(0);
+    expect((await app.query(api.users.me, {}))?.locked).toBeTruthy();
+  });
+
+  test("AH-T15: the code comes from the iPhone app itself, once; links can't reach the hand-off page (re-check L1)", () => {
+    for (const bad of ["/app-handoff", "/app-handoff#code=" + "a".repeat(64), "/APP-HANDOFF?x", "/app-handoff/"]) expect(safeAppPath(bad)).toBe("/");
+    expect(safeAppPath("/app-handoffs-guide")).toBe("/app-handoffs-guide");
+    const code = "c".repeat(64);
+    vi.stubGlobal("window", { wranglerApp: { v: 1, handoff: code } });
+    expect(handoffCode()).toBe(code);
+    expect(handoffCode()).toBe(""); // read once
+    vi.stubGlobal("window", { wranglerDesktop: { v: 1, handoff: code } });
+    expect(handoffCode()).toBe(""); // the desktop app doesn't use the hand-off
+    vi.stubGlobal("window", { wranglerApp: { v: 1, handoff: "zz" } });
+    expect(handoffCode()).toBe("");
   });
 
   test("AH-T13: the page only goes to this site's own pages, and only inside the apps (review M1)", () => {

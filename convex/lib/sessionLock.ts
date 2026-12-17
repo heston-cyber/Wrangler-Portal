@@ -19,7 +19,7 @@ export async function familyOf(ctx: Ctx, sessionId: Id<"authSessions">) {
   return { root, isPage: !!tie, members: [root, ...pages.filter((p) => p !== root)] };
 }
 
-async function familyLock(ctx: Ctx, sessionId: Id<"authSessions">) {
+export async function familyLock(ctx: Ctx, sessionId: Id<"authSessions">) {
   const own = await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).first();
   if (own) return own;
   for (const m of (await familyOf(ctx, sessionId)).members) {

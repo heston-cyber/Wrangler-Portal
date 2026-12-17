@@ -81,8 +81,11 @@ export function apnsPayload(a: { head: string; body: string; url: string; tag: s
   return JSON.stringify({ aps: { alert: { title: a.head, body: a.body }, sound: "default", "thread-id": a.tag.slice(0, 64), ...(a.badge !== undefined ? { badge: Math.max(0, Math.min(9999, a.badge)) } : {}) }, url: a.url });
 }
 
-/** Apple's answers that mean the token is no good any more: drop the device. */
-export const APNS_GONE = (status: number, reason: string) => status === 410 || ["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"].includes(reason);
+/** Apple's answers that mean the phone is gone for good (the app was removed): drop the device at once. */
+export const APNS_GONE = (status: number, reason: string) => status === 410 || reason === "Unregistered";
+/** Apple calls the token bad. A wrong APNS_ENV or APNS_TOPIC gives the same answers for every phone (Fable re-check L4), so
+ *  these only count; a device goes after APNS_BAD_LIMIT in a row. */
+export const APNS_BAD = (reason: string) => reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic";
 
 async function sendApns(ctx: ActionCtx, a: { userId: Id<"users">; head: string; body: string; url: string; tag: string; badge?: number }): Promise<number> {
   const c = apnsConfig();
@@ -112,7 +115,7 @@ async function sendApns(ctx: ActionCtx, a: { userId: Id<"users">; head: string; 
       if (r.status === 200) sent++;
       // A refused sign-in token: forget it, so the next alert signs a new one.
       if (r.reason === "ExpiredProviderToken" || r.reason === "InvalidProviderToken") await ctx.runMutation(internal.appDevices.saveApnsToken, { keyId: c.keyId, jwt: "", issuedAt: 0 });
-      await ctx.runMutation(internal.appDevices.result, { deviceId: d._id, gone: APNS_GONE(r.status, r.reason), ok: r.status === 200 });
+      await ctx.runMutation(internal.appDevices.result, { deviceId: d._id, gone: APNS_GONE(r.status, r.reason), bad: APNS_BAD(r.reason), ok: r.status === 200 });
     }
   } finally { session.close(); }
   return sent;

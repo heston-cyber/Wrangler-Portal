@@ -33,7 +33,18 @@ export function markInApp() {
   if (inApp()) document.documentElement.classList.add("in-app");
 }
 
-/** Only this site's own pages: one leading "/", never "//", a backslash, a space or a scheme. */
+/** Fable re-check L1: the hand-off code comes from the iPhone app itself (window.wranglerApp.handoff, set by the app
+ *  only for the hand-off page it loads), never from the address, so a link to /app-handoff followed inside the app can't
+ *  sign it in to someone else's login. Read once, then gone. The Mac and Windows app doesn't use the hand-off. */
+export function handoffCode(): string {
+  const w = window as unknown as { wranglerApp?: { v?: number; handoff?: unknown } };
+  if (w.wranglerApp?.v !== 1) return "";
+  const c = typeof w.wranglerApp.handoff === "string" ? w.wranglerApp.handoff : "";
+  try { delete w.wranglerApp.handoff; } catch { /* read-only: it is spent on the server anyway */ }
+  return /^[0-9a-f]{64}$/.test(c) ? c : "";
+}
+
+/** Only this site's own pages: one leading "/", never "//", a backslash, a space or a scheme; never the hand-off page. */
 export function safeAppPath(p: string | null | undefined): string {
-  return p && /^\/(?![/\\])[^\s\\]*$/.test(p) ? p : "/";
+  return p && /^\/(?![/\\])[^\s\\]*$/.test(p) && !/^\/app-handoff(?:[/?#]|$)/i.test(p) ? p : "/";
 }

@@ -19,7 +19,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "library:video": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
-  // N2: opening a portal page inside the app (appHandoff.ts); the page itself calls attach.
+  // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
   "appHandoff:start": { kind: "mutation", args: {} },
   "appHandoff:endPages": { kind: "mutation", args: {} },
   // N2: Delete my account from inside the app (Apple 5.1.1(v)), the same two functions the website calls.

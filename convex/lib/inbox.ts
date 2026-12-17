@@ -77,7 +77,7 @@ export async function postToInbox(ctx: MutationCtx, p: Post): Promise<Id<"inboxI
     ...(clientId ? { clientId } : {}), ...(p.link ? { link: p.link } : {}), ...(p.linkLabel ? { linkLabel: p.linkLabel.slice(0, 80) } : {}), ...(p.noteId ? { noteId: p.noteId } : {}),
   });
   // App build N2: the client's iPhone app shows it as an alert too.
-  await alertClientApp(ctx, { email, businessId: p.businessId, title: p.title, text: p.text, link: p.link, key });
+  await alertClientApp(ctx, { email, businessId: p.businessId, title: p.title, text: p.text, link: p.link, key: p.key }); // Fable re-check L7: no email to Apple
   return id;
 }
 

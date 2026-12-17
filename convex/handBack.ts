@@ -10,7 +10,7 @@ import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireOwner } from "./lib/access";
-import { endSessionFamily, lockOf } from "./lib/sessionLock";
+import { endSessionFamily, familyOf, lockOf } from "./lib/sessionLock";
 import { randomToken, sha256Hex } from "./lib/hash";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -62,8 +62,11 @@ export const removePasskey = mutation({
 
 /** Called by releases.handOver: lock this sign-in. A PIN must be set first, so the owner can always get back in. */
 export async function lockForRelease(ctx: MutationCtx, userId: Id<"users">, releaseId: Id<"releases">) {
-  const sessionId = await getAuthSessionId(ctx);
-  if (!sessionId) throw new ConvexError("Sign in first.");
+  const here = await getAuthSessionId(ctx);
+  if (!here) throw new ConvexError("Sign in first.");
+  // Fable re-check M-A/M-B: handed over in a page the app opened, the lock goes on the app's own session, so it covers the
+  // app, its alerts and every page, and doesn't fall off when that page ends or the sweep clears ended sessions.
+  const sessionId = (await familyOf(ctx, here)).root;
   const r = await rowOf(ctx, userId);
   if (!(await pinUsable(r))) throw new ConvexError("Set your hand-back PIN first.");
   for (const old of await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(old._id);
