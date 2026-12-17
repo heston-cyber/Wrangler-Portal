@@ -173,6 +173,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "team.page": { pages: ["owner"], args: () => ({}) },
   // Phase 5e step 2: Settings › Security, and a client's and vendor's account page (their own account)
   "security.state": { pages: ["owner", "clientHome"], args: () => ({}) },
+  "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications

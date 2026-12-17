@@ -101,6 +101,8 @@ const OPEN: Record<string, string> = {
   "security.signInLocked": "the sign-in page's Too many tries (D146): counts the page's failed tries per email (any email, login or not, so it can't tell which have one; 5e review) and says whether to show the notice; tested in security.test.ts S2",
   // Phase 5e step 1: the Join page (/team/join/<token>, email 46).
   "team.joinPage": "a team invite's link: answers only for that invite's own long random token (its hash is stored), with the business, role, inviter and the invited email; tested in team.test.ts",
+  // Dec 16: Delete my account. The confirm page's "what will happen" (accountDeletion.test.ts).
+  "accountDeletion.preview": "the caller's own login only (kind, email, businesses, what blocks it); null for anyone signed out, a guest, a handed-over phone or a login with no side",
 };
 // Functions with their own gate (a key in the arguments): refused with the wrong key, whoever calls.
 const KEYED = new Set(["r1results.report"]);
@@ -135,12 +137,14 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Step 9 (Dec 14): the page saying Download was pressed on a file they can already reach (the same check as its link; downloadTracking.test.ts)
   "delivery.downloaded",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
-  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
+  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice",
+  // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
+  "accountDeletion.deleteMine"]);
 // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company (their own row and company);
 // the matrix's client is invited by a share, not a person of one, so these refuse it too (tested in clientOnboard.test.ts).
 // D133 (Phase 5): functions a vendor login may call: their own side of the portal (each checks the vendor's own records,
 // tested in vendorPortal.test.ts and vendorPayouts.test.ts), their own identity, and nothing of the owner's or a client's.
-const VENDOR = new Set(["help.list", "help.guide", "users.switchSide",
+const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountDeletion.deleteMine",
   "vendorPortal.businesses", "vendorPortal.counts", "vendorPortal.home", "vendorPortal.bookings", "vendorPortal.booking", "vendorPortal.accept", "vendorPortal.decline",
   "vendorPortal.briefings", "vendorPortal.briefing", "vendorPortal.markRead", "vendorPortal.reviews", "vendorPortal.invoices", "vendorPortal.invoiceForm", "vendorPortal.invoice",
   "vendorPortal.saveInvoice", "vendorPortal.deleteInvoice", "vendorPortal.settings", "vendorPortal.notifications", "vendorPortal.setNotification", "vendorPortal.saveDetails",
@@ -177,6 +181,7 @@ const REPORTS = "Payments › Reports and the Dashboard's Reports widgets (the R
 const REPORT_FNS = ["reports.page", "reports.widgets", "reports.logExport"];
 const BELL_FNS = ["bell.feed", "bell.unread", "bell.markRead", "bell.markAllRead", "bell.prefs", "bell.setPref", "bell.phoneAllOff", "bell.subscribe", "bell.unsubscribe", "bell.pushKey", "push.ensureKey"];
 const ACCOUNT = "Settings › Account and Security: their own name, password, email and devices";
+const ACCOUNT_DELETE = "Account › Delete my account: their own login only, never anyone else's (accountDeletion.test.ts)";
 const BRAND = "their business's look (name, logo, colours), like every signed-in account";
 const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>> = {
   producer: {
@@ -447,6 +452,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "register.setShortTitle": REVIEW,
     "register.addToRegister": REVIEW,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,
@@ -516,6 +522,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "notes.voiceUploadUrl": REVIEW,
     "notes.discardVoice": REVIEW,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,
@@ -571,6 +578,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "quotes.later": PAYMENTS,
     "quotes.draftFrom": PAYMENTS,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,

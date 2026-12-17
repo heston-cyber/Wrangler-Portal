@@ -2430,6 +2430,25 @@ export default defineSchema({
     until: v.number(),
   }).index("by_user", ["userId"]),
 
+  // Delete my account (Dec 16, read-back approved): one row per deletion. While it runs it holds the login and email it
+  // is clearing; when it ends only the date, the kind of login and which businesses are left (lib/accountMap.ts).
+  accountDeletions: defineTable({
+    at: v.number(),
+    kind: v.union(v.literal("client"), v.literal("vendor"), v.literal("team"), v.literal("owner")),
+    businesses: v.array(v.id("businesses")),
+    status: v.union(v.literal("running"), v.literal("done"), v.literal("failed")),
+    step: v.union(v.literal("scan"), v.literal("bell"), v.literal("finish"), v.literal("done")),
+    tableIndex: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    heartbeat: v.number(),
+    attempts: v.number(),
+    userId: v.optional(v.id("users")),      // cleared when it ends
+    email: v.optional(v.string()),          // cleared once the confirmation email has gone (or at the end, if none goes)
+    counts: v.optional(v.record(v.string(), v.number())),
+    doneAt: v.optional(v.number()),
+    error: v.optional(v.string()),
+  }).index("by_status", ["status"]),
+
   // Phase 5e (Nov 5): who is assigned to a project (Project page › Assigned people). Team members only (D146).
   projectTeam: defineTable({
     businessId: v.optional(v.id("businesses")),

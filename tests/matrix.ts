@@ -286,6 +286,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // Phase 5e step 5: Payments › Reports
     "reports.page": { from: "2026-01-01", to: "2026-03-31", tz: "America/Chicago" }, "reports.widgets": { tz: "America/Chicago" }, "reports.logExport": { from: "2026-01-01", to: "2026-03-31", reports: ["revenue"] },
     // Phase 5e step 6: Settings › Your data (owner only; the safety-net export is the portal admins' only)
+    "accountDeletion.preview": {}, "accountDeletion.deleteMine": { typed: "not the word" }, // Dec 16: a wrong word changes nothing
     "yourData.state": {}, "yourData.requestExport": {}, "yourData.cancelExport": { exportId: ids.dataExportId }, "yourData.exportLink": { exportId: ids.dataExportId },
     "yourData.scheduleDeletion": { typedName: "Matrix" }, "yourData.cancelDeletion": {}, "yourData.finalExportLink": { deletionId: ids.deletionId },
     "bell.feed": {}, "bell.unread": {}, "bell.markRead": { itemId: ids.bellItemId }, "bell.markAllRead": {}, "bell.prefs": {}, "bell.setPref": { kind: "notes", bell: false },
