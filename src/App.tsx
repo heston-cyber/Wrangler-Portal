@@ -172,6 +172,8 @@ const SignSignature = lazy(() => import("./modules/docs/pages/SignSignature"));
 const JoinTeam = lazy(() => import("./modules/team/JoinTeam")); // Phase 5e: /team/join/<token>
 const TeamHome = lazy(() => import("./modules/team/TeamPages").then((m) => ({ default: m.TeamHome }))); // Phase 5e
 const NoAccess = lazy(() => import("./modules/team/TeamPages").then((m) => ({ default: m.NoAccess })));
+const DeleteAccountPage = lazy(() => import("./modules/account/DeleteAccount").then((m) => ({ default: m.DeleteAccountPage }))); // Dec 16: Delete my account
+const AccountDeleted = lazy(() => import("./modules/account/DeleteAccount").then((m) => ({ default: m.AccountDeleted })));
 const TeamAccount = lazy(() => import("./modules/team/TeamPages").then((m) => ({ default: m.TeamAccount })));
 const SignerApp = lazy(() => import("./modules/docs/signer/SignerApp"));
 const CopyPage = lazy(() => import("./modules/docs/signer/CopyPage")); // D160: copied on a contract
@@ -211,6 +213,8 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  // Dec 16: Delete my account's done page stands on its own, signed in or out (it signs this browser out itself).
+  if (/^\/account-deleted\/?$/.test(path)) return <Suspense fallback={<Loading />}><AccountDeleted /></Suspense>;
   // D212/D218 (Dec 4): the demo site. A link's welcome page needs no sign-in; signed out, it asks for the link again
   // (an ended link signs its visitor out); signed in, the demo bar sits over every page.
   if (isDemoSite()) {
@@ -491,6 +495,7 @@ function SignedIn() {
   else if (/^\/settings\/help\/edit\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><Builder key={id} mode={{ kind: "template", templateId: id as Id<"wsTemplates">, guide: params.get("guide") ?? "" }} /></Suspense>; }
   else if (/^\/settings\/brief\/questions\/?$/.test(path)) page = <Suspense fallback={<Loading />}><QuestionnaireEditor kind="kickoff" /></Suspense>;
   else if (/^\/settings\/brief\/preview\/?$/.test(path)) page = <ClientBriefPage key="preview" preview />;
+  else if (/^\/settings\/delete-account\/?$/.test(path)) page = <Suspense fallback={<Loading />}><DeleteAccountPage /></Suspense>; // Dec 16: Delete my account
   else if (path.startsWith("/settings")) page = <Settings me={me} />;
   else if (/^\/confirm\/[^/]+\/?$/.test(path)) { const id = path.split("/")[2]; page = <ConfirmPage key={id} id={id} />; } // Phase 8a: a connector request
   else if (/^\/notifications\/?$/.test(path)) page = <NotificationsPage />; // Phase 5e step 4: the bell's See all
@@ -502,6 +507,7 @@ function SignedIn() {
   if (team) {
     const perms = me.team!.perms as Perms;
     if (path === "/" || path === "") page = <Suspense fallback={<Loading />}><TeamHome name={me.name} /></Suspense>;
+    else if (/^\/settings\/delete-account\/?$/.test(path)) page = <Suspense fallback={<Loading />}><DeleteAccountPage /></Suspense>; // Dec 16: their own login, whatever their switches
     else if ((/^\/settings\/?$/.test(path) && !perms.settings) || /^\/settings\/account\/?$/.test(path)) page = <Suspense fallback={<Loading />}><TeamAccount me={me} /></Suspense>;
     else if (!canOpen(path, perms, true, me.team!.role)) page = <Suspense fallback={<Loading />}><NoAccess /></Suspense>;
     page = <NotAllowedBoundary key={path} fallback={<Suspense fallback={<Loading />}><NoAccess /></Suspense>}>{page}</NotAllowedBoundary>;
@@ -572,6 +578,7 @@ function ClientRoutes({ me }: { me: { name: string | null; email: string } }) {
   if (proj) { const t = params.get("tab"); return <ClientProject key={proj[1]} projectId={proj[1]} tab={(t === "videos" || t === "documents" ? t : "overview") as ClientProjectTab} />; }
   const help = /^\/help(?:\/([a-z0-9-]+))?\/?$/.exec(path);
   if (help) return <Suspense fallback={<Loading />}><HelpScreen key={help[1] ?? ""} base="/help" slug={help[1]} /></Suspense>;
+  if (/^\/settings\/delete-account\/?$/.test(path)) return <Suspense fallback={<Loading />}><DeleteAccountPage /></Suspense>; // Dec 16
   if (path.startsWith("/settings")) return <ClientSettings me={me} />;
   return <ClientHome />;
 }

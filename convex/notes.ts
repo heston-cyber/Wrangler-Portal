@@ -124,7 +124,8 @@ export const create = mutation({
     });
     await ctx.db.patch(ver.videoId, { updatedAt: now });
     if (access.share) {
-      await ctx.db.insert("shareActivity", { shareId: access.share._id, kind: "note", who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access), videoId: ver.videoId, noteId: id, at: now });
+      // whoKey (Dec 17): who left it, for telling people apart (and for Delete my account); never shown.
+      await ctx.db.insert("shareActivity", { shareId: access.share._id, kind: "note", who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access), whoKey: access.kind === "client" ? `u:${access.userId}` : `g:${(access.guestKey ?? "").slice(0, 80)}`, videoId: ver.videoId, noteId: id, at: now });
       // C4: Heston's email, 10 minutes after the last note of the sitting (client and guest notes don't go to Slack).
       await ctx.scheduler.runAfter(ALERT_DELAY_MS, internal.emails.ownerAlert, { videoId: ver.videoId });
     } else {

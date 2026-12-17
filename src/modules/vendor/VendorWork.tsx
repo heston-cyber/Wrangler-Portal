@@ -3,6 +3,7 @@
 // (734:4809, D93, D103). Approving and marking invoices paid is the owner's (step 5, convex/vendorPayments.ts); an
 // invoice the owner declines comes back here to fix and send again.
 import { SignInRows } from "../security/Security";
+import { DeleteAccountRow } from "../account/DeleteAccount";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -310,6 +311,8 @@ export function VendorSettings() {
         <header className="wp-sethead vp-ntf"><span className="wp-eyebrow">Notifications</span><h2 className="wp-h4">The emails you get from {s.business}.</h2>
           <p className="wp-body">Each one is on until you switch it off. Each business you work for has its own list.</p></header>
         <NotificationList className="wp-card glass" items={ntf?.items} onToggle={async (key, on) => { if (!biz) return; await setNtf({ businessId: biz, key, on }); show(on ? "On." : "Off. You won't get these emails."); }} />
+        {/* Dec 16: Delete my account, last, below a divider (1314:9683, vendor variant 1315:10018) */}
+        <DeleteAccountRow />
       </div>
       {toast}
     </>

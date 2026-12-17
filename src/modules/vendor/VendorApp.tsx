@@ -26,6 +26,7 @@ import { Ctx, type Biz } from "./ctx";
 import { HelpScreen } from "../help/Help";
 import { VendorCallSheetPage } from "../production/CallSheetRead";
 import { VendorTasksCard } from "../work/portalTasks";
+import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
 import VendorOnboard, { VendorGettingStarted } from "../onboard/VendorOnboard";
 import { OnboardFrame } from "../onboard/ClientOnboard";
@@ -106,6 +107,7 @@ function Routes({ path, me }: { path: string; me: { name: string | null; email: 
   const help = /^\/vendor\/help(?:\/([a-z0-9-]+))?\/?$/.exec(path);
   if (help) return <HelpScreen key={help[1] ?? ""} base="/vendor/help" slug={help[1]} biz={biz} />;
   if (/^\/more\/?$/.test(path)) return <VendorMore me={me} />;
+  if (/^\/settings\/delete-account\/?$/.test(path)) return <DeleteAccountPage />; // Dec 16: Delete my account
   if (path.startsWith("/settings")) return <VendorSettings />;
   return <VendorHome />;
 }

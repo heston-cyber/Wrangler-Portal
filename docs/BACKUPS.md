@@ -2,7 +2,7 @@
 
 ## What runs
 - **Every Sunday at 3:43 am (Oklahoma City),** `.github/workflows/backup.yml` exports the live database (every table, plus Convex file storage).
-- The export is **encrypted with AES-256**, using a passphrase only Heston holds.
+- The export is **encrypted with AES-256**, using a passphrase only Heston holds. It was replaced on **Dec 16, 2026** (every older copy re-locked, see below); Heston keeps it in his password manager and on paper. GitHub's secret `BACKUP_PASSPHRASE` holds the same value.
 - It's uploaded to a **private Bunny storage zone** as `convex/prod/YYYY-MM-DD.zip.enc`, and the upload is checked by size.
 - **Second home (Hardening H1, Dec 15):** the same encrypted file goes to **Dropbox**, into an app folder only the backups can see (Dropbox › Apps › Wrangler Portal Backups › `convex/prod/`), checked by size and by Dropbox's own fingerprint. The Bunny copy stays whatever happens there, and **nothing is cleared from either home until both hold the new copy.**
 - **Every morning** a freshness check (GitHub › Actions › **Backup freshness check**) fails, and GitHub emails Heston, if either home has no copy, the newest copy in either is more than 8 days old, or the two homes' newest copies aren't the same file.
@@ -28,13 +28,24 @@ GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev`
 1. Download the copy from either home: the Bunny storage zone (Bunny dashboard › Storage › the zone › File manager), or Dropbox (Apps › Wrangler Portal Backups › `convex/prod/`, which also syncs to the Mac if Dropbox is installed there). Both hold the same file.
 2. Decrypt it:
    ```
-   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in 2026-11-01.zip.enc -out backup.zip
+   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in 2026-11-01.zip.enc -out backup.zip
    ```
-   It asks for the passphrase.
+   It asks for the passphrase. `-md sha256` matches the backups (it is OpenSSL's default; macOS's own `openssl` may not
+   assume it). Then `unzip -t backup.zip` should end with "No errors detected".
 3. **Practise first, on the drill backend, not on dev.** Dev is the preview's backend: a restore there replaces the preview's data. The restore drill (below) does the practice run safely; for a one-off by hand, import into the drill backend with its own key (`CONVEX_DEPLOY_KEY=<drill key> npx convex import backup.zip`) and empty it afterwards.
 4. **Live: only on Heston's OK, and after a fresh Convex dashboard backup.** Run the same command with `--prod`.
    - `--replace-all` **replaces every table's data.** That's what a restore is.
    - Files in `_storage` are uploaded too.
+5. **Accounts deleted since the copy was taken come back with it** (Delete my account, Dec 17). Before a live restore,
+   save the login ids of the deletions since the copy's date (they stay on each finished deletion; no name or email):
+   ```
+   npx convex data accountDeletions --prod --limit 10000 --format jsonl > deletions.jsonl
+   ```
+   After the restore, delete them again (it skips any that aren't in the restored copy):
+   ```
+   npx convex run --prod accountDeletion:replay '{"userIds": ["<userId>", "..."]}'
+   ```
+   Use the `userId` of every line whose `at` is after the copy was taken.
 
 ## The restore drill (Hardening H2, Dec 15)
 Once a month (the 1st, early morning; from Dropbox in odd months and Bunny in even ones), and whenever it's run by hand
@@ -84,6 +95,9 @@ Nobody held a copy of the first `BACKUP_PASSPHRASE`, so Heston chose a new one h
 6. Run it once more with *dry run* ticked: with no `BACKUP_PASSPHRASE_NEW` it only checks that every copy opens with
    `BACKUP_PASSPHRASE` ("opens"). Then a Restore drill from Dropbox.
 
+**Done Dec 16, 2026:** dry run 49862990175 (16 copies), real run 49873015841, Heston swapped `BACKUP_PASSPHRASE` and
+deleted `BACKUP_PASSPHRASE_NEW`; check run 49883995774: all 16 copies in both homes open with `BACKUP_PASSPHRASE`.
+
 ## After restoring a live copy onto dev: clear the W-9s (required)
 A live backup holds vendors' real W-9s (tax forms with names, addresses and tax ID numbers). Restored onto dev, they would show on the preview, which is less protected than live. So, every time a live copy goes onto dev, before anyone opens the preview:
 1. **Once only:** in the Convex dashboard, open the **development** deployment › Settings › Environment variables and add `W9_STRIP_OK` with that deployment's own name as the value (the first part of its address, `<name>.convex.cloud`). **Never add it to live:** Deploy refuses to ship while live has it.
@@ -108,6 +122,9 @@ A live backup holds vendors' real W-9s (tax forms with names, addresses and tax 
 - **The dev deployment itself:** after a live restore, until `migrations:stripW9s` runs (above).
 - **Convex's own dashboard backups:** up to 7 days.
 - **`convex export` copies kept in Dropbox before data changes (CLAUDE.md rule 7):** not covered by any pruning here. Whether they include stored files and how long they're kept is Heston's to decide.
+
+**A deleted portal account (Delete my account):** gone from live at once; in the copies above for the same time (two to
+four weeks, up to about three months, longer if backups stop). A restore brings it back unless step 5 of Restoring is done.
 
 **If someone asks for their W-9 to be gone sooner:**
 1. Make sure it's gone from live first (they upload a replacement, or the business's deletion has finished).

@@ -1,0 +1,28 @@
+# Hardening H4 (Dec 16): the portal's own host on Cloudflare Workers static assets, instead of GitHub Pages behind
+# Cloudflare. Deployed by .github/workflows/deploy.yml right after the build, from the same dist as the signing site.
+#
+# CUTOVER (Dec 16, Heston's go 10:00 PM CT): app.wranglerportal.com is served here too. Deploy runs wrangler in CI, where it
+# replaces the old app CNAME to GitHub Pages with the Worker's own record (override_existing_dns_record). GitHub Pages keeps
+# publishing for 7 days as the way back (docs/HOSTING.md; .github/workflows/hosting-way-back.yml does it without the dashboard).
+#
+# Any path that is a built file (/, /assets, /brand, the icon, the manifest, sw.js) is served straight from the assets,
+# which is free and not counted against the Worker's daily runs; headers come from public/_headers. Only paths with no
+# file reach the Worker: app pages (/projects/x), share links (/s/<token>), and missing files (a plain 404 that is never
+# kept). That is why there is no run_worker_first: listing /assets as an exception kept the Worker away from a missing
+# /assets file too, and the assets layer's own 404 carried _headers' year-long "immutable" (H4 test, local Workers runtime).
+name = "wrangler-app"
+main = "app-worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+routes = [
+  { pattern = "next.wranglerportal.com", custom_domain = true },
+  { pattern = "app.wranglerportal.com", custom_domain = true },
+]
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+# Not "single-page-application": that fallback answers a missing /assets/*.js with index.html and the year-long immutable
+# header. The Worker serves index.html for page paths itself (app-worker.js); a missing file is a plain 404.
+not_found_handling = "none"

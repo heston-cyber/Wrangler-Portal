@@ -8,3 +8,10 @@ workers_dev = false
 routes = [
   { pattern = "sign.wranglerportal.com", custom_domain = true },
 ]
+
+# H4 (Dec 16): this Worker serves its own copy of the build (the same dist the portal's Worker serves; Deploy publishes both
+# in one run). run_worker_first: every response needs the signing headers, and signing traffic is small.
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+run_worker_first = true

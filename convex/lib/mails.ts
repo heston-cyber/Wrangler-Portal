@@ -1056,6 +1056,18 @@ export function deletionMail(b: MailBrand, d: { name: string | null; business: s
     { t: "button", label: "Cancel the deletion", href: d.link }, { t: "link", href: d.link },
   ], [{ t: "small", text: "— Wrangler Portal" }]);
 }
+/** Delete my account (Dec 16): the confirmation, to the person only, from WranglerPortal (the login spanned businesses). */
+export function accountDeletedMail(b: MailBrand, d: { email: string; on: string; label: string; businesses: string[] }): Mail {
+  const rows = [{ label: "Account", value: d.email }, { label: "Deleted on", value: d.on }, ...(d.businesses.length ? [{ label: "Removed from", value: d.businesses.join(", ") }] : [])];
+  return mk(b, "review", "Your WranglerPortal account is deleted", [
+    { t: "p", text: "Your WranglerPortal account is deleted. You're signed out on every device, and this email can't sign in any more." },
+    { t: "sums", rows },
+    { t: "p", text: `What you wrote (notes, replies, messages) stays with each business, shown as "${d.label}". Signed documents, invoices and each business's own contact details for you stay with that business.` },
+    { t: "p", text: "Deleting your account doesn't cancel a contract or a bill." },
+    { t: "p", text: "Want to come back? Ask the business to invite you again." },
+    { t: "small", text: "Didn't do this? Reply to this email and we'll look into it." },
+  ], [{ t: "small", text: `WranglerPortal · ${SITE_HOST()}` }], "You're signed out on every device.");
+}
 /** The 6-digit code that confirms a new email address (Change email, step 2). */
 export function newEmailCodeMail(b: MailBrand, d: { code: string; minutes: number }): Mail {
   return mk(b, "review", `${d.code} is your code to confirm your new email`, [

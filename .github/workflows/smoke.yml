@@ -50,6 +50,9 @@ jobs:
           { echo "SMOKE<<EOF"; echo "$out"; echo "EOF"; } >> "$GITHUB_ENV"
       - name: Smoke
         run: node tests/smoke/smoke.mjs
+      # H4 (Dec 16): the Worker host and the signing site, seen from outside (headers, deep link, missing file, link preview).
+      - name: Hosting check
+        run: node scripts/hosting-check.mjs
       - name: Screenshots of what failed
         if: failure()
         uses: actions/upload-artifact@v4

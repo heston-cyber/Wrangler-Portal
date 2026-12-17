@@ -101,6 +101,8 @@ const OPEN: Record<string, string> = {
   "security.signInLocked": "the sign-in page's Too many tries (D146): counts the page's failed tries per email (any email, login or not, so it can't tell which have one; 5e review) and says whether to show the notice; tested in security.test.ts S2",
   // Phase 5e step 1: the Join page (/team/join/<token>, email 46).
   "team.joinPage": "a team invite's link: answers only for that invite's own long random token (its hash is stored), with the business, role, inviter and the invited email; tested in team.test.ts",
+  // Dec 16: Delete my account. The confirm page's "what will happen" (accountDeletion.test.ts).
+  "accountDeletion.preview": "the caller's own login only (kind, email, businesses, what blocks it); null for anyone signed out, a guest, a handed-over phone or a login with no side",
 };
 // Functions with their own gate (a key in the arguments): refused with the wrong key, whoever calls.
 const KEYED = new Set(["r1results.report"]);
@@ -135,12 +137,14 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Step 9 (Dec 14): the page saying Download was pressed on a file they can already reach (the same check as its link; downloadTracking.test.ts)
   "delivery.downloaded",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
-  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
+  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice",
+  // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
+  "accountDeletion.deleteMine"]);
 // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company (their own row and company);
 // the matrix's client is invited by a share, not a person of one, so these refuse it too (tested in clientOnboard.test.ts).
 // D133 (Phase 5): functions a vendor login may call: their own side of the portal (each checks the vendor's own records,
 // tested in vendorPortal.test.ts and vendorPayouts.test.ts), their own identity, and nothing of the owner's or a client's.
-const VENDOR = new Set(["help.list", "help.guide", "users.switchSide",
+const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountDeletion.deleteMine",
   "vendorPortal.businesses", "vendorPortal.counts", "vendorPortal.home", "vendorPortal.bookings", "vendorPortal.booking", "vendorPortal.accept", "vendorPortal.decline",
   "vendorPortal.briefings", "vendorPortal.briefing", "vendorPortal.markRead", "vendorPortal.reviews", "vendorPortal.invoices", "vendorPortal.invoiceForm", "vendorPortal.invoice",
   "vendorPortal.saveInvoice", "vendorPortal.deleteInvoice", "vendorPortal.settings", "vendorPortal.notifications", "vendorPortal.setNotification", "vendorPortal.saveDetails",
@@ -177,6 +181,10 @@ const REPORTS = "Payments › Reports and the Dashboard's Reports widgets (the R
 const REPORT_FNS = ["reports.page", "reports.widgets", "reports.logExport"];
 const BELL_FNS = ["bell.feed", "bell.unread", "bell.markRead", "bell.markAllRead", "bell.prefs", "bell.setPref", "bell.phoneAllOff", "bell.subscribe", "bell.unsubscribe", "bell.pushKey", "push.ensureKey"];
 const ACCOUNT = "Settings › Account and Security: their own name, password, email and devices";
+const ACCOUNT_DELETE = "Account › Delete my account: their own login only, never anyone else's (accountDeletion.test.ts)";
+// Dec 17 (Fable review M1): any signed-in login, even one with no access left anywhere, may delete itself (Apple 5.1.1(v)).
+// The matrix's stranger is such a login; with the wrong word nothing happens (AD-T8), and it only ever acts on itself (AD-T7).
+const STRANGER = new Set(["accountDeletion.deleteMine"]);
 const BRAND = "their business's look (name, logo, colours), like every signed-in account";
 const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>> = {
   producer: {
@@ -447,6 +455,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "register.setShortTitle": REVIEW,
     "register.addToRegister": REVIEW,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,
@@ -516,6 +525,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "notes.voiceUploadUrl": REVIEW,
     "notes.discardVoice": REVIEW,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,
@@ -571,6 +581,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "quotes.later": PAYMENTS,
     "quotes.draftFrom": PAYMENTS,
     "security.state": ACCOUNT,
+    "accountDeletion.deleteMine": ACCOUNT_DELETE,
     "security.changePassword": ACCOUNT,
     "security.startEmailChange": ACCOUNT,
     "security.confirmEmailChange": ACCOUNT,
@@ -637,7 +648,8 @@ describe("access matrix", () => {
       const results: Record<string, string> = {};
       for (const f of publicFunctions()) {
         const allowed = f.key in OPEN || (who === "client" && SIGNED_IN.has(f.key)) || (who === "vendor" && VENDOR.has(f.key)) || ((who === "guest" || who === "guestInvited") && f.key in GUEST)
-          || ((who === "producer" || who === "editor" || who === "bookkeeper") && f.key in TEAM[who]);
+          || ((who === "producer" || who === "editor" || who === "bookkeeper") && f.key in TEAM[who])
+          || (who === "stranger" && STRANGER.has(f.key));
         if (KEYED.has(f.key)) { await expect(call(as, f.ref, table[f.key], "")).rejects.toThrow(/Not allowed/); results[f.key] = "denied (own key)"; continue; }
         try {
           await call(as, f.ref, table[f.key], "");
