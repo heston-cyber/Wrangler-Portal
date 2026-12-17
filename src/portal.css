@@ -4566,3 +4566,26 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .note-move label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary, rgba(255,255,255,.6)); }
 .note-move input { width: 132px; font-variant-numeric: tabular-nums; }
 .note-move-err { margin: 6px 0 0; font-size: 13px; color: var(--danger, #ff6b6b); }
+
+/* Delete my account (Dec 16): Figma A1 · Apps 1314:9683 (row), 1314:9862 / 1315:10018 / 1315:10202 (confirm), 1315:10367
+   (only owner), 1314:10118 (done). One centred column, about 560 px on a desktop; the phone frame's 16 px margins. */
+.acctdel-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0 4px; margin-top: 8px; border-top: 1px solid var(--border-hairline); color: var(--text-secondary); text-decoration: none; }
+.acctdel-row-t { display: flex; flex-direction: column; gap: 2px; }
+.acctdel-row-t b { font-weight: 500; font-size: var(--fs-text-regular); color: var(--text-danger, var(--accent)); }
+.acctdel-row-t span { font-size: var(--fs-text-small); color: var(--text-secondary); }
+.acctdel-row:hover b { text-decoration: underline; }
+.acctdel-row:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 6px; }
+.acctdel { display: flex; justify-content: center; padding: 24px 16px 40px; }
+.acctdel-col { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.acctdel-mark { width: 56px; height: 56px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-block); color: var(--text-secondary); }
+.acctdel-mark.danger { background: var(--status-danger-tint, rgba(225, 6, 0, .1)); color: var(--text-danger, var(--accent)); }
+.acctdel-title { font-family: var(--font-title); margin: 8px 0 0; }
+.acctdel-sub { margin: -8px 0 0; color: var(--text-secondary); }
+.acctdel-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.acctdel-lines li { display: grid; grid-template-columns: 20px 1fr; gap: 12px; align-items: start; color: var(--text-primary); font-size: var(--fs-text-regular); line-height: var(--lh-regular); }
+.acctdel-lines li > svg, .acctdel-lines li > .icon { color: var(--text-secondary); margin-top: 1px; }
+.acctdel-field { margin-top: 4px; }
+.acctdel-err { color: var(--text-danger, var(--accent)); margin: -6px 0 0; }
+.acctdel-acts { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.acctdel-acts .btn { width: 100%; justify-content: center; }
+.acctdel-done { padding-top: 56px; }

@@ -56,6 +56,8 @@ import type * as reports from "../reports.js";
 import type * as fileOwners from "../fileOwners.js";
 import type * as fileTickets from "../fileTickets.js";
 import type * as yourData from "../yourData.js";
+import type * as accountDeletion from "../accountDeletion.js";
+import type * as lib_accountMap from "../lib/accountMap.js";
 import type * as auth from "../auth.js";
 import type * as bunny from "../bunny.js";
 import type * as calendar from "../calendar.js";
@@ -246,6 +248,8 @@ declare const fullApi: ApiFromModules<{
   fileOwners: typeof fileOwners;
   fileTickets: typeof fileTickets;
   yourData: typeof yourData;
+  accountDeletion: typeof accountDeletion;
+  "lib/accountMap": typeof lib_accountMap;
   auth: typeof auth;
   bunny: typeof bunny;
   calendar: typeof calendar;

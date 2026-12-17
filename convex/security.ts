@@ -193,7 +193,11 @@ export const confirmEmailChange = mutation({
     const old = me.email, next = row.newEmail;
     if (await emailTaken(ctx, next)) return { error: "taken" };
     // The login: the user, its password account (the account id is the email) and its memberships, all in this transaction.
-    await ctx.db.patch(me.userId, { email: next });
+    // Dec 17: the old address is remembered with when it stopped being theirs, so deleting the account later finds rows
+    // still under it (moveContacts below runs as its own job) and only those made while it was theirs.
+    const had = (await ctx.db.get(me.userId))?.pastEmails ?? [];
+    const pastEmails = [...had, { email: old, from: had.reduce((m, p) => Math.max(m, p.until), 0), until: now }].slice(-10);
+    await ctx.db.patch(me.userId, { email: next, pastEmails });
     for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", me.userId).eq("provider", "password")).collect()) await ctx.db.patch(a._id, { providerAccountId: next });
     for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(m._id, { email: next });
     // 5e review M6: every other device is signed out (it signs in again with the new email).
@@ -230,6 +234,8 @@ export const cancelEmailChange = mutation({
 export const moveContacts = internalMutation({
   args: { old: v.string(), next: v.string() },
   handler: async (ctx, { old, next }) => {
+    // Dec 17 (Delete my account review M1): the login deleted itself before this ran; nothing follows it.
+    if (!(await ctx.db.query("users").withIndex("email", (q) => q.eq("email", next)).first())) return 0;
     let moved = 0;
     for (const r of await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
     for (const r of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
