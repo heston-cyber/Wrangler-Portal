@@ -33,6 +33,7 @@ export const GLOBAL_TABLES = [
   "alertPrefs", "pushSubs", "pushKeys", // Phase 5e step 4
   "businessDeletions", "deletionFiles", "fileOwners", // Phase 5e step 6: outlive the business they delete
   "accountDeletions", // Dec 16: Delete my account (a login is global)
+  "appHandoffs", // App build N2 (Dec 17): a login's own app sessions
 ] as readonly string[];
 
 // Belong to a business through their parent and are never patched: Wrangler Sign's audit trail is append-only

@@ -40,6 +40,7 @@ import type { ShootTab } from "./modules/production/ShootPage";
 import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
+import { AppHandoff } from "./modules/app/AppHandoff";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -213,6 +214,8 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  // App build N2 (Dec 17): a page opened inside the iPhone or Mac app signs in with the app's one-time code first.
+  if (/^\/app-handoff\/?$/.test(path)) return <AppHandoff />;
   // Dec 16: Delete my account's done page stands on its own, signed in or out (it signs this browser out itself).
   if (/^\/account-deleted\/?$/.test(path)) return <Suspense fallback={<Loading />}><AccountDeleted /></Suspense>;
   // D212/D218 (Dec 4): the demo site. A link's welcome page needs no sign-in; signed out, it asks for the link again

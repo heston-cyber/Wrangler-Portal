@@ -91,6 +91,18 @@ const DemoLink = ConvexCredentials({
   },
 });
 
+// App build N2 (Dec 17): a portal page opened inside the iPhone or Mac app, signed in with the app's one-time code
+// (appHandoff.ts: 60 seconds, spent on first use, the app's own session still signed in). It starts a new web session
+// for the same login; nothing here can reach another login.
+const AppHandoff = ConvexCredentials({
+  id: "app-handoff",
+  authorize: async (credentials, ctx) => {
+    const r: { userId: Id<"users"> } | { error: string } = await ctx.runMutation(internal.appHandoff.redeem, { code: typeof credentials.code === "string" ? credentials.code : "" });
+    if ("error" in r) throw new ConvexError(r.error);
+    return { userId: r.userId };
+  },
+});
+
 /** Every session of a login (a guest login becoming a full account starts again from its password). */
 async function endSessions(ctx: MutationCtx, userId: Id<"users">) {
   for (const sess of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).collect()) {
@@ -105,7 +117,7 @@ export const SIGN_IN_TRIES = 5;
 /** Phase 7 (D134): the sign-up page shows "Invite expired" for this. */
 export const EXPIRED_INVITE = "This invite has expired. Ask whoever invited you to send it again.";
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [WranglerPassword, GuestCode, DemoLink],
+  providers: [WranglerPassword, GuestCode, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
     // Who may have an account: owners (the allow list) and invited clients. Decided here, on the server, for every

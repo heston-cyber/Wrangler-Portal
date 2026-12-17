@@ -1,0 +1,88 @@
+// App build N2 (Dec 17): the app contract. The iPhone and Mac apps (heston-cyber/wrangler-portal-apps) call these backend
+// functions; the apps' list is mobile/src/portal/api.ts there. Phones keep an app version for weeks, so a portal release
+// must not rename, remove, hide or change the arguments of one of them. This test fails the build when it does.
+// Keep this list and the apps' api.ts in step: the app thread adds a function to both in the same change.
+import { describe, expect, test } from "vitest";
+
+/** An argument the app sends: its type, and whether the app always sends it. */
+type Arg = { type: "string" | "number" | "boolean" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
+type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
+
+/** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
+const SHARE: Arg = { type: "share", optional: true };
+
+export const APP_CONTRACT: Record<string, Fn> = {
+  // N1 (apps repo mobile/src/portal/api.ts, checked at portal 496e124)
+  "users:me": { kind: "query", args: {} },
+  "business:brand": { kind: "query", args: {} },
+  "shares:mine": { kind: "query", args: {} },
+  "library:video": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
+  "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
+  "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
+  // N2: opening a portal page inside the app (appHandoff.ts); the page itself calls attach.
+  "appHandoff:start": { kind: "mutation", args: {} },
+  "appHandoff:endPages": { kind: "mutation", args: {} },
+  // N2: Delete my account from inside the app (Apple 5.1.1(v)), the same two functions the website calls.
+  "accountDeletion:preview": { kind: "query", args: {} },
+  "accountDeletion:deleteMine": { kind: "mutation", args: { typed: { type: "string" } } },
+};
+
+type FieldType = { type: string; tableName?: string; value?: unknown };
+type Field = { fieldType: FieldType; optional: boolean };
+type Registered = { isQuery?: boolean; isMutation?: boolean; isAction?: boolean; isPublic?: boolean; exportArgs: () => string };
+
+const modules = import.meta.glob("../convex/**/*.ts");
+
+async function load(name: string): Promise<Registered | undefined> {
+  const [file, fn] = name.split(":");
+  const mod = modules[`../convex/${file}.ts`];
+  if (!mod) return undefined;
+  return ((await mod()) as Record<string, Registered>)[fn];
+}
+
+/** Does the portal's argument accept what the app sends? */
+function accepts(f: FieldType, a: Arg): boolean {
+  if (a.type === "share") {
+    if (f.type !== "object") return false;
+    const v = f.value as Record<string, Field>;
+    return v.token?.optional === false && ["passcode", "guestKey", "guestName"].every((k) => v[k]?.optional === true)
+      && Object.entries(v).every(([k, x]) => x.optional || k === "token");
+  }
+  if (a.type.startsWith("id:")) return f.type === "id" && f.tableName === a.type.slice(3);
+  if (a.type.startsWith("oneOf:")) {
+    if (f.type !== "union") return false;
+    const lits = (f.value as FieldType[]).map((m) => (m.type === "literal" ? m.value : undefined));
+    return a.type.slice(6).split(",").every((x) => lits.includes(x));
+  }
+  return f.type === a.type;
+}
+
+describe("app contract", () => {
+  for (const [name, want] of Object.entries(APP_CONTRACT)) {
+    test(`${name} is there for the apps, as they call it`, async () => {
+      const f = await load(name);
+      expect(f, `${name} was removed or renamed: the apps call it`).toBeTruthy();
+      expect(f!.isPublic, `${name} is no longer public`).toBe(true);
+      expect(want.kind === "query" ? f!.isQuery : want.kind === "mutation" ? f!.isMutation : f!.isAction, `${name} is no longer a ${want.kind}`).toBe(true);
+      const spec = JSON.parse(f!.exportArgs()) as { type: string; value?: Record<string, Field> };
+      if (spec.type === "any") return; // takes anything
+      expect(spec.type).toBe("object");
+      const fields = spec.value ?? {};
+      for (const [arg, a] of Object.entries(want.args)) {
+        expect(fields[arg], `${name} no longer takes "${arg}"`).toBeTruthy();
+        expect(accepts(fields[arg].fieldType, a), `${name}'s "${arg}" changed type`).toBe(true);
+        if (a.optional) expect(fields[arg].optional, `${name}'s "${arg}" became required`).toBe(true);
+      }
+      // A new required argument would break every app already on a phone.
+      for (const [arg, x] of Object.entries(fields)) if (!x.optional) expect(want.args[arg] && !want.args[arg].optional, `${name} now requires "${arg}", which the apps don't send`).toBe(true);
+    });
+  }
+
+  test("the test itself notices a break", async () => {
+    expect(await load("appHandoff:nothingHere")).toBeUndefined();
+    const f = (await load("notes:create"))!;
+    const fields = (JSON.parse(f.exportArgs()) as { value: Record<string, Field> }).value;
+    expect(accepts(fields.kind.fieldType, { type: "oneOf:frame,range,general,shout" })).toBe(false);
+    expect(accepts(fields.versionId.fieldType, { type: "id:videos" })).toBe(false);
+  });
+});

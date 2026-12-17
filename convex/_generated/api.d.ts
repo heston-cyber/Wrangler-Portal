@@ -57,6 +57,7 @@ import type * as fileOwners from "../fileOwners.js";
 import type * as fileTickets from "../fileTickets.js";
 import type * as yourData from "../yourData.js";
 import type * as accountDeletion from "../accountDeletion.js";
+import type * as appHandoff from "../appHandoff.js";
 import type * as lib_accountMap from "../lib/accountMap.js";
 import type * as auth from "../auth.js";
 import type * as bunny from "../bunny.js";
@@ -249,6 +250,7 @@ declare const fullApi: ApiFromModules<{
   fileTickets: typeof fileTickets;
   yourData: typeof yourData;
   accountDeletion: typeof accountDeletion;
+  appHandoff: typeof appHandoff;
   "lib/accountMap": typeof lib_accountMap;
   auth: typeof auth;
   bunny: typeof bunny;

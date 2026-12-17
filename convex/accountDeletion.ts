@@ -180,7 +180,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     await ctx.db.delete(s._id);
   }
   // 2. The login's own settings.
-  for (const t of ["sessionDevices", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "projectTeam"] as const)
+  for (const t of ["sessionDevices", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "projectTeam", "appHandoffs"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   // 3. What lets them in, in the businesses they were in (so coming back needs a new invite). Another business's invite

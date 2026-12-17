@@ -626,6 +626,15 @@ for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", 
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;
+// App build N2 (Dec 17): the iPhone and Mac apps open portal pages signed in as the same login, for any real login (owner,
+// team, client, vendor, even one with no access left: its pages then say so). A code only ever signs in its own login, a
+// page only ties to its own app session, and endPages only ends the caller's own pages; a call-sheet guest is refused.
+// Tested in appHandoff.test.ts.
+const APP = "the app's page hand-off: their own login and their own app session only (appHandoff.test.ts)";
+for (const f of ["appHandoff.start", "appHandoff.attach", "appHandoff.endPages"]) {
+  SIGNED_IN.add(f); VENDOR.add(f); STRANGER.add(f);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][f] = APP;
+}
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));

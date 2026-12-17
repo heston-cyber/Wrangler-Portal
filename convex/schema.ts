@@ -2435,6 +2435,12 @@ export default defineSchema({
 
   // Delete my account (Dec 16, read-back approved): one row per deletion. While it runs it holds the login and email it
   // is clearing; when it ends only the date, the kind of login and which businesses are left (lib/accountMap.ts).
+  // App build N2 (Dec 17): one-time codes that open a portal page inside the iPhone or Mac app already signed in
+  // (appHandoff.ts). Only the code's SHA-256 is kept; a spent code ties the web session it started to the app's session.
+  appHandoffs: defineTable({
+    codeHash: v.string(), userId: v.id("users"), parentSessionId: v.id("authSessions"), childSessionId: v.optional(v.id("authSessions")),
+    createdAt: v.number(), expiresAt: v.number(), usedAt: v.optional(v.number()),
+  }).index("by_code", ["codeHash"]).index("by_parent", ["parentSessionId"]).index("by_child", ["childSessionId"]).index("by_user", ["userId"]),
   accountDeletions: defineTable({
     at: v.number(),
     kind: v.union(v.literal("client"), v.literal("vendor"), v.literal("team"), v.literal("owner")),
