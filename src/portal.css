@@ -1207,7 +1207,10 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .wsx-finish .headline { font-size: var(--fs-h4); line-height: var(--lh-h4); }
 .wsx-todo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wsx-adopted { background: none; padding: 0; gap: 14px; }
-.wsx-adopted img { height: 56px; background: var(--surface-base); filter: invert(1); mix-blend-mode: screen; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border-strong); padding: 6px 14px; }
+.wsx-adopted img { height: 56px; background: var(--surface-base); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border-strong); padding: 6px 14px; }
+/* Dec 17 (app's in-person signing test): the ink is dark on clear, so only dark mode turns it light. Inverted in light
+   mode too, it was light ink screened onto a light card: the signature beside the signer's name looked blank. */
+:root[data-theme="dark"] .wsx-adopted img { filter: invert(1); mix-blend-mode: screen; }
 .wsx-adopted .caption { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; color: var(--text-primary); font-size: var(--fs-text-small); }
 .wsx-foot { position: relative; z-index: 1; font: 400 12px/17px var(--font-body); color: var(--text-secondary); padding: 24px 16px; }
 .wsx-look .wsx-hint, .wsx-look .ws-pagenum { background: none; padding: 0; }
