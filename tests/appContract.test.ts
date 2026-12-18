@@ -131,6 +131,17 @@ describe("app contract", () => {
     expect(f.applinks.details[0].components.map((c: Record<string, string>) => c["/"])).toContain("/review/*");
   });
 
+  test("Apple's link file names Hill Creative's app (Team ID ZR34ZYGB83, Dec 18) with the share and review links", async () => {
+    const { APPLE_TEAM_ID, appleLinkFile } = await import("../scripts/appleLinks");
+    const f = JSON.parse(appleLinkFile(APPLE_TEAM_ID)!);
+    expect(f.applinks.details[0].appIDs).toEqual(["ZR34ZYGB83.com.hillcreative.portal"]);
+    expect(f.webcredentials.apps).toEqual(["ZR34ZYGB83.com.hillcreative.portal"]);
+    const paths = f.applinks.details[0].components.map((c: Record<string, string>) => c["/"]);
+    for (const p of ["/s/*", "/review/*", "/inbox", "/sign/*"]) expect(paths).toContain(p);
+    // The page an app opens for itself is never a link back into the app.
+    expect(paths.some((p: string) => p.startsWith("/app-handoff"))).toBe(false);
+  });
+
   test("the test itself notices a break", async () => {
     expect(await load("appHandoff:nothingHere")).toBeUndefined();
     const f = (await load("notes:create"))!;
