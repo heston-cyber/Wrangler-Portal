@@ -1003,13 +1003,14 @@ export function teamInviteMail(b: MailBrand, d: { invitedBy: string; role: strin
 // ---------- 47, 50, 51 and the new-address code: security (Phase 5e step 2, frames 819:14153, 842:10984) ----------
 const SECURITY_LINK = () => `${SITE()}/settings/security`;
 /** 47 · a sign-in from a device not seen before (owner and team). The frame's "Near" line is left out: the portal doesn't see where a sign-in comes from. */
-export function newDeviceMail(b: MailBrand, d: { name: string | null; when: string; device: string }): Mail {
+export function newDeviceMail(b: MailBrand, d: { name: string | null; when: string; device: string; silent?: "live" | "ended" }): Mail {
   return mk(b, "review", "New sign-in to your portal", [
     hi(d.name),
-    { t: "p", text: "Your portal was just opened from a device we have not seen before." },
+    // Dec 17 (Fable review): a sign-in that never said which device it is (security.silentClaim).
+    { t: "p", text: d.silent ? "Someone just signed in to your portal, and the device didn't say which it is." : "Your portal was just opened from a device we have not seen before." },
     { t: "sums", rows: [{ label: "When", value: d.when }, { label: "Device", value: d.device }] },
     { t: "p", text: "If this was you, there is nothing to do.", tone: "muted" },
-    { t: "p", text: "If it was not, sign that device out in Settings › Security and change your password." },
+    { t: "p", text: d.silent === "ended" ? "That sign-in has already ended. If it was not you, change your password." : "If it was not, sign that device out in Settings › Security and change your password." },
     { t: "button", label: "Review sign-ins", href: SECURITY_LINK() }, { t: "link", href: SECURITY_LINK() },
   ], [{ t: "small", text: "— Wrangler Portal" }]);
 }

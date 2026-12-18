@@ -9,7 +9,7 @@ import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { sha256Hex } from "./lib/hash";
@@ -23,6 +23,9 @@ import { deliverOnce } from "./invoiceReminders";
 import { allowedEmails } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
+import { ROLE_NAMES } from "./lib/perms";
+import { defaultBusiness } from "./lib/business";
+import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -329,6 +332,10 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
+    // The login has been seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
+    // Its sign-in's silent row is cleared only by the check-in that lists the session (below): a later page load would
+    // otherwise clear an older sign-in's row once this one's is gone (re-check N1). A listed session isn't told (L3).
+    if (!me.user.seenDeviceAt && mine.length > 0) await ctx.db.patch(me.userId, { seenDeviceAt: now });
     if (here) {
       const patch: { lastSeen?: number; app?: true | undefined; label?: string; deviceKey?: string } = {};
       if (now - here.lastSeen > 60_000) patch.lastSeen = now;
@@ -356,8 +363,11 @@ export const seenDevice = mutation({
       const rootRow = mine.find((r) => r.sessionId === fam.root);
       if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
       if (!rootRow) {
+        await clearSilent(ctx, me.userId, sessionId);
         await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
-        if (mine.length > 0 && (me.kind === "owner" || me.kind === "team")) {
+        const seen = mine.length > 0 || !!me.user.seenDeviceAt;
+        if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+        if (seen && (me.kind === "owner" || me.kind === "team")) {
           await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
         }
@@ -366,10 +376,97 @@ export const seenDevice = mutation({
     }
     // A browser that keeps no storage has no key of its own to recognise it by (Fable review L4): never "known".
     const known = !deviceKey.startsWith("nostorage") && mine.some((r) => r.deviceKey === deviceKey);
+    // Seen on a device before, for good (review M3): signing the listed devices out doesn't make the next one "first".
+    const seenBefore = mine.length > 0 || !!me.user.seenDeviceAt;
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+    // Rows of signed-out sessions are kept only to recognise a device when it signs in again: the new row now does that
+    // for this key, so older ones go, and so do signed-out rows with no key worth keeping (apps thread, Dec 17).
+    for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
+    await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
-    if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
-    if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
+    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
+  },
+});
+// ---------- a sign-in that never says which device it is (Fable review M-C, Dec 17) ----------
+// Email 47 and the Activity line come from the browser checking in (seenDevice). A sign-in that skips that is still told.
+// Each sign-in writes a row as it happens (silentStart: auth.ts beforeSessionCreation; appHandoff.redeem for pages), and
+// its session's first check-in clears it (clearSilent). Two minutes on, silentClaim tells a row that is still there,
+// whether its session is still signed in or already ended (re-check M-A). Scheduled as a mutation, so a failed run is
+// tried again; one mail a run.
+export const SILENT_DEVICE = "One that didn't say which device it is";
+/** Where a login's Activity line goes, decided the way viewerOf decides owner and team (re-check H1: an owner's
+ *  membership may carry only the email). Null when the login isn't an owner or team member now. */
+async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: string; role?: string }) {
+  const email = (u.email ?? "").toLowerCase();
+  if (!email || u.role === "guest") return null;
+  const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
+  const owner = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (owner) return { businessId: owner.businessId, role: "Owner" };
+  if (allowedEmails().includes(email)) { const d = await defaultBusiness(ctx); return d ? { businessId: d._id, role: "Owner" } : null; }
+  const team = ms.filter((m) => !m.revokedAt && m.role === "team" && m.teamRole).sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
+  return null;
+}
+/** The session said which device it is: its sign-in's row is cleared. The row is the newest made before the session
+ *  (the sign-in writes it moments earlier, in the same transaction); rows are matched by creation order, not by clock
+ *  (re-check L1). Rows older than a few minutes are gone (silentClaim), so an old session finds nothing to clear. */
+async function clearSilent(ctx: MutationCtx, userId: Id<"users">, sessionId: Id<"authSessions">) {
+  const s = await ctx.db.get(sessionId);
+  if (!s) return;
+  const r = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).lte("_creationTime", s._creationTime)).order("desc").first();
+  if (r && !r.cleared && !r.told) await ctx.db.patch(r._id, { cleared: true, sessionId });
+}
+export const silentClaim = internalMutation({
+  args: { rowId: v.id("silentSignins") },
+  handler: async (ctx, { rowId }): Promise<null> => {
+    const r = await ctx.db.get(rowId);
+    if (!r) return null;
+    if (!r.cleared && !r.told) await tellSilent(ctx, r);
+    // Re-check L4/N4: a row lasts only until its own two-minute check.
+    await ctx.db.delete(r._id);
+    return null;
+  },
+});
+/** Writes the Activity line and (once per mail gap) the email for a sign-in that never said which device it is. */
+async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<boolean> {
+  const userId = r.userId;
+  const u = await ctx.db.get(userId);
+  if (!u || !u.email) return false;
+  const scope = await staffScope(ctx, u); // re-check M1: decided as viewerOf decides, not by users.role
+  if (!scope) return false; // clients, vendors, guests, removed team members: no email 47 either
+  const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  if (!u.seenDeviceAt && rows.length === 0) return false; // a first-ever sign-in isn't news (as in seenDevice)
+  // Its session: the first one made after the row and before the next sign-in's row (creation order, re-check L1).
+  const next = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).gt("_creationTime", r._creationTime)).first();
+  const hi = Math.min(r._creationTime + 5_000, next ? next._creationTime : Infinity);
+  const sess = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", r._creationTime).lt("_creationTime", hi)).take(1))[0];
+  if (sess && rows.some((x) => x.sessionId === sess._id)) return false; // it is listed after all (re-check L3)
+  if (sess && r.page) {
+    const f = await familyOf(ctx, sess._id);
+    if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return false;
+  }
+  if (r.page && !sess) return false; // a page that ended is its app's business
+  const now = Date.now();
+  const ended = !sess || sess.expirationTime < now;
+  const email = u.email.toLowerCase();
+  const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
+  await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+  // Re-check L2/N3: at most one email per ten minutes, counted from the last email sent (a fixed window, so a stream of
+  // sign-ins still mails every ten minutes). A live one is always mailed after an "already ended" one. Each sign-in
+  // keeps its Activity line.
+  const last = u.silentMail;
+  if (last && now - last.at < SILENT_MAIL_GAP_MS && (last.ended === false || ended)) return true;
+  await ctx.db.patch(userId, { silentMail: { at: now, ended } });
+  await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: r.since, ended, key: `silent-signin:${r._id}` });
+  return true;
+}
+export const silentMail = internalAction({
+  args: { userId: v.id("users"), to: v.string(), name: v.union(v.string(), v.null()), at: v.number(), ended: v.boolean(), key: v.string() },
+  handler: async (ctx, a): Promise<void> => {
+    const brand = await ctx.runQuery(internal.security.brand, {});
+    await deliverOnce(ctx, a.key, "new_device", a.to, newDeviceMail(brand, { name: a.name, when: when(a.at), device: SILENT_DEVICE, silent: a.ended ? "ended" : "live" }), brand.replyTo, null);
   },
 });
 export const deviceMail = internalAction({
@@ -405,7 +502,10 @@ export const signOutDevice = mutation({
       // App build N2 (Fable review H2): the app's session takes the pages it opened with it.
       await endSessionFamily(ctx, sessionId);
     }
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() }); // re-check M-B
     if (row && (await ctx.db.get(row._id))) await ctx.db.delete(row._id);
+    // Review M3: signing another device out is worth a line, so it can't go unseen.
+    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `signed out a device (${row?.label ?? "one that didn't say which it is"})`, where: "Settings › Security" });
     return { ok: true as const };
   },
 });

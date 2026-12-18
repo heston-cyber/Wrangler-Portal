@@ -1,6 +1,6 @@
 // App build N2 (Dec 17): the app's page hand-off (convex/appHandoff.ts, the "app-handoff" provider in auth.ts). A portal
 // page opens inside the iPhone app signed in as the same login, with a 60-second one-time code; the app ends every
-// page it opened when it signs out. AH-T1..AH-T35.
+// page it opened when it signs out. AH-T1..AH-T39.
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -578,5 +578,90 @@ describe("pages the app opens are one device", () => {
     await t.withIdentity({ subject: o.sub }).mutation(api.appHandoff.endPages, {});
     expect(await t.run((ctx) => ctx.db.get(p.child))).toBeNull();
     expect(await t.run((ctx) => ctx.db.get(o.app))).toBeNull();
+  });
+  // Fable review M-C (Dec 17, Heston "onward"): a sign-in that never says which device it is is told anyway.
+  const silentLines = (t: T) => t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((l) => l.text.includes("didn't say")));
+  const silentMails = (t: T) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("silentMail")).length);
+  /** A sign-in the way the library makes one: the sign-in is noted, then its session is made. */
+  const signInAs = async (t: T, u: Id<"users">) => { await new Promise((r) => setTimeout(r, 3)); return t.run(async (ctx) => {
+    const row = await ctx.db.insert("silentSignins", { userId: u, since: Date.now() });
+    const s = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 86_400_000 });
+    return { s, row, sub: `${u}|${s}` };
+  }); };
+  test("AH-T36: a sign-in still not checked in two minutes on gets one Activity line (in its own business) and one email 47; checked-in, app pages and clients don't", async () => {
+    const { t, ids } = await setup();
+    const o = await ownerApp(t);
+    await t.withIdentity({ subject: o.sub }).mutation(api.security.seenDevice, { deviceKey: "keychain-key-0000000001", label: "iPhone app · Phone", app: true });
+    // A page the app opens notes its sign-in (as a page) and schedules the check; it isn't told even unchecked.
+    const sched = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("silentClaim")).length);
+    const before = await sched();
+    const { code } = await t.withIdentity({ subject: o.sub }).mutation(api.appHandoff.start, {});
+    const p = await openPage(t, o.u, code);
+    expect(await sched()).toBe(before + 1);
+    const pr = await t.run(async (ctx) => (await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", o.u)).collect()).at(-1)!);
+    expect(pr.page).toBe(true);
+    await t.mutation(internal.security.silentClaim, { rowId: pr._id });
+    expect(await silentLines(t)).toHaveLength(0);
+    expect(p.child).toBeTruthy();
+    // A silent sign-in: told once.
+    const x = await signInAs(t, o.u);
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
+    const lines = await silentLines(t);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ kind: "signin", userId: o.u, device: "One that didn't say which device it is", role: "Owner", businessId: ids.biz });
+    expect(await silentMails(t)).toBe(1);
+    // One that checks in within the two minutes is told by seenDevice instead.
+    const h = await signInAs(t, o.u);
+    await t.withIdentity({ subject: h.sub }).mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000001", label: "Firefox on Windows" });
+    await t.mutation(internal.security.silentClaim, { rowId: h.row });
+    expect(await silentLines(t)).toHaveLength(1);
+    // A client gets no email 47.
+    const c = await signInAs(t, ids.maya.u);
+    await t.mutation(internal.security.silentClaim, { rowId: c.row });
+    expect(await silentLines(t)).toHaveLength(1);
+  });
+
+  test("AH-T38: a silent sign-in ended before the two minutes is still told; an honest one that checked in and was signed out isn't (re-check M-A)", async () => {
+    const { t } = await setup();
+    const o = await ownerApp(t);
+    const gone = await signInAs(t, o.u);
+    await t.run((ctx) => ctx.db.delete(gone.s)); // replaced by signing in again, or signed out
+    // Meanwhile the owner signs in again on the known laptop: no cover for the silent one.
+    const own = await signInAs(t, o.u);
+    await t.withIdentity({ subject: own.sub }).mutation(api.security.seenDevice, { deviceKey: "laptop-key-000000001", label: "Chrome on Mac" });
+    await t.mutation(internal.security.silentClaim, { rowId: gone.row });
+    await t.mutation(internal.security.silentClaim, { rowId: own.row });
+    const lines = await silentLines(t);
+    expect(lines.map((l) => l.text)).toEqual(["signed in and out from a device that didn't say which it is"]);
+    expect(await silentMails(t)).toBe(1);
+    // A second browser that checked in, then was signed out from the laptop within the two minutes: not told.
+    const b = await signInAs(t, o.u);
+    await t.withIdentity({ subject: b.sub }).mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000002", label: "Firefox on Windows" });
+    await t.withIdentity({ subject: o.deskSub }).mutation(api.security.signOutDevice, { sessionId: b.s });
+    await t.mutation(internal.security.silentClaim, { rowId: b.row });
+    expect(await silentLines(t)).toHaveLength(1);
+  });
+
+  test("AH-T39: an owner known only by email is told in their business; listed devices signed out first don't make it 'first-ever'; a check-in on an old row marks the login as seen (re-check H1, M-B)", async () => {
+    const { t } = await setup();
+    const other = await t.run(async (ctx) => {
+      const biz = await ctx.db.insert("businesses", { slug: "other", name: "Other Films", createdAt: 0 });
+      const u = await ctx.db.insert("users", { email: "boss@other.example", name: "Boss", role: "owner", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: biz, email: "boss@other.example", role: "owner", createdAt: 0 }); // no userId
+      const s = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 86_400_000 });
+      // A device row from before seenDeviceAt existed.
+      await ctx.db.insert("sessionDevices", { userId: u, sessionId: s, deviceKey: "boss-laptop-key-00001", label: "Chrome on Mac", firstSeen: 0, lastSeen: 0 });
+      return { biz, u, s, sub: `${u}|${s}` };
+    });
+    await t.withIdentity({ subject: other.sub }).mutation(api.security.seenDevice, { deviceKey: "boss-laptop-key-00001", label: "Chrome on Mac" });
+    expect((await t.run((ctx) => ctx.db.get(other.u)))?.seenDeviceAt).toBeTruthy();
+    const x = await signInAs(t, other.u);
+    const as = t.withIdentity({ subject: x.sub });
+    await as.mutation(api.security.signOutDevice, { sessionId: other.s });
+    expect(await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", other.u)).collect())).toHaveLength(0);
+    expect((await t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((l) => l.text.startsWith("signed out a device")))).map((l) => l.businessId)).toEqual([other.biz]);
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
+    expect((await silentLines(t)).map((l) => l.businessId)).toEqual([other.biz]);
   });
 });

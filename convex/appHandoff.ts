@@ -11,6 +11,7 @@
 // The app and its pages are one family (lib/sessionLock.ts): a hand-over lock on any of them locks all of them, and a page
 // stops answering once the app's session is gone. What a page can see is the portal's own business: it is an ordinary
 // session of the same person.
+import { internal } from "./_generated/api";
 import { mutation, internalMutation, type MutationCtx } from "./_generated/server";
 import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { v, ConvexError } from "convex/values";
@@ -18,6 +19,7 @@ import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./lib/hash";
 import { bump } from "./lib/rate";
 import { endSessionFamily, sessionBlocked } from "./lib/sessionLock";
+import { silentStart } from "./lib/silent";
 
 export const CODE_SECONDS = 60;
 export const MAX_OPEN_CODES = 5; // unused codes one app session may hold at once
@@ -90,6 +92,8 @@ export const redeem = internalMutation({
     for (const s of family) if (await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", s)).first()) return no;
     if (!user || !user.email || user.role === "guest") return no;
     // The page's own session, never longer than the app's.
+    // This session is made here, not by the sign-in library: note the sign-in here (lib/silent.ts; Fable review M-C).
+    await silentStart(ctx, h.userId, true);
     const sessionId = await ctx.db.insert("authSessions", { userId: h.userId, expirationTime: Math.min(parent.expirationTime, now + PAGE_DAYS * 86_400_000) });
     await ctx.db.patch(h._id, { childSessionId: sessionId });
     // An app opens many pages over time: keep the newest MAX_PAGES, end the rest.
