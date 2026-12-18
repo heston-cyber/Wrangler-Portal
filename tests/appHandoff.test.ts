@@ -584,10 +584,9 @@ describe("pages the app opens are one device", () => {
   const silentMails = (t: T) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("silentMail")).length);
   /** A sign-in the way the library makes one: the sign-in is noted, then its session is made. */
   const signInAs = async (t: T, u: Id<"users">) => { await new Promise((r) => setTimeout(r, 3)); return t.run(async (ctx) => {
-    const since = Date.now();
-    await ctx.db.insert("silentSignins", { userId: u, since });
+    const row = await ctx.db.insert("silentSignins", { userId: u, since: Date.now() });
     const s = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 86_400_000 });
-    return { s, since, sub: `${u}|${s}` };
+    return { s, row, sub: `${u}|${s}` };
   }); };
   test("AH-T36: a sign-in still not checked in two minutes on gets one Activity line (in its own business) and one email 47; checked-in, app pages and clients don't", async () => {
     const { t, ids } = await setup();
@@ -601,13 +600,13 @@ describe("pages the app opens are one device", () => {
     expect(await sched()).toBe(before + 1);
     const pr = await t.run(async (ctx) => (await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", o.u)).collect()).at(-1)!);
     expect(pr.page).toBe(true);
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: pr.since });
+    await t.mutation(internal.security.silentClaim, { rowId: pr._id });
     expect(await silentLines(t)).toHaveLength(0);
     expect(p.child).toBeTruthy();
     // A silent sign-in: told once.
     const x = await signInAs(t, o.u);
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: x.since });
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: x.since });
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
     const lines = await silentLines(t);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ kind: "signin", userId: o.u, device: "One that didn't say which device it is", role: "Owner", businessId: ids.biz });
@@ -615,11 +614,11 @@ describe("pages the app opens are one device", () => {
     // One that checks in within the two minutes is told by seenDevice instead.
     const h = await signInAs(t, o.u);
     await t.withIdentity({ subject: h.sub }).mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000001", label: "Firefox on Windows" });
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: h.since });
+    await t.mutation(internal.security.silentClaim, { rowId: h.row });
     expect(await silentLines(t)).toHaveLength(1);
     // A client gets no email 47.
     const c = await signInAs(t, ids.maya.u);
-    await t.mutation(internal.security.silentClaim, { userId: ids.maya.u, since: c.since });
+    await t.mutation(internal.security.silentClaim, { rowId: c.row });
     expect(await silentLines(t)).toHaveLength(1);
   });
 
@@ -631,8 +630,8 @@ describe("pages the app opens are one device", () => {
     // Meanwhile the owner signs in again on the known laptop: no cover for the silent one.
     const own = await signInAs(t, o.u);
     await t.withIdentity({ subject: own.sub }).mutation(api.security.seenDevice, { deviceKey: "laptop-key-000000001", label: "Chrome on Mac" });
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: gone.since });
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: own.since });
+    await t.mutation(internal.security.silentClaim, { rowId: gone.row });
+    await t.mutation(internal.security.silentClaim, { rowId: own.row });
     const lines = await silentLines(t);
     expect(lines.map((l) => l.text)).toEqual(["signed in and out from a device that didn't say which it is"]);
     expect(await silentMails(t)).toBe(1);
@@ -640,7 +639,7 @@ describe("pages the app opens are one device", () => {
     const b = await signInAs(t, o.u);
     await t.withIdentity({ subject: b.sub }).mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000002", label: "Firefox on Windows" });
     await t.withIdentity({ subject: o.deskSub }).mutation(api.security.signOutDevice, { sessionId: b.s });
-    await t.mutation(internal.security.silentClaim, { userId: o.u, since: b.since });
+    await t.mutation(internal.security.silentClaim, { rowId: b.row });
     expect(await silentLines(t)).toHaveLength(1);
   });
 
@@ -662,7 +661,7 @@ describe("pages the app opens are one device", () => {
     await as.mutation(api.security.signOutDevice, { sessionId: other.s });
     expect(await t.run((ctx) => ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", other.u)).collect())).toHaveLength(0);
     expect((await t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((l) => l.text.startsWith("signed out a device")))).map((l) => l.businessId)).toEqual([other.biz]);
-    await t.mutation(internal.security.silentClaim, { userId: other.u, since: x.since });
+    await t.mutation(internal.security.silentClaim, { rowId: x.row });
     expect((await silentLines(t)).map((l) => l.businessId)).toEqual([other.biz]);
   });
 });

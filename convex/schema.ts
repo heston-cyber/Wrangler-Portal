@@ -2403,11 +2403,12 @@ export default defineSchema({
   // random key the browser keeps, so a sign-in from a browser not seen before sends email 47 (owner and team).
   // Dec 17 (Fable review M-C; Heston "onward"): one row per sign-in, written as it happens. Its session's first check-in
   // clears it; two minutes on, one still not cleared is told to the owner or team member (Activity line and email 47).
+  // Rows last minutes: the two-minute check removes it, or keeps a told one ten minutes so a burst sends one email.
   silentSignins: defineTable({
     userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()),
     // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
     cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
-  }).index("by_user_since", ["userId", "since"]).index("by_user", ["userId"]),
+  }).index("by_user", ["userId"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),

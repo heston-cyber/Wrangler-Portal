@@ -9,7 +9,7 @@ import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { sha256Hex } from "./lib/hash";
@@ -25,6 +25,7 @@ import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
 import { ROLE_NAMES } from "./lib/perms";
 import { defaultBusiness } from "./lib/business";
+import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -406,44 +407,60 @@ async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: strin
   if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
   return null;
 }
-/** The session said which device it is: its sign-in's row is cleared. The row is the newest at or just before the
- *  session's making (the sign-in writes it moments before). */
+/** The session said which device it is: its sign-in's row is cleared. The row is the newest made before the session
+ *  (the sign-in writes it moments earlier, in the same transaction); rows are matched by creation order, not by clock
+ *  (re-check L1). Rows older than a few minutes are gone (silentClaim), so an old session finds nothing to clear. */
 async function clearSilent(ctx: MutationCtx, userId: Id<"users">, sessionId: Id<"authSessions">) {
   const s = await ctx.db.get(sessionId);
   if (!s) return;
-  const r = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).gte("since", s._creationTime - 2_000).lte("since", s._creationTime)).order("desc").first();
+  const r = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).lte("_creationTime", s._creationTime)).order("desc").first();
   if (r && !r.cleared && !r.told) await ctx.db.patch(r._id, { cleared: true, sessionId });
 }
 export const silentClaim = internalMutation({
-  args: { userId: v.id("users"), since: v.number() },
-  handler: async (ctx, { userId, since }): Promise<null> => {
-    const r = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).eq("since", since)).first();
-    if (!r || r.cleared || r.told) return null; // it said which device it is, or was told already
-    await ctx.db.patch(r._id, { told: Date.now() });
-    const u = await ctx.db.get(userId);
-    if (!u || !u.email || (u.role !== "owner" && u.role !== "team")) return null; // clients and vendors get no email 47 either
-    const scope = await staffScope(ctx, u);
-    if (!scope) return null; // no longer an owner or team member anywhere
-    const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-    if (!u.seenDeviceAt && rows.length === 0) return null; // a first-ever sign-in isn't news (as in seenDevice)
-    // Its session: the one made right after the row. A page of a listed app is the app.
-    // (Before the next sign-in's row: a session after that is the next sign-in's.)
-    const next = await ctx.db.query("silentSignins").withIndex("by_user_since", (q) => q.eq("userId", userId).gt("since", since)).first();
-    const hi = Math.min(since + 5_000, next ? next.since : Infinity);
-    const sess = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", since).lt("_creationTime", hi)).take(1))[0];
-    if (sess && r.page) {
-      const f = await familyOf(ctx, sess._id);
-      if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return null;
-    }
-    if (r.page && !sess) return null; // a page that ended is its app's business
-    const ended = !sess || sess.expirationTime < Date.now();
-    const email = u.email.toLowerCase();
-    const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
-    await ctx.db.insert("auditLog", { at: since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
-    await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: since, ended, key: `silent-signin:${r._id}` });
+  args: { rowId: v.id("silentSignins") },
+  handler: async (ctx, { rowId }): Promise<null> => {
+    const r = await ctx.db.get(rowId);
+    if (!r) return null;
+    const told = !r.cleared && !r.told && (await tellSilent(ctx, r));
+    // Re-check L4: a row is only kept while it matters. A told one stays for the mail gap (L2); the rest go now, and
+    // this login's told or cleared rows past the gap go with it.
+    if (!told) await ctx.db.delete(r._id);
+    const old = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", r.userId).lt("_creationTime", Date.now() - SILENT_MAIL_GAP_MS)).take(100);
+    for (const x of old) if (x._id !== r._id && (x.told || x.cleared)) await ctx.db.delete(x._id);
     return null;
   },
 });
+/** Writes the Activity line and (once per mail gap) the email for a sign-in that never said which device it is. */
+async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<boolean> {
+  const userId = r.userId;
+  const u = await ctx.db.get(userId);
+  if (!u || !u.email) return false;
+  const scope = await staffScope(ctx, u); // re-check M1: decided as viewerOf decides, not by users.role
+  if (!scope) return false; // clients, vendors, guests, removed team members: no email 47 either
+  const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  if (!u.seenDeviceAt && rows.length === 0) return false; // a first-ever sign-in isn't news (as in seenDevice)
+  // Its session: the first one made after the row and before the next sign-in's row (creation order, re-check L1).
+  const next = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).gt("_creationTime", r._creationTime)).first();
+  const hi = Math.min(r._creationTime + 5_000, next ? next._creationTime : Infinity);
+  const sess = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", r._creationTime).lt("_creationTime", hi)).take(1))[0];
+  if (sess && rows.some((x) => x.sessionId === sess._id)) return false; // it is listed after all (re-check L3)
+  if (sess && r.page) {
+    const f = await familyOf(ctx, sess._id);
+    if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return false;
+  }
+  if (r.page && !sess) return false; // a page that ended is its app's business
+  const now = Date.now();
+  await ctx.db.patch(r._id, { told: now });
+  const ended = !sess || sess.expirationTime < now;
+  const email = u.email.toLowerCase();
+  const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
+  await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+  // Re-check L2: one email per burst. Each sign-in keeps its Activity line.
+  const recent = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  if (recent.some((x) => x._id !== r._id && x.told && x.told > now - SILENT_MAIL_GAP_MS)) return true;
+  await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: r.since, ended, key: `silent-signin:${r._id}` });
+  return true;
+}
 export const silentMail = internalAction({
   args: { userId: v.id("users"), to: v.string(), name: v.union(v.string(), v.null()), at: v.number(), ended: v.boolean(), key: v.string() },
   handler: async (ctx, a): Promise<void> => {
