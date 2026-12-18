@@ -332,9 +332,9 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
-    // This session said which device it is: its sign-in isn't a silent one (security review M-C), and the login has been
-    // seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
-    await clearSilent(ctx, me.userId, sessionId);
+    // The login has been seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
+    // Its sign-in's silent row is cleared only by the check-in that lists the session (below): a later page load would
+    // otherwise clear an older sign-in's row once this one's is gone (re-check N1). A listed session isn't told (L3).
     if (!me.user.seenDeviceAt && mine.length > 0) await ctx.db.patch(me.userId, { seenDeviceAt: now });
     if (here) {
       const patch: { lastSeen?: number; app?: true | undefined; label?: string; deviceKey?: string } = {};
@@ -363,6 +363,7 @@ export const seenDevice = mutation({
       const rootRow = mine.find((r) => r.sessionId === fam.root);
       if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
       if (!rootRow) {
+        await clearSilent(ctx, me.userId, sessionId);
         await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
         const seen = mine.length > 0 || !!me.user.seenDeviceAt;
         if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
@@ -381,6 +382,7 @@ export const seenDevice = mutation({
     // Rows of signed-out sessions are kept only to recognise a device when it signs in again: the new row now does that
     // for this key, so older ones go, and so do signed-out rows with no key worth keeping (apps thread, Dec 17).
     for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
+    await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
@@ -421,12 +423,9 @@ export const silentClaim = internalMutation({
   handler: async (ctx, { rowId }): Promise<null> => {
     const r = await ctx.db.get(rowId);
     if (!r) return null;
-    const told = !r.cleared && !r.told && (await tellSilent(ctx, r));
-    // Re-check L4: a row is only kept while it matters. A told one stays for the mail gap (L2); the rest go now, and
-    // this login's told or cleared rows past the gap go with it.
-    if (!told) await ctx.db.delete(r._id);
-    const old = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", r.userId).lt("_creationTime", Date.now() - SILENT_MAIL_GAP_MS)).take(100);
-    for (const x of old) if (x._id !== r._id && (x.told || x.cleared)) await ctx.db.delete(x._id);
+    if (!r.cleared && !r.told) await tellSilent(ctx, r);
+    // Re-check L4/N4: a row lasts only until its own two-minute check.
+    await ctx.db.delete(r._id);
     return null;
   },
 });
@@ -450,14 +449,16 @@ async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<bo
   }
   if (r.page && !sess) return false; // a page that ended is its app's business
   const now = Date.now();
-  await ctx.db.patch(r._id, { told: now });
   const ended = !sess || sess.expirationTime < now;
   const email = u.email.toLowerCase();
   const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
   await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
-  // Re-check L2: one email per burst. Each sign-in keeps its Activity line.
-  const recent = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-  if (recent.some((x) => x._id !== r._id && x.told && x.told > now - SILENT_MAIL_GAP_MS)) return true;
+  // Re-check L2/N3: at most one email per ten minutes, counted from the last email sent (a fixed window, so a stream of
+  // sign-ins still mails every ten minutes). A live one is always mailed after an "already ended" one. Each sign-in
+  // keeps its Activity line.
+  const last = u.silentMail;
+  if (last && now - last.at < SILENT_MAIL_GAP_MS && (last.ended === false || ended)) return true;
+  await ctx.db.patch(userId, { silentMail: { at: now, ended } });
   await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: r.since, ended, key: `silent-signin:${r._id}` });
   return true;
 }

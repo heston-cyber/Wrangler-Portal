@@ -30,6 +30,8 @@ export default defineSchema({
     // Dec 17 (Fable review): when a device first said which it is. Kept for good, so "a first-ever sign-in isn't news"
     // can't be faked by signing the listed devices out first.
     seenDeviceAt: v.optional(v.number()),
+    // Dec 18 (silent sign-in alert, re-check N3): the last such email to this login: when, and whether it said "ended".
+    silentMail: v.optional(v.object({ at: v.number(), ended: v.boolean() })),
     tools: v.optional(v.any()),                // Nov 2: an owner's Settings › Tools (menu order, tools off the menu, Dashboard widgets; lib/tools.ts)
     passwordChangedAt: v.optional(v.number()),  // Phase 5e step 2: Settings › Security's "Last changed"
     // Dec 17 (Delete my account review): addresses this login used before an email change, and when each stopped being
@@ -2403,7 +2405,7 @@ export default defineSchema({
   // random key the browser keeps, so a sign-in from a browser not seen before sends email 47 (owner and team).
   // Dec 17 (Fable review M-C; Heston "onward"): one row per sign-in, written as it happens. Its session's first check-in
   // clears it; two minutes on, one still not cleared is told to the owner or team member (Activity line and email 47).
-  // Rows last minutes: the two-minute check removes it, or keeps a told one ten minutes so a burst sends one email.
+  // A row lasts until its own two-minute check, which removes it.
   silentSignins: defineTable({
     userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()),
     // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.

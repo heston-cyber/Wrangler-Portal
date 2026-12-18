@@ -79,12 +79,8 @@ describe("silent sign-ins, end to end", () => {
     expect(lines.map((l) => l.text)).toEqual(["signed in from a device that didn't say which it is"]);
     expect(silentMails(mails).map((m) => m.to)).toEqual([H]);
     expect(quiet.sessionId).toBeTruthy();
-    // The told row stays for the mail gap, then goes with the next check.
-    expect((await rows(w)).filter((r) => r.told)).toHaveLength(1);
-    later(700_000);
-    await signIn(w);
-    await settle(w);
-    expect((await rows(w)).filter((r) => r.told && r.since < Date.now() - 600_000)).toHaveLength(0);
+    // Re-check N4: the told row is gone too, with no later sign-in needed.
+    expect(await rows(w)).toHaveLength(0);
   }, 30_000);
 
   test("SS-T2: same millisecond: the owner's check-in clears its own row and the silent one is told (re-check L1)", async () => {
@@ -111,6 +107,43 @@ describe("silent sign-ins, end to end", () => {
     await settle(w);
     expect(await silentLines(w)).toHaveLength(3);
     expect(silentMails(mails)).toHaveLength(1);
+  }, 30_000);
+
+  test("SS-T5: sign-ins spaced just under ten minutes still mail every ten minutes; a live one after an 'ended' one is mailed (re-check N3)", async () => {
+    fake();
+    const { w, mails } = await start();
+    for (let i = 0; i < 4; i++) { await signIn(w); await settle(w); later(540_000 - 120_000); }
+    expect(await silentLines(w)).toHaveLength(4);
+    expect(silentMails(mails)).toHaveLength(2); // 0 and ~18 minutes; the ones at ~9 and ~27 fall in a window
+    later(700_000);
+    // Signed in and out, then signed in again and staying, inside one window: both emails go.
+    const gone = await signIn(w);
+    await w.t.run(async (ctx) => { await ctx.db.delete(gone.sessionId); });
+    later(1_000);
+    await signIn(w);
+    await settle(w);
+    const last = silentMails(mails).slice(-2).map((m) => m.text.includes("already ended"));
+    expect(last).toEqual([true, false]);
+  }, 30_000);
+
+  test("SS-T6: claims out of order: the owner reloading a page after their own row is gone doesn't clear a silent one (re-check N1)", async () => {
+    fake();
+    const { w, mails } = await start();
+    const quiet = await signIn(w);
+    const honest = await signIn(w);
+    await honest.as.mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000003", label: "Firefox on Windows" });
+    const r = await rows(w);
+    const own = r.find((x) => x.cleared)!;
+    const silent = r.find((x) => !x.cleared)!;
+    expect(silent).toBeTruthy();
+    const { internal } = await import("../convex/_generated/api");
+    await w.t.mutation(internal.security.silentClaim, { rowId: own._id }); // the owner's check runs first
+    await honest.as.mutation(api.security.seenDevice, { deviceKey: "firefox-key-000000003", label: "Firefox on Windows" }); // a reload
+    await w.t.mutation(internal.security.silentClaim, { rowId: silent._id });
+    expect(await silentLines(w)).toHaveLength(1);
+    await settle(w);
+    expect(silentMails(mails)).toHaveLength(1);
+    expect(quiet.sessionId).toBeTruthy();
   }, 30_000);
 
   test("SS-T4: a session that already has a device row isn't told (re-check L3); the demo notes no sign-ins (L5)", async () => {
