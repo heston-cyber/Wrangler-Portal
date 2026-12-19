@@ -12,7 +12,9 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DragScope, HOLD_MS, Holdable, dropZone, reorder, type DropAt } from "../src/ui/holdDrag";
+import { DragScope, Holdable, dropZone, reorder, type DropAt } from "../src/ui/holdDrag";
+import { holdMs } from "../src/lib/inApp";
+const HOLD_MS = holdMs(); // C-065: Apple's hold time (500 ms outside the app)
 import { ItemMenuHost } from "../src/ui/hold";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
