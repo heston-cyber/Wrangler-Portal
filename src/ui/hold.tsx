@@ -395,11 +395,15 @@ function Toastish({ text, onGone }: { text: string; onGone: () => void }) {
   return createPortal(<div className="toast" role="status">{text}</div>, document.body);
 }
 
-// ---------- C-017 widened (Dec 19): in the iPhone app every card, tile and row that opens a page can be held ----------
-/** Heston: "Any item in the app can be held down for quick actions popup menu". Inside the iPhone app, a link on a page
- *  that has no hold menu of its own (a card, a tile, a row, a file, an event) gets one: Open, Share, Copy link. Items
- *  with their own menus (useHold) keep theirs. The bars and menus around the page are left alone. */
-const LINK_SKIP = "[data-hold], .wp-tabbar, .wp-side, .topbar, .wp-ptop, .menu, .modal, .wp-trail, .cv-wrap, [data-drag-id], [contenteditable]";
+// ---------- C-017 widened (Dec 19): in the iPhone app every item on a page can be held ----------
+/** Heston: "Any item in the app can be held down for quick actions popup menu". Inside the iPhone app, an item on a page
+ *  that has no hold menu of its own gets one:
+ *  - a link to a portal page (a card, a tile, a row): Open, Share, Copy link
+ *  - a file (a link that downloads or opens a file): Open, Save
+ *  - anything marked data-hold-item (a calendar event, a message): Open (when it opens something), Copy, Share
+ *  Items with their own menus (useHold) keep theirs. The bars and menus around the page are left alone, and so is an
+ *  item while it can be dragged (.grab). */
+const LINK_SKIP = "[data-hold], .wp-tabbar, .wp-side, .topbar, .wp-ptop, .menu, .modal, .wp-trail, .cv-wrap, [data-drag-id], [contenteditable], .grab";
 export function linkHoldTarget(t: EventTarget | null): HTMLAnchorElement | null {
   const a = (t as HTMLElement | null)?.closest?.<HTMLAnchorElement>("a[href]");
   if (!a || a.closest(LINK_SKIP) || !a.closest(".wp-page")) return null;
@@ -410,29 +414,51 @@ export function linkHoldTitle(a: HTMLElement): string {
   const t = (a.getAttribute("aria-label") || a.querySelector("b, strong, .rbold, .tt, h3, h4")?.textContent || a.textContent || "").replace(/\s+/g, " ").trim();
   return t.length > 60 ? `${t.slice(0, 57)}…` : t || "This item";
 }
+const isFile = (a: HTMLAnchorElement) => a.hasAttribute("download") || (a.target === "_blank" && /^(https?:|blob:)/.test(a.getAttribute("href") ?? ""));
+/** What holding `t` inside the app offers: the held element and its menu, or null (it has its own, or none). */
+export function appHoldTarget(t: EventTarget | null): { el: HTMLElement; spec: ItemSpec } | null {
+  const near = (t as HTMLElement | null)?.closest?.<HTMLElement>("a[href], [data-hold-item]");
+  if (!near || near.closest(LINK_SKIP) || !near.closest(".wp-page")) return null;
+  if (near instanceof HTMLAnchorElement) {
+    const href = near.getAttribute("href") ?? "";
+    if (linkHoldTarget(near)) return { el: near, spec: { id: href, title: linkHoldTitle(near), href } };
+    if (!isFile(near)) return null;
+    const title = near.getAttribute("download") || linkHoldTitle(near);
+    const actions: ItemAction[] = [{ key: "open", label: "Open", icon: <Icon name="external" size={16} />, run: () => { window.open(near.href, "_blank", "noopener"); } }];
+    if (near.hasAttribute("download")) actions.push({ key: "save", label: "Save", icon: <Icon name="download" size={16} />, run: () => { near.click(); } });
+    return { el: near, spec: { id: href, title, noShare: true, actions } };
+  }
+  const title = near.dataset.holdItem || linkHoldTitle(near);
+  const text = near.dataset.holdCopy;
+  const actions: ItemAction[] = [];
+  if (near.matches("button, [role=button]") || near.dataset.holdOpen !== undefined) actions.push({ key: "open", label: "Open", icon: <Icon name="external" size={16} />, run: () => { near.click(); } });
+  if (text) {
+    actions.push({ key: "copy", label: "Copy", icon: <Icon name="copy" size={16} />, run: async () => { if (!(await copy(text))) throw new Error("Couldn't copy it."); }, done: "Copied." });
+    actions.push({ key: "share", label: "Share", icon: <Icon name="share" size={16} />, run: () => shareOrCopy({ title, text }) });
+  }
+  return actions.length ? { el: near, spec: { id: `item:${title}`, title, actions } } : null;
+}
 function useAppLinkHold() {
   useEffect(() => {
     if (!inIphoneApp()) return;
-    let timer = 0, x = 0, y = 0, el: HTMLAnchorElement | null = null, held = false;
+    let timer = 0, x = 0, y = 0, el: HTMLElement | null = null, held = false;
     const cancel = () => { window.clearTimeout(timer); timer = 0; el?.classList.remove("holding"); };
     const down = (e: PointerEvent) => {
       if (e.pointerType === "mouse" || e.button !== 0) return;
       cancel(); held = false;
-      el = linkHoldTarget(e.target); if (!el) return;
+      const hit = appHoldTarget(e.target); el = hit?.el ?? null; if (!hit) return;
       x = e.clientX; y = e.clientY;
-      el.classList.add("holding");
-      const a = el;
+      hit.el.classList.add("holding");
       timer = window.setTimeout(() => {
-        timer = 0; held = true; a.classList.remove("holding");
+        timer = 0; held = true; hit.el.classList.remove("holding");
         hapticHold();
-        const href = a.getAttribute("href")!;
-        openItemMenu({ id: href, title: linkHoldTitle(a), href }, { x, y }, null, a, true);
+        openItemMenu(hit.spec, { x, y }, null, hit.el, true);
       }, HOLD_MS);
     };
     const move = (e: PointerEvent) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > SLOP) cancel(); };
-    // the tap that ends a hold doesn't also open the link
-    const click = (e: MouseEvent) => { if (held && el && el.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); held = false; } };
-    const ctx = (e: MouseEvent) => { if (linkHoldTarget(e.target)) e.preventDefault(); };
+    // the finger's own tap that ends a hold doesn't also open the item (a menu's Open, which clicks it, still does)
+    const click = (e: MouseEvent) => { if (held && e.isTrusted && el && el.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); held = false; } };
+    const ctx = (e: MouseEvent) => { if (appHoldTarget(e.target)) e.preventDefault(); };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", cancel, true);
@@ -446,6 +472,11 @@ function useAppLinkHold() {
       window.removeEventListener("click", click, true); window.removeEventListener("contextmenu", ctx, true);
     };
   }, []);
+}
+
+/** The same menu for an item a page lays out itself, only inside the iPhone app (the website keeps its own clicks). */
+export function useAppHold(spec: ItemSpec | null | undefined) {
+  return useHold(inIphoneApp() ? spec : null);
 }
 
 // ---------- helpers ----------

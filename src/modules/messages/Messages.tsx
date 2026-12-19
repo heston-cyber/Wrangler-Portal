@@ -69,7 +69,7 @@ function Bubbles({ msgs, page, owner, dealId }: { msgs: Msg[]; page: Page; owner
             {m.side === "system" ? <CallLine m={m} owner={owner} dealId={dealId} /> : (
               <div className={`msg${m.mine ? " mine" : ""}`}>
                 <div className="msg-who"><b>{m.name}</b><span>{hm(m.createdAt)}</span></div>
-                <div className="msg-bubble">
+                <div className="msg-bubble" {...(m.text ? { "data-hold-item": `${m.name}, ${hm(m.createdAt)}`, "data-hold-copy": m.text } : {})}>
                   {m.text && <p>{m.text}</p>}
                   {m.files.length > 0 && <div className="msg-files">{m.files.map((f, j) => (
                     <a key={j} className="msg-file" href={f.url ?? undefined} target="_blank" rel="noopener noreferrer" download={f.name}><Icon name="document" size={16} /><span>{f.name} · {mb(f.size)}</span></a>

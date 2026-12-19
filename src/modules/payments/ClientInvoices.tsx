@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
+import { inIphoneApp } from "../../lib/inApp";
 import { ButtonLink, Card, Divider, EmptyState, ListRow, PageHeader, PillTabs, SectionHead, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -34,7 +35,7 @@ function InvoiceRow({ r }: { r: Row }) {
   const s = r.status as InvoiceStatus;
   const to = `/i/${r.token}`;
   return (
-    <ListRow className="ilead inv-row" to={TO_PAY.includes(s) ? undefined : to} lead={{ icon: "invoice" }} title={r.title} meta={meta(r)}
+    <ListRow className="ilead inv-row" to={TO_PAY.includes(s) ? undefined : to} menu={TO_PAY.includes(s) && inIphoneApp() ? { id: r.token, title: r.title, href: to } : undefined} lead={{ icon: "invoice" }} title={r.title} meta={meta(r)}
       trailing={<span className="inv-amt">{money(TO_PAY.includes(s) ? r.amountRemainingCents : r.totalCents)}</span>} chip={<InvoiceChip status={s} />}
       action={TO_PAY.includes(s) ? <ButtonLink size="sm" to={to} iconEnd={false}>Pay</ButtonLink> : <Icon name="chevron-right" size={16} className="go" />} />
   );
