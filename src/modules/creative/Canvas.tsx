@@ -12,6 +12,7 @@ import { hapticHold } from "../../lib/haptic";
 import { useMutation, useQuery } from "convex/react";
 import type { Editor } from "@tiptap/react";
 import { DocCard, DocLive, type DocView } from "./CanvasDoc";
+import { ColorPicker, addRecent, readRecent } from "./ColorPicker";
 import { FormatPanel, QuickMenu } from "../docs/builder/FormatPanel";
 import { BuilderCtx } from "../docs/builder/editor/nodes";
 import { fieldValues, sectionClause, type BuildDoc, type PNode } from "../../../convex/lib/wsBuilder";
@@ -930,16 +931,31 @@ function StylePanel({ items, st, onStyle, onLayer, table }: {
   const edgeOpts = has("box");
   const textOpts = has("text");
   const noteOpts = has("note");
-  const custom = (val: string, on: (c: string) => void, label: string) => <label className="cv-sw custom" title="Custom colour" style={{ background: val }}><input type="color" aria-label={label} value={/^#[0-9a-f]{6}$/i.test(val) ? val : "#d3d3d3"} onChange={(e) => on(e.target.value.toUpperCase())} /></label>;
+  // C-030 (Dec 19): the colours used lately, then a custom swatch that opens the panel's own picker (ColorPicker.tsx).
+  const [picking, setPicking] = useState<"stroke" | "fill" | null>(null);
+  const [recent, setRecent] = useState<string[]>(readRecent);
+  const custom = (row: "stroke" | "fill", val: string | null, palette: Array<string | null>, on: (c: string) => void, label: string) => {
+    const now = val ? val.toUpperCase() : null;
+    const own = now !== null && !palette.includes(now);                                   // the selection has a colour of its own
+    const extra = recent.filter((c) => !palette.includes(c)).slice(0, 3);
+    return <>
+      <span className="cv-vsep" />
+      {extra.map((c) => <button key={c} className={`cv-sw${now === c ? " on" : ""}`} style={{ background: c }} aria-label={`${label} ${c}`} onClick={() => { setRecent(addRecent(c)); on(c); }} />)}
+      <button className={`cv-sw custom${own && !extra.includes(now!) ? " on own" : ""}${picking === row ? " open" : ""}`} title="Custom colour" aria-label={`${label}: custom`} aria-expanded={picking === row}
+        style={own && !extra.includes(now!) ? { background: now! } : undefined} onClick={() => setPicking((p) => (p === row ? null : row))} />
+      {picking === row && <ColorPicker label={label} value={now && /^#[0-9A-F]{6}$/.test(now) ? now : row === "fill" ? "#343A40" : "#D3D3D3"}
+        onCancel={() => setPicking(null)} onUse={(c) => { on(c); setRecent(readRecent()); setPicking(null); }} />}
+    </>;
+  };
   return (
     <aside className="cv-ui cv-panel" aria-label="Style" onPointerDown={(e) => e.stopPropagation()}>
       {strokeOpts && color !== undefined && <section><h4>Stroke</h4><div className="cv-row">
         {STROKES.map((c) => <button key={c} className={`cv-sw${color.toUpperCase() === c ? " on" : ""}`} style={{ background: pal(c) }} aria-label={`Stroke ${c}`} onClick={() => onStyle({ color: c })} />)}
-        <span className="cv-vsep" />{custom(color, (c) => onStyle({ color: c }), "Stroke colour")}
+        {custom("stroke", color, STROKES, (c) => onStyle({ color: c }), "Stroke colour")}
       </div></section>}
       {fillOpts && <section><h4>Background</h4><div className="cv-row">
         {FILLS.map((c) => <button key={c ?? "none"} className={`cv-sw${c === null ? " none" : ""}${(fill ?? null) === c ? " on" : ""}`} style={c ? { background: pal(c) } : undefined} aria-label={c ? `Background ${c}` : "No background"} onClick={() => onStyle({ fill: c })} />)}
-        <span className="cv-vsep" />{custom(fill ?? "#343A40", (c) => onStyle({ fill: c }), "Background colour")}
+        {custom("fill", fill ?? null, FILLS, (c) => onStyle({ fill: c }), "Background colour")}
       </div></section>}
       {noteOpts && <section><h4>Paper</h4><div className="cv-row">
         {NOTE_COLORS.map((c) => <button key={c} className={`cv-sw${(v("color", st.note) as string)?.toUpperCase() === c ? " on" : ""}`} style={{ background: c }} aria-label={`Paper ${c}`} onClick={() => onStyle({ note: c })} />)}
