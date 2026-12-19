@@ -317,6 +317,18 @@ export const store = {
         if (v.bunnyGuid === "g-barcode") return { status: "none", rate: null, seconds: null, peaks: null };
         return { status: "done", rate: 20, seconds: (v.frameCount * 1001) / 24000, peaks: fakeWave(v._id, v.frameCount) };
       }
+      // Dec 19 (W4): the Projects and Tasks tables, for the phone screenshots.
+      case "homes:projectsBoard": return { today: "2026-12-19", loose: 2, owner: "Heston Hill", projects: [
+        { _id: "pj1", label: "26201 Harbor Coffee Launch", name: "Harbor Coffee Launch", clientId: "c1", client: "Harbor Coffee", stage: "polish", stageName: "Polish", shoots: 2, next: null, lists: 1, docs: 2, cuts: 3, items: 8, date: "2026-12-02", deadline: "2026-12-22", done: false, doneAt: null, updatedAt: Date.now() },
+        { _id: "pj2", label: "26202 Northline Spring Campaign With A Long Name", name: "Northline Spring Campaign With A Long Name", clientId: "c2", client: "Northline Outfitters", stage: "strategy", stageName: "Strategy", shoots: 1, next: null, lists: 0, docs: 1, cuts: 0, items: 2, date: "2027-01-08", deadline: "2027-02-14", done: false, doneAt: null, updatedAt: Date.now() - 1000 },
+        { _id: "pj3", label: "26203 Studio Reel", name: "Studio Reel", clientId: null, client: null, stage: "production", stageName: "Production", shoots: 0, next: null, lists: 0, docs: 0, cuts: 1, items: 1, date: null, deadline: null, done: false, doneAt: null, updatedAt: Date.now() - 2000 },
+      ] };
+      case "work:all": case "work:mine": { const t = (id: string, title: string, status: string, priority: string, due: string | null, home: any, who: any) => ({ _id: id, title, status, priority, due, deadline: due ? "2026-12-30" : null, assignee: who, assigneeEmail: who?.email, home, project: home?.type === "project" ? { _id: home.id, label: home.name } : null, subtasks: { total: 2, done: 1 }, labels: [], audience: "team", order: 1, notes: "", reminders: [], repeat: null, comments: 0, files: 0 });
+        return { today: "2026-12-19", tasks: [
+          t("t1", "Colour the hero shot", "doing", "high", "2026-12-19", { type: "project", id: "pj1", name: "26201 Harbor Coffee Launch" }, { email: "heston@wranglerproductions.com", name: "Heston Hill" }),
+          t("t2", "Send the call sheet for the Northline shoot day", "todo", "medium", "2026-12-21", { type: "project", id: "pj2", name: "26202 Northline Spring Campaign" }, null),
+          t("t3", "Licence the music", "waiting", "low", null, null, null),
+        ] }; }
       default: console.warn("mock query", name); return null;
     }
   },

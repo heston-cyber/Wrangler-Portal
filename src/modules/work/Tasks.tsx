@@ -19,6 +19,7 @@ import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { AttachDialog } from "../projects/Homes";
 import { homeLink } from "../creative/parts";
 import { usePerms } from "../../lib/teamAccess";
+import { useColumns, type Col } from "../../ui/columns";
 import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, centralMs, clock, dateGroup, fileDay, type DateGroup, type Priority } from "../../../convex/lib/tasks";
 
 export type Task = FunctionReturnType<typeof api.work.all>["tasks"][number];
@@ -392,6 +393,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const active = (f.scope !== "open" ? 1 : 0) + (f.aud !== "any" ? 1 : 0) + (f.loose ? 1 : 0) + (f.prio ? 1 : 0) + (f.label ? 1 : 0);
   const toggle = (t: Task) => void doneM({ taskId: t._id, done: t.status !== "done" }).then((r) => { if (r.next) show("Done. The next one is on the list."); }, (e) => show(errLine(e)));
   const menu = useTaskMenu({ show, onOpen: setOpen, onToggle: toggle });
+  const tc = useColumns("tasks", taskCols(today, toggle));
   const homeMove = useMutation(api.homes.move);
   const hold = (t: Task) => ({ spec: menu.spec(t), drag: menu.canMove });
   // Dec 15: where a held task lands. List and table groups (g:), the status board (s:), the stage board (st:, locked),
@@ -454,6 +456,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
       <Menu label="Group" align="end" trigger={(p) => <button type="button" className="mg-tool" {...p}><Icon name="layers" size={14} />Group: {GROUP_LABEL[by]}</button>}>
         {(["date", "project", "priority", "status", "stage"] as GroupBy[]).map((g) => <MenuItem key={g} checked={by === g} onSelect={() => setBy(g)}>{GROUP_LABEL[g]}{g === "stage" ? " (Board)" : ""}</MenuItem>)}
       </Menu>
+      {view === "table" && tc.button}
     </>
   );
   const empty = <div className="mg-empty"><EmptyState icon="work" title={active ? "No tasks match the filter." : tab === "mine" ? "Nothing on your list." : "No tasks here."} body={active ? undefined : tab === "mine" ? "Tasks given to you show up here." : undefined} actions={active ? <Button onClick={() => setF(NO_FILTER)}>Clear the filter</Button> : undefined} /></div>;
@@ -474,7 +477,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
             view === "board" ? (by === "stage" ? <StageBoard ts={ts} today={today} onOpen={setOpen} hold={hold} /> : <StatusBoard ts={ts} today={today} onOpen={setOpen} hold={hold} />)
           : view === "calendar" ? <CalendarView ts={ts} today={today} onOpen={setOpen} hold={hold} />
           : groups.length === 0 ? empty
-          : view === "table" ? <TableView groups={groups} today={today} onOpen={setOpen} onToggle={toggle} onAdd={addTo} hold={hold} />
+          : view === "table" ? <TableView groups={groups} onOpen={setOpen} onAdd={addTo} hold={hold} tc={tc} />
           : <>
             {groups.map((g) => (
               <Fold key={g.key} id={`${tab}:${by}:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} zone={dropZone("tasks", `g:${g.key}`, { line: true })} action={g.key === "overdue" && canEdit ? <button type="button" className="mg-act" onClick={() => void reschedule()}>Reschedule</button> : by === "project" && g.home ? <a className="mg-act quiet" {...linkProps(homeLink({ ...g.home, name: g.label }))}>Open</a> : undefined}>
@@ -487,7 +490,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
       </div>
       {open && <TaskPanel taskId={open} onClose={() => setOpen(null)} show={show} />}
       {importing && <TodoistImport onClose={() => setImporting(false)} show={show} />}
-      {menu.node}{confirmNode}{toast}
+      {menu.node}{tc.menus}{confirmNode}{toast}
     </>
   );
 }
@@ -511,8 +514,23 @@ function SwipeRow({ children, onDone }: { children: React.ReactNode; onDone: () 
 // ---------- Table (S9 1233:154477) ----------
 
 type HoldOf = (t: Task) => { spec: ItemSpec; drag: boolean };
-function TableView({ groups, today, onOpen, onToggle, onAdd, hold }: { groups: G[]; today: string; onOpen: (id: string) => void; onToggle: (t: Task) => void; onAdd: (g: G, title: string) => void; hold: HoldOf }) {
+// Dec 19 (C-016, W4): every column stays (a phone scrolls the table sideways, the task pinned); Columns in the toolbar
+// and a held header choose which show, in what order, sorted how (src/ui/columns.tsx).
+function taskCols(today: string, onToggle: (t: Task) => void): Col<Task>[] {
   const dash = <span className="mg-dash">—</span>;
+  return [
+    { key: "task", label: "Task", sort: (t) => t.title.toLowerCase(), cell: (t) => <span className="mg-cell"><Tick done={t.status === "done"} prio={t.priority} label={`Done: ${t.title}`} onToggle={() => onToggle(t)} /><span className="ttl">{t.title}</span><Who t={t} />{t.subtasks.total > 0 && <span className="sub"><Icon name="check" size={14} />{t.subtasks.done}/{t.subtasks.total}</span>}</span> },
+    { key: "who", label: "Who", className: "c-who", sort: (t) => (t.assignee ? (t.assignee.name ?? t.assignee.email).toLowerCase() : null), cell: (t) => (t.assignee ? <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two /> : dash) },
+    { key: "status", label: "Status", className: "c-st", sort: (t) => (["todo", "doing", "waiting", "done"] as Status[]).indexOf(t.status), cell: (t) => <StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip> },
+    { key: "priority", label: "Priority", className: "c-pr", sort: (t) => PRIORITY_RANK[t.priority], cell: (t) => <span className={`mg-prio${t.priority === "none" ? " none" : ""}`}><Dot p={t.priority} />{PRIORITY_LABEL[t.priority]}</span> },
+    { key: "date", label: "Date", className: "c-day", sort: (t) => t.due ?? null, cell: (t) => <span className={t.due && t.due < today && t.status !== "done" ? "late" : t.due === today ? "today" : undefined}>{t.due ? dayLabel(t.due, today) : dash}</span> },
+    { key: "deadline", label: "Deadline", className: "c-day", sort: (t) => t.deadline ?? null, cell: (t) => <span className={t.deadline && t.deadline < today && t.status !== "done" ? "late" : undefined}>{t.deadline ? fmt(t.deadline, false) : dash}</span> },
+    { key: "linked", label: "Linked to", className: "c-link", sort: (t) => t.home?.name.toLowerCase() ?? null, cell: (t) => (t.home ? <span className="mg-linked">{t.home.type === "project" ? "Project" : t.home.type === "client" ? "Client" : t.home.type === "shoot" ? "Shoot" : "Lead"} · {t.home.name}</span> : dash) },
+  ];
+}
+type TC = ReturnType<typeof useColumns<Task>>;
+
+function TableView({ groups, onOpen, onAdd, hold, tc }: { groups: G[]; onOpen: (id: string) => void; onAdd: (g: G, title: string) => void; hold: HoldOf; tc: TC }) {
   return (
     <div className="mg-tables">
       {groups.map((g) => {
@@ -521,16 +539,10 @@ function TableView({ groups, today, onOpen, onToggle, onAdd, hold }: { groups: G
           <Fold key={g.key} id={`table:${g.key}`} label={g.label} count={g.ts.length} tone={g.tone} unit zone={dropZone("tasks", `g:${g.key}`, { line: true })}>
             <div className="mg-table">
               <table>
-                <thead><tr><th>Task</th><th className="c-who">Who</th><th className="c-st">Status</th><th className="hide-sm c-pr">Priority</th><th className="c-day">Date</th><th className="hide-sm c-day">Deadline</th><th className="hide-sm c-link">Linked to</th></tr></thead>
-                <tbody>{g.ts.map((t) => (
+                <thead><tr>{tc.head}</tr></thead>
+                <tbody>{tc.sortRows(g.ts).map((t) => (
                   <Holdable as="tr" key={t._id} id={t._id} {...hold(t)} pill={t.title} className={t.status === "done" ? "done" : ""} onClick={() => onOpen(t._id)}>
-                    <td><span className="mg-cell"><Tick done={t.status === "done"} prio={t.priority} label={`Done: ${t.title}`} onToggle={() => onToggle(t)} /><span className="ttl">{t.title}</span><Who t={t} />{t.subtasks.total > 0 && <span className="sub"><Icon name="check" size={14} />{t.subtasks.done}/{t.subtasks.total}</span>}</span></td>
-                    <td className="c-who">{t.assignee ? <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two /> : dash}</td>
-                    <td className="c-st"><StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip></td>
-                    <td className="hide-sm c-pr"><span className={`mg-prio${t.priority === "none" ? " none" : ""}`}><Dot p={t.priority} />{PRIORITY_LABEL[t.priority]}</span></td>
-                    <td className={`c-day${t.due && t.due < today && t.status !== "done" ? " late" : t.due === today ? " today" : ""}`}>{t.due ? dayLabel(t.due, today) : dash}</td>
-                    <td className={`hide-sm c-day${t.deadline && t.deadline < today && t.status !== "done" ? " late" : ""}`}>{t.deadline ? fmt(t.deadline, false) : dash}</td>
-                    <td className="hide-sm c-link">{t.home ? <span className="mg-linked">{t.home.type === "project" ? "Project" : t.home.type === "client" ? "Client" : t.home.type === "shoot" ? "Shoot" : "Lead"} · {t.home.name}</span> : dash}</td>
+                    {tc.cells(t)}
                   </Holdable>
                 ))}</tbody>
               </table>

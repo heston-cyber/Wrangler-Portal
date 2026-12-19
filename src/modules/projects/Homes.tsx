@@ -14,6 +14,7 @@ import { errLine, type ItemSpec } from "../../ui/hold";
 import { DragScope, Holdable, dropZone, useActToast, type DropAt } from "../../ui/holdDrag";
 import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { usePerms } from "../../lib/teamAccess";
+import { useColumns, type Col } from "../../ui/columns";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -266,6 +267,19 @@ export default function ProjectsHub() {
       <MenuItem icon={<Icon name={p.done ? "repeat" : "check"} size={16} />} onSelect={() => mark(p)}>{p.done ? "Open again" : "Mark done"}</MenuItem>
     </Menu>
   );
+  // Dec 19 (C-016, W4): the table keeps every column (a phone scrolls it sideways, the name pinned); Columns and a
+  // held header choose which show, in what order, sorted how.
+  const today = board?.today ?? "";
+  const cols: Col<Row>[] = [
+    { key: "name", label: "Project", sort: (p) => p.label.toLowerCase(), cell: (p) => <a className="mg-cell" {...linkProps(`/projects/${p._id}`)} onClick={(e) => e.stopPropagation()}><Icon name="folder" size={16} /><span className="ttl">{p.label}</span>{p.done && <span className="pj-donechip">Done</span>}</a> },
+    { key: "client", label: "Client", className: "c-client", sort: (p) => p.client?.toLowerCase() ?? null, cell: (p) => (p.client ? <span className="mg-cell"><Icon name="building" size={14} /><span>{p.client}</span></span> : dash) },
+    { key: "stage", label: "Stage", className: "c-st", sort: (p) => STAGES.indexOf(p.stage), cell: (p) => <span className={`pj-stagechip t-${STAGE_TONE[p.stage]}`}>{p.stageName}</span> },
+    { key: "date", label: "Date", className: "c-day", sort: (p) => p.date || null, cell: (p) => (p.date ? day(p.date) : dash) },
+    { key: "deadline", label: "Deadline", className: "c-day", sort: (p) => p.deadline, cell: (p) => <span className={!p.done && p.deadline && p.deadline < today ? "late" : undefined}>{p.deadline ? day(p.deadline) : dash}</span> },
+    { key: "items", label: "Linked items", className: "c-items", sort: (p) => p.items, cell: (p) => <span className="mg-cell quiet"><Icon name="attach" size={14} /><span>{plural(p.items, "item")}</span></span> },
+    { key: "who", label: "Who", className: "c-who", cell: () => (board?.owner ? <span className="avatar" style={{ width: 22, height: 22, flexBasis: 22 }} title={board.owner} aria-label={board.owner}>{board.owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span> : dash) },
+  ];
+  const tc = useColumns("projects", cols);
   return (
     <>
       <TopBar><span>Manager</span><Sep /><span className="here">Projects</span></TopBar>
@@ -290,6 +304,7 @@ export default function ProjectsHub() {
               <MenuItem checked={by === "client"} onSelect={() => setBy("client")}>Client</MenuItem>
               <MenuItem checked={by === "none"} onSelect={() => setBy("none")}>None</MenuItem>
             </Menu>
+            {view === "table" && tc.button}
           </div>
         </div>
         {board === undefined ? <div className="mg-empty"><SkeletonRows n={4} /></div>
@@ -316,16 +331,10 @@ export default function ProjectsHub() {
                     <header className="mg-ghead"><button type="button" className="mg-fold" aria-expanded={!closed} onClick={() => setShut((f) => { const n = new Set(f); if (closed) n.delete(g.key); else n.add(g.key); return n; })}><Icon name={closed ? "chevron-right" : "chevron-down"} size={14} /><b>{g.title}</b><span className="n">{plural(g.rows.length, "project")}</span></button><span className="sp" />{by === "client" && g.key !== "own" && <a className="mg-act quiet" {...linkProps(`/clients/${g.key}`)}>Open client</a>}</header>
                     {!closed && <div className="mg-table pj-table">
                       <table>
-                        <thead><tr><th>Project</th><th className="hide-sm c-client">Client</th><th className="c-st">Stage</th><th className="hide-sm c-day">Date</th><th className="c-day">Deadline</th><th className="hide-sm c-items">Linked items</th><th className="hide-sm c-who">Who</th><th className="c-more" aria-label="Options" /></tr></thead>
-                        <tbody>{g.rows.map((p) => (
+                        <thead><tr>{tc.head}<th className="c-more" aria-label="Options" /></tr></thead>
+                        <tbody>{tc.sortRows(g.rows).map((p) => (
                           <Holdable as="tr" key={p._id} id={p._id} spec={specOf(p)} drag={canStage && by === "stage"} pill={p.label} className={p.done ? "done" : ""} onClick={() => navigate(`/projects/${p._id}`)}>
-                            <td><a className="mg-cell" {...linkProps(`/projects/${p._id}`)} onClick={(e) => e.stopPropagation()}><Icon name="folder" size={16} /><span className="ttl">{p.label}</span>{p.done && <span className="pj-donechip">Done</span>}</a></td>
-                            <td className="hide-sm c-client">{p.client ? <span className="mg-cell"><Icon name="building" size={14} /><span>{p.client}</span></span> : dash}</td>
-                            <td className="c-st"><span className={`pj-stagechip t-${STAGE_TONE[p.stage]}`}>{p.stageName}</span></td>
-                            <td className="hide-sm c-day">{p.date ? day(p.date) : dash}</td>
-                            <td className={`c-day${!p.done && p.deadline && p.deadline < board.today ? " late" : ""}`}>{p.deadline ? day(p.deadline) : dash}</td>
-                            <td className="hide-sm c-items"><span className="mg-cell quiet"><Icon name="attach" size={14} /><span>{plural(p.items, "item")}</span></span></td>
-                            <td className="hide-sm c-who">{board.owner ? <span className="avatar" style={{ width: 22, height: 22, flexBasis: 22 }} title={board.owner} aria-label={board.owner}>{board.owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span> : dash}</td>
+                            {tc.cells(p)}
                             <td className="c-more">{rowMenu(p)}</td>
                           </Holdable>
                         ))}</tbody>
@@ -342,6 +351,7 @@ export default function ProjectsHub() {
       {telling && <TellClient p={telling.p} stage={telling.stage} name={stageLabel(telling.stage)} onClose={() => setTelling(null)} show={show} />}
       {actToast}
       {making && <NewProject onClose={() => setMaking(false)} show={show} />}
+      {tc.menus}
       {moving && <MoveProjectDialog projectId={moving} onClose={() => setMoving(null)} show={show} />}
       {toast}
     </>
