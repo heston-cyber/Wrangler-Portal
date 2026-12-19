@@ -188,7 +188,7 @@ function MoreCalendars({ show }: { show: (m: string) => void }) {
             </div>
           ))}
           {a.mine && <div className="cal-allrow"><span>Show to my team (they see its events; only you change them)</span><Toggle checked={a.team} label="Show to my team" onChange={(team) => void run(`t${a.id}`, () => setShare({ accountId: a.id, team }))} /></div>}
-          <Button variant="ghost" className="cal-off" loading={busy === `r${a.id}`} onClick={async () => { if (await confirm({ title: `Remove ${a.email}?`, body: "Its events leave the portal's calendar. Nothing is deleted from the account itself.", yes: "Remove", danger: true })) void run(`r${a.id}`, () => remove({ accountId: a.id }), "Calendar account removed."); }}>Remove</Button>
+          <Button variant="ghost" className="cal-off" loading={busy === `r${a.id}`} onClick={async () => { if (await confirm({ title: `Remove ${a.email}?`, body: a.provider === "google" ? "Its events leave the portal's calendar. Nothing is deleted from the account itself. To take away the portal's access too, remove it in your Google Account › Security › Third-party connections." : "Its events leave the portal's calendar. Nothing is deleted from the account itself. Delete the app-specific password at account.apple.com to cut the portal off.", yes: "Remove", danger: true })) void run(`r${a.id}`, () => remove({ accountId: a.id }), "Calendar account removed."); }}>Remove</Button>
         </div>
       ))}
       {apple ? (

@@ -453,7 +453,8 @@ describe("C-058 calendars manager", () => {
     expect((await page("calendarEvents")).map((e) => e.title)).toEqual(["Therapy"]);
     // Activity says who connected and shared it.
     const log = await w.t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).map((r) => r.text));
-    expect(log.some((t) => /connected the Apple calendar account/.test(t))).toBe(true);
+    expect(log.some((t) => /connected an Apple calendar account/.test(t))).toBe(true);
+    expect(log.filter((t) => /connected/.test(t)).join(" ")).not.toContain(APPLE_ID); // not named while it was private
     expect(log.some((t) => /showed the calendar account .* to the team/.test(t))).toBe(true);
     // Pat is taken off the team: the account and its events go, and nothing pulls it any more.
     const m = await w.t.run(async (ctx) => (await ctx.db.query("memberships").collect()).find((x) => x.email === "pat@team.example")!._id);
@@ -498,7 +499,8 @@ describe("C-058 calendars manager", () => {
     const id = await w.heston.mutation(api.calendarSync.create, { calendarId: cal, title: "Gym", date: day(3), endDate: day(3), start: "07:00", end: "08:00", guests: [] });
     await settle(w);
     expect((await list(w.heston)).accounts[0].disconnected).toBe(false);
-    expect((await w.t.run(async (ctx) => ctx.db.get(id as never)) as any).pushError).toMatch(/403/);
+    expect(await w.t.run(async (ctx) => ctx.db.get(id as never))).toBeNull(); // a new event Apple refused isn't kept
+    expect((await list(w.heston)).accounts[0].calendars[0].writable).toBe(false); // and the calendar shows as view only
     // Hosts: only Apple's calendar servers on the normal port.
     expect(() => appleUrl("https://evil.icloud.com/x", "https://caldav.icloud.com/")).toThrow();
     expect(() => appleUrl("https://p07-caldav.icloud.com:8443/x", "https://caldav.icloud.com/")).toThrow();
@@ -515,6 +517,17 @@ describe("C-058 calendars manager", () => {
     // A daily series started long ago still shows this month.
     const old = eventsOf(icsOf("d1", "Meds", "2020-01-01", "RRULE:FREQ=DAILY\r\n"), "2027-01-10", "2027-01-12");
     expect(old.map((e) => e.span.date)).toEqual(["2027-01-10", "2027-01-11", "2027-01-12"]);
+    // Only changed occurrences (no series): at most 500 come back; thousands of EXDATEs are cut short.
+    const two = (n: number) => String(n).padStart(2, "0");
+    const ov = (k: number) => `BEGIN:VEVENT\r\nUID:o1\r\nRECURRENCE-ID:2027${two(1 + (k % 12))}${two(1 + (k % 28))}T${two(k % 24)}0000\r\nDTSTART:20270105T0900${two(k % 60)}\r\nDTEND:20270105T1000${two(k % 60)}\r\nSUMMARY:O${k}\r\nEND:VEVENT\r\n`;
+    const t1 = Date.now();
+    const ovs = eventsOf(`BEGIN:VCALENDAR\r\n${Array.from({ length: 5000 }, (_, k) => ov(k)).join("")}END:VCALENDAR\r\n`, "2027-01-01", "2027-02-01");
+    expect(ovs.length).toBeLessThanOrEqual(500);
+    const exd = `EXDATE:${Array.from({ length: 50000 }, (_, k) => `2027${two(1 + (k % 12))}${two(1 + (k % 28))}T090000`).join(",")}\r\n`;
+    eventsOf(icsOf("x1", "Ex", "2027-01-01", `RRULE:FREQ=DAILY\r\n${exd}`), "2027-01-01", "2027-02-01");
+    expect(Date.now() - t1).toBeLessThan(3000);
+    // An invitation whose guests aren't plain emails still counts as an invitation.
+    expect(eventsOf(icsOf("i1", "Inv", "2027-01-05", "ORGANIZER:mailto:a@b.example\r\nATTENDEE:urn:uuid:1234\r\n"), "2027-01-01", "2027-02-01")[0].invited).toBe(true);
     expect(escapeText("Office\rATTENDEE:mailto:x@y.example")).not.toMatch(/\r/);
     expect(escapeText("one\r\ntwo")).toBe("one\\ntwo");
     const out = buildIcs({ uid: "u1", title: "T", location: "Office\rATTENDEE;RSVP=TRUE:mailto:someone@example.com", span: { date: "2027-01-05", endDate: "2027-01-05", start: "09:00", end: "10:00" } } as any);

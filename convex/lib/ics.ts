@@ -8,7 +8,7 @@ import { TZ, addDays, isDay, local, zonedMs, type Span } from "./gcal";
 
 export type IcsEvent = {
   uid: string; key: string; title: string; location?: string; description?: string; span: Span;
-  recurring: boolean; free?: boolean; visibility?: "public" | "private"; reminders?: number[]; guests: Array<{ email: string; name?: string }>;
+  recurring: boolean; invited?: boolean; free?: boolean; visibility?: "public" | "private"; reminders?: number[]; guests: Array<{ email: string; name?: string }>;
   updated: number; cancelled?: boolean; zoomUrl?: string;
 };
 type Prop = { name: string; params: Record<string, string>; value: string };
@@ -62,10 +62,15 @@ function whenOf(p: Prop | undefined): When | null {
   if (t[7]) return { ms: Date.parse(`${wall}Z`) };
   return { ms: zonedMs(wall, zoneOk(p.params.TZID) ?? TZ) };
 }
+const zones = new Map<string, string | null>();
 function zoneOk(z?: string): string | null {
   if (!z) return null;
+  if (zones.has(z)) return zones.get(z)!;
   const name = z.replace(/^\/[^/]*\//, ""); // "/mozilla.org/20050126_1/America/Chicago" style
-  try { new Intl.DateTimeFormat("en-US", { timeZone: name }); return name; } catch { return null; }
+  let ok: string | null = null;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: name }); ok = name; } catch { /* not a zone */ }
+  if (zones.size < 200) zones.set(z, ok);
+  return ok;
 }
 const DUR = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 export function durationMs(v: string): number | null {
@@ -139,13 +144,14 @@ function occurrences(startDay: string, r: Rule, toDay: string, untilDay: string 
       const months = r.bymonth ?? [sm];
       for (const m of months) cands.push(...(r.byday || r.bymonthday ? monthDays(y, m, r, sd, ymd, lastDay) : [ymd(y, m, sd)].filter((x): x is string => !!x)));
     }
+    cands = [...new Set(cands)];
     work += cands.length + 1;
     if (work > 50_000) return out; // review M3: bounded work per object
     cands.sort();
     for (const d of cands) if (!push(d)) return out;
     const lastCand = cands[cands.length - 1];
     if (lastCand && lastCand > toDay) return out;
-    if (!cands.length && i > 600) return out;
+    if (!cands.length && i > 600 && r.freq !== "DAILY") return out;
   }
   return out;
 }
@@ -187,6 +193,7 @@ function eventOf(c: Comp, start: When, end: When | null, durMs: number | null, k
     ...(reminders.length ? { reminders } : {}),
     guests: props(c, "ATTENDEE").map((a) => ({ email: a.value.replace(/^mailto:/i, "").trim().toLowerCase(), ...(a.params.CN ? { name: a.params.CN.slice(0, 80) } : {}) })).filter((g) => g.email.length <= 200 && /^[^\s@]+@[^\s@]+$/.test(g.email)).slice(0, 60),
     updated: stamp && "ms" in stamp ? stamp.ms : 0,
+    ...(prop(c, "ORGANIZER") || prop(c, "ATTENDEE") ? { invited: true } : {}),
     ...(prop(c, "STATUS")?.value.toUpperCase() === "CANCELLED" ? { cancelled: true } : {}),
     ...(url && /^https:\/\/([\w-]+\.)*zoom\.us\/\S+$/.test(url) && url.length <= 300 ? { zoomUrl: url } : {}),
   };
@@ -196,7 +203,7 @@ function eventOf(c: Comp, start: When, end: When | null, durMs: number | null, k
 export function eventsOf(text: string, fromDay: string, toDay: string): IcsEvent[] {
   const root = parseIcs(text);
   const cal = root.kids.find((k) => k.type === "VCALENDAR") ?? root;
-  const vevents = cal.kids.filter((k) => k.type === "VEVENT");
+  const vevents = cal.kids.filter((k) => k.type === "VEVENT").slice(0, 2000); // second review M-A: bounded per object
   const overrides = new Map<string, Comp>();
   let master: Comp | null = null;
   for (const e of vevents) {
@@ -207,7 +214,7 @@ export function eventsOf(text: string, fromDay: string, toDay: string): IcsEvent
   const take = (e: IcsEvent | null) => { if (e && !e.cancelled && e.span.endDate >= fromDay && e.span.date <= toDay) out.push(e); };
   if (!master) {
     // Only changed occurrences of a series kept elsewhere: each on its own.
-    for (const [k, e] of overrides) { const s = whenOf(prop(e, "DTSTART")); if (s) take(eventOf(e, s, whenOf(prop(e, "DTEND")), durationMs(prop(e, "DURATION")?.value ?? ""), `${prop(e, "UID")?.value ?? ""}#${k}`, true)); }
+    for (const [k, e] of overrides) { if (out.length >= 500) break; const s = whenOf(prop(e, "DTSTART")); if (s) take(eventOf(e, s, whenOf(prop(e, "DTEND")), durationMs(prop(e, "DURATION")?.value ?? ""), `${prop(e, "UID")?.value ?? ""}#${k}`, true)); }
     return out;
   }
   const start = whenOf(prop(master, "DTSTART"));
@@ -221,7 +228,7 @@ export function eventsOf(text: string, fromDay: string, toDay: string): IcsEvent
   if (!rule) { take(eventOf(master, start, end, dur, uid, false)); return out; }
   // A series: each occurrence keeps the first one's time of day and length.
   const len = end ? ("ms" in end && "ms" in start ? end.ms - start.ms : "day" in end && "day" in start ? Date.parse(`${end.day}T12:00:00Z`) - Date.parse(`${start.day}T12:00:00Z`) : null) : dur;
-  const ex = new Set(props(master, "EXDATE").flatMap((p) => p.value.split(",").map((v) => whenOf({ ...p, value: v }))).filter((w): w is When => !!w).map(keyOf));
+  const ex = new Set(props(master, "EXDATE").slice(0, 200).flatMap((p) => p.value.split(",").slice(0, 2000).map((v) => ({ p, v }))).slice(0, 2000).map(({ p, v }) => whenOf({ ...p, value: v })).filter((w): w is When => !!w).map(keyOf));
   const startDay = "day" in start ? start.day : local(start.ms).date;
   const untilDay = rule.until ? ("day" in rule.until ? rule.until.day : local(rule.until.ms).date) : null;
   const wallTime = "ms" in start ? (() => { const tz = zoneOk(prop(master!, "DTSTART")!.params.TZID) ?? TZ; const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(start.ms)); return { tz, p }; })() : null;

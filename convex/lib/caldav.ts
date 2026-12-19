@@ -3,12 +3,13 @@
 // events in a window, follows changes with sync tokens, and writes plain events with ETags so an edit made on the iPhone
 // meanwhile is never silently overwritten (412: read again first).
 // Only Apple's own servers are ever called: the start is fixed (caldav.icloud.com) and every address the server hands
-// back must be https on *.icloud.com, so a crafted answer can't send the password elsewhere.
+// back must be https on caldav.icloud.com or pNN-caldav.icloud.com, so a crafted answer can't send the password elsewhere.
 import { all, escapeXml, one, parseXml, textOf, type XNode } from "./xml";
 
 export const APPLE_START = "https://caldav.icloud.com/";
 const TIMEOUT = 20_000;
-export class AppleRefused extends Error {}      // 401/403: wrong Apple ID or password, or the password was deleted at Apple
+export class AppleRefused extends Error {}      // 401 (403 while signing in): wrong Apple ID or password, or it was deleted at Apple
+export class AppleForbidden extends Error {}    // 403/405 on a write: Apple keeps that calendar read-only
 export class AppleChanged extends Error {}      // 412: the event changed on Apple's side since the portal read it
 export class AppleTokenGone extends Error {}    // the sync token expired: read the calendar in full again
 
@@ -134,6 +135,7 @@ export async function syncTokenOf(call: Dav, calUrl: string): Promise<string | n
 export async function putEvent(call: Dav, href: string, ics: string, etag: string | null): Promise<string | null> {
   const r = await call("PUT", href, ics, { "content-type": "text/calendar; charset=utf-8", ...(etag ? { "if-match": etag } : { "if-none-match": "*" }) });
   if (r.status === 412) throw new AppleChanged("412");
+  if (r.status === 403 || r.status === 405) throw new AppleForbidden(String(r.status));
   if (!ok(r.status)) throw new Error(`Apple didn't save the event (${r.status}).`);
   return r.etag;
 }

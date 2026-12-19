@@ -26,8 +26,10 @@ import { calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
 import { addDays, fromGoogle, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { defaultBusiness } from "./lib/business";
 import { audit } from "./lib/audit";
+import { cleanPerms } from "./lib/perms";
+import { allowedEmails } from "./lib/owners";
 import { canSeal, open, seal } from "./lib/secretBox";
-import { AppleChanged, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
+import { AppleChanged, AppleForbidden, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
 import { buildIcs, eventsOf, type IcsEvent } from "./lib/ics";
 import { todayCentral } from "./lib/bookings";
 
@@ -167,8 +169,7 @@ export const saveGoogle = internalMutation({
     const same = (await ctx.db.query("calendarAccounts").collect()).find((x) => x.provider === "google" && x.email === a.email && x.addedBy === uid);
     const tokens = { refreshToken: a.refreshToken, accessToken: a.accessToken, accessExpiresAt: a.accessExpiresAt, disconnectedAt: undefined, lastError: undefined };
     if (same) { await ctx.db.patch(same._id, tokens); return same._id; } // reconnecting keeps its list and sync tokens
-    const by = await ctx.db.get(uid);
-    await audit(ctx, { kind: "settings", text: `connected the Google calendar account ${a.email}`, where: "Settings › Calendar", link: "/settings/calendar", by: { name: by?.name || by?.email || "Someone", role: "" } }); // review L10
+    await audit(ctx, { kind: "settings", text: "connected a Google calendar account (private to them until they show it to the team)", where: "Settings › Calendar", link: "/settings/calendar" }); // review L10
     return await ctx.db.insert("calendarAccounts", { provider: "google", email: a.email, addedBy: uid, team: false, ...tokens, list: [], connectedAt: Date.now() });
   },
 });
@@ -233,13 +234,13 @@ export const saveApple = internalMutation({
       await ctx.db.patch(same._id, { home: a.home, sealed: undefined, disconnectedAt: undefined, lastError: undefined, list: mergeList(same.list, a.list, true, await takenColors(ctx, same._id)) });
       return same._id;
     }
-    await audit(ctx, { kind: "settings", text: `connected the Apple calendar account ${a.email}`, where: "Settings › Calendar", link: "/settings/calendar" }); // review L10
+    await audit(ctx, { kind: "settings", text: "connected an Apple calendar account (private to them until they show it to the team)", where: "Settings › Calendar", link: "/settings/calendar" }); // review L10
     return await ctx.db.insert("calendarAccounts", { provider: "apple", email: a.email, addedBy: uid, team: false, home: a.home, list: mergeList([], a.list, true, await takenColors(ctx)), connectedAt: Date.now() });
   },
 });
 export const setSealed = internalMutation({
   args: { accountId: v.id("calendarAccounts"), sealed: v.string() },
-  handler: async (ctx, { accountId, sealed }) => { scoped(ctx); if (await ctx.db.get(accountId)) await ctx.db.patch(accountId, { sealed }); },
+  handler: async (ctx, { accountId, sealed }) => { scoped(ctx); if (await ctx.db.get(accountId)) await ctx.db.patch(accountId, { sealed, disconnectedAt: undefined }); },
 });
 export const dropAccount = internalMutation({
   args: { accountId: v.id("calendarAccounts") },
@@ -309,7 +310,8 @@ export const setShare = mutation({
     return null;
   },
 });
-/** Removes an added account: Google's access is revoked, the sealed password is dropped, its events go (in batches).
+/** Removes an added account: its row (Google tokens or the sealed Apple password) is deleted and its events go (in
+ *  batches). Google isn't asked to revoke (see below): the person can remove the portal at myaccount.google.com.
  *  The person who added it, or the owner (a team account someone left behind). */
 export const remove = action({
   args: { accountId: v.string() },
@@ -345,7 +347,7 @@ export const beginRemove = internalMutation({
     if (a.addedBy !== userId && !owner) throw new ConvexError("Only the person who added this account (or the owner) can remove it.");
     await ctx.db.delete(a._id);
     await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: a._id, before: Date.now() + 1 });
-    await audit(ctx, { kind: "settings", text: `removed the calendar account ${a.email}`, where: "Settings › Calendar", link: "/settings/calendar" });
+    await audit(ctx, { kind: "settings", text: a.team ? `removed the calendar account ${a.email}` : "removed a private calendar account", where: "Settings › Calendar", link: "/settings/calendar" });
     return null;
   },
 });
@@ -373,11 +375,16 @@ export const purge = internalMutation({
 
 /** Review M2: is the person who connected an account still the owner or on the team of this business? */
 async function stillHere(ctx: QueryCtx, userId: Id<"users">, biz: Biz) {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
-  const ms = await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-  if (ms.length) return ms.some((m) => (m.businessId ?? def) === biz && !m.revokedAt && (m.role === "owner" || m.role === "team"));
-  const u = await ctx.db.get(userId); // before memberships: the one business's owner
-  return biz === def && u?.role === "owner";
+  // Second review L-A: the same rules as viewerOf (lib/access.ts): owner by a live owner membership or ALLOWED_EMAILS
+  // (the default business); team by a live team membership with a role, for a "team" login that still has the switches.
+  const u = await ctx.db.get(userId);
+  const email = (u?.email ?? "").toLowerCase();
+  if (!u || !email) return false;
+  const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt && m.businessId === biz);
+  if (ms.some((m) => m.role === "owner")) return true;
+  if (allowedEmails().includes(email) && biz === (await defaultBusiness(ctx))?._id) return true;
+  const team = ms.find((m) => m.role === "team" && m.teamRole);
+  return !!team && u.role === "team" && PERMS.some((p) => cleanPerms(team.teamRole!, team.perms)[p]);
 }
 /** Review M2: someone taken off the team: the accounts they connected go, with their events. */
 export async function dropAccountsOf(ctx: MutationCtx, userId: Id<"users">) {
@@ -589,13 +596,14 @@ function appleItems(objs: Array<{ href: string; etag: string | null; ics: string
   const items: Item[] = [];
   const hrefs: string[] = [];
   for (const o of objs) {
+    if (items.length >= 5000) break; // second review M-A: at most 5,000 events from one read of one calendar
     hrefs.push(o.href);
     let evs: IcsEvent[] = [];
     try { evs = eventsOf(o.ics, from, to); } catch { continue; } // an object the portal can't read is left out
     for (const e of evs) items.push({
       key: e.key, title: e.title, ...(e.location ? { location: e.location } : {}), ...(e.description || e.zoomUrl ? { description: e.description ?? "" } : {}),
       ...e.span, guests: e.guests, // v1: an invitation (it has guests) stays read-only too, since rewriting it here would drop its organizer and guests.
-      ...(e.recurring ? { recurring: true, readOnly: true } : !writable || e.guests.length ? { readOnly: true } : {}),
+      ...(e.recurring ? { recurring: true, readOnly: true } : !writable || e.invited || e.guests.length ? { readOnly: true } : {}),
       ...(e.free ? { free: true } : {}), ...(e.visibility ? { visibility: e.visibility } : {}), ...(e.reminders ? { reminders: e.reminders } : {}),
       updated: e.updated, href: o.href, ...(o.etag ? { etag: o.etag } : {}),
     });
@@ -753,6 +761,7 @@ async function pushApple(ctx: Runner, a: Acct, cal: string, r: Doc<"calendarEven
   let etag: string | null;
   try { etag = await putEvent(call, href, ics, r.pending === "create" ? null : r.etag ?? null); }
   catch (e) {
+    if (e instanceof AppleForbidden) { await ctx.runMutation(internal.calendarAccounts.refused, { eventId: r._id, pendingAt: r.pendingAt ?? 0 }); return "refused"; }
     if (!(e instanceof AppleChanged)) throw e;
     // Changed on Apple's side since the portal read it (or a retried create is already there): last write wins.
     const now = await getEvent(call, href);
@@ -781,6 +790,22 @@ export const pushed = internalMutation({
       ...(a.htmlLink ? { htmlLink: a.htmlLink } : {}), ...(a.href ? { href: a.href } : {}), ...(a.etag ? { etag: a.etag } : { ...(a.href ? { etag: undefined } : {}) }),
       ...(same ? { pending: undefined, pendingAt: undefined, guestsDirty: undefined, extrasDirty: undefined, base: undefined } : r.pending === "create" ? { pending: "update" as const } : {}),
     });
+  },
+});
+/** Second review L-F: Apple keeps this calendar read-only. The calendar shows as view only, the portal's change is
+ *  dropped (a new event goes; a change waits for Apple's copy on the next read), and it isn't retried. */
+export const refused = internalMutation({
+  args: { eventId: v.id("calendarEvents"), pendingAt: v.number() },
+  handler: async (ctx, a) => {
+    scoped(ctx);
+    const r = await ctx.db.get(a.eventId);
+    if (!r || !r.accountId || (r.pendingAt ?? 0) !== a.pendingAt) return;
+    const acct = await ctx.db.get(r.accountId);
+    const k = splitKey(r.calendarId);
+    if (acct && k) await ctx.db.patch(acct._id, { list: acct.list.map((x) => x.id === k.raw ? { ...x, writable: false, syncToken: undefined } : x) });
+    if (r.pending === "create") { await ctx.db.delete(r._id); return; }
+    await ctx.db.patch(r._id, { pending: undefined, pendingAt: undefined, etag: undefined, gUpdated: 0, guestsDirty: undefined, extrasDirty: undefined, base: undefined, pushError: "Apple keeps this calendar view only, so the change wasn't saved there." });
+    await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct!._id });
   },
 });
 export const pushFailed = internalMutation({
