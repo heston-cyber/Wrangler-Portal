@@ -317,6 +317,13 @@ export const store = {
         if (v.bunnyGuid === "g-barcode") return { status: "none", rate: null, seconds: null, peaks: null };
         return { status: "done", rate: 20, seconds: (v.frameCount * 1001) / 24000, peaks: fakeWave(v._id, v.frameCount) };
       }
+      // Dec 19 (C-030): one board, for the colour picker screenshots.
+      case "canvas:get": return { _id: "cv1", name: "Harbor Coffee mood board", kind: "canvas", rev: 1, files: {}, docs: [], home: null, editedBy: null, at: Date.now() - hr, people: [], link: null,
+        limits: { bytes: 25 * 1024 * 1024, files: 200, items: 2000 },
+        items: [
+          { id: "b1", type: "box", x: 1800, y: 1300, w: 220, h: 140, z: 1, color: "#FF8383", fill: null, stroke: 2, rough: 1, round: true, seed: 7 },
+          { id: "b2", type: "ellipse", x: 2080, y: 1320, w: 160, h: 120, z: 2, color: "#3A994C", fill: "#043B0C", stroke: 2, rough: 1, seed: 9 },
+        ] };
       // Dec 19 (W4): the Projects and Tasks tables, for the phone screenshots.
       case "homes:projectsBoard": return { today: "2026-12-19", loose: 2, owner: "Heston Hill", projects: [
         { _id: "pj1", label: "26201 Harbor Coffee Launch", name: "Harbor Coffee Launch", clientId: "c1", client: "Harbor Coffee", stage: "polish", stageName: "Polish", shoots: 2, next: null, lists: 1, docs: 2, cuts: 3, items: 8, date: "2026-12-02", deadline: "2026-12-22", done: false, doneAt: null, updatedAt: Date.now() },
