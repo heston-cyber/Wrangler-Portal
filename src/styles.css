@@ -6,7 +6,7 @@
 
 :root {
   /* palette */
-  --wp-red-400: #ff2a1f; --wp-red-500: #ff0000; --wp-red-600: #d60000;
+  --wp-red-400: #e10600; --wp-red-500: #e10600; --wp-red-600: #e10600;
   --wp-brown-700: #8a3d03;
   --wp-black: #030104; --wp-ink: #0d0d0d; --wp-ink-900: #1a1a1a; --wp-ink-800: #242424; --wp-ink-700: #2e2e2e;
   --wp-grey-600: #5e5c59; --wp-grey-500: #8c8a85; --wp-grey-400: #a6a39d; --wp-grey-300: #c9c6bf;
@@ -25,8 +25,8 @@
   --text-accent: var(--wp-red-500);
   --accent: var(--wp-red-500);
   --accent-hover: var(--wp-red-400);
-  --accent-tint: rgba(255, 0, 0, .12);
-  --accent-ring: rgba(255, 0, 0, .65);
+  --accent-tint: rgba(225, 6, 0, .12);
+  --accent-ring: rgba(225, 6, 0, .65);
   --border-hairline: rgba(244, 241, 233, .10);
   --border-strong: rgba(244, 241, 233, .22);
   --fill-glass: rgba(40, 40, 40, .62);
@@ -72,11 +72,11 @@
   --text-secondary: #6b6862;
   --text-muted: #55524d;
   --text-faint: #9a968e;
-  --text-accent: #d60000;
-  --accent: #d60000;
-  --accent-hover: #b80000;
-  --accent-tint: rgba(214, 0, 0, .09);
-  --accent-ring: rgba(214, 0, 0, .55);
+  --text-accent: #e10600;
+  --accent: #e10600;
+  --accent-hover: #c70500;
+  --accent-tint: rgba(225, 6, 0, .09);
+  --accent-ring: rgba(225, 6, 0, .55);
   --on-accent: #ffffff;
   --border-hairline: rgba(20, 19, 19, .10);
   --border-strong: rgba(20, 19, 19, .22);
@@ -362,7 +362,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .home .watermark { position: absolute; right: -120px; top: -110px; width: 460px; opacity: .06; pointer-events: none; }
 .home .hero { flex: 1; min-height: 300px; display: grid; place-items: center; text-align: center; padding: 40px 16px; }
 .home .hero .stack { display: grid; gap: 16px; justify-items: center; }
-.home .hero.over { background: radial-gradient(60% 60% at 50% 50%, rgba(255, 0, 0, .10), transparent 70%); }
+.home .hero.over { background: radial-gradient(60% 60% at 50% 50%, rgba(225, 6, 0, .10), transparent 70%); }
 .home .recent { width: min(720px, 100%); margin: 0 auto; padding: 0 12px 28px; }
 .home .recent .tabs { padding: 0 0 8px 18px; }
 .home .vrow { padding-left: 10px; }

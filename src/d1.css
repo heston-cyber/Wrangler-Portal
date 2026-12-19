@@ -1,7 +1,7 @@
 /* Direction 1 facelift (Oct 27): the portal takes on the look of the new Wrangler website (Figma "Wrangler Website —
    Style Directions", Direction 1 design system). Aesthetics only: every page keeps its layout and behaviour.
      type     Inter for reading, Industry for headings and tracked uppercase labels, Instrument Serif for navigation
-     colour   ink #030104 and paper #F4F1E9 in opacity tiers (78 / 55 / 45 %), one red #FF0000 that glows
+     colour   ink #030104 and paper #F4F1E9 in opacity tiers (78 / 55 / 45 %), one red #e10600 that glows
      shape    6 / 12 / 20 / 30 px corners; frosted glass blocks with a hairline paper edge and fine grain
      light    one oversized red-to-orange light shape behind each main page (shell/lights.ts)
    Loaded after styles.css, so removing this file and the light layer puts the old look back. */
@@ -19,7 +19,7 @@
   --text-secondary: rgba(var(--paper), .58);
   --text-muted: rgba(var(--paper), .76);
   --text-faint: rgba(var(--paper), .38);
-  --text-accent: #ff0000;
+  --text-accent: #e10600;
   --on-accent: #f4f1e9;
 
   --border-hairline: rgba(var(--paper), .12);
@@ -45,8 +45,8 @@
   --shadow-float: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px var(--border-glass);
 
   /* the website's red glows */
-  --glow-button: 0 0 6px rgba(255, 0, 0, .65), 0 0 18px rgba(255, 0, 0, .45), 0 0 40px rgba(255, 13, 0, .25);
-  --glow-text: 0 0 2px rgba(255, 0, 0, .55), 0 0 8px rgba(255, 0, 0, .35), 0 0 18px rgba(255, 13, 0, .18);
+  --glow-button: 0 0 6px rgba(225, 6, 0, .65), 0 0 18px rgba(225, 6, 0, .45), 0 0 40px rgba(225, 6, 0, .25);
+  --glow-text: 0 0 2px rgba(225, 6, 0, .55), 0 0 8px rgba(225, 6, 0, .35), 0 0 18px rgba(225, 6, 0, .18);
   /* glass grain: the website's fine noise, very faint */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");
 }
@@ -56,7 +56,7 @@
   --text-secondary: rgba(var(--ink), .58);
   --text-muted: rgba(var(--ink), .74);
   --text-faint: rgba(var(--ink), .38);
-  --text-accent: #d00000;
+  --text-accent: #e10600;
   --on-accent: #f4f1e9;
   --border-hairline: rgba(var(--ink), .1);
   --border-strong: rgba(var(--ink), .24);
@@ -75,7 +75,7 @@
   --fill-glass: rgba(250, 248, 243, .7);
   --fill-glass-strong: rgba(250, 248, 243, .9);
   --shadow-float: 0 18px 50px rgba(40, 30, 20, .18), 0 0 0 1px var(--border-glass);
-  --glow-button: 0 0 6px rgba(255, 0, 0, .35), 0 0 18px rgba(255, 0, 0, .22), 0 0 40px rgba(255, 13, 0, .12);
+  --glow-button: 0 0 6px rgba(225, 6, 0, .35), 0 0 18px rgba(225, 6, 0, .22), 0 0 40px rgba(225, 6, 0, .12);
   --glow-text: none;
 }
 
@@ -97,24 +97,24 @@ body { font-family: var(--font-body); font-size: 14.5px; letter-spacing: -.003em
 }
 .btn:hover { background: var(--fill-chip-hover); }
 .btn.primary, .btn.on { background: var(--accent); color: var(--on-accent); box-shadow: var(--glow-button); }
-.btn.primary:hover { background: #ff1a10; box-shadow: var(--glow-button), 0 0 60px rgba(255, 30, 0, .18); }
+.btn.primary:hover { background: #e10600; box-shadow: var(--glow-button), 0 0 60px rgba(225, 6, 0, .18); }
 .btn.cream { box-shadow: none; }
 .btn.ghost { box-shadow: none; }
-.btn.danger { box-shadow: inset 0 0 0 1px rgba(255, 0, 0, .35); }
+.btn.danger { box-shadow: inset 0 0 0 1px rgba(225, 6, 0, .35); }
 .btn.lg { border-radius: 14px; font-size: 15px; }
 .icon-btn { border-radius: 10px; }
-.chip.red { color: var(--on-accent); box-shadow: 0 0 8px rgba(255, 0, 0, .45); }
+.chip.red { color: var(--on-accent); box-shadow: 0 0 8px rgba(225, 6, 0, .45); }
 
 /* tabs and chips: the website's tracked labels */
 .tab { font-family: var(--font-body); font-weight: 600; font-size: 13px; letter-spacing: -.01em; border-radius: 10px; }
-.tab[aria-selected="true"] { box-shadow: inset 0 0 0 1px rgba(255, 0, 0, .35); }
+.tab[aria-selected="true"] { box-shadow: inset 0 0 0 1px rgba(225, 6, 0, .35); }
 .chip { border-radius: var(--radius-sm); }
 
 /* fields: sunk glass with a hairline edge */
 .input { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-glass); border-radius: var(--radius-md); }
-.input:focus { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px rgba(255, 0, 0, .12); }
+.input:focus { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px rgba(225, 6, 0, .12); }
 .check .box { box-shadow: inset 0 0 0 1.5px var(--border-strong); }
-.check input:checked + .box { box-shadow: 0 0 8px rgba(255, 0, 0, .5); }
+.check input:checked + .box { box-shadow: 0 0 8px rgba(225, 6, 0, .5); }
 
 /* ---------- the blocks on a page are content (Phase 5f, Nov 11: content is not glass; portal.css gives them the card surface) ---------- */
 .panel, .note, .vcard, .rect, .regwrap, .nextrender, .ws-card, .ws-hubcard, .wst-card, .wst-clause, .ws-sigform, .ws-sigcard,
@@ -135,7 +135,7 @@ body { font-family: var(--font-body); font-size: 14.5px; letter-spacing: -.003em
 .sidebar .navitem { font-family: var(--font-serif); font-size: 19px; letter-spacing: -.02em; height: 36px; color: var(--text-muted); border-radius: 10px; }
 .sidebar .navitem svg { width: 15px; height: 15px; }
 .sidebar .navitem[aria-current="page"] { background: transparent; color: var(--text-accent); text-shadow: var(--glow-text); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 10px 10px 0; }
-.sidebar .navitem[aria-current="page"] svg { filter: drop-shadow(0 0 4px rgba(255, 0, 0, .55)); }
+.sidebar .navitem[aria-current="page"] svg { filter: drop-shadow(0 0 4px rgba(225, 6, 0, .55)); }
 .sidebar .navitem.acct { font-family: var(--font-body); font-size: 13.5px; }
 .sidebar a.navitem .t { font-family: var(--font-body); font-size: 13px; letter-spacing: -.005em; }
 .main { position: relative; isolation: isolate; box-shadow: inset 0 0 0 1px var(--border-glass); border-radius: 18px; }
