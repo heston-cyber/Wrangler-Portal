@@ -419,7 +419,7 @@ export const pullAll = internalAction({
 });
 /** Run once from the Convex dashboard on a new deployment: does this runtime seal and open, and reach Apple with
  *  PROPFIND (no sign-in: Apple answers 401)? Returns no secrets. */
-export const selfCheck = internalAction({
+export const selfTest = internalAction({
   args: {},
   handler: async () => {
     const out: Record<string, unknown> = { canSeal: canSeal() };
