@@ -48,10 +48,17 @@ export const WIDGET_LABEL: Record<WidgetKey, { label: string; sub: string }> = {
   outstanding: { label: "Outstanding", sub: "Invoices not due yet and late, from Reports" },
 };
 
-// Dec 15 (Heston): the phone tab bar is chosen in Settings › Tools: Dashboard always first, then up to four more tools,
-// in the order picked (five at most). It doesn't depend on the side menu: a tool off the side menu can still be a tab.
-export const TAB_MAX = 5;
+// Dec 15 (Heston): the phone tab bar is chosen in Settings › Tools: Dashboard always first, then the tools picked, in the
+// order picked. It doesn't depend on the side menu: a tool off the side menu can still be a tab.
+// Dec 19 (C-013, C-014; W2): five buttons: Dashboard, three picks, and a red Create tab at the right. Picks saved before
+// keep their order and are trimmed to the first three. What one tap of Create does is chosen there too, saved as the
+// prefs key "createTap" (prefs.ts; the iPhone app reads it there): an item of the Create menu, or "menu" (the default:
+// the tap opens the menu). Holding Create always opens the whole menu.
+export const TAB_MAX = 4; // Dashboard + three picks (Create is not a tool and is always last)
 export const DEFAULT_TABS: ToolKey[] = ["messages", "work", "calendar"]; // after Dashboard (D243)
+export const CREATE_TAPS = ["menu", "invoice", "proposal", "quote", "contract", "shoot", "callsheet", "briefing", "client", "task", "event"] as const;
+export type CreateTap = (typeof CREATE_TAPS)[number];
+export const createTapOf = (x: unknown): CreateTap => ((CREATE_TAPS as readonly unknown[]).includes(x) ? (x as CreateTap) : "menu");
 export type Tools = { order: ToolKey[]; hidden: ToolKey[]; widgets: Array<{ id: WidgetKey; on: boolean }>; tabs: ToolKey[] };
 export const DEFAULT_TOOLS: Tools = { order: [...TOOLS], hidden: [], widgets: WIDGETS.map((id) => ({ id, on: true })), tabs: [...DEFAULT_TABS] };
 
@@ -75,7 +82,7 @@ export function toolsOf(x: unknown): Tools {
   const seen = new Set<string>();
   const widgets = (Array.isArray(t.widgets) ? t.widgets : []).filter((w) => w && kw.has(w.id) && !seen.has(w.id) && seen.add(w.id)).map((w) => ({ id: w.id as WidgetKey, on: !!w.on }));
   for (const id of WIDGETS) if (!seen.has(id)) widgets.push({ id, on: true });
-  // The tab bar after Dashboard: known tools once each (older names fold in), at most four. Never saved: the default.
+  // The tab bar after Dashboard: known tools once each (older names fold in), at most three. Never saved: the default.
   const tabs = Array.isArray(t.tabs)
     ? [...new Set((t.tabs as string[]).map((k) => (known.has(k) ? k : FOLDED[k])).filter((k): k is ToolKey => !!k && known.has(k) && k !== "dashboard"))].slice(0, TAB_MAX - 1)
     : [...DEFAULT_TABS];
