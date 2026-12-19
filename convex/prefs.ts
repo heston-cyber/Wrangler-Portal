@@ -3,8 +3,10 @@
 import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { requireMe, viewerOf } from "./lib/access";
+import { CREATE_TAPS } from "./lib/tools";
 
-const KEYS = ["details", "approveFinal", "quickAdd"] as const; // quickAdd (D248, Dec 14): which buttons Tasks › quick add shows
+const KEYS = ["details", "approveFinal", "quickAdd", "createTap"] as const; // quickAdd (D248, Dec 14): which buttons Tasks › quick add shows
+// createTap (Dec 19, C-014 W2): what one tap of the phone tab bar's Create does (lib/tools.ts CREATE_TAPS; the web and the iPhone app)
 
 // Anyone may ask (the video page does, whoever is looking); only the owner has any settings. Clients and guests get
 // an empty answer rather than an error (C5 fix, Oct 24: a client opening a shared video hit "Not allowed." here).
@@ -28,6 +30,7 @@ export const set = mutation({
     const me = await requireMe(ctx);
     if (!(KEYS as readonly string[]).includes(key)) throw new ConvexError("Unknown setting.");
     if (JSON.stringify(value ?? null).length > 2000) throw new ConvexError("That setting is too big.");
+    if (key === "createTap" && !(CREATE_TAPS as readonly unknown[]).includes(value)) throw new ConvexError("Unknown choice.");
     const row = await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", me.userId).eq("key", key)).first();
     if (row) await ctx.db.patch(row._id, { value, updatedAt: Date.now() });
     else await ctx.db.insert("userPrefs", { userId: me.userId, key, value, updatedAt: Date.now() });

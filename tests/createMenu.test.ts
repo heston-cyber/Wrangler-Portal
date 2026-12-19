@@ -21,13 +21,13 @@ describe("D174 Create menu", () => {
   });
 
   it("174.2 every thing Heston listed can be created, in his order", () => {
-    expect(CREATE_ITEMS.map((i) => i.label)).toEqual(["Invoice", "Proposal", "Quote", "Contract", "Shoot", "Call sheet", "Briefing", "Client"]);
+    expect(CREATE_ITEMS.map((i) => i.label)).toEqual(["Invoice", "Proposal", "Quote", "Contract", "Shoot", "Call sheet", "Briefing", "Client", "Task", "Calendar event"]); // Task, Calendar event: Dec 19 (W2)
   });
 
   it("174.3 each item goes to a new-thing page or opens a dialog, never both", () => {
     for (const i of CREATE_ITEMS) expect(Boolean(i.to) !== Boolean(i.dialog), i.key).toBe(true);
     expect(CREATE_ITEMS.filter((i) => i.to).map((i) => i.to)).toEqual([
-      "/payments/invoices/new", "/proposals/new", "/payments/quotes/new", "/sign/new", "/production/call-sheets/new",
+      "/payments/invoices/new", "/proposals/new", "/payments/quotes/new", "/sign/new", "/production/call-sheets/new", "/work?new=1", "/production/calendar?new=1",
     ]);
     expect(CREATE_ITEMS.filter((i) => i.dialog).map((i) => i.dialog)).toEqual(["shoot", "briefing", "client"]);
   });
@@ -35,6 +35,8 @@ describe("D174 Create menu", () => {
   it("174.4 an item is shown by the same access rule as its page (a stranger sees none, no item is owner-only by accident)", () => {
     for (const i of CREATE_ITEMS) {
       const n = pathNeeds(i.needs);
+      // A task is the one thing every team member makes (My tasks is everyone's own, 5m); the rest need a switch.
+      if (i.key === "task") { expect(n).toBe("any"); continue; }
       expect(Array.isArray(n), `${i.key} needs ${i.needs}`).toBe(true);
     }
     expect(pathNeeds("/payments/invoices/new")).toEqual(["payments"]);

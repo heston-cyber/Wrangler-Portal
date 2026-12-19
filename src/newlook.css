@@ -1456,6 +1456,10 @@ body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; use
 @media (max-width: 820px) {
   .wp-tabbar { width: max-content; max-width: calc(100vw - 24px); gap: 2px; transition: width 200ms var(--ease-out); }
   .wp-tab { flex: 0 1 68px; width: 68px; min-width: 0; white-space: nowrap; }
+  /* Dec 19 (C-013, C-014; W2): the Create tab, always last: a red round plus over a red label. */
+  .wp-tab.wp-tab-create { color: var(--text-accent); font-weight: 600; }
+  .wp-tab-create .wp-tab-plus { display: grid; place-items: center; width: 24px; height: 24px; margin-bottom: -2px; border-radius: 999px; background: var(--accent); }
+  .wp-tab-create .wp-tab-plus .wp-icon { width: 16px; height: 16px; color: #fff; }
 }
 
 /* icon pass (Dec 16, Heston: "keep the drawn size with a 44-point invisible touch area"): on a phone every small control keeps the size
