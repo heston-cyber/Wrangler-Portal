@@ -56,6 +56,8 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "prefs:mine": { kind: "query", args: {} },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
+  // Dec 19 (app thread): the client player's watch heartbeat (who watched what, and how much).
+  "views:beat": { kind: "mutation", args: { versionId: { type: "id:versions" }, session: { type: "string" }, watchedSec: { type: "number" }, posSec: { type: "number" }, lengthSec: { type: "number" }, share: SHARE } },
   // Dec 19 (app thread): the Review screen's download, note status, replies and transcript.
   "library:downloadLink": { kind: "action", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:setStatus": { kind: "mutation", args: { noteId: { type: "id:notes" }, status: { type: "oneOf:open,done" } } },
