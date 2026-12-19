@@ -14,6 +14,7 @@ import { sideWord, useSideSwitch } from "./SideSwitch";
 import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
+import { noteRecent } from "../lib/recent";
 import { useUploads } from "../lib/uploads";
 import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
@@ -624,6 +625,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
   }, [path, viaTree, !!tree]); // eslint-disable-line react-hooks/exhaustive-deps
   const sideSwitch = useSideSwitch();
   const recentPages = useRecentPages(items, path, side === "owner");
+  const acctPerms = usePerms();
   // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
   useEffect(() => {
     const t = window.setTimeout(() => { document.querySelector<HTMLElement>(".wp-side .scroll [aria-current='page']")?.scrollIntoView({ block: "nearest" }); }, 60);
@@ -669,7 +671,8 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
       <div className={`wp-brand${side === "client" ? " client" : ""}`}>
         <span className="wp-brandl">
           {/* Phase 9: the business at the top of the menu (initials in the accent colour and its name), as in the frames */}
-          {side === "owner" ? <a className="wp-biz" {...linkProps("/")} aria-label={`${bizName} home`}><span className="sq" aria-hidden>{bizName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "W"}</span><span className="nm">{bizName}</span></a>
+          {/* M8 (Mac parity, C-004): the square shows the business's own logo from Settings › Business, else its initials */}
+          {side === "owner" ? <a className="wp-biz" {...linkProps("/")} aria-label={`${bizName} home`}><span className={`sq${logo && logo !== wpLogo ? " img" : ""}`} aria-hidden>{logo && logo !== wpLogo ? <img src={logo} alt="" /> : bizName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "W"}</span><span className="nm">{bizName}</span></a>
             : <a {...linkProps("/")} aria-label={`${bizName} home`}><Logo src={logo} name={bizName} /></a>}
         </span>
         <span className="wp-brandr">
@@ -776,7 +779,13 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
         </button>
       )}>
         <div className="mlabel" style={{ textTransform: "none", letterSpacing: 0, fontFamily: "var(--font-body)", fontSize: 12 }}>{me.email}</div>
-        <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>
+        {/* M8 (Mac parity, C-005): the profile circle opens Account, Business, Preferences and More, as on the iPhone */}
+        {side === "owner" ? <>
+          <MenuItem icon={<Icon name="user" size={20} />} onSelect={() => navigate("/settings/account")}>Account</MenuItem>
+          {(!acctPerms.team || acctPerms.perms.settings) && <MenuItem icon={<Icon name="briefcase" size={20} />} onSelect={() => navigate("/settings/business")}>Business</MenuItem>}
+          <MenuItem icon={<Icon name="sliders" size={20} />} onSelect={() => navigate("/settings/appearance")}>Preferences</MenuItem>
+          <MenuItem icon={<Icon name="more" size={20} />} onSelect={() => navigate("/settings")}>More settings</MenuItem>
+        </> : <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>}
         {side === "owner" && <PlatformItem />}
         {sideSwitch.other && <MenuItem icon={<Icon name="users" size={20} />} onSelect={() => void sideSwitch.go()}>Switch to the {sideWord(sideSwitch.other)}</MenuItem>}
         <MenuSep />
@@ -1064,6 +1073,13 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
     const hit = el.type === "a" ? trail.find((c) => c.to === pr.href)
       : el.type === "span" && /\bhere\b/.test(pr.className ?? "") && typeof pr.children === "string" ? trail.find((c) => c.label === pr.children) : undefined;
     return hit ? [el, <CrumbMenu key={`cm:${hit.to}`} crumb={hit} />] : [el];
+  });
+  // M5 (C-040): the page's name (its last crumb) goes to this section's recents strip; checked after every render, since
+  // the name often arrives once the page's data loads. Owner only, kept in this browser.
+  useEffect(() => {
+    if (side !== "owner") return;
+    const here = ref.current?.querySelector(".crumbs .here")?.textContent?.trim();
+    if (here) noteRecent(window.location.pathname + window.location.search, here);
   });
   useEffect(() => {
     const bar = ref.current, main = bar?.parentElement, page = bar?.nextElementSibling as HTMLElement | null;

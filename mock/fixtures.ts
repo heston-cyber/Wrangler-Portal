@@ -299,6 +299,22 @@ export const store = {
       case "activity:feed": return feed().slice(0, args.limit ?? 60);
       case "portalKeys:listKeys": return keys;
       case "register:list": return registerList();
+      case "home:dashboard": { const d = new Date().toISOString().slice(0, 10); const row = (i: number, date: string, project: string, client: string, call: string, location: string) => ({ _id: `shoot${i}`, date, projectId: `proj${i}`, project, client, label: `${project} shoot`, call, location });
+        return { today: d, tiles: { today: 1, todayFirst: row(1, d, "Harvest Gala", "Grace Church", "6:30 AM", "Main campus"), edits: 2 },
+          coming: [row(1, d, "Harvest Gala", "Grace Church", "6:30 AM", "Main campus"), row(2, "2026-12-22", "Founders Story", "Northwind", "8:00 AM", "Studio B")], comingTotal: 2,
+          edits: [{ _id: "ed1", label: "Spring Promo", nextStep: "Polish" }, { _id: "ed2", label: "Brand Film", nextStep: "Client review" }],
+          money: { stripe: true, paid: 1250000, due: 480000, overdue: 90000 } }; }
+      case "activity:recent": return [];
+      case "reports:widgets": return undefined;
+      case "clients:directory": return [];
+      case "crm:due": return [];
+      case "siteWatch:summary": return null;
+      case "work:lists": return [{ _id: "l1", name: "Shoot day packing", home: null, items: [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10) }, { id: "i2", text: "Pack the gimbal", done: false }, { id: "i3", text: "Clean lenses", done: true }] },
+        { _id: "l2", name: "Groceries", home: null, items: [{ id: "i4", text: "Coffee", done: false }] }];
+      case "lists:mine": return { smart: { today: 1, scheduled: 1, all: 3, flagged: 1, urgent: 0, completed: 1 }, lists: [], archived: [] };
+      case "lists:smart": return args?.kind === "flagged" || args?.kind === "today" ? [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10), flagged: true, listId: "l1", listName: "Shoot day packing", listColor: 0 }] : [];
+      case "business:brand": return [{ businessId: "b1", name: "Wrangler Productions", accent: null, background: null, logoUrl: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#111"/><text x="20" y="27" font-size="18" font-family="Arial" font-weight="700" fill="#e10600" text-anchor="middle">WP</text></svg>') }];
+      case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
       case "register:nextName": { const v = videos.find((x) => x._id === args.videoId); return v?.number ? { number: pad5(v.number), shortTitle: v.shortTitle, fileName: nextName(v) } : null; }
@@ -336,6 +352,17 @@ export const store = {
           t("t2", "Send the call sheet for the Northline shoot day", "todo", "medium", "2026-12-21", { type: "project", id: "pj2", name: "26202 Northline Spring Campaign" }, null),
           t("t3", "Licence the music", "waiting", "low", null, null, null),
         ] }; }
+      // M1/M2 (Mac parity): the calendar with Google connected, an added Apple account and a few events from today.
+      case "calendarSync:range": { const t = new Date(); const day = (n: number) => { const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+        const ev = (id: string, title: string, n: number, start: string | null, end: string | null, x: any = {}) => ({ _id: id, title, date: day(n), endDate: day(n), start, end, calendarId: "wrangler@group.calendar.google.com", location: null, guests: [], guestEmails: [], readOnly: false, pending: false, pushError: null, projectId: null, shootId: null, description: null, reminders: null, busy: true, visibility: "default", repeat: null, conference: null, recurring: false, ...x });
+        return { today: day(0), conn: { state: "ok", email: "heston@wranglerproductions.com", picked: "wrangler@group.calendar.google.com", lastSyncedAt: Date.now(), lastError: null, keys: true, disconnectedAt: null,
+            calendars: [{ id: "wrangler@group.calendar.google.com", name: "Wrangler Productions", color: 7, on: true, picked: true, writable: true }, { id: "heston@wranglerproductions.com", name: "Personal", color: 4, on: true, picked: false, writable: true }] },
+          extra: [{ _id: "a1", provider: "apple", email: "heston@icloud.com", name: null, disconnected: false, mine: true, calendars: [{ id: "acct:a1:home", name: "Home", color: 2, on: true, writable: true }] }],
+          events: [ev("e1", "Client call · Harbor Coffee", 0, "10:00", "10:30", { conference: { kind: "meet", url: "https://meet.google.com/abc-defg-hij" }, guestEmails: ["maya@harborcoffee.example"], guests: ["maya@harborcoffee.example"], description: "Talk through the cut." }),
+            ev("e2", "Edit review", 1, "14:00", "15:30", { repeat: "FREQ=WEEKLY", reminders: [30] }), ev("e3", "Gym", 2, "07:00", "08:00", { calendarId: "acct:a1:home" })],
+          shoots: [], dates: [], tasks: [], projects: [] }; }
+      case "calendarSync:linkOptions": return { shoots: [], projects: [{ _id: "p1", label: "Spring launch" }] };
+      case "zoom:settings": return { keys: true, redirect: "", connection: { email: "heston@wranglerproductions.com", connectedAt: Date.now(), disconnected: false, lastError: null } };
       default: console.warn("mock query", name); return null;
     }
   },

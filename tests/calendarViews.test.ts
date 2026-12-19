@@ -26,3 +26,45 @@ describe("CV2 drag to create", () => {
     expect(cal).toContain("onPointerDown={mkDown(day)} onPointerMove={mkMove} onPointerUp={mkUp}");
   });
 });
+
+// M2 (C-045, C-046, C-048): the event panel has the iPhone's fields and ⋯ menu; settings open from the calendar; the
+// Agenda and Day get the week strip.
+//   CV3 the event panel sends the extras the website keeps (PR 80), in the iPhone's order
+//   CV4 the calendar's ⋯ opens Calendar settings; the week strip sits over the Agenda and Day
+describe("CV3 event panel", () => {
+  it("has the iPhone's fields, in its order, and sends the extras", () => {
+    const from = cal.indexOf("function EventForm(");
+    const f = cal.slice(from, cal.indexOf("const [confirm, confirmNode] = useConfirm();", from));
+    const order = ["Title</span>", "Date</span>", "All day", "Repeat</span>", "Guests</span>", "Conferencing</span>", "Where</span>", "Notes</span>", "Calendar</span>", "Show as</span>", "Visibility</span>", "Alert</span>"];
+    const at = order.map((x) => f.indexOf(x));
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(f).toContain('reminders: reminder >= 0 ? [reminder] : [], busy: busyFree,');
+    expect(f).toContain('ev?.conference ? { conference: "none" as const }'); // None takes a call link off an edit
+    expect(f).toContain('kind === "apple" ? [] : kind === "google" ? ["meet"] : ["meet", ...(zoomOn && repeat === REPEATS[0] ? ["zoom"] : [])]');
+    expect(f).toContain("guests: noGuests ? [] : emails");
+    expect(cal).toContain('{edit && <MenuItem danger onSelect={() => void del()}>Delete event</MenuItem>}');
+  });
+});
+describe("CV4 settings and week strip", () => {
+  it("is reachable from the calendar", () => {
+    expect(cal).toContain('<MenuItem onSelect={() => navigate("/settings/calendar")}>Calendar settings</MenuItem>');
+    expect(cal).toContain("<WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><Agenda");
+    expect(cal).toContain("<WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><WeekGrid start={anchor} n={1}");
+  });
+});
+
+// M3 (C-062): Manage calendars from the calendar's Calendars button.
+//   CV5 grouped by account; a row shows or hides (main: setShown, added: calendarAccounts.setCalendar, only its owner);
+//       the square sets the default for new events in prefs "calendar", which the event panel then picks
+describe("CV5 manage calendars", () => {
+  it("shows, hides and sets the default", () => {
+    const m = cal.slice(cal.indexOf("function ManageCalendars("), cal.indexOf("function useReconnect("));
+    expect(cal).toContain('<Button onClick={() => setManage(true)}>Calendars</Button>');
+    expect(m).toContain("r.main ? setShown({ calendarId: r.id, on: !r.on }) : setExtra({ calendarId: r.id, on: !r.on })");
+    expect(m).toContain("can: !a.disconnected && !!a.mine");
+    expect(m).toContain('setPref({ key: "calendar", value: { ...calPrefs, calendar: r.id } })');
+    expect(m).toContain("if (!r.writable)");
+    expect(cal).toContain('if (!ev && !calTouched && typeof prefCal === "string" && cals.some((c) => c.id === prefCal)) setCalendarId(prefCal);');
+  });
+});
