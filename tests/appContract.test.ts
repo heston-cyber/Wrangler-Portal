@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -43,7 +43,26 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "work:done": { kind: "mutation", args: { taskId: { type: "string" }, done: { type: "boolean" } } },
   "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
-  "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
+  "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE,
+    // Dec 19 (app thread): drawn notes and the owner's Shared switch.
+    drawing: { type: "any", optional: true }, drawFrame: { type: "number", optional: true }, shared: { type: "boolean", optional: true },
+    // Dec 19 (app thread): voice notes (the recording's storage id, words and pointers; notes.ts voiceArg).
+    voice: { type: "object", optional: true } } }, // its fields: VOICE below
+  // Dec 19 (app thread): voice notes: upload, transcribe, throw a draft away.
+  "notes:voiceUploadUrl": { kind: "mutation", args: { versionId: { type: "id:versions", optional: true }, share: SHARE } },
+  "notes:discardVoice": { kind: "mutation", args: { storageId: { type: "id:_storage" }, versionId: { type: "id:versions", optional: true }, share: SHARE } },
+  "transcribe:voiceWords": { kind: "action", args: { storageId: { type: "id:_storage" }, mime: { type: "string" }, versionId: { type: "id:versions", optional: true }, share: SHARE } },
+  // Dec 19 (app thread, W2): the account's settings (the phone tab bar's "createTap", and the rest).
+  "prefs:mine": { kind: "query", args: {} },
+  // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
+  "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
+  // Dec 19 (app thread): the client player's watch heartbeat (who watched what, and how much).
+  "views:beat": { kind: "mutation", args: { versionId: { type: "id:versions" }, session: { type: "string" }, watchedSec: { type: "number" }, posSec: { type: "number" }, lengthSec: { type: "number" }, share: SHARE } },
+  // Dec 19 (app thread): the Review screen's download, note status, replies and transcript.
+  "library:downloadLink": { kind: "action", args: { versionId: { type: "id:versions" }, share: SHARE } },
+  "notes:setStatus": { kind: "mutation", args: { noteId: { type: "id:notes" }, status: { type: "oneOf:open,done" } } },
+  "notes:reply": { kind: "mutation", args: { noteId: { type: "id:notes" }, text: { type: "string" }, share: SHARE } },
+  "transcripts:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
   "appHandoff:start": { kind: "mutation", args: {} },
   "appHandoff:endPages": { kind: "mutation", args: {} },
@@ -99,6 +118,12 @@ function accepts(f: FieldType, a: Arg): boolean {
   }
   return f.type === a.type;
 }
+
+/** Dec 19 (app thread): what the app puts in notes:create's voice (mobile voice notes): field, type, always sent. */
+const VOICE: Record<string, [string, boolean]> = {
+  storageId: ["id", true], mime: ["string", true], durationMs: ["number", true], language: ["string", false], played: ["boolean", true],
+  words: ["array", true], pointers: ["array", true],
+};
 
 describe("app contract", () => {
   for (const [name, want] of Object.entries(APP_CONTRACT)) {
@@ -168,5 +193,24 @@ describe("app contract", () => {
     const fields = (JSON.parse(f.exportArgs()) as { value: Record<string, Field> }).value;
     expect(accepts(fields.kind.fieldType, { type: "oneOf:frame,range,general,shout" })).toBe(false);
     expect(accepts(fields.versionId.fieldType, { type: "id:videos" })).toBe(false);
+  });
+});
+
+describe("app contract: voice notes", () => {
+  test("notes:create's voice takes what the app sends, and asks nothing more", async () => {
+    const f = (await load("notes:create"))!;
+    const voice = (JSON.parse(f.exportArgs()).value as Record<string, Field>).voice;
+    expect(voice?.optional).toBe(true);
+    expect(voice.fieldType.type).toBe("object");
+    const fields = voice.fieldType.value as Record<string, Field>;
+    for (const [k, [type, always]] of Object.entries(VOICE)) {
+      expect(fields[k]?.fieldType.type, `voice.${k}`).toBe(type);
+      if (!always) expect(fields[k].optional, `voice.${k} must stay optional`).toBe(true);
+    }
+    for (const [k, x] of Object.entries(fields)) expect(x.optional || k in VOICE, `voice.${k} is new and required: the app doesn't send it`).toBe(true);
+    const word = (fields.words.fieldType.value as FieldType).value as Record<string, Field>;
+    expect(Object.keys(word).sort()).toEqual(["e", "f", "s", "t"]);
+    const ptr = (fields.pointers.fieldType.value as FieldType).value as Record<string, Field>;
+    expect(Object.keys(ptr).sort()).toEqual(["f", "i", "s", "still", "word"]);
   });
 });
