@@ -14,6 +14,7 @@ import { sideWord, useSideSwitch } from "./SideSwitch";
 import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
+import { noteRecent } from "../lib/recent";
 import { useUploads } from "../lib/uploads";
 import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
@@ -1064,6 +1065,13 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
     const hit = el.type === "a" ? trail.find((c) => c.to === pr.href)
       : el.type === "span" && /\bhere\b/.test(pr.className ?? "") && typeof pr.children === "string" ? trail.find((c) => c.label === pr.children) : undefined;
     return hit ? [el, <CrumbMenu key={`cm:${hit.to}`} crumb={hit} />] : [el];
+  });
+  // M5 (C-040): the page's name (its last crumb) goes to this section's recents strip; checked after every render, since
+  // the name often arrives once the page's data loads. Owner only, kept in this browser.
+  useEffect(() => {
+    if (side !== "owner") return;
+    const here = ref.current?.querySelector(".crumbs .here")?.textContent?.trim();
+    if (here) noteRecent(window.location.pathname + window.location.search, here);
   });
   useEffect(() => {
     const bar = ref.current, main = bar?.parentElement, page = bar?.nextElementSibling as HTMLElement | null;

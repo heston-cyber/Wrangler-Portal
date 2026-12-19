@@ -2,6 +2,7 @@
 // (treatments, two-column scripts, interview questions, creative briefs: builder pages that are never signed) and
 // Brand kits (kits as creative work: any number, on their own or attached to a client, lead or project). Each thing
 // has a home chip (dashed "Not attached") with Move to… (homes.move), and a view-only Share link (D191).
+import { RecentStrip } from "../../ui/RecentStrip";
 import { useLinkWindow } from "../../lib/linkWindow";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
@@ -59,6 +60,7 @@ export function CreativeOverview() {
             </a>
           ))}
         </div>
+        <RecentStrip section="creative" />
         <div className="cr-two nl-two">
           <section aria-label="Recent work">
             <div className="nl-sechead"><b>Recent work</b>{o && o.counts.loose > 0 && <button type="button" className={`nl-pill${loose ? " on" : ""}`} aria-pressed={loose} onClick={() => setLoose(!loose)}>Not attached <span>{o.counts.loose}</span></button>}</div>

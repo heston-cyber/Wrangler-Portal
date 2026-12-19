@@ -12,6 +12,7 @@ import { useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { Tile } from "./Tile";
+import { RecentStrip } from "../../ui/RecentStrip";
 import { useUpload } from "../../shell/UploadDialog";
 import { NewClient } from "../review/Projects";
 import { ClientsTabs } from "../clients/ClientsPage";
@@ -82,6 +83,7 @@ export function ClientsOverview() {
             <Tile label="Follow-ups due" n={o.tiles.followUps} sub="this week" to="/clients/follow-ups" link="See follow-ups" />
             <Tile label="Testimonials" n={o.tiles.testimonials} sub="new, not read yet" to="/clients/testimonials" link="Open testimonials" />
           </Tiles>
+          <RecentStrip section="clients" />
           <div className="pov-cols">
             <div className="col">
               <section aria-label="Needs you">
@@ -142,6 +144,7 @@ export function ReviewOverview() {
             <Tile label="In progress" n={o.tiles.inProgress} sub={plural(o.tiles.inProgress, "project")} to="/projects" link="See projects" />
             <Tile label="Delivered" n={o.tiles.delivered} sub="this month" to="/projects" link="See delivered" />
           </Tiles>
+          <RecentStrip section="review" />
           <div className="pov-cols">
             <div className="col">
               <section aria-label="Notes to look at">
@@ -198,6 +201,7 @@ export function DocsOverview() {
             <Tile label="Drafts" n={o.tiles.drafts} sub="not sent yet" to="/sign/docs" link="Open drafts" />
             <Tile label="Templates" n={o.tiles.templates} sub="saved" to="/sign/templates" link="See templates" />
           </Tiles>
+          <RecentStrip section="sales" />
           <div className="pov-cols">
             <div className="col">
               <Card label="Waiting on signatures" head={<SectionHead label="Waiting on signatures" count={o.tiles.toSign || undefined} />}>
@@ -252,6 +256,7 @@ export function ProposalsOverview() {
             <Tile label="Drafts" n={o.tiles.drafts} sub="not sent yet" to="/proposals" link="Open drafts" />
             <Tile label="Declined" n={o.tiles.declined} sub="this year" to="/proposals" link="See it" />
           </Tiles>
+          <RecentStrip section="sales" />
           <div className="pov-cols">
             <div className="col">
               <Card label="Needs you" head={<SectionHead label="Needs you" count={o.needsTotal || undefined} />}>
@@ -306,6 +311,7 @@ export function VendorsOverview() {
             <Tile label="Invoices to pay" n={o.tiles.invoices} sub="from vendors" to="/vendors/payments" link="See invoices" />
             <Tile label="W-9 missing" n={o.tiles.w9} sub={plural(o.tiles.w9, "vendor")} to="/vendors" link="See who" />
           </Tiles>
+          <RecentStrip section="prepro" />
           <div className="pov-cols">
             <div className="col">
               <Card label="Needs you" head={<SectionHead label="Needs you" count={o.needsTotal || undefined} />}>
