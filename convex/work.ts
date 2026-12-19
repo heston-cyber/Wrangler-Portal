@@ -25,6 +25,7 @@ import { asVendor } from "./vendorPortal";
 import { myProjects } from "./projects";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { dropLinksOf } from "./lib/links";
+import { ITEM_EXTRAS, cleanExtras, type ItemExtras } from "./lib/todo";
 import { TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, isDay, prioOf } from "./lib/tasks";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -363,6 +364,8 @@ export const remove = mutation({
 async function clearTask(ctx: MutationCtx, t: Doc<"tasks">) {
   await dropLinksOf(ctx, "task", t._id);
   for (const c of await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.delete(c._id);
+  // C-056: a list inside the task stays, loose (in the task's project if it had one).
+  for (const l of await ctx.db.query("todoLists").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.patch(l._id, { taskId: undefined });
   for (const f of t.attachments ?? []) await deleteFile(ctx, f.storageId, t.businessId ?? null);
 }
 
@@ -509,12 +512,13 @@ export const lists = query({
   handler: async (ctx) => {
     await requireAll(ctx, "projects");
     const out = [];
-    for (const l of await ctx.db.query("todoLists").collect()) out.push({ _id: l._id, name: l.name, items: l.items, home: await homeChip(ctx, l), updatedAt: l.updatedAt });
+    for (const l of await ctx.db.query("todoLists").collect()) if (!l.completedAt) out.push({ _id: l._id, name: l.name, items: l.items, home: await homeChip(ctx, l), updatedAt: l.updatedAt });
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   },
 });
-const itemsArg = v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()) }));
-const cleanList = (items: Array<{ id: string; text: string; done: boolean; due?: string }>) => { if (items.length > 300) throw new ConvexError("A list holds up to 300 items."); return items.map((i) => ({ id: i.id.slice(0, 40), text: i.text.slice(0, 300), done: i.done, ...(i.due && isDay(i.due) ? { due: i.due } : {}) })); };
+// C-051..C-053 (Dec 19): an item's newer fields (made in the app) ride along unchanged when the website saves the list.
+const itemsArg = v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()), ...ITEM_EXTRAS }));
+const cleanList = (items: Array<{ id: string; text: string; done: boolean; due?: string } & ItemExtras>) => { if (items.length > 300) throw new ConvexError("A list holds up to 300 items."); return items.map((i) => ({ id: i.id.slice(0, 40), text: i.text.slice(0, 300), done: i.done, ...(i.due && isDay(i.due) ? { due: i.due } : {}), ...cleanExtras(i) })); };
 
 export const createList = mutation({
   args: { name: v.string(), home: homeArg },
