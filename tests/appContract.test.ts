@@ -11,6 +11,12 @@ type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
 const SHARE: Arg = { type: "share", optional: true };
 
+/** What the app's owner Search sheet reads from library.overview (Dec 19, app thread). */
+export const OWNER_SEARCH_FIELDS = {
+  projects: ["_id", "name", "jobNumber", "client", "updatedAt", "videoCount"],
+  videos: ["_id", "title", "projectId", "updatedAt", "lastOpenedAt"],
+};
+
 export const APP_CONTRACT: Record<string, Fn> = {
   // N1 (apps repo mobile/src/portal/api.ts, checked at portal 496e124)
   "users:me": { kind: "query", args: {} },
@@ -52,6 +58,8 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "projects:mine": { kind: "query", args: {} },
   "invoicePay:mine": { kind: "query", args: {} },
   "documents:mine": { kind: "query", args: {} },
+  // Dec 19 (app thread): the owner's Search sheet. Its fields are checked below (OWNER_SEARCH_FIELDS).
+  "library:overview": { kind: "query", args: {} },
   "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
   "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },
   "security:signInLocked": { kind: "mutation", args: { email: { type: "string" } } },
@@ -112,6 +120,18 @@ describe("app contract", () => {
       for (const [arg, x] of Object.entries(fields)) if (!x.optional) expect(want.args[arg] && !want.args[arg].optional, `${name} now requires "${arg}", which the apps don't send`).toBe(true);
     });
   }
+
+  test("library.overview still returns the fields the app's Search sheet reads", async () => {
+    const { world } = await import("./payHarness");
+    const w = await world();
+    await w.t.run(async (ctx) => { await ctx.db.insert("videos", { businessId: w.A, projectId: w.p, title: "Cut", createdAt: 0, updatedAt: 0 } as never); });
+    const { anyApi } = await import("convex/server");
+    const r = await w.heston.query(anyApi.library.overview, {}) as { projects: Record<string, unknown>[]; videos: Record<string, unknown>[] };
+    expect(r.projects.length).toBeGreaterThan(0);
+    expect(r.videos.length).toBeGreaterThan(0);
+    for (const p of r.projects) for (const k of OWNER_SEARCH_FIELDS.projects) expect(p, `library.overview projects lost "${k}"`).toHaveProperty(k);
+    for (const v of r.videos) for (const k of OWNER_SEARCH_FIELDS.videos) expect(v, `library.overview videos lost "${k}"`).toHaveProperty(k);
+  });
 
   test("appConfig.versions: 1.0.0 until set; a bad value is ignored", async () => {
     const f = (await load("appConfig:versions")) as unknown as { _handler: (ctx: unknown, a: unknown) => Promise<unknown> };
