@@ -58,11 +58,18 @@ export const callback = httpAction(async (_ctx, req) => {
 });
 
 type Tok = { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; reason?: string };
+/** Zoom refused the sign-in; `grant`: it was the refresh token it refused (Zoom's invalid_grant), not the app's keys. */
+class TokenRefused extends Error { constructor(m: string, readonly grant: boolean) { super(m); } }
+const basicAuth = () => `Basic ${btoa(`${zoomCreds().id}:${zoomCreds().secret}`)}`;
+const TIMEOUT = () => AbortSignal.timeout(10_000); // review M1: a slow Zoom can't outlast the refresh lease
 async function tokenRequest(params: Record<string, string>): Promise<Tok & { access_token: string; refresh_token: string }> {
-  const basic = btoa(`${zoomCreds().id}:${zoomCreds().secret}`);
-  const res = await fetch("https://zoom.us/oauth/token", { method: "POST", headers: { authorization: `Basic ${basic}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
+  const res = await fetch("https://zoom.us/oauth/token", { method: "POST", headers: { authorization: basicAuth(), "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params), signal: TIMEOUT() });
   const body = (await res.json().catch(() => ({}))) as Tok;
-  if (!res.ok || !body.access_token || !body.refresh_token) throw new Error(`Zoom sign-in failed: ${body.reason || body.error || res.status}`);
+  if (!res.ok || !body.access_token || !body.refresh_token) {
+    const m = `Zoom sign-in failed: ${String(body.reason || body.error || res.status).slice(0, 120)}`;
+    if (res.status >= 400 && res.status < 500) throw new TokenRefused(m, body.error === "invalid_grant");
+    throw new Error(m);
+  }
   return body as Tok & { access_token: string; refresh_token: string };
 }
 
@@ -76,7 +83,7 @@ export const finish = action({
     if (!ok) throw new ConvexError("That sign-in expired or was started by someone else. Press Connect Zoom again.");
     try {
       const tok = await tokenRequest({ grant_type: "authorization_code", code: code.slice(0, 600), redirect_uri: zoomRedirect() });
-      const u = await fetch("https://api.zoom.us/v2/users/me", { headers: { authorization: `Bearer ${tok.access_token}` } });
+      const u = await fetch("https://api.zoom.us/v2/users/me", { headers: { authorization: `Bearer ${tok.access_token}` }, signal: TIMEOUT() });
       const user = (await u.json().catch(() => ({}))) as { email?: string };
       const email = String(user.email ?? "").slice(0, 200) || "your Zoom account";
       await ctx.runMutation(internal.zoom.saveConnection, { email, refreshToken: tok.refresh_token, accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in ?? 3600) * 1000 });
@@ -110,10 +117,10 @@ export const disconnect = action({
     const ctx = forBusiness(raw, me.businessId);
     const z: Doc<"zoomConnections"> | null = await ctx.runQuery(internal.zoom.getConnection, {});
     if (!z) return null;
+    // Review L4: Zoom is told first (the token in the body, not the address); the portal forgets it either way.
+    try { await fetch("https://zoom.us/oauth/revoke", { method: "POST", headers: { authorization: basicAuth(), "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: z.refreshToken }), signal: TIMEOUT() }); }
+    catch { /* already gone, or Zoom is down: the token is forgotten here all the same */ }
     await ctx.runMutation(internal.zoom.removeConnection, {});
-    try {
-      await fetch(`https://zoom.us/oauth/revoke?${new URLSearchParams({ token: z.refreshToken })}`, { method: "POST", headers: { authorization: `Basic ${btoa(`${zoomCreds().id}:${zoomCreds().secret}`)}` } });
-    } catch { /* already gone */ }
     return null;
   },
 });
@@ -124,25 +131,47 @@ export const removeConnection = internalMutation({ args: {}, handler: async (ctx
 export const getConnection = internalQuery({ args: {}, handler: async (ctx) => { scoped(ctx); return await ctx.db.query("zoomConnections").first(); } });
 
 // ---------- the token (Zoom hands out a new refresh token each time: only one refresh may run at once) ----------
+// Review M1: the lease is taken and the tokens read in one step; only the lease holder saves, to the same row; a failed
+// refresh never writes tokens; a refused refresh token that was meanwhile replaced isn't taken as Zoom saying no.
 
 export class ZoomGone extends Error {}
+type Claim = { token: string } | { wait: true } | { lease: string; rowId: Id<"zoomConnections">; refreshToken: string } | { gone: true };
 export const claimRefresh = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<boolean> => {
+  args: { bad: v.optional(v.string()) },
+  handler: async (ctx, { bad }): Promise<Claim> => {
     scoped(ctx);
     const z = await ctx.db.query("zoomConnections").first();
-    if (!z || z.disconnectedAt) return false;
-    if ((z.refreshingUntil ?? 0) > Date.now()) return false;
-    await ctx.db.patch(z._id, { refreshingUntil: Date.now() + 30_000 });
-    return true;
+    if (!z || z.disconnectedAt) return { gone: true };
+    if (z.accessToken && z.accessToken !== bad && (z.accessExpiresAt ?? 0) > Date.now() + 120_000) return { token: z.accessToken };
+    if ((z.refreshingUntil ?? 0) > Date.now()) return { wait: true };
+    const lease = randomToken();
+    await ctx.db.patch(z._id, { refreshingUntil: Date.now() + 30_000, refreshLease: lease });
+    return { lease, rowId: z._id, refreshToken: z.refreshToken };
   },
 });
 export const saveTokens = internalMutation({
-  args: { refreshToken: v.string(), accessToken: v.string(), accessExpiresAt: v.number() },
-  handler: async (ctx, a) => {
+  args: { rowId: v.id("zoomConnections"), lease: v.string(), refreshToken: v.string(), accessToken: v.string(), accessExpiresAt: v.number() },
+  handler: async (ctx, { rowId, lease, ...t }): Promise<boolean> => {
     scoped(ctx);
-    const z = await ctx.db.query("zoomConnections").first();
-    if (z) await ctx.db.patch(z._id, { ...a, refreshingUntil: undefined, lastError: undefined });
+    const z = await ctx.db.get(rowId);
+    if (!z || z.refreshLease !== lease) return false; // reconnected or disconnected meanwhile: not this row's tokens
+    await ctx.db.patch(z._id, { ...t, refreshingUntil: undefined, refreshLease: undefined, lastError: undefined });
+    return true;
+  },
+});
+/** A refresh that didn't work: the lease goes. "gone": Zoom refused the very token this row still holds. */
+export const refreshFailed = internalMutation({
+  args: { rowId: v.id("zoomConnections"), lease: v.string(), used: v.string(), refused: v.boolean(), error: v.string() },
+  handler: async (ctx, a): Promise<"gone" | "retry"> => {
+    scoped(ctx);
+    const z = await ctx.db.get(a.rowId);
+    if (!z || z.refreshLease !== a.lease) return "retry";
+    if (a.refused && z.refreshToken === a.used) {
+      await ctx.db.patch(z._id, { disconnectedAt: z.disconnectedAt ?? Date.now(), accessToken: undefined, accessExpiresAt: undefined, refreshingUntil: undefined, refreshLease: undefined, lastError: a.error.slice(0, 300) });
+      return "gone";
+    }
+    await ctx.db.patch(z._id, { refreshingUntil: undefined, refreshLease: undefined, ...(a.refused ? {} : { lastError: a.error.slice(0, 300) }) });
+    return "retry";
   },
 });
 export const markGone = internalMutation({
@@ -150,29 +179,28 @@ export const markGone = internalMutation({
   handler: async (ctx, { error }) => {
     scoped(ctx);
     const z = await ctx.db.query("zoomConnections").first();
-    if (z) await ctx.db.patch(z._id, { disconnectedAt: z.disconnectedAt ?? Date.now(), accessToken: undefined, accessExpiresAt: undefined, refreshingUntil: undefined, lastError: error.slice(0, 300) });
+    if (z) await ctx.db.patch(z._id, { disconnectedAt: z.disconnectedAt ?? Date.now(), accessToken: undefined, accessExpiresAt: undefined, refreshingUntil: undefined, refreshLease: undefined, lastError: error.slice(0, 300) });
   },
 });
 type Runner = Pick<ActionCtx, "runQuery" | "runMutation">;
-async function zoomToken(ctx: Runner, fresh = false): Promise<string> {
-  for (let i = 0; i < 6; i++) {
-    const z: Doc<"zoomConnections"> | null = await ctx.runQuery(internal.zoom.getConnection, {});
-    if (!z || z.disconnectedAt) throw new ZoomGone("Zoom isn't connected.");
-    if (!fresh && z.accessToken && (z.accessExpiresAt ?? 0) > Date.now() + 120_000) return z.accessToken;
-    if (await ctx.runMutation(internal.zoom.claimRefresh, {})) {
-      let tok;
-      try { tok = await tokenRequest({ grant_type: "refresh_token", refresh_token: z.refreshToken }); }
-      catch (e) {
-        const m = String((e as Error).message);
-        if (/invalid|revoked|expired|unauthorized/i.test(m)) { await ctx.runMutation(internal.zoom.markGone, { error: m }); throw new ZoomGone(m); }
-        await ctx.runMutation(internal.zoom.saveTokens, { refreshToken: z.refreshToken, accessToken: z.accessToken ?? "", accessExpiresAt: 0 });
-        throw e;
-      }
-      await ctx.runMutation(internal.zoom.saveTokens, { refreshToken: tok.refresh_token, accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in ?? 3600) * 1000 });
-      return tok.access_token;
+/** `bad`: an access token Zoom just answered 401 to (a fresh one is needed). */
+async function zoomToken(ctx: Runner, bad?: string): Promise<string> {
+  for (let i = 0; i < 8; i++) {
+    const c: Claim = await ctx.runMutation(internal.zoom.claimRefresh, bad ? { bad } : {});
+    if ("gone" in c) throw new ZoomGone("Zoom isn't connected.");
+    if ("token" in c) return c.token;
+    if ("wait" in c) { await new Promise((r) => setTimeout(r, 1500)); continue; } // another job is refreshing: use what it saves
+    try {
+      const tok = await tokenRequest({ grant_type: "refresh_token", refresh_token: c.refreshToken });
+      if (await ctx.runMutation(internal.zoom.saveTokens, { rowId: c.rowId, lease: c.lease, refreshToken: tok.refresh_token, accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in ?? 3600) * 1000 })) return tok.access_token;
+      throw new ZoomGone("Zoom was disconnected meanwhile.");
+    } catch (e) {
+      if (e instanceof ZoomGone) throw e;
+      const refused = e instanceof TokenRefused && e.grant;
+      const r = await ctx.runMutation(internal.zoom.refreshFailed, { rowId: c.rowId, lease: c.lease, used: c.refreshToken, refused, error: String((e as Error).message) });
+      if (r === "gone") throw new ZoomGone(String((e as Error).message));
+      if (!refused) throw e; // Zoom down, or the app's keys refused: the connection stays as it was
     }
-    fresh = false; // another job is refreshing: use what it saves
-    await new Promise((r) => setTimeout(r, 1500));
   }
   throw new Error("Zoom is busy. Try again in a minute.");
 }
@@ -182,7 +210,7 @@ export async function zoom(ctx: Runner): Promise<ZoomCall> {
   let token = await zoomToken(ctx);
   let refreshed = false;
   const once = async (method: string, path: string, body?: unknown) => {
-    const r = await fetch(`https://api.zoom.us/v2${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(`https://api.zoom.us/v2${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: TIMEOUT() });
     const text = await r.text();
     let json: any = null;
     try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
@@ -190,7 +218,7 @@ export async function zoom(ctx: Runner): Promise<ZoomCall> {
   };
   return async (method, path, body) => {
     let r = await once(method, path, body);
-    if (r.status === 401 && !refreshed) { refreshed = true; token = await zoomToken(ctx, true); r = await once(method, path, body); }
+    if (r.status === 401 && !refreshed) { refreshed = true; token = await zoomToken(ctx, token); r = await once(method, path, body); }
     if (r.status === 401) { await ctx.runMutation(internal.zoom.markGone, { error: "Zoom refused the sign-in." }); throw new ZoomGone("401"); }
     return r;
   };
@@ -202,6 +230,6 @@ export function meetingTime(e: { title: string; date: string; start?: string; en
   const a = minutes(e.start), b = minutes(e.end);
   const duration = a !== null && b !== null && b > a ? b - a : 60;
   return a === null
-    ? { topic: e.title.slice(0, 200), type: 3, settings: { join_before_host: true } } // a meeting with no fixed time
+    ? { topic: e.title.slice(0, 200), type: 3 } // a meeting with no fixed time (review M3: Zoom's own join rules, no join before the host)
     : { topic: e.title.slice(0, 200), type: 2, start_time: `${e.date}T${e.start}:00`, timezone: TZ, duration };
 }

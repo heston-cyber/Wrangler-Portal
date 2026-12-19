@@ -10,6 +10,10 @@
 //   CF5 the sheet's other settings reach Google: description, reminders, busy/free, visibility, repeat (labels or an
 //       RRULE; a bad one is refused); read back from Google too
 //   CF6 prefs "calendar": the calendar's own settings, checked; the calls are in the app contract
+//   CF7 security review (Dec 19): M1 a refresh that loses the race neither disconnects nor writes an old token; L1 the
+//       app's keys refused doesn't disconnect; M2 only zoom.us links count; M3 no Zoom on repeating events, a meeting
+//       goes with its event deleted in Google, and is known again from the event; L5 Zoom down doesn't stop the Google
+//       write; L6 a Zoom line on someone else's event is left alone; L7 two pushes make one meeting
 // Google and Zoom are faked (fetch is stubbed). Nothing real is called.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -60,7 +64,7 @@ function fake() {
         if (e.conferenceData === null) { const { hangoutLink: _h, conferenceData: _c, ...rest } = e; return rest; }
         return e;
       };
-      if (method === "GET" && !id) return ok({ items: [...f.events.values()].filter((e) => e.status !== "cancelled"), nextSyncToken: `t${f.n}` });
+      if (method === "GET" && !id) return ok({ items: [...f.events.values()].filter((e) => q.get("syncToken") || e.status !== "cancelled"), nextSyncToken: `t${f.n}` }); // a sync-token read sends deletions too
       if (method === "POST") { const e = conf({ ...body, status: "confirmed", updated: new Date(Date.now() + f.n++).toISOString(), htmlLink: "https://calendar.google.com/x" }); f.events.set(e.id, e); return ok(e); }
       if (method === "PATCH") { const cur = f.events.get(id!); if (!cur) return ok({}, 404); const e = conf({ ...cur, ...body, updated: new Date(Date.now() + 1000 + f.n++).toISOString() }); f.events.set(id!, e); return ok(e); }
       if (method === "DELETE") { const cur = f.events.get(id!); if (cur) f.events.set(id!, { ...cur, status: "cancelled" }); return new Response(null, { status: 204 }); }
@@ -68,7 +72,7 @@ function fake() {
     // Zoom
     if (url === "https://zoom.us/oauth/token") {
       const p = new URLSearchParams(String(body));
-      if (String((init?.headers as Record<string, string>).authorization) !== `Basic ${btoa("zid:zsecret")}`) return ok({ reason: "Invalid client" }, 401);
+      if (String((init?.headers as Record<string, string>).authorization) !== `Basic ${btoa("zid:zsecret")}`) return ok({ reason: "Invalid client_id or client_secret", error: "invalid_client" }, 401);
       if (p.get("grant_type") === "refresh_token") {
         if (f.zoomRefreshFails || p.get("refresh_token") !== f.zoomRefresh) return ok({ reason: "Invalid Token!", error: "invalid_grant" }, 400);
         f.zoomRefresh = `zrt-${++f.zn + 1}`; // a new one every time; the old one stops working
@@ -77,7 +81,7 @@ function fake() {
       if (p.get("code") !== "zc1") return ok({ reason: "Invalid authorization code" }, 400);
       return ok({ access_token: "zat-0", refresh_token: f.zoomRefresh, expires_in: 3600 });
     }
-    if (url.startsWith("https://zoom.us/oauth/revoke")) { f.zoomRevoked.push(new URL(url).searchParams.get("token")!); return ok({ status: "success" }); }
+    if (url.startsWith("https://zoom.us/oauth/revoke")) { expect(new URL(url).search).toBe(""); f.zoomRevoked.push(new URLSearchParams(String(body)).get("token")!); return ok({ status: "success" }); }
     if (url.startsWith("https://api.zoom.us/v2/")) {
       if (!/^Bearer zat-/.test(String((init?.headers as Record<string, string>).authorization))) return ok({ message: "Invalid access token." }, 401);
       if (url === "https://api.zoom.us/v2/users/me") return ok({ email: "heston@wranglerproductions.com" });
@@ -290,5 +294,93 @@ describe("Calendar round: conferencing and the event sheet", () => {
     await expect(w.maya.mutation(api.prefs.set, { key: "calendar", value: good })).rejects.toThrow();
     const src = readFileSync("tests/appContract.test.ts", "utf8");
     for (const fn of ["calendarSync:create", "calendarSync:update", "calendarSync:remove", "prefs:set"]) expect(src).toContain(`"${fn}"`);
+  });
+
+  test("CF7 the security review's points", async () => {
+    const w = await world();
+    const f = fake();
+    await google(w);
+    await connectZoom(w);
+    const zrow = () => w.t.run(async (ctx) => (await ctx.db.query("zoomConnections").first())!) as Promise<any>;
+    // M1: a job holding an old lease (another job refreshed meanwhile) can't save, and a refused old token isn't "gone".
+    const z0 = await zrow();
+    await w.t.run(async (ctx) => { await ctx.db.patch(z0._id, { accessExpiresAt: 0 }); });
+    const asBiz = (fn: any, args: any) => w.t.mutation(fn, { ...args, asBusiness: w.A } as never);
+    const c1 = await asBiz(anyApi.zoom.claimRefresh, {}) as any;
+    expect(c1.lease).toBeTruthy();
+    expect(await asBiz(anyApi.zoom.claimRefresh, {})).toEqual({ wait: true });
+    await w.t.run(async (ctx) => { await ctx.db.patch(z0._id, { refreshToken: "zrt-newer", refreshLease: "someone-else" }); });
+    expect(await asBiz(anyApi.zoom.saveTokens, { rowId: c1.rowId, lease: c1.lease, refreshToken: "zrt-old", accessToken: "zat-x", accessExpiresAt: 1 })).toBe(false);
+    await w.t.run(async (ctx) => { await ctx.db.patch(z0._id, { refreshLease: c1.lease }); });
+    expect(await asBiz(anyApi.zoom.refreshFailed, { rowId: c1.rowId, lease: c1.lease, used: c1.refreshToken, refused: true, error: "Invalid Token!" })).toBe("retry");
+    expect((await zrow()).disconnectedAt).toBeUndefined();
+    expect((await zrow()).refreshToken).toBe("zrt-newer");
+    await w.t.run(async (ctx) => { await ctx.db.patch(z0._id, { refreshToken: f.zoomRefresh, refreshingUntil: undefined, refreshLease: undefined, accessExpiresAt: 0 }); });
+    // L1: the app's keys refused (a wrong secret) leaves the connection as it was.
+    process.env.ZOOM_CLIENT_SECRET = "wrong";
+    const e1 = await w.heston.mutation(api.calendarSync.create, ev({ conference: "zoom", title: "Keys" }));
+    await settle(w);
+    expect((await zrow()).disconnectedAt).toBeUndefined();
+    expect((await row(w, e1)).pushError).toMatch(/Zoom/);
+    process.env.ZOOM_CLIENT_SECRET = "zsecret";
+    // M2: only zoom.us itself.
+    for (const bad of ["https://login-zoom.us/j/1", "https://evilzoom.us/j/1", "http://zoom.us/j/1", "https://zoom.us.evil.example/j/1"]) expect(zoomIn(`Join Zoom meeting: ${bad}`), bad).toBeUndefined();
+    expect(zoomIn("Join Zoom meeting: https://us06web.zoom.us/j/9")).toBe("https://us06web.zoom.us/j/9");
+    // M3: no Zoom on a repeating event.
+    await expect(w.heston.mutation(api.calendarSync.create, ev({ conference: "zoom", repeat: "Every week" }))).rejects.toThrow(/repeating event can have Google Meet/);
+    // L7: two pushes for one new event make one meeting.
+    const before = f.meetings.size;
+    const id = await w.heston.mutation(api.calendarSync.create, ev({ conference: "zoom", title: "Twice" }));
+    await w.t.action(anyApi.calendarSync.push, { eventId: id, asBusiness: w.A } as never);
+    await w.t.action(anyApi.calendarSync.push, { eventId: id, asBusiness: w.A } as never);
+    await settle(w);
+    expect(f.meetings.size).toBe(before + 1);
+    const r = await row(w, id);
+    const post = f.writes().filter((c) => c.method === "POST").at(-1)!;
+    expect(post.body.extendedProperties.private.portalZoom).toBe(r.zoom.id);
+    // M3: deleted in Google, its meeting goes too.
+    f.events.set(r.googleId, { ...f.events.get(r.googleId), status: "cancelled", updated: new Date(Date.now() + 300_000).toISOString() });
+    await w.heston.action(api.calendarSync.syncNow, {});
+    await settle(w);
+    expect(f.meetings.has(r.zoom.id)).toBe(false);
+    // L6: a Zoom line on an event the portal doesn't keep Zoom for is left as it is when edited here.
+    f.events.set("gz1", { id: "gz1", status: "confirmed", summary: "Their Zoom", start: { dateTime: `${day(2)}T09:00:00-06:00` }, end: { dateTime: `${day(2)}T09:30:00-06:00` }, updated: new Date(Date.now() + 400_000).toISOString(), description: "Join Zoom meeting: https://zoom.us/j/555" });
+    await w.heston.action(api.calendarSync.syncNow, {});
+    await settle(w);
+    const theirs = ((await w.heston.query(api.calendarSync.range, { from: day(-1), to: day(10) })).events as any[]).find((e) => e.title === "Their Zoom");
+    expect(theirs.conference).toEqual({ kind: "zoom", url: "https://zoom.us/j/555" });
+    await w.heston.mutation(api.calendarSync.update, { eventId: theirs._id, ...ev({ title: "Their Zoom", date: day(2), endDate: day(2), start: "09:00", end: "09:30", reminders: [5] }), notify: false });
+    await settle(w);
+    expect(f.writes().filter((c) => c.method === "PATCH").at(-1)!.body.description).toBe("Join Zoom meeting: https://zoom.us/j/555");
+    // L5: Zoom gone, a Zoom event still moves in Google, with the Zoom problem shown on it.
+    const moving = await w.heston.mutation(api.calendarSync.create, ev({ conference: "zoom", title: "Mover" }));
+    await settle(w);
+    f.zoomRefreshFails = true;
+    await w.t.run(async (ctx) => { await ctx.db.patch(z0._id, { accessExpiresAt: 0 }); });
+    await w.heston.mutation(api.calendarSync.update, { eventId: moving, ...ev({ title: "Mover", start: "16:00", end: "16:30" }), notify: false });
+    await settle(w);
+    const mv = await row(w, moving);
+    expect(f.events.get(mv.googleId).start.dateTime).toContain("T16:00");
+    expect(mv.pushError).toMatch(/Zoom is disconnected/);
+    expect(mv.pending).toBeUndefined();
+  });
+  test("CF8 (L11) Zoom's inside calls refuse to run without saying whose business", async () => {
+    const w = await world();
+    fake();
+    await google(w);
+    await connectZoom(w);
+    const ev = await w.t.run(async (ctx) => (await ctx.db.query("calendarEvents").first())?._id ?? null);
+    for (const [fn, args] of [
+      [anyApi.zoom.getConnection, {}],
+    ] as const) await expect(w.t.query(fn as any, args)).rejects.toThrow(/without a business|one business at a time/);
+    for (const [fn, args] of [
+      [anyApi.zoom.claimRefresh, {}],
+      [anyApi.zoom.removeConnection, {}],
+      [anyApi.zoom.markGone, { error: "x" }],
+    ] as const) await expect(w.t.mutation(fn as any, args)).rejects.toThrow(/without a business|one business at a time/);
+    if (ev) await expect(w.t.mutation(anyApi.calendarSync.setZoom as any, { id: ev })).rejects.toThrow(/without a business|one business at a time/);
+    // The connection is still there and untouched.
+    const z = await w.t.run(async (ctx) => (await ctx.db.query("zoomConnections").first())!) as any;
+    expect(z.disconnectedAt).toBeUndefined();
   });
 });

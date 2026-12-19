@@ -12,6 +12,11 @@ import { SetHead } from "./Frame";
 
 type Cal = { id: string; name: string; primary: boolean };
 
+// The reason in the address comes from outside (anyone can make the link), so only fixed wording is shown.
+function backReason(r: string | null): string {
+  return r === "access_denied" || r === "declined" ? "you said no on the sign-in page." : "please try again.";
+}
+
 export function CalendarSettings({ show }: { show: (m: string) => void }) {
   return <><GoogleCalendar show={show} /><ZoomCard show={show} /></>;
 }
@@ -39,7 +44,7 @@ function GoogleCalendar({ show }: { show: (m: string) => void }) {
     if (!code && !r) return;
     said.current = true;
     history.replaceState(null, "", "/settings/calendar");
-    if (r) { show(`Google Calendar didn't connect: ${q.get("reason") ?? "try again"}`); return; }
+    if (r) { show(`Google Calendar didn't connect: ${backReason(q.get("reason"))}`); return; }
     setBusy("connect");
     finish({ code: code!, state: state ?? "" }).then(() => show("Google Calendar is connected. Pick the calendar shoots go on."), (e) => setErr(errText(e))).finally(() => setBusy(null));
   }, [search, show, finish]);
@@ -118,7 +123,7 @@ function ZoomCard({ show }: { show: (m: string) => void }) {
     if (!code && !r) return;
     said.current = true;
     history.replaceState(null, "", "/settings/calendar");
-    if (r) { show(`Zoom didn't connect: ${q.get("reason") ?? "try again"}`); return; }
+    if (r) { show(`Zoom didn't connect: ${backReason(q.get("reason"))}`); return; }
     setBusy("connect");
     finish({ code: code!, state: state ?? "" }).then(() => show("Zoom is connected. New events can have a Zoom meeting."), (e) => setErr(errText(e))).finally(() => setBusy(null));
   }, [search, show, finish]);

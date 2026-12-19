@@ -1562,6 +1562,7 @@ export default defineSchema({
     accessToken: v.optional(v.string()),
     accessExpiresAt: v.optional(v.number()),
     refreshingUntil: v.optional(v.number()),
+    refreshLease: v.optional(v.string()),     // review M1: whose refresh it is (only that job saves)
     lastError: v.optional(v.string()),
     connectedAt: v.number(),
     disconnectedAt: v.optional(v.number()),
@@ -1608,6 +1609,7 @@ export default defineSchema({
     confDirty: v.optional(v.boolean()),
     meet: v.optional(v.string()),
     zoom: v.optional(v.object({ id: v.string(), url: v.string() })),
+    zoomMaking: v.optional(v.number()),       // review L7: a push is making its Zoom meeting (others wait)
     // The event sheet's other settings (Dec 19 calendar round): Google's description, repeat rule (the series: rows
     // Google sends back are its occurrences), reminder minutes, shown as free, visibility; extrasDirty: send them.
     description: v.optional(v.string()),

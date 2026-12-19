@@ -33,7 +33,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
-import { ZoomGone, meetingTime, zoom } from "./zoom";
+import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
 import { ID_OK, addDays, dateEventId, fromGoogle, isDay, isTime, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -243,7 +243,7 @@ const REPEATS: Record<string, string> = { "every day": "FREQ=DAILY", "every week
 /** "Every week" or an RRULE → the rule Google gets ("" = no repeat). */
 export function ruleOf(repeat: string): string {
   const t = repeat.trim();
-  if (t.toLowerCase() in REPEATS) return REPEATS[t.toLowerCase()];
+  if (Object.prototype.hasOwnProperty.call(REPEATS, t.toLowerCase())) return REPEATS[t.toLowerCase()];
   const r = t.replace(/^RRULE:/i, "").toUpperCase();
   if (r.length > 200 || !/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;(INTERVAL=\d{1,3}|COUNT=\d{1,3}|UNTIL=\d{8}(T\d{6}Z?)?|BYDAY=(-?\d?(MO|TU|WE|TH|FR|SA|SU),?){1,7}|BYMONTHDAY=-?\d{1,2}|BYMONTH=\d{1,2}|WKST=(MO|SU)))*$/.test(r)) throw new ConvexError("That repeat isn't one the calendar understands.");
   return r;
@@ -262,6 +262,9 @@ async function cleanExtras(ctx: MutationCtx, a: Extras) {
   if (a.visibility !== undefined) out.visibility = a.visibility === "default" ? undefined : a.visibility;
   return out;
 }
+// Review M3: a repeating event's occurrences come back from Google one by one, so a Zoom meeting for the whole series
+// couldn't be kept in step or deleted with it. Google Meet follows the series by itself.
+const NO_ZOOM_REPEAT = "A repeating event can have Google Meet. Zoom is for single events for now.";
 /** C-047: Zoom only when this business has connected its Zoom account (and it still lets the portal in). */
 async function confFor(ctx: MutationCtx, c: Extras["conference"]): Promise<"meet" | "zoom" | undefined> {
   if (c === "zoom") {
@@ -335,6 +338,7 @@ export const create = mutation({
     if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
     const e = await cleanEvent(ctx, a);
     const x = defined(await cleanExtras(ctx, a));
+    if (x.conf === "zoom" && x.rrule) throw new ConvexError(NO_ZOOM_REPEAT);
     const now = Date.now();
     const id = await ctx.db.insert("calendarEvents", {
       ...x, ...(x.conf ? { confDirty: true } : {}),
@@ -360,6 +364,8 @@ export const update = mutation({
     const guestsDirty = JSON.stringify(r.guests.map((g) => g.email).sort()) !== JSON.stringify([...e.guests].sort());
     const x = await cleanExtras(ctx, a);
     if (r.recurring) delete x.rrule; // one occurrence of a repeating event: its repeat is the series's, not changed here
+    const conf = "conf" in x ? x.conf : r.conf, rrule = "rrule" in x ? x.rrule : r.rrule;
+    if (conf === "zoom" && (conf !== r.conf || rrule !== r.rrule) && (rrule || r.recurring)) throw new ConvexError(NO_ZOOM_REPEAT);
     const extrasDirty = (Object.keys(x) as Array<keyof typeof x>).some((k) => JSON.stringify(x[k] ?? null) !== JSON.stringify(r[k] ?? null));
     const now = Date.now();
     await ctx.db.patch(r._id, {
@@ -863,6 +869,7 @@ export const apply = internalMutation({
       if (it.status === "cancelled") {
         if (!row) continue;
         if (row.pending && row.pending !== "delete" && (row.pendingAt ?? 0) > up && up) continue; // edited here after: the write finds it gone
+        if (row.zoom && !row.recurring && !row.readOnly) await ctx.scheduler.runAfter(0, internal.calendarSync.dropZoomMeeting, { meetingId: row.zoom.id }); // review M3
         await ctx.db.delete(row._id); // an edit date comes back with the next pushDates (portal → Google only)
         continue;
       }
@@ -886,7 +893,8 @@ export const apply = internalMutation({
       const g = { title: it.summary?.trim() || "(No title)", location: it.location?.trim() || undefined, date: span.date, endDate: span.endDate, start: span.start, end: span.end, guests };
       const meta = {
         recurring: it.recurring || undefined, readOnly: foreign || !writableCal || (it.mine === false && !it.canEdit) || undefined, htmlLink: it.htmlLink, gUpdated: up, syncedAt: now, ...seen,
-        description: it.description || undefined, meet: it.meet, free: it.free, visibility: it.visibility === "public" || it.visibility === "private" ? (it.visibility as "public" | "private") : undefined, reminders: it.reminders,
+        description: it.description || undefined, meet: it.meet,
+        ...(it.priv?.portalZoom && zoomIn(it.description) ? { zoom: { id: it.priv.portalZoom.slice(0, 20), url: zoomIn(it.description)! }, conf: "zoom" as const } : {}), free: it.free, visibility: it.visibility === "public" || it.visibility === "private" ? (it.visibility as "public" | "private") : undefined, reminders: it.reminders,
       };
       if (row) {
         if (up <= row.gUpdated) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
@@ -1001,38 +1009,77 @@ export function withZoom(description: string | undefined, url: string | undefine
   return url ? `${base}${base ? "\n\n" : ""}Join Zoom meeting: ${url}` : base;
 }
 /** The Zoom link written in a description (events read back from Google). */
-export const zoomIn = (description?: string) => /Join Zoom meeting: (https:\/\/[\w.-]*zoom\.us\/\S+)\s*$/.exec(description ?? "")?.[1];
+export const zoomIn = (description?: string) => { const u = /Join Zoom meeting: (\S+)\s*$/.exec(description ?? "")?.[1]; return zoomOk(u) ? u : undefined; }; // review M2: zoom.us itself only
 const zoomOk = (u: unknown): u is string => typeof u === "string" && /^https:\/\/([\w-]+\.)*zoom\.us\/\S+$/.test(u) && u.length <= 300;
-/** Makes, moves or takes off the event's Zoom meeting, as its row says; returns the link it should carry now. */
-async function zoomFor(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, row: Row): Promise<string | undefined> {
+/** What zoomFor did: the meeting the event should carry now; touched: the event's Zoom changed or is Zoom's; error:
+ *  Zoom couldn't be reached (review L5: the Google write still goes, with this as its error). */
+type ZoomNow = { id?: string; url?: string; touched: boolean; error?: string };
+/** Makes, moves or takes off the event's Zoom meeting, as its row says. */
+async function zoomFor(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, row: Row): Promise<ZoomNow> {
   const keep = row.conf === "zoom" && row.pending !== "delete";
+  const own = !row.recurring && !row.readOnly; // an occurrence's meeting is the series's; a read-only event's isn't ours
   if (!keep) {
-    if (row.zoom) {
-      try { const z = await zoom(ctx); const d = await z("DELETE", `/meetings/${encodeURIComponent(row.zoom.id)}`); if (d.status >= 300 && d.status !== 404) throw new Error(`Zoom: ${d.status}`); }
+    if (!row.zoom) return { touched: false };
+    if (own) {
+      try { const z = await zoom(ctx); const d = await z("DELETE", `/meetings/${encodeURIComponent(row.zoom.id)}`); if (d.status >= 300 && d.status !== 404) throw new Error(`Zoom didn't delete the meeting (${d.status}).`); }
       catch (e) { if (!(e instanceof ZoomGone)) throw e; } // disconnected: the meeting stays on that Zoom account
-      await ctx.runMutation(internal.calendarSync.setZoom, { eventId: row._id });
     }
-    return undefined;
+    await ctx.runMutation(internal.calendarSync.setZoom, { eventId: row._id });
+    return { touched: true };
   }
-  const z = await zoom(ctx);
-  const when = meetingTime({ ...row, start: row.rrule ? undefined : row.start, end: row.rrule ? undefined : row.end }); // a repeating event gets a meeting with no fixed time
+  let z: ZoomCall;
+  try { z = await zoom(ctx); }
+  catch (e) { if (e instanceof ZoomGone) return { id: row.zoom?.id, url: row.zoom?.url, touched: true, error: "Zoom is disconnected. Reconnect Zoom in Settings › Calendar." }; throw e; }
+  const when = meetingTime(row);
   if (!row.zoom) {
+    // Review L7: one push makes the meeting; another one for the same event waits for it.
+    for (let i = 0; i < 10; i++) {
+      const c: { zoom?: { id: string; url: string }; mine?: boolean } = await ctx.runMutation(internal.calendarSync.startZoom, { eventId: row._id });
+      if (c.zoom) return { ...c.zoom, touched: true };
+      if (c.mine) break;
+      await new Promise((r) => setTimeout(r, 1000));
+      if (i === 9) throw new Error("Zoom is still making the meeting. Try again in a minute.");
+    }
     const m = await z("POST", "/users/me/meetings", when);
-    if (m.status >= 300 || !zoomOk(m.json?.join_url) || m.json?.id === undefined) throw new Error(`Zoom didn't make the meeting (${m.status}).`);
-    const made = { id: String(m.json.id).slice(0, 40), url: m.json.join_url as string };
+    if (m.status >= 300 || !zoomOk(m.json?.join_url) || m.json?.id === undefined || !/^\d{1,20}$/.test(String(m.json.id))) {
+      await ctx.runMutation(internal.calendarSync.setZoom, { eventId: row._id, keep: true });
+      throw new Error(`Zoom didn't make the meeting (${m.status}).`);
+    }
+    const made = { id: String(m.json.id), url: m.json.join_url as string };
     await ctx.runMutation(internal.calendarSync.setZoom, { eventId: row._id, zoom: made });
-    return made.url;
+    return { ...made, touched: true };
   }
-  if (row.pending === "update") {
+  if (row.pending === "update" && own) {
     const m = await z("PATCH", `/meetings/${encodeURIComponent(row.zoom.id)}`, when);
     if (m.status === 404) { await ctx.runMutation(internal.calendarSync.setZoom, { eventId: row._id }); return await zoomFor(ctx, { ...row, zoom: undefined }); } // deleted in Zoom: a new one
     if (m.status >= 300) throw new Error(`Zoom didn't move the meeting (${m.status}).`);
   }
-  return row.zoom.url;
+  return { ...row.zoom, touched: true };
 }
+/** Review L7: whether this push makes the meeting (mine), or it's made already (zoom), or another push is making it. */
+export const startZoom = internalMutation({
+  args: { eventId: v.id("calendarEvents") },
+  handler: async (ctx, { eventId }): Promise<{ zoom?: { id: string; url: string }; mine?: boolean }> => {
+    bizOf(ctx);
+    const r = await ctx.db.get(eventId);
+    if (!r) return { mine: false };
+    if (r.zoom) return { zoom: r.zoom };
+    if ((r.zoomMaking ?? 0) > Date.now() - 30_000) return {};
+    await ctx.db.patch(r._id, { zoomMaking: Date.now() });
+    return { mine: true };
+  },
+});
+/** Review M3: a meeting whose event was deleted in Google goes too. */
+export const dropZoomMeeting = internalAction({
+  args: { meetingId: v.string() },
+  handler: async (ctx, { meetingId }) => {
+    scopedAction(ctx);
+    try { const z = await zoom(ctx); await z("DELETE", `/meetings/${encodeURIComponent(meetingId)}`); } catch { /* disconnected or gone: nothing to do */ }
+  },
+});
 export const setZoom = internalMutation({
-  args: { eventId: v.id("calendarEvents"), zoom: v.optional(v.object({ id: v.string(), url: v.string() })) },
-  handler: async (ctx, { eventId, zoom: z }) => { bizOf(ctx); const r = await ctx.db.get(eventId); if (r) await ctx.db.patch(r._id, { zoom: z }); },
+  args: { eventId: v.id("calendarEvents"), zoom: v.optional(v.object({ id: v.string(), url: v.string() })), keep: v.optional(v.boolean()) },
+  handler: async (ctx, { eventId, zoom: z, keep }) => { bizOf(ctx); const r = await ctx.db.get(eventId); if (r) await ctx.db.patch(r._id, { ...(keep ? {} : { zoom: z }), zoomMaking: undefined }); },
 });
 
 export const rowFor = internalQuery({ args: { eventId: v.id("calendarEvents") }, handler: async (ctx, { eventId }) => { bizOf(ctx); return await ctx.db.get(eventId); } });
@@ -1053,7 +1100,7 @@ export const push = internalAction({
       const confSend = !!row.confDirty && (row.conf === "meet" || !!row.meet); // a Meet asked for, or one to take off
       const path = (id?: string) => `/calendars/${encodeURIComponent(row.calendarId)}/events${id ? `/${encodeURIComponent(id)}` : ""}?sendUpdates=${row.sendUpdates ?? "none"}${confSend ? "&conferenceDataVersion=1" : ""}`;
       // C-047: the Zoom meeting first (made, moved with the event, or taken off), so its link can go in the description.
-      const zoomUrl = await zoomFor(ctx, row);
+      const zr = await zoomFor(ctx, row);
       if (row.pending === "delete") {
         const d = await call("DELETE", path(row.googleId));
         if (d.status >= 300 && d.status !== 404 && d.status !== 410) throw new Error(`${d.status}: ${d.json?.error?.message ?? ""}`);
@@ -1063,7 +1110,8 @@ export const push = internalAction({
       const body: Record<string, unknown> = { summary: row.title, location: row.location ?? "", ...toGoogle(row), status: "confirmed" };
       if (row.guestsDirty || row.pending === "create") body.attendees = row.guests.map((g) => ({ email: g.email }));
       // The event sheet's settings (Dec 19), sent when made or changed in the portal; Google's own stay otherwise.
-      if (row.pending === "create" || row.extrasDirty || row.confDirty) body.description = withZoom(row.description, zoomUrl);
+      // Review L6: the Zoom line is only touched on events whose Zoom the portal keeps.
+      if (row.pending === "create" || row.extrasDirty || row.confDirty) body.description = zr.touched ? withZoom(row.description, zr.url) : row.description ?? "";
       if (row.pending === "create" || row.extrasDirty) {
         body.reminders = row.reminders ? { useDefault: false, overrides: row.reminders.map((minutes) => ({ method: "popup", minutes })) } : { useDefault: true };
         body.transparency = row.free ? "transparent" : "opaque";
@@ -1077,11 +1125,13 @@ export const push = internalAction({
         if (row.projectId) priv.portalLinkProject = String(row.projectId);
         body.extendedProperties = { private: priv };
       }
+      // Review M3: the meeting's id rides on the event, so a copy read back later (a reconnect) still knows its meeting.
+      if (zr.touched && (row.confDirty || row.pending === "create")) body.extendedProperties = { private: { ...((body.extendedProperties as { private?: object } | undefined)?.private ?? {}), portalZoom: zr.id ?? "" } };
       let w = row.pending === "create" ? await call("POST", path(), { ...body, id: row.googleId }) : await call("PATCH", path(row.googleId), body);
       if (w.status === 409) w = await call("PATCH", path(row.googleId), body); // a retried create: it's there already
       if (row.pending !== "create" && (w.status === 404 || w.status === 410)) { await ctx.runMutation(internal.calendarSync.gone, { eventId }); return "gone"; } // deleted in Google first
       if (w.status >= 300 || !w.json?.id) throw new Error(`${w.status}: ${w.json?.error?.message ?? w.text.slice(0, 120)}`);
-      await ctx.runMutation(internal.calendarSync.pushed, { eventId, pendingAt: row.pendingAt ?? 0, updated: updatedMs(w.json.updated) || Date.now(), htmlLink: typeof w.json.htmlLink === "string" ? w.json.htmlLink : undefined, meet: meetOf(w.json) ?? (row.conf === "meet" ? undefined : ""), confSent: row.conf ?? "none" });
+      await ctx.runMutation(internal.calendarSync.pushed, { eventId, pendingAt: row.pendingAt ?? 0, updated: updatedMs(w.json.updated) || Date.now(), htmlLink: typeof w.json.htmlLink === "string" ? w.json.htmlLink : undefined, meet: meetOf(w.json) ?? (row.conf === "meet" ? undefined : ""), ...(zr.error && !zr.url ? {} : { confSent: row.conf ?? "none" }), ...(zr.error ? { note: zr.error } : {}) });
       return "written";
     } catch (e) {
       await ctx.runMutation(internal.calendarSync.pushFailed, { eventId, pendingAt: r.pendingAt ?? 0, error: e instanceof Disconnected ? "Google Calendar is disconnected." : e instanceof ZoomGone ? "Zoom is disconnected. Reconnect Zoom in Settings › Calendar." : String((e as Error).message).slice(0, 200) });
@@ -1100,7 +1150,7 @@ export const renewId = internalMutation({
   },
 });
 export const pushed = internalMutation({
-  args: { eventId: v.id("calendarEvents"), pendingAt: v.number(), updated: v.number(), htmlLink: v.optional(v.string()), meet: v.optional(v.string()), confSent: v.optional(v.string()) },
+  args: { eventId: v.id("calendarEvents"), pendingAt: v.number(), updated: v.number(), htmlLink: v.optional(v.string()), meet: v.optional(v.string()), confSent: v.optional(v.string()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
     bizOf(ctx);
     const r = await ctx.db.get(a.eventId);
@@ -1114,7 +1164,7 @@ export const pushed = internalMutation({
       await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
       return;
     }
-    await ctx.db.patch(r._id, { gUpdated: Math.max(r.gUpdated, a.updated), syncedAt: Date.now(), pushError: undefined, ...conf, ...(a.htmlLink ? { htmlLink: a.htmlLink } : {}), ...(same ? { pending: undefined, pendingAt: undefined, guestsDirty: undefined, extrasDirty: undefined, base: undefined } : r.pending === "create" ? { pending: "update" as const, base: undefined } : {}) }); // (what Google has isn't known here: a later Google change simply wins)
+    await ctx.db.patch(r._id, { gUpdated: Math.max(r.gUpdated, a.updated), syncedAt: Date.now(), pushError: a.note, ...conf, ...(a.htmlLink ? { htmlLink: a.htmlLink } : {}), ...(same ? { pending: undefined, pendingAt: undefined, guestsDirty: undefined, extrasDirty: undefined, base: undefined } : r.pending === "create" ? { pending: "update" as const, base: undefined } : {}) }); // (what Google has isn't known here: a later Google change simply wins)
   },
 });
 export const pushFailed = internalMutation({
