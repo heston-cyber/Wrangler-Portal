@@ -1,5 +1,6 @@
 // Projects, videos and versions: what the home page and the video page read.
 import { dropLinksOf, dropLinksOn } from "./lib/links";
+import { dropBoardOf } from "./lib/board";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
@@ -668,6 +669,7 @@ async function removeProject(ctx: MutationCtx, projectId: Id<"projects">, stills
   const videos = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect();
   for (const vid of videos) await removeVideo(ctx, vid._id, stills, guids);
   await dropLinksOn(ctx, projectId); // D248: and what was linked to a deleted project is no longer linked to it
+  await dropBoardOf(ctx, projectId); // C-057: its board and the board's Activity (its tasks stay, as before)
   await ctx.db.delete(projectId);
   return videos.length;
 }

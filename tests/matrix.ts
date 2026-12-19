@@ -141,6 +141,12 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // C-058 (Dec 19): the calendars manager (added Google and Apple accounts)
     "calendarAccounts.list": {}, "calendarAccounts.addGoogle": {}, "calendarAccounts.addApple": { appleId: "pat@x.example", appPassword: "abcd-efgh-ijkl-mnop" },
     "calendarAccounts.setCalendar": { calendarId: "acct:nope:cal", on: false }, "calendarAccounts.setShare": { accountId: "nope", team: true }, "calendarAccounts.remove": { accountId: "nope" },
+    // C-057 (Dec 19): a project's board (boards.ts)
+    "boards.get": { projectId: ids.projectId }, "boards.item": { taskId: ids.taskId }, "boards.people": {}, "boards.activity": { projectId: ids.projectId }, "boards.exportRows": { projectId: ids.projectId },
+    "boards.addGroup": { projectId: ids.projectId, name: "G" }, "boards.updateGroup": { projectId: ids.projectId, groupId: "main", name: "G" }, "boards.moveGroup": { projectId: ids.projectId, groupId: "main", before: null },
+    "boards.removeGroup": { projectId: ids.projectId, groupId: "nope" }, "boards.addColumn": { projectId: ids.projectId, kind: "text" }, "boards.updateColumn": { projectId: ids.projectId, columnId: "status", name: "S" },
+    "boards.moveColumn": { projectId: ids.projectId, columnId: "status", before: null }, "boards.removeColumn": { projectId: ids.projectId, columnId: "nope" },
+    "boards.addItem": { projectId: ids.projectId, name: "I" }, "boards.moveItem": { taskId: ids.taskId, before: null }, "boards.setCell": { taskId: ids.taskId, columnId: "date", value: null },
     // C-051..C-056 (Dec 19): the app's to-do lists (on the same rows as work.lists)
     "lists.mine": {}, "lists.get": { listId: ids.todoListId }, "lists.smart": { kind: "all" }, "lists.forTask": { taskId: ids.taskId }, "lists.templates": {},
     "lists.create": { name: "L" }, "lists.update": { listId: ids.todoListId, color: 3 }, "lists.complete": { listId: ids.todoListId }, "lists.restore": { listId: ids.todoListId }, "lists.remove": { listId: "nope" },

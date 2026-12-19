@@ -208,6 +208,27 @@ describe("Delete my account", () => {
     expect(after.bell.map((b) => [b.userId === u, b.title])).toEqual([[false, "Ed Editor (team member) deleted their portal account."]]);
   });
 
+  test("AD-T13 (C-057) a team member leaves every People cell on a board; the board's Activity keeps names, never their email", async () => {
+    const w = await world();
+    stub();
+    const { sub, task, ev } = await w.t.run(async (ctx) => {
+      const u = await ctx.db.insert("users", { email: "ed@wrangler.example", role: "team" } as never); // no name of their own
+      await ctx.db.insert("memberships", { businessId: w.A, email: "ed@wrangler.example", userId: u, role: "team", teamRole: "editor", createdAt: 0 });
+      const task = await ctx.db.insert("tasks", { businessId: w.A, projectId: w.p, title: "Grade", status: "todo", priority: "none", audience: "team", order: 1, createdAt: 0, updatedAt: 0,
+        cells: { crew: [{ email: "ed@wrangler.example" }, { email: "heston@wranglerproductions.com", name: "Heston" }], notes: "keep" } } as never);
+      const ev = await ctx.db.insert("boardEvents", { businessId: w.A, projectId: w.p, taskId: task, by: "ed@wrangler.example", byEmail: "ed@wrangler.example", text: "Grade: Crew set to ed@wrangler.example", at: 1 } as never);
+      return { sub: `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`, task, ev };
+    });
+    // the cell is filled after the task was made (review M2): it still goes
+    await del(w.t.withIdentity({ subject: sub }));
+    await settle(w);
+    const after = await w.t.run(async (ctx) => ({ task: await ctx.db.get(task), ev: await ctx.db.get(ev) })) as any;
+    expect(after.task.cells).toEqual({ crew: [{ email: "heston@wranglerproductions.com", name: "Heston" }], notes: "keep" });
+    expect(after.ev.byEmail).toBeUndefined();
+    expect(JSON.stringify(after.ev)).not.toContain("@wrangler.example");
+    expect(after.ev).toMatchObject({ by: "Former team member", text: "Grade: Crew set to Former team member" });
+  });
+
   test("AD-T6 the only owner is sent to delete the business, and the admin login can't be deleted; nothing changes", async () => {
     const w = await world();
     stub();
