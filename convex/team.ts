@@ -6,6 +6,7 @@
 //
 // Memberships are global rows (not filtered by business like business records), so every function that takes one checks
 // it belongs to the caller's business by hand (mine()).
+import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
@@ -176,6 +177,7 @@ export const remove = mutation({
     if (m.userId) {
       for (const r of await ctx.db.query("projectTeam").withIndex("by_user", (q) => q.eq("userId", m.userId!)).collect()) await ctx.db.delete(r._id);
       await endSessions(ctx, m.userId);
+      await dropAccountsOf(ctx, m.userId); // C-058 review M2: calendar accounts they connected go, with their events
     }
     return { ok: true as const };
   },

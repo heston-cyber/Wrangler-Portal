@@ -65,6 +65,7 @@ import type * as lib_accountMap from "../lib/accountMap.js";
 import type * as auth from "../auth.js";
 import type * as bunny from "../bunny.js";
 import type * as calendar from "../calendar.js";
+import type * as calendarAccounts from "../calendarAccounts.js";
 import type * as calendarSync from "../calendarSync.js";
 import type * as clients from "../clients.js";
 import type * as shares from "../shares.js";
@@ -262,6 +263,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   bunny: typeof bunny;
   calendar: typeof calendar;
+  calendarAccounts: typeof calendarAccounts;
   calendarSync: typeof calendarSync;
   clients: typeof clients;
   shares: typeof shares;

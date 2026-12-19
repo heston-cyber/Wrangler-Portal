@@ -1,0 +1,537 @@
+// C-058 (Dec 19): the calendars manager. More Google accounts and Apple (iCloud) calendars beside the main Google
+// account, with a fake Google and a fake Apple CalDAV server. MC-T1..MC-T8 (read-back plan, approved Dec 19).
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { anyApi } from "convex/server";
+import { world } from "./payHarness";
+import { todayCentral } from "../convex/lib/bookings";
+import { SUGGESTED } from "../convex/lib/perms";
+import { buildIcs, escapeText, eventsOf } from "../convex/lib/ics";
+import { open, seal } from "../convex/lib/secretBox";
+import { appleUrl } from "../convex/lib/caldav";
+import { parseXml, textOf, one } from "../convex/lib/xml";
+
+const api = anyApi;
+const PW = "abcd-efgh-ijkl-mnop";
+const APPLE_ID = "heston@icloud.example";
+beforeAll(() => {
+  process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
+  process.env.SITE_URL = "https://app.wranglerportal.com";
+  process.env.CONVEX_SITE_URL = "https://stoic-marlin-221.convex.site";
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_ONLY_TO = "";
+  process.env.CALENDAR_SECRET_KEY = "test-calendar-secret-key-0123456789abcdef";
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET; });
+type W = Awaited<ReturnType<typeof world>>;
+const day = (n: number) => { const d = new Date(`${todayCentral()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const ymd = (s: string) => s.replace(/-/g, "");
+const MAIN = "wrangler@group.calendar.google.com";
+const SECOND = "second@gmail.example";
+const HOME = "https://p07-caldav.icloud.com/123/calendars/";
+const APPLE_CAL = `${HOME}home/`;
+const icsOf = (uid: string, title: string, d: string, extra = "") => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20261201T000000Z\r\nSUMMARY:${title}\r\nDTSTART;TZID=America/Chicago:${ymd(d)}T090000\r\nDTEND;TZID=America/Chicago:${ymd(d)}T100000\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`;
+
+/** Google (the main account and a second one, told apart by their tokens) and Apple's CalDAV server. */
+function fake() {
+  const f = {
+    calls: [] as Array<{ method: string; url: string; body: any; headers: Record<string, string> }>,
+    google: { main: new Map<string, any>(), second: new Map<string, any>() } as Record<"main" | "second", Map<string, any>>,
+    apple: new Map<string, { ics: string; etag: string; v: number }>(), appleRemoved: new Map<string, number>(), v: 1, n: 0,
+    applePassword: PW as string | null, forbidPut: false,
+  };
+  const xml = (body: string, status = 207) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">${body}</d:multistatus>`, { status });
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = init?.method ?? "GET";
+    const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, x]) => [k.toLowerCase(), x]));
+    const ok = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
+    const raw = typeof init?.body === "string" ? init.body : init?.body ? String(init.body) : "";
+    const body = raw.startsWith("{") ? JSON.parse(raw) : raw;
+    f.calls.push({ method, url, body, headers });
+    if (url === "https://api.resend.com/emails") return ok({ id: "em" });
+    if (url.startsWith("https://oauth2.googleapis.com/revoke")) return ok({});
+    if (url === "https://oauth2.googleapis.com/token") {
+      const p = new URLSearchParams(raw);
+      const second = p.get("code") === "c2" || p.get("refresh_token") === "grt2";
+      const email = second ? SECOND : "heston@wranglerproductions.com";
+      return ok({ access_token: `${second ? "g2" : "g1"}at-${++f.n}`, expires_in: 3600, refresh_token: second ? "grt2" : "grt", id_token: `x.${btoa(JSON.stringify({ email })).replace(/=+$/, "")}.y` });
+    }
+    if (url.includes("googleapis.com/calendar")) {
+      const who = /Bearer g2/.test(headers.authorization ?? "") ? "second" : "main";
+      const store = f.google[who];
+      if (url.includes("/users/me/calendarList")) return ok({ items: who === "main" ? [{ id: MAIN, summary: "Wrangler", primary: true, accessRole: "owner" }] : [{ id: SECOND, summary: "Personal", primary: true, accessRole: "owner" }, { id: "holidays@x", summary: "Holidays", accessRole: "reader" }] });
+      const m = /calendars\/([^/?]+)\/events(?:\/([^?]+))?(?:\?(.*))?$/.exec(url);
+      if (m) {
+        const id = m[2] ? decodeURIComponent(m[2]) : null;
+        const q = new URLSearchParams(m[3] ?? "");
+        if (method === "GET" && !id) return ok({ items: [...store.values()].filter((e) => e.cal === decodeURIComponent(m[1]) && (q.get("syncToken") || e.status !== "cancelled")), nextSyncToken: `t${f.n++}` });
+        if (method === "POST") { const e = { ...body, cal: decodeURIComponent(m[1]), status: "confirmed", updated: new Date(Date.now() + f.n++).toISOString() }; store.set(e.id, e); return ok(e); }
+        if (method === "PATCH") { const cur = store.get(id!); if (!cur) return ok({}, 404); const e = { ...cur, ...body, updated: new Date(Date.now() + 1000 + f.n++).toISOString() }; store.set(id!, e); return ok(e); }
+        if (method === "DELETE") { const cur = store.get(id!); if (cur) store.set(id!, { ...cur, status: "cancelled" }); return new Response(null, { status: 204 }); }
+      }
+      return ok({}, 404);
+    }
+    // Apple
+    if (/^https:\/\/([\w-]+\.)?icloud\.com\//.test(url)) {
+      const auth = headers.authorization ?? "";
+      if (!f.applePassword || auth !== `Basic ${btoa(`${APPLE_ID}:${f.applePassword}`)}`) return new Response("", { status: 401 });
+      const path = new URL(url).toString();
+      if (method === "PROPFIND" && url === "https://caldav.icloud.com/") return xml(`<d:response><d:href>/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/123/principal/</d:href></d:current-user-principal></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`);
+      if (method === "PROPFIND" && url === "https://caldav.icloud.com/123/principal/") return xml(`<d:response><d:href>/123/principal/</d:href><d:propstat><d:prop><c:calendar-home-set><d:href>${HOME}</d:href></c:calendar-home-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`);
+      if (method === "PROPFIND" && path === HOME) return xml(
+        `<d:response><d:href>/123/calendars/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>` +
+        `<d:response><d:href>/123/calendars/home/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Home</d:displayname><a:calendar-color>#34AADCFF</a:calendar-color><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set><d:current-user-privilege-set><d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege></d:current-user-privilege-set><d:sync-token>v${f.v}</d:sync-token></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>` +
+        `<d:response><d:href>/123/calendars/tasks/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Reminders</d:displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`);
+      if (method === "PROPFIND" && path === APPLE_CAL) return xml(`<d:response><d:href>/123/calendars/home/</d:href><d:propstat><d:prop><d:sync-token>v${f.v}</d:sync-token></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`);
+      const obj = (href: string, o: { ics: string; etag: string }) => `<d:response><d:href>${new URL(href).pathname}</d:href><d:propstat><d:prop><d:getetag>${o.etag}</d:getetag><c:calendar-data>${esc(o.ics)}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+      if (method === "REPORT" && path === APPLE_CAL) {
+        if (raw.includes("calendar-query")) return xml([...f.apple].map(([h, o]) => obj(h, o)).join(""));
+        if (raw.includes("sync-collection")) {
+          const since = Number(/<d:sync-token>v(\d+)<\/d:sync-token>/.exec(raw)?.[1] ?? 0);
+          const changed = [...f.apple].filter(([, o]) => o.v > since).map(([h, o]) => `<d:response><d:href>${new URL(h).pathname}</d:href><d:propstat><d:prop><d:getetag>${o.etag}</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`);
+          const removed = [...f.appleRemoved].filter(([, v]) => v > since).map(([h]) => `<d:response><d:href>${new URL(h).pathname}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>`);
+          return xml(changed.join("") + removed.join("") + `<d:sync-token>v${f.v}</d:sync-token>`);
+        }
+        if (raw.includes("calendar-multiget")) {
+          const want = [...raw.matchAll(/<d:href>([^<]+)<\/d:href>/g)].map((m) => new URL(m[1], HOME).toString());
+          return xml(want.filter((h) => f.apple.has(h)).map((h) => obj(h, f.apple.get(h)!)).join(""));
+        }
+      }
+      if (method === "PUT") {
+        if (f.forbidPut) return new Response("", { status: 403 }); // a calendar Apple keeps read-only
+        const cur = f.apple.get(path);
+        if (headers["if-none-match"] === "*" && cur) return new Response("", { status: 412 });
+        if (headers["if-match"] && (!cur || cur.etag !== headers["if-match"])) return new Response("", { status: 412 });
+        f.v++;
+        const etag = `"e${f.v}"`;
+        f.apple.set(path, { ics: raw, etag, v: f.v });
+        return new Response(null, { status: cur ? 204 : 201, headers: { etag } });
+      }
+      if (method === "DELETE") {
+        const cur = f.apple.get(path);
+        if (headers["if-match"] && cur && cur.etag !== headers["if-match"]) return new Response("", { status: 412 });
+        f.apple.delete(path); f.v++; f.appleRemoved.set(path, f.v);
+        return new Response(null, { status: 204 });
+      }
+      if (method === "GET") { const cur = f.apple.get(path); return cur ? new Response(cur.ics, { status: 200, headers: { etag: cur.etag } }) : new Response("", { status: 404 }); }
+      return new Response("", { status: 400 });
+    }
+    return new Response("{}", { status: 500 });
+  }));
+  /** An event made on the iPhone (or changed there). */
+  const appleSet = (uid: string, ics: string) => { f.v++; const h = `${APPLE_CAL}${uid}.ics`; f.apple.set(h, { ics, etag: `"e${f.v}"`, v: f.v }); return h; };
+  const appleDrop = (uid: string) => { const h = `${APPLE_CAL}${uid}.ics`; f.apple.delete(h); f.v++; f.appleRemoved.set(h, f.v); };
+  return Object.assign(f, { appleSet, appleDrop });
+}
+const settle = async (w: W) => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] }); await w.t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
+
+async function withTeam(w: W) {
+  const sub = await w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email: "pat@team.example", name: "Pat", role: "team", emailVerificationTime: 0 });
+    await ctx.db.insert("memberships", { businessId: w.A, email: "pat@team.example", userId: u, role: "team", teamRole: "producer", perms: { ...SUGGESTED.producer }, createdAt: 0 });
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  return w.t.withIdentity({ subject: sub });
+}
+async function mainGoogle(w: W) {
+  process.env.GOOGLE_CLIENT_ID = "gid"; process.env.GOOGLE_CLIENT_SECRET = "gsecret";
+  const url = new URL(await w.heston.action(api.calendar.authUrl, {}));
+  await w.heston.action(api.calendar.finish, { code: "c1", state: url.searchParams.get("state")! });
+  await w.heston.mutation(api.calendar.save, { calendarId: MAIN, calendarName: "Wrangler", inviteVendors: false, inviteClient: false });
+  await settle(w);
+}
+async function secondGoogle(w: W, who = w.heston) {
+  process.env.GOOGLE_CLIENT_ID = "gid"; process.env.GOOGLE_CLIENT_SECRET = "gsecret";
+  const url = new URL(await who.action(api.calendarAccounts.addGoogle, {}));
+  expect(url.searchParams.get("prompt")).toContain("select_account");
+  const r = await w.t.fetch(`/calendar/callback?code=c2&state=${url.searchParams.get("state")}`, { method: "GET" });
+  const back = new URL(r.headers.get("location")!);
+  const out = await who.action(api.calendar.finish, { code: back.searchParams.get("gcode")!, state: back.searchParams.get("gstate")! });
+  await settle(w);
+  return out;
+}
+async function apple(w: W, who = w.heston) {
+  const r = await who.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: PW });
+  await settle(w);
+  return r;
+}
+const list = (who: any) => who.query(api.calendarAccounts.list, {}) as Promise<any>;
+const range = (who: any) => who.query(api.calendarSync.range, { from: day(-2), to: day(20) }) as Promise<any>;
+const pullAll = async (w: W) => { await w.t.action(anyApi.calendarAccounts.pullAll as any, {}); await settle(w); };
+const rows = (w: W) => w.t.run(async (ctx) => await ctx.db.query("calendarEvents").collect()) as Promise<any[]>;
+
+describe("C-058 calendars manager", () => {
+  test("MC-T1 two Google accounts and Apple connect; their calendars list once each, in one list; the password stays locked", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    expect(await secondGoogle(w)).toEqual({ email: SECOND });
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    expect(await apple(w)).toMatchObject({ calendars: 1 });
+    const l = await list(w.heston);
+    expect(l.main.email).toBe("heston@wranglerproductions.com");
+    expect(l.accounts.map((a: any) => [a.provider, a.email, a.team, a.mine])).toEqual([["google", SECOND, false, true], ["apple", APPLE_ID, false, true]]);
+    const g = l.accounts[0], ap = l.accounts[1];
+    expect(g.calendars.map((c: any) => [c.name, c.on, c.writable])).toEqual([["Personal", true, true], ["Holidays", false, false]]);
+    expect(ap.calendars.map((c: any) => [c.name, c.on])).toEqual([["Home", true]]); // Reminders (tasks only) isn't a calendar here
+    expect(new Set([...g.calendars, ...ap.calendars].map((c: any) => c.color)).size).toBe(3); // each its own colour
+    // Apple's event came in.
+    const ev = (await range(w.heston)).events.find((e: any) => e.title === "Dentist");
+    expect(ev).toMatchObject({ date: day(2), start: "09:00", end: "10:00", calendarId: ap.calendars[0].id });
+    // Adding the same Google account again keeps one row (a reconnect).
+    await secondGoogle(w);
+    expect((await list(w.heston)).accounts).toHaveLength(2);
+    // The main account can't be added as an extra.
+    const url = new URL(await w.heston.action(api.calendarAccounts.addGoogle, {}));
+    await expect(w.heston.action(api.calendar.finish, { code: "c1", state: url.searchParams.get("state")! })).rejects.toThrow(/already the main Google account/);
+    // The password: sealed on its row, never in any answer.
+    const row = await w.t.run(async (ctx) => (await ctx.db.query("calendarAccounts").collect()).find((a) => a.provider === "apple")!) as any;
+    expect(row.sealed).toMatch(/^v1\./);
+    expect(row.sealed).not.toContain(PW);
+    expect(await open(row.sealed, row._id)).toBe(PW);
+    expect(await open(row.sealed, g.id)).toBeNull(); // bound to its own row
+    const everything = JSON.stringify([await list(w.heston), await range(w.heston)]);
+    expect(everything).not.toContain(PW);
+    expect(everything).not.toContain("v1.");
+    expect(everything).not.toContain("grt2");
+  });
+
+  test("MC-T2 hiding a calendar hides its events and stops its sync; colour and name stick; showing it again reads it again", async () => {
+    const w = await world();
+    const f = fake();
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const cal = (await list(w.heston)).accounts[0].calendars[0];
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, color: 5, name: "Family" });
+    let c = (await list(w.heston)).accounts[0].calendars[0];
+    expect([c.color, c.name]).toEqual([5, "Family"]);
+    await expect(w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, color: 9 })).rejects.toThrow(/colours/);
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, on: false });
+    await settle(w);
+    expect((await range(w.heston)).events).toHaveLength(0);
+    expect((await rows(w)).filter((r) => r.accountId)).toHaveLength(0);
+    const before = f.calls.length;
+    await pullAll(w);
+    expect(f.calls.slice(before).some((x) => x.method === "REPORT")).toBe(false); // not read while hidden
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, on: true });
+    await settle(w);
+    c = (await list(w.heston)).accounts[0].calendars[0];
+    expect([c.on, c.color, c.name]).toEqual([true, 5, "Family"]);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toEqual(["Dentist"]);
+  });
+
+  test("MC-T3 events made, changed and deleted on each kind of account reach it; changes made there come back", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    await secondGoogle(w);
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const l = await list(w.heston);
+    const gCal = l.accounts[0].calendars[0].id, aCal = l.accounts[1].calendars[0].id;
+    // Google (second account)
+    const gid = await w.heston.mutation(api.calendarSync.create, { calendarId: gCal, title: "Gym", date: day(4), endDate: day(4), start: "07:00", end: "08:00", guests: [], conference: "meet", reminders: [10] });
+    await settle(w);
+    const gEv = [...f.google.second.values()].find((e) => e.summary === "Gym");
+    expect(gEv).toMatchObject({ cal: SECOND, start: { dateTime: `${day(4)}T07:00:00` }, reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }] } });
+    expect(gEv.conferenceData?.createRequest).toBeTruthy();
+    expect([...f.google.main.values()].some((e) => e.summary === "Gym")).toBe(false); // not on the main account
+    expect((await w.t.run(async (ctx) => ctx.db.get(gid as never)) as any).pending).toBeUndefined();
+    // Apple: made here
+    const aid = await w.heston.mutation(api.calendarSync.create, { calendarId: aCal, title: "Pick up kids", date: day(5), endDate: day(5), start: "15:00", end: "15:30", guests: [], description: "Bring snacks", reminders: [15], busy: false });
+    await settle(w);
+    const aRow = await w.t.run(async (ctx) => ctx.db.get(aid as never)) as any;
+    expect(aRow.pending).toBeUndefined();
+    expect(aRow.href).toMatch(/^https:\/\/p07-caldav\.icloud\.com\/123\/calendars\/home\/.+\.ics$/);
+    const put = f.apple.get(aRow.href)!;
+    expect(put.ics).toContain("SUMMARY:Pick up kids");
+    expect(put.ics).toContain(`DTSTART;TZID=America/Chicago:${ymd(day(5))}T150000`);
+    expect(put.ics).toContain("TRANSP:TRANSPARENT");
+    expect(put.ics).toContain("TRIGGER:-PT15M");
+    expect(f.calls.find((x) => x.method === "PUT")!.headers["if-none-match"]).toBe("*");
+    // Apple: changed here (sent with its ETag)
+    await w.heston.mutation(api.calendarSync.update, { eventId: aid, title: "Pick up kids", date: day(5), endDate: day(5), start: "16:00", end: "16:30", guests: [], notify: false });
+    await settle(w);
+    const lastPut = f.calls.filter((x) => x.method === "PUT").at(-1)!;
+    expect(lastPut.headers["if-match"]).toBe(put.etag);
+    expect(f.apple.get(aRow.href)!.ics).toContain("T160000");
+    // Changed on the iPhone: comes back with the next pull
+    f.appleSet("e1", icsOf("e1", "Dentist (moved)", day(3)));
+    await pullAll(w);
+    expect((await range(w.heston)).events.find((e: any) => e.title.startsWith("Dentist"))).toMatchObject({ title: "Dentist (moved)", date: day(3) });
+    // Changed on the iPhone while the portal's edit was on its way (412): Apple's copy is read, the portal's edit wins.
+    const dentist = (await range(w.heston)).events.find((e: any) => e.title.startsWith("Dentist"));
+    await w.t.run(async (ctx) => { await ctx.db.patch(dentist._id, { etag: '"old"' }); });
+    await w.heston.mutation(api.calendarSync.update, { eventId: dentist._id, title: "Dentist", date: day(3), endDate: day(3), start: "11:00", end: "12:00", guests: [], notify: false });
+    await settle(w);
+    expect(f.apple.get(`${APPLE_CAL}e1.ics`)!.ics).toContain("T110000");
+    expect((await w.t.run(async (ctx) => ctx.db.get(dentist._id as never)) as any).pending).toBeUndefined();
+    // Deleted on the iPhone
+    f.appleDrop("e1");
+    await pullAll(w);
+    expect((await range(w.heston)).events.some((e: any) => e.title.startsWith("Dentist"))).toBe(false);
+    // Deleted here
+    await w.heston.mutation(api.calendarSync.remove, { eventId: aid });
+    await settle(w);
+    expect(f.apple.has(aRow.href)).toBe(false);
+    expect(await w.t.run(async (ctx) => ctx.db.get(aid as never))).toBeNull();
+    await w.heston.mutation(api.calendarSync.remove, { eventId: gid });
+    await settle(w);
+    expect([...f.google.second.values()].find((e) => e.summary === "Gym").status).toBe("cancelled");
+    // A repeating Apple event: each occurrence shown, none changeable here.
+    f.appleSet("r1", icsOf("r1", "Standup", day(1), `RRULE:FREQ=WEEKLY;COUNT=3\r\n`));
+    await pullAll(w);
+    const ups = (await range(w.heston)).events.filter((e: any) => e.title === "Standup");
+    expect(ups.map((e: any) => e.date)).toEqual([day(1), day(8), day(15)]);
+    expect(ups.every((e: any) => e.readOnly && e.recurring)).toBe(true);
+    await expect(w.heston.mutation(api.calendarSync.remove, { eventId: ups[0]._id })).rejects.toThrow(/can't change this event here/);
+    // v1 limits
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: aCal, title: "x", date: day(6), endDate: day(6), guests: [], conference: "meet" })).rejects.toThrow(/Meet is for Google/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: aCal, title: "x", date: day(6), endDate: day(6), guests: ["a@b.example"] })).rejects.toThrow(/Guests can be invited from Google/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: l.accounts[0].calendars[1].id, title: "x", date: day(6), endDate: day(6), guests: [] })).rejects.toThrow(/can't add events to that calendar/); // Holidays: view only
+  });
+
+  test("MC-T4 a broken account shows Reconnect, and the others keep syncing", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    await secondGoogle(w);
+    await apple(w);
+    f.applePassword = null; // the app-specific password was deleted at Apple
+    f.google.second.set("x1", { id: "x1", cal: SECOND, summary: "Lunch", start: { dateTime: `${day(2)}T12:00:00-06:00` }, end: { dateTime: `${day(2)}T13:00:00-06:00` }, updated: new Date().toISOString(), status: "confirmed" });
+    await pullAll(w);
+    const l = await list(w.heston);
+    expect(l.accounts.find((a: any) => a.provider === "apple").disconnected).toBe(true);
+    expect(l.accounts.find((a: any) => a.provider === "google").disconnected).toBe(false);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Lunch");
+    const aCal = l.accounts.find((a: any) => a.provider === "apple").calendars[0].id;
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: aCal, title: "x", date: day(6), endDate: day(6), guests: [] })).rejects.toThrow(/disconnected/);
+    // Adding Apple again with a new password reconnects the same account.
+    f.applePassword = "wxyz-wxyz-wxyz-wxyz";
+    await w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: "wxyz-wxyz-wxyz-wxyz" });
+    await settle(w);
+    const after = await list(w.heston);
+    expect(after.accounts).toHaveLength(2);
+    expect(after.accounts.find((a: any) => a.provider === "apple").disconnected).toBe(false);
+  });
+
+  test("MC-T5 an account only its adder sees stays theirs: not the team's, not clients', not another business's", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    f.appleSet("e1", icsOf("e1", "Therapy", day(2)));
+    await apple(w); // Heston's own
+    const mine = (await list(w.heston)).accounts[0];
+    const hidden = (await range(w.heston)).events.find((e: any) => e.title === "Therapy");
+    expect(hidden).toBeTruthy();
+    // Pat (team) sees neither the account nor its events, and can't touch them.
+    expect((await list(pat)).accounts).toEqual([]);
+    expect((await range(pat)).events).toEqual([]);
+    await expect(pat.mutation(api.calendarAccounts.setCalendar, { calendarId: mine.calendars[0].id, on: false })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarAccounts.setShare, { accountId: mine.id, team: true })).rejects.toThrow(/isn't here/);
+    await expect(pat.action(api.calendarAccounts.remove, { accountId: mine.id })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarSync.update, { eventId: hidden._id, title: "x", date: day(2), endDate: day(2), guests: [], notify: false })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarSync.remove, { eventId: hidden._id })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarSync.create, { calendarId: mine.calendars[0].id, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/isn't here/);
+    // Clients and another business's owner: nothing at all.
+    await expect(w.maya.query(api.calendarAccounts.list, {})).rejects.toThrow();
+    expect((await list(w.boss)).accounts).toEqual([]);
+    await expect(w.boss.mutation(api.calendarAccounts.setCalendar, { calendarId: mine.calendars[0].id, on: false })).rejects.toThrow(/isn't here/);
+    await expect(w.boss.mutation(api.calendarSync.remove, { eventId: hidden._id })).rejects.toThrow();
+    await expect(w.boss.action(api.calendarAccounts.remove, { accountId: mine.id })).rejects.toThrow(/isn't here/);
+    // Shown to the team: Pat sees it; only Heston may change who sees it.
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: mine.id, team: true });
+    expect((await list(pat)).accounts.map((a: any) => [a.email, a.mine])).toEqual([[APPLE_ID, false]]);
+    expect((await range(pat)).events.map((e: any) => e.title)).toEqual(["Therapy"]);
+    await expect(pat.mutation(api.calendarAccounts.setShare, { accountId: mine.id, team: false })).rejects.toThrow(/Only the person who added/);
+    await expect(pat.action(api.calendarAccounts.remove, { accountId: mine.id })).rejects.toThrow(/Only the person who added/);
+    // Pat's own account: Heston (the owner) doesn't see it until Pat shares it.
+    process.env.GOOGLE_CLIENT_ID = "gid"; process.env.GOOGLE_CLIENT_SECRET = "gsecret";
+    await secondGoogle(w, pat);
+    expect((await list(w.heston)).accounts.map((a: any) => a.email)).toEqual([APPLE_ID]);
+    const patsOwn = (await list(pat)).accounts.find((a: any) => a.email === SECOND);
+    await pat.mutation(api.calendarAccounts.setShare, { accountId: patsOwn.id, team: true });
+    // ...and once it's the team's, the owner may remove it (someone may have left it behind).
+    await w.heston.action(api.calendarAccounts.remove, { accountId: patsOwn.id });
+    await settle(w);
+    expect((await list(pat)).accounts.map((a: any) => a.email)).toEqual([APPLE_ID]);
+    expect((await rows(w)).filter((r) => r.calendarId.includes(patsOwn.id))).toHaveLength(0);
+  });
+
+  test("MC-T6 the Apple password: a wrong one isn't saved, an Apple Account password is refused before asking Apple, removing deletes it", async () => {
+    const w = await world();
+    const f = fake();
+    await expect(w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: "aaaa-bbbb-cccc-dddd" })).rejects.toThrow(/didn't accept/);
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("calendarAccounts").collect()).length)).toBe(0);
+    const before = f.calls.length;
+    await expect(w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: "MyRealPassw0rd!" })).rejects.toThrow(/app-specific password/);
+    expect(f.calls.length).toBe(before); // Apple wasn't asked
+    // Errors never carry it.
+    const err = await w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: "aaaa-bbbb-cccc-dddd" }).catch((e: Error) => e.message);
+    expect(String(err)).not.toContain("aaaa-bbbb");
+    // Only Apple's own servers: an answer pointing elsewhere is refused.
+    expect(() => appleUrl("https://evil.example/123/", "https://caldav.icloud.com/")).toThrow();
+    expect(() => appleUrl("http://p01-caldav.icloud.com/x", "https://caldav.icloud.com/")).toThrow();
+    expect(appleUrl("/123/principal/", "https://caldav.icloud.com/")).toBe("https://caldav.icloud.com/123/principal/");
+    // Ten tries an hour.
+    for (let i = 0; i < 8; i++) await w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: "aaaa-bbbb-cccc-dddd" }).catch(() => null);
+    await expect(w.heston.action(api.calendarAccounts.addApple, { appleId: APPLE_ID, appPassword: PW })).rejects.toThrow(/Too many tries/);
+    // Removing: the row (and the sealed password) goes, and its events.
+    await w.t.run(async (ctx) => { for (const r of await ctx.db.query("oauthStates").collect()) await ctx.db.delete(r._id); });
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const a = (await list(w.heston)).accounts[0];
+    expect((await rows(w)).length).toBe(1);
+    await w.heston.action(api.calendarAccounts.remove, { accountId: a.id });
+    await settle(w);
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("calendarAccounts").collect()).length)).toBe(0);
+    expect((await rows(w)).length).toBe(0);
+    // Deleting a person's account deletes the calendar accounts they added.
+    await apple(w);
+    const sealedBox = await seal("x", "row-a");
+    expect(await open(sealedBox, "row-b")).toBeNull();
+  });
+
+  test("MC-T7 the main account works as before; Zoom stays on the main account's events", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    await apple(w);
+    const id = await w.heston.mutation(api.calendarSync.create, { title: "Shoot prep", date: day(3), endDate: day(3), start: "09:00", end: "10:00", guests: [] });
+    await settle(w);
+    expect([...f.google.main.values()].some((e) => e.summary === "Shoot prep")).toBe(true);
+    expect(f.calls.some((x) => x.method === "PUT")).toBe(false); // nothing went to Apple
+    const aCal = (await list(w.heston)).accounts[0].calendars[0].id;
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: aCal, title: "x", date: day(6), endDate: day(6), guests: [], conference: "zoom" })).rejects.toThrow(/Zoom/);
+    // Disconnecting the main account leaves the added accounts' events alone.
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await pullAll(w);
+    await w.heston.action(api.calendar.disconnect, {});
+    await settle(w);
+    expect((await rows(w)).map((r) => r.title)).toEqual(["Dentist"]);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toEqual(["Dentist"]);
+    expect(id).toBeTruthy();
+  });
+
+  test("MC-T8 iCalendar: repeats, exceptions, changed occurrences, zones and what the portal writes", () => {
+    const ics = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s1\r\nSUMMARY:Class\r\nDTSTART;TZID=America/New_York:20270104T100000\r\nDTEND;TZID=America/New_York:20270104T110000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270120T235959Z\r\nEXDATE;TZID=America/New_York:20270106T100000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:s1\r\nRECURRENCE-ID;TZID=America/New_York:20270111T100000\r\nSUMMARY:Class (room 2)\r\nDTSTART;TZID=America/New_York:20270111T120000\r\nDTEND;TZID=America/New_York:20270111T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const evs = eventsOf(ics, "2027-01-01", "2027-02-01");
+    expect(evs.map((e) => [e.span.date, e.span.start, e.title])).toEqual([
+      ["2027-01-04", "09:00", "Class"], ["2027-01-11", "11:00", "Class (room 2)"], ["2027-01-13", "09:00", "Class"], ["2027-01-18", "09:00", "Class"], ["2027-01-20", "09:00", "Class"],
+    ]);
+    expect(evs.every((e) => e.recurring)).toBe(true);
+    const allDay = eventsOf(`BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Trip\\, NYC\r\nDTSTART;VALUE=DATE:20270301\r\nDTEND;VALUE=DATE:20270304\r\nCLASS:PRIVATE\r\nBEGIN:VALARM\r\nTRIGGER:-P1D\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR`, "2027-01-01", "2027-12-31")[0];
+    expect(allDay).toMatchObject({ title: "Trip, NYC", span: { date: "2027-03-01", endDate: "2027-03-03" }, visibility: "private", reminders: [1440], recurring: false });
+    const out = buildIcs({ uid: "u1", title: "Long, title; with stuff \\ and a very long line that needs folding because it goes past seventy-five octets", span: { date: "2027-05-01", endDate: "2027-05-01", start: "09:30", end: "10:00" }, reminders: [5] }, Date.UTC(2027, 0, 1));
+    expect(out.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
+    const back = eventsOf(out, "2027-01-01", "2027-12-31")[0];
+    expect(back).toMatchObject({ uid: "u1", span: { date: "2027-05-01", start: "09:30", end: "10:00" }, reminders: [5] });
+    expect(back.title).toBe("Long, title; with stuff \\ and a very long line that needs folding because it goes past seventy-five octets");
+    // XML: prefixes vary by server; entities and CDATA read as text.
+    const doc = parseXml(`<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/a&amp;b</D:href><x:calendar-data xmlns:x="c"><![CDATA[BEGIN:X]]></x:calendar-data></D:response></D:multistatus>`);
+    expect(textOf(one(doc, "href"))).toBe("/a&b");
+    expect(textOf(one(doc, "calendar-data"))).toBe("BEGIN:X");
+  });
+  test("MC-T9 (review) a private account stays out of the data export; a removed team member's accounts go; deleting an account takes them too", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    f.appleSet("e1", icsOf("e1", "Therapy", day(2)));
+    await apple(w, pat);
+    expect((await rows(w)).length).toBe(1);
+    const page = async (table: string) => (await w.t.query(anyApi.yourData.exportPage as any, { asBusiness: w.A, table, cursor: null }) as any).docs as any[];
+    expect(await page("calendarAccounts")).toEqual([]);
+    expect(await page("calendarEvents")).toEqual([]);
+    // Once Pat shows it to the team, it's the business's: in the export, without the locked password or Apple's address.
+    const acct = (await list(pat)).accounts[0];
+    await pat.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const out = await page("calendarAccounts");
+    expect(out).toHaveLength(1);
+    for (const k of ["sealed", "home", "pullRun", "pullingSince", "refreshToken", "accessToken"]) expect(out[0], k).not.toHaveProperty(k);
+    expect(JSON.stringify(out)).not.toContain("v1.");
+    expect((await page("calendarEvents")).map((e) => e.title)).toEqual(["Therapy"]);
+    // Activity says who connected and shared it.
+    const log = await w.t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).map((r) => r.text));
+    expect(log.some((t) => /connected an Apple calendar account/.test(t))).toBe(true);
+    expect(log.filter((t) => /connected/.test(t)).join(" ")).not.toContain(APPLE_ID); // not named while it was private
+    expect(log.some((t) => /showed the calendar account .* to the team/.test(t))).toBe(true);
+    // Pat is taken off the team: the account and its events go, and nothing pulls it any more.
+    const m = await w.t.run(async (ctx) => (await ctx.db.query("memberships").collect()).find((x) => x.email === "pat@team.example")!._id);
+    await w.heston.mutation(api.team.remove, { membershipId: m });
+    await settle(w);
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("calendarAccounts").collect()).length)).toBe(0);
+    expect((await rows(w)).length).toBe(0);
+    // An account whose adder left (a row left behind) is skipped by the sync.
+    await apple(w);
+    await w.t.run(async (ctx) => { const a = (await ctx.db.query("calendarAccounts").collect())[0]; await ctx.db.patch(a._id, { addedBy: (await ctx.db.query("users").collect()).find((u) => u.email === "pat@team.example")!._id }); });
+    expect(await w.t.query(anyApi.calendarAccounts.due as any, {})).toEqual([]);
+  });
+
+  test("MC-T10 (review) a calendar shown to the team is theirs to see, not to change", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const acct = (await list(w.heston)).accounts[0];
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const seen = (await list(pat)).accounts[0];
+    expect(seen.calendars.map((c: any) => c.writable)).toEqual([false]);
+    const ev = (await range(pat)).events.find((e: any) => e.title === "Dentist");
+    await expect(pat.mutation(api.calendarSync.create, { calendarId: seen.calendars[0].id, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarSync.update, { eventId: ev._id, title: "x", date: day(2), endDate: day(2), guests: [], notify: false })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarSync.remove, { eventId: ev._id })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarAccounts.setCalendar, { calendarId: seen.calendars[0].id, on: false })).rejects.toThrow(/Only the person who connected/);
+    expect((await list(w.heston)).accounts[0].calendars.map((c: any) => [c.on, c.writable])).toEqual([[true, true]]);
+    // An invitation on Apple (it has guests) stays read-only here, so its organizer and guests aren't dropped.
+    f.appleSet("inv", icsOf("inv", "Board call", day(4), "ORGANIZER:mailto:boss@x.example\r\nATTENDEE:mailto:heston@icloud.example\r\n"));
+    await pullAll(w);
+    expect((await range(w.heston)).events.find((e: any) => e.title === "Board call").readOnly).toBe(true);
+  });
+
+  test("MC-T11 (review) Apple saying no to one change doesn't disconnect the account", async () => {
+    const w = await world();
+    const f = fake();
+    await apple(w);
+    const cal = (await list(w.heston)).accounts[0].calendars[0].id;
+    f.forbidPut = true;
+    const id = await w.heston.mutation(api.calendarSync.create, { calendarId: cal, title: "Gym", date: day(3), endDate: day(3), start: "07:00", end: "08:00", guests: [] });
+    await settle(w);
+    expect((await list(w.heston)).accounts[0].disconnected).toBe(false);
+    expect(await w.t.run(async (ctx) => ctx.db.get(id as never))).toBeNull(); // a new event Apple refused isn't kept
+    expect((await list(w.heston)).accounts[0].calendars[0].writable).toBe(false); // and the calendar shows as view only
+    // Hosts: only Apple's calendar servers on the normal port.
+    expect(() => appleUrl("https://evil.icloud.com/x", "https://caldav.icloud.com/")).toThrow();
+    expect(() => appleUrl("https://p07-caldav.icloud.com:8443/x", "https://caldav.icloud.com/")).toThrow();
+    expect(appleUrl("https://p123-caldav.icloud.com/x", "https://caldav.icloud.com/")).toBe("https://p123-caldav.icloud.com/x");
+  });
+
+  test("MC-T12 (review) hostile iCalendar: big repeat rules finish fast, huge UIDs are skipped, a lone CR can't start a line", () => {
+    const many = (x: string, n: number) => Array.from({ length: n }, () => x).join(",");
+    const rule = `RRULE:FREQ=YEARLY;BYMONTH=${many("1", 400)};BYDAY=${many("53MO", 400)};BYMONTHDAY=${many("15", 400)}\r\n`;
+    const t0 = Date.now();
+    eventsOf(icsOf("h1", "Hostile", "2027-01-01", rule), "2027-01-01", "2027-12-31");
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(eventsOf(icsOf("x".repeat(400), "Big UID", "2027-01-05"), "2027-01-01", "2027-02-01")).toEqual([]);
+    // A daily series started long ago still shows this month.
+    const old = eventsOf(icsOf("d1", "Meds", "2020-01-01", "RRULE:FREQ=DAILY\r\n"), "2027-01-10", "2027-01-12");
+    expect(old.map((e) => e.span.date)).toEqual(["2027-01-10", "2027-01-11", "2027-01-12"]);
+    // Only changed occurrences (no series): at most 500 come back; thousands of EXDATEs are cut short.
+    const two = (n: number) => String(n).padStart(2, "0");
+    const ov = (k: number) => `BEGIN:VEVENT\r\nUID:o1\r\nRECURRENCE-ID:2027${two(1 + (k % 12))}${two(1 + (k % 28))}T${two(k % 24)}0000\r\nDTSTART:20270105T0900${two(k % 60)}\r\nDTEND:20270105T1000${two(k % 60)}\r\nSUMMARY:O${k}\r\nEND:VEVENT\r\n`;
+    const t1 = Date.now();
+    const ovs = eventsOf(`BEGIN:VCALENDAR\r\n${Array.from({ length: 5000 }, (_, k) => ov(k)).join("")}END:VCALENDAR\r\n`, "2027-01-01", "2027-02-01");
+    expect(ovs.length).toBeLessThanOrEqual(500);
+    const exd = `EXDATE:${Array.from({ length: 50000 }, (_, k) => `2027${two(1 + (k % 12))}${two(1 + (k % 28))}T090000`).join(",")}\r\n`;
+    eventsOf(icsOf("x1", "Ex", "2027-01-01", `RRULE:FREQ=DAILY\r\n${exd}`), "2027-01-01", "2027-02-01");
+    expect(Date.now() - t1).toBeLessThan(3000);
+    // An invitation whose guests aren't plain emails still counts as an invitation.
+    expect(eventsOf(icsOf("i1", "Inv", "2027-01-05", "ORGANIZER:mailto:a@b.example\r\nATTENDEE:urn:uuid:1234\r\n"), "2027-01-01", "2027-02-01")[0].invited).toBe(true);
+    expect(escapeText("Office\rATTENDEE:mailto:x@y.example")).not.toMatch(/\r/);
+    expect(escapeText("one\r\ntwo")).toBe("one\\ntwo");
+    const out = buildIcs({ uid: "u1", title: "T", location: "Office\rATTENDEE;RSVP=TRUE:mailto:someone@example.com", span: { date: "2027-01-05", endDate: "2027-01-05", start: "09:00", end: "10:00" } } as any);
+    expect(out.split("\r\n").some((l) => l.startsWith("ATTENDEE"))).toBe(false);
+    expect(out.replace(/\r\n/g, "")).not.toMatch(/\r/);
+  });
+});

@@ -183,6 +183,11 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "projectTeam", "appHandoffs", "appDevices"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
+  // C-058: calendar accounts they added (their own Google or Apple sign-in), and the copies of those events.
+  for (const r of await ctx.db.query("calendarAccounts").withIndex("by_user", (q) => q.eq("addedBy", userId)).collect()) {
+    await ctx.db.delete(r._id);
+    if (r.businessId) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { asBusiness: r.businessId, accountId: r._id, before: Date.now() + 1 });
+  }
   // 3. What lets them in, in the businesses they were in (so coming back needs a new invite). Another business's invite
   //    to the same address is that business's own, and stays. The vendor record stays the business's.
   for (const r of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", f.email)).collect()) await ctx.db.delete(r._id);

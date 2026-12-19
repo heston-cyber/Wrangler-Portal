@@ -16,6 +16,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   authAccounts: { action: "delete", why: "the password sign-in, so signing in again fails (its codes and try counters too)" },
   authVerificationCodes: { action: "delete", why: "sign-in codes of the password account" },
   userPrefs: { action: "delete", why: "saved preferences" },
+  calendarAccounts: { action: "delete", why: "calendar accounts they added (their Google or Apple sign-in) and the copies of those events (C-058)" },
   sessionDevices: { action: "delete", why: "the signed-in devices list" },
   silentSignins: { action: "delete", why: "when each recent sign-in happened, until its two-minute check (kept minutes)" },
   emailChanges: { action: "delete", why: "an email change waiting for its code" },
