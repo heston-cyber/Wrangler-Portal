@@ -17,7 +17,7 @@ const sets: Array<{ key: string; value: unknown }> = [];
 vi.mock("convex/react", async (orig) => ({
   ...(await orig<typeof import("convex/react")>()),
   useQuery: (_ref: unknown, args: unknown) => (args === "skip" ? undefined : prefs),
-  useMutation: () => async (a: { key: string; value: unknown }) => { sets.push(a); prefs = { ...prefs, [a.key]: a.value }; return null; },
+  useMutation: () => async (a: { key: string; value: unknown }) => { sets.push(a); prefs = { ...prefs, [a.key]: a.key === "tableCols" ? { ...(prefs.tableCols as object), ...(a.value as object) } : a.value }; return null; },
 }));
 vi.mock("../src/lib/teamAccess", async (orig) => ({
   ...(await orig<typeof import("../src/lib/teamAccess")>()),
@@ -72,6 +72,9 @@ describe("TC2 saved with the account", () => {
     const w = await world();
     await w.heston.mutation(anyApi.prefs.set, { key: "tableCols", value: { tasks: { hidden: ["deadline"], sort: { key: "date", dir: "asc" } }, evil: { hidden: ["x"] } } });
     expect((await w.heston.query(anyApi.prefs.mine, {})).tableCols).toEqual({ tasks: { order: [], hidden: ["deadline"], sort: { key: "date", dir: "asc" } } });
+    // another table's save keeps this one (review L4)
+    await w.heston.mutation(anyApi.prefs.set, { key: "tableCols", value: { projects: { hidden: ["client"] } } });
+    expect((await w.heston.query(anyApi.prefs.mine, {})).tableCols).toEqual({ tasks: { order: [], hidden: ["deadline"], sort: { key: "date", dir: "asc" } }, projects: { order: [], hidden: ["client"] } });
     expect((await w.boss.query(anyApi.prefs.mine, {})).tableCols).toBeUndefined();
     await expect(w.maya.mutation(anyApi.prefs.set, { key: "tableCols", value: {} })).rejects.toThrow();
   });

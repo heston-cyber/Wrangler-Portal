@@ -40,8 +40,7 @@ export function useColumns<R>(table: TableId, cols: Col<R>[]) {
     const next = { ...nextIn, order: nextIn.order.filter((k) => k !== cols[0]?.key) }; // the name is always first: not saved
     setLocal(next);
     if (own) {
-      const all = { ...((prefs?.tableCols as Record<string, unknown> | undefined) ?? {}), [table]: next };
-      void setPref({ key: "tableCols", value: all }).catch(() => setLocal(null));
+      void setPref({ key: "tableCols", value: { [table]: next } }).catch(() => setLocal(null)); // the server keeps the other tables
     } else { setMine(next); try { localStorage.setItem(LOCAL(table), JSON.stringify(next)); } catch { /* private mode */ } }
   };
   const first = cols[0]?.key;

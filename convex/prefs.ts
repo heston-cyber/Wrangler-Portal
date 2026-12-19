@@ -31,8 +31,9 @@ export const set = mutation({
     const me = await requireMe(ctx);
     if (!(KEYS as readonly string[]).includes(key)) throw new ConvexError("Unknown setting.");
     if (JSON.stringify(value ?? null).length > 2000) throw new ConvexError("That setting is too big.");
-    if (key === "tableCols") value = tableColsOf(value);
     const row = await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", me.userId).eq("key", key)).first();
+    // tableCols: the tables sent replace their own entry; the others stay (review L4: two devices, or a save before load)
+    if (key === "tableCols") value = { ...tableColsOf(row?.value), ...tableColsOf(value) };
     if (row) await ctx.db.patch(row._id, { value, updatedAt: Date.now() });
     else await ctx.db.insert("userPrefs", { userId: me.userId, key, value, updatedAt: Date.now() });
   },
