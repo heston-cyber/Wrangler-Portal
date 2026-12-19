@@ -422,6 +422,10 @@ export const store = {
     if (name === "sign:setHidden") { const d = signDocs.find((x) => x._id === args.documentId); d.hiddenAt = args.hidden ? Date.now() : undefined; bump(); return null; }
     if (name === "sign:approve") { const v = signVers.find((x) => x._id === args.versionId); v.approvedAt = Date.now(); v.lockHash = "1f2e3d4c5b6a79880716253443526170819a2b3c4d5e6f708192a3b4c5d6e7f8"; signDocs.find((x) => x._id === v.documentId).status = "approved"; bump(); return { lockHash: v.lockHash }; }
     if (name === "sign:uploadUrl") return "mock://upload";
+    // Dec 19 (C-034): canvas photo uploads for the screenshots (the harness answers the POST itself).
+    if (name === "canvas:uploadUrl") return "/__mock_upload";
+    if (name === "canvas:addFile") return { fileId: `f${Date.now()}`, type: /\.png$/i.test(args.name) ? "image/png" : "image/jpeg", size: 1000, url: null };
+    if (name === "canvas:save") return { ok: true, rev: (args.rev ?? 0) + 1 };
     if (name === "library:deleteVideos") { for (const id of args.videoIds) { const i = videos.findIndex((v) => v._id === id); if (i >= 0) videos.splice(i, 1); } bump(); return { deleted: args.videoIds.length }; }
     if (name === "library:deleteClient") { madeClients = madeClients.filter((c) => c !== args.client); bump(); return { projects: 0, videos: 0 }; }
     bump();

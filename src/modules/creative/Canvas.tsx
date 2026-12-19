@@ -13,6 +13,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { Editor } from "@tiptap/react";
 import { DocCard, DocLive, type DocView } from "./CanvasDoc";
 import { ColorPicker, addRecent, readRecent } from "./ColorPicker";
+import { photoBox } from "./photoBox";
 import { FormatPanel, QuickMenu } from "../docs/builder/FormatPanel";
 import { BuilderCtx } from "../docs/builder/editor/nodes";
 import { fieldValues, sectionClause, type BuildDoc, type PNode } from "../../../convex/lib/wsBuilder";
@@ -318,7 +319,7 @@ const WIDTHS = [1, 2, 4];
 const TEXT_PX: Record<string, number> = { S: 16, M: 22, L: 34, XL: 56 };
 const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const seed = () => Math.floor(Math.random() * 2 ** 31);
-const clampZoom = (z: number) => Math.min(4, Math.max(0.25, z));
+const clampZoom = (z: number) => Math.min(4, Math.max(0.125, z)); // C-035 (Dec 19): the board doubled, so you can zoom out twice as far
 const SHAPES = new Set(["box", "ellipse"]);
 const LINES = new Set(["arrow", "line"]);
 type Style = { color: string; fill: string | null; stroke: number; dash: "solid" | "dashed" | "dotted"; rough: 0 | 1 | 2; round: boolean; opacity: number; size: "S" | "M" | "L" | "XL"; note: string; rows: number; cols: number };
@@ -699,16 +700,27 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
   };
 
   // Image or file: uploaded, then placed in the middle of the view.
-  const place = (r: { fileId?: string; type?: string; size?: number }, name: string, at?: { x: number; y: number }) => {
+  // C-034 (Dec 19): a photo comes in whole, at its own shape, sized to fit the view. Its size is read from the picked file
+  // itself (the board's file list hasn't caught up with the upload yet, which made every photo a 400 x 300 crop).
+  const place = (r: { fileId?: string; type?: string; size?: number; url?: string | null }, name: string, at?: { x: number; y: number }, file?: File) => {
     if (!r.fileId) return;
     const view = viewRef.current!.getBoundingClientRect();
-    const c = at ?? toBoard(view.left + view.width / 2, view.top + view.height / 2);
+    // The open part of the view (as fit() counts it): clear of the toolbar, the style panel and the phone's bars.
+    const left = phone ? 16 : 250, topPad = phone ? 24 : 110, bottom = phone ? 180 : 80;
+    const room = { w: Math.max(120, view.width - left - 40), h: Math.max(120, view.height - topPad - bottom) };
+    const c = at ?? toBoard(view.left + left + room.w / 2, view.top + topPad + room.h / 2);
     const type = r.type ?? "";
     if (/^image\//.test(type)) {
       const img = new Image();
-      img.onload = () => { const s = Math.min(1, 600 / Math.max(img.width, img.height)); add({ type: "image", x: c.x - (img.width * s) / 2, y: c.y - (img.height * s) / 2, w: Math.round(img.width * s), h: Math.round(img.height * s), fileId: r.fileId, name, mime: type, bytes: r.size }); };
-      img.onerror = () => add({ type: "image", x: c.x - 200, y: c.y - 150, w: 400, h: 300, fileId: r.fileId, name, mime: type, bytes: r.size });
-      img.src = files[r.fileId] ?? "";
+      const local = file ? URL.createObjectURL(file) : null;
+      const done = () => { if (local) URL.revokeObjectURL(local); };
+      img.onload = () => {
+        done();
+        const { w, h } = photoBox(img.naturalWidth || img.width, img.naturalHeight || img.height, room.w / zoom, room.h / zoom);
+        add({ type: "image", x: c.x - w / 2, y: c.y - h / 2, w, h, fileId: r.fileId, name, mime: type, bytes: r.size });
+      };
+      img.onerror = () => { done(); add({ type: "image", x: c.x - 200, y: c.y - 150, w: 400, h: 300, fileId: r.fileId, name, mime: type, bytes: r.size }); };
+      img.src = local ?? r.url ?? files[r.fileId] ?? "";
     } else if (type === "application/pdf") add({ type: "pdf", x: c.x - 220, y: c.y - 290, w: 440, h: 580, fileId: r.fileId, name, mime: type, bytes: r.size, page: 1 });
     else add({ type: "file", x: c.x - 160, y: c.y - 50, w: 320, h: 92, fileId: r.fileId, name, mime: type, bytes: r.size });
   };
@@ -723,7 +735,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
         if (r.error) { onRow?.(f.name, r.error); if (!onRow) show(`${f.name}: ${r.error}`); continue; }
         setFiles((x) => ({ ...x, [r.fileId!]: r.url ?? null }));
         await new Promise((res) => setTimeout(res, 0));
-        place(r, f.name, at ? { x: at.x + k * 30, y: at.y + k * 30 } : undefined); k++;
+        place(r, f.name, at ? { x: at.x + k * 30, y: at.y + k * 30 } : undefined, f); k++;
         onRow?.(f.name, "Done");
       } catch (e) { onRow?.(f.name, errLine(e)); if (!onRow) show(errLine(e)); }
     }
