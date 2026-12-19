@@ -15,7 +15,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { hapticHold } from "../lib/haptic";
-import { openItemMenu, type ItemSpec } from "./hold";
+import { SLOP, openItemMenu, type ItemSpec } from "./hold";
+import { holdMs } from "../lib/inApp";
 
 export type DropAt = { zone: string; before: string | null; from: string | null };
 type Scope = { group: string; onDrop: (id: string, at: DropAt) => void };
@@ -34,8 +35,7 @@ export function dropZone(group: string, zone: string, opts: { line?: boolean } =
   return { "data-drop-group": group, "data-drop-zone": zone, ...(opts.line ? { "data-drop-line": "1" } : {}) };
 }
 
-export const HOLD_MS = 450;
-const SLOP = 8; // px a finger may drift during the hold before it counts as scrolling
+// C-065 (Dec 19): the hold time (lib/inApp holdMs) and SLOP are every hold's (Apple's press-and-hold timing).
 const MOUSE_SLOP = 5;
 const EDGE = 56; // px from a scroller's edge where it starts scrolling by itself
 
@@ -171,10 +171,11 @@ export function useHoldDrag(o: { id: string; spec?: ItemSpec | null; drag?: bool
     }
     if (s.phase === "lifted") {
       const spec = live.current.spec;
-      const { x, y } = s;
+      const { x, y, el } = s;
       s.swallow = true;
       reset();
-      if (!cancelled && spec) openItemMenu(spec, { x, y });
+      // C-064: the held item comes along, so inside the app the glass menu opens beside it with the item lifted.
+      if (!cancelled && spec) openItemMenu(spec, { x, y }, null, el);
       return;
     }
     reset();
@@ -244,7 +245,7 @@ export function useHoldDrag(o: { id: string; spec?: ItemSpec | null; drag?: bool
         s.el?.classList.remove("holding");
         s.el?.classList.add("drag-lifted");
         hapticHold();
-      }, HOLD_MS);
+      }, holdMs());
     },
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
       e.preventDefault();

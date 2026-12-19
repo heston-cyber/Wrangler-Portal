@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { navigate } from "../lib/router";
 import { linkProps } from "../lib/router";
 import { ContextMenu, GlassMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
-import { inIphoneApp } from "../lib/inApp";
+import { holdMs, inIphoneApp } from "../lib/inApp";
 import { errText } from "../lib/errText";
 
 export type ItemAction = {
@@ -71,8 +71,21 @@ const closeItemMenu = () => { current = null; emit(); };
 const useOpen = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => current);
 
 // ---------- holding ----------
-const HOLD_MS = 480;
-const SLOP = 8; // px a finger may drift before it counts as scrolling
+// C-065 (Heston, Dec 19: "use Apple's standard for pressure and time"; "I was having to press too hard and long"): every
+// hold in the portal opens after Apple's press-and-hold time (holdMs(): the app's value inside the app, else 500 ms), with
+// no pressure needed, and a finger may drift as far as Apple allows (10 pt) before it counts as a scroll. The item
+// shrinks a little from the moment it's pressed (portal.css [data-hold].holding), then lifts with its menu.
+export const SLOP = 10; // px a finger may drift before it counts as scrolling
+
+/** C-065: a finger's hold is followed by its touch events as well as its pointer events. A phone may hand the pointer to
+ *  itself (pointercancel) while the finger is still down and still; only the finger moving or lifting ends the hold. */
+export function followTouch(x0: number, y0: number, end: () => void): () => void {
+  const move = (e: TouchEvent) => { const t = e.touches[0]; if (t && Math.hypot(t.clientX - x0, t.clientY - y0) > SLOP) end(); };
+  window.addEventListener("touchmove", move, { capture: true, passive: true });
+  window.addEventListener("touchend", end, true);
+  window.addEventListener("touchcancel", end, true);
+  return () => { window.removeEventListener("touchmove", move, true); window.removeEventListener("touchend", end, true); window.removeEventListener("touchcancel", end, true); };
+}
 
 /** Props to spread on an item (a row, a card): hold on a touch screen, right-click or the menu key on a computer. */
 export function useHold(spec: ItemSpec | null | undefined): React.HTMLAttributes<HTMLElement> & { "data-hold"?: string } {
@@ -83,10 +96,12 @@ export function useHold(spec: ItemSpec | null | undefined): React.HTMLAttributes
 /** The same gestures for a menu a page opens itself (the Contracts rows): `onOpen` gets the point to open it at, the
  *  held element and whether the finger is still down (a hold, not a right-click). */
 export function useHoldAt(onOpen: ((x: number, y: number, el?: HTMLElement | null, drag?: boolean) => void) | null | undefined): React.HTMLAttributes<HTMLElement> & { "data-hold"?: string } {
-  const t = useRef<{ timer: number; x: number; y: number; held: boolean; el: HTMLElement | null }>({ timer: 0, x: 0, y: 0, held: false, el: null });
-  useEffect(() => () => window.clearTimeout(t.current.timer), []);
+  const t = useRef<{ timer: number; x: number; y: number; held: boolean; el: HTMLElement | null; unfollow: (() => void) | null }>({ timer: 0, x: 0, y: 0, held: false, el: null, unfollow: null });
+  useEffect(() => () => { window.clearTimeout(t.current.timer); t.current.unfollow?.(); }, []);
   if (!onOpen) return {};
-  const cancel = () => { window.clearTimeout(t.current.timer); t.current.timer = 0; t.current.el?.classList.remove("holding"); };
+  const cancel = () => { window.clearTimeout(t.current.timer); t.current.timer = 0; t.current.el?.classList.remove("holding"); t.current.unfollow?.(); t.current.unfollow = null; };
+  // A pen or finger is followed by its touch events (followTouch); only a mouse's cancel or leave ends the hold here.
+  const pointerGone = (e: React.PointerEvent) => { if (e.pointerType !== "touch" && e.pointerType !== "pen") cancel(); };
   const open = onOpen;
   return {
     "data-hold": "",
@@ -97,18 +112,20 @@ export function useHoldAt(onOpen: ((x: number, y: number, el?: HTMLElement | nul
       t.current.x = e.clientX; t.current.y = e.clientY;
       t.current.el = e.currentTarget as HTMLElement;
       t.current.el.classList.add("holding");
+      t.current.unfollow = followTouch(e.clientX, e.clientY, cancel);
       t.current.timer = window.setTimeout(() => {
         t.current.timer = 0;
+        t.current.unfollow?.(); t.current.unfollow = null;
         t.current.held = true;
         t.current.el?.classList.remove("holding");
         hapticHold(); // Nov 17 (Heston): a tap of feedback when a long press opens its menu (Android; the iPhone app taps itself)
         open(t.current.x, t.current.y, t.current.el, true);
-      }, HOLD_MS);
+      }, holdMs());
     },
     onPointerMove: (e) => { if (t.current.timer && Math.hypot(e.clientX - t.current.x, e.clientY - t.current.y) > SLOP) cancel(); },
     onPointerUp: cancel,
-    onPointerCancel: cancel,
-    onPointerLeave: cancel,
+    onPointerCancel: pointerGone,
+    onPointerLeave: pointerGone,
     // a right-click on a computer (and a long press on Android, which sends one)
     onContextMenu: (e) => {
       e.preventDefault();
@@ -441,34 +458,36 @@ export function appHoldTarget(t: EventTarget | null): { el: HTMLElement; spec: I
 function useAppLinkHold() {
   useEffect(() => {
     if (!inIphoneApp()) return;
-    let timer = 0, x = 0, y = 0, el: HTMLElement | null = null, held = false;
-    const cancel = () => { window.clearTimeout(timer); timer = 0; el?.classList.remove("holding"); };
+    let timer = 0, x = 0, y = 0, el: HTMLElement | null = null, held = false, unfollow: (() => void) | null = null;
+    const cancel = () => { window.clearTimeout(timer); timer = 0; el?.classList.remove("holding"); unfollow?.(); unfollow = null; };
     const down = (e: PointerEvent) => {
       if (e.pointerType === "mouse" || e.button !== 0) return;
       cancel(); held = false;
       const hit = appHoldTarget(e.target); el = hit?.el ?? null; if (!hit) return;
       x = e.clientX; y = e.clientY;
       hit.el.classList.add("holding");
+      unfollow = followTouch(x, y, cancel); // C-065: the phone taking the pointer for itself doesn't end a still finger's hold
       timer = window.setTimeout(() => {
-        timer = 0; held = true; hit.el.classList.remove("holding");
+        timer = 0; unfollow?.(); unfollow = null; held = true; hit.el.classList.remove("holding");
         hapticHold();
         openItemMenu(hit.spec, { x, y }, null, hit.el, true);
-      }, HOLD_MS);
+      }, holdMs());
     };
     const move = (e: PointerEvent) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > SLOP) cancel(); };
+    const cancelMouse = (e: PointerEvent) => { if (e.pointerType !== "touch" && e.pointerType !== "pen") cancel(); };
     // the finger's own tap that ends a hold doesn't also open the item (a menu's Open, which clicks it, still does)
     const click = (e: MouseEvent) => { if (held && e.isTrusted && el && el.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); held = false; } };
     const ctx = (e: MouseEvent) => { if (appHoldTarget(e.target)) e.preventDefault(); };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", cancel, true);
-    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("pointercancel", cancelMouse, true);
     window.addEventListener("click", click, true);
     window.addEventListener("contextmenu", ctx, true);
     return () => {
       cancel();
       window.removeEventListener("pointerdown", down, true); window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", cancel, true); window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("pointerup", cancel, true); window.removeEventListener("pointercancel", cancelMouse, true);
       window.removeEventListener("click", click, true); window.removeEventListener("contextmenu", ctx, true);
     };
   }, []);

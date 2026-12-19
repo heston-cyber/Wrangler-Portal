@@ -68,6 +68,8 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "calendarSync:create": { kind: "mutation", args: { ...EVENT, calendarId: { type: "string", optional: true } } },
   "calendarSync:update": { kind: "mutation", args: { eventId: { type: "string" }, ...EVENT, notify: { type: "boolean" } } },
   "calendarSync:remove": { kind: "mutation", args: { eventId: { type: "string" } } },
+  // C-062 (Dec 19, app thread): the Manage Calendars sheet shows or hides the main Google account's calendars.
+  "calendarSync:setShown": { kind: "mutation", args: { calendarId: { type: "string" }, on: { type: "boolean" } } },
   // C-058 (Dec 19): the calendars manager (more Google accounts, Apple calendars). calendarSync:range also returns
   // `extra` (the added accounts' calendars), and create's calendarId may be one of theirs ("acct:...").
   // Dec 19 (C-061, app thread): the Share button on a cut makes and manages review links (shares.ts), owner and team.

@@ -18,6 +18,30 @@ export function inIphoneApp(): boolean {
   return (window as unknown as { wranglerApp?: { v?: number } }).wranglerApp?.v === 1;
 }
 
+/** C-064/C-065 (Dec 19): what the iPhone app tells its pages (apps ff16bda, build 10), on window.wranglerApp:
+ *  - bottom: the points its floating tab bar covers at the bottom of the page (also the CSS var --wr-app-bottom);
+ *  - holdMs: how long a press-and-hold takes (Apple's, 500 ms);
+ *  - menu(open): a glass menu opened (true) or closed (false): the app hides its tab bar in between.
+ *  Each is optional: an older build gives none, and the page falls back to the tab bar's usual height and 500 ms. */
+type AppBridge = { v?: number; bottom?: unknown; holdMs?: unknown; menu?: unknown };
+const bridge = (): AppBridge | null => { const w = (window as unknown as { wranglerApp?: AppBridge }).wranglerApp; return w?.v === 1 ? w : null; };
+export const APP_TABBAR = 108;
+const num = (x: unknown, lo: number, hi: number) => (typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi ? x : null);
+/** The strip at the bottom of the page a menu must keep clear of: the app's tab bar, unless the app hides it while a
+ *  menu is open (then only the phone's own home-bar area, which `safe` is). */
+export function appBottom(safe = 0): number {
+  const b = bridge();
+  if (!b) return safe;
+  if (typeof b.menu === "function") return safe;
+  return Math.max(safe, num(b.bottom, 0, 400) ?? APP_TABBAR);
+}
+/** How long a hold takes: the app's (Apple's) when it says, else 500 ms. */
+export function holdMs(): number { return num(bridge()?.holdMs, 150, 1500) ?? 500; }
+/** Tell the app a glass menu opened or closed (it hides its tab bar meanwhile). Always paired by the menu. */
+export function appMenu(open: boolean) {
+  try { const m = bridge()?.menu; if (typeof m === "function") (m as (o: boolean) => void)(open); } catch { /* the menu still works */ }
+}
+
 /** True when this tab is a page inside the app. */
 export function inApp(): boolean {
   if (!inAppShell()) return false;

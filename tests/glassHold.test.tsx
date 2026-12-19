@@ -8,6 +8,8 @@
 //   GH6 the site's "no glass" rule doesn't take the blur off this menu
 //   GH7 every other item in the app holds too: files (Open, Save), calendar events and messages (Open, Copy, Share),
 //       review notes (their own actions, Delete last and asking first), rows that open by a tap, unpaid invoices
+//   GH8 C-064 (Dec 19): the menu keeps clear of the app's tab bar (or tells the app to hide it), is Apple-sized, keeps
+//       the page still while open and closes on a page change; C-065: the hold takes Apple's time (the app's holdMs)
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,10 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlassMenu, MenuItem, MenuSep } from "../src/ui/kit";
 import { ItemMenuHost, appHoldTarget, linkHoldTarget, linkHoldTitle, openItemMenu } from "../src/ui/hold";
 import { hapticHold, hapticSelect } from "../src/lib/haptic";
+import { holdMs } from "../src/lib/inApp";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }; // the browser's sheet uses it
-type W = Window & { wranglerApp?: { v: number; haptic?: (k: string) => void } };
+type W = Window & { wranglerApp?: { v: number; haptic?: (k: string) => void; bottom?: number; holdMs?: unknown; menu?: (o: boolean) => void } };
 const haps: string[] = [];
 let host: HTMLDivElement; let root: ReturnType<typeof createRoot> | null = null;
 beforeEach(() => {
@@ -176,5 +179,56 @@ describe("C-026 glass hold menu (inside the iPhone app)", () => {
     expect(notes).toMatch(/key: "delete"[^\n]*danger: true, confirm:/);
     expect(src("src/ui/wp.tsx")).toMatch(/appOpen\(title, label, onClick\)/);
     expect(src("src/modules/payments/ClientInvoices.tsx")).toMatch(/TO_PAY\.includes\(s\) && inIphoneApp\(\)/);
+  });
+
+  it("GH8 C-064/C-065: clear of the app's tab bar, Apple-sized, page held still, closes on a page change, Apple's hold time", () => {
+    const held = document.createElement("a"); document.body.appendChild(held);
+    held.getBoundingClientRect = () => rectOf(16, 380, 358, 60);
+    let undo = sizeMenu(300);
+    // an app build that says nothing: its tab bar's usual 108 px at the bottom isn't room (800 - 108 - 12 - 450 = 230),
+    // so a 300-tall menu goes above the item
+    render(<GlassMenu anchor={{ x: 30, y: 400 }} held={held} onClose={() => {}}><MenuItem>Open</MenuItem></GlassMenu>);
+    expect(menuBox().top).toBe(380 - 10 - 300);
+    act(() => root!.unmount()); root = null;
+    // the app says its bar covers only 20 px: now it fits below (800 - 20 - 12 - 450 = 318)
+    (window as W).wranglerApp!.bottom = 20;
+    render(<GlassMenu anchor={{ x: 30, y: 400 }} held={held} onClose={() => {}}><MenuItem>Open</MenuItem></GlassMenu>);
+    expect(menuBox().top).toBe(450);
+    act(() => root!.unmount()); root = null;
+    undo(); undo = sizeMenu(300);
+    // an app that hides its bar while a menu is open: told on open and on close, and the whole height is room
+    const said: boolean[] = [];
+    (window as W).wranglerApp = { v: 1, haptic: (k) => haps.push(k), bottom: 300, menu: (o) => said.push(o) };
+    const closed = vi.fn();
+    render(<GlassMenu anchor={{ x: 30, y: 400 }} held={held} onClose={closed}><MenuItem>Open</MenuItem></GlassMenu>);
+    expect(menuBox().top).toBe(450);                                      // below (300 of 338): the bar is hidden meanwhile
+    expect(said).toEqual([true]);
+    // the page stays still: no scrolling outside the menu, and html and body don't scroll
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+    const outside = new Event("touchmove", { bubbles: true, cancelable: true });
+    act(() => { host.dispatchEvent(outside); });
+    expect(outside.defaultPrevented).toBe(true);
+    // moving to another page closes it
+    act(() => { window.dispatchEvent(new Event("wr:navigate")); });
+    expect(closed).toHaveBeenCalled();
+    act(() => root!.unmount()); root = null;
+    expect(said).toEqual([true, false]);                                  // always paired
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
+    undo();
+    // C-065: Apple's hold time: the app's when it says, else 500 ms; nonsense is ignored
+    expect(holdMs()).toBe(500);
+    (window as W).wranglerApp!.holdMs = 450; expect(holdMs()).toBe(450);
+    (window as W).wranglerApp!.holdMs = 99999; expect(holdMs()).toBe(500);
+    delete (window as W).wranglerApp; expect(holdMs()).toBe(500);
+    // Apple's size: about 250 wide, 44-high rows of 17 px text on one line
+    const css = readFileSync("src/newlook.css", "utf8");
+    expect(css).toMatch(/\.menu\.gm \{[^}]*max-width: min\(250px/);
+    expect(css).toMatch(/\.menu\.gm \.mitem \{[^}]*min-height: 44px[^}]*font: 400 17px/);
+    expect(css).toMatch(/\.menu\.gm \.mitem > span \{[^}]*white-space: nowrap/);
+    // placed by its own size, not its box mid-animation (it opens at scale .86, which placed it 14% short)
+    expect(readFileSync("src/ui/kit.tsx", "utf8")).toContain("height: el.offsetHeight || el.getBoundingClientRect().height");
+    expect(css).toMatch(/html\.in-app \.selbar\.hold-bar \{ bottom: calc\(10px \+ var\(--wr-app-bottom/);
   });
 });
