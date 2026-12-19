@@ -9,7 +9,7 @@ import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { Menu, MenuItem, MenuSub, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, DialogHeader, EmptyState, ListRow, PageHeader, SectionHead, SkeletonRows, TextField } from "../../ui/wp";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconName } from "../../ui/Icon";
 import { errLine, type ItemSpec } from "../../ui/hold";
 import { DragScope, Holdable, dropZone, reorder, type DropAt } from "../../ui/holdDrag";
 import { usePerms } from "../../lib/teamAccess";
@@ -46,6 +46,10 @@ export function TodoLists() {
   const [toast, show] = useToast();
   const [ask, confirmNode] = useConfirm();
   const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(location.search).get("list"));
+  // M7 (Mac parity for C-050): smart-list tiles above My Lists, as on the iPhone. A tile opens its items from every list.
+  const mine = useQuery(api.lists.mine);
+  const [smart, setSmart] = useState<Smart | null>(() => { const k = new URLSearchParams(location.search).get("smart"); return SMART_TILES.some((t) => t.kind === k) ? (k as Smart) : null; });
+  const pickList = (id: string | null) => { setSmart(null); setOpenId(id); };
   const [making, setMaking] = useState(false);
   const [moving, setMoving] = useState(false);
   const [text, setText] = useState("");
@@ -117,15 +121,22 @@ export function TodoLists() {
       <TopBar><span>Manager</span><Sep /><span className="here">To-do lists</span></TopBar>
       <div className="wp-page td-page">
         <PageHeader eyebrow="Manager" title="To-do lists" sub="Quick punch lists. Tick things off, or turn one into a task." actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New list</Button>} />
+        <div className="td-smart" role="group" aria-label="Smart lists">
+          {SMART_TILES.map((t) => (
+            <button key={t.kind} type="button" className={`td-tile k-${t.kind}${smart === t.kind ? " on" : ""}`} aria-pressed={smart === t.kind} onClick={() => setSmart(smart === t.kind ? null : t.kind)}>
+              <span className="ic"><Icon name={t.icon} size={16} /></span><b className="n">{mine ? mine.smart[t.kind] : "–"}</b><span className="lb">{t.label}</span>
+            </button>
+          ))}
+        </div>
         {lists === undefined ? <Card label="Loading"><SkeletonRows n={3} /></Card> : lists.length === 0 ? <div className="wp-tablecard glass"><EmptyState icon="check-circle" title="No lists yet." actions={<Button variant="primary" onClick={() => setMaking(true)}>New list</Button>} /></div> : (
           <DragScope group="todo" onDrop={dropItem}>
           <div className="td-two">
             <nav className="td-lists" aria-label="Lists">
-              <span className="td-cap">Lists</span>
-              {sorted.map((l) => <Holdable as="button" key={l._id} id={`list-${l._id}`} spec={listSpec(l)} drag={false} {...(open?._id !== l._id ? dropZone("todo", `list:${l._id}`) : {})} type="button" className={`td-list${open?._id === l._id ? " on" : ""}`} aria-current={open?._id === l._id ? "true" : undefined} onClick={() => setOpenId(l._id)}><Icon name="check" size={14} /><span className="nm">{l.name}</span><span className="n">{l.items.filter((i) => !i.done).length}</span></Holdable>)}
+              <span className="td-cap">My Lists</span>
+              {sorted.map((l) => <Holdable as="button" key={l._id} id={`list-${l._id}`} spec={listSpec(l)} drag={false} {...(open?._id !== l._id ? dropZone("todo", `list:${l._id}`) : {})} type="button" className={`td-list${!smart && open?._id === l._id ? " on" : ""}`} aria-current={!smart && open?._id === l._id ? "true" : undefined} onClick={() => pickList(l._id)}><Icon name="check" size={14} /><span className="nm">{l.name}</span><span className="n">{l.items.filter((i) => !i.done).length}</span></Holdable>)}
               <button type="button" className="td-list new" onClick={() => setMaking(true)}><Icon name="plus" size={14} /><span className="nm">New list</span></button>
             </nav>
-            {open && <section className="td-open" aria-label={open.name}>
+            {smart ? <SmartView kind={smart} onOpenList={pickList} show={show} /> : open && <section className="td-open" aria-label={open.name}>
               <header className="td-head">
                 <h2>{open.name}</h2><span className="sp" />
                 {open.home ? <a className="td-home" {...linkProps(homeLink(open.home))}><Icon name={open.home.type === "shoot" ? "camera" : open.home.type === "client" ? "building" : open.home.type === "lead" ? "funnel" : "folder"} size={14} /><span>{open.home.name}</span></a> : null}
@@ -152,13 +163,44 @@ export function TodoLists() {
           </DragScope>
         )}
       </div>
-      {making && <NewList onClose={() => setMaking(false)} onMade={(id) => { setMaking(false); setOpenId(id); }} create={createL} show={show} />}
+      {making && <NewList onClose={() => setMaking(false)} onMade={(id) => { setMaking(false); pickList(id); }} create={createL} show={show} />}
       {renaming !== null && open && <Modal onClose={() => setRenaming(null)} label="Rename" width={440}><form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void save({ listId: open._id, name: renaming }).then(() => setRenaming(null), (er) => show(errLine(er))); }}>
         <DialogHeader title="Rename the list" onClose={() => setRenaming(null)} /><TextField label="Name" value={renaming} onChange={(e) => setRenaming(e.target.value)} autoFocus />
         <div className="dfoot"><button type="button" className="btn ghost" onClick={() => setRenaming(null)}>Cancel</button><Button variant="primary" type="submit" disabled={!renaming.trim()}>Save</Button></div></form></Modal>}
       {moving && open && <AttachDialog kind="todoList" id={open._id} name={open.name} hasHome={!!open.home} onClose={() => setMoving(false)} show={show} />}
       {confirmNode}{toast}
     </>
+  );
+}
+type Smart = "today" | "scheduled" | "all" | "flagged" | "urgent" | "completed";
+/** The smart tiles (C-050), in the iPhone's order, icons and names. */
+export const SMART_TILES: Array<{ kind: Smart; label: string; icon: IconName }> = [
+  { kind: "today", label: "Today", icon: "calendar" }, { kind: "scheduled", label: "Scheduled", icon: "clock" },
+  { kind: "all", label: "All", icon: "inbox" }, { kind: "flagged", label: "Flagged", icon: "flag" },
+  { kind: "urgent", label: "Urgent", icon: "alert" }, { kind: "completed", label: "Completed", icon: "check" },
+];
+/** A smart list's items, gathered from every list; tick one off where it lives, or open its list. */
+function SmartView({ kind, onOpenList, show }: { kind: Smart; onOpenList: (id: string) => void; show: (t: string) => void }) {
+  const items = useQuery(api.lists.smart, { kind });
+  const complete = useMutation(api.lists.completeItem);
+  const tile = SMART_TILES.find((t) => t.kind === kind)!;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  return (
+    <section className="td-open" aria-label={tile.label}>
+      <header className="td-head"><h2>{tile.label}</h2><span className="sp" /></header>
+      {items === undefined ? <SkeletonRows n={3} /> : items.length === 0 ? <EmptyState icon="check-circle" title={kind === "completed" ? "Nothing completed yet." : "Nothing here."} /> : (
+        <div className="td-items">
+          {items.map((i) => (
+            <div key={`${i.listId}:${i.id}`} className={`td-item${i.done ? " done" : ""}`}>
+              <RoundTick done={i.done} label={i.text} onToggle={() => void complete({ listId: i.listId!, itemId: i.id, done: !i.done }).catch((e) => show(errLine(e)))} />
+              <span className="t">{i.text}{i.due && <span className={`due${!i.done && i.due < today ? " late" : i.due === today ? " today" : ""}`}><Icon name="calendar" size={14} />{dayLabel(i.due, today)}{i.time ? ` · ${i.time}` : ""}</span>}
+                {i.flagged && <Icon name="flag" size={14} />}{i.urgent && <Icon name="alert" size={14} />}</span>
+              <button type="button" className="td-conv on" onClick={() => onOpenList(i.listId!)}>{i.listName}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 function NewList({ onClose, onMade, create, show }: { onClose: () => void; onMade: (id: string) => void; create: ReturnType<typeof useMutation<typeof api.work.createList>>; show: (t: string) => void }) {

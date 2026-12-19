@@ -309,6 +309,10 @@ export const store = {
       case "clients:directory": return [];
       case "crm:due": return [];
       case "siteWatch:summary": return null;
+      case "work:lists": return [{ _id: "l1", name: "Shoot day packing", home: null, items: [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10) }, { id: "i2", text: "Pack the gimbal", done: false }, { id: "i3", text: "Clean lenses", done: true }] },
+        { _id: "l2", name: "Groceries", home: null, items: [{ id: "i4", text: "Coffee", done: false }] }];
+      case "lists:mine": return { smart: { today: 1, scheduled: 1, all: 3, flagged: 1, urgent: 0, completed: 1 }, lists: [], archived: [] };
+      case "lists:smart": return args?.kind === "flagged" || args?.kind === "today" ? [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10), flagged: true, listId: "l1", listName: "Shoot day packing", listColor: 0 }] : [];
       case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
