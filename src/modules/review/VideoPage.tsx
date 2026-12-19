@@ -94,8 +94,9 @@ function AtFrame({ clock, children }: { clock: FrameClock; children: (frame: num
   return <>{children(frame)}</>;
 }
 
-// Largest box of the picture's shape that fits the space (on phones: the width, capped at 60% of the screen height).
-function useFit(aspect: number, narrow: boolean) {
+// Largest box of the picture's shape that fits the space (on phones: the width, capped at a share of the screen height,
+// `tall`: 60% normally, less while the note box or the drawing tools are open, so they fit under the pinned picture).
+function useFit(aspect: number, narrow: boolean, tall = 0.6) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -103,7 +104,7 @@ function useFit(aspect: number, narrow: boolean) {
     if (!el) return;
     const measure = () => {
       const W = el.clientWidth;
-      const H = narrow ? Math.round(window.innerHeight * 0.6) : el.clientHeight;
+      const H = narrow ? Math.round(window.innerHeight * tall) : el.clientHeight;
       let w = W, h = W / aspect;
       if (h > H) { h = H; w = H * aspect; }
       setBox({ w: Math.max(0, Math.floor(w)), h: Math.max(0, Math.floor(h)) });
@@ -112,7 +113,7 @@ function useFit(aspect: number, narrow: boolean) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [aspect, narrow]);
+  }, [aspect, narrow, tall]);
   return [ref, box] as const;
 }
 
@@ -419,7 +420,9 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
     [notes],
   );
   const aspect = version?.width && version?.height ? version.width / version.height : 16 / 9;
-  const [wrapRef, box] = useFit(aspect, narrow && !fs);
+  // C-021 (Dec 19, Heston's phone): a tall (9:16) picture pinned at 60% left no room under it for the drawing tools and
+  // the note bar. While the note box is open the picture gets 45% of the screen, while drawing 35%.
+  const [wrapRef, box] = useFit(aspect, narrow && !fs, drawing ? 0.35 : composerOpen && canComment ? 0.45 : 0.6);
 
   useEffect(() => { const v = player.videoRef.current; if (v) v.playbackRate = rate; }, [rate, player.videoRef, src]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -725,6 +728,26 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       {playButton}{settingsMenu}{muteButton}{fsButton}
     </div>
   ) : null;
+  // On phones the drawing tools sit in the pinned block, under the play bar, so they never scroll behind it (C-021).
+  const drawbar = (
+                <div className="drawbar" role="toolbar" aria-label="Drawing tools">
+                  {([["pen", <Icon name="brush" size={16} key="p" />, "Pen"], ["arrow", <Icon name="arrow-up-right" size={16} key="a" />, "Arrow"], ["box", <Icon name="box" size={16} key="b" />, "Box"], ["ellipse", <Icon name="circle" size={16} key="e" />, "Circle"]] as const).map(([t, icon, name]) => (
+                    <button key={t} className={`icon-btn${tool === t ? " on" : ""}`} onClick={() => setTool(t)} aria-label={name} title={name}>{icon}</button>
+                  ))}
+                  <span className="vr" />
+                  {COLORS.map((c) => <button key={c} className={`sw${color === c ? " on" : ""}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Colour ${c}`} />)}
+                  <span className="vr" />
+                  {BRUSH_SIZES.map((b) => (
+                    <button key={b.name} className={`icon-btn szbtn${brush === b.w ? " on" : ""}`} onClick={() => { setBrush(b.w); writePref("wr.brush", String(b.w)); }} aria-label={`Brush size: ${b.name}`} title={`Brush size: ${b.name}`}>
+                      <i style={{ width: b.dot, height: b.dot }} />
+                    </button>
+                  ))}
+                  <span className="vr" />
+                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes(shapes.slice(0, -1))} aria-label="Undo" title="Undo"><Icon name="undo" size={16} /></button>
+                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes([])} aria-label="Clear drawing" title="Clear"><Icon name="close" size={16} /></button>
+                  <button className="btn sm" onClick={() => setDrawing(false)}><Icon name="check" size={14} />Done</button>
+                </div>
+  );
   const transportBar = (
     <div className="transport rect">
       {(!narrow || fs) && <div className="thead3">
@@ -885,6 +908,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
             </div>
           </div>
           {narrow && transportBar}
+          {narrow && drawing && composerOpen && ready && canComment && drawbar}
           </div>
 
           {ready && !canComment && narrow && <div className="composer-zone"><div className="composer rect"><div className="rrow ctime">{playButton}<span className="rbold jump" onClick={cycleTime}><AtFrame clock={player.clock}>{(f) => shownTime(f)}</AtFrame></span><span className="right">{speedMenu}{viewMenu}{fsButton}</span></div></div></div>}
@@ -903,25 +927,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           )}
           {ready && canComment && !viewer.needsName && composerOpen && (
             <div className="composer-zone">
-              {drawing && (
-                <div className="drawbar" role="toolbar" aria-label="Drawing tools">
-                  {([["pen", <Icon name="brush" size={16} key="p" />, "Pen"], ["arrow", <Icon name="arrow-up-right" size={16} key="a" />, "Arrow"], ["box", <Icon name="box" size={16} key="b" />, "Box"], ["ellipse", <Icon name="circle" size={16} key="e" />, "Circle"]] as const).map(([t, icon, name]) => (
-                    <button key={t} className={`icon-btn${tool === t ? " on" : ""}`} onClick={() => setTool(t)} aria-label={name} title={name}>{icon}</button>
-                  ))}
-                  <span className="vr" />
-                  {COLORS.map((c) => <button key={c} className={`sw${color === c ? " on" : ""}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Colour ${c}`} />)}
-                  <span className="vr" />
-                  {BRUSH_SIZES.map((b) => (
-                    <button key={b.name} className={`icon-btn szbtn${brush === b.w ? " on" : ""}`} onClick={() => { setBrush(b.w); writePref("wr.brush", String(b.w)); }} aria-label={`Brush size: ${b.name}`} title={`Brush size: ${b.name}`}>
-                      <i style={{ width: b.dot, height: b.dot }} />
-                    </button>
-                  ))}
-                  <span className="vr" />
-                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes(shapes.slice(0, -1))} aria-label="Undo" title="Undo"><Icon name="undo" size={16} /></button>
-                  <button className="icon-btn" disabled={!shapes.length} onClick={() => onShapes([])} aria-label="Clear drawing" title="Clear"><Icon name="close" size={16} /></button>
-                  <button className="btn sm" onClick={() => setDrawing(false)}><Icon name="check" size={14} />Done</button>
-                </div>
-              )}
+              {drawing && !narrow && drawbar}
               <div className="composer rect">
                 <div className="rrow">
                   <button className="rtag hidebtn" onClick={() => setComposerOpen(false)} aria-label="Hide the note box" title="Hide the note box"><Icon name="chevron-down" size={14} />Hide</button>
