@@ -11,6 +11,7 @@ import { Menu, MenuItem, MenuSep } from "../../../ui/kit";
 import { ago } from "../../../lib/format";
 import { useShareArgs, useViewer } from "../../../lib/viewer";
 import { errText } from "../../../lib/errText";
+import { useAppHold, type ItemAction } from "../../../ui/hold";
 
 export type NoteRow = FunctionReturnType<typeof api.notes.forVersion>[number];
 export type NoteFilter = { status: "open" | "done" | "all"; kinds: { frame: boolean; range: boolean; general: boolean }; sort: "timecode" | "newest" };
@@ -118,9 +119,21 @@ function NoteCard({ n, here, focused, focusTick, tc, fromTc, onJump, onCopied, o
   const when = n.kind === "general" ? "Whole video" : n.kind === "range" ? `${tc(n.inFrame!)} → ${tc(n.outFrame!)}` : tc(n.inFrame!);
   const len = n.kind === "range" ? n.outFrame! - n.inFrame! + 1 : 0;
   const copy = (text: string, what: string) => { void navigator.clipboard?.writeText(text).then(() => onCopied(what), () => onCopied("Couldn't copy")); };
+  // C-017 (Dec 19, Heston: "Any item in the app can be held down for quick actions"): in the iPhone app a held note
+  // offers what its buttons and its ⋯ menu do, each only where they already show.
+  const acts: ItemAction[] = [];
+  if (owner) acts.push({ key: "done", label: n.status === "done" ? "Open again" : "Mark done", icon: <Icon name="check" size={16} />, run: () => setStatus({ noteId: n._id, status: n.status === "done" ? "open" : "done" }) });
+  if (canComment) acts.push({ key: "reply", label: "Reply", icon: <Icon name="reply" size={16} />, run: () => setReplying(true) });
+  if (n.kind !== "general") acts.push({ key: "jump", label: "Go to frame", icon: <Icon name="play" size={16} />, run: () => onJump(n) });
+  if (n.kind !== "general") acts.push({ key: "copytc", label: "Copy timecode", icon: <Icon name="copy" size={16} />, run: () => copy(when, "Timecode copied") });
+  acts.push({ key: "copy", label: "Copy note", icon: <Icon name="copy" size={16} />, run: () => copy(`${when} — ${n.text}`, "Note copied") });
+  if (owner) acts.push({ key: "vis", label: shared ? "Make private" : "Share with clients", icon: <Icon name={shared ? "eye-off" : "eye"} size={16} />, run: () => setVisibility({ noteId: n._id, visibility: shared ? "private" : "shared" }) });
+  if (mine && canComment) acts.push({ key: "edit", label: "Edit", icon: <Icon name="edit" size={16} />, run: startEdit });
+  if (mine && canComment) acts.push({ key: "delete", label: "Delete", icon: <Icon name="trash" size={16} />, danger: true, confirm: { title: "Delete this note?", yes: "Delete" }, run: () => remove({ noteId: n._id }), done: "Note deleted." });
+  const hold = useAppHold({ id: n._id, title: n.kind === "general" ? "Note" : `Note at ${when}`, actions: acts });
 
   return (
-    <article ref={ref} className={`note${focused ? " focus" : here ? " here" : ""}${n.status === "done" ? " done" : ""}`}
+    <article ref={ref} {...hold} className={`note${focused ? " focus" : here ? " here" : ""}${n.status === "done" ? " done" : ""}`}
       onClick={(e) => { if (n.kind !== "general" && !(e.target as HTMLElement).closest("button, a, textarea, input, form")) onJump(n); }}>
       {/* Altar II card pattern: red label, bold value, grey outlined detail boxes */}
       <div className="rlabel">
