@@ -127,6 +127,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   dropbox: { action: "keep", why: "the business's Dropbox account" },
   wsDropbox: { action: "keep", why: "the business's Dropbox account" },
   calendars: { action: "keep", why: "the business's Google Calendar account" },
+  zoomConnections: { action: "keep", why: "the business's Zoom account (C-047)" },
   businesses: { action: "keep", why: "a business's sender name, not a person" },
 };
 

@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -15,6 +15,14 @@ const SHARE: Arg = { type: "share", optional: true };
 export const OWNER_SEARCH_FIELDS = {
   projects: ["_id", "name", "jobNumber", "client", "updatedAt", "videoCount"],
   videos: ["_id", "title", "projectId", "updatedAt", "lastOpenedAt"],
+};
+
+/** An event as the app's event sheet sends it (calendarSync create and update). */
+const EVENT: Record<string, Arg> = {
+  title: { type: "string" }, date: { type: "string" }, endDate: { type: "string" }, start: { type: "string", optional: true }, end: { type: "string", optional: true },
+  location: { type: "string", optional: true }, guests: { type: "strings" }, shootId: { type: "string", optional: true }, projectId: { type: "string", optional: true },
+  description: { type: "string", optional: true }, repeat: { type: "string", optional: true }, reminders: { type: "numbers", optional: true }, busy: { type: "boolean", optional: true },
+  visibility: { type: "oneOf:default,public,private", optional: true }, conference: { type: "oneOf:meet,zoom,none", optional: true },
 };
 
 export const APP_CONTRACT: Record<string, Fn> = {
@@ -56,6 +64,10 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "prefs:mine": { kind: "query", args: {} },
   // Dec 19 (app thread, C-037): the Dashboard widgets' layout is saved with prefs "dashWidgets".
   "prefs:set": { kind: "mutation", args: { key: { type: "string" }, value: { type: "any" } } },
+  // Dec 19 calendar round (C-041..C-048, apps 79f083c): the app's event sheet makes, edits and deletes events.
+  "calendarSync:create": { kind: "mutation", args: { ...EVENT, calendarId: { type: "string", optional: true } } },
+  "calendarSync:update": { kind: "mutation", args: { eventId: { type: "string" }, ...EVENT, notify: { type: "boolean" } } },
+  "calendarSync:remove": { kind: "mutation", args: { eventId: { type: "string" } } },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
   // Dec 19 (app thread): the client player's watch heartbeat (who watched what, and how much).
@@ -113,6 +125,7 @@ function accepts(f: FieldType, a: Arg): boolean {
       && Object.entries(v).every(([k, x]) => x.optional || k === "token");
   }
   if (a.type.startsWith("id:")) return f.type === "id" && f.tableName === a.type.slice(3);
+  if (a.type === "strings" || a.type === "numbers") return f.type === "array" && (f.value as FieldType).type === (a.type === "strings" ? "string" : "number");
   if (a.type.startsWith("oneOf:")) {
     if (f.type !== "union") return false;
     const lits = (f.value as FieldType[]).map((m) => (m.type === "literal" ? m.value : undefined));
