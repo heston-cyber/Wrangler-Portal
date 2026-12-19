@@ -125,7 +125,7 @@ export function useTaskMenu({ show, onOpen, onToggle }: { show: (t: string) => v
           form: { title: () => "Status", yes: () => "Save", fields: [{ key: "status", label: "Status", type: "choice" as const, value: t.status, options: (Object.keys(STATUS) as Status[]).map((k) => ({ value: k, label: STATUS[k].label })) }] } },
         ...(people ? [{ key: "assign", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
           run: (v?: Record<string, string>) => { const e = v?.who ?? ""; const p = people.team.find((x) => x.email === e); return update({ taskId: t._id, assignee: p ? { email: p.email, ...(p.name !== p.email ? { name: p.name } : {}) } : null }).catch(fail); },
-          form: { title: () => "Assign to", yes: () => "Save", fields: [{ key: "who", label: "Who", type: "choice" as const, value: t.assignee && people.team.some((x) => x.email === t.assignee!.email) ? t.assignee.email : "", options: [{ value: "", label: "No one" }, ...people.team.map((x) => ({ value: x.email, label: x.name }))] }] } }] : []),
+          form: { title: () => "Assign to", yes: () => "Save", fields: [{ key: "who", label: "Who", type: "choice" as const, optional: true, value: t.assignee && people.team.some((x) => x.email === t.assignee!.email) ? t.assignee.email : "", options: [{ value: "", label: "No one" }, ...people.team.map((x) => ({ value: x.email, label: x.name }))] }] } }] : []),
         { key: "date", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
           form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: t.due ?? "" }] } },
         { key: "prio", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
@@ -378,7 +378,7 @@ type Filter = { scope: "open" | "all"; aud: "any" | "client" | "vendor"; loose: 
 const NO_FILTER: Filter = { scope: "open", aud: "any", loose: false, prio: "", label: "" };
 
 export function TasksPage({ tab }: { tab: "mine" | "all" }) {
-  const { perms } = usePerms();
+  const { perms, team, role } = usePerms();
   const mine = useQuery(api.work.mine, tab === "mine" ? {} : "skip");
   const all = useQuery(api.work.all, tab === "all" ? {} : "skip");
   const d = tab === "mine" ? mine : all;
@@ -395,7 +395,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState(0);
   const today = d?.today ?? "";
-  const canEdit = perms.projects;
+  const canEdit = perms.projects && !(team && assignedOnly(role as TeamRole)); // Dec 19 (review L5): the same rule as the server (and useTaskMenu)
   const labels = useMemo(() => [...new Set((d?.tasks ?? []).flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b)), [d]);
   const ts = useMemo(() => (d?.tasks ?? []).filter((t) => (f.scope === "all" || t.status !== "done" || view === "board") && (f.aud === "any" || t.audience === f.aud) && (!f.loose || !t.home) && (!f.prio || t.priority === f.prio) && (!f.label || t.labels.includes(f.label))), [d, f, view]);
   const groups = useMemo(() => groupTasks(ts, by === "stage" ? "project" : by, today), [ts, by, today]);

@@ -53,3 +53,23 @@ describe("QE4 safe holds", () => {
     expect(tasks).toMatch(/key: "delete"[^\n]*await ask\(\{ title: `Delete/);
   });
 });
+
+describe("QE5 (review M1) renaming with the name alone keeps the job number", () => {
+  it("the hold menu's rename keeps 26127; an empty number still clears it; another business can't", async () => {
+    const { world } = await import("./payHarness");
+    const { anyApi } = await import("convex/server");
+    process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
+    const w = await world();
+    await w.heston.mutation(anyApi.library.renameProject, { projectId: w.p, name: "Launch Film" });
+    let p = await w.t.run((ctx) => ctx.db.get(w.p));
+    expect([p?.name, p?.jobNumber]).toEqual(["Launch Film", "26127"]);
+    await expect(w.boss.mutation(anyApi.library.renameProject, { projectId: w.p, name: "Mine" })).rejects.toThrow();
+    await w.heston.mutation(anyApi.library.renameProject, { projectId: w.p, name: "Launch Film", jobNumber: "" });
+    p = await w.t.run((ctx) => ctx.db.get(w.p));
+    expect(p?.jobNumber).toBeUndefined();
+  });
+  it("Assign can save No one; quick add asks for people only with the server's rule", () => {
+    expect(tasks).toContain('key: "who", label: "Who", type: "choice" as const, optional: true');
+    expect(tasks).toContain("const canEdit = perms.projects && !(team && assignedOnly(role as TeamRole));");
+  });
+});
