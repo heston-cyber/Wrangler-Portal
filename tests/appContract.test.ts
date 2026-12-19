@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | `id:${string}` | `oneOf:${string}` | `orNull:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | "objects" | `id:${string}` | `oneOf:${string}` | `orNull:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -85,6 +85,32 @@ export const APP_CONTRACT: Record<string, Fn> = {
     expiresAt: { type: "orNull:number", optional: true }, passcode: { type: "orNull:string", optional: true } } },
   "shares:setOff": { kind: "mutation", args: { shareId: { type: "id:shares" }, off: { type: "boolean" } } },
   "shares:remove": { kind: "mutation", args: { shareId: { type: "id:shares" } } },
+  // Dec 19 (Manager round C-050..C-056): to-do lists in the app (lists.ts).
+  "lists:mine": { kind: "query", args: {} },
+  "lists:get": { kind: "query", args: { listId: { type: "string" } } },
+  "lists:smart": { kind: "query", args: { kind: { type: "oneOf:today,scheduled,all,flagged,urgent,completed" } } },
+  "lists:forTask": { kind: "query", args: { taskId: { type: "string" } } },
+  "lists:templates": { kind: "query", args: {} },
+  "lists:create": { kind: "mutation", args: { name: { type: "string" }, color: { type: "number", optional: true }, icon: { type: "string", optional: true }, type: { type: "oneOf:standard,groceries,smart", optional: true },
+    rules: { type: "object", optional: true }, projectId: { type: "string", optional: true }, taskId: { type: "string", optional: true }, templateId: { type: "string", optional: true } } },
+  "lists:update": { kind: "mutation", args: { listId: { type: "string" }, name: { type: "string", optional: true }, color: { type: "number", optional: true }, icon: { type: "orNull:string", optional: true },
+    type: { type: "oneOf:standard,groceries,smart", optional: true }, sections: { type: "objects", optional: true }, showCompleted: { type: "boolean", optional: true },
+    projectId: { type: "orNull:string", optional: true }, taskId: { type: "orNull:string", optional: true }, order: { type: "number", optional: true } } },
+  "lists:complete": { kind: "mutation", args: { listId: { type: "string" } } },
+  "lists:restore": { kind: "mutation", args: { listId: { type: "string" } } },
+  "lists:remove": { kind: "mutation", args: { listId: { type: "string" } } },
+  "lists:saveTemplate": { kind: "mutation", args: { listId: { type: "string" }, name: { type: "string", optional: true } } },
+  "lists:removeTemplate": { kind: "mutation", args: { templateId: { type: "string" } } },
+  "lists:addItem": { kind: "mutation", args: { listId: { type: "string" }, text: { type: "string" }, note: { type: "orNull:string", optional: true }, due: { type: "orNull:string", optional: true },
+    time: { type: "orNull:string", optional: true }, flagged: { type: "boolean", optional: true }, urgent: { type: "boolean", optional: true }, tags: { type: "strings", optional: true },
+    section: { type: "orNull:string", optional: true }, after: { type: "string", optional: true } } },
+  "lists:updateItem": { kind: "mutation", args: { listId: { type: "string" }, itemId: { type: "string" }, text: { type: "string", optional: true }, note: { type: "orNull:string", optional: true },
+    due: { type: "orNull:string", optional: true }, time: { type: "orNull:string", optional: true }, flagged: { type: "boolean", optional: true }, urgent: { type: "boolean", optional: true },
+    tags: { type: "strings", optional: true }, section: { type: "orNull:string", optional: true } } },
+  "lists:completeItem": { kind: "mutation", args: { listId: { type: "string" }, itemId: { type: "string" }, done: { type: "boolean" } } },
+  "lists:reorderItems": { kind: "mutation", args: { listId: { type: "string" }, itemIds: { type: "strings" } } },
+  "lists:removeItem": { kind: "mutation", args: { listId: { type: "string" }, itemId: { type: "string" } } },
+  "lists:autoCategorize": { kind: "mutation", args: { listId: { type: "string" } } },
   "calendarAccounts:list": { kind: "query", args: {} },
   "calendarAccounts:addGoogle": { kind: "action", args: {} },
   "calendarAccounts:addApple": { kind: "action", args: { appleId: { type: "string" }, appPassword: { type: "string" } } },
@@ -159,6 +185,7 @@ function accepts(f: FieldType, a: Arg): boolean {
     const lits = (f.value as FieldType[]).map((m) => (m.type === "literal" ? m.value : undefined));
     return a.type.slice(6).split(",").every((x) => lits.includes(x));
   }
+  if (a.type === "objects") return f.type === "array" && (f.value as FieldType).type === "object";
   return f.type === a.type;
 }
 

@@ -120,6 +120,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   products: { action: "keep", why: "a product's name" },
   gear: { action: "keep", why: "a piece of gear's name" },
   todoLists: { action: "keep", why: "a list's name" },
+  listTemplates: { action: "keep", why: "a list template's name" },
   taskTemplates: { action: "keep", why: "a template's name" },
   brandKits: { action: "keep", why: "a brand kit's name" },
   packLists: { action: "keep", why: "a kit list's name" },
