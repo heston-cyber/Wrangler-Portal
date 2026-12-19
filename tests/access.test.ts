@@ -217,6 +217,11 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "briefs.saveSettings": PROJECTS,
     "briefs.resetSettings": PROJECTS,
     "briefs.forProject": PROJECTS,
+    // C-057 (Dec 19): a project's board, the same switch as Tasks (its items are the project's tasks)
+    "boards.get": PROJECTS, "boards.item": PROJECTS, "boards.people": PROJECTS, "boards.activity": PROJECTS, "boards.exportRows": PROJECTS,
+    "boards.addGroup": PROJECTS, "boards.updateGroup": PROJECTS, "boards.moveGroup": PROJECTS, "boards.removeGroup": PROJECTS,
+    "boards.addColumn": PROJECTS, "boards.updateColumn": PROJECTS, "boards.moveColumn": PROJECTS, "boards.removeColumn": PROJECTS,
+    "boards.addItem": PROJECTS, "boards.moveItem": PROJECTS, "boards.setCell": PROJECTS,
     // C-051..C-056 (Dec 19): the app's to-do lists, the same rows and switch as the website's To-do lists (work.lists)
     "lists.mine": PROJECTS, "lists.get": PROJECTS, "lists.smart": PROJECTS, "lists.forTask": PROJECTS, "lists.templates": PROJECTS,
     "lists.create": PROJECTS, "lists.update": PROJECTS, "lists.complete": PROJECTS, "lists.restore": PROJECTS, "lists.remove": PROJECTS,

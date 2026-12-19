@@ -40,6 +40,7 @@ import type * as plans from "../plans.js";
 import type * as subscriptionClock from "../subscriptionClock.js";
 import type * as auditLog from "../auditLog.js";
 import type * as bell from "../bell.js";
+import type * as boards from "../boards.js";
 import type * as security from "../security.js";
 import type * as subscriptions from "../subscriptions.js";
 import type * as taxId from "../taxId.js";
@@ -199,6 +200,7 @@ import type * as lib_tenancy from "../lib/tenancy.js";
 import type * as lib_links from "../lib/links.js";
 import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_todo from "../lib/todo.js";
+import type * as lib_board from "../lib/board.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
 
 import type {
@@ -240,6 +242,7 @@ declare const fullApi: ApiFromModules<{
   subscriptionClock: typeof subscriptionClock;
   auditLog: typeof auditLog;
   bell: typeof bell;
+  boards: typeof boards;
   security: typeof security;
   subscriptions: typeof subscriptions;
   taxId: typeof taxId;
@@ -373,6 +376,7 @@ declare const fullApi: ApiFromModules<{
   "lib/links": typeof lib_links;
   "lib/tasks": typeof lib_tasks;
   "lib/todo": typeof lib_todo;
+  "lib/board": typeof lib_board;
   "lib/fileOwners": typeof lib_fileOwners;
   users: typeof users;
   views: typeof views;

@@ -121,6 +121,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   gear: { action: "keep", why: "a piece of gear's name" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
+  boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
+  boardEvents: { action: "unlink", why: "a project board's Activity lines: the business's own record (names stay, like the audit log); their email goes" },
   taskTemplates: { action: "keep", why: "a template's name" },
   brandKits: { action: "keep", why: "a brand kit's name" },
   packLists: { action: "keep", why: "a kit list's name" },
@@ -138,4 +140,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests"] as const;

@@ -13,6 +13,22 @@ const responseV = v.object({
 // Notes as lines of text, headings and checklists (a project's notes; since Dec 17 a client's and a vendor's About too).
 export const noteBlocksV = v.array(v.object({ id: v.string(), type: v.union(v.literal("text"), v.literal("h"), v.literal("check")), text: v.string(), done: v.optional(v.boolean()) }));
 
+// C-057 (Dec 19): one column of a project board (boards.ts, lib/board.ts).
+const boardColumnV = v.object({
+  id: v.string(),
+  kind: v.union(v.literal("status"), v.literal("people"), v.literal("date"), v.literal("text"), v.literal("number"), v.literal("timeline"),
+    v.literal("tags"), v.literal("checkbox"), v.literal("files"), v.literal("dropdown")),
+  name: v.string(),
+  description: v.optional(v.string()),
+  width: v.optional(v.number()),
+  hidden: v.optional(v.boolean()),
+  bind: v.optional(v.union(v.literal("status"), v.literal("assignee"), v.literal("due"), v.literal("files"))),
+  // status and dropdown: the labels (a status column tied to the task's status says which status each label means)
+  labels: v.optional(v.array(v.object({ id: v.string(), name: v.string(), color: v.string(),
+    means: v.optional(v.union(v.literal("todo"), v.literal("doing"), v.literal("waiting"), v.literal("done"))) }))),
+  unit: v.optional(v.string()), // number: a unit shown after it ("$", "hrs")
+});
+
 export default defineSchema({
   ...authTables,
   // Client side (C1, Oct 23): the auth users table with a role. Owners are the ALLOWED_EMAILS list (Heston);
@@ -1963,7 +1979,13 @@ export default defineSchema({
     reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()) }))),
     remindAt: v.optional(v.number()),
     // D248: files on the task (this business's own uploads, lib/fileOwners).
-    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byEmail: v.optional(v.string()), at: v.number() }))),
+    attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byEmail: v.optional(v.string()), at: v.number(),
+      column: v.optional(v.string()) }))), // C-057: the board's Files column it was added to (none: the main Files column)
+    // C-057 (Dec 19): on its project's board, the group it sits in (missing: the board's first) and its values in the
+    // board's own columns (boards.ts; the columns tied to the task's own fields, Person, Status, Date, keep theirs there).
+    groupId: v.optional(v.string()),
+    cells: v.optional(v.record(v.string(), v.any())),
+    commentCount: v.optional(v.number()), // C-057: its comments (Updates), kept by work.comment / removeComment; missing: count them
     // D248 review: the task a repeat made when this one was done. Done, undone and done again never makes a second one.
     nextId: v.optional(v.id("tasks")),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
@@ -1980,7 +2002,7 @@ export default defineSchema({
     fromTemplate: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]),
+  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({
@@ -1991,6 +2013,30 @@ export default defineSchema({
     by: v.string(),
     createdAt: v.number(),
   }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]),
+  // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
+  // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
+  // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the
+  // task's status (each label says which status it means), Date = its date, Files = its files. The team's own: nothing
+  // a client, vendor or guest reads touches these tables.
+  boards: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    projectId: v.id("projects"),
+    groups: v.array(v.object({ id: v.string(), name: v.string(), color: v.string() })),
+    columns: v.array(boardColumnV),
+    subColumns: v.array(boardColumnV),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_project", ["projectId"]),
+  // C-057: the board's Activity log (who changed what, newest first). by: the person's name; byEmail for the account map.
+  boardEvents: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    projectId: v.id("projects"),
+    taskId: v.optional(v.id("tasks")),
+    by: v.string(),
+    byEmail: v.optional(v.string()),
+    text: v.string(),
+    at: v.number(),
+  }).index("by_project_at", ["projectId", "at"]).index("by_task", ["taskId", "at"]),
   // D248 (Dec 8): comments on a task, the team's own (never shown to a client or vendor).
   taskComments: defineTable({
     businessId: v.optional(v.id("businesses")),

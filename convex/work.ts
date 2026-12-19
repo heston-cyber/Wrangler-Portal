@@ -25,6 +25,7 @@ import { asVendor } from "./vendorPortal";
 import { myProjects } from "./projects";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { dropLinksOf } from "./lib/links";
+import { filesColumnOf } from "./lib/board";
 import { ITEM_EXTRAS, cleanExtras, type ItemExtras } from "./lib/todo";
 import { TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, isDay, prioOf } from "./lib/tasks";
 
@@ -106,7 +107,7 @@ function cleanReminders(t: Doc<"tasks"> | null, xs: Array<{ id: string; day: str
   const open = out.filter((r) => !r.sentAt).map((r) => r.at);
   return { reminders: out.length ? out : undefined, remindAt: open.length ? Math.min(...open) : undefined };
 }
-const NEEDS_SOMEONE = "Give the task to someone first: a reminder goes to the person it's given to.";
+export const NEEDS_SOMEONE = "Give the task to someone first: a reminder goes to the person it's given to.";
 
 // ---------- reading ----------
 
@@ -160,7 +161,7 @@ export const get = query({
     await mayOpen(ctx, t);
     const subs = await ctx.db.query("tasks").withIndex("by_parent", (q) => q.eq("parentId", t._id)).collect();
     const attachments = [];
-    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, mine: f.byEmail === me.email.toLowerCase(), at: f.at, url: await ctx.storage.getUrl(f.storageId) });
+    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, mine: f.byEmail === me.email.toLowerCase(), at: f.at, url: await ctx.storage.getUrl(f.storageId), column: f.column ?? null });
     const comments = (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).sort((a, b) => a.createdAt - b.createdAt)
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
@@ -205,7 +206,7 @@ export const people = query({
 
 // ---------- writing ----------
 
-async function nextOrder(ctx: MutationCtx) { const last = await ctx.db.query("tasks").withIndex("by_order").order("desc").first(); return (last?.order ?? 0) + 1; }
+export async function nextOrder(ctx: MutationCtx) { const last = await ctx.db.query("tasks").withIndex("by_order").order("desc").first(); return (last?.order ?? 0) + 1; }
 
 export const create = mutation({
   args: {
@@ -291,7 +292,7 @@ export const update = mutation({
 });
 
 /** Status changes go through here: Done stamps who and when, and a repeating task makes its next one (D200). */
-async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">["status"], by: string) {
+export async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">["status"], by: string) {
   const now = Date.now();
   if (status !== "done") { await ctx.db.patch(t._id, { status, doneAt: undefined, doneBy: undefined, updatedAt: now }); return null; }
   await ctx.db.patch(t._id, { status, doneAt: now, doneBy: by, updatedAt: now });
@@ -303,7 +304,8 @@ async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">
   const next = addDays(from, t.repeat.every);
   // D248: the next one keeps its reminders the same number of days from its date (not sent yet), and its deadline the
   // same distance too; files and comments stay with the one that was done.
-  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, nextId: _n, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments; void _n;
+  // C-057 review M3: the board's own cells (a checked box, a status of its own, a note) are this one's, not the next's.
+  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, nextId: _n, cells: _c, commentCount: _cc, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments; void _n; void _c; void _cc;
   const gap = daysBetween(t.due ?? from, next);
   const rem = cleanReminders(null, (reminders ?? []).map((r) => ({ id: r.id, day: shift(r.day, gap), time: r.time })), { dropPast: true });
   const made = await ctx.db.insert("tasks", { ...rest, status: "todo", due: next, ...(deadline ? { deadline: shift(deadline, gap) } : {}), ...(rem.reminders ? rem : {}), checklist: (t.checklist ?? []).map((c) => ({ ...c, done: false })), order: await nextOrder(ctx), createdAt: now, updatedAt: now });
@@ -364,6 +366,8 @@ export const remove = mutation({
 async function clearTask(ctx: MutationCtx, t: Doc<"tasks">) {
   await dropLinksOf(ctx, "task", t._id);
   for (const c of await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.delete(c._id);
+  // C-057 review L6: its lines in its board's Activity (they name it)
+  for (const e of await ctx.db.query("boardEvents").withIndex("by_task", (q) => q.eq("taskId", t._id)).take(1000)) await ctx.db.delete(e._id);
   // C-056: a list inside the task stays, loose (in the task's project if it had one).
   for (const l of await ctx.db.query("todoLists").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.patch(l._id, { taskId: undefined });
   for (const f of t.attachments ?? []) await deleteFile(ctx, f.storageId, t.businessId ?? null);
@@ -379,8 +383,11 @@ export const comment = mutation({
     await mayOpen(ctx, t);
     const text = a.text.trim().slice(0, 4000);
     if (!text) throw new ConvexError("Write the comment first.");
-    if ((await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length >= 500) throw new ConvexError("A task holds up to 500 comments.");
-    return await ctx.db.insert("taskComments", { taskId: t._id, by: { email: me.email.toLowerCase(), name: who(me) }, text, createdAt: Date.now() });
+    const had = (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length;
+    if (had >= 500) throw new ConvexError("A task holds up to 500 comments.");
+    const id = await ctx.db.insert("taskComments", { taskId: t._id, by: { email: me.email.toLowerCase(), name: who(me) }, text, createdAt: Date.now() });
+    await ctx.db.patch(t._id, { commentCount: had + 1 }); // C-057: the board shows each item's count without reading them
+    return id;
   },
 });
 /** Your own comment, or any with Projects. */
@@ -394,6 +401,8 @@ export const removeComment = mutation({
     if (c.by.email !== me.email.toLowerCase()) await requireAll(ctx, "projects");
     else { const t = await ctx.db.get(c.taskId); if (t) await mayOpen(ctx, t); }
     await ctx.db.delete(c._id);
+    const t = await ctx.db.get(c.taskId);
+    if (t) await ctx.db.patch(t._id, { commentCount: (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length });
     return null;
   },
 });
@@ -404,7 +413,8 @@ export const attachUrl = mutation({
 });
 /** After the browser uploads a file: up to 25 MB, twenty a task. A refused file is deleted and the reason returned. */
 export const attach = mutation({
-  args: { taskId: v.string(), storageId: v.id("_storage"), name: v.string() },
+  // column (C-057): the board's Files column it goes in (left out, or one the board doesn't have: the main Files column)
+  args: { taskId: v.string(), storageId: v.id("_storage"), name: v.string(), column: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const me = await anyTeam(ctx);
     const t = await taskOf(ctx, a.taskId);
@@ -417,7 +427,8 @@ export const attach = mutation({
     if (meta.size > MAX_ATTACHMENT_BYTES) return refuse("That file is over 25 MB.");
     if ((t.attachments ?? []).length >= MAX_ATTACHMENTS) return refuse(`A task holds up to ${MAX_ATTACHMENTS} files.`);
     const name = tidy(a.name, 160).replace(/[\\/]/g, "-") || "File";
-    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), byEmail: me.email.toLowerCase(), at: Date.now() }], updatedAt: Date.now() });
+    const column = a.column ? await filesColumnOf(ctx, t, a.column) : undefined;
+    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), byEmail: me.email.toLowerCase(), at: Date.now(), ...(column ? { column } : {}) }], updatedAt: Date.now() });
     return null;
   },
 });
