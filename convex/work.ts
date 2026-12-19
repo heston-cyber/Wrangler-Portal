@@ -25,6 +25,7 @@ import { asVendor } from "./vendorPortal";
 import { myProjects } from "./projects";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { dropLinksOf } from "./lib/links";
+import { filesColumnOf } from "./lib/board";
 import { ITEM_EXTRAS, cleanExtras, type ItemExtras } from "./lib/todo";
 import { TIME, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_REMINDERS, centralMs, cleanLabels, isDay, prioOf } from "./lib/tasks";
 
@@ -106,7 +107,7 @@ function cleanReminders(t: Doc<"tasks"> | null, xs: Array<{ id: string; day: str
   const open = out.filter((r) => !r.sentAt).map((r) => r.at);
   return { reminders: out.length ? out : undefined, remindAt: open.length ? Math.min(...open) : undefined };
 }
-const NEEDS_SOMEONE = "Give the task to someone first: a reminder goes to the person it's given to.";
+export const NEEDS_SOMEONE = "Give the task to someone first: a reminder goes to the person it's given to.";
 
 // ---------- reading ----------
 
@@ -160,7 +161,7 @@ export const get = query({
     await mayOpen(ctx, t);
     const subs = await ctx.db.query("tasks").withIndex("by_parent", (q) => q.eq("parentId", t._id)).collect();
     const attachments = [];
-    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, mine: f.byEmail === me.email.toLowerCase(), at: f.at, url: await ctx.storage.getUrl(f.storageId) });
+    for (const f of t.attachments ?? []) attachments.push({ id: f.id, name: f.name, size: f.size, type: f.type, by: f.by, mine: f.byEmail === me.email.toLowerCase(), at: f.at, url: await ctx.storage.getUrl(f.storageId), column: f.column ?? null });
     const comments = (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).sort((a, b) => a.createdAt - b.createdAt)
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
@@ -205,7 +206,7 @@ export const people = query({
 
 // ---------- writing ----------
 
-async function nextOrder(ctx: MutationCtx) { const last = await ctx.db.query("tasks").withIndex("by_order").order("desc").first(); return (last?.order ?? 0) + 1; }
+export async function nextOrder(ctx: MutationCtx) { const last = await ctx.db.query("tasks").withIndex("by_order").order("desc").first(); return (last?.order ?? 0) + 1; }
 
 export const create = mutation({
   args: {
@@ -291,7 +292,7 @@ export const update = mutation({
 });
 
 /** Status changes go through here: Done stamps who and when, and a repeating task makes its next one (D200). */
-async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">["status"], by: string) {
+export async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"tasks">["status"], by: string) {
   const now = Date.now();
   if (status !== "done") { await ctx.db.patch(t._id, { status, doneAt: undefined, doneBy: undefined, updatedAt: now }); return null; }
   await ctx.db.patch(t._id, { status, doneAt: now, doneBy: by, updatedAt: now });
@@ -404,7 +405,8 @@ export const attachUrl = mutation({
 });
 /** After the browser uploads a file: up to 25 MB, twenty a task. A refused file is deleted and the reason returned. */
 export const attach = mutation({
-  args: { taskId: v.string(), storageId: v.id("_storage"), name: v.string() },
+  // column (C-057): the board's Files column it goes in (left out, or one the board doesn't have: the main Files column)
+  args: { taskId: v.string(), storageId: v.id("_storage"), name: v.string(), column: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const me = await anyTeam(ctx);
     const t = await taskOf(ctx, a.taskId);
@@ -417,7 +419,8 @@ export const attach = mutation({
     if (meta.size > MAX_ATTACHMENT_BYTES) return refuse("That file is over 25 MB.");
     if ((t.attachments ?? []).length >= MAX_ATTACHMENTS) return refuse(`A task holds up to ${MAX_ATTACHMENTS} files.`);
     const name = tidy(a.name, 160).replace(/[\\/]/g, "-") || "File";
-    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), byEmail: me.email.toLowerCase(), at: Date.now() }], updatedAt: Date.now() });
+    const column = a.column ? await filesColumnOf(ctx, t, a.column) : undefined;
+    await ctx.db.patch(t._id, { attachments: [...(t.attachments ?? []), { id: String(a.storageId), name, storageId: a.storageId, size: meta.size, type: (meta.contentType ?? "application/octet-stream").slice(0, 100), by: who(me), byEmail: me.email.toLowerCase(), at: Date.now(), ...(column ? { column } : {}) }], updatedAt: Date.now() });
     return null;
   },
 });

@@ -338,6 +338,22 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       }
     } else if (table === "taskComments") {
       if (mineByEmail(d, (row.by as { email?: string } | undefined)?.email, row as never)) { await ctx.db.patch(id, { by: { email: "", name: former(row) } } as never); n++; }
+    } else if (table === "boardEvents") { // C-057: a board's Activity lines they made
+      if (mineByEmail(d, row.byEmail, row as never)) { await ctx.db.patch(id, { by: former(row), byEmail: undefined } as never); n++; }
+    } else if (table === "tasks") { // C-057: they leave every People cell on a board (who a task is given to: the "bell" step)
+      const cells = row.cells as Record<string, unknown> | undefined;
+      if (cells && inScopeRun(d, row.businessId) && (row._creationTime as number) <= at) {
+        let changed = false;
+        const next: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(cells)) {
+          if (Array.isArray(val) && val.some((x) => x && typeof x === "object" && typeof (x as { email?: unknown }).email === "string")) {
+            const left = val.filter((x) => !mineByEmail(d, (x as { email: string }).email, row as never));
+            if (left.length !== val.length) changed = true;
+            if (left.length) next[k] = left;
+          } else next[k] = val;
+        }
+        if (changed) { await ctx.db.patch(id, { cells: Object.keys(next).length ? next : undefined } as never); n++; }
+      }
     } else if (table === "msgReads") {
       if (mineByEmail(d, row.who, row as never)) { await ctx.db.delete(id); n++; }
       // The business's own side reads as one; a team member's name on it is replaced.
