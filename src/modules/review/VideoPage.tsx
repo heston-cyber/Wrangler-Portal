@@ -654,15 +654,14 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   const moveVideo = useMutation(api.library.moveVideo);
   const deleteVideo = useMutation(api.library.deleteVideo);
   const [confirmDel, confirmDelNode] = useConfirm();
-  const said = (e: unknown, d: string) => (e instanceof Error ? e.message.replace(/^[\s\S]*ConvexError: /, "").split("\n")[0] : d);
   const moveTo = async (projectId: Id<"projects">, name: string) => {
-    try { await moveVideo({ videoId: data._id, projectId }); showToast(`Moved to ${name}`); } catch (e) { showToast(said(e, "Couldn't move it")); }
+    try { await moveVideo({ videoId: data._id, projectId }); showToast(`Moved to ${name}`); } catch (e) { showToast(errText(e)); }
   };
   const deleteCut = async () => {
     const ok = await confirmDel({ title: `Delete ${data.title}?`, body: `Its ${data.versions.length === 1 ? "version" : `${data.versions.length} versions`} and notes are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. This can't be undone.`, yes: "Delete video" });
     if (!ok) return;
     const back = data.project ? `/projects/${data.project._id}` : "/review";
-    try { await deleteVideo({ videoId: data._id }); navigate(back); } catch (e) { showToast(said(e, "Couldn't delete it")); }
+    try { await deleteVideo({ videoId: data._id }); navigate(back); } catch (e) { showToast(errText(e)); }
   };
   // Download (C3; full resolution since D152): the render itself, or the master from Dropbox, when the share allows it
   // (the owner always may). Review fix H1: the link is made per click by a server check, never sent with the page.
