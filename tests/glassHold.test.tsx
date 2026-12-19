@@ -6,12 +6,14 @@
 //   GH4 inside the app the item menu is the glass menu, with anything red last after a line; in a browser it isn't
 //   GH5 in the app, a page's links (cards, tiles, rows) can be held for Open, Share, Copy link; bars and menus can't
 //   GH6 the site's "no glass" rule doesn't take the blur off this menu
+//   GH7 every other item in the app holds too: files (Open, Save), calendar events and messages (Open, Copy, Share),
+//       review notes (their own actions, Delete last and asking first), rows that open by a tap, unpaid invoices
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlassMenu, MenuItem, MenuSep } from "../src/ui/kit";
-import { ItemMenuHost, linkHoldTarget, linkHoldTitle, openItemMenu } from "../src/ui/hold";
+import { ItemMenuHost, appHoldTarget, linkHoldTarget, linkHoldTitle, openItemMenu } from "../src/ui/hold";
 import { hapticHold, hapticSelect } from "../src/lib/haptic";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -139,5 +141,40 @@ describe("C-026 glass hold menu (inside the iPhone app)", () => {
     expect(css).toMatch(/\.gm-veil \{[^}]*backdrop-filter: blur\(10px\) !important/);
     expect(css).toMatch(/\.menu\.gm \{[^}]*backdrop-filter: blur\(30px\) saturate\(180%\) !important/);
     expect(css).toMatch(/\.menu\.gm \.mitem\.danger[^{]*\{ color: #E10600; \}/);
+  });
+
+  it("GH7 files, events, messages, notes and tap rows can be held in the app", () => {
+    document.body.innerHTML = `
+      <div class="wp-page">
+        <a id="file" href="https://files.example/x.pdf" download="Call sheet.pdf" target="_blank">Call sheet.pdf · 1 MB</a>
+        <a id="ext" href="https://example.com">Example</a>
+        <button id="ev" data-hold-item="Brand shoot" data-hold-copy="Brand shoot · Mon 12 Jan, 7:00 AM · Studio">Brand shoot</button>
+        <button id="drag" class="grab" data-hold-item="Moving" data-hold-copy="x">Moving</button>
+        <div id="msg" data-hold-item="Maya, 9:41 AM" data-hold-copy="Looks great!"><p id="msgp">Looks great!</p>
+          <a id="att" href="https://files.example/y.png" target="_blank">y.png</a></div>
+        <div id="bare" data-hold-item="Nothing"></div>
+      </div>`;
+    const $ = (id: string) => document.getElementById(id)!;
+    const keys = (id: string) => appHoldTarget($(id))?.spec.actions?.map((a) => a.key);
+    expect(keys("file")).toEqual(["open", "save"]);
+    expect(appHoldTarget($("file"))!.spec).toMatchObject({ title: "Call sheet.pdf", noShare: true });
+    expect(appHoldTarget($("ext"))).toBeNull();
+    expect(keys("ev")).toEqual(["open", "copy", "share"]);
+    expect(appHoldTarget($("drag"))).toBeNull();
+    expect(appHoldTarget($("msgp"))!.el).toBe($("msg"));
+    expect(keys("msgp")).toEqual(["copy", "share"]);
+    expect(keys("att")).toEqual(["open"]);
+    expect(appHoldTarget($("bare"))).toBeNull();
+    const clicked = vi.fn(); $("ev").addEventListener("click", clicked);
+    void appHoldTarget($("ev"))!.spec.actions![0].run();
+    expect(clicked).toHaveBeenCalled();
+    const src = (f: string) => readFileSync(f, "utf8");
+    expect(src("src/modules/production/Calendar.tsx").match(/\{\.\.\.holdAttrs\(x\)\}/g)?.length).toBe(4);
+    expect(src("src/modules/messages/Messages.tsx")).toMatch(/"data-hold-copy": m\.text/);
+    const notes = src("src/modules/review/notes/NotesPanel.tsx");
+    expect(notes).toMatch(/useAppHold\(\{ id: n\._id/);
+    expect(notes).toMatch(/key: "delete"[^\n]*danger: true, confirm:/);
+    expect(src("src/ui/wp.tsx")).toMatch(/appOpen\(title, label, onClick\)/);
+    expect(src("src/modules/payments/ClientInvoices.tsx")).toMatch(/TO_PAY\.includes\(s\) && inIphoneApp\(\)/);
   });
 });

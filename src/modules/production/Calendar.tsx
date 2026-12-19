@@ -332,12 +332,15 @@ function NotifyDialog({ title, added, removed, kept, timeChanged, onCancel, onSa
 
 // ---------- month ----------
 
+/** C-017 (Dec 19): in the iPhone app a held event opens its menu (Open, Copy, Share) with this line to copy. */
+const holdAttrs = (x: Item) => ({ "data-hold-item": x.title, "data-hold-copy": [x.title, x.start ? `${dayShort(x.date)}, ${clock(x.start)}` : dayShort(x.date), x.where].filter(Boolean).join(" · ") });
+
 function Chip({ x, day, onOpen, drag, ghost, onPointerDown }: { x: Item; day?: string; onOpen: (x: Item, el: HTMLElement) => void; drag?: boolean; ghost?: boolean; onPointerDown?: (e: React.PointerEvent) => void }) {
   if (x.kind === "project" && day) {
     const mark = markOn(x, day);
     const named = barTitleOn(x, day);
     return (
-      <button type="button" className={`cal-chip pbar${day === x.date ? " bs" : ""}${day === x.endDate ? " be" : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
+      <button type="button" {...holdAttrs(x)} className={`cal-chip pbar${day === x.date ? " bs" : ""}${day === x.endDate ? " be" : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
         onClick={(e) => onOpen(x, e.currentTarget)} title={`${x.title} · ${x.where}${mark ? ` · ${mark.label}` : ""}`} aria-label={`${x.title}${mark ? `, ${mark.label}` : ""}`}>
         {mark && <i className="mk" aria-hidden />}
         <span className="tt">{named ? x.title : ""}{named && mark ? " · " : ""}{mark ? mark.label : ""}{!named && !mark ? "\u00a0" : ""}</span>
@@ -345,7 +348,7 @@ function Chip({ x, day, onOpen, drag, ghost, onPointerDown }: { x: Item; day?: s
     );
   }
   return (
-    <button type="button" className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${x.kind === "task" ? ` task p-${x.prio ?? "none"}` : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
+    <button type="button" {...holdAttrs(x)} className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${x.kind === "task" ? ` task p-${x.prio ?? "none"}` : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
       onClick={(e) => { if (!drag) onOpen(x, e.currentTarget); }} onPointerDown={onPointerDown} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}`}
       onKeyDown={(e) => { if (drag && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(x, e.currentTarget); } }}>
       {x.kind === "task" ? <><i className="ring" aria-hidden /><span className="tt">{x.title}</span></> : <>{x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}</>}
@@ -486,7 +489,7 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
                   onClick={(e) => { if (e.target !== e.currentTarget || dr) return; const r = e.currentTarget.getBoundingClientRect(); onAdd(day, toHHMM(Math.min(23 * 60, Math.floor(((e.clientY - r.top) / H) * 4) * 15))); }}>
                   {Array.from({ length: 24 }, (_, h) => <i key={h} className="hl" style={{ top: h * H }} />)}
                   {laid.map(({ item: x, top, bottom, col, cols: n }) => (
-                    <button key={x.key} type="button" className={`cal-ev${ghostOf(x) ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${((bottom - top) / 60) * H < 40 ? " short" : ""}`}
+                    <button key={x.key} type="button" {...holdAttrs(x)} className={`cal-ev${ghostOf(x) ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${((bottom - top) / 60) * H < 40 ? " short" : ""}`}
                       style={{ "--c": colorVar(x.color), top: (top / 60) * H, height: Math.max(22, ((bottom - top) / 60) * H - 2), left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` } as React.CSSProperties}
                       onPointerDown={down(x, "move")} onClick={(e) => { if (!drag) onOpen(x, e.currentTarget); }}
                       onKeyDown={(e) => { if (drag && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(x, e.currentTarget); } }}>
@@ -515,7 +518,7 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
 function AgendaRows({ items, onOpen, empty }: { items: Item[]; onOpen: (x: Item, el: HTMLElement) => void; empty?: string }) {
   if (!items.length) return <p className="secondary cal-empty">{empty ?? "Nothing on."}</p>;
   return <>{items.map((x) => (
-    <button key={x.key} type="button" className="cal-arow" onClick={(e) => onOpen(x, e.currentTarget)}>
+    <button key={x.key} type="button" {...holdAttrs(x)} className="cal-arow" onClick={(e) => onOpen(x, e.currentTarget)}>
       <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : x.kind === "project" ? "folder" : "calendar"} size={20} />
       <span className="t"><b>{x.title}</b>
         <small>{x.kind === "project" ? [x.where, `${dayShort(x.date)} – ${dayShort(x.endDate)}`, (x.marks ?? []).map((m) => m.label).join(", ")].filter(Boolean).join(" · ") : [x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : "Portal"].filter(Boolean).join(" · ")}</small></span>

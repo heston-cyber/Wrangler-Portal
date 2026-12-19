@@ -1,6 +1,7 @@
 // The portal's components (Figma "02 · Components"), built on the classes in portal.css. Pages use these instead
 // of raw markup so every screen matches the approved design. Copy on the components comes from the page.
 import { SelectTick, useHold, useSelectable, type ItemSpec } from "./hold";
+import { inIphoneApp } from "../lib/inApp";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse } from "../lib/motion";
 import { linkProps } from "../lib/router";
@@ -236,6 +237,13 @@ function LeadView({ lead }: { lead: Lead }) {
   return <Avatar name={lead.avatar} size={lead.size ?? 32} two={lead.two} src={lead.src} />;
 }
 
+/** C-017 (Dec 19): in the iPhone app a row that opens something by a tap (not a link) can be held too: Open. */
+function appOpen(title: React.ReactNode, label: string | undefined, onClick: (() => void) | undefined): ItemSpec | null {
+  if (!onClick || !inIphoneApp()) return null;
+  const t = typeof title === "string" ? title : label ?? "This item";
+  return { id: `row:${t}`, title: t, actions: [{ key: "open", label: "Open", icon: <Icon name="external" size={16} />, run: onClick }] };
+}
+
 /** List row. Give it `to` (a link), `onClick` (a button), or neither (static). */
 export function ListRow({ lead = null, title, titleChip, meta, trailing, chip, action, chevron, to, onClick, selected, className, label, menu }: {
   lead?: Lead; title: React.ReactNode; titleChip?: React.ReactNode; meta?: React.ReactNode; trailing?: React.ReactNode; chip?: React.ReactNode;
@@ -244,7 +252,7 @@ export function ListRow({ lead = null, title, titleChip, meta, trailing, chip, a
   menu?: ItemSpec | null;
 }) {
   // D170: every row that opens somewhere has the basic menu (Open, Share, Copy link); a page adds its own options with `menu`.
-  const spec = menu === undefined ? (to ? { id: to, title: typeof title === "string" ? title : label ?? to, href: to } : null) : menu && !menu.href && to ? { ...menu, href: to } : menu;
+  const spec = menu === undefined ? (to ? { id: to, title: typeof title === "string" ? title : label ?? to, href: to } : appOpen(title, label, onClick)) : menu && !menu.href && to ? { ...menu, href: to } : menu;
   const hold = useHold(spec);
   const sel = useSelectable(spec);
   const extra = sel.selecting ? { ...sel.tapProps, "aria-checked": sel.picked, role: "checkbox" } : hold;
@@ -273,7 +281,7 @@ export function InboxItem({ icon, title, detail, status, action, time, unread, t
   unread?: boolean; to?: string; onClick?: () => void; selected?: boolean;
 }) {
   // Nov 21 (Heston: right-click anything on the Dashboard): a row that opens somewhere has the basic menu, like ListRow.
-  const hold = useHold(to ? { id: to, title: typeof title === "string" ? title : to, href: to } : null);
+  const hold = useHold(to ? { id: to, title: typeof title === "string" ? title : to, href: to } : appOpen(title, undefined, onClick));
   const body = (
     <>
       <Icon name={icon} size={20} className="lead-icon" />
@@ -289,7 +297,7 @@ export function InboxItem({ icon, title, detail, status, action, time, unread, t
   );
   const cls = "wp-row inbox";
   if (to) return <a {...linkProps(to)} {...hold} className={cls} aria-current={selected ? "page" : undefined}>{body}</a>;
-  if (onClick) return <button type="button" className={cls} onClick={onClick} aria-selected={selected || undefined}>{body}</button>;
+  if (onClick) return <button type="button" {...hold} className={cls} onClick={onClick} aria-selected={selected || undefined}>{body}</button>;
   return <div className={cls}>{body}</div>;
 }
 
