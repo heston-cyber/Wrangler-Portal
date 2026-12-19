@@ -44,7 +44,7 @@ export const stripeFor = (pk: string, account: string) => {
 
 export function appearance(): Appearance {
   const css = getComputedStyle(document.documentElement);
-  const accent = css.getPropertyValue("--accent").trim() || "#ff0000";
+  const accent = css.getPropertyValue("--accent").trim() || "#e10600";
   return {
     theme: "night",
     variables: {

@@ -262,7 +262,7 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
             <LogoSlot label="Logo · on light" url={cur.logoLightUrl} light busy={busy === "light"} onPick={async (file) => { setBusy("light"); try { await uploadLogo(file, "light"); } finally { setBusy(null); } }} onClear={() => void setLogo({ storageId: null, which: "light" })} />
           </div>
           <div className="wp-biz2">
-            <ColourField label="Accent colour" value={f.accent} fallback="#FF0000" onChange={(v) => set({ accent: v })} />
+            <ColourField label="Accent colour" value={f.accent} fallback="#E10600" onChange={(v) => set({ accent: v })} />
             <ColourField label="Background colour" value={f.background} fallback="#030104" onChange={(v) => set({ background: v })} />
           </div>
           {cur.accentCheck && !cur.accentCheck.ok && f.accent.toUpperCase() === cur.accent && <p className="wp-warnline"><Icon name="alert" size={14} plain />Text on this colour may be hard to read.</p>}

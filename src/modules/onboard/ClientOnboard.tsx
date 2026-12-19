@@ -254,7 +254,7 @@ export function UploadError({ file, text, onRetry }: { file: string; text: strin
  *  the look (useBrand) when its own shell doesn't. */
 export function OnboardFrame({ brand, children }: { brand: Brand | null; children: React.ReactNode }) {
   // Another business without a logo shows its name (as setup does); Wrangler's own look keeps the WP logo.
-  const custom = !!brand?.accent && brand.accent.trim().toLowerCase() !== "#ff0000";
+  const custom = !!brand?.accent && !["#ff0000", "#e10600"].includes(brand.accent.trim().toLowerCase());
   return <Frame inShell={false} bar={null} brand={{ name: brand?.name ?? "WranglerPortal", logoUrl: brand?.logoUrl ?? (custom ? null : wpLogo) }}>{children}</Frame>;
 }
 /** The client's /welcome, outside their portal's shell. */
