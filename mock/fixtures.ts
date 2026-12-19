@@ -299,6 +299,17 @@ export const store = {
       case "activity:feed": return feed().slice(0, args.limit ?? 60);
       case "portalKeys:listKeys": return keys;
       case "register:list": return registerList();
+      case "home:dashboard": { const d = new Date().toISOString().slice(0, 10); const row = (i: number, date: string, project: string, client: string, call: string, location: string) => ({ _id: `shoot${i}`, date, projectId: `proj${i}`, project, client, label: `${project} shoot`, call, location });
+        return { today: d, tiles: { today: 1, todayFirst: row(1, d, "Harvest Gala", "Grace Church", "6:30 AM", "Main campus"), edits: 2 },
+          coming: [row(1, d, "Harvest Gala", "Grace Church", "6:30 AM", "Main campus"), row(2, "2026-12-22", "Founders Story", "Northwind", "8:00 AM", "Studio B")], comingTotal: 2,
+          edits: [{ _id: "ed1", label: "Spring Promo", nextStep: "Polish" }, { _id: "ed2", label: "Brand Film", nextStep: "Client review" }],
+          money: { stripe: true, paid: 1250000, due: 480000, overdue: 90000 } }; }
+      case "activity:recent": return [];
+      case "reports:widgets": return undefined;
+      case "clients:directory": return [];
+      case "crm:due": return [];
+      case "siteWatch:summary": return null;
+      case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
       case "register:nextName": { const v = videos.find((x) => x._id === args.videoId); return v?.number ? { number: pad5(v.number), shortTitle: v.shortTitle, fileName: nextName(v) } : null; }

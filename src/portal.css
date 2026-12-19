@@ -4632,3 +4632,59 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .cal-swatch.on { border-color: var(--text-primary, currentColor); }
 .cal-apple { display: grid; gap: 10px; }
 @media (max-width: 600px) { .cal-swatches { display: none; } }
+
+/* M4 (Mac parity, C-037/C-038): Dashboard widgets with an edit mode like the iPhone's Home Screen */
+.dw { display: flex; flex-direction: column; gap: 8px; }
+.dw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: dense; gap: 16px; }
+.dw-cell { position: relative; min-width: 0; touch-action: none; }
+.dw-cell.s-wide { grid-column: span 2; }
+.dw-cell.s-tall { grid-row: span 2; }
+.dw-card { all: unset; box-sizing: border-box; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; overflow: hidden;
+  background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-row); cursor: pointer; color: var(--text-primary); }
+.dw-card:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-hairline)); }
+.dw-card:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.dw-card:disabled { cursor: grab; }
+.dw-lbl { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font: 400 14px/20px var(--font-body); }
+.dw-n { font: 600 28px/34px var(--font-display, var(--font-body)); margin-top: 4px; }
+.dw-sub { color: var(--text-secondary); font: 400 13px/18px var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
+.dw-list li { display: flex; justify-content: space-between; gap: 8px; font: 400 13px/18px var(--font-body); border-top: 1px solid var(--border-hairline); padding-top: 6px; }
+.dw-list li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dw-list li small { color: var(--text-secondary); flex: none; }
+.dw-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+.dw-money.tall { grid-template-columns: 1fr; }
+.dw-money dt { color: var(--text-secondary); font: 400 12px/16px var(--font-body); }
+.dw-money dd { margin: 0; font: 600 20px/26px var(--font-body); }
+.dw-money dd.bad { color: var(--text-danger, #e10600); }
+.dw-badge { position: absolute; z-index: 2; width: 24px; height: 24px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--surface-overlay, #3a3a3c); color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.dw-badge.rm { top: -8px; left: -8px; }
+.dw-badge.ed { top: -8px; right: -8px; }
+.dw-badge.sz { bottom: -8px; right: -8px; }
+.dw.editing .dw-cell { animation: dw-wiggle .28s ease-in-out infinite alternate; }
+.dw.editing .dw-cell.odd { animation-direction: alternate-reverse; animation-duration: .32s; }
+.dw.editing .dw-cell.lifted { animation: none; transform: scale(1.04); z-index: 3; opacity: .92; }
+.dw.editing .dw-cell.lifted .dw-card { box-shadow: 0 12px 28px rgba(0,0,0,.28); }
+@keyframes dw-wiggle { from { transform: rotate(-0.8deg); } to { transform: rotate(0.8deg); } }
+@media (prefers-reduced-motion: reduce) { .dw.editing .dw-cell { animation: none; } }
+.dw-bar { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.dw-bar .sp { flex: 1; }
+.dw-editbtn { margin-left: auto; color: var(--text-secondary); }
+.dw-add { display: inline-flex; align-items: center; gap: 6px; }
+.dw-err { color: var(--text-danger, #e10600); font: 400 13px/18px var(--font-body); }
+.dw-pick { display: flex; flex-direction: column; gap: 4px; }
+.dw-kind { all: unset; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-row); cursor: pointer; font: 400 15px/20px var(--font-body); }
+.dw-kind:hover, .dw-kind:focus-visible { background: var(--surface-block); }
+.dw-edit { display: flex; flex-direction: column; gap: 8px; }
+.dw-eh { font: 600 13px/18px var(--font-body); color: var(--text-secondary); margin-top: 8px; }
+.dw-chips, .dw-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.dw-chip { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; cursor: pointer; font: 400 14px/20px var(--font-body);
+  box-shadow: inset 0 0 0 1px var(--border-hairline); }
+.dw-chip.on { background: var(--text-accent); color: #fff; box-shadow: none; }
+.dw-field { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font: 400 15px/20px var(--font-body); }
+@media (max-width: 1100px) { .dw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) { .dw-card { background: var(--surface-block); box-shadow: none; } }
+.dw-cell.s-wide .dw-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto auto auto 1fr; column-gap: 20px; align-content: start; }
+.dw-cell.s-wide .dw-card > :not(.dw-list):not(.dw-money) { grid-column: 1; }
+.dw-cell.s-wide .dw-list { grid-column: 2; grid-row: 1 / -1; margin: 0; }
+.dw-cell.s-wide .dw-list li:first-child { border-top: 0; padding-top: 0; }

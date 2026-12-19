@@ -19,7 +19,7 @@ import type { ItemSpec } from "../../ui/hold";
 import { navigate } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { TopBar } from "../../shell/Shell";
-import { Tile } from "../overviews/Tile";
+import { DashWidgets } from "../../ui/DashWidgets";
 import { clock, shootDay } from "../projects/Shoots";
 import { FollowUpRow } from "../crm/common";
 import { DEFAULT_TOOLS, type Tools, type WidgetKey } from "../../../convex/lib/tools";
@@ -390,14 +390,7 @@ export default function OwnerHome() {
             <ButtonLink variant="primary" to={b.sent ? b.href : `/projects/${c.projectId}`}>{b.sent ? "Open sheet" : "Open shoot"}</ButtonLink>
           </div>);
       })()}
-      <div className="pov-stats ov-tiles">
-        <Tile label="Today" n={dash ? dash.tiles.today : "–"} sub={dash?.tiles.todayFirst ? `${dash.tiles.today === 1 ? "shoot" : "shoots"} · ${dash.tiles.todayFirst.client ?? dash.tiles.todayFirst.project}` : "no shoots"}
-          to={dash?.tiles.todayFirst ? `/projects/${dash.tiles.todayFirst.projectId}` : "/production/shoots"} link={dash?.tiles.todayFirst ? "Open shoot" : "See shoots"} />
-        <Tile label="Live edits" n={dash ? dash.tiles.edits : "–"} sub="in Production or Polish" to="/review" link="See edits" />
-        <Tile label="Money this month" n={dash ? (dash.money.stripe ? money(dash.money.paid) : "–") : "–"}
-          sub={dash?.money.stripe ? `paid · ${money(dash.money.due + dash.money.overdue)} due` : "Stripe isn't connected"} to="/payments" link="See payments" />
-        <Tile label="Needs you" n={needs ? needs.length : "–"} sub="across your tools" to="#needs" link="See them" />
-      </div>
+      <DashWidgets dash={dash} needs={needs} onSeeNeeds={() => document.getElementById("needs")?.scrollIntoView({ behavior: "smooth" })} />
       {on.length === 0 ? <EmptyState icon="home" title="No widgets on your Dashboard." body="Pick what shows here in Settings › Tools." actions={<ButtonLink variant="primary" to="/settings/tools">Settings › Tools</ButtonLink>} />
         : <div className="wp-homecols"><div className="col">{cols[0]}</div><div className="col right">{cols[1]}</div></div>}
       {toast}
