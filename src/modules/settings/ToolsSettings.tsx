@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL, toolsOf, type CreateTap, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
+import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL, createTapOf, toolsOf, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
 import { CREATE_ITEMS } from "../home/CreateMenu";
 import { SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -47,7 +47,13 @@ const moved = <T,>(list: T[], from: number, to: number) => { const l = [...list]
 
 /** Dec 15 (Heston): the phone's floating tab bar. Dashboard always first, then the tools in the order picked.
  *  Dec 19 (C-013, C-014; W2): three tools, then Create (red, last), whose one tap is picked here. */
-function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
+function PhoneTabs({ t, put, show }: { t: Tools; put: (next: Tools) => void; show: (m: string) => void }) {
+  // One tap of Create follows the account (prefs "createTap"), so the iPhone app does the same thing.
+  const prefs = useQuery(api.prefs.mine) as Record<string, unknown> | undefined;
+  const setPref = useMutation(api.prefs.set);
+  const [tap, setTap] = useState<string | null>(null);
+  const createTap = tap ?? createTapOf(prefs?.createTap);
+  const pickTap = (value: string) => { setTap(value); setPref({ key: "createTap", value }).then(() => show("Saved."), (e) => { setTap(null); show(errText(e)); }); };
   const room = TAB_MAX - 1 - t.tabs.length;
   const add = TOOLS.filter((k) => k !== "dashboard" && !t.tabs.includes(k));
   return (
@@ -77,7 +83,7 @@ function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
         <span className="tl-txt"><b>Create</b><span className="secondary">Always last. Hold it for everything Create makes.</span></span>
       </div>
       <label className="wp-label" htmlFor="tl-create-tap">One tap of Create</label>
-      <select id="tl-create-tap" className="input" value={t.createTap} onChange={(e) => put({ ...t, createTap: e.target.value as CreateTap })}>
+      <select id="tl-create-tap" className="input" value={createTap} disabled={prefs === undefined} onChange={(e) => pickTap(e.target.value)}>
         <option value="menu">Open the menu</option>
         {CREATE_ITEMS.map((i) => <option key={i.key} value={i.key}>{`New ${i.label.toLowerCase()}`}</option>)}
       </select>
@@ -117,7 +123,7 @@ export function ToolsSettings({ show }: { show: (m: string) => void }) {
         }} />
         <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each.</p>
       </div>
-      <PhoneTabs t={t} put={put} />
+      <PhoneTabs t={t} put={put} show={show} />
       <div className="panel pay-card tl-card">
         <span className="wp-eyebrow">Dashboard widgets</span>
         <Reorder ids={t.widgets.map((w) => w.id)} label="Dashboard widgets" onMove={(a, b) => put({ ...t, widgets: moved(t.widgets, a, b) })} row={(id: WidgetKey) => {

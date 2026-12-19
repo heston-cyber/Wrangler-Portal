@@ -11,7 +11,7 @@ import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
 import { useSignOutAsk } from "./SignOut";
 import { sideWord, useSideSwitch } from "./SideSwitch";
-import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, type CreateTap, type ToolKey, type Tools } from "../../convex/lib/tools";
+import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
@@ -496,7 +496,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
         <div className="main" ref={mainEl}>{children}</div>
-        <TabBar items={nav.tabs} create={side === "owner" && bell} createTap={toolsOf(tools).createTap} />
+        <TabBar items={nav.tabs} create={side === "owner" && bell} />
       </div>
       {search && <SearchPalette onClose={() => setSearch(false)} />}
       <ItemMenuHost />
@@ -877,8 +877,10 @@ export function holdEntries(it: Item, path: string): HoldEntry[] {
 
 const CREATE_TAB: Item = { to: "#create", label: "Create", icon: "plus", match: () => false };
 
-function TabBar({ items, create, createTap = "menu" }: { items: Item[]; create: boolean; createTap?: CreateTap }) {
+function TabBar({ items, create }: { items: Item[]; create: boolean }) {
   const { path } = useLocation();
+  const prefs = useQuery(api.prefs.mine, create ? {} : "skip") as Record<string, unknown> | undefined; // a team member's is empty: the menu
+  const createTap = createTapOf(prefs?.createTap);
   const made = useCreate();
   const createEntries: HoldEntry[] = create ? made.items.map((i) => ({ key: i.key, label: i.label, icon: i.icon, run: () => made.pick(i) })) : [];
   // The chosen one-tap item, if this login may make it; otherwise the tap opens the menu.

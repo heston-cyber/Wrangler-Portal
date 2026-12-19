@@ -14,7 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldTab, holdEntries, ownerItems } from "../src/shell/Shell";
-import { CREATE_TAPS, DEFAULT_TABS, TAB_MAX, toolsOf } from "../convex/lib/tools";
+import { CREATE_TAPS, DEFAULT_TABS, TAB_MAX, createTapOf, toolsOf } from "../convex/lib/tools";
 import { CREATE_ITEMS, createAllowed } from "../src/modules/home/CreateMenu";
 import { PERMS } from "../convex/lib/perms";
 
@@ -36,7 +36,7 @@ describe("TB1 what each tab holds", () => {
   it("Dashboard is a plain tab; Create is its own tab, last, for the owner and team only", () => {
     const shell = readFileSync("src/shell/Shell.tsx", "utf8");
     expect(shell).toContain('const entries = it.to === "/" ? [] : holdEntries(it, path);');
-    expect(shell).toContain('<TabBar items={nav.tabs} create={side === "owner" && bell} createTap={toolsOf(tools).createTap} />');
+    expect(shell).toContain('<TabBar items={nav.tabs} create={side === "owner" && bell} />');
     expect(shell.indexOf('{createEntries.length > 0 && (')).toBeGreaterThan(shell.indexOf("{items.map((it) => {", shell.indexOf("function TabBar")));
   });
   it("Calendar opens a view or a new event from its address, then tidies the address", () => {
@@ -175,22 +175,31 @@ describe("TB6 the Create tab", () => {
 describe("TB7 one tap of Create is saved", () => {
   it("every Create menu item can be the tap, and nothing else; anything unknown is the menu", () => {
     expect([...CREATE_TAPS].sort()).toEqual(["menu", ...CREATE_ITEMS.map((i) => i.key)].sort());
-    expect(toolsOf({}).createTap).toBe("menu");
-    expect(toolsOf({ createTap: "invoice" }).createTap).toBe("invoice");
-    expect(toolsOf({ createTap: "rm -rf" }).createTap).toBe("menu");
-    expect(toolsOf({ createTap: 3 }).createTap).toBe("menu");
+    expect(createTapOf(undefined)).toBe("menu");
+    expect(createTapOf("invoice")).toBe("invoice");
+    expect(createTapOf("rm -rf")).toBe("menu");
+    expect(createTapOf(3)).toBe("menu");
   });
-  it("saved with the tab picks and reloaded; other people's choice doesn't change", async () => {
+  it("saved as the prefs key createTap and reloaded; only known choices; per login; clients and strangers can't", async () => {
     const { world } = await import("./payHarness");
     const { anyApi } = await import("convex/server");
     process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
     const w = await world();
-    await w.heston.mutation(anyApi.users.setTools, { tools: { tabs: ["review", "work", "shoots", "sales"], createTap: "task" } });
-    const t = (await w.heston.query(anyApi.users.me, {})).tools;
-    expect(t.tabs).toEqual(["review", "work", "shoots"]);
-    expect(t.createTap).toBe("task");
-    expect((await w.boss.query(anyApi.users.me, {})).tools.createTap).toBe("menu");
-    await expect(w.maya.mutation(anyApi.users.setTools, { tools: { createTap: "invoice" } })).rejects.toThrow(/Not allowed/);
+    await w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: "task" });
+    expect((await w.heston.query(anyApi.prefs.mine, {})).createTap).toBe("task");
+    await expect(w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: "nope" })).rejects.toThrow(/Unknown choice/);
+    await expect(w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: { to: "/x" } })).rejects.toThrow(/Unknown choice/);
+    expect((await w.heston.query(anyApi.prefs.mine, {})).createTap).toBe("task");
+    expect((await w.boss.query(anyApi.prefs.mine, {})).createTap).toBeUndefined();
+    expect((await w.maya.query(anyApi.prefs.mine, {})).createTap).toBeUndefined();
+    await expect(w.maya.mutation(anyApi.prefs.set, { key: "createTap", value: "invoice" })).rejects.toThrow();
+    // the tab picks: saved with Settings › Tools, trimmed to the first three
+    await w.heston.mutation(anyApi.users.setTools, { tools: { tabs: ["review", "work", "shoots", "sales"] } });
+    expect((await w.heston.query(anyApi.users.me, {})).tools.tabs).toEqual(["review", "work", "shoots"]);
+  });
+  it("the web reads it from prefs too", () => {
+    const shell = readFileSync("src/shell/Shell.tsx", "utf8");
+    expect(shell).toContain("const createTap = createTapOf(prefs?.createTap);");
   });
 });
 
