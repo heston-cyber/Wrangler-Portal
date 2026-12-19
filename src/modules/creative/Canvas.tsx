@@ -25,6 +25,7 @@ import { ContextMenu, MenuItem, MenuLabel, MenuSep, MenuSub, Modal, swallowNextC
 import { Button, DialogHeader, EmptyState, PageHeader, PillTabs, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
+import { holdMs } from "../../lib/inApp";
 import { AttachDialog } from "../projects/Homes";
 import { HomeSelect, HomeTag, copyText, shareUrl } from "./parts";
 
@@ -615,7 +616,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
       setSel(next);
       const start = new Map(itemsRef.current.filter((i) => next.includes(i.id) && !i.locked).map((i) => [i.id, { x: i.x, y: i.y }]));
       gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, start, moved: false };
-      if (e.pointerType === "touch") { const cx = e.clientX, cy = e.clientY; holdTimer.current = window.setTimeout(() => { hapticHold(); setCtxMenu({ x: cx, y: cy }); gesture.current = null; }, 500); }
+      if (e.pointerType === "touch") { const cx = e.clientX, cy = e.clientY; holdTimer.current = window.setTimeout(() => { hapticHold(); setCtxMenu({ x: cx, y: cy }); gesture.current = null; }, holdMs()); }
       return;
     }
     if (e.pointerType === "touch") { gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y }; setSel([]); setEditing(null); return; }

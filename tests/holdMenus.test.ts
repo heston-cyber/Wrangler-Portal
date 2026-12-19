@@ -17,9 +17,10 @@ describe("D170 hold menus", () => {
     expect(hold).toMatch(/narrow \? \(\s*<Modal/);
     expect(hold).toContain("<ContextMenu at={open.at}");
   });
-  it("h.3 the touch hold waits 480 ms and gives up if the finger moves", () => {
-    expect(hold).toContain("const HOLD_MS = 480");
-    expect(hold).toContain("const SLOP = 8");
+  it("h.3 the touch hold waits Apple's hold time and gives up if the finger moves (C-065: 500 ms or the app's, 10 px)", () => {
+    expect(hold).toContain("}, holdMs());");
+    expect(hold).toContain("export const SLOP = 10");
+    expect(read("src/lib/inApp.ts")).toContain("num(bridge()?.holdMs, 150, 1500) ?? 500");
     expect(css).toMatch(/\[data-hold\], \[data-hold\] a, \[data-hold\] img, \.wp-tabbar a \{ -webkit-touch-callout: none/);
     expect(css).toMatch(/@media \(hover: none\) \{ a, img \{ -webkit-touch-callout: none/); // Nov 17: no browser link menu anywhere on a phone
   });

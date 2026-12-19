@@ -4,6 +4,7 @@ import { Icon, type IconSize } from "./Icon";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "../config";
 import { hapticSelect } from "../lib/haptic";
+import { appBottom, appMenu } from "../lib/inApp";
 
 // ---------- Menu: a button that opens a popover list ----------
 type MenuCtx = { close: () => void };
@@ -159,13 +160,20 @@ export function GlassMenu({ anchor, held, drag, onClose, label, children }: {
   const sub = useSubState();
   useLayoutEffect(() => {
     if (!pop.current) return;
-    const p = pop.current.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, gap = 10, edge = 12;
-    // Below the item when it fits, else above; when neither fits, the roomier side, scrolling inside. Never over the item.
-    const roomBelow = H - edge - (rect.bottom + gap), roomAbove = rect.top - gap - edge;
+    // C-064: the menu's own size, not its box on screen: it opens with a grow animation (scale .86 at the start), and
+    // measuring that smaller box placed it as if it were 14% shorter, so it grew over the item and off the bottom.
+    const el = pop.current, p = { width: el.offsetWidth || el.getBoundingClientRect().width, height: el.offsetHeight || el.getBoundingClientRect().height };
+    const W = window.innerWidth, H = window.innerHeight, gap = 10, edge = 12;
+    // C-064 (Heston, Dec 19: "The menu is too large, it's getting cut off"): the app's own tab bar floats over the bottom
+    // of the page, so that strip doesn't count as room (lib/inApp appInsets).
+    const low = H - appBottom(safeBottom()) - edge, high = edge;
+    // Below the item when it fits, else above when that fits; when neither does, the roomier side, scrolling inside.
+    // Never over the item.
+    const roomBelow = low - (rect.bottom + gap), roomAbove = rect.top - gap - high;
     const below = p.height <= roomBelow || (p.height > roomAbove && roomBelow >= roomAbove);
     const room = Math.max(120, below ? roomBelow : roomAbove);
     const h = Math.min(p.height, room);
-    const top = below ? Math.min(rect.bottom + gap, H - edge - h) : Math.max(edge, rect.top - gap - h);
+    const top = below ? Math.max(high, Math.min(rect.bottom + gap, low - h)) : Math.max(high, rect.top - gap - h);
     // Line up with the item's nearer edge (left half of the screen: its left edge; right half: its right edge).
     const left = rect.left + rect.width / 2 <= W / 2 ? rect.left : rect.right - p.width;
     setPos({ left: Math.max(8, Math.min(left, W - p.width - 8)), top, below, max: p.height > room ? room : undefined });
@@ -183,12 +191,29 @@ export function GlassMenu({ anchor, held, drag, onClose, label, children }: {
         items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
       }
     };
+    // C-064 (Heston: "for some reason able to scroll down the page still"): the page stays still while the menu is open;
+    // only a menu taller than its room scrolls, inside itself.
+    const inGm = (t: EventTarget | null) => (t as HTMLElement | null)?.closest?.<HTMLElement>(".menu.gm") ?? null;
+    const noTouchScroll = (e: TouchEvent) => { const m = inGm(e.target); if (!m || m.scrollHeight <= m.clientHeight) e.preventDefault(); };
+    const noWheel = (e: WheelEvent) => { const m = inGm(e.target); if (!m || m.scrollHeight <= m.clientHeight) e.preventDefault(); };
+    const root = document.documentElement, body = document.body, was = [root.style.overflow, body.style.overflow];
+    root.style.overflow = "hidden"; body.style.overflow = "hidden";
+    appMenu(true); // the app hides its tab bar while the menu is open (paired with appMenu(false) below)
+    // Moving to another page closes the menu (and so tells the app it closed).
+    window.addEventListener("wr:navigate", onClose);
+    window.addEventListener("popstate", onClose);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onClose);
+    window.addEventListener("touchmove", noTouchScroll, { capture: true, passive: false });
+    window.addEventListener("wheel", noWheel, { capture: true, passive: false });
     return () => {
       held?.classList.remove("gm-held");
+      root.style.overflow = was[0]; body.style.overflow = was[1];
+      appMenu(false);
+      window.removeEventListener("wr:navigate", onClose); window.removeEventListener("popstate", onClose);
       window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); window.removeEventListener("resize", onClose);
+      window.removeEventListener("touchmove", noTouchScroll, true); window.removeEventListener("wheel", noWheel, true);
     };
   }, [onClose, held]);
   // Hold, slide, release: the finger that opened the menu picks a row by lifting on it.
@@ -237,6 +262,16 @@ export function GlassMenu({ anchor, held, drag, onClose, label, children }: {
     </>,
     document.body,
   );
+}
+
+/** The phone's home-bar area at the bottom (env(safe-area-inset-bottom)), in px; 0 where there is none. */
+function safeBottom(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
+  document.body.appendChild(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return Number.isFinite(h) ? h : 0;
 }
 
 /** An SVG path for a rounded rectangle (the held item's cut-out in the glass menu's veil). */
