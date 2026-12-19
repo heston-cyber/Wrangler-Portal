@@ -1,6 +1,6 @@
 // Dec 19 (C-037, Heston: Dashboard widgets you hold to edit, move, resize and change, built in the iPhone app): the
 // layout the app saves in prefs "dashWidgets". Checked here so a bad save can't land in the account's settings.
-export const DASH_KINDS = ["today", "edits", "money", "needs", "coming", "tasks", "messages"] as const;
+export const DASH_KINDS = ["today", "edits", "money", "needs", "coming", "tasks", "messages", "notes", "cuts"] as const; // notes, cuts: the app thread, Dec 19
 export const DASH_SIZES = ["small", "wide", "tall"] as const;
 export const DASH_MAX = 12;
 export const DASH_FIELDS_MAX = 12;
