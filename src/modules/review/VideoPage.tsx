@@ -26,7 +26,7 @@ import { canRecord, useVoiceRecorder } from "./voice/useVoiceRecorder";
 import { mapWords, playedRange, pointersFrom, transcriptText, type Pointer, type VoiceWord } from "../../../convex/lib/voice";
 import { secondsText } from "./notes/NotesPanel";
 import { Sep, TopBar } from "../../shell/Shell";
-import { Menu, MenuItem, MenuLabel, MenuSep, Modal, Spinner, useContextMenu, useIsNarrow, useToast } from "../../ui/kit";
+import { Menu, MenuItem, MenuLabel, MenuSep, MenuSub, Modal, Spinner, useConfirm, useContextMenu, useIsNarrow, useToast } from "../../ui/kit";
 import { revealInFinder } from "../../lib/finder";
 import { Button, ButtonLink, DialogHeader, EmptyState } from "../../ui/wp";
 import { FileName, copyText } from "./Register";
@@ -649,6 +649,20 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   }
 
   const newVersion = () => fileRef.current?.click();
+  // M6 (Mac parity for C-060): the cut's ⋯ menu also moves it to another project, copies its link and deletes it (red, last).
+  const libOv = useQuery(api.library.overview, owner ? {} : "skip");
+  const moveVideo = useMutation(api.library.moveVideo);
+  const deleteVideo = useMutation(api.library.deleteVideo);
+  const [confirmDel, confirmDelNode] = useConfirm();
+  const moveTo = async (projectId: Id<"projects">, name: string) => {
+    try { await moveVideo({ videoId: data._id, projectId }); showToast(`Moved to ${name}`); } catch (e) { showToast(errText(e)); }
+  };
+  const deleteCut = async () => {
+    const ok = await confirmDel({ title: `Delete ${data.title}?`, body: `Its ${data.versions.length === 1 ? "version" : `${data.versions.length} versions`} and notes are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. This can't be undone.`, yes: "Delete video" });
+    if (!ok) return;
+    const back = data.project ? `/projects/${data.project._id}` : "/review";
+    try { await deleteVideo({ videoId: data._id }); navigate(back); } catch (e) { showToast(errText(e)); }
+  };
   // Download (C3; full resolution since D152): the render itself, or the master from Dropbox, when the share allows it
   // (the owner always may). Review fix H1: the link is made per click by a server check, never sent with the page.
   const downloadLink = useAction(api.library.downloadLink);
@@ -847,6 +861,14 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>Download · {originalLabel(version.download)}</MenuItem>}
           {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>Download · 1080p</MenuItem>}
           <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
+          {(libOv?.projects.length ?? 0) > 1 && (
+            <MenuSub icon={<Icon name="folder" size={16} />} label="Move to project">
+              {libOv!.projects.slice().sort((a, b) => b.updatedAt - a.updatedAt).map((p) => (
+                <MenuItem key={p._id} checked={data.project?._id === p._id} disabled={data.project?._id === p._id} onSelect={() => void moveTo(p._id, p.name)}>{p.name}</MenuItem>
+              ))}
+            </MenuSub>
+          )}
+          <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void copyText(`${window.location.origin}/v/${data._id}`, showToast, "Link copied")}>Copy link</MenuItem>
           {REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
           {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}
           {data.nextFileName && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>}
@@ -855,10 +877,13 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           <MenuSep />
           <MenuItem icon={<Icon name="download" size={16} />} onSelect={downloadEdl} disabled={!notes?.length}>Download Resolve markers</MenuItem>
           <MenuItem icon={<Icon name="keyboard" size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
+          <MenuSep />
+          <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => void deleteCut()}>Delete video</MenuItem>
         </Menu>
         )}
       </TopBar>
       {ctxMenu}
+      {confirmDelNode}
       <input ref={fileRef} type="file" hidden accept="video/*,.mov,.mp4,.m4v,.mxf,.mkv"
         onChange={(e) => { const f = e.target.files?.[0]; if (f && isVideoFile(f)) { void uploadVersion(data._id, f, () => { setPanel("versions"); showToast("Uploading a new version…"); }); } e.target.value = ""; }} />
 

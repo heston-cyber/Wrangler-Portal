@@ -253,6 +253,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "work.people": { pages: ["owner"], args: () => "skip" },
   "work.lists": { pages: ["owner"], args: () => ({}) },
   "work.templates": { pages: ["owner"], args: () => ({}) },
+  // M7 (Dec 19): the desktop To-do lists page's smart tiles and a tile's items.
+  "lists.mine": { pages: ["owner"], args: () => ({}) },
+  "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business
   // Nov 16: How everything connects (Projects by client, Not attached, Attach / Move, a project's Move)

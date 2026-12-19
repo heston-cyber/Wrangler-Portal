@@ -2819,6 +2819,36 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .cal-form .input { width: 100%; box-sizing: border-box; }
 .cal-frow { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .cal-frow .grow { grid-column: span 1; }
+.cal-frow.cal-frow3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); }
+.cal-form textarea.input { resize: vertical; min-height: 72px; font: inherit; }
+.cal-formmore { position: absolute; top: -8px; right: 36px; z-index: 2; }
+.cal-newpage .cal-formmore { position: static; }
+.crm-dialog.cal-form { position: relative; }
+.cal-acts { display: flex; align-items: center; gap: 8px; }
+/* M3 (C-062): Manage calendars */
+.cal-manage .cal-mgroup { display: grid; gap: 2px; margin-top: 6px; }
+.cal-mtitle { margin: 8px 0 2px; font: 400 13px/1.4 var(--font-body); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-mnote { margin: 0 0 4px; font-size: 13px; color: var(--text-danger, var(--accent)); }
+.cal-mrow { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.cal-msq { display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--c); color: #fff; cursor: pointer; }
+.cal-mrow.hidden .cal-msq { opacity: .4; }
+.cal-msq:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal-mname { display: flex; flex: 1; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-primary); font: 500 15px/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.cal-mname > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-mname small { font-weight: 400; color: var(--text-secondary); }
+.cal-mrow.hidden .cal-mname { color: var(--text-secondary); }
+.cal-mname:disabled { cursor: default; }
+.cal-mspin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-faint); border-top-color: var(--text-secondary); animation: spin .8s linear infinite; }
+.cal-manage .dfoot { justify-content: space-between; }
+/* M2 (C-048): the week strip over the Agenda and Day */
+.cal-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 0 12px; }
+.cal-sday { display: grid; justify-items: center; gap: 4px; padding: 8px 0; border: 0; border-radius: 12px; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; }
+.cal-sday small { font: 500 11px/1 var(--font-label); letter-spacing: .06em; color: var(--text-secondary); text-transform: uppercase; }
+.cal-sday b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-weight: 500; font-size: 15px; }
+.cal-sday:hover b { background: var(--surface-inset); }
+.cal-sday.today b { color: var(--accent); }
+.cal-sday.on b { background: var(--text-primary); color: var(--surface-base); }
+.cal-sday.on.today b { background: var(--accent); color: #fff; }
 .cal-allrow { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-text-small); }
 .calx-err { margin: 0; color: var(--text-accent); font-size: var(--fs-text-small); }
 .cal-dtext { margin: 0; font-size: var(--fs-text-small); }
@@ -4602,3 +4632,96 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .cal-swatch.on { border-color: var(--text-primary, currentColor); }
 .cal-apple { display: grid; gap: 10px; }
 @media (max-width: 600px) { .cal-swatches { display: none; } }
+
+/* M4 (Mac parity, C-037/C-038): Dashboard widgets with an edit mode like the iPhone's Home Screen */
+.dw { display: flex; flex-direction: column; gap: 8px; }
+.dw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: dense; gap: 16px; }
+.dw-cell { position: relative; min-width: 0; touch-action: none; }
+.dw-cell.s-wide { grid-column: span 2; }
+.dw-cell.s-tall { grid-row: span 2; }
+.dw-card { all: unset; box-sizing: border-box; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; overflow: hidden;
+  background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); border-radius: var(--radius-row); cursor: pointer; color: var(--text-primary); }
+.dw-card:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-hairline)); }
+.dw-card:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.dw-card:disabled { cursor: grab; }
+.dw-lbl { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font: 400 14px/20px var(--font-body); }
+.dw-n { font: 600 28px/34px var(--font-display, var(--font-body)); margin-top: 4px; }
+.dw-sub { color: var(--text-secondary); font: 400 13px/18px var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
+.dw-list li { display: flex; justify-content: space-between; gap: 8px; font: 400 13px/18px var(--font-body); border-top: 1px solid var(--border-hairline); padding-top: 6px; }
+.dw-list li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dw-list li small { color: var(--text-secondary); flex: none; }
+.dw-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+.dw-money.tall { grid-template-columns: 1fr; }
+.dw-money dt { color: var(--text-secondary); font: 400 12px/16px var(--font-body); }
+.dw-money dd { margin: 0; font: 600 20px/26px var(--font-body); }
+.dw-money dd.bad { color: var(--text-danger, #e10600); }
+.dw-badge { position: absolute; z-index: 2; width: 24px; height: 24px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--surface-overlay, #3a3a3c); color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.dw-badge.rm { top: -8px; left: -8px; }
+.dw-badge.ed { top: -8px; right: -8px; }
+.dw-badge.sz { bottom: -8px; right: -8px; }
+.dw.editing .dw-cell { animation: dw-wiggle .28s ease-in-out infinite alternate; }
+.dw.editing .dw-cell.odd { animation-direction: alternate-reverse; animation-duration: .32s; }
+.dw.editing .dw-cell.lifted { animation: none; transform: scale(1.04); z-index: 3; opacity: .92; }
+.dw.editing .dw-cell.lifted .dw-card { box-shadow: 0 12px 28px rgba(0,0,0,.28); }
+@keyframes dw-wiggle { from { transform: rotate(-0.8deg); } to { transform: rotate(0.8deg); } }
+@media (prefers-reduced-motion: reduce) { .dw.editing .dw-cell { animation: none; } }
+.dw-bar { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.dw-bar .sp { flex: 1; }
+.dw-editbtn { margin-left: auto; color: var(--text-secondary); }
+.dw-add { display: inline-flex; align-items: center; gap: 6px; }
+.dw-err { color: var(--text-danger, #e10600); font: 400 13px/18px var(--font-body); }
+.dw-pick { display: flex; flex-direction: column; gap: 4px; }
+.dw-kind { all: unset; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-row); cursor: pointer; font: 400 15px/20px var(--font-body); }
+.dw-kind:hover, .dw-kind:focus-visible { background: var(--surface-block); }
+.dw-edit { display: flex; flex-direction: column; gap: 8px; }
+.dw-eh { font: 600 13px/18px var(--font-body); color: var(--text-secondary); margin-top: 8px; }
+.dw-chips, .dw-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.dw-chip { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; cursor: pointer; font: 400 14px/20px var(--font-body);
+  box-shadow: inset 0 0 0 1px var(--border-hairline); }
+.dw-chip.on { background: var(--text-accent); color: #fff; box-shadow: none; }
+.dw-field { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font: 400 15px/20px var(--font-body); }
+@media (max-width: 1100px) { .dw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) { .dw-card { background: var(--surface-block); box-shadow: none; } }
+.dw-cell.s-wide .dw-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto auto auto 1fr; column-gap: 20px; align-content: start; }
+.dw-cell.s-wide .dw-card > :not(.dw-list):not(.dw-money) { grid-column: 1; }
+.dw-cell.s-wide .dw-list { grid-column: 2; grid-row: 1 / -1; margin: 0; }
+.dw-cell.s-wide .dw-list li:first-child { border-top: 0; padding-top: 0; }
+
+/* M5 (Mac parity, C-040): recents strip on each section dashboard, between the widgets and the page buttons */
+.rs { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rs-head { font: 600 13px/18px var(--font-body); color: var(--text-secondary); }
+.rs-row { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; padding-bottom: 4px; overscroll-behavior-x: contain; }
+.rs-chip { flex: none; scroll-snap-align: start; display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 6px 12px; border-radius: 999px;
+  background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); color: var(--text-primary); text-decoration: none; font: 400 14px/20px var(--font-body); }
+.rs-chip:hover { background: var(--surface-block); }
+.rs-chip:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.rs-chip .wp-icon { color: var(--text-secondary); flex: none; }
+.rs-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rs-s { color: var(--text-secondary); font-size: 12px; flex: none; }
+
+/* M7 (Mac parity, C-050): smart-list tiles above My Lists */
+.td-smart { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.td-tile { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 8px; row-gap: 6px;
+  padding: 12px 14px; border-radius: var(--radius-row); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); cursor: pointer; }
+.td-tile:hover { background: var(--surface-block); }
+.td-tile:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.td-tile.on { box-shadow: inset 0 0 0 2px var(--tile, var(--text-accent)); }
+.td-tile .ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--tile, #8e8e93); color: #fff; }
+.td-tile .n { justify-self: end; font: 600 22px/28px var(--font-body); }
+.td-tile .lb { grid-column: 1 / -1; color: var(--text-secondary); font: 500 14px/20px var(--font-body); }
+.td-tile.k-today { --tile: #0a84ff; }
+.td-tile.k-scheduled { --tile: #e10600; }
+.td-tile.k-all { --tile: #3a3a3c; }
+.td-tile.k-flagged { --tile: #ff9500; }
+.td-tile.k-urgent { --tile: #bf5af2; }
+.td-tile.k-completed { --tile: #8e8e93; }
+.td-item .td-conv.on { opacity: 1; }
+@media (max-width: 1100px) { .td-smart { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .td-smart { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.td-tile .ic .wp-icon { color: #fff; }
+
+/* M8 (Mac parity, C-004): the business's own logo in the menu's square */
+.wp-biz .sq.img { background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--border-hairline); overflow: hidden; padding: 2px; }
+.wp-biz .sq.img img { width: 100%; height: 100%; object-fit: contain; display: block; }

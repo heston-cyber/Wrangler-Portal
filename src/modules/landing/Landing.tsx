@@ -14,9 +14,11 @@ import { Button, ButtonLink, StatusChip } from "../../ui/wp";
 import { Tile } from "../overviews/Tile";
 import { money } from "../payments/common";
 import { sheetBits } from "../production/sheetBits";
+import { RecentStrip } from "../../ui/RecentStrip";
+import type { SectionKey } from "../../lib/recent";
 type Card = { to: string; title: string; line: string; icon: IconName; soon?: boolean };
 
-function Landing({ title, sub, cards, action, children, flat }: { title: string; sub: string; cards: Card[]; action?: React.ReactNode; children?: React.ReactNode; flat?: boolean }) {
+function Landing({ title, sub, cards, action, children, flat, section }: { title: string; sub: string; cards: Card[]; action?: React.ReactNode; children?: React.ReactNode; flat?: boolean; section: SectionKey }) {
   const { perms, team, role } = usePerms();
   const shown = cards.filter((c) => canOpen(c.to, perms, team, role));
   return (
@@ -34,6 +36,7 @@ function Landing({ title, sub, cards, action, children, flat }: { title: string;
             </a>
           ))}
         </div>
+        <RecentStrip section={section} />
         {children}
       </div>
     </>
@@ -51,7 +54,7 @@ export function PreProLanding() {
   const d = useQuery(api.production.shoots, {});
   const o = useQuery(api.production.overview, {});
   const rows = (d ? d.upcoming : []).slice(0, 5);
-  return <Landing title="Pre pro" sub="Everything to get ready before the shoot." action={<ButtonLink variant="primary" icon="plus" to="/production/call-sheets/new" iconEnd={false}>New call sheet</ButtonLink>} cards={[
+  return <Landing section="prepro" title="Pre pro" sub="Everything to get ready before the shoot." action={<ButtonLink variant="primary" icon="plus" to="/production/call-sheets/new" iconEnd={false}>New call sheet</ButtonLink>} cards={[
     { to: "/production/call-sheets", title: "Call sheets", line: "", icon: "call-sheet" },
     { to: "/production/shot-lists", title: "Shot lists", line: "", icon: "shot-list" },
     { to: "/vendors", title: "Crew", line: "", icon: "users" },
@@ -80,7 +83,7 @@ export function PreProLanding() {
 export function SalesLanding() {
   const p = useQuery(api.overviews.proposals, {});
   const dd = useQuery(api.overviews.docs, {});
-  return <Landing title="Sales" sub="Proposals out for review and contracts out for signature." action={<><ButtonLink to="/sign/new" iconEnd={false}>New document</ButtonLink><ButtonLink variant="primary" icon="plus" to="/proposals/new" iconEnd={false}>New proposal</ButtonLink></>} cards={[
+  return <Landing section="sales" title="Sales" sub="Proposals out for review and contracts out for signature." action={<><ButtonLink to="/sign/new" iconEnd={false}>New document</ButtonLink><ButtonLink variant="primary" icon="plus" to="/proposals/new" iconEnd={false}>New proposal</ButtonLink></>} cards={[
     { to: "/clients/pipeline", title: "Pipeline", line: "", icon: "funnel" },
     { to: "/clients/follow-ups", title: "Follow-ups", line: "", icon: "flag" },
     { to: "/proposals/overview", title: "Proposals", line: "", icon: "presentation" },
@@ -122,7 +125,7 @@ export function FinancesLanding() {
   const o = useQuery(api.invoices.overview, { tzOffsetMin: new Date().getTimezoneOffset() });
   const live = o && o.stripe === "connected";
   const m = (c?: number) => (live && c !== undefined ? money(c) : "–");
-  return <Landing title="Finances" sub="Money in, at a glance." action={<ButtonLink variant="primary" icon="plus" to="/payments/invoices/new" iconEnd={false}>New invoice</ButtonLink>} cards={[
+  return <Landing section="finances" title="Finances" sub="Money in, at a glance." action={<ButtonLink variant="primary" icon="plus" to="/payments/invoices/new" iconEnd={false}>New invoice</ButtonLink>} cards={[
     { to: "/payments/invoices", title: "Invoices", line: "", icon: "invoice" },
     { to: "/payments", title: "Payments", line: "", icon: "wallet" },
     { to: "/vendors/payments", title: "Vendor payments", line: "", icon: "wallet" },
@@ -159,7 +162,7 @@ export function FinancesLanding() {
   </Landing>;
 }
 export function MarketingLanding() {
-  return <Landing flat title="Marketing" sub="Plan, make and send your content. These pages are on the way." cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: true }))} />;
+  return <Landing flat section="marketing" title="Marketing" sub="Plan, make and send your content. These pages are on the way." cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: true }))} />;
 }
 
 /** One "Coming soon" page: Budget, or one of Marketing's eight. */
