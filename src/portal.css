@@ -2819,6 +2819,21 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .cal-form .input { width: 100%; box-sizing: border-box; }
 .cal-frow { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .cal-frow .grow { grid-column: span 1; }
+.cal-frow.cal-frow3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); }
+.cal-form textarea.input { resize: vertical; min-height: 72px; font: inherit; }
+.cal-formmore { position: absolute; top: -8px; right: 36px; z-index: 2; }
+.cal-newpage .cal-formmore { position: static; }
+.crm-dialog.cal-form { position: relative; }
+.cal-acts { display: flex; align-items: center; gap: 8px; }
+/* M2 (C-048): the week strip over the Agenda and Day */
+.cal-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 0 12px; }
+.cal-sday { display: grid; justify-items: center; gap: 4px; padding: 8px 0; border: 0; border-radius: 12px; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; }
+.cal-sday small { font: 500 11px/1 var(--font-label); letter-spacing: .06em; color: var(--text-secondary); text-transform: uppercase; }
+.cal-sday b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-weight: 500; font-size: 15px; }
+.cal-sday:hover b { background: var(--surface-inset); }
+.cal-sday.today b { color: var(--accent); }
+.cal-sday.on b { background: var(--text-primary); color: var(--surface-base); }
+.cal-sday.on.today b { background: var(--accent); color: #fff; }
 .cal-allrow { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-text-small); }
 .calx-err { margin: 0; color: var(--text-accent); font-size: var(--fs-text-small); }
 .cal-dtext { margin: 0; font-size: var(--fs-text-small); }

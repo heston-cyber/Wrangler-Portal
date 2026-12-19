@@ -12,7 +12,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, DialogHeader, PageHeader, PillTabs, SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { Modal, useConfirm, useIsNarrow, useToast, swallowNextClick } from "../../ui/kit";
+import { Menu, MenuItem, Modal, useConfirm, useIsNarrow, useToast, swallowNextClick } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate, useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
@@ -107,7 +107,8 @@ export default function CalendarPage() {
   const d = useQuery(api.calendarSync.range, { from, to });
   const items = useMemo(() => (d ? toItems(d, layers) : []), [d, layers]);
   const [open, setOpen] = useState<{ item: Item; rect: DOMRect | null } | null>(null);
-  const [form, setForm] = useState<{ edit?: Item; init?: Partial<Span> } | null>(null);
+  const [form, setForm] = useState<{ edit?: Item; init?: Init; n?: number } | null>(null);
+  const duplicate = (init: Init) => setForm({ init, n: Date.now() });
   const [editShoot, setEditShoot] = useState<Item | null>(null);
   const moves = useMover(d);
   const span = SPAN[view];
@@ -150,6 +151,12 @@ export default function CalendarPage() {
   // it says why and where to connect it, instead of doing nothing.
   const cantAdd = () => { if (d !== undefined) taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."); };
   const newEvent = <Button variant="primary" onClick={() => (canAdd ? setForm({ init: {} }) : cantAdd())}>New event</Button>;
+  // M2 (C-046): the calendar's own menu opens its settings (also in Settings › Calendar).
+  const calMenu = (
+    <Menu align="end" label="Calendar options" trigger={(p) => <button {...p} type="button" className="icon-btn cal-menu" aria-label="Calendar options"><Icon name="more" size={20} /></button>}>
+      <MenuItem onSelect={() => navigate("/settings/calendar")}>Calendar settings</MenuItem>
+    </Menu>
+  );
   const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
   // M1 (C-059): a click on a month day or a time slot opens a new event there; dragging over empty time gives its range.
   const add = (date: string, start?: string, end?: string) => {
@@ -159,16 +166,17 @@ export default function CalendarPage() {
 
   const body = (dragOn: boolean) => d === undefined ? <Card label="Loading"><SkeletonRows n={6} /></Card>
     : view === "month" ? <MonthGrid anchor={anchor} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} />
+    : span === 1 ? <><WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><WeekGrid start={anchor} n={1} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} tall={dragOn} /></>
     : span ? <WeekGrid start={view === "week" ? startOfWeek(anchor) : anchor} n={span} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} tall={dragOn} />
-    : <Agenda from={anchor} today={today} items={items} onOpen={openItem} />;
+    : <><WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><Agenda from={anchor} today={today} items={items} onOpen={openItem} /></>;
 
-  if (narrow && form) return <EventForm data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} page />;
+  if (narrow && form) return <EventForm key={form.n} data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} onDuplicate={duplicate} page />;
 
   return (
     <>
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className="wp-page cal">
-        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={newEvent} />
+        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={<div className="cal-acts">{!narrow && calMenu}{newEvent}</div>} />
         {d && d.conn.state === "disconnected" && <Disconnected />}
         {narrow ? <>
           <div className="cal-phone-bar">{views}</div>
@@ -209,7 +217,7 @@ export default function CalendarPage() {
       {task && <TaskPanel taskId={task} onClose={() => setTask(null)} show={taskSay} />}{taskToast}
       {open && <Popover item={open.item} rect={open.rect} d={d} narrow={narrow} onClose={() => setOpen(null)}
         onEdit={() => { const it = open.item; setOpen(null); if (it.kind === "shoot") setEditShoot(it); else if (it.kind === "event") setForm({ edit: it }); }} />}
-      {form && <EventForm data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} />}
+      {form && <EventForm key={form.n} data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} onDuplicate={duplicate} />}
       {editShoot && <EditShoot item={editShoot} onClose={() => setEditShoot(null)} />}
       {!expanded && moves.node}
     </>
@@ -590,6 +598,21 @@ function Agenda({ from, today, items, onOpen }: { from: string; today: string; i
   );
 }
 
+/** M2 (C-048): the iPhone's week strip over the Agenda and Day: Sunday to Saturday of the shown day's week, that day
+ *  filled, today in red; click a day to go to it. */
+function WeekStrip({ anchor, today, onPick }: { anchor: string; today: string; onPick: (d: string) => void }) {
+  const s = startOfWeek(anchor);
+  return (
+    <div className="cal-strip" role="group" aria-label="Week">
+      {Array.from({ length: 7 }, (_, i) => addDays(s, i)).map((day) => (
+        <button key={day} type="button" className={`cal-sday${day === anchor ? " on" : ""}${day === today ? " today" : ""}`} aria-pressed={day === anchor} aria-label={dayShort(day)} onClick={() => onPick(day)}>
+          <small>{weekday(day).slice(0, 2)}</small><b>{dayNum(day)}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ---------- the rail ----------
 
 function MiniMonth({ anchor, today, onPick, onMonth }: { anchor: string; today: string; onPick: (d: string) => void; onMonth: (d: string) => void }) {
@@ -799,14 +822,21 @@ function EditShoot({ item, onClose }: { item: Item; onClose: () => void }) {
 
 // ---------- New event / Edit ----------
 
-function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined; edit?: Item; init?: Partial<Span>; onClose: () => void; page?: boolean }) {
+type Init = Partial<Span> & { title?: string; where?: string; notes?: string; repeat?: string; conference?: string; busy?: boolean; visibility?: string; reminder?: number };
+const REPEATS = ["Does not repeat", "Every day", "Every weekday", "Every week", "Every month", "Every year"];
+const REMINDERS: Array<[number, string]> = [[-1, "None"], [0, "At the start"], [10, "10 minutes before"], [30, "30 minutes before"], [60, "1 hour before"], [1440, "1 day before"]];
+const CONFERENCE: Array<[string, string]> = [["", "None"], ["meet", "Google Meet"], ["zoom", "Wrangler Zoom"]];
+/** The event's repeat as one of the form's choices; a rule the form doesn't offer shows as it is and is sent only if changed. */
+const repeatLabel = (r: string | null | undefined) => (!r ? REPEATS[0] : REPEATS.find((x) => x.toLowerCase() === r.toLowerCase()) ?? r);
+
+function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Data | undefined; edit?: Item; init?: Init; onClose: () => void; onDuplicate?: (init: Init) => void; page?: boolean }) {
   const create = useMutation(api.calendarSync.create);
   const update = useMutation(api.calendarSync.update);
   const links = useQuery(api.calendarSync.linkOptions, {});
   const ev = edit ? data?.events.find((e) => e._id === edit.ref.eventId) : null;
   const now = nowLocal();
   const nextHour = toHHMM(Math.min(22 * 60, Math.ceil((now.min + 1) / 60) * 60));
-  const [title, setTitle] = useState(edit?.title ?? "");
+  const [title, setTitle] = useState(edit?.title ?? init?.title ?? "");
   const [date, setDate] = useState(edit?.date ?? init?.date ?? now.date);
   const [endDate, setEndDate] = useState(edit?.endDate ?? init?.endDate ?? init?.date ?? now.date);
   const [allDay, setAllDay] = useState(edit ? !edit.start : false);
@@ -815,9 +845,25 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
   // C-058: the main account's calendars, then each added account's (the ones it can write to).
   const cals = data ? [...data.conn.calendars.filter((c) => c.writable), ...data.extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((c) => c.writable).map((c) => ({ ...c, name: `${c.name} · ${a.email}` })))] : [];
   const [calendarId, setCalendarId] = useState(ev?.calendarId ?? (data?.conn.picked ?? ""));
-  const [where, setWhere] = useState(edit?.where ?? "");
+  const [where, setWhere] = useState(edit?.where ?? init?.where ?? "");
   const [guests, setGuests] = useState((ev?.guestEmails ?? []).join(", "));
   const [link, setLink] = useState(ev?.shootId ? `s:${ev.shootId}` : ev?.projectId ? `p:${ev.projectId}` : "");
+  // M2 (Mac parity, C-045): the iPhone's EventSheet fields, kept by the website since PR 80: repeat, conferencing,
+  // notes, busy or free, visibility and an alert. On an edit only what changed is sent (repeat), and "none" takes a
+  // call link off (a missing field reads as unchanged).
+  const repeat0 = repeatLabel(ev?.repeat ?? init?.repeat ?? null);
+  const [repeat, setRepeat] = useState(repeat0);
+  const [notes, setNotes] = useState(ev?.description ?? init?.notes ?? "");
+  const [conference, setConference] = useState<string>(ev?.conference?.kind ?? init?.conference ?? "");
+  const [busyFree, setBusyFree] = useState(ev ? (ev.busy ?? true) : (init?.busy ?? true));
+  const [visibility, setVisibility] = useState<string>(ev?.visibility ?? init?.visibility ?? "default");
+  const [reminder, setReminder] = useState<number>(ev ? (ev.reminders ? (ev.reminders.length ? ev.reminders[0] : -1) : 10) : (init?.reminder ?? 10));
+  const zoom = useQuery(api.zoom.settings, {});
+  const zoomOn = !!zoom?.connection && !zoom.connection.disconnected;
+  const acct = (id: string | null | undefined) => (id ? data?.extra.find((a) => a.calendars.some((c) => c.id === id)) : undefined);
+  const kind = acct(ev ? ev.calendarId : calendarId)?.provider ?? "main";
+  const confs = kind === "apple" ? [] : kind === "google" ? ["meet"] : ["meet", ...(zoomOn && repeat === REPEATS[0] ? ["zoom"] : [])];
+  const noGuests = kind === "apple";
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ask, setAsk] = useState<Span | null>(null);
@@ -829,7 +875,14 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
   const save = async (notify?: boolean) => {
     setBusy(true); setErr(null);
     const s = span();
-    const base = { title, ...s, location: where, guests: emails, ...(link.startsWith("s:") ? { shootId: link.slice(2) } : {}), ...(link.startsWith("p:") ? { projectId: link.slice(2) } : {}) };
+    const extras = {
+      ...(notes.trim() || ev?.description ? { description: notes.trim() } : {}),
+      ...(repeat !== repeat0 ? { repeat: repeat.toLowerCase() } : {}),
+      reminders: reminder >= 0 ? [reminder] : [], busy: busyFree,
+      ...(ev || visibility !== "default" ? { visibility: visibility as "default" | "public" | "private" } : {}),
+      ...(conference && confs.includes(conference) ? { conference: conference as "meet" | "zoom" } : ev?.conference ? { conference: "none" as const } : {}),
+    };
+    const base = { title, ...s, location: where, guests: noGuests ? [] : emails, ...extras, ...(link.startsWith("s:") ? { shootId: link.slice(2) } : {}), ...(link.startsWith("p:") ? { projectId: link.slice(2) } : {}) };
     try {
       if (edit) {
         const timeChanged = s.date !== edit.date || s.endDate !== edit.endDate || (s.start ?? null) !== edit.start || (s.end ?? null) !== edit.end;
@@ -851,12 +904,29 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
         {allDay && <label className="wp-field grow"><span className="wp-field-label">Last day</span><input className="input" type="date" min={date} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>}
       </div>
       <div className="cal-allrow"><span>All day</span><Toggle checked={allDay} onChange={setAllDay} label="All day" /></div>
+      <label className="wp-field"><span className="wp-field-label">Repeat</span>
+        <select className="input" value={repeat} onChange={(e) => setRepeat(e.target.value)} disabled={!!ev?.recurring}>
+          {[...REPEATS, ...(REPEATS.includes(repeat) ? [] : [repeat])].map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>{ev?.recurring && <span className="wp-field-hint">One occurrence of a repeating event: change the repeat on the series in Google.</span>}</label>
+      {!noGuests && <label className="wp-field"><span className="wp-field-label">Guests</span><input className="input" value={guests} onChange={(e) => setGuests(e.target.value)} inputMode="email" placeholder="" />
+        <span className="wp-field-hint">{page ? "Google sends the invites." : "Email addresses. Google sends the invites."}</span></label>}
+      {(confs.length > 0 || conference) && <label className="wp-field"><span className="wp-field-label">Conferencing</span>
+        <select className="input" value={conference} onChange={(e) => setConference(e.target.value)}>
+          {CONFERENCE.filter(([k]) => k === "" || k === conference || confs.includes(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>{ev?.conference?.url && <span className="wp-field-hint"><a href={ev.conference.url} target="_blank" rel="noreferrer">Join link</a></span>}</label>}
+      <label className="wp-field"><span className="wp-field-label">Where</span><input className="input" value={where} onChange={(e) => setWhere(e.target.value)} maxLength={300} /></label>
+      <label className="wp-field"><span className="wp-field-label">Notes</span><textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={8000} /></label>
       {!edit && <label className="wp-field"><span className="wp-field-label">Calendar</span>
         <select className="input" value={calendarId} onChange={(e) => setCalendarId(e.target.value)}>{cals.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <span className="wp-field-hint">One of your connected calendars.</span></label>}
-      <label className="wp-field"><span className="wp-field-label">Where</span><input className="input" value={where} onChange={(e) => setWhere(e.target.value)} maxLength={300} /></label>
-      <label className="wp-field"><span className="wp-field-label">Guests</span><input className="input" value={guests} onChange={(e) => setGuests(e.target.value)} inputMode="email" placeholder="" />
-        <span className="wp-field-hint">{page ? "Google sends the invites." : "Email addresses. Google sends the invites."}</span></label>
+      <div className="cal-frow cal-frow3">
+        <label className="wp-field"><span className="wp-field-label">Show as</span>
+          <select className="input" value={busyFree ? "busy" : "free"} onChange={(e) => setBusyFree(e.target.value === "busy")}><option value="busy">Busy</option><option value="free">Free</option></select></label>
+        <label className="wp-field"><span className="wp-field-label">Visibility</span>
+          <select className="input" value={visibility} onChange={(e) => setVisibility(e.target.value)}><option value="default">Default visibility</option><option value="public">Public</option><option value="private">Private</option></select></label>
+        <label className="wp-field"><span className="wp-field-label">Alert</span>
+          <select className="input" value={reminder} onChange={(e) => setReminder(Number(e.target.value))}>{REMINDERS.map(([m, l]) => <option key={m} value={m}>{l}</option>)}</select></label>
+      </div>
       {!page && <label className="wp-field"><span className="wp-field-label">Link to a shoot or project (optional)</span>
         <select className="input" value={link} onChange={(e) => setLink(e.target.value)}>
           <option value="">None</option>
@@ -866,6 +936,24 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
       {err && <p className="calx-err" role="alert">{err}</p>}
     </>
   );
+  const remove = useMutation(api.calendarSync.remove);
+  const [confirm, confirmNode] = useConfirm();
+  const del = async () => {
+    if (!edit) return;
+    const n = (ev?.guestEmails ?? []).length;
+    if (!(await confirm({ title: `Delete “${edit.title}”?`, body: `It's deleted from Google Calendar too.${n ? ` Google emails its ${n} guest${n === 1 ? "" : "s"} that it's cancelled.` : ""}${ev?.recurring ? " Only this occurrence goes." : ""}`, yes: "Delete" }))) return;
+    try { await remove({ eventId: edit.ref.eventId! }); onClose(); } catch (e) { setErr(errText(e)); }
+  };
+  // The ⋯ menu (as on the iPhone's event sheet): Duplicate opens a new event with these details; Delete last, in red.
+  const more = (
+    <div className="cal-formmore">
+      <Menu align="end" label="Event options" trigger={(p) => <button {...p} type="button" className="icon-btn" aria-label="Event options"><Icon name="more" size={20} /></button>}>
+        <MenuItem onSelect={() => onDuplicate?.({ date, endDate, ...(allDay ? {} : { start, end }), title, where, notes, repeat, conference, busy: busyFree, visibility, reminder })}>Duplicate</MenuItem>
+        <MenuItem onSelect={() => navigate("/settings/calendar")}>Calendar settings</MenuItem>
+        {edit && <MenuItem danger onSelect={() => void del()}>Delete event</MenuItem>}
+      </Menu>
+    </div>
+  );
   const timeMoved = !!ask && !!edit && (ask.date !== edit.date || ask.endDate !== edit.endDate || (ask.start ?? null) !== edit.start || (ask.end ?? null) !== edit.end);
   const askNode = ask && edit && (added.length || removed.length
     ? <NotifyDialog title={title || edit.title} added={added} removed={removed} kept={kept} timeChanged={timeMoved} onCancel={() => setAsk(null)} onSave={(n) => { setAsk(null); void save(n); }} />
@@ -874,21 +962,22 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
     <>
       <div className="wp-page cal cal-newpage">
         <button type="button" className="cal-back" onClick={onClose}><Icon name="arrow-left" size={20} />Calendar</button>
-        <PageHeader title={edit ? "Edit event" : "New event"} sub="Saved to Google Calendar." />
+        <PageHeader title={edit ? "Edit event" : "New event"} sub="Saved to Google Calendar." actions={more} />
         <Card label="Event" className="cal-formcard"><div className="cal-form">{fields}</div></Card>
         <div className="cal-pagefoot"><button className="btn ghost" type="button" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} onClick={() => save()}>Save event</Button></div>
       </div>
-      {askNode}
+      {askNode}{confirmNode}
     </>
   );
   return (
     <Modal onClose={onClose} label={edit ? "Edit event" : "New event"} width={600}>
       <div className="crm-dialog cal-form">
         <DialogHeader eyebrow="Calendar" title={edit ? "Edit event" : "New event"} body="Saved to Google Calendar. Changes here and in Google stay in step." onClose={onClose} />
+        {more}
         {fields}
         <div className="dfoot"><button className="btn ghost" type="button" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} onClick={() => save()}>Save event</Button></div>
       </div>
-      {askNode}
+      {askNode}{confirmNode}
     </Modal>
   );
 }

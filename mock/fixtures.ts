@@ -336,6 +336,17 @@ export const store = {
           t("t2", "Send the call sheet for the Northline shoot day", "todo", "medium", "2026-12-21", { type: "project", id: "pj2", name: "26202 Northline Spring Campaign" }, null),
           t("t3", "Licence the music", "waiting", "low", null, null, null),
         ] }; }
+      // M1/M2 (Mac parity): the calendar with Google connected, an added Apple account and a few events from today.
+      case "calendarSync:range": { const t = new Date(); const day = (n: number) => { const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+        const ev = (id: string, title: string, n: number, start: string | null, end: string | null, x: any = {}) => ({ _id: id, title, date: day(n), endDate: day(n), start, end, calendarId: "wrangler@group.calendar.google.com", location: null, guests: [], guestEmails: [], readOnly: false, pending: false, pushError: null, projectId: null, shootId: null, description: null, reminders: null, busy: true, visibility: "default", repeat: null, conference: null, recurring: false, ...x });
+        return { today: day(0), conn: { state: "ok", email: "heston@wranglerproductions.com", picked: "wrangler@group.calendar.google.com", lastSyncedAt: Date.now(), lastError: null, keys: true, disconnectedAt: null,
+            calendars: [{ id: "wrangler@group.calendar.google.com", name: "Wrangler Productions", color: 7, on: true, picked: true, writable: true }, { id: "heston@wranglerproductions.com", name: "Personal", color: 4, on: true, picked: false, writable: true }] },
+          extra: [{ _id: "a1", provider: "apple", email: "heston@icloud.com", name: null, disconnected: false, calendars: [{ id: "acct:a1:home", name: "Home", color: 2, on: true, writable: true }] }],
+          events: [ev("e1", "Client call · Harbor Coffee", 0, "10:00", "10:30", { conference: { kind: "meet", url: "https://meet.google.com/abc-defg-hij" }, guestEmails: ["maya@harborcoffee.example"], guests: ["maya@harborcoffee.example"], description: "Talk through the cut." }),
+            ev("e2", "Edit review", 1, "14:00", "15:30", { repeat: "FREQ=WEEKLY", reminders: [30] }), ev("e3", "Gym", 2, "07:00", "08:00", { calendarId: "acct:a1:home" })],
+          shoots: [], dates: [], tasks: [], projects: [] }; }
+      case "calendarSync:linkOptions": return { shoots: [], projects: [{ _id: "p1", label: "Spring launch" }] };
+      case "zoom:settings": return { keys: true, redirect: "", connection: { email: "heston@wranglerproductions.com", connectedAt: Date.now(), disconnected: false, lastError: null } };
       default: console.warn("mock query", name); return null;
     }
   },
