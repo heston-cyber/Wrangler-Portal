@@ -54,6 +54,8 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "transcribe:voiceWords": { kind: "action", args: { storageId: { type: "id:_storage" }, mime: { type: "string" }, versionId: { type: "id:versions", optional: true }, share: SHARE } },
   // Dec 19 (app thread, W2): the account's settings (the phone tab bar's "createTap", and the rest).
   "prefs:mine": { kind: "query", args: {} },
+  // Dec 19 (app thread, C-037): the Dashboard widgets' layout is saved with prefs "dashWidgets".
+  "prefs:set": { kind: "mutation", args: { key: { type: "string" }, value: { type: "any" } } },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
   // Dec 19 (app thread): the client player's watch heartbeat (who watched what, and how much).
