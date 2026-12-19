@@ -16,10 +16,12 @@ function alpha(hex: string, a: number) {
 }
 
 /** The CSS variables a brand sets; empty for Wrangler's own theme (no overrides). */
+/** Wrangler's own red, old (#FF0000, the saved default) or new: the theme's own #E10600 family, no override (C-024). */
+export const THEME_REDS = ["#ff0000", "#e10600"];
 export function brandVars(b: Brand | null): Record<string, string> {
   if (!b) return {};
   const out: Record<string, string> = {};
-  if (b.accent) {
+  if (b.accent && !THEME_REDS.includes(b.accent.trim().toLowerCase())) {
     out["--accent"] = b.accent;
     out["--accent-hover"] = shade(b.accent, 0.12);
     out["--accent-tint"] = alpha(b.accent, 0.12);

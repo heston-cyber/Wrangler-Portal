@@ -136,7 +136,9 @@ export default function CalendarPage() {
       <button className="btn ghost sm cal-arrow" type="button" aria-label="Next" onClick={() => step(1)}><Icon name="arrow-right" size={16} /></button>
     </div>
   );
-  const newEvent = <Button variant="primary" disabled={d !== undefined && !canAdd} onClick={() => setForm({ init: {} })}>New event</Button>;
+  // Dec 19 (app Figma check): the button never looks faded (it read as broken on phones). Without Google Calendar
+  // it says why and where to connect it, instead of doing nothing.
+  const newEvent = <Button variant="primary" onClick={() => (canAdd ? setForm({ init: {} }) : d !== undefined && taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."))}>New event</Button>;
   const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
   const add = (date: string, start?: string) => { if (canAdd) setForm({ init: { date, endDate: date, ...(start ? { start, end: toHHMM(Math.min(toMin(start) + 60, 23 * 60 + 59)) } : {}) } }); };
 

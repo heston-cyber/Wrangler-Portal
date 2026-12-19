@@ -195,7 +195,7 @@ describe("HD5 Tasks, To-do lists, Pipeline", () => {
     expect(tasks).toContain('if (key === "overdue") { show("Hold it and pick a day under Change the date."); return; }');
     // only those who can plan tasks drag them or get the editing options
     expect(tasks).toContain("const canMove = !P.loading && P.perms.projects && !(P.team && assignedOnly(P.role as TeamRole));");
-    expect(tasks).toMatch(/\.\.\.\(canMove \? \[\s*\{ key: "date"/);
+    expect(tasks).toMatch(/\.\.\.\(canMove \? \[\s*\{ key: "rename"[\s\S]{0,1600}\{ key: "date"/); // Dec 19 (W3): Rename, Status, Assign come first
   });
   it("To-do lists: reorder, drop into Done, drop on another list; Edit is new; a list's name holds for its options", () => {
     expect(work).toContain('dropZone("todo", "open", { line: true })');

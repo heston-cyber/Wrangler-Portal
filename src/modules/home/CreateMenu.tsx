@@ -30,6 +30,9 @@ export const CREATE_ITEMS: Item[] = [
   { key: "callsheet", label: "Call sheet", icon: <Icon name="clipboard" size={I} />, needs: "/production/call-sheets", to: "/production/call-sheets/new" },
   { key: "briefing", label: "Briefing", icon: <Icon name="note" size={I} />, needs: "/vendors/briefings", dialog: "briefing" },
   { key: "client", label: "Client", icon: <Icon name="user-plus" size={I} />, needs: "/clients", dialog: "client" },
+  // Dec 19 (C-014, W2): a task and a calendar event, for the phone tab bar's one tap of Create (and the menu everywhere).
+  { key: "task", label: "Task", icon: <Icon name="work" size={I} />, needs: "/work", to: "/work?new=1", sep: true },
+  { key: "event", label: "Calendar event", icon: <Icon name="calendar-plus" size={I} />, needs: "/production/calendar", to: "/production/calendar?new=1" },
 ];
 
 // Nov 17 (Heston, 09:33): the Production page's Create: everything that's made inside Production, stage by stage
@@ -55,17 +58,21 @@ export const PAYMENTS_CREATE: Item[] = [
   { key: "subscription", label: "Subscription", icon: <Icon name="repeat" size={I} />, needs: "/payments/subscriptions/new", to: "/payments/subscriptions/new" },
 ];
 
+/** The items this login may make: a team member only what their role's switches open (the side menu's rule). */
+export function createAllowed(list: Item[], perms: Partial<Record<string, boolean>>, team: boolean): Item[] {
+  return list.filter((i) => {
+    const n = pathNeeds(i.needs);
+    return n === "any" || (n === "owner" ? !team : n.some((p) => perms[p]));
+  });
+}
+
 /** What Create offers this login, how to pick one, and the dialogs it opens (shared by the button and the phone tab bar's
- *  Dashboard hold, Dec 15). Render `node` once wherever the hook is used. */
+ * *  Create tab, Dec 15; its own tab since Dec 19). Render `node` once wherever the hook is used. */
 export function useCreate(list: Item[] = CREATE_ITEMS) {
   const { perms, team, loading } = usePerms();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, show] = useToast();
-  const allowed = (path: string) => {
-    const n = pathNeeds(path);
-    return n === "any" || (n === "owner" ? !team : n.some((p) => perms[p]));
-  };
-  const items = loading ? [] : list.filter((i) => allowed(i.needs));
+  const items = loading ? [] : createAllowed(list, perms, team);
   const pick = (i: Item) => { if (i.to) navigate(i.to); else if (i.dialog) setDialog(i.dialog); };
   const node = (
     <>

@@ -11,7 +11,7 @@ import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
 import { useSignOutAsk } from "./SignOut";
 import { sideWord, useSideSwitch } from "./SideSwitch";
-import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, type ToolKey, type Tools } from "../../convex/lib/tools";
+import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { useUploads } from "../lib/uploads";
@@ -253,8 +253,8 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
     marketing: { to: "/marketing", label: "Marketing", icon: "send", match: () => false, tab: inMarketing, layer: MARKETING, layerHas: inMarketing, group: g("marketing") },
   };
   const main = tools.order.filter((k) => !tools.hidden.includes(k)).map((k) => byKey[k]).filter((x): x is Item => !!x);
-  // Phones: the floating tab bar is Dashboard and the tools picked in Settings › Tools (Dec 15; five at most, D243's
-  // Messages, Manager and Calendar to start). A tool off the side menu can still be a tab.
+  // Phones: the floating tab bar is Dashboard and the tools picked in Settings › Tools (Dec 15, D243's Messages, Manager
+  // and Calendar to start; Dec 19 W2: three picks, then the Create tab the bar adds). A tool off the side menu can still be a tab.
   const tabbed = (["dashboard", ...tools.tabs] as ToolKey[]).slice(0, TAB_MAX).map((k) => byKey[k]).filter((x): x is Item => !!x);
   return { main, tabs: tabbed }; // the menu itself is the drawer (the button at the top left); the bottom bar is only the four shortcuts
 }
@@ -280,7 +280,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
     main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}) });
   }
   const tabbed = TAB_ORDER.map((to) => main.find((x) => x.to === to || (x.layer ?? []).some((s) => s.to === to && x.to === s.to))).filter((x): x is Item => !!x);
-  for (const it of main) if (tabbed.length < 4 && !tabbed.includes(it)) tabbed.push(it); // a team member without some of them: the next items
+  for (const it of main) if (tabbed.length < TAB_MAX && !tabbed.includes(it)) tabbed.push(it); // a team member without some of them: the next items
   void TOOL_GROUPS;
   return { main, tabs: tabbed };
 }
@@ -857,8 +857,10 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
 }
 
 // Dec 15 (Heston): hold a tab and a panel rises from it with what's inside: Manager's pages, Calendar's views and a new
-// event, Messages' Inbox and Sent, and the sub-pages of any other tool put on the bar. Holding Dashboard raises Create
-// (owner and team only). Tools with nothing inside (Shoots, Delivery, Clients) are plain tabs.
+// event, Messages' Inbox and Sent, and the sub-pages of any other tool put on the bar. Tools with nothing inside
+// (Dashboard, Shoots, Delivery, Clients) are plain tabs.
+// Dec 19 (C-013, C-014; W2): Create is a tab of its own, red, at the right (owner and team, when Create offers them
+// anything). One tap does what Settings › Tools › "One tap of Create" says; holding it raises the whole Create menu.
 type HoldEntry = { key: string; label: string; icon?: React.ReactNode; to?: string; run?: () => void; current?: boolean };
 const CAL_ENTRIES: Array<[string, string, IconName]> = [["month", "Month", "calendar"], ["week", "Week", "calendar"], ["agenda", "Agenda", "overview"]];
 export function holdEntries(it: Item, path: string): HoldEntry[] {
@@ -873,15 +875,21 @@ export function holdEntries(it: Item, path: string): HoldEntry[] {
   return (it.layer ?? []).map((sub) => ({ key: sub.to, label: sub.label, to: sub.to, current: sub.match(path) }));
 }
 
+const CREATE_TAB: Item = { to: "#create", label: "Create", icon: "plus", match: () => false };
+
 function TabBar({ items, create }: { items: Item[]; create: boolean }) {
   const { path } = useLocation();
+  const prefs = useQuery(api.prefs.mine, create ? {} : "skip") as Record<string, unknown> | undefined; // a team member's is empty: the menu
+  const createTap = createTapOf(prefs?.createTap);
   const made = useCreate();
   const createEntries: HoldEntry[] = create ? made.items.map((i) => ({ key: i.key, label: i.label, icon: i.icon, run: () => made.pick(i) })) : [];
+  // The chosen one-tap item, if this login may make it; otherwise the tap opens the menu.
+  const tapItem = createTap === "menu" ? undefined : made.items.find((i) => i.key === createTap);
   return (
     <nav className="wp-tabbar" aria-label="Sections">
       {items.map((it) => {
-        const entries = it.to === "/" ? createEntries : holdEntries(it, path);
-        return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.to === "/" ? "Create" : it.label} /> : (
+        const entries = it.to === "/" ? [] : holdEntries(it, path);
+        return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.label} /> : (
           <a key={it.to} className="wp-tab" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} {...linkProps(it.to)}>
             <Icon name={it.icon} size={20} />
             {it.label}
@@ -889,6 +897,10 @@ function TabBar({ items, create }: { items: Item[]; create: boolean }) {
           </a>
         );
       })}
+      {createEntries.length > 0 && (
+        <HoldTab key="#create" it={CREATE_TAB} path={path} entries={createEntries} title="Create" create
+          tap={tapItem ? () => made.pick(tapItem) : "menu"} tapLabel={tapItem ? `Create: ${tapItem.label}. Hold for everything Create makes.` : "Create"} />
+      )}
       {create && made.node}
     </nav>
   );
@@ -899,7 +911,11 @@ function TabBar({ items, create }: { items: Item[]; create: boolean }) {
  * onto a row and let go to open it, or let go and tap one; a tap outside or Escape closes it. A plain tap still opens
  * the tab's page.
  */
-export function HoldTab({ it, path, entries, title }: { it: Item; path: string; entries: HoldEntry[]; title: string }) {
+export function HoldTab({ it, path, entries, title, tap, tapLabel, create }: {
+  it: Item; path: string; entries: HoldEntry[]; title: string;
+  /** Dec 19 (W2): instead of opening the tab's page, a tap does this, or opens the panel ("menu"). */
+  tap?: "menu" | (() => void); tapLabel?: string; create?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const t = useRef({ timer: 0, x: 0, y: 0, held: false });
@@ -929,18 +945,19 @@ export function HoldTab({ it, path, entries, title }: { it: Item; path: string; 
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
   }, [open, dragging]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => { window.clearTimeout(t.current.timer); t.current.timer = 0; tab.current?.classList.remove("holding"); };
-  const show = () => {
+  const show = (held = true) => { // held: by a hold (the finger is still down); a tap of Create's "menu" opens it too (W2)
     const r = tab.current?.getBoundingClientRect();
     if (r) setOx(r.left + r.width / 2);
-    t.current.held = true; setHot(null); setOpen(true); setDragging(true);
-    hapticHold(); // Nov 17 (Heston, 09:33): Android now; iPhone as the finger lifts
+    t.current.held = held; setHot(null); setOpen(true); setDragging(held);
+    if (held) hapticHold(); // Nov 17 (Heston, 09:33): Android now; iPhone as the finger lifts
     tab.current?.classList.remove("holding");
   };
   const w = Math.min(280, (typeof window !== "undefined" ? window.innerWidth : 390) - 32);
   const left = Math.max(16, Math.min(ox - w / 2, (typeof window !== "undefined" ? window.innerWidth : 390) - 16 - w));
   return (
     <>
-      <a ref={tab} className="wp-tab has-hold" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} aria-haspopup="menu" aria-expanded={open} draggable={false} {...linkProps(it.to)}
+      <a ref={tab} className={`wp-tab has-hold${create ? " wp-tab-create" : ""}`} aria-current={!tap && (it.tab ?? it.match)(path) ? "page" : undefined} aria-haspopup="menu" aria-expanded={open} draggable={false}
+        {...(tap ? { href: it.to, role: "button", "aria-label": tapLabel, onClick: (e: React.MouseEvent) => { e.preventDefault(); if (tap === "menu") { if (!open) show(false); else setOpen(false); } else tap(); } } : linkProps(it.to))}
         onPointerDown={(e) => {
           if (e.pointerType === "mouse" && e.button !== 0) return;
           cancel(); t.current.held = false; t.current.x = e.clientX; t.current.y = e.clientY;
@@ -952,7 +969,7 @@ export function HoldTab({ it, path, entries, title }: { it: Item; path: string; 
         onPointerCancel={cancel}
         onContextMenu={(e) => { e.preventDefault(); if (!open) show(); }}
         onClickCapture={(e) => { if (t.current.held) { e.preventDefault(); e.stopPropagation(); t.current.held = false; } }}>
-        <Icon name={it.icon} size={20} />
+        {create ? <span className="wp-tab-plus" aria-hidden><Icon name="plus" size={16} /></span> : <Icon name={it.icon} size={20} />}
         {it.label}
         {it.badge ? <Badge n={it.badge} /> : null}
       </a>

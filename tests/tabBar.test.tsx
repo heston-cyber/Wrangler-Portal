@@ -1,16 +1,22 @@
 // @vitest-environment jsdom
 // Dec 15 (Heston): the phone tab bar.
 //   TB1 hold a tab: a panel rises with what's inside (Manager's pages; Calendar's views and New event; Messages' Inbox
-//       and Sent; any other tool's pages); Shoots, Delivery and Clients have none; Dashboard's is Create (the shell)
+//       and Sent; any other tool's pages); Dashboard, Shoots, Delivery and Clients have none
 //   TB2 holding opens the panel, letting go on a row opens it, Escape and a tap outside close it, a quick tap still opens the page
 //   TB3 Settings › Tools: Dashboard always first, then up to four tools in the order picked; saved per owner; clients can't
 //   TB4 the owner's bar follows the saved choice, five at most
+// Dec 19 (C-013, C-014; W2): Dashboard, three picks, then a red Create tab.
+//   TB6 Create's tap does the chosen thing (or opens the menu); holding it opens the whole menu
+//   TB7 "One tap of Create" is saved with the tab picks and reloads; unknown values fall back to the menu
+//   TB8 a team member's Create offers only what their role allows; Task and Calendar event join the menu
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldTab, holdEntries, ownerItems } from "../src/shell/Shell";
-import { DEFAULT_TABS, TAB_MAX, toolsOf } from "../convex/lib/tools";
+import { CREATE_TAPS, DEFAULT_TABS, TAB_MAX, createTapOf, toolsOf } from "../convex/lib/tools";
+import { CREATE_ITEMS, createAllowed } from "../src/modules/home/CreateMenu";
+import { PERMS } from "../convex/lib/perms";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no PointerEvent: a mouse event with a pointer type is enough for React's pointer handlers.
@@ -27,10 +33,11 @@ describe("TB1 what each tab holds", () => {
     expect(holdEntries(tab("/sales"), "/").length).toBeGreaterThan(2);
     for (const to of ["/production/shoots", "/delivery", "/clients/overview"]) expect(holdEntries(tab(to), "/"), to).toEqual([]);
   });
-  it("Dashboard's hold is Create, for the owner and team only", () => {
+  it("Dashboard is a plain tab; Create is its own tab, last, for the owner and team only", () => {
     const shell = readFileSync("src/shell/Shell.tsx", "utf8");
-    expect(shell).toContain('const entries = it.to === "/" ? createEntries : holdEntries(it, path);');
+    expect(shell).toContain('const entries = it.to === "/" ? [] : holdEntries(it, path);');
     expect(shell).toContain('<TabBar items={nav.tabs} create={side === "owner" && bell} />');
+    expect(shell.indexOf('{createEntries.length > 0 && (')).toBeGreaterThan(shell.indexOf("{items.map((it) => {", shell.indexOf("function TabBar")));
   });
   it("Calendar opens a view or a new event from its address, then tidies the address", () => {
     const cal = readFileSync("src/modules/production/Calendar.tsx", "utf8");
@@ -82,11 +89,11 @@ describe("TB2 holding a tab", () => {
 });
 
 describe("TB3 the saved choice", () => {
-  it("Dashboard is never in the list, known tools once each, four at most; nothing saved is the default", () => {
+  it("Dashboard is never in the list, known tools once each, three at most (saved picks trimmed to the first three); nothing saved is the default", () => {
     expect(toolsOf({}).tabs).toEqual(DEFAULT_TABS);
     expect(toolsOf({ tabs: [] }).tabs).toEqual([]);
-    expect(toolsOf({ tabs: ["dashboard", "review", "nope", "review", "payments", "shoots", "sales", "clients"] }).tabs).toEqual(["review", "finances", "shoots", "sales"]);
-    expect(TAB_MAX).toBe(5);
+    expect(toolsOf({ tabs: ["dashboard", "review", "nope", "review", "payments", "shoots", "sales", "clients"] }).tabs).toEqual(["review", "finances", "shoots"]);
+    expect(TAB_MAX).toBe(4);
   });
   it("saved per owner; clients can't", async () => {
     const { world } = await import("./payHarness");
@@ -101,10 +108,10 @@ describe("TB3 the saved choice", () => {
 });
 
 describe("TB4 the owner's bar", () => {
-  it("Dashboard first, then the saved tools in order, five at most", () => {
+  it("Dashboard first, then the saved tools in order, four at most (Create makes five)", () => {
     expect(ownerItems(true).tabs.map((x) => x.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar"]);
     expect(ownerItems(true, { tabs: ["review", "shoots"] } as never).tabs.map((x) => x.label)).toEqual(["Dashboard", "Review", "Shoots"]);
-    expect(ownerItems(true, { tabs: ["review", "shoots", "sales", "work", "calendar"] } as never).tabs).toHaveLength(5);
+    expect(ownerItems(true, { tabs: ["review", "shoots", "sales", "work", "calendar"] } as never).tabs.map((x) => x.label)).toEqual(["Dashboard", "Review", "Shoots", "Sales"]);
     // a tool off the side menu can still be a tab
     expect(ownerItems(true, { hidden: ["review"], tabs: ["review"] } as never).tabs.map((x) => x.label)).toEqual(["Dashboard", "Review"]);
   });
@@ -115,5 +122,105 @@ describe("TB5 the pill fits its tabs", () => {
     const css = readFileSync("src/newlook.css", "utf8");
     expect(css).toContain(".wp-tabbar { width: max-content; max-width: calc(100vw - 24px);");
     expect(css).toContain(".wp-tab { flex: 0 1 68px; width: 68px; min-width: 0; white-space: nowrap; }");
+  });
+});
+
+describe("TB6 the Create tab", () => {
+  let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
+  const ran = vi.fn(), tapped = vi.fn();
+  const createTab = { to: "#create", label: "Create", icon: "plus" as const, match: () => false };
+  const entries = [{ key: "invoice", label: "Invoice", run: ran }, { key: "task", label: "Task", run: ran }];
+  const mount = (tap: "menu" | (() => void)) => act(() => root.render(<HoldTab it={createTab} path="/" title="Create" create entries={entries} tap={tap} tapLabel="Create" />));
+  beforeEach(() => {
+    vi.useFakeTimers(); ran.mockReset(); tapped.mockReset(); window.scrollTo = (() => {}) as typeof window.scrollTo; history.replaceState(null, "", "/");
+    host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  });
+  afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); });
+  const a = () => host.querySelector("a.wp-tab") as HTMLAnchorElement;
+  const panel = () => document.querySelector(".wp-stagepanel");
+  const down = () => act(() => { a().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10, pointerType: "touch" })); });
+
+  it("is red and last-styled, a button, and never the current page", () => {
+    mount(tapped);
+    expect(a().className).toContain("wp-tab-create");
+    expect(a().getAttribute("role")).toBe("button");
+    expect(a().getAttribute("aria-current")).toBeNull();
+    expect(a().querySelector(".wp-tab-plus")).not.toBeNull();
+  });
+  it("a tap does the chosen thing, and goes nowhere", () => {
+    mount(tapped);
+    act(() => { a().click(); });
+    expect(tapped).toHaveBeenCalledOnce();
+    expect(panel()).toBeNull();
+    expect(location.pathname).toBe("/");
+  });
+  it("with \"Open the menu\", a tap opens the menu and a second tap closes it", () => {
+    mount("menu");
+    act(() => { a().click(); });
+    expect([...panel()!.querySelectorAll("[role=menuitem]")].map((x) => x.textContent)).toEqual(["Invoice", "Task"]);
+    act(() => { a().click(); });
+    expect(panel()).toBeNull();
+  });
+  it("a hold opens the whole menu and doesn't do the tap's thing", () => {
+    mount(tapped);
+    down(); act(() => { vi.advanceTimersByTime(400); });
+    expect(panel()?.getAttribute("aria-label")).toBe("Create");
+    act(() => { a().click(); }); // the click that ends the hold is swallowed
+    expect(tapped).not.toHaveBeenCalled();
+    act(() => { (panel()!.querySelectorAll("[role=menuitem]")[1] as HTMLElement).click(); });
+    expect(ran).toHaveBeenCalledOnce();
+  });
+});
+
+describe("TB7 one tap of Create is saved", () => {
+  it("every Create menu item can be the tap, and nothing else; anything unknown is the menu", () => {
+    expect([...CREATE_TAPS].sort()).toEqual(["menu", ...CREATE_ITEMS.map((i) => i.key)].sort());
+    expect(createTapOf(undefined)).toBe("menu");
+    expect(createTapOf("invoice")).toBe("invoice");
+    expect(createTapOf("rm -rf")).toBe("menu");
+    expect(createTapOf(3)).toBe("menu");
+  });
+  it("saved as the prefs key createTap and reloaded; only known choices; per login; clients and strangers can't", async () => {
+    const { world } = await import("./payHarness");
+    const { anyApi } = await import("convex/server");
+    process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com";
+    const w = await world();
+    await w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: "task" });
+    expect((await w.heston.query(anyApi.prefs.mine, {})).createTap).toBe("task");
+    await expect(w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: "nope" })).rejects.toThrow(/Unknown choice/);
+    await expect(w.heston.mutation(anyApi.prefs.set, { key: "createTap", value: { to: "/x" } })).rejects.toThrow(/Unknown choice/);
+    expect((await w.heston.query(anyApi.prefs.mine, {})).createTap).toBe("task");
+    expect((await w.boss.query(anyApi.prefs.mine, {})).createTap).toBeUndefined();
+    expect((await w.maya.query(anyApi.prefs.mine, {})).createTap).toBeUndefined();
+    await expect(w.maya.mutation(anyApi.prefs.set, { key: "createTap", value: "invoice" })).rejects.toThrow();
+    // the tab picks: saved with Settings › Tools, trimmed to the first three
+    await w.heston.mutation(anyApi.users.setTools, { tools: { tabs: ["review", "work", "shoots", "sales"] } });
+    expect((await w.heston.query(anyApi.users.me, {})).tools.tabs).toEqual(["review", "work", "shoots"]);
+  });
+  it("the web reads it from prefs too", () => {
+    const shell = readFileSync("src/shell/Shell.tsx", "utf8");
+    expect(shell).toContain("const createTap = createTapOf(prefs?.createTap);");
+  });
+});
+
+describe("TB8 what Create offers", () => {
+  it("Task and Calendar event join the menu, opening quick add and a new event", () => {
+    const by = Object.fromEntries(CREATE_ITEMS.map((i) => [i.key, i]));
+    expect(by.task.to).toBe("/work?new=1");
+    expect(by.event.to).toBe("/production/calendar?new=1");
+    const tasks = readFileSync("src/modules/work/Tasks.tsx", "utf8");
+    expect(tasks).toContain('useState(() => (new URLSearchParams(location.search).get("new") === "1" ? 1 : 0))');
+  });
+  it("the owner gets everything; a team member only what their switches open", () => {
+    const all = Object.fromEntries(PERMS.map((p) => [p, true])); // what usePerms gives the owner
+    expect(createAllowed(CREATE_ITEMS, all, false).map((i) => i.key)).toEqual(CREATE_ITEMS.map((i) => i.key));
+    const shootsOnly = createAllowed(CREATE_ITEMS, { shoots: true }, true).map((i) => i.key);
+    expect(shootsOnly).toContain("shoot");
+    expect(shootsOnly).toContain("event");
+    expect(shootsOnly).toContain("task"); // everyone has My tasks
+    expect(shootsOnly).not.toContain("invoice");
+    expect(shootsOnly).not.toContain("contract");
+    expect(shootsOnly).not.toContain("client");
+    expect(createAllowed(CREATE_ITEMS, {}, true).map((i) => i.key)).toEqual(["task"]);
   });
 });
