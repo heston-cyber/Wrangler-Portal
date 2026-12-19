@@ -383,7 +383,9 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const [f, setF] = useState<Filter>(NO_FILTER);
   const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get("task"));
   const [importing, setImporting] = useState(false);
-  const [adding, setAdding] = useState(0);
+  // Dec 19 (W2): Create's "Task" opens quick add (/work?new=1); the address goes back to plain /work.
+  const [adding, setAdding] = useState(() => (new URLSearchParams(location.search).get("new") === "1" ? 1 : 0));
+  useEffect(() => { if (new URLSearchParams(location.search).has("new")) history.replaceState(null, "", location.pathname); }, []);
   const today = d?.today ?? "";
   const canEdit = perms.projects;
   const labels = useMemo(() => [...new Set((d?.tasks ?? []).flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b)), [d]);

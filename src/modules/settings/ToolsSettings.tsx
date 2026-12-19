@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL, toolsOf, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
+import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL, toolsOf, type CreateTap, type ToolKey, type Tools, type WidgetKey } from "../../../convex/lib/tools";
+import { CREATE_ITEMS } from "../home/CreateMenu";
 import { SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errText } from "../docs/pages/common";
@@ -44,7 +45,8 @@ function Reorder<K extends string>({ ids, label, row, onMove }: { ids: K[]; labe
 }
 const moved = <T,>(list: T[], from: number, to: number) => { const l = [...list]; const [x] = l.splice(from, 1); l.splice(to, 0, x); return l; };
 
-/** Dec 15 (Heston): the phone's floating tab bar. Dashboard always first, then up to four tools in the order picked. */
+/** Dec 15 (Heston): the phone's floating tab bar. Dashboard always first, then the tools in the order picked.
+ *  Dec 19 (C-013, C-014; W2): three tools, then Create (red, last), whose one tap is picked here. */
 function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
   const room = TAB_MAX - 1 - t.tabs.length;
   const add = TOOLS.filter((k) => k !== "dashboard" && !t.tabs.includes(k));
@@ -53,7 +55,7 @@ function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
       <span className="wp-eyebrow">Phone tab bar</span>
       <div className="tl-row tl-fixed">
         <Icon name={TOOL_ICON.dashboard} size={20} />
-        <span className="tl-txt"><b>Dashboard</b><span className="secondary">Always first. Hold it for Create.</span></span>
+        <span className="tl-txt"><b>Dashboard</b><span className="secondary">Always first.</span></span>
       </div>
       {t.tabs.length > 0 && (
         <Reorder ids={t.tabs} label="Tools on your phone tab bar" onMove={(a, b) => put({ ...t, tabs: moved(t.tabs, a, b) })} row={(k) => <>
@@ -62,7 +64,7 @@ function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
           <button type="button" className="icon-btn sm" aria-label={`Take ${TOOL_LABEL[k]} off the tab bar`} onClick={() => put({ ...t, tabs: t.tabs.filter((x) => x !== k) })}><Icon name="minus" size={16} /></button>
         </>} />
       )}
-      <span className="wp-label">{room > 0 ? `Add a tool (${room} more fit${room === 1 ? "s" : ""})` : `The bar is full (${TAB_MAX} tools). Take one off to add another.`}</span>
+      <span className="wp-label">{room > 0 ? `Add a tool (${room} more fit${room === 1 ? "s" : ""})` : `The bar is full (${TAB_MAX - 1} tools). Take one off to add another.`}</span>
       <div className="tl-add">
         {add.map((k) => (
           <button key={k} type="button" className="btn ghost sm" disabled={room <= 0} onClick={() => put({ ...t, tabs: [...t.tabs, k] })}>
@@ -70,6 +72,15 @@ function PhoneTabs({ t, put }: { t: Tools; put: (next: Tools) => void }) {
           </button>
         ))}
       </div>
+      <div className="tl-row tl-fixed">
+        <Icon name="plus" size={20} />
+        <span className="tl-txt"><b>Create</b><span className="secondary">Always last. Hold it for everything Create makes.</span></span>
+      </div>
+      <label className="wp-label" htmlFor="tl-create-tap">One tap of Create</label>
+      <select id="tl-create-tap" className="input" value={t.createTap} onChange={(e) => put({ ...t, createTap: e.target.value as CreateTap })}>
+        <option value="menu">Open the menu</option>
+        {CREATE_ITEMS.map((i) => <option key={i.key} value={i.key}>{`New ${i.label.toLowerCase()}`}</option>)}
+      </select>
       <p className="wp-small secondary tl-note">Hold a tab on your phone and what's inside it rises from it: Manager's pages, Calendar's views and a new event, Messages' Inbox and Sent, and the pages of any other tool. Shoots, Delivery and Clients open straight away.</p>
     </div>
   );
