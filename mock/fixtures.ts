@@ -313,6 +313,7 @@ export const store = {
         { _id: "l2", name: "Groceries", home: null, items: [{ id: "i4", text: "Coffee", done: false }] }];
       case "lists:mine": return { smart: { today: 1, scheduled: 1, all: 3, flagged: 1, urgent: 0, completed: 1 }, lists: [], archived: [] };
       case "lists:smart": return args?.kind === "flagged" || args?.kind === "today" ? [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10), flagged: true, listId: "l1", listName: "Shoot day packing", listColor: 0 }] : [];
+      case "business:brand": return [{ businessId: "b1", name: "Wrangler Productions", accent: null, background: null, logoUrl: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#111"/><text x="20" y="27" font-size="18" font-family="Arial" font-weight="700" fill="#e10600" text-anchor="middle">WP</text></svg>') }];
       case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
