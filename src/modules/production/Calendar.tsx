@@ -23,7 +23,12 @@ import {
 } from "./calendarModel";
 
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
-type View = "month" | "week" | "agenda";
+// M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
+// time grid (time column, red now-line, today's marker). Keys match the iPhone app's (lib/cal.ts).
+type View = "month" | "week" | "3day" | "2day" | "1day" | "agenda";
+const SPAN: Partial<Record<View, number>> = { week: 7, "3day": 3, "2day": 2, "1day": 1 };
+const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];
+const isView = (v: unknown): v is View => VIEWS.includes(v as View);
 type Span = { date: string; endDate: string; start?: string; end?: string };
 type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean };
 // R2: a project's bar takes its stage's colour (the same tones as the stage chips on Projects).
@@ -84,7 +89,7 @@ function toItems(d: Data, layers: Layers): Item[] {
 
 export default function CalendarPage() {
   const narrow = useIsNarrow();
-  const [view, setViewRaw] = useState<View>(() => store.get<View>("wp.cal.view", "month"));
+  const [view, setViewRaw] = useState<View>(() => { const v = store.get<View>("wp.cal.view", "month"); return isView(v) ? v : "month"; });
   const setView = (v: View) => { setViewRaw(v); store.set("wp.cal.view", v); };
   const [anchor, setAnchor] = useState(() => nowLocal().date);
   const [layers, setLayersRaw] = useState<Layers>(() => ({ shoots: true, dates: true, tasks: true, projects: true, ...store.get<Partial<Layers>>("wp.cal.layers", {}) }));
@@ -95,7 +100,8 @@ export default function CalendarPage() {
   const [picked, setPicked] = useState(() => nowLocal().date); // the phone month's selected day
   const { from, to } = useMemo(() => {
     if (view === "month") { const g = monthGrid(anchor); return { from: g[0], to: g[41] }; }
-    if (view === "week") { const s = startOfWeek(anchor); return { from: s, to: addDays(s, 6) }; }
+    const n = SPAN[view];
+    if (n) { const s = view === "week" ? startOfWeek(anchor) : anchor; return { from: s, to: addDays(s, n - 1) }; }
     return { from: anchor, to: addDays(anchor, 6) };
   }, [view, anchor]);
   const d = useQuery(api.calendarSync.range, { from, to });
@@ -104,8 +110,11 @@ export default function CalendarPage() {
   const [form, setForm] = useState<{ edit?: Item; init?: Partial<Span> } | null>(null);
   const [editShoot, setEditShoot] = useState<Item | null>(null);
   const moves = useMover(d);
-  const step = (n: number) => setAnchor(view === "month" ? addMonths(anchor, n) : addDays(view === "week" ? startOfWeek(anchor) : anchor, 7 * n));
-  const title = view === "month" ? monthTitle(anchor) : view === "week" ? weekTitle(startOfWeek(anchor)) : `${dayShort(anchor).replace(/^\w+ /, "")} – ${dayShort(addDays(anchor, 6)).replace(/^\w+ /, "")}`;
+  const span = SPAN[view];
+  const step = (n: number) => setAnchor(view === "month" ? addMonths(anchor, n) : addDays(view === "week" ? startOfWeek(anchor) : anchor, (span ?? 7) * n));
+  const short = (x: string) => dayShort(x).replace(/^\w+ /, "");
+  const title = view === "month" ? monthTitle(anchor) : view === "week" ? weekTitle(startOfWeek(anchor)) : view === "1day" ? dayShort(anchor)
+    : `${short(anchor)} – ${short(addDays(anchor, (span ?? 7) - 1))}`;
   const today = d?.today ?? nowLocal().date;
   const state = d?.conn.state;
   const canAdd = state === "ok";
@@ -115,7 +124,7 @@ export default function CalendarPage() {
   useEffect(() => {
     const q = new URLSearchParams(search);
     const v = q.get("view");
-    if (v === "month" || v === "week" || v === "agenda") setView(v);
+    if (isView(v)) setView(v);
     if (q.get("new") === "1" && d === undefined) return; // wait until we know whether events can be added
     if (q.get("new") === "1" && canAdd) setForm({ init: {} });
     if (q.has("view") || q.has("new")) history.replaceState(null, "", location.pathname);
@@ -128,7 +137,8 @@ export default function CalendarPage() {
     return () => window.removeEventListener("keydown", k);
   }, [expanded, open, form, moves.asking]);
 
-  const views = <PillTabs label="Calendar view" value={view} onChange={setView} items={[{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]} />;
+  const views = <PillTabs label="Calendar view" value={narrow && span ? "week" : view} onChange={setView} items={narrow ? [{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]
+    : [{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "3day", label: "3 days" }, { key: "2day", label: "2 days" }, { key: "1day", label: "Day" }, { key: "agenda", label: "Agenda" }]} />;
   const nav = (
     <div className="cal-nav">
       <button className="btn ghost sm cal-arrow" type="button" aria-label="Back" onClick={() => step(-1)}><Icon name="arrow-left" size={16} /></button>
@@ -138,13 +148,18 @@ export default function CalendarPage() {
   );
   // Dec 19 (app Figma check): the button never looks faded (it read as broken on phones). Without Google Calendar
   // it says why and where to connect it, instead of doing nothing.
-  const newEvent = <Button variant="primary" onClick={() => (canAdd ? setForm({ init: {} }) : d !== undefined && taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."))}>New event</Button>;
+  const cantAdd = () => { if (d !== undefined) taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."); };
+  const newEvent = <Button variant="primary" onClick={() => (canAdd ? setForm({ init: {} }) : cantAdd())}>New event</Button>;
   const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
-  const add = (date: string, start?: string) => { if (canAdd) setForm({ init: { date, endDate: date, ...(start ? { start, end: toHHMM(Math.min(toMin(start) + 60, 23 * 60 + 59)) } : {}) } }); };
+  // M1 (C-059): a click on a month day or a time slot opens a new event there; dragging over empty time gives its range.
+  const add = (date: string, start?: string, end?: string) => {
+    if (!canAdd) { cantAdd(); return; }
+    setForm({ init: { date, endDate: date, ...(start ? { start, end: end ?? toHHMM(Math.min(toMin(start) + 60, 23 * 60 + 59)) } : {}) } });
+  };
 
   const body = (dragOn: boolean) => d === undefined ? <Card label="Loading"><SkeletonRows n={6} /></Card>
     : view === "month" ? <MonthGrid anchor={anchor} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} />
-    : view === "week" ? <WeekGrid start={startOfWeek(anchor)} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} tall={dragOn} />
+    : span ? <WeekGrid start={view === "week" ? startOfWeek(anchor) : anchor} n={span} today={today} items={items} drag={dragOn} onOpen={openItem} onAdd={add} onDrop={moves.drop} tall={dragOn} />
     : <Agenda from={anchor} today={today} items={items} onOpen={openItem} />;
 
   if (narrow && form) return <EventForm data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} page />;
@@ -153,7 +168,7 @@ export default function CalendarPage() {
     <>
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className="wp-page cal">
-        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : view === "week" ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={newEvent} />
+        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={newEvent} />
         {d && d.conn.state === "disconnected" && <Disconnected />}
         {narrow ? <>
           <div className="cal-phone-bar">{views}</div>
@@ -166,7 +181,7 @@ export default function CalendarPage() {
                 <AgendaRows items={items.filter((x) => onDay(x, picked))} onOpen={openItem} empty="Nothing on this day." />
               </Card>
             </>
-            : <Agenda from={view === "week" ? startOfWeek(anchor) : anchor} today={today} items={items} onOpen={openItem} />}
+            : <Agenda from={span ? startOfWeek(anchor) : anchor} today={today} items={items} onOpen={openItem} />}
           {d && <SyncCard d={d} />}
         </> : (
           <div className="cal-cols">
@@ -413,8 +428,8 @@ function MonthGrid({ anchor, today, items, drag, onOpen, onAdd, onDrop }: { anch
 
 // ---------- week ----------
 
-function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { start: string; today: string; items: Item[]; drag: boolean; onOpen: (x: Item, el: HTMLElement) => void; onAdd: (date: string, start?: string) => void; onDrop: (x: Item, s: Span) => void; tall?: boolean }) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+function WeekGrid({ start, n = 7, today, items, drag, onOpen, onAdd, onDrop, tall }: { start: string; n?: number; today: string; items: Item[]; drag: boolean; onOpen: (x: Item, el: HTMLElement) => void; onAdd: (date: string, start?: string, end?: string) => void; onDrop: (x: Item, s: Span) => void; tall?: boolean }) {
+  const days = Array.from({ length: n }, (_, i) => addDays(start, i));
   const H = tall ? 56 : 52; // px per hour
   const scroller = useRef<HTMLDivElement>(null);
   const cols = useRef<HTMLDivElement>(null);
@@ -424,7 +439,36 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 7 * H - 8; }, [H, start]);
   type Drag = { item: Item; mode: "move" | "resize" | "allday"; x0: number; y0: number; moved: boolean; el: HTMLElement; col0: number; span: Span };
   const [dr, setDr] = useState<Drag | null>(null);
-  const colAt = (x: number, el: HTMLDivElement | null) => { const r = el!.getBoundingClientRect(); return Math.max(0, Math.min(6, Math.floor(((x - r.left) / r.width) * 7))); };
+  const colAt = (x: number, el: HTMLDivElement | null) => { const r = el!.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor(((x - r.left) / r.width) * n))); };
+  // M1 (C-059 on the desktop): press on empty time and drag to make an event for that range (15-minute steps, up or
+  // down); let go and the new-event panel opens with those times. A press without a drag stays a click (an hour).
+  const [mk, setMk] = useState<{ day: string; m0: number; m1: number; y0: number; moved: boolean } | null>(null);
+  const minAt = (y: number, el: HTMLElement) => Math.max(0, Math.min(24 * 60, ((y - el.getBoundingClientRect().top) / H) * 60));
+  const rangeOf = (m: { m0: number; m1: number }) => {
+    const lo = Math.min(m.m0, m.m1), hi = Math.max(m.m0, m.m1);
+    const s = Math.min(24 * 60 - 15, Math.floor(lo / 15) * 15);
+    return { s, e: Math.min(24 * 60 - 1, Math.max(s + 15, Math.ceil(hi / 15) * 15)) };
+  };
+  const mkDown = (day: string) => (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || e.target !== e.currentTarget || dr) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const m = minAt(e.clientY, e.currentTarget);
+    setMk({ day, m0: m, m1: m, y0: e.clientY, moved: false });
+  };
+  const mkMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!mk) return;
+    const moved = mk.moved || Math.abs(e.clientY - mk.y0) > 4;
+    setMk({ ...mk, moved, m1: minAt(e.clientY, e.currentTarget) });
+  };
+  const mkUp = () => {
+    if (!mk) return;
+    const m = mk;
+    setMk(null);
+    if (!m.moved) { onAdd(m.day, toHHMM(Math.min(23 * 60, Math.floor(m.m0 / 15) * 15))); return; }
+    const { s, e } = rangeOf(m);
+    onAdd(m.day, toHHMM(s), toHHMM(e));
+  };
   const down = (x: Item, mode: Drag["mode"]) => (e: React.PointerEvent) => {
     if (!drag || e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -461,7 +505,7 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
   const ghostOf = (x: Item) => dr?.moved && dr.item.key === x.key;
   const preview = dr?.moved && dr.item.canDrag ? { ...dr.item, date: dr.span.date, endDate: dr.span.endDate, start: dr.span.start ?? null, end: dr.span.end ?? null, key: "preview" } : null;
   return (
-    <div className={`glass cal-week${tall ? " tall" : ""}`} onPointerMove={moveP} onPointerUp={up} onPointerCancel={() => setDr(null)}>
+    <div className={`glass cal-week${tall ? " tall" : ""}${n < 7 ? " few" : ""}`} style={{ "--cal-n": n } as React.CSSProperties} onPointerMove={moveP} onPointerUp={up} onPointerCancel={() => setDr(null)}>
       <div className="cal-whead">
         <span />
         {days.map((day) => <span key={day} className={day === today ? "today" : ""}><small>{weekday(day)}</small> <b className={day === today ? "cal-dn today" : ""}>{dayNum(day)}</b></span>)}
@@ -486,7 +530,7 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
               const pv = preview && preview.start && onDay(preview, day) ? layoutDay([preview], day)[0] : null;
               return (
                 <div key={day} className={`cal-wcol${dr?.moved && dr.span.date === day ? " target" : ""}`}
-                  onClick={(e) => { if (e.target !== e.currentTarget || dr) return; const r = e.currentTarget.getBoundingClientRect(); onAdd(day, toHHMM(Math.min(23 * 60, Math.floor(((e.clientY - r.top) / H) * 4) * 15))); }}>
+                  onPointerDown={mkDown(day)} onPointerMove={mkMove} onPointerUp={mkUp} onPointerCancel={() => setMk(null)}>
                   {Array.from({ length: 24 }, (_, h) => <i key={h} className="hl" style={{ top: h * H }} />)}
                   {laid.map(({ item: x, top, bottom, col, cols: n }) => (
                     <button key={x.key} type="button" {...holdAttrs(x)} className={`cal-ev${ghostOf(x) ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${((bottom - top) / 60) * H < 40 ? " short" : ""}`}
@@ -502,6 +546,10 @@ function WeekGrid({ start, today, items, drag, onOpen, onAdd, onDrop, tall }: { 
                     <b>{pv.item.title}</b><span>{clock(pv.item.start!)}{pv.item.kind === "event" ? ` · ${pv.item.source}` : ""}</span>
                     <em className="cal-tip">{dr!.mode === "resize" ? `${clock(dr!.span.start!)} – ${clock(dr!.span.end!)}` : `${dayShort(dr!.span.date)} · ${clock(dr!.span.start!).replace(/ [AP]M$/, "")} – ${clock(dr!.span.end!)}`}</em>
                   </div>}
+                  {mk?.moved && mk.day === day && (() => { const { s, e } = rangeOf(mk); return (
+                    <div className="cal-ev preview cal-new" style={{ "--c": "var(--accent)", top: (s / 60) * H, height: Math.max(22, ((e - s) / 60) * H - 2), left: 2, right: 2 } as React.CSSProperties}>
+                      <b>New event</b><span>{clock(toHHMM(s))} – {clock(toHHMM(e))}</span>
+                    </div>); })()}
                   {day === today && <i className="cal-now" style={{ top: (now.min / 60) * H }} aria-hidden />}
                 </div>
               );

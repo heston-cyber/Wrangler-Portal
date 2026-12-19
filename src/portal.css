@@ -2756,21 +2756,21 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 /* week */
 .cal-week { border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--border-glass); background: var(--surface-block); overflow: hidden; min-width: 0; }
 .cal-whead, .cal-allday { display: grid; grid-template-columns: 56px minmax(0, 1fr); }
-.cal-whead { grid-template-columns: 56px repeat(7, minmax(0, 1fr)); padding: 14px 0 8px; font-size: 12px; color: var(--text-secondary); }
+.cal-whead { grid-template-columns: 56px repeat(var(--cal-n, 7), minmax(0, 1fr)); padding: 14px 0 8px; font-size: 12px; color: var(--text-secondary); }
 .cal-whead > span { padding-left: 8px; letter-spacing: .04em; white-space: nowrap; }
 .cal-whead > span.today { color: var(--text-primary); font-size: 13px; }
 .cal-whead small { font: inherit; }
 .cal-whead b { font-weight: 400; }
 .cal-allday { border-top: 1px solid var(--border-faint); border-bottom: 1px solid var(--border-faint); }
 .cal-allday .lbl { padding: 8px 0 8px 8px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
-.cal-adcols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-adcols { display: grid; grid-template-columns: repeat(var(--cal-n, 7), minmax(0, 1fr)); }
 .cal-adcol { display: grid; gap: 3px; align-content: start; padding: 4px 3px; min-width: 0; min-height: 30px; border-left: 1px solid var(--border-faint); }
 .cal-wscroll { height: 620px; overflow-y: auto; overscroll-behavior: contain; }
 .cal-week.tall .cal-wscroll { height: calc(100vh - 230px); }
 .cal-wbody { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); }
 .cal-hours { position: relative; }
 .cal-hours span { position: absolute; left: 8px; transform: translateY(-50%); font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
-.cal-wcols { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-wcols { position: relative; display: grid; grid-template-columns: repeat(var(--cal-n, 7), minmax(0, 1fr)); }
 .cal-wcol { position: relative; border-left: 1px solid var(--border-faint); min-width: 0; cursor: cell; }
 .cal-wcol.target { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .cal-wcol .hl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border-faint); pointer-events: none; }
