@@ -168,7 +168,8 @@ export const renameProject = mutation({
     if (!name) throw new ConvexError("Give the project a name.");
     const p = await ctx.db.get(a.projectId);
     if (!p) throw new ConvexError("This project doesn't exist any more.");
-    const jobNumber = a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : undefined;
+    // Dec 19 (W3 review M1): left out keeps the number (the hold menu renames with the name alone); "" clears it.
+    const jobNumber = a.jobNumber !== undefined ? clean(a.jobNumber, 40) || undefined : p.jobNumber;
     const renamed = projectFolderName({ name, jobNumber }) !== projectFolderName(p);
     // A new client name moves the project, by the same rules as Move (review M3). Leaving client out keeps it.
     // (Third review T-L4: renamed in the same save, the move's folder push knows it too, so the two never disagree.)

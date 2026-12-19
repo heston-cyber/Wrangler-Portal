@@ -483,7 +483,7 @@ export const projectsBoard = query({
         // D248: Date is the project's first key date, Deadline its last (when there's more than one).
         const days = (p.keyDates ?? []).map((d) => d.date).sort();
         return {
-          _id: p._id, label: label(p), clientId: cl?._id ?? null, client: cl?.name ?? null, stage: p.stage ?? "discovery", stageName: STAGE_NAME[p.stage ?? "discovery"], ...c,
+          _id: p._id, label: label(p), name: p.name, clientId: cl?._id ?? null, client: cl?.name ?? null, stage: p.stage ?? "discovery", stageName: STAGE_NAME[p.stage ?? "discovery"], ...c,
           items: c.shoots + c.lists + c.docs + c.cuts + other, date: days[0] ?? null, deadline: days.length > 1 ? days[days.length - 1] : null, done: !!p.doneAt, doneAt: p.doneAt ?? null,
           updatedAt: p.updatedAt ?? p.createdAt,
         };
