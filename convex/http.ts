@@ -9,6 +9,7 @@ import { respond as quoteRespond } from "./quotes";
 import { respond as proposalRespond } from "./proposals";
 import { api as wsApi, preflight as wsPreflight } from "./signing";
 import { callback as calendarCallback } from "./calendar";
+import { callback as zoomCallback } from "./zoom";
 import { chunk as uploadChunk, chunkPreflight as uploadChunkPreflight } from "./fileRequests";
 import { verifyHttp as wsVerify } from "./signDone";
 import { callback as wsDropboxCallback } from "./wsArchive";
@@ -66,6 +67,7 @@ http.route({ path: "/p-respond", method: "POST", handler: proposalRespond });
 http.route({ path: "/p-respond", method: "OPTIONS", handler: wsPreflight });
 // Phase 4: Google Calendar sign-in (Settings › Calendar).
 http.route({ path: "/calendar/callback", method: "GET", handler: calendarCallback });
+http.route({ path: "/zoom/callback", method: "GET", handler: zoomCallback }); // C-047
 // Phase 4: big files for a file request, in pieces (fileRequests.ts).
 http.route({ path: "/upload/chunk", method: "POST", handler: uploadChunk });
 http.route({ path: "/upload/chunk", method: "OPTIONS", handler: uploadChunkPreflight });

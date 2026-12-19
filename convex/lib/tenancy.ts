@@ -10,6 +10,7 @@ export const BUSINESS_TABLES = [
   "wsDropbox", "wsSignings", "wsVersions", "wsRequests", "wsOwnerSignatures", "wsCopies",
   "clientPeople", "inboxItems", "inboxNotes", "clientApprovals", "deliveryFiles", "invoices", "pastInvoices", "plans", "products", "subscriptions", "deals", "estimates", "followUps", "ledgerEntries", "quotes", "proposals", "proposalFiles", "vendors", "vendorBookings", "shotLists", "releases", "packLists", "packLines", "places", "placeLinks", "creativeDocs", "canvases", "canvasPeople", "brandKits", "tasks", "todoLists", "taskComments", "links", "taskTemplates", "deliveries", "deliveryItems", "deliveryAssets", "deliveryLinks", "shotSetups", "shots", "briefings", "vendorInvoices", "shoots", "fileRequests", "fileUploads", "calendars", "briefs", "footageStorage", "testimonials", "callSheets",
   "calendarEvents", // Phase 5b step 5
+  "zoomConnections", // C-047 (Dec 19)
   "briefingRecipients", // D147 (Nov 4)
   "offerRecipients", // D149 (Nov 4)
   "gear", "gearMaintenance", "gearBookings", // Phase 5d step 3 (Nov 4)

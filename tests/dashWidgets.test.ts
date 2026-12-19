@@ -20,7 +20,7 @@ describe("C-037 Dashboard widgets", () => {
   it("DW1 only a well-formed layout passes", () => {
     expect(dashWidgetsOk(good)).toBe(true);
     expect(dashWidgetsOk([])).toBe(true);
-    expect([...DASH_KINDS]).toEqual(["today", "edits", "money", "needs", "coming", "tasks", "messages"]);
+    expect([...DASH_KINDS]).toEqual(["today", "edits", "money", "needs", "coming", "tasks", "messages", "notes", "cuts"]);
     const bad: unknown[] = [
       null, "x", {}, [null], [[]],
       Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, kind: "today", size: "small", fields: [] })),

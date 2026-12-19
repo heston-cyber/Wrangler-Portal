@@ -12,7 +12,16 @@ import { SetHead } from "./Frame";
 
 type Cal = { id: string; name: string; primary: boolean };
 
+// The reason in the address comes from outside (anyone can make the link), so only fixed wording is shown.
+function backReason(r: string | null): string {
+  return r === "access_denied" || r === "declined" ? "you said no on the sign-in page." : "please try again.";
+}
+
 export function CalendarSettings({ show }: { show: (m: string) => void }) {
+  return <><GoogleCalendar show={show} /><ZoomCard show={show} /></>;
+}
+
+function GoogleCalendar({ show }: { show: (m: string) => void }) {
   const s = useQuery(api.calendar.settings, {});
   const authUrl = useAction(api.calendar.authUrl);
   const list = useAction(api.calendar.calendars);
@@ -35,7 +44,7 @@ export function CalendarSettings({ show }: { show: (m: string) => void }) {
     if (!code && !r) return;
     said.current = true;
     history.replaceState(null, "", "/settings/calendar");
-    if (r) { show(`Google Calendar didn't connect: ${q.get("reason") ?? "try again"}`); return; }
+    if (r) { show(`Google Calendar didn't connect: ${backReason(q.get("reason"))}`); return; }
     setBusy("connect");
     finish({ code: code!, state: state ?? "" }).then(() => show("Google Calendar is connected. Pick the calendar shoots go on."), (e) => setErr(errText(e))).finally(() => setBusy(null));
   }, [search, show, finish]);
@@ -92,5 +101,53 @@ export function CalendarSettings({ show }: { show: (m: string) => void }) {
       </div>
       <Button variant="primary" loading={busy === "save"} disabled={!pick || !changed} onClick={() => void onSave()}>Save</Button>
     </>
+  );
+}
+
+/** C-047 (Dec 19, Heston: "Video conferencing we need to setup"): the business's Zoom account, so a new event can have
+ *  a Zoom meeting (the event's Conferencing, beside Google Meet). Zoom's own sign-in page does the connecting. */
+function ZoomCard({ show }: { show: (m: string) => void }) {
+  const z = useQuery(api.zoom.settings, {});
+  const authUrl = useAction(api.zoom.authUrl);
+  const finish = useAction(api.zoom.finish);
+  const disconnect = useAction(api.zoom.disconnect);
+  const { search } = useLocation();
+  const [busy, setBusy] = useState<null | "connect" | "off">(null);
+  const [err, setErr] = useState<string | null>(null);
+  const said = useRef(false);
+  // Back from Zoom's page.
+  useEffect(() => {
+    if (said.current) return;
+    const q = new URLSearchParams(search);
+    const code = q.get("zcode"), state = q.get("zstate"), r = q.get("zoom");
+    if (!code && !r) return;
+    said.current = true;
+    history.replaceState(null, "", "/settings/calendar");
+    if (r) { show(`Zoom didn't connect: ${backReason(q.get("reason"))}`); return; }
+    setBusy("connect");
+    finish({ code: code!, state: state ?? "" }).then(() => show("Zoom is connected. New events can have a Zoom meeting."), (e) => setErr(errText(e))).finally(() => setBusy(null));
+  }, [search, show, finish]);
+  if (!z) return null;
+  const conn = z.connection;
+  const connect = async () => { setBusy("connect"); setErr(null); try { window.location.assign(await authUrl({})); } catch (e) { setErr(errText(e)); setBusy(null); } };
+  return (
+    <div className="panel pay-card cal-card">
+      <span className="wp-eyebrow">Zoom</span>
+      {conn ? <>
+        <div className="cal-who"><Icon name="video" size={20} /><span>Connected as {conn.email}</span>{conn.disconnected ? <StatusChip tone="warning">Disconnected</StatusChip> : <StatusChip tone="success">Connected</StatusChip>}</div>
+        {conn.disconnected ? <>
+          <p className="wp-small cal-err">Zoom stopped letting the portal in. Reconnect to add Zoom meetings to events again.</p>
+          <Button variant="primary" className="cal-off" loading={busy === "connect"} onClick={() => void connect()}>Reconnect Zoom</Button>
+        </> : conn.lastError && <p className="wp-small cal-err">{conn.lastError}</p>}
+        {err && <p className="error" role="alert">{err}</p>}
+        <Button variant="ghost" loading={busy === "off"} className="cal-off" onClick={async () => { setBusy("off"); try { await disconnect({}); show("Zoom disconnected. Meetings already made stay on your Zoom account."); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } }}>Disconnect</Button>
+      </> : <>
+        <dl className="pay-rows"><dt>Status</dt><dd><StatusChip tone="neutral">Not connected</StatusChip></dd></dl>
+        {z.keys ? <p className="secondary pay-note">Sign in with your Zoom account. A new event can then have a Zoom meeting, with its link in the invite. Google Meet works without this.</p>
+          : <p className="secondary pay-note">Waiting on the portal's Zoom app keys in Convex. Until then, events can have Google Meet.</p>}
+        {err && <p className="error" role="alert">{err}</p>}
+        <Button variant="primary" loading={busy === "connect"} disabled={!z.keys} onClick={() => void connect()}>Connect Zoom</Button>
+      </>}
+    </div>
   );
 }

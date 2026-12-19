@@ -60,6 +60,7 @@ import type * as accountDeletion from "../accountDeletion.js";
 import type * as appConfig from "../appConfig.js";
 import type * as appDevices from "../appDevices.js";
 import type * as appHandoff from "../appHandoff.js";
+import type * as zoom from "../zoom.js";
 import type * as lib_accountMap from "../lib/accountMap.js";
 import type * as auth from "../auth.js";
 import type * as bunny from "../bunny.js";
@@ -256,6 +257,7 @@ declare const fullApi: ApiFromModules<{
   appConfig: typeof appConfig;
   appDevices: typeof appDevices;
   appHandoff: typeof appHandoff;
+  zoom: typeof zoom;
   "lib/accountMap": typeof lib_accountMap;
   auth: typeof auth;
   bunny: typeof bunny;
