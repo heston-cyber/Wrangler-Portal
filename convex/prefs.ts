@@ -5,10 +5,13 @@ import { v, ConvexError } from "convex/values";
 import { requireMe, viewerOf } from "./lib/access";
 import { CREATE_TAPS } from "./lib/tools";
 import { tableColsOf } from "./lib/tableCols";
+import { dashWidgetsOk, sectionWidgetsOk } from "./lib/dashWidgets";
 
-const KEYS = ["details", "approveFinal", "quickAdd", "createTap", "tableCols"] as const; // quickAdd (D248, Dec 14): which buttons Tasks › quick add shows
+const KEYS = ["details", "approveFinal", "quickAdd", "createTap", "tableCols", "dashWidgets", "sectionWidgets"] as const; // quickAdd (D248, Dec 14): which buttons Tasks › quick add shows
 // createTap (Dec 19, C-014 W2): what one tap of the phone tab bar's Create does (lib/tools.ts CREATE_TAPS; the web and the iPhone app)
 // tableCols (Dec 19, C-016 W4): each table's columns (order, hidden, sort), lib/tableCols.ts; saved made whole
+// dashWidgets (Dec 19, C-037): the iPhone app's Dashboard widgets (which, what size, which fields), lib/dashWidgets.ts
+// sectionWidgets (Dec 19, C-039): the same, one layout per section dashboard; up to 8,000 characters (the rest 2,000)
 
 // Anyone may ask (the video page does, whoever is looking); only the owner has any settings. Clients and guests get
 // an empty answer rather than an error (C5 fix, Oct 24: a client opening a shared video hit "Not allowed." here).
@@ -32,8 +35,10 @@ export const set = mutation({
     let value = given;
     const me = await requireMe(ctx);
     if (!(KEYS as readonly string[]).includes(key)) throw new ConvexError("Unknown setting.");
-    if (JSON.stringify(value ?? null).length > 2000) throw new ConvexError("That setting is too big.");
+    if (JSON.stringify(value ?? null).length > (key === "sectionWidgets" ? 8000 : 2000)) throw new ConvexError("That setting is too big.");
     if (key === "createTap" && !(CREATE_TAPS as readonly unknown[]).includes(value)) throw new ConvexError("Unknown choice.");
+    if (key === "dashWidgets" && !dashWidgetsOk(value)) throw new ConvexError("Those widgets can't be saved.");
+    if (key === "sectionWidgets" && !sectionWidgetsOk(value)) throw new ConvexError("Those widgets can't be saved.");
     const row = await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", me.userId).eq("key", key)).first();
     // tableCols: the tables sent replace their own entry; the others stay (review L4: two devices, or a save before load)
     if (key === "tableCols") value = { ...tableColsOf(row?.value), ...tableColsOf(value) };
