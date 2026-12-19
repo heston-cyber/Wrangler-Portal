@@ -1543,3 +1543,30 @@ html.in-app .pinned { top: 0; }
   .cv-pick-hue { height: 22px; }
   .cv-pick-hue::-webkit-slider-thumb { width: 30px; height: 30px; }
 }
+
+/* C-026 + C-017 (Dec 19): inside the iPhone app, hold menus are Apple's glass menu (src/ui/kit.tsx GlassMenu): beside
+   the held item, the page behind blurred and dimmed a little, the held item sharp and lifted, icon + label rows,
+   thin lines between groups, red for anything that deletes. */
+.gm-veil { position: fixed; inset: 0; z-index: 9990; background: rgba(0, 0, 0, .14); -webkit-backdrop-filter: blur(10px) !important; backdrop-filter: blur(10px) !important; animation: gmFade 180ms ease-out; }
+/* the site has no glass (D219: "the scene and the glass are gone"); this menu is the app's own (Heston, C-026), so it keeps its blur */
+:root[data-theme="dark"] .gm-veil { background: rgba(0, 0, 0, .34); }
+.gm-lift { position: fixed; z-index: 9991; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08); animation: gmFade 180ms ease-out; }
+.gm-held { transform: scale(1.02); transition: transform 220ms cubic-bezier(.2, .9, .3, 1.2); }
+.menu.gm { position: fixed; z-index: 9992; min-width: 250px; max-width: min(300px, calc(100vw - 16px)); padding: 6px 0; border: 0; border-radius: 26px;
+  background: rgba(250, 250, 250, .84); -webkit-backdrop-filter: blur(30px) saturate(180%) !important; backdrop-filter: blur(30px) saturate(180%) !important;
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .08), 0 18px 50px rgba(0, 0, 0, .22); animation: gmPop 260ms cubic-bezier(.2, .9, .3, 1.15); transform-origin: top center; }
+.menu.gm.from-bottom { transform-origin: bottom center; }
+:root[data-theme="dark"] .menu.gm { background: rgba(44, 44, 46, .84); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .08), 0 18px 50px rgba(0, 0, 0, .5); }
+.menu.gm .mitem { width: 100%; min-height: 46px; gap: 14px; padding: 10px 22px; border: 0; border-radius: 0; background: none; font: 400 17px/22px var(--font-body); color: var(--text-primary); text-align: left; }
+.menu.gm .mitem .wp-icon, .menu.gm .mitem > svg { width: 21px; height: 21px; flex: none; }
+.menu.gm .mitem.hot, .menu.gm .mitem:active { background: rgba(0, 0, 0, .07); }
+:root[data-theme="dark"] .menu.gm .mitem.hot, :root[data-theme="dark"] .menu.gm .mitem:active { background: rgba(255, 255, 255, .1); }
+.menu.gm .mitem.danger, .menu.gm .mitem.danger > span { color: #E10600; }
+.menu.gm .sep { height: .5px; margin: 6px 22px; background: rgba(0, 0, 0, .14); }
+:root[data-theme="dark"] .menu.gm .sep { background: rgba(255, 255, 255, .16); }
+.menu.gm .mlabel { padding: 8px 22px 4px; }
+@keyframes gmPop { from { opacity: 0; transform: scale(.86); } }
+@keyframes gmFade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .menu.gm, .gm-veil, .gm-lift { animation: none; } .gm-held { transition: none; } }
+/* a link held for its quick actions (in the app) dips like a hold row does */
+html.in-app .wp-page a.holding { transform: scale(.985); transition: transform 380ms var(--ease-out); }

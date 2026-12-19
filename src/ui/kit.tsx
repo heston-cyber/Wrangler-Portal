@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { Icon, type IconSize } from "./Icon";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "../config";
+import { hapticSelect } from "../lib/haptic";
 
 // ---------- Menu: a button that opens a popover list ----------
 type MenuCtx = { close: () => void };
@@ -141,6 +142,107 @@ export function ContextMenu({ at, onClose, children, label }: { at: { x: number;
     </div>,
     document.body,
   );
+}
+
+// ---------- GlassMenu: Apple's press-and-hold menu, for pages inside the iPhone app (Dec 19, C-026 + C-017) ----------
+/** Heston (Dec 19): "the popup menu style (Apple glass ui) that pops up locally to where you hold press on something".
+ *  Opens right beside the held item (below it, or above when there's no room), never from the bottom. The rest of the
+ *  page blurs and dims a little while the held item stays sharp and lifted. If the finger is still down (it opened from
+ *  a hold) it can slide onto a row, which taps, and let go to pick it. Rows are the kit's MenuItem / MenuSep. */
+export function GlassMenu({ anchor, held, drag, onClose, label, children }: {
+  anchor: { x: number; y: number } | DOMRect; held?: HTMLElement | null; drag?: boolean; onClose: () => void; label?: string; children: React.ReactNode;
+}) {
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; below: boolean; max?: number } | null>(null);
+  const r = "width" in anchor ? anchor : new DOMRect(anchor.x, anchor.y, 0, 0);
+  const rect = held?.getBoundingClientRect() ?? r;
+  const sub = useSubState();
+  useLayoutEffect(() => {
+    if (!pop.current) return;
+    const p = pop.current.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, gap = 10, edge = 12;
+    // Below the item when it fits, else above; when neither fits, the roomier side, scrolling inside. Never over the item.
+    const roomBelow = H - edge - (rect.bottom + gap), roomAbove = rect.top - gap - edge;
+    const below = p.height <= roomBelow || (p.height > roomAbove && roomBelow >= roomAbove);
+    const room = Math.max(120, below ? roomBelow : roomAbove);
+    const h = Math.min(p.height, room);
+    const top = below ? Math.min(rect.bottom + gap, H - edge - h) : Math.max(edge, rect.top - gap - h);
+    // Line up with the item's nearer edge (left half of the screen: its left edge; right half: its right edge).
+    const left = rect.left + rect.width / 2 <= W / 2 ? rect.left : rect.right - p.width;
+    setPos({ left: Math.max(8, Math.min(left, W - p.width - 8)), top, below, max: p.height > room ? room : undefined });
+  }, [rect.left, rect.top, rect.width, rect.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    held?.classList.add("gm-held");
+    const inMenu = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.(".menu");
+    const onDown = (e: PointerEvent) => { if (!inMenu(e.target)) { e.preventDefault(); swallowNextClick(); onClose(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...(pop.current?.querySelectorAll<HTMLButtonElement>(".mitem:not(:disabled)") ?? [])];
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      held?.classList.remove("gm-held");
+      window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); window.removeEventListener("resize", onClose);
+    };
+  }, [onClose, held]);
+  // Hold, slide, release: the finger that opened the menu picks a row by lifting on it.
+  useEffect(() => {
+    if (!drag) return;
+    let over: HTMLButtonElement | null = null;
+    const rowAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLButtonElement>(".gm .mitem:not(:disabled)") ?? null;
+    const mark = (b: HTMLButtonElement | null) => {
+      if (b === over) return;
+      over?.classList.remove("hot"); over = b; over?.classList.add("hot");
+      if (b) hapticSelect();
+    };
+    // Touch events carry on even when the browser takes the pointer for itself (pointercancel), so the finger is
+    // followed with both; whichever reports the lift first picks.
+    const at = (x: number, y: number) => mark(rowAt(x, y));
+    // Only a row the finger slid onto is picked: letting go where the hold started leaves the menu open for a tap.
+    const lift = (x: number, y: number) => { const b = over && rowAt(x, y) === over ? over : null; stop(); if (b) b.click(); };
+    const move = (e: PointerEvent) => at(e.clientX, e.clientY);
+    const up = (e: PointerEvent) => lift(e.clientX, e.clientY);
+    const tmove = (e: TouchEvent) => { e.preventDefault(); const t = e.touches[0]; if (t) at(t.clientX, t.clientY); }; // the page doesn't scroll under a sliding finger
+    const tend = (e: TouchEvent) => { const t = e.changedTouches[0]; if (t) lift(t.clientX, t.clientY); else stop(); };
+    const stop = () => {
+      over?.classList.remove("hot");
+      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("touchmove", tmove, true); window.removeEventListener("touchend", tend, true); window.removeEventListener("touchcancel", stop, true);
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("touchmove", tmove, { capture: true, passive: false });
+    window.addEventListener("touchend", tend, true);
+    window.addEventListener("touchcancel", stop, true);
+    return stop;
+  }, [drag]);
+  // The veil blurs everything except the held item (a cut-out the size of the item, a little larger as it lifts).
+  const W = typeof window !== "undefined" ? window.innerWidth : 0, H = typeof window !== "undefined" ? window.innerHeight : 0;
+  const radius = held ? Math.min(parseFloat(getComputedStyle(held).borderTopLeftRadius) || 0, rect.width / 2, rect.height / 2) : 0;
+  const clip = held ? `path(evenodd, "M0 0H${W}V${H}H0Z ${roundRect(rect.left - 2, rect.top - 2, rect.width + 4, rect.height + 4, radius + 2)}")` : undefined;
+  return createPortal(
+    <>
+      <div className="gm-veil" aria-hidden style={clip ? { clipPath: clip, WebkitClipPath: clip } : undefined} />
+      {held && <div className="gm-lift" aria-hidden style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height, borderRadius: radius }} />}
+      <div ref={pop} className={`menu gm${pos ? (pos.below ? " from-top" : " from-bottom") : ""}`} role="menu" aria-label={label}
+        style={pos ? { left: pos.left, top: pos.top, ...(pos.max ? { maxHeight: pos.max, overflowY: "auto" as const } : {}) } : { left: -9999, top: -9999 }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+        <MenuContext.Provider value={{ close: onClose }}><SubContext.Provider value={sub}>{children}</SubContext.Provider></MenuContext.Provider>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+/** An SVG path for a rounded rectangle (the held item's cut-out in the glass menu's veil). */
+export function roundRect(x: number, y: number, w: number, h: number, r: number): string {
+  const q = Math.max(0, Math.min(r, w / 2, h / 2));
+  return `M${x + q} ${y}H${x + w - q}A${q} ${q} 0 0 1 ${x + w} ${y + q}V${y + h - q}A${q} ${q} 0 0 1 ${x + w - q} ${y + h}H${x + q}A${q} ${q} 0 0 1 ${x} ${y + h - q}V${y + q}A${q} ${q} 0 0 1 ${x + q} ${y}Z`;
 }
 
 // ---------- MenuSub: an item that opens a submenu to its side (hover, click or →; ← or Esc closes it) ----------

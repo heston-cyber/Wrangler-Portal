@@ -16,7 +16,8 @@ import { hapticHold } from "../lib/haptic";
 import { createPortal } from "react-dom";
 import { navigate } from "../lib/router";
 import { linkProps } from "../lib/router";
-import { ContextMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
+import { ContextMenu, GlassMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
+import { inIphoneApp } from "../lib/inApp";
 import { errText } from "../lib/errText";
 
 export type ItemAction = {
@@ -60,11 +61,12 @@ export type ItemSpec = {
 };
 
 // ---------- the one open menu (a tiny store: rows open it, the host shows it) ----------
-type Open = { spec: ItemSpec; at: { x: number; y: number }; list: ListCtx | null };
+/** el: the held item (the glass menu opens beside it); drag: the finger that held it is still down (slide to pick). */
+type Open = { spec: ItemSpec; at: { x: number; y: number }; list: ListCtx | null; el?: HTMLElement | null; drag?: boolean };
 let current: Open | null = null;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
-export function openItemMenu(spec: ItemSpec, at: { x: number; y: number }, list: ListCtx | null = null) { current = { spec, at, list }; emit(); }
+export function openItemMenu(spec: ItemSpec, at: { x: number; y: number }, list: ListCtx | null = null, el?: HTMLElement | null, drag?: boolean) { current = { spec, at, list, el, drag }; emit(); }
 const closeItemMenu = () => { current = null; emit(); };
 const useOpen = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => current);
 
@@ -75,11 +77,12 @@ const SLOP = 8; // px a finger may drift before it counts as scrolling
 /** Props to spread on an item (a row, a card): hold on a touch screen, right-click or the menu key on a computer. */
 export function useHold(spec: ItemSpec | null | undefined): React.HTMLAttributes<HTMLElement> & { "data-hold"?: string } {
   const list = useContext(ListContext);
-  return useHoldAt(spec ? (x, y) => openItemMenu(spec, { x, y }, list) : null);
+  return useHoldAt(spec ? (x, y, el, drag) => openItemMenu(spec, { x, y }, list, el, drag) : null);
 }
 
-/** The same gestures for a menu a page opens itself (the Contracts rows): `onOpen` gets the point to open it at. */
-export function useHoldAt(onOpen: ((x: number, y: number) => void) | null | undefined): React.HTMLAttributes<HTMLElement> & { "data-hold"?: string } {
+/** The same gestures for a menu a page opens itself (the Contracts rows): `onOpen` gets the point to open it at, the
+ *  held element and whether the finger is still down (a hold, not a right-click). */
+export function useHoldAt(onOpen: ((x: number, y: number, el?: HTMLElement | null, drag?: boolean) => void) | null | undefined): React.HTMLAttributes<HTMLElement> & { "data-hold"?: string } {
   const t = useRef<{ timer: number; x: number; y: number; held: boolean; el: HTMLElement | null }>({ timer: 0, x: 0, y: 0, held: false, el: null });
   useEffect(() => () => window.clearTimeout(t.current.timer), []);
   if (!onOpen) return {};
@@ -98,8 +101,8 @@ export function useHoldAt(onOpen: ((x: number, y: number) => void) | null | unde
         t.current.timer = 0;
         t.current.held = true;
         t.current.el?.classList.remove("holding");
-        hapticHold(); // Nov 17 (Heston): a tap of feedback when a long press opens its menu (Android now, iPhone on release)
-        open(t.current.x, t.current.y);
+        hapticHold(); // Nov 17 (Heston): a tap of feedback when a long press opens its menu (Android; the iPhone app taps itself)
+        open(t.current.x, t.current.y, t.current.el, true);
       }, HOLD_MS);
     },
     onPointerMove: (e) => { if (t.current.timer && Math.hypot(e.clientX - t.current.x, e.clientY - t.current.y) > SLOP) cancel(); },
@@ -112,7 +115,7 @@ export function useHoldAt(onOpen: ((x: number, y: number) => void) | null | unde
       e.stopPropagation();
       if (t.current.held) return; // the hold already opened it
       cancel();
-      open(e.clientX, e.clientY);
+      open(e.clientX, e.clientY, e.currentTarget as HTMLElement, false);
     },
     // the tap that ends a hold doesn't also open the item
     onClickCapture: (e) => { if (t.current.held) { e.preventDefault(); e.stopPropagation(); t.current.held = false; } },
@@ -120,7 +123,7 @@ export function useHoldAt(onOpen: ((x: number, y: number) => void) | null | unde
       if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         e.preventDefault();
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        open(r.left + 24, r.bottom - 8);
+        open(r.left + 24, r.bottom - 8, e.currentTarget as HTMLElement, false);
       }
     },
   };
@@ -133,8 +136,10 @@ export function HoldA({ to, spec, className, children }: { to: string; spec: Ite
 }
 
 /** A menu a page keeps itself: a popup at the pointer on a computer, the same bottom sheet as the hold menu on a phone. */
-export function MenuSurface({ at, onClose, label, title, children }: { at: { x: number; y: number }; onClose: () => void; label: string; title: string; children: React.ReactNode }) {
+export function MenuSurface({ at, onClose, label, title, children, held, drag }: { at: { x: number; y: number }; onClose: () => void; label: string; title: string; children: React.ReactNode; held?: HTMLElement | null; drag?: boolean }) {
   const narrow = useIsNarrow();
+  // C-026 (Dec 19): inside the iPhone app, Apple's glass menu beside the item instead of the bottom sheet.
+  if (inIphoneApp()) return <GlassMenu anchor={at} held={held} drag={drag} onClose={onClose} label={label}>{children}</GlassMenu>;
   return narrow ? (
     <Modal onClose={onClose} label={label} width={420} slideOut>
       <div className="hold-sheet">
@@ -279,6 +284,7 @@ function SelectBarFor({ name, ids, specs, all, onDone, onNote }: { name: string;
 // ---------- the host: shows the open menu (mounted once, in the shell) ----------
 export function ItemMenuHost() {
   const open = useOpen();
+  useAppLinkHold();
   const narrow = useIsNarrow();
   const [ask, setAsk] = useState<{ a: ItemAction; spec: ItemSpec } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -299,9 +305,16 @@ export function ItemMenuHost() {
     if (spec.select) entries.push(<Entry key="select" icon={<Icon name="check" size={16} />} onSelect={() => { closeItemMenu(); spec.select!(); }}>Select</Entry>);
     else if (list && !list.on) entries.push(<Entry key="select" icon={<Icon name="check" size={16} />} onSelect={() => { closeItemMenu(); list.start(spec.id); }}>Select</Entry>);
     const acts = spec.actions ?? [];
-    if (acts.length && entries.length) entries.push(<MenuSep key="sep" />);
-    for (const a of acts) entries.push(<Entry key={a.key} icon={a.icon} danger={a.danger} onSelect={() => choose(a, spec)}>{a.label}</Entry>);
-    body = narrow ? (
+    const app = inIphoneApp();
+    // In the app (Apple's menu): the item's own actions in their group, then anything that deletes or removes, in red, last.
+    const plain = app ? acts.filter((a) => !a.danger) : acts, red = app ? acts.filter((a) => a.danger) : [];
+    if (plain.length && entries.length) entries.push(<MenuSep key="sep" />);
+    for (const a of plain) entries.push(<Entry key={a.key} icon={a.icon} danger={a.danger} onSelect={() => choose(a, spec)}>{a.label}</Entry>);
+    if (red.length && entries.length) entries.push(<MenuSep key="sep-red" />);
+    for (const a of red) entries.push(<Entry key={a.key} icon={a.icon} danger onSelect={() => choose(a, spec)}>{a.label}</Entry>);
+    body = app ? (
+      <GlassMenu anchor={open.at} held={open.el?.isConnected ? open.el : null} drag={open.drag} onClose={closeItemMenu} label={`${spec.title} options`}>{entries}</GlassMenu>
+    ) : narrow ? (
       <Modal onClose={closeItemMenu} label={`${spec.title} options`} width={420}>
         <div className="hold-sheet">
           <div className="hold-title"><span className="rbold">{spec.title}</span></div>
@@ -380,6 +393,59 @@ function Confirm({ title, body, yes, danger, onYes, onNo }: { title: string; bod
 function Toastish({ text, onGone }: { text: string; onGone: () => void }) {
   useEffect(() => { const t = setTimeout(onGone, 3600); return () => clearTimeout(t); }, [onGone, text]);
   return createPortal(<div className="toast" role="status">{text}</div>, document.body);
+}
+
+// ---------- C-017 widened (Dec 19): in the iPhone app every card, tile and row that opens a page can be held ----------
+/** Heston: "Any item in the app can be held down for quick actions popup menu". Inside the iPhone app, a link on a page
+ *  that has no hold menu of its own (a card, a tile, a row, a file, an event) gets one: Open, Share, Copy link. Items
+ *  with their own menus (useHold) keep theirs. The bars and menus around the page are left alone. */
+const LINK_SKIP = "[data-hold], .wp-tabbar, .wp-side, .topbar, .wp-ptop, .menu, .modal, .wp-trail, .cv-wrap, [data-drag-id], [contenteditable]";
+export function linkHoldTarget(t: EventTarget | null): HTMLAnchorElement | null {
+  const a = (t as HTMLElement | null)?.closest?.<HTMLAnchorElement>("a[href]");
+  if (!a || a.closest(LINK_SKIP) || !a.closest(".wp-page")) return null;
+  const href = a.getAttribute("href") ?? "";
+  return href.startsWith("/") && !href.startsWith("//") ? a : null;
+}
+export function linkHoldTitle(a: HTMLElement): string {
+  const t = (a.getAttribute("aria-label") || a.querySelector("b, strong, .rbold, .tt, h3, h4")?.textContent || a.textContent || "").replace(/\s+/g, " ").trim();
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t || "This item";
+}
+function useAppLinkHold() {
+  useEffect(() => {
+    if (!inIphoneApp()) return;
+    let timer = 0, x = 0, y = 0, el: HTMLAnchorElement | null = null, held = false;
+    const cancel = () => { window.clearTimeout(timer); timer = 0; el?.classList.remove("holding"); };
+    const down = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" || e.button !== 0) return;
+      cancel(); held = false;
+      el = linkHoldTarget(e.target); if (!el) return;
+      x = e.clientX; y = e.clientY;
+      el.classList.add("holding");
+      const a = el;
+      timer = window.setTimeout(() => {
+        timer = 0; held = true; a.classList.remove("holding");
+        hapticHold();
+        const href = a.getAttribute("href")!;
+        openItemMenu({ id: href, title: linkHoldTitle(a), href }, { x, y }, null, a, true);
+      }, HOLD_MS);
+    };
+    const move = (e: PointerEvent) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > SLOP) cancel(); };
+    // the tap that ends a hold doesn't also open the link
+    const click = (e: MouseEvent) => { if (held && el && el.contains(e.target as Node)) { e.preventDefault(); e.stopPropagation(); held = false; } };
+    const ctx = (e: MouseEvent) => { if (linkHoldTarget(e.target)) e.preventDefault(); };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", cancel, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("click", click, true);
+    window.addEventListener("contextmenu", ctx, true);
+    return () => {
+      cancel();
+      window.removeEventListener("pointerdown", down, true); window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", cancel, true); window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("click", click, true); window.removeEventListener("contextmenu", ctx, true);
+    };
+  }, []);
 }
 
 // ---------- helpers ----------
