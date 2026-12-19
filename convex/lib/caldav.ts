@@ -12,10 +12,10 @@ export class AppleRefused extends Error {}      // 401/403: wrong Apple ID or pa
 export class AppleChanged extends Error {}      // 412: the event changed on Apple's side since the portal read it
 export class AppleTokenGone extends Error {}    // the sync token expired: read the calendar in full again
 
-/** Only https on icloud.com (Apple's calendar hosts are pNN-caldav.icloud.com). */
+/** Only https to Apple's calendar hosts (caldav.icloud.com and pNN-caldav.icloud.com), default port (review L4). */
 export function appleUrl(href: string, base: string): string {
   const u = new URL(href, base);
-  if (u.protocol !== "https:" || !(u.hostname === "icloud.com" || u.hostname.endsWith(".icloud.com")) || u.username || u.password) throw new Error("Apple's calendar server pointed somewhere else.");
+  if (u.protocol !== "https:" || !/^(p\d{1,3}-)?caldav\.icloud\.com$/.test(u.hostname) || u.port || u.username || u.password) throw new Error("Apple's calendar server pointed somewhere else.");
   u.hash = "";
   return u.toString();
 }
@@ -27,7 +27,10 @@ export function dav(appleId: string, password: string, f: Fetcher = fetch): Dav 
   return async (method, url, body, headers = {}) => {
     const target = appleUrl(url, APPLE_START);
     const r = await f(target, { method, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT), headers: { authorization: auth, ...(body ? { "content-type": headers["content-type"] ?? "application/xml; charset=utf-8" } : {}), ...headers }, body });
-    if (r.status === 401 || r.status === 403) throw new AppleRefused(String(r.status));
+    // Review M6: only 401 means the Apple ID or password is refused; a 403 is one request Apple won't allow (a read-only
+    // calendar, an old sync token), handled where it happens.
+    if (r.status === 401) throw new AppleRefused(String(r.status));
+    if (Number(r.headers.get("content-length") ?? 0) > 20_000_000) throw new Error("Apple's answer is too big."); // review L5
     const text = await r.text();
     if (text.length > 20_000_000) throw new Error("Apple's answer is too big.");
     return { status: r.status, text, etag: r.headers.get("etag") };
@@ -40,6 +43,7 @@ const statusOf = (n: XNode | undefined) => { const m = /\s(\d{3})\s/.exec(` ${te
 /** Signs in and finds the calendar home. Throws AppleRefused for a wrong Apple ID or password. */
 export async function discover(call: Dav): Promise<{ principal: string; home: string }> {
   const r1 = await call("PROPFIND", APPLE_START, xmlBody(`<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>`), { depth: "0" });
+  if (r1.status === 403) throw new AppleRefused("403");
   if (r1.status !== 207) throw new Error(`Apple didn't answer (${r1.status}).`);
   const ph = textOf(one(one(parseXml(r1.text), "current-user-principal"), "href"));
   if (!ph) throw new Error("Apple didn't say whose calendars these are.");
@@ -68,7 +72,7 @@ export async function listCalendars(call: Dav, home: string): Promise<AppleCal[]
     out.push({
       url: appleUrl(textOf(one(resp, "href")), home), name: textOf(one(prop, "displayname")).slice(0, 120) || "Calendar",
       color: /^#[0-9a-fA-F]{6}/.test(color) ? color.slice(0, 7).toLowerCase() : null,
-      writable: !privs.length || privs.includes("write") || privs.includes("write-content") || privs.includes("all"),
+      writable: privs.includes("write") || privs.includes("write-content") || privs.includes("all"),
       syncToken: textOf(one(prop, "sync-token")) || null,
     });
   }

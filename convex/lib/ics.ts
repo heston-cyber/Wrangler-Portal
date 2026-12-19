@@ -43,7 +43,9 @@ export function parseIcs(text: string): Comp {
   return root;
 }
 const textVal = (v: string) => v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
-export const escapeText = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
+/** Review M4: a lone CR (or other control character) can't start a new line in what the portal writes. */
+export const escapeText = (s: string) => s.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+  .replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
 const prop = (c: Comp, n: string) => c.props.find((p) => p.name === n);
 const props = (c: Comp, n: string) => c.props.filter((p) => p.name === n);
 
@@ -95,21 +97,31 @@ function ruleFrom(v: string): Rule | null {
   const o: Record<string, string> = {};
   for (const kv of v.replace(/^RRULE:/i, "").split(";")) { const [k, x] = kv.split("="); if (k && x) o[k.toUpperCase()] = x.toUpperCase(); }
   if (!/^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(o.FREQ ?? "")) return null;
-  const byday = o.BYDAY ? o.BYDAY.split(",").map((x) => { const m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x); return m ? { n: m[1] ? +m[1] : 0, d: DAYS.indexOf(m[2]) } : null; }).filter((x): x is { n: number; d: number } => !!x) : undefined;
+  // Review M3: lists are de-duplicated and capped, so a hostile rule can't make a sync run for minutes.
+  const byday = o.BYDAY ? o.BYDAY.split(",").slice(0, 60).map((x) => { const m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x); return m ? { n: m[1] ? +m[1] : 0, d: DAYS.indexOf(m[2]) } : null; }).filter((x): x is { n: number; d: number } => !!x).filter((x, i, a) => a.findIndex((y) => y.n === x.n && y.d === x.d) === i).slice(0, 14) : undefined;
   return {
     freq: o.FREQ, interval: Math.max(1, Math.min(999, +(o.INTERVAL ?? 1) || 1)), count: o.COUNT ? Math.min(5000, +o.COUNT || 0) : undefined,
     until: o.UNTIL ? whenOf({ name: "UNTIL", params: {}, value: o.UNTIL }) : undefined,
-    byday, bymonthday: o.BYMONTHDAY ? o.BYMONTHDAY.split(",").map(Number).filter((n) => n && Math.abs(n) <= 31) : undefined,
-    bymonth: o.BYMONTH ? o.BYMONTH.split(",").map(Number).filter((n) => n >= 1 && n <= 12) : undefined,
+    byday, bymonthday: o.BYMONTHDAY ? [...new Set(o.BYMONTHDAY.split(",").slice(0, 100).map(Number).filter((n) => n && Math.abs(n) <= 31))].slice(0, 31) : undefined,
+    bymonth: o.BYMONTH ? [...new Set(o.BYMONTH.split(",").slice(0, 40).map(Number).filter((n) => n >= 1 && n <= 12))] : undefined,
   };
 }
-/** The occurrence starts (as wall-clock days, plus the series' time of day) of a rule, up to `toDay`. Max 1,000. */
-function occurrences(startDay: string, r: Rule, toDay: string, untilDay: string | null): string[] {
+/** The occurrence starts (as wall-clock days, plus the series' time of day) of a rule, from `keepFrom` up to `toDay`.
+ *  Max 1,000 kept; earlier ones still count towards COUNT. */
+function occurrences(startDay: string, r: Rule, toDay: string, untilDay: string | null, keepFrom = startDay): string[] {
   const out: string[] = [];
+  let seen = 0, work = 0;
   const dow = (ymd: string) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
   const ymd = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m - 1, d, 12)); return t.getUTCMonth() === m - 1 ? t.toISOString().slice(0, 10) : null; };
   const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
-  const push = (d: string) => { if (d < startDay) return true; if ((untilDay && d > untilDay) || d > toDay) return false; if (r.count && out.length >= r.count) return false; out.push(d); return out.length < 1000; };
+  const push = (d: string) => {
+    if (d < startDay) return true;
+    if ((untilDay && d > untilDay) || d > toDay) return false;
+    if (r.count && seen >= r.count) return false;
+    seen++;
+    if (d >= keepFrom) out.push(d);
+    return out.length < 1000;
+  };
   const [sy, sm, sd] = startDay.split("-").map(Number);
   for (let i = 0; i < 6000; i++) {
     let cands: string[] = [];
@@ -127,6 +139,8 @@ function occurrences(startDay: string, r: Rule, toDay: string, untilDay: string 
       const months = r.bymonth ?? [sm];
       for (const m of months) cands.push(...(r.byday || r.bymonthday ? monthDays(y, m, r, sd, ymd, lastDay) : [ymd(y, m, sd)].filter((x): x is string => !!x)));
     }
+    work += cands.length + 1;
+    if (work > 50_000) return out; // review M3: bounded work per object
     cands.sort();
     for (const d of cands) if (!push(d)) return out;
     const lastCand = cands[cands.length - 1];
@@ -157,6 +171,7 @@ function eventOf(c: Comp, start: When, end: When | null, durMs: number | null, k
   const span = spanOf(start, end, durMs);
   if (!span || !isDay(span.date)) return null;
   const uid = prop(c, "UID")?.value.trim() ?? "";
+  if (uid.length > 255) return null; // review M3: an oversized UID would become an over-sized row
   const cls = prop(c, "CLASS")?.value.toUpperCase();
   const reminders = c.kids.filter((k) => k.type === "VALARM").map((a) => durationMs(prop(a, "TRIGGER")?.value ?? "")).filter((n): n is number => n != null && n <= 0).map((n) => Math.round(-n / 60_000)).filter((m) => m <= 40320).slice(0, 5);
   const description = prop(c, "DESCRIPTION") ? textVal(prop(c, "DESCRIPTION")!.value).slice(0, 8000) : undefined;
@@ -170,7 +185,7 @@ function eventOf(c: Comp, start: When, end: When | null, durMs: number | null, k
     ...(prop(c, "TRANSP")?.value.toUpperCase() === "TRANSPARENT" ? { free: true } : {}),
     ...(cls === "PRIVATE" || cls === "CONFIDENTIAL" ? { visibility: "private" as const } : cls === "PUBLIC" ? { visibility: "public" as const } : {}),
     ...(reminders.length ? { reminders } : {}),
-    guests: props(c, "ATTENDEE").map((a) => ({ email: a.value.replace(/^mailto:/i, "").trim().toLowerCase(), ...(a.params.CN ? { name: a.params.CN.slice(0, 80) } : {}) })).filter((g) => /^[^\s@]+@[^\s@]+$/.test(g.email)).slice(0, 60),
+    guests: props(c, "ATTENDEE").map((a) => ({ email: a.value.replace(/^mailto:/i, "").trim().toLowerCase(), ...(a.params.CN ? { name: a.params.CN.slice(0, 80) } : {}) })).filter((g) => g.email.length <= 200 && /^[^\s@]+@[^\s@]+$/.test(g.email)).slice(0, 60),
     updated: stamp && "ms" in stamp ? stamp.ms : 0,
     ...(prop(c, "STATUS")?.value.toUpperCase() === "CANCELLED" ? { cancelled: true } : {}),
     ...(url && /^https:\/\/([\w-]+\.)*zoom\.us\/\S+$/.test(url) && url.length <= 300 ? { zoomUrl: url } : {}),
@@ -200,6 +215,7 @@ export function eventsOf(text: string, fromDay: string, toDay: string): IcsEvent
   const end = whenOf(prop(master, "DTEND"));
   const dur = durationMs(prop(master, "DURATION")?.value ?? "");
   const uid = prop(master, "UID")?.value.trim() ?? "";
+  if (uid.length > 255) return out; // review M3
   const rr = prop(master, "RRULE");
   const rule = rr ? ruleFrom(rr.value) : null;
   if (!rule) { take(eventOf(master, start, end, dur, uid, false)); return out; }
@@ -209,7 +225,7 @@ export function eventsOf(text: string, fromDay: string, toDay: string): IcsEvent
   const startDay = "day" in start ? start.day : local(start.ms).date;
   const untilDay = rule.until ? ("day" in rule.until ? rule.until.day : local(rule.until.ms).date) : null;
   const wallTime = "ms" in start ? (() => { const tz = zoneOk(prop(master!, "DTSTART")!.params.TZID) ?? TZ; const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(start.ms)); return { tz, p }; })() : null;
-  for (const day of occurrences(startDay, rule, addDays(toDay, 1), untilDay)) {
+  for (const day of occurrences(startDay, rule, addDays(toDay, 1), untilDay, addDays(fromDay, -62))) {
     let s: When;
     if (!wallTime) s = { day };
     else {

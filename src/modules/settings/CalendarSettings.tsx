@@ -174,7 +174,7 @@ function MoreCalendars({ show }: { show: (m: string) => void }) {
   return (
     <div className="panel pay-card cal-card">
       <span className="wp-eyebrow">More calendars</span>
-      <p className="secondary pay-note">Add your other Google accounts and your Apple (iCloud) calendars. Their events show on the calendar, and you can add and change events on them here. Only you see an account you add, unless you show it to your team.</p>
+      <p className="secondary pay-note">Add your other Google accounts and your Apple (iCloud) calendars. Their events show on the calendar, and you can add and change events on them here. Only you see an account you add, unless you show it to your team. Your team can see its events; only you can add or change them.</p>
       {d.accounts.map((a) => (
         <div key={a.id} className="cal-acct">
           <div className="cal-who"><Icon name="calendar" size={20} /><span>{a.provider === "apple" ? "Apple" : "Google"} · {a.email}</span>{a.disconnected ? <StatusChip tone="warning">Disconnected</StatusChip> : <StatusChip tone="success">Connected</StatusChip>}</div>
@@ -183,11 +183,11 @@ function MoreCalendars({ show }: { show: (m: string) => void }) {
           {a.calendars.map((c) => (
             <div key={c.id} className="cal-layer">
               <i style={{ background: `var(--cal-${c.color % 8})` }} /><span className="nm">{c.name}{c.writable ? "" : " (view only)"}</span>
-              <span className="cal-swatches" role="group" aria-label={`Colour for ${c.name}`}>{SWATCHES.map((n) => <button key={n} type="button" className={`cal-swatch${n === c.color ? " on" : ""}`} style={{ background: `var(--cal-${n})` }} aria-label={`Colour ${n + 1}`} aria-pressed={n === c.color} onClick={() => void run(`c${c.id}`, () => setCal({ calendarId: c.id, color: n }))} />)}</span>
-              <Toggle checked={c.on} label={`Show ${c.name}`} disabled={a.disconnected} onChange={(on) => void run(`o${c.id}`, () => setCal({ calendarId: c.id, on }))} />
+              {a.mine && <><span className="cal-swatches" role="group" aria-label={`Colour for ${c.name}`}>{SWATCHES.map((n) => <button key={n} type="button" className={`cal-swatch${n === c.color ? " on" : ""}`} style={{ background: `var(--cal-${n})` }} aria-label={`Colour ${n + 1}`} aria-pressed={n === c.color} onClick={() => void run(`c${c.id}`, () => setCal({ calendarId: c.id, color: n }))} />)}</span>
+              <Toggle checked={c.on} label={`Show ${c.name}`} disabled={a.disconnected} onChange={(on) => void run(`o${c.id}`, () => setCal({ calendarId: c.id, on }))} /></>}
             </div>
           ))}
-          {a.mine && <div className="cal-allrow"><span>Show to my team</span><Toggle checked={a.team} label="Show to my team" onChange={(team) => void run(`t${a.id}`, () => setShare({ accountId: a.id, team }))} /></div>}
+          {a.mine && <div className="cal-allrow"><span>Show to my team (they see its events; only you change them)</span><Toggle checked={a.team} label="Show to my team" onChange={(team) => void run(`t${a.id}`, () => setShare({ accountId: a.id, team }))} /></div>}
           <Button variant="ghost" className="cal-off" loading={busy === `r${a.id}`} onClick={async () => { if (await confirm({ title: `Remove ${a.email}?`, body: "Its events leave the portal's calendar. Nothing is deleted from the account itself.", yes: "Remove", danger: true })) void run(`r${a.id}`, () => remove({ accountId: a.id }), "Calendar account removed."); }}>Remove</Button>
         </div>
       ))}

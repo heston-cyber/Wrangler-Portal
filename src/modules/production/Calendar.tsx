@@ -590,7 +590,7 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
           <div className="cal-eyebrow">{a.provider === "apple" ? "Apple" : "Google"} · {a.email}</div>
           {a.calendars.map((c) => (
             <div key={c.id} className={`cal-layer${a.disconnected ? " off" : ""}`}><i style={{ background: colorVar(c.color) }} /><span className="nm">{c.name}</span>
-              <Eye on={c.on} label={c.name} disabled={a.disconnected} onChange={async (on) => { try { await setExtra({ calendarId: c.id, on }); } catch (e) { show(errText(e)); } }} /></div>
+              <Eye on={c.on} label={c.name} disabled={a.disconnected || !a.mine} onChange={async (on) => { try { await setExtra({ calendarId: c.id, on }); } catch (e) { show(errText(e)); } }} /></div>
           ))}
         </div>
       ))}

@@ -5,7 +5,7 @@ import { anyApi } from "convex/server";
 import { world } from "./payHarness";
 import { todayCentral } from "../convex/lib/bookings";
 import { SUGGESTED } from "../convex/lib/perms";
-import { buildIcs, eventsOf } from "../convex/lib/ics";
+import { buildIcs, escapeText, eventsOf } from "../convex/lib/ics";
 import { open, seal } from "../convex/lib/secretBox";
 import { appleUrl } from "../convex/lib/caldav";
 import { parseXml, textOf, one } from "../convex/lib/xml";
@@ -37,7 +37,7 @@ function fake() {
     calls: [] as Array<{ method: string; url: string; body: any; headers: Record<string, string> }>,
     google: { main: new Map<string, any>(), second: new Map<string, any>() } as Record<"main" | "second", Map<string, any>>,
     apple: new Map<string, { ics: string; etag: string; v: number }>(), appleRemoved: new Map<string, number>(), v: 1, n: 0,
-    applePassword: PW as string | null,
+    applePassword: PW as string | null, forbidPut: false,
   };
   const xml = (body: string, status = 207) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">${body}</d:multistatus>`, { status });
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -99,6 +99,7 @@ function fake() {
         }
       }
       if (method === "PUT") {
+        if (f.forbidPut) return new Response("", { status: 403 }); // a calendar Apple keeps read-only
         const cur = f.apple.get(path);
         if (headers["if-none-match"] === "*" && cur) return new Response("", { status: 412 });
         if (headers["if-match"] && (!cur || cur.etag !== headers["if-match"])) return new Response("", { status: 412 });
@@ -431,5 +432,93 @@ describe("C-058 calendars manager", () => {
     const doc = parseXml(`<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/a&amp;b</D:href><x:calendar-data xmlns:x="c"><![CDATA[BEGIN:X]]></x:calendar-data></D:response></D:multistatus>`);
     expect(textOf(one(doc, "href"))).toBe("/a&b");
     expect(textOf(one(doc, "calendar-data"))).toBe("BEGIN:X");
+  });
+  test("MC-T9 (review) a private account stays out of the data export; a removed team member's accounts go; deleting an account takes them too", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    f.appleSet("e1", icsOf("e1", "Therapy", day(2)));
+    await apple(w, pat);
+    expect((await rows(w)).length).toBe(1);
+    const page = async (table: string) => (await w.t.query(anyApi.yourData.exportPage as any, { asBusiness: w.A, table, cursor: null }) as any).docs as any[];
+    expect(await page("calendarAccounts")).toEqual([]);
+    expect(await page("calendarEvents")).toEqual([]);
+    // Once Pat shows it to the team, it's the business's: in the export, without the locked password or Apple's address.
+    const acct = (await list(pat)).accounts[0];
+    await pat.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const out = await page("calendarAccounts");
+    expect(out).toHaveLength(1);
+    for (const k of ["sealed", "home", "pullRun", "pullingSince", "refreshToken", "accessToken"]) expect(out[0], k).not.toHaveProperty(k);
+    expect(JSON.stringify(out)).not.toContain("v1.");
+    expect((await page("calendarEvents")).map((e) => e.title)).toEqual(["Therapy"]);
+    // Activity says who connected and shared it.
+    const log = await w.t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).map((r) => r.text));
+    expect(log.some((t) => /connected the Apple calendar account/.test(t))).toBe(true);
+    expect(log.some((t) => /showed the calendar account .* to the team/.test(t))).toBe(true);
+    // Pat is taken off the team: the account and its events go, and nothing pulls it any more.
+    const m = await w.t.run(async (ctx) => (await ctx.db.query("memberships").collect()).find((x) => x.email === "pat@team.example")!._id);
+    await w.heston.mutation(api.team.remove, { membershipId: m });
+    await settle(w);
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("calendarAccounts").collect()).length)).toBe(0);
+    expect((await rows(w)).length).toBe(0);
+    // An account whose adder left (a row left behind) is skipped by the sync.
+    await apple(w);
+    await w.t.run(async (ctx) => { const a = (await ctx.db.query("calendarAccounts").collect())[0]; await ctx.db.patch(a._id, { addedBy: (await ctx.db.query("users").collect()).find((u) => u.email === "pat@team.example")!._id }); });
+    expect(await w.t.query(anyApi.calendarAccounts.due as any, {})).toEqual([]);
+  });
+
+  test("MC-T10 (review) a calendar shown to the team is theirs to see, not to change", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const acct = (await list(w.heston)).accounts[0];
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const seen = (await list(pat)).accounts[0];
+    expect(seen.calendars.map((c: any) => c.writable)).toEqual([false]);
+    const ev = (await range(pat)).events.find((e: any) => e.title === "Dentist");
+    await expect(pat.mutation(api.calendarSync.create, { calendarId: seen.calendars[0].id, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarSync.update, { eventId: ev._id, title: "x", date: day(2), endDate: day(2), guests: [], notify: false })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarSync.remove, { eventId: ev._id })).rejects.toThrow(/Only the person who connected it/);
+    await expect(pat.mutation(api.calendarAccounts.setCalendar, { calendarId: seen.calendars[0].id, on: false })).rejects.toThrow(/Only the person who connected/);
+    expect((await list(w.heston)).accounts[0].calendars.map((c: any) => [c.on, c.writable])).toEqual([[true, true]]);
+    // An invitation on Apple (it has guests) stays read-only here, so its organizer and guests aren't dropped.
+    f.appleSet("inv", icsOf("inv", "Board call", day(4), "ORGANIZER:mailto:boss@x.example\r\nATTENDEE:mailto:heston@icloud.example\r\n"));
+    await pullAll(w);
+    expect((await range(w.heston)).events.find((e: any) => e.title === "Board call").readOnly).toBe(true);
+  });
+
+  test("MC-T11 (review) Apple saying no to one change doesn't disconnect the account", async () => {
+    const w = await world();
+    const f = fake();
+    await apple(w);
+    const cal = (await list(w.heston)).accounts[0].calendars[0].id;
+    f.forbidPut = true;
+    const id = await w.heston.mutation(api.calendarSync.create, { calendarId: cal, title: "Gym", date: day(3), endDate: day(3), start: "07:00", end: "08:00", guests: [] });
+    await settle(w);
+    expect((await list(w.heston)).accounts[0].disconnected).toBe(false);
+    expect((await w.t.run(async (ctx) => ctx.db.get(id as never)) as any).pushError).toMatch(/403/);
+    // Hosts: only Apple's calendar servers on the normal port.
+    expect(() => appleUrl("https://evil.icloud.com/x", "https://caldav.icloud.com/")).toThrow();
+    expect(() => appleUrl("https://p07-caldav.icloud.com:8443/x", "https://caldav.icloud.com/")).toThrow();
+    expect(appleUrl("https://p123-caldav.icloud.com/x", "https://caldav.icloud.com/")).toBe("https://p123-caldav.icloud.com/x");
+  });
+
+  test("MC-T12 (review) hostile iCalendar: big repeat rules finish fast, huge UIDs are skipped, a lone CR can't start a line", () => {
+    const many = (x: string, n: number) => Array.from({ length: n }, () => x).join(",");
+    const rule = `RRULE:FREQ=YEARLY;BYMONTH=${many("1", 400)};BYDAY=${many("53MO", 400)};BYMONTHDAY=${many("15", 400)}\r\n`;
+    const t0 = Date.now();
+    eventsOf(icsOf("h1", "Hostile", "2027-01-01", rule), "2027-01-01", "2027-12-31");
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(eventsOf(icsOf("x".repeat(400), "Big UID", "2027-01-05"), "2027-01-01", "2027-02-01")).toEqual([]);
+    // A daily series started long ago still shows this month.
+    const old = eventsOf(icsOf("d1", "Meds", "2020-01-01", "RRULE:FREQ=DAILY\r\n"), "2027-01-10", "2027-01-12");
+    expect(old.map((e) => e.span.date)).toEqual(["2027-01-10", "2027-01-11", "2027-01-12"]);
+    expect(escapeText("Office\rATTENDEE:mailto:x@y.example")).not.toMatch(/\r/);
+    expect(escapeText("one\r\ntwo")).toBe("one\\ntwo");
+    const out = buildIcs({ uid: "u1", title: "T", location: "Office\rATTENDEE;RSVP=TRUE:mailto:someone@example.com", span: { date: "2027-01-05", endDate: "2027-01-05", start: "09:00", end: "10:00" } } as any);
+    expect(out.split("\r\n").some((l) => l.startsWith("ATTENDEE"))).toBe(false);
+    expect(out.replace(/\r\n/g, "")).not.toMatch(/\r/);
   });
 });
