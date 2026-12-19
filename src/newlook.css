@@ -1498,3 +1498,21 @@ html.in-app .pinned { top: 0; }
 .pp-edit:hover .pp-x, .pp-x:focus-visible { opacity: 1; }
 @media (hover: none) { .pp-x { opacity: 1; } }
 .cp-about { margin: 4px 0 20px; }
+
+/* Dec 19 (C-016, C-017; W3 + W4): tables keep every column. On a phone a table scrolls sideways inside its card, its
+   first column (the name) pinned at the left, and no cell is cut short ("…" at the right edge was the old phone table).
+   A held column header opens its options (src/ui/columns.tsx). */
+.mg-table th[data-hold] { cursor: context-menu; -webkit-user-select: none; user-select: none; touch-action: pan-x pan-y; }
+.mg-table th .col-sorted { vertical-align: -2px; margin-left: 4px; color: var(--text-secondary); }
+.mg-table th.holding { background: var(--accent-tint); }
+@media (max-width: 899px) {
+  .mg-table { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+  .mg-table table { table-layout: auto; width: max-content; min-width: 100%; }
+  .mg-table th, .mg-table td { white-space: nowrap; overflow: visible; text-overflow: clip; }
+  .mg-table th:first-child, .mg-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-card);
+    min-width: 168px; max-width: min(240px, 58vw); white-space: normal; box-shadow: 1px 0 0 var(--border-hairline), 6px 0 8px -6px rgba(0, 0, 0, .18); }
+  .mg-table thead th:first-child { background: var(--surface-block); z-index: 2; }
+  .mg-table tbody tr:hover td:first-child { background: var(--surface-block); }
+  .mg-table td:first-child .ttl { white-space: normal; overflow-wrap: anywhere; }
+  .mg-table .c-link { width: auto; } .pj-table .c-client { width: auto; } .pj-table .c-more { width: 48px; min-width: 48px; }
+}
