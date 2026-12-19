@@ -4021,7 +4021,7 @@ a.sl-day:hover .t { color: var(--text-accent); }
 .cv-pen { overflow: visible; }
 .cv-pen .hit { pointer-events: stroke; }
 .cv-pen polyline:not(.hit) { pointer-events: none; }
-.cv-image img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; pointer-events: none; }
+.cv-image img { width: 100%; height: 100%; object-fit: contain; /* C-034: never crop a photo */ border-radius: 4px; display: block; pointer-events: none; }
 .cv-pdf { background: #fff; border-radius: 4px; overflow: hidden; box-shadow: 0 6px 16px rgba(0,0,0,.3); }
 .cv-pdf canvas { display: block; pointer-events: none; }
 .cv-pdfnav { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(0,0,0,.7); color: #fff; font-size: 13px; }

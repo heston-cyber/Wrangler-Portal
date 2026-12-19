@@ -26,7 +26,7 @@ export type CanvasItem = {
 };
 
 export const CANVAS_LIMITS = { bytes: 25 * 1024 * 1024, files: 200, items: 2000 } as const;
-export const BOARD = { w: 4000, h: 3000 } as const; // the board's edge (Q137: "Board on the page background with its edge visible")
+export const BOARD = { w: 8000, h: 6000 } as const; // the board's edge (Q137: "Board on the page background with its edge visible"); Dec 19 C-035: twice as wide and tall (was 4000 x 3000)
 const TYPES = new Set<CanvasType>(["note", "box", "ellipse", "arrow", "line", "text", "pen", "image", "pdf", "file", "link", "table", "frame", "doc"]);
 const HEX = /^#[0-9a-f]{6}$/i;
 const num = (n: unknown, lo: number, hi: number, d = 0) => (typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d);
