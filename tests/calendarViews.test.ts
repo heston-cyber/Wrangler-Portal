@@ -53,3 +53,18 @@ describe("CV4 settings and week strip", () => {
     expect(cal).toContain("<WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><WeekGrid start={anchor} n={1}");
   });
 });
+
+// M3 (C-062): Manage calendars from the calendar's Calendars button.
+//   CV5 grouped by account; a row shows or hides (main: setShown, added: calendarAccounts.setCalendar, only its owner);
+//       the square sets the default for new events in prefs "calendar", which the event panel then picks
+describe("CV5 manage calendars", () => {
+  it("shows, hides and sets the default", () => {
+    const m = cal.slice(cal.indexOf("function ManageCalendars("), cal.indexOf("function useReconnect("));
+    expect(cal).toContain('<Button onClick={() => setManage(true)}>Calendars</Button>');
+    expect(m).toContain("r.main ? setShown({ calendarId: r.id, on: !r.on }) : setExtra({ calendarId: r.id, on: !r.on })");
+    expect(m).toContain("can: !a.disconnected && !!a.mine");
+    expect(m).toContain('setPref({ key: "calendar", value: { ...calPrefs, calendar: r.id } })');
+    expect(m).toContain("if (!r.writable)");
+    expect(cal).toContain('if (!ev && !calTouched && typeof prefCal === "string" && cals.some((c) => c.id === prefCal)) setCalendarId(prefCal);');
+  });
+});

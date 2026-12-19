@@ -154,9 +154,11 @@ export default function CalendarPage() {
   // M2 (C-046): the calendar's own menu opens its settings (also in Settings › Calendar).
   const calMenu = (
     <Menu align="end" label="Calendar options" trigger={(p) => <button {...p} type="button" className="icon-btn cal-menu" aria-label="Calendar options"><Icon name="more" size={20} /></button>}>
+      <MenuItem onSelect={() => setManage(true)}>Manage calendars</MenuItem>
       <MenuItem onSelect={() => navigate("/settings/calendar")}>Calendar settings</MenuItem>
     </Menu>
   );
+  const [manage, setManage] = useState(false);
   const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
   // M1 (C-059): a click on a month day or a time slot opens a new event there; dragging over empty time gives its range.
   const add = (date: string, start?: string, end?: string) => {
@@ -176,7 +178,7 @@ export default function CalendarPage() {
     <>
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className="wp-page cal">
-        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={<div className="cal-acts">{!narrow && calMenu}{newEvent}</div>} />
+        <PageHeader title="Calendar." sub={narrow ? (view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)) : "Your shoots, edit dates and tasks, and your Google Calendars, in one place."} actions={<div className="cal-acts">{!narrow && d && d.conn.state !== "none" && <Button onClick={() => setManage(true)}>Calendars</Button>}{!narrow && calMenu}{newEvent}</div>} />
         {d && d.conn.state === "disconnected" && <Disconnected />}
         {narrow ? <>
           <div className="cal-phone-bar">{views}</div>
@@ -219,6 +221,7 @@ export default function CalendarPage() {
         onEdit={() => { const it = open.item; setOpen(null); if (it.kind === "shoot") setEditShoot(it); else if (it.kind === "event") setForm({ edit: it }); }} />}
       {form && <EventForm key={form.n} data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} onDuplicate={duplicate} />}
       {editShoot && <EditShoot item={editShoot} onClose={() => setEditShoot(null)} />}
+      {manage && d && <ManageCalendars d={d} onClose={() => setManage(false)} />}
       {!expanded && moves.node}
     </>
   );
@@ -670,6 +673,60 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
   );
 }
 
+/** M3 (Mac parity, C-062 as Heston drew it): the calendars grouped under each account (its email above). Click a row to
+ *  show or hide that calendar; click its square to make it the default for new events (prefs "calendar", the same
+ *  setting as the iPhone's). Adding, colours and removing an account stay in Settings › Calendar. */
+function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
+  const setShown = useMutation(api.calendarSync.setShown);
+  const setExtra = useMutation(api.calendarAccounts.setCalendar);
+  const setPref = useMutation(api.prefs.set);
+  const prefs = useQuery(api.prefs.mine, {}) as Record<string, unknown> | undefined;
+  const calPrefs = (prefs?.calendar && typeof prefs.calendar === "object" ? prefs.calendar : {}) as Record<string, unknown>;
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const def = (typeof calPrefs.calendar === "string" ? calPrefs.calendar : null) ?? d.conn.picked ?? null;
+  const run = async (key: string, f: () => Promise<unknown>) => { setBusy(key); setErr(null); try { await f(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
+  type Row = { id: string; name: string; color: number | string; on: boolean; writable: boolean; main: boolean; can: boolean };
+  const groups: Array<{ key: string; title: string; note?: string; rows: Row[] }> = [
+    ...(d.conn.calendars.length ? [{ key: "main", title: d.conn.email ?? "Google Calendar", note: d.conn.state !== "ok" ? "Reconnect this account in Settings › Calendar." : undefined,
+      rows: d.conn.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && d.conn.state === "ok", main: true, can: d.conn.state === "ok" })) }] : []),
+    ...d.extra.filter((a) => a.calendars.length).map((a) => ({ key: a.id, title: `${a.provider === "apple" ? "Apple" : "Google"} · ${a.email}`, note: a.disconnected ? "Reconnect this account in Settings › Calendar." : !a.mine ? "Shared with you: only the person who added it can show or hide its calendars." : undefined,
+      rows: a.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && !a.disconnected, main: false, can: !a.disconnected && !!a.mine })) })),
+  ];
+  const toggle = (r: Row) => { if (r.can) void run(`o${r.id}`, () => (r.main ? setShown({ calendarId: r.id, on: !r.on }) : setExtra({ calendarId: r.id, on: !r.on }))); };
+  const makeDefault = (r: Row) => {
+    if (!r.writable) { setErr(`${r.name} is view only: new events can only go on a calendar you can add to.`); return; }
+    void run(`d${r.id}`, () => setPref({ key: "calendar", value: { ...calPrefs, calendar: r.id } }));
+  };
+  return (
+    <Modal onClose={onClose} label="Manage calendars" width={520}>
+      <div className="crm-dialog cal-manage">
+        <DialogHeader eyebrow="Calendar" title="Manage calendars" body="Click a calendar to show or hide it. Click its square to make it the default for new events." onClose={onClose} />
+        {groups.map((g) => (
+          <section key={g.key} className="cal-mgroup" aria-label={g.title}>
+            <h3 className="cal-mtitle">{g.title}</h3>
+            {g.note && <p className="cal-mnote">{g.note}</p>}
+            {g.rows.map((r) => (
+              <div key={r.id} className={`cal-mrow${r.on ? "" : " hidden"}`}>
+                <button type="button" className={`cal-msq${def === r.id ? " def" : ""}`} style={{ "--c": colorVar(r.color as Item["color"]) } as React.CSSProperties} onClick={() => makeDefault(r)}
+                  aria-label={def === r.id ? `${r.name}, default for new events` : `Make ${r.name} the default for new events`} aria-pressed={def === r.id}>
+                  {def === r.id && <Icon name="check" size={14} />}
+                </button>
+                <button type="button" className="cal-mname" role="switch" aria-checked={r.on} disabled={!r.can} onClick={() => toggle(r)} title={r.on ? "Hide from the calendar" : "Show on the calendar"}>
+                  <span>{r.name}{r.writable ? "" : <small> · view only</small>}</span>
+                  {busy === `o${r.id}` ? <span className="cal-mspin" aria-hidden /> : !r.on && <Icon name="eye-off" size={16} />}
+                </button>
+              </div>
+            ))}
+          </section>
+        ))}
+        {err && <p className="calx-err" role="alert">{err}</p>}
+        <div className="dfoot"><Button onClick={() => { onClose(); navigate("/settings/calendar"); }}>Add account</Button><Button variant="primary" onClick={onClose}>Done</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
 function useReconnect() {
   const authUrl = useAction(api.calendar.authUrl);
   const [busy, setBusy] = useState(false);
@@ -844,7 +901,12 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Dat
   const [end, setEnd] = useState(edit?.end ?? init?.end ?? toHHMM(toMin(nextHour) + 60));
   // C-058: the main account's calendars, then each added account's (the ones it can write to).
   const cals = data ? [...data.conn.calendars.filter((c) => c.writable), ...data.extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((c) => c.writable).map((c) => ({ ...c, name: `${c.name} · ${a.email}` })))] : [];
+  const prefs = useQuery(api.prefs.mine, {}) as Record<string, unknown> | undefined;
+  const prefCal = prefs?.calendar && typeof prefs.calendar === "object" ? (prefs.calendar as { calendar?: unknown }).calendar : undefined;
   const [calendarId, setCalendarId] = useState(ev?.calendarId ?? (data?.conn.picked ?? ""));
+  // M3: the default chosen in Manage calendars (or on the iPhone) once the settings load, if it can still take events.
+  const [calTouched, setCalTouched] = useState(false);
+  useEffect(() => { if (!ev && !calTouched && typeof prefCal === "string" && cals.some((c) => c.id === prefCal)) setCalendarId(prefCal); }, [prefCal, cals.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [where, setWhere] = useState(edit?.where ?? init?.where ?? "");
   const [guests, setGuests] = useState((ev?.guestEmails ?? []).join(", "));
   const [link, setLink] = useState(ev?.shootId ? `s:${ev.shootId}` : ev?.projectId ? `p:${ev.projectId}` : "");
@@ -917,7 +979,7 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Dat
       <label className="wp-field"><span className="wp-field-label">Where</span><input className="input" value={where} onChange={(e) => setWhere(e.target.value)} maxLength={300} /></label>
       <label className="wp-field"><span className="wp-field-label">Notes</span><textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={8000} /></label>
       {!edit && <label className="wp-field"><span className="wp-field-label">Calendar</span>
-        <select className="input" value={calendarId} onChange={(e) => setCalendarId(e.target.value)}>{cals.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <select className="input" value={calendarId} onChange={(e) => { setCalTouched(true); setCalendarId(e.target.value); }}>{cals.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <span className="wp-field-hint">One of your connected calendars.</span></label>}
       <div className="cal-frow cal-frow3">
         <label className="wp-field"><span className="wp-field-label">Show as</span>

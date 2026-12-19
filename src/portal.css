@@ -2825,6 +2825,21 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .cal-newpage .cal-formmore { position: static; }
 .crm-dialog.cal-form { position: relative; }
 .cal-acts { display: flex; align-items: center; gap: 8px; }
+/* M3 (C-062): Manage calendars */
+.cal-manage .cal-mgroup { display: grid; gap: 2px; margin-top: 6px; }
+.cal-mtitle { margin: 8px 0 2px; font: 400 13px/1.4 var(--font-body); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-mnote { margin: 0 0 4px; font-size: 13px; color: var(--text-danger, var(--accent)); }
+.cal-mrow { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.cal-msq { display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--c); color: #fff; cursor: pointer; }
+.cal-mrow.hidden .cal-msq { opacity: .4; }
+.cal-msq:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cal-mname { display: flex; flex: 1; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-primary); font: 500 15px/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.cal-mname > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-mname small { font-weight: 400; color: var(--text-secondary); }
+.cal-mrow.hidden .cal-mname { color: var(--text-secondary); }
+.cal-mname:disabled { cursor: default; }
+.cal-mspin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-faint); border-top-color: var(--text-secondary); animation: spin .8s linear infinite; }
+.cal-manage .dfoot { justify-content: space-between; }
 /* M2 (C-048): the week strip over the Agenda and Day */
 .cal-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 0 12px; }
 .cal-sday { display: grid; justify-items: center; gap: 4px; padding: 8px 0; border: 0; border-radius: 12px; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; }
