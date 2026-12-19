@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -43,7 +43,14 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "work:done": { kind: "mutation", args: { taskId: { type: "string" }, done: { type: "boolean" } } },
   "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
-  "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
+  "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE,
+    // Dec 19 (app thread): drawn notes and the owner's Shared switch.
+    drawing: { type: "any", optional: true }, drawFrame: { type: "number", optional: true }, shared: { type: "boolean", optional: true } } },
+  // Dec 19 (app thread): the Review screen's download, note status, replies and transcript.
+  "library:downloadLink": { kind: "action", args: { versionId: { type: "id:versions" }, share: SHARE } },
+  "notes:setStatus": { kind: "mutation", args: { noteId: { type: "id:notes" }, status: { type: "oneOf:open,done" } } },
+  "notes:reply": { kind: "mutation", args: { noteId: { type: "id:notes" }, text: { type: "string" }, share: SHARE } },
+  "transcripts:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
   "appHandoff:start": { kind: "mutation", args: {} },
   "appHandoff:endPages": { kind: "mutation", args: {} },
