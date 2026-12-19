@@ -338,16 +338,28 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       }
     } else if (table === "taskComments") {
       if (mineByEmail(d, (row.by as { email?: string } | undefined)?.email, row as never)) { await ctx.db.patch(id, { by: { email: "", name: former(row) } } as never); n++; }
-    } else if (table === "boardEvents") { // C-057: a board's Activity lines they made
-      if (mineByEmail(d, row.byEmail, row as never)) { await ctx.db.patch(id, { by: former(row), byEmail: undefined } as never); n++; }
+    } else if (table === "boardEvents") {
+      // C-057: a board's Activity is the business's own record, like the audit log (Heston, Dec 17: team members and
+      // owners keep their name there). Their email goes, from the row and from any line that names it.
+      if (inScopeRun(d, row.businessId)) {
+        const addrs = (d.emails ?? []).map((x) => x.email).filter(Boolean);
+        const text = addrs.reduce((acc, a) => acc.split(a).join(former(row)), row.text as string);
+        const mine = mineByEmail(d, row.byEmail, row as never) || (typeof row.byEmail === "string" && addrs.includes(row.byEmail as string) && !(d.emails ?? []).find((x) => x.email === row.byEmail)?.held);
+        // someone with no name of their own was named by their address: that goes too
+        const by = addrs.includes(String(row.by).toLowerCase()) ? former(row) : (row.by as string);
+        if (mine || text !== row.text || by !== row.by) { await ctx.db.patch(id, { ...(mine ? { byEmail: undefined } : {}), text, by } as never); n++; }
+      }
     } else if (table === "tasks") { // C-057: they leave every People cell on a board (who a task is given to: the "bell" step)
+      // Review M2: matched by the address alone (not when the task was made: they may have been put in the cell later,
+      // after an email change); an address another login has now is left alone.
+      const mineNow = new Set((d.emails ?? []).filter((x) => !(x as { held?: boolean }).held).map((x) => x.email));
       const cells = row.cells as Record<string, unknown> | undefined;
-      if (cells && inScopeRun(d, row.businessId) && (row._creationTime as number) <= at) {
+      if (cells && inScopeRun(d, row.businessId)) {
         let changed = false;
         const next: Record<string, unknown> = {};
         for (const [k, val] of Object.entries(cells)) {
           if (Array.isArray(val) && val.some((x) => x && typeof x === "object" && typeof (x as { email?: unknown }).email === "string")) {
-            const left = val.filter((x) => !mineByEmail(d, (x as { email: string }).email, row as never));
+            const left = val.filter((x) => !mineNow.has(String((x as { email: string }).email).toLowerCase()));
             if (left.length !== val.length) changed = true;
             if (left.length) next[k] = left;
           } else next[k] = val;

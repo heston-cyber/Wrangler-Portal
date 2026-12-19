@@ -1985,6 +1985,7 @@ export default defineSchema({
     // board's own columns (boards.ts; the columns tied to the task's own fields, Person, Status, Date, keep theirs there).
     groupId: v.optional(v.string()),
     cells: v.optional(v.record(v.string(), v.any())),
+    commentCount: v.optional(v.number()), // C-057: its comments (Updates), kept by work.comment / removeComment; missing: count them
     // D248 review: the task a repeat made when this one was done. Done, undone and done again never makes a second one.
     nextId: v.optional(v.id("tasks")),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
@@ -2001,7 +2002,7 @@ export default defineSchema({
     fromTemplate: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]),
+  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({

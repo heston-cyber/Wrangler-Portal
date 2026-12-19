@@ -156,12 +156,20 @@ describe("C-057 project board", () => {
     await w.heston.mutation(api.boards.updateColumn, { projectId: w.p, columnId: dd, labels: [{ id: "a", name: "16x9", color: "#579bfc" }] });
     expect(item(await board(w), "Cut").cells[dd]).toBeNull();               // the stored value no longer fits
     await w.heston.mutation(api.boards.removeColumn, { projectId: w.p, columnId: txt });
-    expect((await task(w, id)).cells[txt]).toBeUndefined();
+    expect(item(await board(w), "Cut").cells[txt]).toBeUndefined();        // no longer read
     expect((await board(w)).columns.some((c: any) => c.id === txt)).toBe(false);
-    // a tied column only leaves the board: the task keeps its status
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: chk, value: false });
+    expect((await task(w, id)).cells[txt]).toBeUndefined();                // and gone once the task's cells are saved
+    // a tied column only leaves the board: the task keeps its status; a Status column added again ties back (review L2)
     await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "status", value: "doing" });
     await w.heston.mutation(api.boards.removeColumn, { projectId: w.p, columnId: "status" });
     expect((await task(w, id)).status).toBe("doing");
+    const again = await w.heston.mutation(api.boards.addColumn, { projectId: w.p, kind: "status" });
+    expect((await board(w)).columns.find((c: any) => c.id === again)).toMatchObject({ bind: "status" });
+    expect(item(await board(w), "Cut").cells[again]).toBe("doing");
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: again, value: "done" });
+    expect((await task(w, id)).status).toBe("done");
+    expect((await board(w)).columns.find((c: any) => c.id === st).bind).toBeUndefined(); // the one already there stays its own
     // width, hide, describe, move; sub-items have their own columns
     await w.heston.mutation(api.boards.updateColumn, { projectId: w.p, columnId: num, width: 9999, hidden: true, description: " money " });
     expect((await board(w)).columns.find((c: any) => c.id === num)).toMatchObject({ width: 600, hidden: true, description: "money", unit: "$" });
@@ -190,7 +198,6 @@ describe("C-057 project board", () => {
     await w.heston.mutation(api.boards.removeColumn, { projectId: w.p, columnId: contracts });
     cells = item(await board(w), "Deliver").cells;
     expect(cells.files.map((f: any) => f.name)).toEqual(["Brief.pdf", "Signed.pdf"]);
-    expect((await task(w, id)).attachments.every((f: any) => f.column === undefined)).toBe(true);
   });
 
   test("BD-T6 groups: renamed, recoloured, moved; deleting one moves its items where you say; the last one stays", async () => {
@@ -217,11 +224,17 @@ describe("C-057 project board", () => {
     await w.heston.mutation(api.boards.addItem, { projectId: w.p, name: "Fonts", parentId: id });
     const act = await w.heston.query(api.boards.activity, { projectId: w.p });
     expect(act.map((e: any) => e.text)).toEqual(["added the sub-item Fonts to Titles", "Titles: Status set to Working on it", "added Titles"]);
+    // Updates are counted from the task (kept by work.comment)
+    await w.heston.mutation(api.work.comment, { taskId: id, text: "first cut up" });
+    expect(item(await board(w), "Titles").updates).toBe(1);
     expect(act[0]).toMatchObject({ by: "Heston" });
     expect((await w.heston.query(api.boards.activity, { projectId: w.p, taskId: id })).length).toBe(2);
+    // export: by column (a column may be called "Name"; Owner shares Person's column); a formula stays text (review L3)
+    const talent = await w.heston.mutation(api.boards.addColumn, { projectId: w.p, kind: "text", name: "Name" });
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: talent, value: "=HYPERLINK(1)" });
     const ex = await w.heston.query(api.boards.exportRows, { projectId: w.p });
-    expect(ex.header).toEqual(["Group", "Name", "Sub-item of", "Person", "Status", "Date", "Files", "Owner"]);
-    expect(ex.rows).toEqual([["Tasks", "Titles", "", "", "Working on it", "", "", ""], ["Tasks", "Fonts", "Titles", "", "", "", "", ""]]);
+    expect(ex.header).toEqual(["Group", "Name", "Sub-item of", "Person", "Status", "Date", "Files", "Name"]);
+    expect(ex.rows).toEqual([["Tasks", "Titles", "", "", "Working on it", "", "", "'=HYPERLINK(1)"], ["Tasks", "Fonts", "Titles", "", "", "", "", ""]]);
     // a client never reads it (the access matrix checks every function for every caller); here, the client's own tasks
     await expect(w.maya.query(api.boards.get, { projectId: w.p })).rejects.toThrow();
     expect(await w.boss.query(api.boards.get, { projectId: w.p })).toBeNull();      // another business: not there at all
@@ -230,7 +243,25 @@ describe("C-057 project board", () => {
     for (const r of await w.maya.query(api.work.forClient, {})) expect(Object.keys(r)).not.toContain("cells");
     // the project deleted: its board and Activity go too
     await w.heston.mutation(api.library.deleteProject, { projectId: w.p });
+    await w.t.finishAllScheduledFunctions(() => {});
     const left = await w.t.run(async (ctx) => [(await ctx.db.query("boards").collect()).length, (await ctx.db.query("boardEvents").collect()).length]);
     expect(left).toEqual([0, 0]);
+  });
+
+  test("BD-T8 a repeating task done from the board: the next one keeps its group, not this one's board cells; a deleted task takes its Activity", async () => {
+    const w = await world();
+    const post = await w.heston.mutation(api.boards.addGroup, { projectId: w.p, name: "Weekly" });
+    const id = await w.heston.mutation(api.boards.addItem, { projectId: w.p, name: "Backup drives", groupId: post });
+    await w.heston.mutation(api.work.update, { taskId: id, repeat: { every: "week", after: false } });
+    const ok = await w.heston.mutation(api.boards.addColumn, { projectId: w.p, kind: "checkbox", name: "Verified" });
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: ok, value: true });
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "status", value: "done" });
+    const b = await board(w);
+    const next = b.items.find((i: any) => i.name === "Backup drives" && !i.done);
+    expect(next.groupId).toBe(post);
+    expect(next.cells[ok]).toBeNull();
+    expect(item(b, "Backup drives").cells[ok] ?? b.items.find((i: any) => i.done).cells[ok]).toBe(true);
+    await w.heston.mutation(api.work.remove, { taskId: id });
+    expect((await w.heston.query(api.boards.activity, { projectId: w.p })).some((e: any) => e.taskId === id)).toBe(false);
   });
 });

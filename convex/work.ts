@@ -304,7 +304,8 @@ export async function setStatus(ctx: MutationCtx, t: Doc<"tasks">, status: Doc<"
   const next = addDays(from, t.repeat.every);
   // D248: the next one keeps its reminders the same number of days from its date (not sent yet), and its deadline the
   // same distance too; files and comments stay with the one that was done.
-  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, nextId: _n, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments; void _n;
+  // C-057 review M3: the board's own cells (a checked box, a status of its own, a note) are this one's, not the next's.
+  const { _id, _creationTime, doneAt, doneBy, status: _s, reminders, remindAt, attachments, deadline, nextId: _n, cells: _c, commentCount: _cc, ...rest } = t; void _id; void _creationTime; void doneAt; void doneBy; void _s; void remindAt; void attachments; void _n; void _c; void _cc;
   const gap = daysBetween(t.due ?? from, next);
   const rem = cleanReminders(null, (reminders ?? []).map((r) => ({ id: r.id, day: shift(r.day, gap), time: r.time })), { dropPast: true });
   const made = await ctx.db.insert("tasks", { ...rest, status: "todo", due: next, ...(deadline ? { deadline: shift(deadline, gap) } : {}), ...(rem.reminders ? rem : {}), checklist: (t.checklist ?? []).map((c) => ({ ...c, done: false })), order: await nextOrder(ctx), createdAt: now, updatedAt: now });
@@ -365,6 +366,8 @@ export const remove = mutation({
 async function clearTask(ctx: MutationCtx, t: Doc<"tasks">) {
   await dropLinksOf(ctx, "task", t._id);
   for (const c of await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.delete(c._id);
+  // C-057 review L6: its lines in its board's Activity (they name it)
+  for (const e of await ctx.db.query("boardEvents").withIndex("by_task", (q) => q.eq("taskId", t._id)).take(1000)) await ctx.db.delete(e._id);
   // C-056: a list inside the task stays, loose (in the task's project if it had one).
   for (const l of await ctx.db.query("todoLists").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()) await ctx.db.patch(l._id, { taskId: undefined });
   for (const f of t.attachments ?? []) await deleteFile(ctx, f.storageId, t.businessId ?? null);
@@ -380,8 +383,11 @@ export const comment = mutation({
     await mayOpen(ctx, t);
     const text = a.text.trim().slice(0, 4000);
     if (!text) throw new ConvexError("Write the comment first.");
-    if ((await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length >= 500) throw new ConvexError("A task holds up to 500 comments.");
-    return await ctx.db.insert("taskComments", { taskId: t._id, by: { email: me.email.toLowerCase(), name: who(me) }, text, createdAt: Date.now() });
+    const had = (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length;
+    if (had >= 500) throw new ConvexError("A task holds up to 500 comments.");
+    const id = await ctx.db.insert("taskComments", { taskId: t._id, by: { email: me.email.toLowerCase(), name: who(me) }, text, createdAt: Date.now() });
+    await ctx.db.patch(t._id, { commentCount: had + 1 }); // C-057: the board shows each item's count without reading them
+    return id;
   },
 });
 /** Your own comment, or any with Projects. */
@@ -395,6 +401,8 @@ export const removeComment = mutation({
     if (c.by.email !== me.email.toLowerCase()) await requireAll(ctx, "projects");
     else { const t = await ctx.db.get(c.taskId); if (t) await mayOpen(ctx, t); }
     await ctx.db.delete(c._id);
+    const t = await ctx.db.get(c.taskId);
+    if (t) await ctx.db.patch(t._id, { commentCount: (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length });
     return null;
   },
 });

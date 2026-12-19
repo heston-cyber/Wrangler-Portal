@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isDay, TIME } from "./tasks";
+import { internal } from "../_generated/api";
 
 export type Board = Doc<"boards">;
 export type Column = Board["columns"][number];
@@ -52,9 +53,14 @@ export function startingBoard(): Pick<Board, "groups" | "columns" | "subColumns"
   };
 }
 
-/** A new column of a kind: a status column starts with Monday's three labels (not tied to the task's status). */
-export function newColumn(kind: Kind, name: string | undefined): Column {
+/** A new column of a kind: a status column starts with Monday's three labels (not tied to the task's status). `tied`:
+ *  the fields the board's columns are already tied to; a Person, Status, Date or Files column ties to its field when
+ *  none is. */
+const TIE: Partial<Record<Kind, NonNullable<Column["bind"]>>> = { people: "assignee", status: "status", date: "due", files: "files" };
+export function newColumn(kind: Kind, name: string | undefined, tied: Array<NonNullable<Column["bind"]>> = []): Column {
   const base: Column = { id: newId(), kind, name: tidy(name, 60) || defaultName(kind) };
+  const bind = TIE[kind];
+  if (bind && !tied.includes(bind)) return kind === "status" ? { ...base, bind, labels: statusLabels() } : { ...base, bind };
   if (kind === "status") return { ...base, labels: statusLabels().map((l) => ({ id: newId(), name: l.name, color: l.color })) };
   if (kind === "dropdown") return { ...base, labels: [] };
   return base;
@@ -109,7 +115,8 @@ export function cleanCell(col: Column, value: unknown, team: Map<string, string>
         const email = typeof p === "string" ? p : typeof p === "object" && p && typeof (p as Person).email === "string" ? (p as Person).email : "";
         const key = email.trim().toLowerCase();
         if (!team.has(key)) throw new ConvexError("Pick people from the team.");
-        if (!out.some((x) => x.email === key)) out.push({ email: key, name: team.get(key) });
+        const name = team.get(key);
+        if (!out.some((x) => x.email === key)) out.push({ email: key, ...(name ? { name } : {}) });
       }
       return out.length ? out : undefined;
     }
@@ -186,5 +193,6 @@ export async function filesColumnOf(ctx: Ctx, t: Doc<"tasks">, column: string): 
 /** A deleted project takes its board and the board's Activity with it (its tasks stay, as before). */
 export async function dropBoardOf(ctx: MutationCtx, projectId: Id<"projects">) {
   for (const b of await ctx.db.query("boards").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) await ctx.db.delete(b._id);
-  for (const e of await ctx.db.query("boardEvents").withIndex("by_project_at", (q) => q.eq("projectId", projectId)).take(4000)) await ctx.db.delete(e._id);
+  // review L6: its Activity a page at a time, however long it is
+  if (await ctx.db.query("boardEvents").withIndex("by_project_at", (q) => q.eq("projectId", projectId)).first()) await ctx.scheduler.runAfter(0, internal.boards.dropEvents, { projectId });
 }

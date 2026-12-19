@@ -11,12 +11,13 @@
 //   - Activity: a log of what changed on the board. Export: the board as rows for a spreadsheet.
 // Who: the owner and team members with the Projects switch (like Tasks). Clients and vendors never read any of it.
 import { v, ConvexError } from "convex/values";
-import { mutation, query } from "./lib/functions";
+import { internalMutation, mutation, query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
+import { internal } from "./_generated/api";
 import { NEEDS_SOMEONE, nextOrder, setStatus } from "./work";
 import {
   HEX, MAX_COLUMNS, MAX_GROUPS, MAX_ITEMS, MAX_SUBS, COLORS, boardOf, cleanCell, cleanLabels, newColumn, newId, shownCell,
@@ -71,26 +72,35 @@ async function ensureBoard(ctx: MutationCtx, projectId: Id<"projects">): Promise
   const id = await ctx.db.insert("boards", { projectId, ...startingBoard(), createdAt: now, updatedAt: now });
   return (await ctx.db.get(id))!;
 }
-/** The project's items: its top-level tasks (on the project itself or one of its shoot days), in order. */
-async function itemsOf(ctx: Ctx, p: Doc<"projects">): Promise<Task[]> {
-  const shoots = new Set((await ctx.db.query("shoots").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()).map((s) => String(s._id)));
-  const direct = await ctx.db.query("tasks").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect();
-  const viaShoot = shoots.size ? (await ctx.db.query("tasks").collect()).filter((t) => !t.projectId && t.shootId && shoots.has(String(t.shootId))) : [];
-  return [...direct, ...viaShoot].filter((t) => !t.parentId).sort((a, b) => a.order - b.order);
+/** The project's tasks, read by index (review M4): its items (top-level tasks on the project itself or one of its shoot
+ *  days), in order, and each item's sub-items (subtasks carry their parent's project or shoot day). */
+type Loaded = { items: Task[]; subs: Map<string, Task[]> };
+async function loadProject(ctx: Ctx, p: Doc<"projects">): Promise<Loaded> {
+  const all = await ctx.db.query("tasks").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect();
+  for (const s of await ctx.db.query("shoots").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())
+    for (const t of await ctx.db.query("tasks").withIndex("by_shoot", (q) => q.eq("shootId", s._id)).collect()) if (!t.projectId) all.push(t);
+  const items = all.filter((t) => !t.parentId).sort((a, b) => a.order - b.order);
+  const ids = new Set(items.map((t) => String(t._id)));
+  const subs = new Map<string, Task[]>();
+  for (const t of all) if (t.parentId && ids.has(String(t.parentId))) { const k = String(t.parentId); subs.set(k, [...(subs.get(k) ?? []), t]); }
+  for (const xs of subs.values()) xs.sort((a, b) => a.order - b.order);
+  return { items, subs };
 }
+const itemsOf = async (ctx: Ctx, p: Doc<"projects">) => (await loadProject(ctx, p)).items;
 const subsOf = async (ctx: Ctx, t: Task) => (await ctx.db.query("tasks").withIndex("by_parent", (q) => q.eq("parentId", t._id)).collect()).sort((a, b) => a.order - b.order);
 const groupOf = (shape: Shape, t: Task) => (t.groupId && shape.groups.some((g) => g.id === t.groupId) ? t.groupId : shape.groups[0]?.id ?? null);
 
-/** The owner and the team (who a Person cell may name), with the caller always in it. */
+/** The owner and the team (who a Person cell may name), with the caller always in it. A name only where they have one
+ *  (review M1: an email never stands in for a name on anything kept). */
 async function teamOf(ctx: Ctx, me: { email: string; name?: string | null }): Promise<Map<string, string>> {
-  const out = new Map<string, string>([[me.email.toLowerCase(), who(me)]]);
+  const out = new Map<string, string>([[me.email.toLowerCase(), me.name?.trim() ?? ""]]);
   const biz = businessInScope(ctx);
   if (!biz) return out;
-  for (const m of await ctx.db.query("memberships").collect()) {
-    if (m.revokedAt || (m.role !== "owner" && m.role !== "team") || m.businessId !== biz) continue;
+  for (const m of await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()) {
+    if (m.revokedAt || (m.role !== "owner" && m.role !== "team")) continue;
     const u = m.userId ? await ctx.db.get(m.userId) : null;
     const email = m.email.toLowerCase();
-    if (!out.has(email)) out.set(email, u?.name?.trim() || m.email);
+    if (!out.has(email)) out.set(email, u?.name?.trim() ?? "");
   }
   return out;
 }
@@ -117,19 +127,24 @@ function cellsOut(cols: Column[], t: Task): Record<string, unknown> {
   }
   return out;
 }
-const countUpdates = async (ctx: Ctx, t: Task) => (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).collect()).length;
+/** Updates on a task: kept on it (work.comment); a task from before that has them counted, within a budget per read
+ *  (review M5): past it, null (the app shows the Updates button without a number). */
+type Budget = { left: number };
+async function countUpdates(ctx: Ctx, t: Task, budget: Budget): Promise<number | null> {
+  if (t.commentCount !== undefined) return t.commentCount;
+  if (budget.left <= 0) return null;
+  budget.left--;
+  return (await ctx.db.query("taskComments").withIndex("by_task", (q) => q.eq("taskId", t._id)).take(501)).length;
+}
 
 type ItemOut = {
-  _id: Id<"tasks">; name: string; status: Task["status"]; done: boolean; order: number; updates: number; files: number; cells: Record<string, unknown>;
+  _id: Id<"tasks">; name: string; status: Task["status"]; done: boolean; order: number; updates: number | null; files: number; cells: Record<string, unknown>;
   groupId?: string | null; subCount?: number; subsDone?: number; subs?: ItemOut[];
 };
-async function itemOut(ctx: Ctx, shape: Shape, t: Task, withSubs: boolean): Promise<ItemOut> {
-  const base = { _id: t._id, name: t.title, status: t.status, done: t.status === "done", order: t.order, updates: await countUpdates(ctx, t), files: (t.attachments ?? []).length };
-  if (!withSubs) return { ...base, cells: cellsOut(shape.subColumns, t) };
-  const subs = await subsOf(ctx, t);
-  const shown: ItemOut[] = [];
-  for (const s of subs.slice(0, MAX_SUBS)) shown.push(await itemOut(ctx, shape, s, false));
-  return { ...base, groupId: groupOf(shape, t), cells: cellsOut(shape.columns, t), subCount: subs.length, subsDone: subs.filter((s) => s.status === "done").length, subs: shown };
+function itemOut(shape: Shape, t: Task, updates: number | null, subs?: { all: Task[]; shown: ItemOut[] }): ItemOut {
+  const base = { _id: t._id, name: t.title, status: t.status, done: t.status === "done", order: t.order, updates, files: (t.attachments ?? []).length };
+  if (!subs) return { ...base, cells: cellsOut(shape.subColumns, t) };
+  return { ...base, groupId: groupOf(shape, t), cells: cellsOut(shape.columns, t), subCount: subs.all.length, subsDone: subs.all.filter((x) => x.status === "done").length, subs: subs.shown };
 }
 
 // ---------- reading ----------
@@ -144,9 +159,15 @@ export const get = query({
     const p = id ? await ctx.db.get(id) : null;
     if (!p) return null;
     const { row, shape } = await shapeOf(ctx, p._id);
-    const all = await itemsOf(ctx, p);
-    const items = [];
-    for (const t of all.slice(0, MAX_ITEMS)) items.push(await itemOut(ctx, shape, t, true));
+    const { items: all, subs } = await loadProject(ctx, p);
+    const budget: Budget = { left: 1500 };
+    const items: ItemOut[] = [];
+    for (const t of all.slice(0, MAX_ITEMS)) {
+      const mine = subs.get(String(t._id)) ?? [];
+      const shown: ItemOut[] = [];
+      for (const x of mine.slice(0, MAX_SUBS)) shown.push(itemOut(shape, x, await countUpdates(ctx, x, budget)));
+      items.push(itemOut(shape, t, await countUpdates(ctx, t, budget), { all: mine, shown }));
+    }
     return { projectId: p._id, project: label(p), saved: !!row, groups: shape.groups, columns: shape.columns, subColumns: shape.subColumns, items, more: all.length > MAX_ITEMS };
   },
 });
@@ -170,7 +191,7 @@ export const item = query({
     return {
       _id: t._id, name: t.title, status: t.status, done: t.status === "done", sub: !!t.parentId,
       breadcrumb: { project: { _id: p._id, name: label(p) }, group: g, parent: parent ? { _id: parent._id, name: parent.title } : null },
-      columns: cols, cells: cellsOut(cols, t), updates: await countUpdates(ctx, t), files: (t.attachments ?? []).length,
+      columns: cols, cells: cellsOut(cols, t), updates: await countUpdates(ctx, t, { left: 1 }), files: (t.attachments ?? []).length,
     };
   },
 });
@@ -180,7 +201,7 @@ export const people = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireAll(ctx, PERM);
-    return [...(await teamOf(ctx, me)).entries()].map(([email, name]) => ({ email, name })).sort((x, y) => x.name.localeCompare(y.name));
+    return [...(await teamOf(ctx, me)).entries()].map(([email, name]) => ({ email, name: name || email })).sort((x, y) => x.name.localeCompare(y.name));
   },
 });
 
@@ -208,37 +229,46 @@ export const exportRows = query({
     const p = await projectOf(ctx, a.projectId);
     const { shape } = await shapeOf(ctx, p._id);
     const cols = shape.columns.filter((c) => !c.hidden), subCols = shape.subColumns.filter((c) => !c.hidden);
-    const header = ["Group", "Name", "Sub-item of", ...cols.map((c) => c.name)];
-    const subHeader = subCols.map((c) => c.name).filter((n) => !header.includes(n));
-    const head = [...header, ...subHeader];
-    const at = (name: string) => head.indexOf(name);
+    // review L3: by column, not by name (a column may be called "Name", two may share a name). A tied sub-item column
+    // shares the item column tied to the same field (Owner with Person).
+    const keys: Array<{ key: string; name: string }> = [{ key: "g", name: "Group" }, { key: "n", name: "Name" }, { key: "p", name: "Sub-item of" }];
+    for (const c of cols) keys.push({ key: `i:${c.id}`, name: c.name });
+    const subKey = (c: Column) => { const twin = c.bind ? cols.find((x) => x.bind === c.bind) : undefined; return twin ? `i:${twin.id}` : `s:${c.id}`; };
+    for (const c of subCols) if (!keys.some((k) => k.key === subKey(c))) keys.push({ key: subKey(c), name: c.name });
+    const at = (key: string) => keys.findIndex((k) => k.key === key);
     const rows: string[][] = [];
     const groupName = (gid: string | null) => shape.groups.find((g) => g.id === gid)?.name ?? "";
-    for (const t of (await itemsOf(ctx, p)).slice(0, MAX_ITEMS)) {
-      const r = head.map(() => "");
+    const { items, subs } = await loadProject(ctx, p);
+    for (const t of items.slice(0, MAX_ITEMS)) {
+      const r = keys.map(() => "");
       r[0] = groupName(groupOf(shape, t)); r[1] = t.title;
       const cells = cellsOut(shape.columns, t);
-      for (const c of cols) r[at(c.name)] = text(c, cells[c.id]);
-      rows.push(r);
-      for (const s of (await subsOf(ctx, t)).slice(0, MAX_SUBS)) {
-        const sr = head.map(() => "");
-        sr[0] = r[0]; sr[1] = s.title; sr[2] = t.title;
-        const sc = cellsOut(shape.subColumns, s);
-        for (const c of subCols) sr[at(c.name)] = text(c, sc[c.id]);
-        rows.push(sr);
+      for (const c of cols) r[at(`i:${c.id}`)] = text(c, cells[c.id], true);
+      rows.push(r.map(safeCell));
+      for (const s2 of (subs.get(String(t._id)) ?? []).slice(0, MAX_SUBS)) {
+        const sr = keys.map(() => "");
+        sr[0] = r[0]; sr[1] = s2.title; sr[2] = t.title;
+        const sc = cellsOut(shape.subColumns, s2);
+        for (const c of subCols) sr[at(subKey(c))] = text(c, sc[c.id], true);
+        rows.push(sr.map(safeCell));
       }
     }
+    const head = keys.map((k) => k.name);
     return { name: label(p), header: head, rows };
   },
 });
 
-/** A cell in words (the Activity log and the export). */
-function text(c: Column, val: unknown): string {
+/** A spreadsheet won't take a value as a formula (one starting =, +, - or @ is kept as text). */
+const safeCell = (x: string) => (/^[=+\-@\t\r]/.test(x) ? `'${x}` : x);
+
+/** A cell in words: the export (`emails`: a person with no name shows as their email) and the Activity log (no email
+ *  is ever kept there: a person with no name is "a team member"). */
+function text(c: Column, val: unknown, emails = false): string {
   if (val === null || val === undefined) return "";
   switch (c.kind) {
     case "status": return c.labels?.find((l) => l.id === val)?.name ?? "";
     case "dropdown": return (val as string[]).map((id) => c.labels?.find((l) => l.id === id)?.name ?? "").filter(Boolean).join(", ");
-    case "people": return (val as Person[]).map((x) => x.name || x.email).join(", ");
+    case "people": return (val as Person[]).map((x) => x.name || (emails ? x.email : "a team member")).join(", ");
     case "timeline": { const t = val as Timeline; return t.milestone ? t.from : `${t.from} to ${t.to}`; }
     case "tags": return (val as string[]).join(", ");
     case "checkbox": return val ? "Yes" : "";
@@ -342,7 +372,9 @@ export const addColumn = mutation({
     const b = await ensureBoard(ctx, p._id);
     const cols = b[setKey(a.sub)];
     if (cols.length >= MAX_COLUMNS) throw new ConvexError(`Up to ${MAX_COLUMNS} columns.`);
-    const c = newColumn(a.kind, a.name);
+    // Review L2: a Person, Status, Date or Files column added to a board that has none tied to the task's own field
+    // (it was deleted) is tied again, so the board and Tasks agree once more.
+    const c = newColumn(a.kind, a.name, cols.map((x) => x.bind).filter((x): x is NonNullable<Column["bind"]> => !!x));
     const i = a.after ? cols.findIndex((x) => x.id === a.after) : -1;
     const next = i < 0 ? [...cols, c] : [...cols.slice(0, i + 1), c, ...cols.slice(i + 1)];
     await ctx.db.patch(b._id, { [setKey(a.sub)]: next, updatedAt: Date.now() });
@@ -388,8 +420,9 @@ export const moveColumn = mutation({
   },
 });
 
-/** Delete a column and what's in it. A column tied to the task's own field only leaves the board: the task keeps who
- *  it's given to, its status, date and files. Files in a Files column of its own go back to the item's main files. */
+/** Delete a column. What was in it no longer shows. A column tied to the task's own field only leaves the board: the
+ *  task keeps who it's given to, its status, date and files (adding that kind of column again ties it back). Files in a
+ *  Files column of its own show in the item's main Files. */
 export const removeColumn = mutation({
   args: { projectId: v.string(), sub: v.optional(v.boolean()), columnId: v.string() },
   handler: async (ctx, a) => {
@@ -400,14 +433,8 @@ export const removeColumn = mutation({
     const c = cols.find((x) => x.id === a.columnId);
     if (!c) return null;
     await ctx.db.patch(b._id, { [setKey(a.sub)]: cols.filter((x) => x.id !== c.id), updatedAt: Date.now() });
-    const items = await itemsOf(ctx, p);
-    const tasks = a.sub ? (await Promise.all(items.map((t) => subsOf(ctx, t)))).flat() : items;
-    for (const t of tasks) {
-      const patch: Partial<Task> = {};
-      if (t.cells && c.id in t.cells) { const { [c.id]: _gone, ...rest } = t.cells; void _gone; patch.cells = Object.keys(rest).length ? rest : undefined; }
-      if (c.kind === "files" && (t.attachments ?? []).some((f) => f.column === c.id)) patch.attachments = (t.attachments ?? []).map((f) => (f.column === c.id ? { ...f, column: undefined } : f));
-      if (Object.keys(patch).length) await ctx.db.patch(t._id, patch);
-    }
+    // Review L1: nothing is rewritten on every task. A gone column's cells are no longer read (and go the next time the
+    // task's cells are saved); files that were in it show in the main Files.
     await log(ctx, p._id, me, `deleted the column ${c.name}${a.sub ? " (sub-items)" : ""}`);
     return null;
   },
@@ -516,6 +543,17 @@ export const setCell = mutation({
     }
     const after = text(c, cellsOut(cols, (await ctx.db.get(t._id))!)[c.id]);
     if (after !== before) await log(ctx, p._id, me, `${t.title}: ${c.name} ${after ? `set to ${after.slice(0, 80)}` : "cleared"}`, t._id);
+    return null;
+  },
+});
+
+/** A deleted project's board Activity, a page at a time (lib/board dropBoardOf starts it). */
+export const dropEvents = internalMutation({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const rows = await ctx.db.query("boardEvents").withIndex("by_project_at", (q) => q.eq("projectId", projectId)).take(2000);
+    for (const e of rows) await ctx.db.delete(e._id);
+    if (rows.length === 2000) await ctx.scheduler.runAfter(0, internal.boards.dropEvents, { projectId });
     return null;
   },
 });

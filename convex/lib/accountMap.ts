@@ -122,7 +122,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
-  boardEvents: { action: "rename", why: "a project board's Activity lines (their name on them becomes the former team member's; their email goes)" },
+  boardEvents: { action: "unlink", why: "a project board's Activity lines: the business's own record (names stay, like the audit log); their email goes" },
   taskTemplates: { action: "keep", why: "a template's name" },
   brandKits: { action: "keep", why: "a brand kit's name" },
   packLists: { action: "keep", why: "a kit list's name" },
