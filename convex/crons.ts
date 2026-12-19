@@ -31,6 +31,8 @@ if (isDemoDeployment()) {
   // D248 (Dec 8): task reminders, to the person the task is given to (bell and email), when their time comes.
   // In the live branch only (D218): the demo deployment emails nobody.
   crons.interval("task reminders", { minutes: 5 }, internal.taskReminders.runDue, {});
+  // C-051: completed to-do lists are deleted for good 30 days after they were checked off.
+  crons.daily("archived to-do lists", { hourUTC: 9, minuteUTC: 20 }, internal.lists.sweepArchived, {});
   // Dec 16 (site watch): a transcript job that was killed (out of memory or time) is tried again, then marked failed.
   crons.interval("transcripts that stopped", { minutes: 15 }, internal.transcripts.sweepStuck, {});
   // Phase 5c (Nov 3, D128): Site watch's own daily look (8 am Central in winter). The agent runs its own schedule too.

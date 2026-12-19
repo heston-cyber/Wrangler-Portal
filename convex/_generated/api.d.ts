@@ -77,6 +77,7 @@ import type * as releases from "../releases.js";
 import type * as places from "../places.js";
 import type * as creative from "../creative.js";
 import type * as canvas from "../canvas.js";
+import type * as lists from "../lists.js";
 import type * as work from "../work.js";
 import type * as delivery from "../delivery.js";
 import type * as demo from "../demo.js";
@@ -197,6 +198,7 @@ import type * as lib_functions from "../lib/functions.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
 import type * as lib_links from "../lib/links.js";
 import type * as lib_tasks from "../lib/tasks.js";
+import type * as lib_todo from "../lib/todo.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
 
 import type {
@@ -275,6 +277,7 @@ declare const fullApi: ApiFromModules<{
   places: typeof places;
   creative: typeof creative;
   canvas: typeof canvas;
+  lists: typeof lists;
   work: typeof work;
   delivery: typeof delivery;
   demo: typeof demo;
@@ -369,6 +372,7 @@ declare const fullApi: ApiFromModules<{
   "lib/tenancy": typeof lib_tenancy;
   "lib/links": typeof lib_links;
   "lib/tasks": typeof lib_tasks;
+  "lib/todo": typeof lib_todo;
   "lib/fileOwners": typeof lib_fileOwners;
   users: typeof users;
   views: typeof views;

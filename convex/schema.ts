@@ -2004,11 +2004,39 @@ export default defineSchema({
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
-    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()) })), // due: D248 "Add a date" (YYYY-MM-DD)
+    // due: D248 "Add a date" (YYYY-MM-DD). C-051..C-053 (Dec 19, the Manager round): a time, a note, flag, urgent, tags,
+    // a section (groceries and New section), and when it was done (the Completed smart list).
+    items: v.array(v.object({ id: v.string(), text: v.string(), done: v.boolean(), due: v.optional(v.string()),
+      time: v.optional(v.string()), note: v.optional(v.string()), flagged: v.optional(v.boolean()), urgent: v.optional(v.boolean()),
+      tags: v.optional(v.array(v.string())), section: v.optional(v.string()), doneAt: v.optional(v.number()) })),
     clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), shootId: v.optional(v.id("shoots")), dealId: v.optional(v.id("deals")),
+    // C-056: a list inside a task (a checklist for that task).
+    taskId: v.optional(v.id("tasks")),
+    // C-052: its look and kind. color 0-11 (the list's own pick), icon a name from the portal's icon set or one emoji.
+    color: v.optional(v.number()), icon: v.optional(v.string()),
+    type: v.optional(v.union(v.literal("standard"), v.literal("groceries"), v.literal("smart"))),
+    rules: v.optional(v.object({ due: v.optional(v.union(v.literal("today"), v.literal("scheduled"), v.literal("overdue"))), flagged: v.optional(v.boolean()), urgent: v.optional(v.boolean()), tags: v.optional(v.array(v.string())) })),
+    sections: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
+    showCompleted: v.optional(v.boolean()),
+    order: v.optional(v.number()),
+    // C-051: checked off as a whole: archived (Completed) and deleted for good 30 days later unless restored.
+    completedAt: v.optional(v.number()),
+    createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]),
+  }).index("by_project", ["projectId"]).index("by_task", ["taskId"]).index("by_completed", ["completedAt"]),
+  // C-052: list templates ("New List" › Templates; "Save as template" in a list's menu).
+  listTemplates: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    name: v.string(),
+    color: v.optional(v.number()), icon: v.optional(v.string()),
+    type: v.union(v.literal("standard"), v.literal("groceries"), v.literal("smart")),
+    rules: v.optional(v.object({ due: v.optional(v.union(v.literal("today"), v.literal("scheduled"), v.literal("overdue"))), flagged: v.optional(v.boolean()), urgent: v.optional(v.boolean()), tags: v.optional(v.array(v.string())) })),
+    sections: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
+    items: v.array(v.object({ text: v.string(), note: v.optional(v.string()), section: v.optional(v.string()) })),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }),
   taskTemplates: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

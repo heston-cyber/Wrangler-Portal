@@ -217,6 +217,11 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "briefs.saveSettings": PROJECTS,
     "briefs.resetSettings": PROJECTS,
     "briefs.forProject": PROJECTS,
+    // C-051..C-056 (Dec 19): the app's to-do lists, the same rows and switch as the website's To-do lists (work.lists)
+    "lists.mine": PROJECTS, "lists.get": PROJECTS, "lists.smart": PROJECTS, "lists.forTask": PROJECTS, "lists.templates": PROJECTS,
+    "lists.create": PROJECTS, "lists.update": PROJECTS, "lists.complete": PROJECTS, "lists.restore": PROJECTS, "lists.remove": PROJECTS,
+    "lists.saveTemplate": PROJECTS, "lists.removeTemplate": PROJECTS, "lists.addItem": PROJECTS, "lists.updateItem": PROJECTS,
+    "lists.completeItem": PROJECTS, "lists.reorderItems": PROJECTS, "lists.removeItem": PROJECTS, "lists.autoCategorize": PROJECTS,
     "briefs.send": PROJECTS,
     "briefs.create": PROJECTS,
     "briefs.sendDraft": PROJECTS,
