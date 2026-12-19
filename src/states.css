@@ -57,7 +57,7 @@
 .sw-banner > .wp-icon { flex: none; margin-top: 2px; }
 .sw-banner b { display: block; font-weight: 500; }
 .sw-banner p { margin: 2px 0 0; font-size: var(--fs-text-small); color: var(--text-secondary); overflow-wrap: anywhere; }
-.sw-banner.danger { background: rgba(255, 59, 48, .10); box-shadow: inset 0 0 0 1px rgba(255, 59, 48, .55); } .sw-banner.danger > .wp-icon { color: var(--text-danger, #ff6a5e); }
+.sw-banner.danger { background: rgba(225, 6, 0, .10); box-shadow: inset 0 0 0 1px rgba(225, 6, 0, .55); } .sw-banner.danger > .wp-icon { color: var(--text-danger, #ff6a5e); }
 .sw-banner.warning { background: rgba(245, 180, 0, .08); box-shadow: inset 0 0 0 1px rgba(245, 180, 0, .5); } .sw-banner.warning > .wp-icon { color: var(--text-warning, #f5b400); }
 .sw-banner.success { background: rgba(52, 199, 89, .08); box-shadow: inset 0 0 0 1px rgba(52, 199, 89, .5); } .sw-banner.success > .wp-icon { color: var(--text-success, #34c759); }
 .sw-banner.skeleton { min-height: 66px; }
