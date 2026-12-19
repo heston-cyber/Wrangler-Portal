@@ -551,6 +551,9 @@ function ClientShellIn({ me, overlay, children }: { me: MeRow; overlay: boolean;
 // fills the screen with the menu button (overlay). Owners and guests see the share page on its own, as before.
 function ShareForMember({ video, page }: { video: boolean; page: (inShell: boolean) => React.ReactNode }) {
   const me = useQuery(api.users.me);
+  // Signed in on a share link: this browser says which device it is too (security review, Dec 17: else the owner is told
+  // of a sign-in that "didn't say which device").
+  useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null);
   if (me === undefined) return <Loading />;
   if (me && !me.allowed && me.role === "client") return <ClientShell me={me} overlay={video}>{page(true)}</ClientShell>;
   // On the vendor side with a client side too: offer the switch rather than a sign-in or "not allowed" (review, Nov 2).

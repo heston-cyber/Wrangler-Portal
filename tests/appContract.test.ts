@@ -11,6 +11,12 @@ type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
 const SHARE: Arg = { type: "share", optional: true };
 
+/** What the app's owner Search sheet reads from library.overview (Dec 19, app thread). */
+export const OWNER_SEARCH_FIELDS = {
+  projects: ["_id", "name", "jobNumber", "client", "updatedAt", "videoCount"],
+  videos: ["_id", "title", "projectId", "updatedAt", "lastOpenedAt"],
+};
+
 export const APP_CONTRACT: Record<string, Fn> = {
   // N1 (apps repo mobile/src/portal/api.ts, checked at portal 496e124)
   "users:me": { kind: "query", args: {} },
@@ -19,8 +25,23 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "library:video": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
   "approvals:approve": { kind: "mutation", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "approvals:forVideo": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },
-  "security:seenDevice": { kind: "mutation", args: { deviceKey: { type: "string" }, label: { type: "string" } } },
+  "security:seenDevice": { kind: "mutation", args: { deviceKey: { type: "string" }, label: { type: "string" }, app: { type: "boolean", optional: true } } },
   "handBack:unlockWithPin": { kind: "mutation", args: { pin: { type: "string" } } },
+  "inbox:unreadCount": { kind: "query", args: {} },
+  "bell:unread": { kind: "query", args: {} },
+  "messages:mine": { kind: "query", args: {} },
+  "messages:clientThreadPage": { kind: "query", args: { threadId: { type: "string" }, before: { type: "number", optional: true } } },
+  "messages:clientSend": { kind: "mutation", args: { threadId: { type: "id:msgThreads", optional: true }, projectId: { type: "id:projects", optional: true }, text: { type: "string" } } },
+  "messages:read": { kind: "mutation", args: { threadId: { type: "id:msgThreads" } } },
+  "messages:threads": { kind: "query", args: { q: { type: "string", optional: true } } },
+  "messages:thread": { kind: "query", args: { threadId: { type: "string" }, before: { type: "number", optional: true } } },
+  "messages:send": { kind: "mutation", args: { threadId: { type: "id:msgThreads" }, text: { type: "string" } } },
+  "delivery:forClient": { kind: "query", args: {} },
+  "delivery:assetUrl": { kind: "action", args: { assetId: { type: "id:deliveryAssets" }, token: { type: "string", optional: true } } },
+  "delivery:downloaded": { kind: "mutation", args: { assetId: { type: "id:deliveryAssets" }, token: { type: "string", optional: true } } },
+  "work:mine": { kind: "query", args: {} },
+  "work:done": { kind: "mutation", args: { taskId: { type: "string" }, done: { type: "boolean" } } },
+  "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } },
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE } },
   // N2: opening a portal page inside the app (appHandoff.ts); the server ties the page to the app when the code is used.
@@ -37,6 +58,8 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "projects:mine": { kind: "query", args: {} },
   "invoicePay:mine": { kind: "query", args: {} },
   "documents:mine": { kind: "query", args: {} },
+  // Dec 19 (app thread): the owner's Search sheet. Its fields are checked below (OWNER_SEARCH_FIELDS).
+  "library:overview": { kind: "query", args: {} },
   "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
   "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },
   "security:signInLocked": { kind: "mutation", args: { email: { type: "string" } } },
@@ -98,6 +121,18 @@ describe("app contract", () => {
     });
   }
 
+  test("library.overview still returns the fields the app's Search sheet reads", async () => {
+    const { world } = await import("./payHarness");
+    const w = await world();
+    await w.t.run(async (ctx) => { await ctx.db.insert("videos", { businessId: w.A, projectId: w.p, title: "Cut", createdAt: 0, updatedAt: 0 } as never); });
+    const { anyApi } = await import("convex/server");
+    const r = await w.heston.query(anyApi.library.overview, {}) as { projects: Record<string, unknown>[]; videos: Record<string, unknown>[] };
+    expect(r.projects.length).toBeGreaterThan(0);
+    expect(r.videos.length).toBeGreaterThan(0);
+    for (const p of r.projects) for (const k of OWNER_SEARCH_FIELDS.projects) expect(p, `library.overview projects lost "${k}"`).toHaveProperty(k);
+    for (const v of r.videos) for (const k of OWNER_SEARCH_FIELDS.videos) expect(v, `library.overview videos lost "${k}"`).toHaveProperty(k);
+  });
+
   test("appConfig.versions: 1.0.0 until set; a bad value is ignored", async () => {
     const f = (await load("appConfig:versions")) as unknown as { _handler: (ctx: unknown, a: unknown) => Promise<unknown> };
     expect(await f._handler({}, {})).toEqual({ ios: { minimum: "1.0.0", latest: "1.0.0" }, mac: { minimum: "1.0.0", latest: "1.0.0" } });
@@ -114,6 +149,17 @@ describe("app contract", () => {
     expect(f.webcredentials.apps).toEqual(["ABCDE12345.com.hillcreative.portal"]);
     expect(f.applinks.details[0].appIDs).toEqual(["ABCDE12345.com.hillcreative.portal"]);
     expect(f.applinks.details[0].components.map((c: Record<string, string>) => c["/"])).toContain("/review/*");
+  });
+
+  test("Apple's link file names Hill Creative's app (Team ID ZR34ZYGB83, Dec 18) with the share and review links", async () => {
+    const { APPLE_TEAM_ID, appleLinkFile } = await import("../scripts/appleLinks");
+    const f = JSON.parse(appleLinkFile(APPLE_TEAM_ID)!);
+    expect(f.applinks.details[0].appIDs).toEqual(["ZR34ZYGB83.com.hillcreative.portal"]);
+    expect(f.webcredentials.apps).toEqual(["ZR34ZYGB83.com.hillcreative.portal"]);
+    const paths = f.applinks.details[0].components.map((c: Record<string, string>) => c["/"]);
+    for (const p of ["/s/*", "/review/*", "/inbox", "/sign/*"]) expect(paths).toContain(p);
+    // The page an app opens for itself is never a link back into the app.
+    expect(paths.some((p: string) => p.startsWith("/app-handoff"))).toBe(false);
   });
 
   test("the test itself notices a break", async () => {

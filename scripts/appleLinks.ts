@@ -1,8 +1,10 @@
 // App build N2 (Dec 17): Apple's link file, so portal links open in the iPhone app (applinks) and the app can use the
 // site's passkeys and saved passwords (webcredentials). Served at /.well-known/apple-app-site-association (no extension,
-// application/json, no redirect). The app id needs the Team ID from Heston's Apple membership: the build writes the file
-// only when APPLE_TEAM_ID (a GitHub variable) is set, and leaves it out until then.
+// application/json, no redirect). The app id needs the Team ID from Heston's Apple membership.
+// Dec 18: membership active (Hill Creative LLC). The Team ID is public (Apple reads it from this very file), so it lives
+// here; an APPLE_TEAM_ID GitHub variable, if one is ever set, takes its place.
 export const APP_BUNDLE = "com.hillcreative.portal";
+export const APPLE_TEAM_ID = "ZR34ZYGB83";
 /** Portal paths that open in the app when tapped in Mail, Messages or Safari. */
 export const APP_PATHS = ["/review/*", "/s/*", "/inbox", "/inbox/*", "/messages", "/messages/*", "/docs", "/docs/*", "/sign/*", "/payments/*"];
 

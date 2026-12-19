@@ -4,12 +4,12 @@
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; ALLOWED_EMAILS is Heston's to update).
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
-import { endSessionFamily, familyOf } from "./lib/sessionLock";
+import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { sha256Hex } from "./lib/hash";
@@ -23,6 +23,9 @@ import { deliverOnce } from "./invoiceReminders";
 import { allowedEmails } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
+import { ROLE_NAMES } from "./lib/perms";
+import { defaultBusiness } from "./lib/business";
+import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -53,15 +56,51 @@ export const state = query({
   handler: async (ctx) => {
     const me = await whoAmI(ctx);
     const current = await getAuthSessionId(ctx);
+    const fam = current ? await familyOf(ctx, current) : null; // in an app's page, the app's row is this device
     const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
-    const devices = [];
+    const now = Date.now();
+    type Device = { sessionId: Id<"authSessions">; label: string; lastSeen: number; current: boolean; family?: true; unnamed?: true };
+    const devices: Device[] = [];
+    // The caller's own family (the app and the pages it opened) is this device: no Sign out on its rows (Fable L-D).
+    // From the app or a browser itself, its pages keep their Sign out (the server allows it; Fable re-check M-1).
+    const mineFam = new Set<string>(fam?.isPage ? fam.members : []);
+    // In a page, the app's row is "This device" only when the page has no row of its own (Fable review L3).
+    const pageHasRow = !!current && rows.some((r) => r.sessionId === current);
+    const live = async (id: Id<"authSessions">) => { const x = await ctx.db.get(id); return x && x.userId === me.userId && x.expirationTime >= now ? x : null; };
+    const parentOf = new Map<string, Id<"authSessions">>();
+    // Newest ties first (Fable re-check L-3).
+    for (const h of await ctx.db.query("appHandoffs").withIndex("by_user", (q) => q.eq("userId", me.userId)).order("desc").take(2000)) if (h.childSessionId && !parentOf.has(h.childSessionId)) parentOf.set(h.childSessionId, h.parentSessionId);
     for (const r of rows.sort((a, b) => b.lastSeen - a.lastSeen)) {
-      if (!(await ctx.db.get(r.sessionId))) continue; // signed out or expired
-      devices.push({ sessionId: r.sessionId, label: r.label, lastSeen: r.lastSeen, current: r.sessionId === current });
+      if (!(await live(r.sessionId))) continue; // signed out or expired (Fable L-B)
+      const rp = parentOf.get(r.sessionId);
+      if (rp && !(await live(rp))) continue; // a page whose app or browser has ended no longer answers (Fable re-check L-2)
+      const isCurrent = r.sessionId === current || (!!fam?.isPage && !pageHasRow && r.sessionId === fam.root);
+      devices.push({ sessionId: r.sessionId, label: r.label, lastSeen: r.lastSeen, current: isCurrent, ...(mineFam.has(r.sessionId) ? { family: true as const } : {}) });
     }
+    // Fable review M1 (Dec 17): a sign-in that never said which device it is (a client that skips the check-in) is still
+    // listed, so it can be seen and signed out. A page of an app that is listed is that app, not a device of its own.
+    // Newest live sign-ins first, expired ones left out before the limit (Fable M-A); the login's page ties read once (L-C).
+    const listed = new Set<string>(rows.map((r) => r.sessionId));
+    const appRoots = new Set<string>(rows.filter((r) => r.app || r.deviceKey === `app:${r.sessionId}`).map((r) => r.sessionId));
+    const LIMIT = 200;
+    const sessions = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", me.userId)).order("desc")
+      .filter((q) => q.gte(q.field("expirationTime"), now)).take(LIMIT + 1);
+    let more = sessions.length > LIMIT;
+    for (const s of sessions.slice(0, LIMIT)) {
+      if (listed.has(s._id)) continue;
+      const parent = parentOf.get(s._id);
+      if (parent) {
+        if (appRoots.has(parent)) continue; // part of a listed app
+        if (!(await live(parent))) continue; // a page whose app or browser has ended: it no longer answers (Fable L-B)
+      }
+      // A browser that has only just signed in checks in within moments: don't flash it as unknown.
+      if (s._id === current && now - s._creationTime < 60_000) continue;
+      devices.push({ sessionId: s._id, label: "A sign-in that didn't say which device", lastSeen: s._creationTime, current: s._id === current, unnamed: true, ...(mineFam.has(s._id) ? { family: true as const } : {}) });
+    }
+    if (devices.length > LIMIT) { devices.length = LIMIT; more = true; }
     const pending = await ctx.db.query("emailChanges").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
     return {
-      email: me.email, passwordChangedAt: me.user.passwordChangedAt ?? me.user._creationTime, devices,
+      email: me.email, passwordChangedAt: me.user.passwordChangedAt ?? me.user._creationTime, devices, more,
       pending: pending && pending.until > Date.now() ? { newEmail: pending.newEmail, until: pending.until } : null,
     };
   },
@@ -82,8 +121,10 @@ export const changePassword = action({
     catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
     await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
     const sessionId = await getAuthSessionId(ctx);
-    // Fable re-check L2: changed in a page the app opened, the app and its pages stay signed in; every other device ends.
-    const keep = sessionId ? await ctx.runQuery(internal.security.familyMembers, { sessionId }) : [];
+    // Fable re-check L2: changed in a page the app opened, that page and the app stay signed in; every other device ends,
+    // the app's other pages too (Fable M-B: a page opened by someone else must not survive the change; the app opens a
+    // fresh page each time).
+    const keep = sessionId ? await ctx.runQuery(internal.security.keepOnChange, { sessionId }) : [];
     await invalidateSessions(ctx, { userId: me.userId, except: keep });
     const at = Date.now();
     await ctx.runMutation(internal.security.passwordChanged, { userId: me.userId, at });
@@ -205,7 +246,7 @@ export const confirmEmailChange = mutation({
     for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(m._id, { email: next });
     // 5e review M6: every other device is signed out (it signs in again with the new email).
     const here = await getAuthSessionId(ctx);
-    const keep = new Set<string>(here ? (await familyOf(ctx, here)).members : []); // Fable re-check L2: the caller's app and its pages
+    const keep = new Set<string>(here ? [here, (await familyOf(ctx, here)).root] : []); // the caller and its app (Fable M-B)
     for (const sess of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", me.userId)).collect()) {
       if (keep.has(sess._id)) continue;
       for (const t of await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", sess._id)).collect()) await ctx.db.delete(t._id);
@@ -280,8 +321,10 @@ export const nameOf = internalQuery({ args: { userId: v.id("users") }, handler: 
 
 /** The page tells the server which browser this session is (once per session). A browser not seen before for an owner or a team member sends email 47. */
 export const seenDevice = mutation({
-  args: { deviceKey: v.string(), label: v.string() },
-  handler: async (ctx, { deviceKey, label }) => {
+  // `app`: the iPhone or Mac app checking in from its own session (not a page it opened). Optional: older apps and the
+  // website don't send it.
+  args: { deviceKey: v.string(), label: v.string(), app: v.optional(v.boolean()) },
+  handler: async (ctx, { deviceKey, label, app }) => {
     const me = await whoAmI(ctx);
     const sessionId = await getAuthSessionId(ctx);
     if (!sessionId || !/^[A-Za-z0-9_-]{16,64}$/.test(deviceKey)) return null;
@@ -289,12 +332,141 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
-    if (here) { if (now - here.lastSeen > 60_000) await ctx.db.patch(here._id, { lastSeen: now }); return null; }
-    const known = mine.some((r) => r.deviceKey === deviceKey);
-    await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now });
-    if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
-    if (!known && mine.length > 0 && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
+    // The login has been seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
+    // Its sign-in's silent row is cleared only by the check-in that lists the session (below): a later page load would
+    // otherwise clear an older sign-in's row once this one's is gone (re-check N1). A listed session isn't told (L3).
+    if (!me.user.seenDeviceAt && mine.length > 0) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+    if (here) {
+      const patch: { lastSeen?: number; app?: true | undefined; label?: string; deviceKey?: string } = {};
+      if (now - here.lastSeen > 60_000) patch.lastSeen = now;
+      // A row already made as a browser's is never turned into the app's afterwards (Fable M-B: with a copied device key
+      // that hid the pages it opened). The app says so on its first check-in.
+      // A page checked in first and named the row after its browser: the app's own name and key take its place, once
+      // (Fable review L2: the phone is then known when it signs in again).
+      if (app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: true });
+      // A browser whose page checked in before it did: it says it isn't the app, so its row is a browser's again and its
+      // pages are announced (Fable re-check L-1). The apps always send the flag.
+      else if (!app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: undefined });
+      if (Object.keys(patch).length) await ctx.db.patch(here._id, patch);
+      return null;
+    }
+    // Dec 17 (app thread's Mac test; Fable review): each page the iPhone or Mac app opens is a new web session with a
+    // fresh browser. The app and its pages are one device, kept on one row anchored on the app's own session (key
+    // "app:<session>", which no browser can send: the key check above refuses ":"). The first page to check in records
+    // it, with the one "new sign-in" email and Activity line; later pages only refresh it. A "root" that already has an
+    // ordinary browser row isn't really an app, so its pages are announced as devices of their own, as before.
+    // Dec 17 (Mac test N7-T3): the app checks itself in when it opens (app: true), with its own key and name, before any
+    // page does. That row is the app's too: its pages only refresh it.
+    const fam = await familyOf(ctx, sessionId);
+    if (fam.isPage) {
+      const appKey = `app:${fam.root}`;
+      const rootRow = mine.find((r) => r.sessionId === fam.root);
+      if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
+      if (!rootRow) {
+        await clearSilent(ctx, me.userId, sessionId);
+        await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
+        const seen = mine.length > 0 || !!me.user.seenDeviceAt;
+        if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+        if (seen && (me.kind === "owner" || me.kind === "team")) {
+          await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+          await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
+        }
+        return null;
+      }
+    }
+    // A browser that keeps no storage has no key of its own to recognise it by (Fable review L4): never "known".
+    const known = !deviceKey.startsWith("nostorage") && mine.some((r) => r.deviceKey === deviceKey);
+    // Seen on a device before, for good (review M3): signing the listed devices out doesn't make the next one "first".
+    const seenBefore = mine.length > 0 || !!me.user.seenDeviceAt;
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+    // Rows of signed-out sessions are kept only to recognise a device when it signs in again: the new row now does that
+    // for this key, so older ones go, and so do signed-out rows with no key worth keeping (apps thread, Dec 17).
+    for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
+    await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
+    await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
+    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
+  },
+});
+// ---------- a sign-in that never says which device it is (Fable review M-C, Dec 17) ----------
+// Email 47 and the Activity line come from the browser checking in (seenDevice). A sign-in that skips that is still told.
+// Each sign-in writes a row as it happens (silentStart: auth.ts beforeSessionCreation; appHandoff.redeem for pages), and
+// its session's first check-in clears it (clearSilent). Two minutes on, silentClaim tells a row that is still there,
+// whether its session is still signed in or already ended (re-check M-A). Scheduled as a mutation, so a failed run is
+// tried again; one mail a run.
+export const SILENT_DEVICE = "One that didn't say which device it is";
+/** Where a login's Activity line goes, decided the way viewerOf decides owner and team (re-check H1: an owner's
+ *  membership may carry only the email). Null when the login isn't an owner or team member now. */
+async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: string; role?: string }) {
+  const email = (u.email ?? "").toLowerCase();
+  if (!email || u.role === "guest") return null;
+  const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
+  const owner = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (owner) return { businessId: owner.businessId, role: "Owner" };
+  if (allowedEmails().includes(email)) { const d = await defaultBusiness(ctx); return d ? { businessId: d._id, role: "Owner" } : null; }
+  const team = ms.filter((m) => !m.revokedAt && m.role === "team" && m.teamRole).sort((x, y) => x.createdAt - y.createdAt)[0];
+  if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
+  return null;
+}
+/** The session said which device it is: its sign-in's row is cleared. The row is the newest made before the session
+ *  (the sign-in writes it moments earlier, in the same transaction); rows are matched by creation order, not by clock
+ *  (re-check L1). Rows older than a few minutes are gone (silentClaim), so an old session finds nothing to clear. */
+async function clearSilent(ctx: MutationCtx, userId: Id<"users">, sessionId: Id<"authSessions">) {
+  const s = await ctx.db.get(sessionId);
+  if (!s) return;
+  const r = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).lte("_creationTime", s._creationTime)).order("desc").first();
+  if (r && !r.cleared && !r.told) await ctx.db.patch(r._id, { cleared: true, sessionId });
+}
+export const silentClaim = internalMutation({
+  args: { rowId: v.id("silentSignins") },
+  handler: async (ctx, { rowId }): Promise<null> => {
+    const r = await ctx.db.get(rowId);
+    if (!r) return null;
+    if (!r.cleared && !r.told) await tellSilent(ctx, r);
+    // Re-check L4/N4: a row lasts only until its own two-minute check.
+    await ctx.db.delete(r._id);
+    return null;
+  },
+});
+/** Writes the Activity line and (once per mail gap) the email for a sign-in that never said which device it is. */
+async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<boolean> {
+  const userId = r.userId;
+  const u = await ctx.db.get(userId);
+  if (!u || !u.email) return false;
+  const scope = await staffScope(ctx, u); // re-check M1: decided as viewerOf decides, not by users.role
+  if (!scope) return false; // clients, vendors, guests, removed team members: no email 47 either
+  const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  if (!u.seenDeviceAt && rows.length === 0) return false; // a first-ever sign-in isn't news (as in seenDevice)
+  // Its session: the first one made after the row and before the next sign-in's row (creation order, re-check L1).
+  const next = await ctx.db.query("silentSignins").withIndex("by_user", (q) => q.eq("userId", userId).gt("_creationTime", r._creationTime)).first();
+  const hi = Math.min(r._creationTime + 5_000, next ? next._creationTime : Infinity);
+  const sess = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).gte("_creationTime", r._creationTime).lt("_creationTime", hi)).take(1))[0];
+  if (sess && rows.some((x) => x.sessionId === sess._id)) return false; // it is listed after all (re-check L3)
+  if (sess && r.page) {
+    const f = await familyOf(ctx, sess._id);
+    if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return false;
+  }
+  if (r.page && !sess) return false; // a page that ended is its app's business
+  const now = Date.now();
+  const ended = !sess || sess.expirationTime < now;
+  const email = u.email.toLowerCase();
+  const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
+  await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+  // Re-check L2/N3: at most one email per ten minutes, counted from the last email sent (a fixed window, so a stream of
+  // sign-ins still mails every ten minutes). A live one is always mailed after an "already ended" one. Each sign-in
+  // keeps its Activity line.
+  const last = u.silentMail;
+  if (last && now - last.at < SILENT_MAIL_GAP_MS && (last.ended === false || ended)) return true;
+  await ctx.db.patch(userId, { silentMail: { at: now, ended } });
+  await ctx.scheduler.runAfter(0, internal.security.silentMail, { userId, to: u.email, name: (u.name as string | undefined) ?? null, at: r.since, ended, key: `silent-signin:${r._id}` });
+  return true;
+}
+export const silentMail = internalAction({
+  args: { userId: v.id("users"), to: v.string(), name: v.union(v.string(), v.null()), at: v.number(), ended: v.boolean(), key: v.string() },
+  handler: async (ctx, a): Promise<void> => {
+    const brand = await ctx.runQuery(internal.security.brand, {});
+    await deliverOnce(ctx, a.key, "new_device", a.to, newDeviceMail(brand, { name: a.name, when: when(a.at), device: SILENT_DEVICE, silent: a.ended ? "ended" : "live" }), brand.replyTo, null);
   },
 });
 export const deviceMail = internalAction({
@@ -311,16 +483,38 @@ export const signOutDevice = mutation({
   handler: async (ctx, { sessionId }) => {
     const me = await whoAmI(ctx);
     const row = await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).unique();
-    if (!row || row.userId !== me.userId) throw new ConvexError("That device isn't yours.");
-    if (sessionId === (await getAuthSessionId(ctx))) throw new ConvexError("Use Sign out for this device.");
     const sess = await ctx.db.get(sessionId);
-    // App build N2 (Fable review H2): the app's session takes the pages it opened with it (and the reverse).
-    if (sess && sess.userId === me.userId) await endSessionFamily(ctx, sessionId);
-    if (await ctx.db.get(row._id)) await ctx.db.delete(row._id);
+    // A device on the list, or (Fable review M1) a sign-in of this login that never said which device it is.
+    if (row ? row.userId !== me.userId : !sess || sess.userId !== me.userId) throw new ConvexError("That device isn't yours.");
+    const mineNow = await getAuthSessionId(ctx);
+    const target = await familyOf(ctx, sessionId);
+    if (sessionId === mineNow) throw new ConvexError("Use Sign out for this device.");
+    // A page this device opened can be signed out on its own (Fable review L3). The rest of this device's family (the app
+    // from one of its pages, or another of its pages) is this device: signing it out would end the caller with it.
+    const own = mineNow ? await familyOf(ctx, mineNow) : null;
+    const myPage = target.isPage && target.root === mineNow;
+    if (!myPage && own?.members.includes(sessionId)) throw new ConvexError("Use Sign out for this device.");
+    if (target.isPage) {
+      // A page with a row of its own is a device of its own (another browser's page): end only it, never the session that
+      // opened it (Fable review L3).
+      if (sess && sess.userId === me.userId) await endPage(ctx, sessionId);
+    } else if (sess && sess.userId === me.userId) {
+      // App build N2 (Fable review H2): the app's session takes the pages it opened with it.
+      await endSessionFamily(ctx, sessionId);
+    }
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() }); // re-check M-B
+    if (row && (await ctx.db.get(row._id))) await ctx.db.delete(row._id);
+    // Review M3: signing another device out is worth a line, so it can't go unseen.
+    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `signed out a device (${row?.label ?? "one that didn't say which it is"})`, where: "Settings › Security" });
     return { ok: true as const };
   },
 });
 
+/** What a password or email change keeps signed in: the caller's session and, in a page, the app that opened it. */
+export const keepOnChange = internalQuery({
+  args: { sessionId: v.id("authSessions") },
+  handler: async (ctx, { sessionId }) => [...new Set([sessionId, (await familyOf(ctx, sessionId)).root])],
+});
 /** The caller's session and the app family it belongs to (the app's own session and the pages it opened). */
 export const familyMembers = internalQuery({
   args: { sessionId: v.id("authSessions") },

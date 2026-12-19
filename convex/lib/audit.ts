@@ -6,6 +6,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { viewerOf } from "./access";
 import { ROLE_NAMES } from "./perms";
+import { familyOf } from "./sessionLock";
 
 export type AuditKind = "sent" | "signed" | "paid" | "deleted" | "settings" | "signin" | "team" | "export" | "moved" | "claude"; // claude: a change Claude made through the connector (Phase 8a)
 export type AuditEvent = { kind: AuditKind; text: string; where?: string; link?: string; by?: { name: string; role: string }; businessId?: Id<"businesses"> | null };
@@ -21,7 +22,11 @@ export async function audit(ctx: MutationCtx, e: AuditEvent) {
     else if (v.kind === "client" || v.kind === "vendor") { who = v.name; role = v.kind === "client" ? "Client" : "Vendor"; userId = v.userId; }
     else { who = "WranglerPortal"; role = "System"; }
     const sid = await getAuthSessionId(ctx).catch(() => null);
-    if (sid) device = (await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sid)).unique())?.label;
+    if (sid) {
+      const rowOf = async (id: Id<"authSessions">) => (await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", id)).unique())?.label;
+      // A page an app opened is recorded on the app's own row (security.seenDevice).
+      device = (await rowOf(sid)) ?? (await rowOf((await familyOf(ctx, sid)).root));
+    }
   }
   await ctx.db.insert("auditLog", {
     at: Date.now(), kind: e.kind, who: who ?? "Someone", role: role ?? "", text: e.text.slice(0, 200),

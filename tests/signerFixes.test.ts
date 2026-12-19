@@ -1,4 +1,5 @@
 // Final test (Oct 28): fixes found while Heston signed WS-00005 as two clients.
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { initialsOf } from "../src/modules/docs/lib/SignaturePad";
 import { isLightColour } from "../src/lib/theme";
@@ -20,5 +21,12 @@ describe("T-S6 signer page fixes", () => {
     expect(isLightColour("#0b0a0c")).toBe(false);
     expect(isLightColour("red")).toBe(false);
     expect(isLightColour(undefined)).toBe(false);
+  });
+
+  test("Dec 17: the adopted signature beside the signer's name is only inverted in dark mode (light mode showed it blank)", () => {
+    const css = readFileSync("src/portal.css", "utf8");
+    const plain = /^\.wsx-adopted img \{[^}]*\}/gm;
+    for (const rule of css.match(plain) ?? []) expect(rule).not.toMatch(/invert|mix-blend-mode/);
+    expect(css).toContain(':root[data-theme="dark"] .wsx-adopted img { filter: invert(1); mix-blend-mode: screen; }');
   });
 });

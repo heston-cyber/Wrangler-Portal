@@ -46,9 +46,15 @@ for (const host of hosts) {
     const body = await s.text();
     say(s.status === 200 && (body.match(/property="og:title"/g) || []).length === 1, `${host} a share link carries one og:title (${s.status})`);
   } else console.log(`skip ${host}: no share fixture, so the link-preview check did not run`);
+
+  // 6. Apple's link file (iPhone app, Dec 18): JSON, no redirect, naming the app.
+  const aasa = await get(`${base}/.well-known/apple-app-site-association`);
+  let ids = [];
+  try { ids = (await aasa.json()).applinks.details[0].appIDs; } catch { /* not JSON */ }
+  say(aasa.status === 200 && (aasa.headers.get("content-type") || "").includes("application/json") && ids.includes("ZR34ZYGB83.com.hillcreative.portal"), `${host} Apple's link file names the iPhone app (${aasa.status}, ${aasa.headers.get("content-type")})`);
 }
 
-// 6. The signing site answers from its own copy with its signing headers.
+// 7. The signing site answers from its own copy with its signing headers.
 const sign = await get("https://sign.wranglerportal.com/");
 say(sign.status === 200 && /frame-ancestors 'none'/.test(sign.headers.get("content-security-policy") || ""), `sign.wranglerportal.com / answers with frame-ancestors 'none' (${sign.status})`);
 
