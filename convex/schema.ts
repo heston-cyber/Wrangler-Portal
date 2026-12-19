@@ -1553,6 +1553,20 @@ export default defineSchema({
     disconnectedAt: v.optional(v.number()),
   }),
 
+  // C-047 (Dec 19): the business's Zoom account (Settings › Calendar), for Zoom meetings on events. One row a business.
+  // Zoom hands out a new refresh token with every refresh: refreshingUntil lets only one job refresh at a time.
+  zoomConnections: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    email: v.string(),
+    refreshToken: v.string(),
+    accessToken: v.optional(v.string()),
+    accessExpiresAt: v.optional(v.number()),
+    refreshingUntil: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    connectedAt: v.number(),
+    disconnectedAt: v.optional(v.number()),
+  }),
+
   // Phase 5b step 5 (Nov 3, D143): Google Calendar events kept in step with the portal. kind "google": an event on a
   // shown Google Calendar (made in Google or in the portal); kind "date": a project's edit date the portal wrote to
   // Google as an all-day event (portal → Google only). Shoots aren't rows here: they stay on `shoots` (calendarEvent).
@@ -1587,6 +1601,21 @@ export default defineSchema({
     dateKey: v.optional(v.string()),          // kind "date": which of the project's dates
     sig: v.optional(v.string()),              // kind "date": what was written ("" after a change in Google: write it again)
     seen: v.optional(v.number()),             // the full sync that last saw it
+    // C-047 (Dec 19): video conferencing. conf: what the portal asked for (Google Meet, or a Zoom meeting); confDirty: it
+    // changed, send it with the next write. meet: the Meet link Google made (also read from events made in Google).
+    // zoom: the Zoom meeting made for it (deleted with the event, moved with it).
+    conf: v.optional(v.union(v.literal("meet"), v.literal("zoom"))),
+    confDirty: v.optional(v.boolean()),
+    meet: v.optional(v.string()),
+    zoom: v.optional(v.object({ id: v.string(), url: v.string() })),
+    // The event sheet's other settings (Dec 19 calendar round): Google's description, repeat rule (the series: rows
+    // Google sends back are its occurrences), reminder minutes, shown as free, visibility; extrasDirty: send them.
+    description: v.optional(v.string()),
+    rrule: v.optional(v.string()),
+    reminders: v.optional(v.array(v.number())),
+    free: v.optional(v.boolean()),
+    visibility: v.optional(v.union(v.literal("public"), v.literal("private"))),
+    extrasDirty: v.optional(v.boolean()),
     syncedAt: v.number(),
     createdAt: v.number(),
   }) // review fix M7: every index starts with the business
