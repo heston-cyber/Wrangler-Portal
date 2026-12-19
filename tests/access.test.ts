@@ -253,6 +253,14 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "builder.importPdf": DOCS,
     "business.brand": BRAND,
     "calendarSync.range": SHOOTS,
+    // C-058 (Dec 19): the calendars manager. Same people as the calendar page; each sees only the team's accounts and
+    // their own (calendarAccounts.test.ts).
+    "calendarAccounts.list": SHOOTS,
+    "calendarAccounts.addGoogle": SHOOTS,
+    "calendarAccounts.addApple": SHOOTS,
+    "calendarAccounts.setCalendar": SHOOTS,
+    "calendarAccounts.setShare": SHOOTS,
+    "calendarAccounts.remove": SHOOTS,
     "calendarSync.linkOptions": SHOOTS,
     "calendarSync.setShown": SHOOTS,
     "calendarSync.create": SHOOTS,

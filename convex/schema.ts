@@ -1568,6 +1568,35 @@ export default defineSchema({
     disconnectedAt: v.optional(v.number()),
   }),
 
+  // C-058 (Dec 19, Heston approved the calendars manager plan, "Apple on the server"): more calendar accounts beside the
+  // main Google account (the `calendars` row, which keeps shoots, edit dates, Meet and Zoom). Each row is one account:
+  // another Google account (its own sign-in tokens) or Apple iCloud (Apple ID + app-specific password, kept sealed:
+  // lib/secretBox.ts; never returned by any query). team: everyone on the team sees its events; otherwise only the
+  // person who added it. list: its calendars (on, colour, name, writable, where each one's sync has got to).
+  calendarAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    provider: v.union(v.literal("google"), v.literal("apple")),
+    email: v.string(),
+    addedBy: v.id("users"),
+    team: v.boolean(),
+    refreshToken: v.optional(v.string()),     // google
+    accessToken: v.optional(v.string()),
+    accessExpiresAt: v.optional(v.number()),
+    sealed: v.optional(v.string()),           // apple: the app-specific password, sealed (bound to this row's id)
+    home: v.optional(v.string()),             // apple: the calendar home on Apple's server
+    list: v.array(v.object({
+      id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(),   // color: 0-7, as the main account's
+      ownName: v.optional(v.string()),        // the name the person gave it here (shown instead of Apple's or Google's)
+      syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
+    })),
+    lastSyncedAt: v.optional(v.number()),
+    pullingSince: v.optional(v.number()),
+    pullRun: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    connectedAt: v.number(),
+    disconnectedAt: v.optional(v.number()),
+  }).index("by_biz", ["businessId"]).index("by_user", ["addedBy"]),
+
   // Phase 5b step 5 (Nov 3, D143): Google Calendar events kept in step with the portal. kind "google": an event on a
   // shown Google Calendar (made in Google or in the portal); kind "date": a project's edit date the portal wrote to
   // Google as an all-day event (portal → Google only). Shoots aren't rows here: they stay on `shoots` (calendarEvent).
@@ -1618,6 +1647,12 @@ export default defineSchema({
     free: v.optional(v.boolean()),
     visibility: v.optional(v.union(v.literal("public"), v.literal("private"))),
     extrasDirty: v.optional(v.boolean()),
+    // C-058 (Dec 19): an event on another connected account (calendarAccounts: a second Google account, or Apple).
+    // Its calendarId is "acct:<accountId>:<the calendar's own id>", so it never meets the main account's rows.
+    // Apple: href (where the event lives on Apple's server) and etag (the version the portal last read or wrote).
+    accountId: v.optional(v.id("calendarAccounts")),
+    href: v.optional(v.string()),
+    etag: v.optional(v.string()),
     syncedAt: v.number(),
     createdAt: v.number(),
   }) // review fix M7: every index starts with the business

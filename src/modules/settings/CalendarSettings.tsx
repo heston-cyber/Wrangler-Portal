@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Button, Checkbox, SkeletonRows, StatusChip } from "../../ui/wp";
+import { Button, Checkbox, SkeletonRows, StatusChip, Toggle } from "../../ui/wp";
+import { useConfirm } from "../../ui/kit";
 import { Icon } from "../../ui/Icon";
 import { useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
@@ -18,7 +19,7 @@ function backReason(r: string | null): string {
 }
 
 export function CalendarSettings({ show }: { show: (m: string) => void }) {
-  return <><GoogleCalendar show={show} /><ZoomCard show={show} /></>;
+  return <><GoogleCalendar show={show} /><MoreCalendars show={show} /><ZoomCard show={show} /></>;
 }
 
 function GoogleCalendar({ show }: { show: (m: string) => void }) {
@@ -148,6 +149,63 @@ function ZoomCard({ show }: { show: (m: string) => void }) {
         {err && <p className="error" role="alert">{err}</p>}
         <Button variant="primary" loading={busy === "connect"} disabled={!z.keys} onClick={() => void connect()}>Connect Zoom</Button>
       </>}
+    </div>
+  );
+}
+
+// C-058 (Dec 19): the calendars manager on the website. More Google accounts, and Apple (iCloud) calendars with an
+// app-specific password. Each account's calendars shown or hidden and coloured; "Show to my team" is the adder's call.
+const SWATCHES = [0, 1, 2, 3, 4, 5, 6, 7];
+function MoreCalendars({ show }: { show: (m: string) => void }) {
+  const d = useQuery(api.calendarAccounts.list, {});
+  const addGoogle = useAction(api.calendarAccounts.addGoogle);
+  const addApple = useAction(api.calendarAccounts.addApple);
+  const remove = useAction(api.calendarAccounts.remove);
+  const setCal = useMutation(api.calendarAccounts.setCalendar);
+  const setShare = useMutation(api.calendarAccounts.setShare);
+  const [confirm, confirmEl] = useConfirm();
+  const [apple, setApple] = useState<null | { id: string; pw: string }>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  if (!d) return null;
+  const run = async (key: string, f: () => Promise<unknown>, done?: string) => { setBusy(key); setErr(null); try { await f(); if (done) show(done); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
+  const google = () => run("google", async () => { window.location.assign(await addGoogle({})); });
+  const saveApple = () => apple && run("apple", async () => { const r = await addApple({ appleId: apple.id, appPassword: apple.pw }); setApple(null); show(`Apple Calendar is connected (${r.calendars} calendar${r.calendars === 1 ? "" : "s"}).`); });
+  return (
+    <div className="panel pay-card cal-card">
+      <span className="wp-eyebrow">More calendars</span>
+      <p className="secondary pay-note">Add your other Google accounts and your Apple (iCloud) calendars. Their events show on the calendar, and you can add and change events on them here. Only you see an account you add, unless you show it to your team.</p>
+      {d.accounts.map((a) => (
+        <div key={a.id} className="cal-acct">
+          <div className="cal-who"><Icon name="calendar" size={20} /><span>{a.provider === "apple" ? "Apple" : "Google"} · {a.email}</span>{a.disconnected ? <StatusChip tone="warning">Disconnected</StatusChip> : <StatusChip tone="success">Connected</StatusChip>}</div>
+          {a.disconnected && <p className="wp-small cal-err">{a.provider === "apple" ? "Apple stopped letting the portal in (the app-specific password may have been deleted). Add Apple Calendar again with a new one." : "Google stopped letting the portal in. Add this Google account again."}</p>}
+          {!a.disconnected && a.lastError && <p className="wp-small cal-err">{a.lastError}</p>}
+          {a.calendars.map((c) => (
+            <div key={c.id} className="cal-layer">
+              <i style={{ background: `var(--cal-${c.color % 8})` }} /><span className="nm">{c.name}{c.writable ? "" : " (view only)"}</span>
+              <span className="cal-swatches" role="group" aria-label={`Colour for ${c.name}`}>{SWATCHES.map((n) => <button key={n} type="button" className={`cal-swatch${n === c.color ? " on" : ""}`} style={{ background: `var(--cal-${n})` }} aria-label={`Colour ${n + 1}`} aria-pressed={n === c.color} onClick={() => void run(`c${c.id}`, () => setCal({ calendarId: c.id, color: n }))} />)}</span>
+              <Toggle checked={c.on} label={`Show ${c.name}`} disabled={a.disconnected} onChange={(on) => void run(`o${c.id}`, () => setCal({ calendarId: c.id, on }))} />
+            </div>
+          ))}
+          {a.mine && <div className="cal-allrow"><span>Show to my team</span><Toggle checked={a.team} label="Show to my team" onChange={(team) => void run(`t${a.id}`, () => setShare({ accountId: a.id, team }))} /></div>}
+          <Button variant="ghost" className="cal-off" loading={busy === `r${a.id}`} onClick={async () => { if (await confirm({ title: `Remove ${a.email}?`, body: "Its events leave the portal's calendar. Nothing is deleted from the account itself.", yes: "Remove", danger: true })) void run(`r${a.id}`, () => remove({ accountId: a.id }), "Calendar account removed."); }}>Remove</Button>
+        </div>
+      ))}
+      {apple ? (
+        <div className="cal-apple">
+          <label className="wp-field"><span className="wp-field-label">Apple Account email</span><input className="input" type="email" autoComplete="off" value={apple.id} onChange={(e) => setApple({ ...apple, id: e.target.value })} /></label>
+          <label className="wp-field"><span className="wp-field-label">App-specific password</span><input className="input" type="password" autoComplete="new-password" placeholder="abcd-efgh-ijkl-mnop" value={apple.pw} onChange={(e) => setApple({ ...apple, pw: e.target.value })} />
+            <span className="wp-field-hint">Not your Apple Account password. Make one at <a href="https://account.apple.com" target="_blank" rel="noreferrer">account.apple.com</a> › Sign-In and Security › App-Specific Passwords. The portal keeps it locked and only uses it for your calendars. Delete it at Apple any time to cut the portal off.</span></label>
+          <div className="cal-allrow"><Button variant="primary" loading={busy === "apple"} onClick={() => void saveApple()}>Connect Apple Calendar</Button><Button variant="ghost" onClick={() => setApple(null)}>Cancel</Button></div>
+        </div>
+      ) : (
+        <div className="cal-allrow">
+          <Button variant="secondary" loading={busy === "google"} disabled={!d.googleReady} onClick={() => void google()}>Add a Google account</Button>
+          <Button variant="secondary" disabled={!d.appleReady} onClick={() => setApple({ id: "", pw: "" })}>Add Apple Calendar</Button>
+        </div>
+      )}
+      {err && <p className="error" role="alert">{err}</p>}
+      {confirmEl}
     </div>
   );
 }

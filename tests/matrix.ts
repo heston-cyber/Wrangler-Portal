@@ -138,6 +138,9 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "vendorPayments.decline": { invoiceId: ids.vendorInvoiceId, reason: "No" }, "vendorPayments.markPaid": { invoiceId: ids.vendorInvoiceId, paidOn: "2026-01-02", method: "ACH" },
     "calendar.settings": {}, "calendar.authUrl": {}, "calendar.calendars": {}, "calendar.save": { calendarId: "x", calendarName: "x", inviteVendors: false, inviteClient: false }, "calendar.disconnect": {}, "calendar.finish": { code: "c", state: "s" },
     "zoom.settings": {}, "zoom.authUrl": {}, "zoom.disconnect": {}, "zoom.finish": { code: "c", state: "s" }, // C-047 (Dec 19)
+    // C-058 (Dec 19): the calendars manager (added Google and Apple accounts)
+    "calendarAccounts.list": {}, "calendarAccounts.addGoogle": {}, "calendarAccounts.addApple": { appleId: "pat@x.example", appPassword: "abcd-efgh-ijkl-mnop" },
+    "calendarAccounts.setCalendar": { calendarId: "acct:nope:cal", on: false }, "calendarAccounts.setShare": { accountId: "nope", team: true }, "calendarAccounts.remove": { accountId: "nope" },
     "fileRequests.forProject": { projectId: "nope" }, "fileRequests.create": { projectId: ids.projectId, title: "X", due: "2030-01-02", remind: false }, "fileRequests.setStatus": { requestId: ids.fileRequestId, status: "closed" },
     "users.switchSide": { side: "vendor" }, "users.setTools": { tools: {} }, "briefs.settings": {}, "briefs.saveSettings": { questionnaire: { steps: [] } }, "briefs.resetSettings": {}, "briefs.forProject": { projectId: "nope" }, "briefs.send": { projectId: ids.projectId }, "briefs.create": {}, "briefs.sendDraft": { briefId: "nope" }, "fileRequests.sendDraft": { requestId: "nope" },
     "briefs.remind": { briefId: ids.briefId }, "briefs.forEstimate": { briefId: "nope" }, "briefs.forClientProject": { projectId: "nope" }, "briefs.page": { briefId: "nope" },

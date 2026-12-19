@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | `id:${string}` | `oneOf:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | `id:${string}` | `oneOf:${string}` | `orNull:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -68,6 +68,29 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "calendarSync:create": { kind: "mutation", args: { ...EVENT, calendarId: { type: "string", optional: true } } },
   "calendarSync:update": { kind: "mutation", args: { eventId: { type: "string" }, ...EVENT, notify: { type: "boolean" } } },
   "calendarSync:remove": { kind: "mutation", args: { eventId: { type: "string" } } },
+  // C-058 (Dec 19): the calendars manager (more Google accounts, Apple calendars). calendarSync:range also returns
+  // `extra` (the added accounts' calendars), and create's calendarId may be one of theirs ("acct:...").
+  // Dec 19 (C-061, app thread): the Share button on a cut makes and manages review links (shares.ts), owner and team.
+  "shares:forTarget": { kind: "query", args: { target: { type: "object" } } }, // its fields: SHARE_TARGET below
+  "shares:list": { kind: "query", args: {} },
+  // Dec 19 (C-060, app thread): the cut page's "..." menu.
+  "library:renameVideo": { kind: "mutation", args: { videoId: { type: "id:videos" }, title: { type: "string" } } },
+  "library:moveVideo": { kind: "mutation", args: { videoId: { type: "id:videos" }, projectId: { type: "id:projects" } } },
+  "library:deleteVideo": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
+  "shares:create": { kind: "mutation", args: { target: { type: "object" }, who: { type: "oneOf:link,invited" }, emails: { type: "strings", optional: true },
+    access: { type: "oneOf:view,comment" }, allVersions: { type: "boolean" }, downloads: { type: "boolean" }, emailNewVersions: { type: "boolean" },
+    expiresAt: { type: "number", optional: true }, passcode: { type: "string", optional: true }, notifyDownloads: { type: "boolean", optional: true } } },
+  "shares:update": { kind: "mutation", args: { shareId: { type: "id:shares" }, access: { type: "oneOf:view,comment", optional: true }, allVersions: { type: "boolean", optional: true },
+    downloads: { type: "boolean", optional: true }, emailNewVersions: { type: "boolean", optional: true }, notifyDownloads: { type: "boolean", optional: true },
+    expiresAt: { type: "orNull:number", optional: true }, passcode: { type: "orNull:string", optional: true } } },
+  "shares:setOff": { kind: "mutation", args: { shareId: { type: "id:shares" }, off: { type: "boolean" } } },
+  "shares:remove": { kind: "mutation", args: { shareId: { type: "id:shares" } } },
+  "calendarAccounts:list": { kind: "query", args: {} },
+  "calendarAccounts:addGoogle": { kind: "action", args: {} },
+  "calendarAccounts:addApple": { kind: "action", args: { appleId: { type: "string" }, appPassword: { type: "string" } } },
+  "calendarAccounts:remove": { kind: "action", args: { accountId: { type: "string" } } },
+  "calendarAccounts:setCalendar": { kind: "mutation", args: { calendarId: { type: "string" }, on: { type: "boolean", optional: true }, color: { type: "number", optional: true }, name: { type: "string", optional: true } } },
+  "calendarAccounts:setShare": { kind: "mutation", args: { accountId: { type: "string" }, team: { type: "boolean" } } },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
   // Dec 19 (app thread): the client player's watch heartbeat (who watched what, and how much).
@@ -126,6 +149,11 @@ function accepts(f: FieldType, a: Arg): boolean {
   }
   if (a.type.startsWith("id:")) return f.type === "id" && f.tableName === a.type.slice(3);
   if (a.type === "strings" || a.type === "numbers") return f.type === "array" && (f.value as FieldType).type === (a.type === "strings" ? "string" : "number");
+  if (a.type.startsWith("orNull:")) {
+    if (f.type !== "union") return false;
+    const kinds = (f.value as FieldType[]).map((m) => m.type);
+    return kinds.includes("null") && kinds.includes(a.type.slice(7));
+  }
   if (a.type.startsWith("oneOf:")) {
     if (f.type !== "union") return false;
     const lits = (f.value as FieldType[]).map((m) => (m.type === "literal" ? m.value : undefined));
@@ -140,7 +168,29 @@ const VOICE: Record<string, [string, boolean]> = {
   words: ["array", true], pointers: ["array", true],
 };
 
+/** C-061: what the app's Share sheet reads from each shares.forTarget row (publicShare). */
+export const SHARE_ROW_FIELDS = ["_id", "url", "who", "access", "allVersions", "downloads", "expiresAt", "hasPasscode", "createdAt", "state", "lastOpenedAt", "openCount", "people"];
+
+/** C-061: the target the app sends to shares:create and shares:forTarget: field, type, always sent. */
+const SHARE_TARGET: Record<string, [string, boolean]> = { kind: ["union", true], client: ["string", false], projectId: ["id", false], videoId: ["id", false] };
+
 describe("app contract", () => {
+  test("shares' target still takes what the app's Share button sends", async () => {
+    for (const name of ["shares:create", "shares:forTarget"]) {
+      const spec = JSON.parse((await load(name))!.exportArgs()) as { value: Record<string, Field> };
+      const t = spec.value.target.fieldType;
+      expect(t.type).toBe("object");
+      const fields = t.value as Record<string, Field>;
+      for (const [k, [type, always]] of Object.entries(SHARE_TARGET)) {
+        expect(fields[k]?.fieldType.type, `${name} target.${k}`).toBe(type);
+        if (!always) expect(fields[k].optional, `${name} target.${k} became required`).toBe(true);
+      }
+      expect(accepts(fields.kind.fieldType, { type: "oneOf:client,project,video" })).toBe(true);
+      for (const [k, x] of Object.entries(fields)) if (!x.optional) expect(SHARE_TARGET[k]?.[1], `${name} target now requires "${k}"`).toBe(true);
+    }
+  });
+
+
   for (const [name, want] of Object.entries(APP_CONTRACT)) {
     test(`${name} is there for the apps, as they call it`, async () => {
       const f = await load(name);
@@ -171,6 +221,22 @@ describe("app contract", () => {
     expect(r.videos.length).toBeGreaterThan(0);
     for (const p of r.projects) for (const k of OWNER_SEARCH_FIELDS.projects) expect(p, `library.overview projects lost "${k}"`).toHaveProperty(k);
     for (const v of r.videos) for (const k of OWNER_SEARCH_FIELDS.videos) expect(v, `library.overview videos lost "${k}"`).toHaveProperty(k);
+  });
+
+  test("shares.forTarget rows still carry what the app's Share sheet reads", async () => {
+    const { world } = await import("./payHarness");
+    const w = await world();
+    const videoId = await w.t.run(async (ctx) => await ctx.db.insert("videos", { businessId: w.A, projectId: w.p, title: "Cut", createdAt: 0, updatedAt: 0 } as never));
+    const { anyApi } = await import("convex/server");
+    const target = { kind: "video", videoId };
+    await w.heston.mutation(anyApi.shares.create, { target, who: "link", access: "view", allVersions: false, downloads: false, emailNewVersions: false, passcode: "harbor-cut-7" });
+    const rows = await w.heston.query(anyApi.shares.forTarget, { target }) as Record<string, unknown>[];
+    expect(rows).toHaveLength(1);
+    for (const k of SHARE_ROW_FIELDS) expect(rows[0], `shares.forTarget rows lost "${k}"`).toHaveProperty(k);
+    expect(rows[0].hasPasscode).toBe(true);
+    expect(rows[0].state).toBe("on");
+    expect(JSON.stringify(rows[0])).not.toContain("harbor-cut-7"); // the passcode itself never comes back
+    expect(Array.isArray(rows[0].people)).toBe(true);
   });
 
   test("appConfig.versions: 1.0.0 until set; a bad value is ignored", async () => {

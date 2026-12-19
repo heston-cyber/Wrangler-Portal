@@ -4592,3 +4592,12 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .acctdel-acts { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
 .acctdel-acts .btn { width: 100%; justify-content: center; }
 .acctdel-done { padding-top: 56px; }
+
+/* C-058 (Dec 19): Settings › Calendar › More calendars */
+.cal-acct { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border-subtle, var(--border)); }
+.cal-acct .cal-layer .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-swatches { display: inline-flex; gap: 4px; }
+.cal-swatch { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.cal-swatch.on { border-color: var(--text-primary, currentColor); }
+.cal-apple { display: grid; gap: 10px; }
+@media (max-width: 600px) { .cal-swatches { display: none; } }
