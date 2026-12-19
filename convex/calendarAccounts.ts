@@ -29,7 +29,7 @@ import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
 import { allowedEmails } from "./lib/owners";
 import { canSeal, open, seal } from "./lib/secretBox";
-import { AppleChanged, AppleForbidden, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
+import { APPLE_START, AppleChanged, AppleForbidden, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
 import { buildIcs, eventsOf, type IcsEvent } from "./lib/ics";
 import { todayCentral } from "./lib/bookings";
 
@@ -415,6 +415,20 @@ export const pullAll = internalAction({
     const rows: Array<{ biz: Biz; accountId: Id<"calendarAccounts"> }> = await ctx.runQuery(internal.calendarAccounts.due, {});
     for (const r of rows) await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { asBusiness: r.biz, accountId: r.accountId });
     return rows.length;
+  },
+});
+/** Run once from the Convex dashboard on a new deployment: does this runtime seal and open, and reach Apple with
+ *  PROPFIND (no sign-in: Apple answers 401)? Returns no secrets. */
+export const selfCheck = internalAction({
+  args: {},
+  handler: async () => {
+    const out: Record<string, unknown> = { canSeal: canSeal() };
+    try { const box = await seal("check", "row"); out.sealOpen = (await open(box, "row")) === "check" && (await open(box, "other")) === null; } catch (e) { out.sealOpen = `error: ${msg(e)}`; }
+    try {
+      const r = await fetch(APPLE_START, { method: "PROPFIND", redirect: "manual", signal: AbortSignal.timeout(10_000), headers: { depth: "0" } });
+      out.applePropfind = r.status;
+    } catch (e) { out.applePropfind = `error: ${msg(e)}`; }
+    return out;
   },
 });
 export const getAccount = internalQuery({
