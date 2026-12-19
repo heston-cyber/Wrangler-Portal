@@ -1472,6 +1472,9 @@ body.wp-dragging, body.wp-dragging * { -webkit-user-select: none !important; use
    header (back, title, share), so the portal's tab bar, side menu, trail and top bar hide. */
 html.in-app .wp-tabbar, html.in-app .wp-side, html.in-app .wp-sidegap, html.in-app .wp-trail, html.in-app .topbar, html.in-app .wp-ptop { display: none !important; }
 html.in-app .wp-page { padding-top: 16px; }
+/* C-021 (Dec 19): no top bar in the app, so the video page's pinned picture pins at the very top; pinned 48px down it
+   covered the drawing tools and the note box under it. */
+html.in-app .pinned { top: 0; }
 
 /* Dec 17 (Heston): a client's or vendor's logo or photo in place of their initials (ui/ProfilePicture.tsx, Avatar src). */
 .avatar.pic { background: #fff; border-color: var(--border-hairline); overflow: hidden; padding: 0; }
