@@ -138,6 +138,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "vendorPayments.get": { pages: ["owner"], args: () => "skip" }, // a vendor invoice
   "calendar.settings": { pages: ["owner"], args: () => ({}) }, // Settings › Calendar (Phase 4)
   "zoom.settings": { pages: ["owner"], args: () => ({}) }, // Settings › Calendar › Zoom (C-047, Dec 19)
+  "calendarAccounts.list": { pages: ["owner"], args: () => ({}) }, // Settings › Calendar › More calendars (C-058, Dec 19)
   "briefs.forProject": { pages: ["owner"], args: () => "skip" }, // project Overview › Requests and brief › Kickoff brief (Phase 4)
   "briefs.settings": { pages: ["owner"], args: () => ({}) }, // Settings › Kickoff brief, its editor and preview
   "briefs.forEstimate": { pages: ["owner"], args: () => "skip" }, // New estimate › from the brief

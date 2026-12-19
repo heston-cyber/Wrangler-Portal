@@ -31,9 +31,10 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
-import { requireMe, requireAll } from "./lib/access";
+import { requireMe, requireAll, type Me } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
 import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
+import { calendarFor, extraCalendars, queueExtraPush, rowAccount } from "./calendarAccounts";
 import { ID_OK, addDays, dateEventId, fromGoogle, isDay, isTime, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -64,7 +65,7 @@ const byGoogle = (ctx: Ctx, biz: Biz, calendarId: string, googleId: string) =>
   ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calendarId).eq("googleId", googleId)).first();
 
 /** The calendar list, with the picked calendar on it even before the first pull. */
-function calendarsOf(c: Doc<"calendars">) {
+export function calendarsOf(c: Doc<"calendars">) {
   const list = c.list ?? [];
   if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false }, ...list];
   return list;
@@ -106,9 +107,13 @@ export const range = query({
     const on = new Set(cals.filter((x) => x.on).map((x) => x.id));
     const now = Date.now();
     const events = [];
-    if (ok) {
+    // C-058: the added accounts' calendars this person sees (their own, and the team's), with the shown ones' events.
+    const extra = await extraCalendars(ctx, me);
+    const extraOn = new Set(extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((x) => x.on).map((x) => x.id)));
+    if (ok || extraOn.size) {
       for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_date", (q) => q.eq("businessId", biz).gte("date", addDays(from, -62)).lte("date", to)).collect()) {
-        if (r.kind !== "google" || r.endDate < from || !on.has(r.calendarId) || r.pending === "delete") continue;
+        if (r.kind !== "google" || r.endDate < from || r.pending === "delete") continue;
+        if (r.accountId ? !extraOn.has(r.calendarId) : !ok || !on.has(r.calendarId)) continue;
         events.push({
           _id: r._id, calendarId: r.calendarId, title: r.title, location: r.location ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
           guests: r.guests.map((g) => g.name || g.email), guestEmails: r.guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
@@ -180,7 +185,7 @@ export const range = query({
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
         calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },
-      events, shoots: shoots.sort((a, b) => a.date.localeCompare(b.date) || a.call.localeCompare(b.call)), dates,
+      extra, events, shoots: shoots.sort((a, b) => a.date.localeCompare(b.date) || a.call.localeCompare(b.call)), dates,
     };
   },
 });
@@ -281,6 +286,37 @@ async function writable(ctx: MutationCtx) {
   if (c.disconnectedAt) throw new ConvexError("Google Calendar is disconnected. Reconnect Google, then try again.");
   return c;
 }
+/** C-058: an event's own account must let the portal in (the main Google account, or the added account it's on,
+ *  which this person must be able to see). */
+async function writableFor(ctx: MutationCtx, me: Me, r: Row) {
+  if (r.accountId) await rowAccount(ctx, me, r);
+  else await writable(ctx);
+}
+async function queuePush(ctx: MutationCtx, r: Row) {
+  if (r.accountId) await queueExtraPush(ctx, r._id);
+  else await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: r._id });
+}
+/** v1: Zoom meetings go on the main account's events; Google Meet only on Google calendars. */
+async function extraConfOk(ctx: MutationCtx, me: Me, calendarId: string, conf: "meet" | "zoom" | undefined) {
+  if (conf === "zoom") throw new ConvexError("Zoom meetings go on events in your main Google calendar for now.");
+  if (conf === "meet") { const { account } = await calendarFor(ctx, me, calendarId).catch(() => ({ account: null })); if (account && account.provider !== "google") throw new ConvexError("Google Meet is for Google calendars. Pick a Google calendar for this event."); }
+}
+async function createExtra(ctx: MutationCtx, me: Me, a: EventArgs & Extras & { calendarId: string }) {
+  const { account } = await calendarFor(ctx, me, a.calendarId);
+  const e = await cleanEvent(ctx, a);
+  const x = defined(await cleanExtras(ctx, a));
+  await extraConfOk(ctx, me, a.calendarId, x.conf);
+  if (account.provider === "apple" && e.guests.length) throw new ConvexError("Guests can be invited from Google calendars. Pick a Google calendar, or leave the guests out.");
+  const now = Date.now();
+  const id = await ctx.db.insert("calendarEvents", {
+    ...x, ...(x.conf ? { confDirty: true } : {}), accountId: account._id,
+    kind: "google", calendarId: a.calendarId, googleId: newEventId(), title: e.title, ...(e.location ? { location: e.location } : {}), date: e.date, endDate: e.endDate, ...(e.start ? { start: e.start, end: e.end } : {}),
+    guests: e.guests.map((email) => ({ email })), gUpdated: 0, pending: "create", pendingAt: now, sendUpdates: e.guests.length ? "all" : "none", guestsDirty: true,
+    ...(e.shootId ? { shootId: e.shootId } : {}), ...(e.projectId ? { projectId: e.projectId } : {}), syncedAt: 0, createdAt: now,
+  });
+  await queueExtraPush(ctx, id);
+  return id;
+}
 function cleanSpan(a: Span): Span {
   const s: Span = { date: a.date, endDate: a.endDate || a.date, ...(a.start ? { start: a.start, end: a.end } : {}) };
   const err = spanError(s);
@@ -330,7 +366,8 @@ const baseFor = (r: Row) => (r.pending ? r.base : shapeOf(r));
 export const create = mutation({
   args: { ...eventArgs, calendarId: v.optional(v.string()) },
   handler: async (ctx, a) => {
-    await requireAll(ctx, ["shoots", "production"]);
+    const me = await requireAll(ctx, ["shoots", "production"]);
+    if (a.calendarId?.startsWith("acct:")) return await createExtra(ctx, me, a as typeof a & { calendarId: string });
     const c = await writable(ctx);
     const calendarId = a.calendarId || c.calendarId;
     if (!calendarId) throw new ConvexError("Pick the calendar for new events in Settings › Calendar first.");
@@ -357,12 +394,13 @@ export const create = mutation({
 export const update = mutation({
   args: { eventId: v.string(), ...eventArgs, notify: v.boolean() },
   handler: async (ctx, a) => {
-    await requireAll(ctx, ["shoots", "production"]);
-    await writable(ctx);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const r = await ownRow(ctx, a.eventId);
+    await writableFor(ctx, me, r);
     const e = await cleanEvent(ctx, a);
     const guestsDirty = JSON.stringify(r.guests.map((g) => g.email).sort()) !== JSON.stringify([...e.guests].sort());
     const x = await cleanExtras(ctx, a);
+    if (r.accountId) await extraConfOk(ctx, me, r.calendarId, "conf" in x ? x.conf : r.conf);
     if (r.recurring) delete x.rrule; // one occurrence of a repeating event: its repeat is the series's, not changed here
     const conf = "conf" in x ? x.conf : r.conf, rrule = "rrule" in x ? x.rrule : r.rrule;
     if (conf === "zoom" && (conf !== r.conf || rrule !== r.rrule) && (rrule || r.recurring)) throw new ConvexError(NO_ZOOM_REPEAT);
@@ -374,7 +412,7 @@ export const update = mutation({
       ...(guestsDirty ? { guests: e.guests.map((email) => ({ email, ...(r.guests.find((g) => g.email === email)?.name ? { name: r.guests.find((g) => g.email === email)!.name } : {}) })), guestsDirty: true } : {}),
       pending: r.pending === "create" ? "create" : "update", pendingAt: now, sendUpdates: a.notify ? "all" : "none", prev: undefined, pushError: undefined, base: baseFor(r),
     });
-    await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: r._id });
+    await queuePush(ctx, r);
     return null;
   },
 });
@@ -383,9 +421,9 @@ export const update = mutation({
 export const move = mutation({
   args: { eventId: v.string(), ...spanArgs, notify: v.boolean() },
   handler: async (ctx, a) => {
-    await requireAll(ctx, ["shoots", "production"]);
-    await writable(ctx);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const r = await ownRow(ctx, a.eventId);
+    await writableFor(ctx, me, r);
     const s = cleanSpan(a);
     if (!r.start !== !s.start) throw new ConvexError("Use Edit to change an all-day event to a timed one.");
     const now = Date.now();
@@ -393,7 +431,7 @@ export const move = mutation({
       date: s.date, endDate: s.endDate, start: s.start, end: s.end, pending: r.pending === "create" ? "create" : "update", pendingAt: now, pushError: undefined, base: baseFor(r),
       sendUpdates: a.notify ? "all" : "none", prev: { date: r.date, endDate: r.endDate, ...(r.start ? { start: r.start, end: r.end } : {}), at: now, notify: a.notify },
     });
-    await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: r._id });
+    await queuePush(ctx, r);
     return null;
   },
 });
@@ -401,13 +439,13 @@ export const move = mutation({
 export const undoMove = mutation({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => {
-    await requireAll(ctx, ["shoots", "production"]);
-    await writable(ctx);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const r = await ownRow(ctx, eventId);
+    await writableFor(ctx, me, r);
     if (!r.prev || Date.now() - r.prev.at > UNDO_MS) throw new ConvexError("It's too late to undo that move. Move it back instead.");
     const now = Date.now();
     await ctx.db.patch(r._id, { date: r.prev.date, endDate: r.prev.endDate, start: r.prev.start, end: r.prev.end, prev: undefined, pending: r.pending === "create" ? "create" : "update", pendingAt: now, pushError: undefined, sendUpdates: r.prev.notify ? "all" : "none", base: baseFor(r) });
-    await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: r._id });
+    await queuePush(ctx, r);
     return null;
   },
 });
@@ -415,12 +453,12 @@ export const undoMove = mutation({
 export const remove = mutation({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => {
-    await requireAll(ctx, ["shoots", "production"]);
-    await writable(ctx);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const r = await ownRow(ctx, eventId);
+    await writableFor(ctx, me, r);
     // Guests get Google's cancellation (the confirm says so).
     await ctx.db.patch(r._id, { pending: "delete", pendingAt: Date.now(), pushError: undefined, sendUpdates: r.guests.length ? "all" : "none", base: baseFor(r) });
-    await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: r._id });
+    await queuePush(ctx, r);
     return null;
   },
 });
@@ -595,14 +633,14 @@ export const pullAll = internalAction({
 
 // ---------- pull ----------
 
-type Slim = {
+export type Slim = {
   id: string; status?: string; summary?: string; location?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string };
   attendees?: Array<{ email: string; name?: string; self?: boolean }>; recurring?: boolean; updated?: string; htmlLink?: string; mine?: boolean; canEdit?: boolean;
   priv?: Record<string, string>;
   // Dec 19 calendar round: what the event sheet shows
   description?: string; meet?: string; free?: boolean; visibility?: string; reminders?: number[];
 };
-function slim(e: any): Slim {
+export function slim(e: any): Slim {
   return {
     id: String(e.id), status: e.status, summary: typeof e.summary === "string" ? e.summary.slice(0, 200) : undefined, location: typeof e.location === "string" ? e.location.slice(0, 300) : undefined,
     start: e.start ? { date: e.start.date, dateTime: e.start.dateTime } : undefined, end: e.end ? { date: e.end.date, dateTime: e.end.dateTime } : undefined,
@@ -727,6 +765,7 @@ export const stuck = internalQuery({
     const out: Array<Id<"calendarEvents">> = [];
     for (const kind of ["create", "update", "delete"] as const) {
       for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_pending", (q) => q.eq("businessId", biz).eq("pending", kind)).take(50)) {
+        if (r.accountId) continue; // C-058: an added account's writes are retried by its own pull
         if (r.pushError || (r.pendingAt ?? 0) < Date.now() - RETRY_AFTER) out.push(r._id);
       }
     }
@@ -824,7 +863,7 @@ export const purge = internalMutation({
     const page = await q.paginate({ cursor: a.cursor ?? null, numItems: BATCH });
     let n = 0;
     for (const r of page.page) {
-      if (r.createdAt >= a.before || (a.why !== "all" && (r.kind !== "google" || r.pending))) continue;
+      if (r.accountId || r.createdAt >= a.before || (a.why !== "all" && (r.kind !== "google" || r.pending))) continue; // C-058: added accounts' events aren't the main account's
       await ctx.db.delete(r._id);
       n++;
     }
@@ -998,7 +1037,7 @@ async function keepPortal(ctx: MutationCtx, s: Doc<"shoots">, up: number, theirs
 // ---------- push ----------
 
 /** C-047: the Meet link in Google's answer, if it has one. */
-function meetOf(e: any): string | undefined {
+export function meetOf(e: any): string | undefined {
   const u = (typeof e?.hangoutLink === "string" ? e.hangoutLink : undefined) ?? (Array.isArray(e?.conferenceData?.entryPoints) ? e.conferenceData.entryPoints.find((x: any) => x?.entryPointType === "video")?.uri : undefined);
   return typeof u === "string" && /^https:\/\/meet\.google\.com\//.test(u) ? u.slice(0, 200) : undefined;
 }
@@ -1089,7 +1128,7 @@ export const push = internalAction({
   handler: async (ctx, { eventId }): Promise<string> => {
     scopedAction(ctx);
     let r: Row | null = await ctx.runQuery(internal.calendarSync.rowFor, { eventId });
-    if (!r || !r.pending) return "nothing";
+    if (!r || !r.pending || r.accountId) return "nothing"; // C-058: an added account's event is written by calendarAccounts.push
     const c: Doc<"calendars"> | null = await ctx.runQuery(internal.calendar.getConnection, {});
     if (!hasKeys() || !c || c.disconnectedAt) { await ctx.runMutation(internal.calendarSync.pushFailed, { eventId, pendingAt: r.pendingAt ?? 0, error: "Google Calendar is disconnected." }); return "disconnected"; }
     try {

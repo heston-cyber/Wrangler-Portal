@@ -15,7 +15,7 @@ import { portalPeople } from "./projects";
 import { label } from "./lib/bookingRows";
 import { SITE } from "./lib/site";
 
-const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"];
+export const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"];
 const TZ = "America/Chicago"; // the businesses' wall clock (shoot times are local)
 export const creds = () => ({ id: process.env.GOOGLE_CLIENT_ID ?? "", secret: process.env.GOOGLE_CLIENT_SECRET ?? "" });
 export const hasKeys = () => !!(creds().id && creds().secret);
@@ -60,13 +60,13 @@ export const authUrl = action({
   },
 });
 
-async function tokenRequest(params: Record<string, string>) {
+export async function tokenRequest(params: Record<string, string>) {
   const res = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: creds().id, client_secret: creds().secret, ...params }) });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; refresh_token?: string; id_token?: string; error?: string; error_description?: string };
   if (!res.ok || !body.access_token) throw new Error(`Google sign-in failed: ${body.error_description || body.error || res.status}`);
   return body;
 }
-const emailOf = (idToken?: string) => {
+export const emailOf = (idToken?: string) => {
   try { return String(JSON.parse(atob((idToken ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? ""); } catch { return ""; }
 };
 
@@ -83,6 +83,10 @@ export const callback = httpAction(async (_ctx, req) => {
 export const finish = action({
   args: { code: v.string(), state: v.string() },
   handler: async (raw, { code, state }): Promise<{ email: string }> => {
+    // C-058: the same Google sign-in also adds more accounts ("Add a Google account", which team members with the
+    // calendar may do for their own calendars); the saved state says which. The main account stays the owner's.
+    const who: { userId: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, { perm: ["shoots", "production"] });
+    if (who.businessId && (await forBusiness(raw, who.businessId).runQuery(internal.calendarAccounts.stateKind, { state })) === "calendarAdd") return await forBusiness(raw, who.businessId).runAction(internal.calendarAccounts.finishGoogle, { code, state, userId: who.userId });
     const me: { userId: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
     if (!me.businessId) throw new ConvexError("Which business this is for isn't clear.");
     const ctx = forBusiness(raw, me.businessId); // review fix H1: everything from here on, scheduled jobs too, is this business's

@@ -47,7 +47,9 @@ export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", 
  *  Stripe's own pay-page and PDF links (anyone holding one can open the invoice). */
 export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcodeHash", "codeHash", "sessionHash", "tokenHash", "refreshToken", "accessToken", "accessExpiresAt", "syncToken", "codeSends", "codeAttempts", "codeExpiresAt", "failures", "failTotal", "hostedUrl", "pdfUrl"]);
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
-export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"], emailPrefs: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
+  // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export
@@ -243,18 +245,29 @@ export const finalExportLink = mutation({
 // ---------- making the export (runs as the business: every read below sees only its records) ----------
 
 /** One page of one table's records, as they go into the export. */
+/** C-058 review M1: a calendar account someone added for themselves (not shown to the team), and its events, stay out of
+ *  the business's export: only that person sees them in the portal. */
+async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; team?: boolean; accountId?: Id<"calendarAccounts"> }, team: Map<string, boolean>) {
+  if (table === "calendarAccounts") return !d.team;
+  if (table !== "calendarEvents" || !d.accountId) return false;
+  if (!team.has(d.accountId)) team.set(d.accountId, !!(await ctx.db.get(d.accountId))?.team);
+  return !team.get(d.accountId);
+}
+
 export const exportPage = internalQuery({
   args: { table: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { table, cursor }) => {
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
     const def = (await defaultBusiness(ctx))?._id;
+    const team = new Map<string, boolean>();
     const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
     const secrets = new Set<string>();
     for (const d of r.page) {
       if ((d.businessId ?? def) !== biz) continue; // belt and braces: the row rules already keep other businesses out
+      if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       docs.push(clean(table, d, secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }

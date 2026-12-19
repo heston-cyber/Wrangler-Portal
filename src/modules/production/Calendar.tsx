@@ -52,7 +52,7 @@ const colorVar = (c: Item["color"]) => (typeof c === "string" && c.startsWith("p
 
 /** Everything on the calendar, as one list. */
 function toItems(d: Data, layers: Layers): Item[] {
-  const names = new Map(d.conn.calendars.map((c) => [c.id, c] as const));
+  const names = new Map([...d.conn.calendars, ...d.extra.flatMap((a) => a.calendars)].map((c) => [c.id, c] as const)); // C-058: added accounts too
   const out: Item[] = [];
   if (layers.shoots) for (const s of d.shoots) {
     out.push({ key: `s:${s._id}`, kind: "shoot", title: `${s.client ?? s.project} shoot`, date: s.date, endDate: s.date, start: s.call, end: s.wrap ?? plusTwo(s.call), color: "shoot",
@@ -567,6 +567,7 @@ function Eye({ on, label, onChange, disabled }: { on: boolean; label: string; on
 
 function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLayers: (l: Layers) => void }) {
   const setShown = useMutation(api.calendarSync.setShown);
+  const setExtra = useMutation(api.calendarAccounts.setCalendar);
   const [toast, show] = useToast();
   const cals = d.conn.calendars;
   const off = d.conn.state !== "ok";
@@ -584,6 +585,15 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
             <Eye on={c.on} label={c.name} disabled={off} onChange={async (on) => { try { await setShown({ calendarId: c.id, on }); } catch (e) { show(errText(e)); } }} /></div>
         ))}
       </>}
+      {d.extra.filter((a) => a.calendars.length).map((a) => (
+        <div key={a.id}>
+          <div className="cal-eyebrow">{a.provider === "apple" ? "Apple" : "Google"} · {a.email}</div>
+          {a.calendars.map((c) => (
+            <div key={c.id} className={`cal-layer${a.disconnected ? " off" : ""}`}><i style={{ background: colorVar(c.color) }} /><span className="nm">{c.name}</span>
+              <Eye on={c.on} label={c.name} disabled={a.disconnected || !a.mine} onChange={async (on) => { try { await setExtra({ calendarId: c.id, on }); } catch (e) { show(errText(e)); } }} /></div>
+          ))}
+        </div>
+      ))}
       {toast}
     </Card>
   );
@@ -754,7 +764,8 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
   const [allDay, setAllDay] = useState(edit ? !edit.start : false);
   const [start, setStart] = useState(edit?.start ?? init?.start ?? nextHour);
   const [end, setEnd] = useState(edit?.end ?? init?.end ?? toHHMM(toMin(nextHour) + 60));
-  const cals = data ? data.conn.calendars.filter((c) => c.writable) : [];
+  // C-058: the main account's calendars, then each added account's (the ones it can write to).
+  const cals = data ? [...data.conn.calendars.filter((c) => c.writable), ...data.extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((c) => c.writable).map((c) => ({ ...c, name: `${c.name} · ${a.email}` })))] : [];
   const [calendarId, setCalendarId] = useState(ev?.calendarId ?? (data?.conn.picked ?? ""));
   const [where, setWhere] = useState(edit?.where ?? "");
   const [guests, setGuests] = useState((ev?.guestEmails ?? []).join(", "));
@@ -794,7 +805,7 @@ function EventForm({ data, edit, init, onClose, page }: { data: Data | undefined
       <div className="cal-allrow"><span>All day</span><Toggle checked={allDay} onChange={setAllDay} label="All day" /></div>
       {!edit && <label className="wp-field"><span className="wp-field-label">Calendar</span>
         <select className="input" value={calendarId} onChange={(e) => setCalendarId(e.target.value)}>{cals.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <span className="wp-field-hint">One of your connected Google Calendars.</span></label>}
+        <span className="wp-field-hint">One of your connected calendars.</span></label>}
       <label className="wp-field"><span className="wp-field-label">Where</span><input className="input" value={where} onChange={(e) => setWhere(e.target.value)} maxLength={300} /></label>
       <label className="wp-field"><span className="wp-field-label">Guests</span><input className="input" value={guests} onChange={(e) => setGuests(e.target.value)} inputMode="email" placeholder="" />
         <span className="wp-field-hint">{page ? "Google sends the invites." : "Email addresses. Google sends the invites."}</span></label>
