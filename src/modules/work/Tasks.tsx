@@ -110,12 +110,22 @@ export function useTaskMenu({ show, onOpen, onToggle }: { show: (t: string) => v
   const [ask, confirmNode] = useConfirm();
   const canMove = !P.loading && P.perms.projects && !(P.team && assignedOnly(P.role as TeamRole));
   const fail = (e: unknown) => show(errLine(e));
+  // Dec 19 (C-017, W3): quick edits from the hold menu: rename, status and who it's assigned to (the team; a client or
+  // vendor is picked in the task itself, where its place is known).
+  const people = useQuery(api.work.people, canMove ? {} : "skip");
   const spec = (t: Task): ItemSpec => ({
     id: t._id, title: t.title,
     actions: [
       { key: "open", label: "Open", icon: <Icon name="arrow-right" size={16} />, run: () => onOpen(t._id) },
       { key: "done", label: t.status === "done" ? "Not done" : "Mark done", icon: <Icon name="check" size={16} />, run: () => onToggle(t) },
       ...(canMove ? [
+        { key: "rename", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.title?.trim(); if (x && x !== t.title) return update({ taskId: t._id, title: x }).catch(fail); },
+          form: { title: () => "Rename", yes: () => "Save", fields: [{ key: "title", label: "Task", value: t.title }] } },
+        { key: "status", label: "Status", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, status: (v?.status ?? t.status) as Status }).catch(fail),
+          form: { title: () => "Status", yes: () => "Save", fields: [{ key: "status", label: "Status", type: "choice" as const, value: t.status, options: (Object.keys(STATUS) as Status[]).map((k) => ({ value: k, label: STATUS[k].label })) }] } },
+        ...(people ? [{ key: "assign", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
+          run: (v?: Record<string, string>) => { const e = v?.who ?? ""; const p = people.team.find((x) => x.email === e); return update({ taskId: t._id, assignee: p ? { email: p.email, ...(p.name !== p.email ? { name: p.name } : {}) } : null }).catch(fail); },
+          form: { title: () => "Assign to", yes: () => "Save", fields: [{ key: "who", label: "Who", type: "choice" as const, optional: true, value: t.assignee && people.team.some((x) => x.email === t.assignee!.email) ? t.assignee.email : "", options: [{ value: "", label: "No one" }, ...people.team.map((x) => ({ value: x.email, label: x.name }))] }] } }] : []),
         { key: "date", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
           form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: t.due ?? "" }] } },
         { key: "prio", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
@@ -368,7 +378,7 @@ type Filter = { scope: "open" | "all"; aud: "any" | "client" | "vendor"; loose: 
 const NO_FILTER: Filter = { scope: "open", aud: "any", loose: false, prio: "", label: "" };
 
 export function TasksPage({ tab }: { tab: "mine" | "all" }) {
-  const { perms } = usePerms();
+  const { perms, team, role } = usePerms();
   const mine = useQuery(api.work.mine, tab === "mine" ? {} : "skip");
   const all = useQuery(api.work.all, tab === "all" ? {} : "skip");
   const d = tab === "mine" ? mine : all;
@@ -387,7 +397,7 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const [adding, setAdding] = useState(() => (new URLSearchParams(location.search).get("new") === "1" ? 1 : 0));
   useEffect(() => { if (new URLSearchParams(location.search).has("new")) history.replaceState(null, "", location.pathname); }, []);
   const today = d?.today ?? "";
-  const canEdit = perms.projects;
+  const canEdit = perms.projects && !(team && assignedOnly(role as TeamRole)); // Dec 19 (review L5): the same rule as the server (and useTaskMenu)
   const labels = useMemo(() => [...new Set((d?.tasks ?? []).flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b)), [d]);
   const ts = useMemo(() => (d?.tasks ?? []).filter((t) => (f.scope === "all" || t.status !== "done" || view === "board") && (f.aud === "any" || t.audience === f.aud) && (!f.loose || !t.home) && (!f.prio || t.priority === f.prio) && (!f.label || t.labels.includes(f.label))), [d, f, view]);
   const groups = useMemo(() => groupTasks(ts, by === "stage" ? "project" : by, today), [ts, by, today]);

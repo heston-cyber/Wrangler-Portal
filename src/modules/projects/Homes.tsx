@@ -212,6 +212,7 @@ const Crumbs = ({ here }: { here: string }) => <TopBar><span>Manager</span><Sep 
 export default function ProjectsHub() {
   const board = useQuery(api.homes.projectsBoard, {});
   const setDone = useMutation(api.projects.setDone);
+  const renameP = useMutation(api.library.renameProject);
   const perms = usePerms();
   const [view, setViewRaw] = useState<View>(() => saved("wp.projects.view2", "table", ["table", "board"]));
   const [by, setByRaw] = useState<GroupBy>(() => saved("wp.projects.group", "stage", ["stage", "client", "none"]));
@@ -241,7 +242,10 @@ export default function ProjectsHub() {
     ] });
   };
   const onDrop = (id: string, at: DropAt) => { const p = board?.projects.find((x) => x._id === id); if (p) void moveTo(p, at.zone); };
+  // Dec 19 (C-017, W3): Rename joins the hold menu's quick edits (the project page's own rename: library.renameProject).
   const specOf = (p: Row): ItemSpec => ({ id: p._id, title: p.label, href: `/projects/${p._id}`, actions: [
+    ...(canStage ? [{ key: "rename", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.name?.trim(); if (x && x !== p.name) return renameP({ projectId: p._id as Id<"projects">, name: x }).then(() => show(`Renamed to ${x}.`), (e) => show(errLine(e))); },
+      form: { title: () => "Rename", yes: () => "Save", fields: [{ key: "name", label: "Project", value: p.name }] } }] : []),
     ...(canStage ? [{ key: "stage", label: "Change stage", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => moveTo(p, v?.stage ?? p.stage),
       form: { title: () => `Move ${p.label} to…`, yes: () => "Move", fields: [{ key: "stage", label: "Stage", type: "choice" as const, value: p.stage, options: STAGES.map((st) => ({ value: st, label: stageLabel(st) })) }] } }] : []),
     ...(canMove ? [{ key: "client", label: "Move to client…", icon: <Icon name="attach" size={16} />, run: () => setMoving(p._id) }] : []),
