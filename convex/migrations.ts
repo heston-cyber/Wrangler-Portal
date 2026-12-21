@@ -9,6 +9,9 @@ import type { Id } from "./_generated/dataModel";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { defaultBusiness } from "./lib/business";
 import { eventsOf, verifyChain } from "./lib/wsAudit";
+import { DEFAULT_SETTINGS as FOOTAGE_DEFAULT } from "./footage";
+import { DEFAULT_DELIVERY as DELIVERY_DEFAULT } from "./delivery";
+import { WRANGLER_RATES as RATES_DEFAULT } from "./lib/estimate";
 
 const BATCH = 200;
 
@@ -245,5 +248,75 @@ export const stripW9s = internalMutation({
       files++;
     }
     return { cleared, files };
+  },
+});
+
+// ---------- MT1 (Heston, Dec 21): no default business ----------
+// Stage A. Before the code stops treating "wrangler" as the business everything falls back to, Wrangler's record is
+// given, in its own fields, every value it used to get only for being the default: its footage, delivery and estimate
+// rates (copied only where it has none saved), its setup marked done, its own owner memberships for the old owner list
+// (ALLOWED_EMAILS), its "protected" flag (it can't be deleted from Your data), and the `legacy` flags that keep its four
+// special features (one Slack channel, Sign's Stripe drafts, vendor payouts, website leads) plus its starter contract
+// and its email look until MT6 gives every business its own. Nothing else on any record changes. Safe to run again.
+// This is the one place that names the slug "wrangler" (T1.2 checks the rest of the code doesn't).
+const MT1_SLUG = "wrangler";
+const mt1Owners = () => (process.env.ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+const MT1_LEGACY = { slack: true, leads: true, signStripe: true, payouts: true, starter: true, noPoweredBy: true } as const;
+
+export const mt1Wrangler = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const b = await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", MT1_SLUG)).unique();
+    if (!b) return { found: false };
+    const now = Date.now();
+    const patch: Record<string, unknown> = {};
+    const filled: string[] = [];
+    if (!b.protected) { patch.protected = true; filled.push("protected"); }
+    const legacy = { ...(b.legacy ?? {}) } as Record<string, boolean | undefined>;
+    for (const [k, on] of Object.entries(MT1_LEGACY)) if (legacy[k] === undefined) { legacy[k] = on; filled.push(`legacy.${k}`); }
+    patch.legacy = legacy;
+    if (!b.setupDoneAt) { patch.setupDoneAt = now; filled.push("setupDoneAt"); }
+    if (!b.footage) { patch.footage = FOOTAGE_DEFAULT; filled.push("footage"); }
+    const saved = (b as { delivery?: Record<string, unknown> }).delivery;
+    // the same values settingsOf (delivery.ts) gave the default business: its defaults under whatever it saved
+    if (!saved) { patch.delivery = DELIVERY_DEFAULT; filled.push("delivery"); }
+    else if (Object.keys(DELIVERY_DEFAULT).some((k) => saved[k] === undefined)) { patch.delivery = { ...DELIVERY_DEFAULT, ...saved, reminders: saved.reminders ?? true }; filled.push("delivery (gaps)"); }
+    if (!b.estimateRates) { patch.estimateRates = RATES_DEFAULT; filled.push("estimateRates"); }
+    // emails named "Heston Hill" as who shared and sent things when Wrangler's record had no owner name
+    if (!b.ownerName?.trim()) { patch.ownerName = "Heston Hill"; filled.push("ownerName"); }
+    await ctx.db.patch(b._id, { ...patch, updatedAt: now } as never);
+    let ownersAdded = 0;
+    for (const email of mt1Owners()) {
+      const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first();
+      const rows = await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id).eq("email", email)).collect();
+      const live = rows.find((m) => !m.revokedAt && m.role === "owner");
+      if (live) { if (user && !live.userId) await ctx.db.patch(live._id, { userId: user._id }); continue; }
+      await ctx.db.insert("memberships", { businessId: b._id, email, role: "owner", createdAt: now, ...(user ? { userId: user._id } : {}) });
+      ownersAdded++;
+    }
+    return { found: true, filled, ownersAdded };
+  },
+});
+
+/** Counts and yes/no only (the run logs are public): is Wrangler's record ready for the code without a default business? */
+export const mt1SelfTest = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const businesses = await ctx.db.query("businesses").collect();
+    const w = businesses.find((x) => x.slug === MT1_SLUG) ?? null;
+    const ms = (await ctx.db.query("memberships").collect()).filter((m) => !m.revokedAt);
+    const ownerOf = new Set(ms.filter((m) => m.role === "owner").map((m) => m.businessId as string));
+    const listed = mt1Owners();
+    const ownersIn = w ? listed.filter((e) => ms.some((m) => m.role === "owner" && m.businessId === w._id && m.email === e)).length : 0;
+    const legacyAll = !!w && Object.keys(MT1_LEGACY).every((k) => (w.legacy as Record<string, boolean | undefined> | undefined)?.[k] === true);
+    const admins = (process.env.PLATFORM_ADMINS ?? "").split(",").map((e) => e.trim()).filter(Boolean).length;
+    let adminLogins = 0;
+    for await (const u of ctx.db.query("users")) if (u.role === "admin") adminLogins++;
+    const wrangler = w ? {
+      protected: !!w.protected, legacyAll, setupDone: !!w.setupDoneAt, footage: !!w.footage, delivery: !!(w as { delivery?: unknown }).delivery,
+      rates: !!w.estimateRates, ownerName: !!w.ownerName?.trim(), ownersListed: listed.length, ownersIn,
+    } : null;
+    const ok = !!wrangler && wrangler.protected && legacyAll && wrangler.setupDone && wrangler.footage && wrangler.delivery && wrangler.rates && ownersIn === listed.length;
+    return { businesses: businesses.length, businessesWithoutOwner: businesses.filter((x) => !ownerOf.has(x._id) && !x.demo).length, wrangler, platformAdmins: admins, adminLogins, ok };
   },
 });

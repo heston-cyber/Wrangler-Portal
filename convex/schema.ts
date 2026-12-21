@@ -41,7 +41,7 @@ export default defineSchema({
     phone: v.optional(v.string()),
     phoneVerificationTime: v.optional(v.number()),
     isAnonymous: v.optional(v.boolean()),
-    role: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("vendor"), v.literal("guest"), v.literal("team"))), // Phase 5e (Nov 5): "team", a team member (lib/perms.ts) // Phase 3c: vendors (D94). Nov 2: for a client-and-vendor login, the side it's on now (users.switchSide). Phase 5b step 4 (D127): "guest", a call-sheet guest's code-only login: never an owner, client or vendor (lib/access.ts)
+    role: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("vendor"), v.literal("guest"), v.literal("team"), v.literal("admin"))), // MT1 (Dec 21): "admin", the platform admin's own login (PLATFORM_ADMINS): no business, only the admin pages // Phase 5e (Nov 5): "team", a team member (lib/perms.ts) // Phase 3c: vendors (D94). Nov 2: for a client-and-vendor login, the side it's on now (users.switchSide). Phase 5b step 4 (D127): "guest", a call-sheet guest's code-only login: never an owner, client or vendor (lib/access.ts)
     lastSignInAt: v.optional(v.number()),
     // Dec 17 (Fable review): when a device first said which it is. Kept for good, so "a first-ever sign-in isn't news"
     // can't be faked by signing the listed devices out first.
@@ -962,6 +962,13 @@ export default defineSchema({
     })),
     // Phase 3: Settings › Estimate rates (lib/estimate.ts Rates). Missing: Wrangler's from me-wrangler § 4, others empty.
     estimateRates: v.optional(v.any()),
+    // MT1 (Heston, Dec 21, MT1-D2/D3): a business the platform admin protects from deletion, and the features from before
+    // WP took more than one business that only this business has until MT6 makes them everyone's (Wrangler's are on):
+    // Slack alerts and website leads on the platform's own keys, Stripe draft invoices from signed contracts, vendor
+    // payouts, the starter contract and document details, and no "Powered by" line on its emails.
+    protected: v.optional(v.boolean()),
+    legacy: v.optional(v.object({ slack: v.optional(v.boolean()), leads: v.optional(v.boolean()), signStripe: v.optional(v.boolean()), payouts: v.optional(v.boolean()),
+      starter: v.optional(v.boolean()), noPoweredBy: v.optional(v.boolean()) })),
     brandKit: v.optional(v.any()),           // Phase 3b (D71): Settings › Brand kit (convex/brandKit.ts)
     quoteSeq: v.optional(v.number()),        // Phase 3b: the last quote number used (D74)
     proposalSeq: v.optional(v.number()),     // Phase 3b: the last proposal number used (D85)

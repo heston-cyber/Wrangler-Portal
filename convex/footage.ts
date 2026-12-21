@@ -31,7 +31,7 @@ import { billingPostal } from "./lib/postal";
 type Ctx = QueryCtx | MutationCtx;
 export type FootageSettings = { on: boolean; priceCents: number; keepDays: number };
 export const KEEP_DAYS = [7, 14, 30, 60, 90];
-const DEFAULT_SETTINGS: FootageSettings = { on: true, priceCents: 10_000, keepDays: 30 }; // Wrangler: $100/year, 30 days (D98)
+export const DEFAULT_SETTINGS: FootageSettings = { on: true, priceCents: 10_000, keepDays: 30 }; // Wrangler: $100/year, 30 days (D98)
 const OFF: FootageSettings = { on: false, priceCents: 10_000, keepDays: 30 };             // other businesses set their own
 const RENEW_DAYS = 30;                                                                     // D140
 const MIN_DUE_DAYS = 7;
