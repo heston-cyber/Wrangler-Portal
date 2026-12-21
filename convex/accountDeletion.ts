@@ -32,7 +32,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
-import { allowedEmails } from "./lib/owners";
+import { isPlatformAdmin } from "./lib/owners";
 import { isDemoDeployment } from "./lib/demo";
 import { bump } from "./lib/rate";
 import { FORMER, SCAN_TABLES, type FormerKind } from "./lib/accountMap";
@@ -95,7 +95,7 @@ async function factsFor(ctx: Ctx, user: Doc<"users">, viewerKind?: string): Prom
     const b = await ctx.db.get(id);
     if (b) businesses.push({ _id: b._id, name: b.name, kind: roles.find((r) => r.b === id)!.kind });
   }
-  const admin = emails.some((x) => allowedEmails().includes(x.e));
+  const admin = user.role === "admin" || emails.some((x) => isPlatformAdmin(x.e)); // MT1: the platform admin's own login
   let kind: FormerKind;
   if (viewerKind === "owner" || live.some((m) => m.role === "owner") || admin) kind = "owner";
   else if (viewerKind === "team" || live.some((m) => m.role === "team") || user.role === "team") kind = "team";
@@ -106,7 +106,7 @@ async function factsFor(ctx: Ctx, user: Doc<"users">, viewerKind?: string): Prom
   let blocked: Blocked = null;
   const ownerOf: string[] = [];
   if (isDemoDeployment()) blocked = "demo"; // the demo's sample logins are shared by every demo link
-  else if (admin) blocked = "admin"; // the platform's own admin login (ALLOWED_EMAILS)
+  else if (admin) blocked = "admin"; // the platform's own admin login (PLATFORM_ADMINS)
   for (const m of live.filter((x) => x.role === "owner")) {
     const others = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", m.businessId)).collect())
       .filter((x) => !x.revokedAt && x.role === "owner" && x.email !== email && x.userId !== user._id);

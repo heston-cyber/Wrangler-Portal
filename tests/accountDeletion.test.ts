@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
-import { world } from "./payHarness";
+import { adminOf, world } from "./payHarness";
 import { ACCOUNT_MAP, SCAN_TABLES } from "../convex/lib/accountMap";
 
 const api = anyApi;
@@ -234,10 +234,14 @@ describe("Delete my account", () => {
     stub();
     expect(await w.boss.query(api.accountDeletion.preview, {})).toMatchObject({ kind: "owner", blocked: "onlyOwner", ownerOf: ["Other Films"] });
     await expect(del(w.boss)).rejects.toThrow(/only owner of Other Films.*Your data/);
-    expect((await w.heston.query(api.accountDeletion.preview, {}))?.blocked).toBe("admin");
-    await expect(del(w.heston)).rejects.toThrow(/admin login/);
+    // MT1: Heston is Wrangler's only owner (by membership), so he's sent to Your data too; the platform admin is its own login.
+    expect(await w.heston.query(api.accountDeletion.preview, {})).toMatchObject({ blocked: "onlyOwner", ownerOf: ["Wrangler Productions"] });
+    await expect(del(w.heston)).rejects.toThrow(/only owner of Wrangler Productions/);
+    const admin = await adminOf(w);
+    expect((await admin.query(api.accountDeletion.preview, {}))?.blocked).toBe("admin");
+    await expect(del(admin)).rejects.toThrow(/admin login/);
     const n = await w.t.run(async (ctx) => ({ users: (await ctx.db.query("users").collect()).length, ms: (await ctx.db.query("memberships").collect()).length, runs: (await ctx.db.query("accountDeletions").collect()).length }));
-    expect(n).toEqual({ users: 5, ms: 5, runs: 0 });
+    expect(n).toEqual({ users: 6, ms: 5, runs: 0 }); // (the sixth: the platform admin's login)
   });
 
   test("AD-T7 self only: nobody, a guest and an ended session are refused; a login deletes only itself", async () => {
@@ -528,7 +532,7 @@ describe("Delete my account", () => {
     await w.t.run((ctx) => ctx.db.insert("businessDeletions", { businessId: b, name: "Other Films", ownerEmail: "co@other.example", requestedBy: "Co Owner", requestedAt: 0, deleteAt: Date.now() + 86_400_000, status: "scheduled" }));
     expect(await co.as.query(api.accountDeletion.preview, {})).toMatchObject({ blocked: "scheduled", ownerOf: ["Other Films"] });
     await expect(del(co.as)).rejects.toThrow(/asked to delete Other Films/);
-    vi.stubEnv("DEMO_MODE", "1"); vi.stubEnv("ALLOWED_EMAILS", ""); vi.stubEnv("RESEND_API_KEY", "");
+    vi.stubEnv("DEMO_MODE", "1"); vi.stubEnv("ALLOWED_EMAILS", ""); vi.stubEnv("PLATFORM_ADMINS", ""); vi.stubEnv("RESEND_API_KEY", "");
     try {
       expect((await w.maya.query(api.accountDeletion.preview, {}))?.blocked).toBe("demo");
       await expect(del(w.maya)).rejects.toThrow(/demo/);

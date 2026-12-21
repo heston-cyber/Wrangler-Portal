@@ -2,7 +2,7 @@
 // guests). Design Log › Phase 5e: Settings › Security 818:14727, Change password and Change email dialogs 842:10398 …,
 // Sign-in › Too many tries 819:14019, emails 47, 50, 51; D145 (email and password, the code only at sign-up and reset),
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
-// D159 (the owner may change theirs; ALLOWED_EMAILS is Heston's to update).
+// D159 (the owner may change theirs; MT1: the platform admin's email, PLATFORM_ADMINS, is Heston's to update).
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action } from "./_generated/server";
@@ -20,11 +20,10 @@ import { TZ } from "./lib/gcal";
 import { mailBrandOf } from "./lib/mail";
 import { emailChangedMail, newDeviceMail, newEmailCodeMail, passwordChangedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
-import { allowedEmails } from "./lib/owners";
+import { isPlatformAdmin } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
 import { ROLE_NAMES } from "./lib/perms";
-import { defaultBusiness } from "./lib/business";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -215,7 +214,7 @@ export const setCode = internalMutation({
 });
 
 async function emailTaken(ctx: Ctx, e: string) {
-  if (allowedEmails().includes(e)) return true;
+  if (isPlatformAdmin(e)) return true;
   if ((await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).collect()).length) return true;
   return (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).some((m) => !m.revokedAt);
 }
@@ -404,7 +403,6 @@ async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: strin
   const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
   const owner = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((x, y) => x.createdAt - y.createdAt)[0];
   if (owner) return { businessId: owner.businessId, role: "Owner" };
-  if (allowedEmails().includes(email)) { const d = await defaultBusiness(ctx); return d ? { businessId: d._id, role: "Owner" } : null; }
   const team = ms.filter((m) => !m.revokedAt && m.role === "team" && m.teamRole).sort((x, y) => x.createdAt - y.createdAt)[0];
   if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
   return null;

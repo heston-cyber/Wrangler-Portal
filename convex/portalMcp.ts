@@ -13,7 +13,6 @@
 // - W-9s, tax ID numbers, bank details, keys and passwords never leave through it: only whether one is on file.
 import { httpAction } from "./_generated/server";
 import { forBusiness, internalAction, internalQuery } from "./lib/functions";
-import { defaultBusiness } from "./lib/business";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -247,7 +246,7 @@ export const selfTest = internalAction({
   handler: async (ctx) => {
     const base = (process.env.CONVEX_SITE_URL || "").replace(/\/$/, "");
     if (!base) return { ok: false, error: "CONVEX_SITE_URL is not set" };
-    const biz = await ctx.runQuery(internal.portalMcp.defaultBiz, {});
+    const biz = await ctx.runQuery(internal.portalMcp.selfTestBiz, {});
     if (!biz) return { ok: false, error: "No business" };
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
@@ -341,7 +340,8 @@ export const selfTest = internalAction({
   },
 });
 
-export const defaultBiz = internalQuery({
+/** MT1: the business the self-test makes its short-lived key for: the oldest that isn't a demo copy (it only reads). */
+export const selfTestBiz = internalQuery({
   args: {},
-  handler: async (ctx) => (await defaultBusiness(ctx))?._id ?? null,
+  handler: async (ctx) => (await ctx.db.query("businesses").collect()).filter((b) => !b.demo).sort((a, b) => a.createdAt - b.createdAt)[0]?._id ?? null,
 });

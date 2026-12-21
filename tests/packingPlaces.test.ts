@@ -13,7 +13,7 @@ const api = anyApi;
 describe("packing lists", () => {
   test("T-PK.1 saved list, a shoot's copy, ticks, lost gear", async () => {
     const w = await world();
-    const gearId = await w.t.run((ctx) => ctx.db.insert("gear", { name: "FX6", kind: "camera", serial: "SN123456", status: "in_service", createdAt: 0, updatedAt: 0 }));
+    const gearId = await w.t.run((ctx) => ctx.db.insert("gear", { businessId: w.A, name: "FX6", kind: "camera", serial: "SN123456", status: "in_service", createdAt: 0, updatedAt: 0 }));
     const listId = await w.heston.mutation(api.packing.create, { name: "Interview kit" }) as Id<"packLists">;
     expect(await w.heston.mutation(api.packing.addGear, { listId, gearIds: [gearId, gearId] })).toBe(1);
     await w.heston.mutation(api.packing.addLine, { listId, text: "Gaffer tape", qty: 2 });

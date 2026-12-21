@@ -11,7 +11,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe } from "./lib/access";
-import { businessInScope, defaultBusiness } from "./lib/business";
+import { businessInScope } from "./lib/business";
 import { ratesOf } from "./crm";
 import { EMPTY_RATES, ratesProblems, type Rates } from "./lib/estimate";
 import { ensureInvite } from "./clients";
@@ -26,20 +26,21 @@ async function mine(ctx: QueryCtx | MutationCtx) {
   const id = businessInScope(ctx);
   const b = id ? await ctx.db.get(id) : null;
   if (!b) throw new ConvexError("Not allowed.");
-  const def = await defaultBusiness(ctx);
-  return { me, b, isDefault: def?._id === b._id };
+  // MT1 (Dec 21): a business set up before the setup steps existed (finished, never walked through: Wrangler, whose
+  // setup the MT1 migration marked done) has no setup to show, the same as Wrangler always had.
+  return { me, b, setUpElsewhere: !!b.setupDoneAt && !b.setup };
 }
 
 const dollars = (c: number | undefined) => (c && c > 0 ? Math.round(c) / 100 : null);
 
-/** Where setup is. null for Wrangler (it never sets up) and for anyone but the owner. */
+/** Where setup is. null for a business set up outside these steps (Wrangler) and for anyone but the owner. */
 export const state = query({
   args: {},
   handler: async (ctx) => {
     let m;
     try { m = await mine(ctx); } catch { return null; }
-    const { b, isDefault, me } = m;
-    if (isDefault) return null;
+    const { b, setUpElsewhere, me } = m;
+    if (setUpElsewhere) return null;
     const s = b.setup ?? { step: 0 };
     const r = await ratesOf(ctx, b);
     const kind = (id: string) => r.kinds.find((k) => k.id === id && k.unit === "hour");
@@ -71,8 +72,8 @@ async function mark(ctx: MutationCtx, b: Doc<"businesses">, key: StepKey | null,
 export const step = mutation({
   args: { done: v.optional(stepArg), at: v.number() },
   handler: async (ctx, a) => {
-    const { b, isDefault } = await mine(ctx);
-    if (isDefault) return null;
+    const { b, setUpElsewhere } = await mine(ctx);
+    if (setUpElsewhere) return null;
     await mark(ctx, b, a.done ?? null, a.at);
     return null;
   },
@@ -82,8 +83,8 @@ export const step = mutation({
 export const saveRates = mutation({
   args: { hourly: v.optional(v.number()), daily: v.optional(v.number()), shooting: v.optional(v.number()), editing: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    const { b, isDefault } = await mine(ctx);
-    if (isDefault) throw new ConvexError("Change Wrangler's rates in Settings › Pricing.");
+    const { b, setUpElsewhere } = await mine(ctx);
+    if (setUpElsewhere) throw new ConvexError("Change your rates in Settings › Pricing.");
     for (const x of [a.hourly, a.daily, a.shooting, a.editing]) if (x !== undefined && !(x >= 0 && x <= 1_000_000)) throw new ConvexError("Rates are $0 or more.");
     const cents = (x: number) => Math.round(x * 100);
     const r: Rates = JSON.parse(JSON.stringify(b.estimateRates ?? EMPTY_RATES));
@@ -106,8 +107,8 @@ export const saveRates = mutation({
 export const firstClient = mutation({
   args: { company: v.string(), name: v.string(), email: v.string() },
   handler: async (ctx, a) => {
-    const { b, isDefault } = await mine(ctx);
-    if (isDefault) throw new ConvexError("Invite clients from Clients › Companies.");
+    const { b, setUpElsewhere } = await mine(ctx);
+    if (setUpElsewhere) throw new ConvexError("Invite clients from Clients › Companies.");
     const company = a.company.replace(/\s+/g, " ").trim().slice(0, 80), name = a.name.replace(/\s+/g, " ").trim().slice(0, 60);
     if (company.length < 2) throw new ConvexError("Type the company's name.");
     const named = (await ctx.db.query("clients").collect()).filter((c) => nameKey(c.name) === nameKey(company));
@@ -131,8 +132,8 @@ export const firstClient = mutation({
 export const hide = mutation({
   args: { hidden: v.boolean() },
   handler: async (ctx, { hidden }) => {
-    const { b, isDefault } = await mine(ctx);
-    if (isDefault) return null;
+    const { b, setUpElsewhere } = await mine(ctx);
+    if (setUpElsewhere) return null;
     await ctx.db.patch(b._id, { setup: { ...(b.setup ?? { step: 0 }), hidden } });
     return null;
   },

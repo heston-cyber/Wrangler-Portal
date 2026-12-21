@@ -7,7 +7,6 @@ import { internalAction, internalMutation, internalQuery } from "./lib/functions
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { BUSINESS_TABLES } from "./lib/tenancy";
-import { defaultBusiness } from "./lib/business";
 import { eventsOf, verifyChain } from "./lib/wsAudit";
 import { DEFAULT_SETTINGS as FOOTAGE_DEFAULT } from "./footage";
 import { DEFAULT_DELIVERY as DELIVERY_DEFAULT } from "./delivery";
@@ -15,39 +14,9 @@ import { WRANGLER_RATES as RATES_DEFAULT } from "./lib/estimate";
 
 const BATCH = 200;
 
-export const tagBatch = internalMutation({
-  args: { table: v.string(), cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { table, cursor }) => {
-    if (!BUSINESS_TABLES.includes(table)) throw new Error(`Not a business table: ${table}`);
-    const biz = await defaultBusiness(ctx);
-    if (!biz) throw new Error("No default business yet: run business:bootstrap first.");
-    const page = await ctx.db.query(table as never).paginate({ numItems: BATCH, cursor });
-    let patched = 0;
-    for (const row of page.page as Array<{ _id: never; businessId?: string }>) {
-      if (row.businessId === undefined) { await ctx.db.patch(row._id, { businessId: biz._id } as never); patched++; }
-    }
-    return { seen: page.page.length, patched, cursor: page.continueCursor, done: page.isDone };
-  },
-});
-
-export const tagAll = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ boot: unknown; tables: Record<string, { seen: number; patched: number }>; after: unknown }> => {
-    const boot: unknown = await ctx.runMutation(internal.business.bootstrap, {});
-    const tables: Record<string, { seen: number; patched: number }> = {};
-    for (const table of BUSINESS_TABLES) {
-      let cursor: string | null = null; let seen = 0; let patched = 0;
-      for (;;) {
-        const r: { seen: number; patched: number; cursor: string; done: boolean } = await ctx.runMutation(internal.migrations.tagBatch, { table, cursor });
-        seen += r.seen; patched += r.patched; cursor = r.cursor;
-        if (r.done) break;
-      }
-      tables[table] = { seen, patched };
-    }
-    const after: unknown = await ctx.runQuery(internal.migrations.tagSelfTest, {});
-    return { boot, tables, after };
-  },
-});
+// MT1 (Dec 21): tagBatch and tagAll gave every untagged record to the default business; with no default business
+// (and every record already tagged: tagSelfTest reported none missing) they are gone. A record that names no business
+// now belongs to nobody (lib/functions.ts).
 
 /** Per business table: rows, and rows still without a business. ok when none are missing. */
 export const tagSelfTest = internalQuery({

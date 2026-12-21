@@ -310,7 +310,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // Phase 5e step 6: Settings › Your data (owner only; the safety-net export is the portal admins' only)
     "accountDeletion.preview": {}, "accountDeletion.deleteMine": { typed: "not the word" }, // Dec 16: a wrong word changes nothing
     "yourData.state": {}, "yourData.requestExport": {}, "yourData.cancelExport": { exportId: ids.dataExportId }, "yourData.exportLink": { exportId: ids.dataExportId },
-    "yourData.scheduleDeletion": { typedName: "Matrix" }, "yourData.cancelDeletion": {}, "yourData.finalExportLink": { deletionId: ids.deletionId },
+    "yourData.scheduleDeletion": { typedName: "Matrix" }, "yourData.cancelDeletion": {}, "yourData.finalExportLink": { deletionId: ids.deletionId }, "yourData.safetyExports": {}, // MT1: the platform admin's page
     "bell.feed": {}, "bell.unread": {}, "bell.markRead": { itemId: ids.bellItemId }, "bell.markAllRead": {}, "bell.prefs": {}, "bell.setPref": { kind: "notes", bell: false },
     "bell.phoneAllOff": {}, "bell.subscribe": { endpoint: "https://push.example/matrixmatrix", p256dh: "p", auth: "a", label: "Test" }, "bell.unsubscribe": { endpoint: "https://push.example/matrixmatrix" },
     "bell.pushKey": {}, "push.ensureKey": {},

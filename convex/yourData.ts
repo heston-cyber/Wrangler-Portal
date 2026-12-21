@@ -23,8 +23,8 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireOwner } from "./lib/access";
-import { businessInScope, defaultBusiness } from "./lib/business";
-import { allowedEmails } from "./lib/owners";
+import { businessInScope } from "./lib/business";
+import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
@@ -131,34 +131,39 @@ async function ownBiz(ctx: QueryCtx | MutationCtx) {
   const id = businessInScope(ctx);
   const b = id ? await ctx.db.get(id) : null;
   if (!b) throw new ConvexError("Not allowed.");
-  const isDefault = (await defaultBusiness(ctx))?._id === b._id;
-  return { me, b, isDefault };
+  // MT1 (Dec 21; MT1-D2): a business marked protected (Wrangler) can't be deleted from here; nothing else sets it apart.
+  return { me, b, isProtected: !!b.protected };
 }
-const isAdmin = (email: string) => allowedEmails().includes(email.toLowerCase());
 
 // ---------- the page ----------
 
 export const state = query({
   args: {},
   handler: async (ctx) => {
-    const { me, b, isDefault } = await ownBiz(ctx);
+    const { b, isProtected } = await ownBiz(ctx);
     const rows = await ctx.db.query("dataExports").withIndex("by_requested").order("desc").take(20);
     const now = Date.now();
     const shape = (e: Doc<"dataExports">) => ({ _id: e._id, status: e.status === "ready" && (e.expiresAt ?? 0) <= now ? "expired" as const : e.status, requestedAt: e.requestedAt, readyAt: e.readyAt ?? null, bytes: e.bytes ?? null, expiresAt: e.expiresAt ?? null });
     const latest = rows[0] ? shape(rows[0]) : null;
     const lastReady = rows.find((e) => e.status === "ready" || e.status === "expired");
     const del = await ctx.db.query("businessDeletions").withIndex("by_business", (q) => q.eq("businessId", b._id)).order("desc").first();
-    // The portal's admins (on the platform's own business) see the safety-net exports of deleted businesses.
-    const safety = isDefault && isAdmin(me.email)
-      ? (await ctx.db.query("businessDeletions").withIndex("by_purge", (q) => q.gt("purgeAt", now)).collect()).filter((d) => d.finalExportId)
-        .map((d) => ({ _id: d._id, name: d.name, status: d.status, doneAt: d.doneAt ?? null, bytes: d.finalBytes ?? null, purgeAt: d.purgeAt ?? now + KEEP_FINAL_DAYS * DAY }))
-      : [];
     return {
-      business: { name: b.name, isDefault },
+      business: { name: b.name, protected: isProtected },
       latest, lastReady: lastReady ? shape(lastReady) : null,
       deletion: del && del.status === "scheduled" ? { _id: del._id, deleteAt: del.deleteAt, requestedBy: del.requestedBy } : null,
-      safety,
     };
+  },
+});
+
+/** MT1 (Dec 21): the platform admin's own page (Admin › Deleted businesses): the safety-net exports of deleted
+ *  businesses, while they're kept (30 days). businessDeletions is the platform's table, not any business's. */
+export const safetyExports = query({
+  args: {},
+  handler: async (ctx) => {
+    await requirePlatformAdmin(ctx);
+    const now = Date.now();
+    return (await ctx.db.query("businessDeletions").withIndex("by_purge", (q) => q.gt("purgeAt", now)).collect()).filter((d) => d.finalExportId)
+      .map((d) => ({ _id: d._id, name: d.name, status: d.status, doneAt: d.doneAt ?? null, bytes: d.finalBytes ?? null, purgeAt: d.purgeAt ?? now + KEEP_FINAL_DAYS * DAY }));
   },
 });
 
@@ -199,8 +204,8 @@ export const exportLink = mutation({
 export const scheduleDeletion = mutation({
   args: { typedName: v.string() },
   handler: async (ctx, { typedName }) => {
-    const { me, b, isDefault } = await ownBiz(ctx);
-    if (isDefault) throw new ConvexError(`${b.name} is the portal's own business, so it can't be deleted from here.`);
+    const { me, b, isProtected } = await ownBiz(ctx);
+    if (isProtected) throw new ConvexError(`${b.name} is the portal's own business, so it can't be deleted from here.`);
     if (typedName.trim() !== b.name.trim()) throw new ConvexError("Type the business name exactly as it is to confirm.");
     const open = await ctx.db.query("businessDeletions").withIndex("by_business", (q) => q.eq("businessId", b._id)).collect();
     if (open.some((d) => d.status === "scheduled" || d.status === "running")) throw new ConvexError("A deletion is already scheduled.");
@@ -230,12 +235,11 @@ export const cancelDeletion = mutation({
   },
 });
 
-/** The portal's admins: the final export of a deleted business, while it's kept (30 days). */
+/** The platform admin (MT1: its own login): the final export of a deleted business, while it's kept (30 days). */
 export const finalExportLink = mutation({
   args: { deletionId: v.id("businessDeletions") },
   handler: async (ctx, { deletionId }) => {
-    const { me, isDefault } = await ownBiz(ctx);
-    if (!isDefault || !isAdmin(me.email)) throw new ConvexError("Not allowed.");
+    await requirePlatformAdmin(ctx);
     const d = await ctx.db.get(deletionId);
     if (!d?.finalExportId || (d.purgeAt ?? 0) <= Date.now()) throw new ConvexError("That export is no longer kept.");
     return await ctx.storage.getUrl(d.finalExportId);
@@ -259,14 +263,13 @@ export const exportPage = internalQuery({
   handler: async (ctx, { table, cursor }) => {
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
-    const def = (await defaultBusiness(ctx))?._id;
     const team = new Map<string, boolean>();
     const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
     const secrets = new Set<string>();
     for (const d of r.page) {
-      if ((d.businessId ?? def) !== biz) continue; // belt and braces: the row rules already keep other businesses out
+      if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       docs.push(clean(table, d, secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
@@ -458,7 +461,7 @@ export const startDeletion = internalMutation({
     const d = await ctx.db.get(deletionId);
     const biz = businessInScope(ctx);
     if (!d || biz !== d.businessId) return null;
-    if ((await defaultBusiness(ctx))?._id === d.businessId) { await ctx.db.patch(deletionId, { status: "failed", error: "The portal's own business can't be deleted." }); return null; }
+    if ((await ctx.db.get(d.businessId))?.protected) { await ctx.db.patch(deletionId, { status: "failed", error: "The portal's own business can't be deleted." }); return null; }
     const now = Date.now();
     if (d.status === "scheduled") {
       if (now < d.deleteAt) return null;
@@ -487,12 +490,12 @@ async function endSessions(ctx: MutationCtx, userId: Id<"users">) {
   }
 }
 
-/** Does this login still belong anywhere (another business, a guest pass, or the portal's admins)? */
+/** Does this login still belong anywhere (another business, a guest pass, or the platform admin's own login)? */
 async function stillBelongs(ctx: MutationCtx, userId: Id<"users">) {
   const user = await ctx.db.get(userId);
   if (!user) return true; // gone already: nothing to do
   const email = (user.email ?? "").toLowerCase();
-  if (email && allowedEmails().includes(email)) return true;
+  if (user.role === "admin") return true; // MT1: the platform admin's login belongs to no business
   if (await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).first()) return true;
   if (email && await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).first()) return true;
   if (email && await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", email)).first()) return true;

@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 import { anyApi } from "convex/server";
 import { unzipSync, strFromU8 } from "fflate";
 import type { Id } from "../convex/_generated/dataModel";
-import { world } from "./payHarness";
+import { adminOf, world } from "./payHarness";
 import { SECRET_FIELDS } from "../convex/yourData";
 
 const api = anyApi;
@@ -223,16 +223,19 @@ describe("Phase 5e · Your data", () => {
     const files = await readZip(w, d.finalExportId!);
     expect(files["records/clients.json"]).toContain("Their Client");
     expect(Object.values(files).join("\n")).not.toContain("Harbor Coffee");
-    const st = await w.heston.query(api.yourData.state, {});
-    expect(st.safety).toEqual([expect.objectContaining({ name: "Other Films" })]);
-    expect(await w.heston.mutation(api.yourData.finalExportLink, { deletionId: d._id })).toMatch(/^http/);
+    // MT1: on the platform admin's own page (Admin › Deleted businesses); no business's owner sees them.
+    const admin = await adminOf(w);
+    expect(await admin.query(api.yourData.safetyExports, {})).toEqual([expect.objectContaining({ name: "Other Films" })]);
+    expect(await admin.mutation(api.yourData.finalExportLink, { deletionId: d._id })).toMatch(/^http/);
+    await expect(w.heston.query(api.yourData.safetyExports, {})).rejects.toThrow();
+    await expect(w.heston.mutation(api.yourData.finalExportLink, { deletionId: d._id })).rejects.toThrow();
     expect(files["files.csv"]).not.toMatch(/w9/); // Phase 6 H1: the safety net holds no W-9 link either
     // Day 30 after: the export and the files kept with it go; Wrangler's file stays.
     vi.setSystemTime(deleteAt + 31 * 86_400_000);
     await w.t.mutation(internal.yourData.purge, {});
     const later = await w.t.run(async (ctx) => ({ file: !!(await ctx.storage.get(seeded.logo)), zip: !!(await ctx.storage.get(d.finalExportId!)), ours: !!(await ctx.storage.get(seeded.ours)), planted: !!(await ctx.storage.get(seeded.planted)), stray: !!(await ctx.storage.get(seeded.stray)), kept: (await ctx.db.query("deletionFiles").collect()).length, owners: (await ctx.db.query("fileOwners").collect()).map((o) => o.businessId) }));
     expect(later).toEqual({ file: false, zip: false, ours: true, planted: true, stray: false, kept: 0, owners: [w.A, w.A] });
-    expect((await w.heston.query(api.yourData.state, {})).safety).toEqual([]);
+    expect(await admin.query(api.yourData.safetyExports, {})).toEqual([]);
   });
 
   test("D6 a run that stops part way starts again where it stopped; a started run can't be cancelled", async () => {
@@ -264,15 +267,15 @@ describe("Phase 5e · Your data", () => {
     expect(await w.t.run(async (ctx) => ctx.db.get(b))).toBeNull();
   });
 
-  test("D5 Wrangler can't be deleted; only the owner can use Your data", async () => {
+  test("D5 a protected business (Wrangler) can't be deleted; only the owner can use Your data", async () => {
     const w = await world();
     await expect(w.heston.mutation(api.yourData.scheduleDeletion, { typedName: "Wrangler Productions" })).rejects.toThrow(/can't be deleted/);
-    expect((await w.heston.query(api.yourData.state, {})).business).toEqual({ name: "Wrangler Productions", isDefault: true });
+    expect((await w.heston.query(api.yourData.state, {})).business).toEqual({ name: "Wrangler Productions", protected: true });
     for (const who of [w.maya, w.t]) {
       await expect(who.query(api.yourData.state, {})).rejects.toThrow();
       await expect(who.mutation(api.yourData.requestExport, {})).rejects.toThrow();
       await expect(who.mutation(api.yourData.scheduleDeletion, { typedName: "Wrangler Productions" })).rejects.toThrow();
     }
-    expect((await w.boss.query(api.yourData.state, {})).safety).toEqual([]); // not an admin
+    await expect(w.boss.query(api.yourData.safetyExports, {})).rejects.toThrow(); // not the platform admin
   });
 });

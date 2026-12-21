@@ -14,7 +14,6 @@ import { pickProject, splitJob } from "./lib/dropboxPath";
 import { sha256Hex } from "./connector";
 import { SITE } from "./lib/site";
 import { forBusiness } from "./lib/functions";
-import { defaultBusiness } from "./lib/business";
 import { mayMoveProject, moveProjectByName } from "./homes";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
@@ -294,6 +293,6 @@ export const businessOfSheetKey = internalQuery({
   handler: async (ctx, { hash }) => {
     const k = await ctx.db.query("sheetKeys").withIndex("by_hash", (q) => q.eq("hash", hash)).unique();
     if (!k) return null;
-    return k.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    return k.businessId ?? null;
   },
 });

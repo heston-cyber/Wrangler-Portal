@@ -7,7 +7,6 @@ import { httpAction } from "./_generated/server";
 import { internalMutation } from "./lib/functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { defaultBusiness } from "./lib/business";
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -54,17 +53,20 @@ export const fromWebsite = internalMutation({
     // A double submit (the same submission, or the same person sending the same message within 10 minutes) is one
     // lead; a different message from the same person is a new one.
     const message = pick(d, "message", "details", "project").slice(0, 3000);
-    const all = await ctx.db.query("deals").collect();
+    // MT1: the website form is one business's (the one whose record keeps it, legacy.leads: Wrangler's, until MT6 gives
+    // each business its own form). With none, the lead is dropped (noted in the log), never given to anyone else.
+    const biz = (await ctx.db.query("businesses").collect()).find((b) => b.legacy?.leads) ?? null;
+    if (!biz) { console.warn("leads: no business takes website leads; not saved"); return null; }
+    const all = (await ctx.db.query("deals").collect()).filter((x) => x.businessId === biz._id);
     if (submissionId && all.some((x) => x.history.some((h) => h.kind === "website" && h.detail === submissionId))) return null;
     const recent = all.find((x) => x.lead?.email === email && (x.lead?.message ?? "") === message && now - x.createdAt < 10 * 60_000);
     if (recent) return recent._id;
-    const biz = await defaultBusiness(ctx);
     // Nov 19 (Heston): nothing checks the email a website form sends. If it's already one of a client's people, the lead
     // is marked Unconfirmed, so its phone number and message aren't taken as that client's.
-    const unconfirmed = (await ctx.db.query("clientPeople").collect()).some((p) => !p.removedAt && (!biz || (p.businessId ?? biz._id) === biz._id) && p.email.trim().toLowerCase() === email);
+    const unconfirmed = (await ctx.db.query("clientPeople").collect()).some((p) => !p.removedAt && p.businessId === biz._id && p.email.trim().toLowerCase() === email);
     const known = new Set(["name", "fullname", "yourname", "email", "emailaddress", "company", "business", "companyname", "organization", "phone", "phonenumber", "message", "details", "project"]);
     return await ctx.db.insert("deals", {
-      ...(biz ? { businessId: biz._id } : {}), title: (company || name).slice(0, 160), stage: "lead", source: "website", contactEmail: email,
+      businessId: biz._id, title: (company || name).slice(0, 160), stage: "lead", source: "website", contactEmail: email,
       lead: { name: name.slice(0, 120), email, ...(unconfirmed ? { unconfirmed: true } : {}), ...(company ? { company: company.slice(0, 120) } : {}), ...(pick(d, "phone", "phonenumber") ? { phone: pick(d, "phone", "phonenumber").slice(0, 40) } : {}),
         ...(pick(d, "message", "details", "project") ? { message: pick(d, "message", "details", "project").slice(0, 3000) } : {}),
         fields: Object.entries(d).filter(([k]) => !known.has(k.toLowerCase().replace(/[^a-z]/g, ""))).slice(0, 30).map(([k, val]) => ({ label: k.slice(0, 80), value: String(val ?? "").slice(0, 1000) })), at: now },

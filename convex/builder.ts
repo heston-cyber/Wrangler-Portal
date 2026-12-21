@@ -71,7 +71,7 @@ export async function profile(ctx: QueryCtx): Promise<Business> {
  */
 export async function startingProfile(ctx: QueryCtx): Promise<Business> {
   const c = await businessContact(ctx, businessInScope(ctx));
-  if (c.isDefault) return DEFAULT_BUSINESS;
+  if (c.legacy.starter) return DEFAULT_BUSINESS; // MT1: Wrangler's own starting details, kept by its record's flag
   const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
   return { name: c.name, legalName: c.legalName, contact: biz?.ownerName?.trim() ?? "", title: "", email: c.gone ? "" : biz?.replyTo?.trim() || c.ownerEmail, phone: "", address: biz?.address?.trim() ?? "" };
 }
@@ -354,7 +354,7 @@ export const ensureStarter = mutation({
   args: {},
   handler: async (ctx) => {
     await requireAll(ctx, "docs");
-    if (!(await businessContact(ctx, businessInScope(ctx))).isDefault) return { added: false };
+    if (!(await businessContact(ctx, businessInScope(ctx))).legacy.starter) return { added: false }; // MT1: legacy.starter
     const done = await ctx.db.query("counters").withIndex("by_key", (q) => q.eq("key", "wsStarterMade")).first();
     if (done) return { added: false };
     await ctx.db.insert("counters", { key: "wsStarterMade", value: 1 });

@@ -1,5 +1,5 @@
 // Phase 7 step 1 (D106, D110, D113, D134; Heston, Nov 18: "Approved"): the platform admin page (frame 751:1808,
-// "Businesses", and 854:10912, "Invite a business"). Only the platform's admin (ALLOWED_EMAILS: Heston) sees it. It shows
+// "Businesses", and 854:10912, "Invite a business"). Only the platform's admin sees it (MT1: its own login, PLATFORM_ADMINS). It shows
 // each business's name, owner, status and counts, never its clients or its work: everything here comes from the
 // platform's own tables (businesses, memberships, users, businessInvites), not from any business's records. Inviting a
 // business emails its owner (email 38); the business is made when they sign up and confirm their email (lib/invites.ts).
@@ -11,10 +11,9 @@ import { clientLive, vendorLive } from "./lib/inviteLive";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
-import { viewerOf } from "./lib/access";
-import { allowedEmails } from "./lib/owners";
-import { defaultBusiness } from "./lib/business";
+import { platformAdminOf, requirePlatformAdmin } from "./lib/access";
+import { isPlatformAdmin } from "./lib/owners";
+import { mailBrandOf } from "./lib/mail";
 import { INVITE_MS } from "./lib/invites";
 import { businessInviteMail } from "./lib/mails";
 import { platformBrand } from "./lib/mail";
@@ -22,25 +21,17 @@ import { deliverOnce } from "./invoiceReminders";
 import { SUPPORT } from "./lib/email";
 import { SITE } from "./lib/site";
 import { bump } from "./lib/rate";
-import { audit } from "./lib/audit";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
 const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f<>{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
-/** The platform's admin: Heston's own login (the owner of Wrangler, ALLOWED_EMAILS). Not a team member, not another owner. */
-async function platformAdmin(ctx: QueryCtx | MutationCtx) {
-  const v = await viewerOf(ctx);
-  if (v.kind !== "owner" || !allowedEmails().includes(v.email.toLowerCase())) throw new ConvexError(await getAuthUserId(ctx) ? "Not allowed." : "Sign in first.");
-  return v;
-}
+/** MT1 (Dec 21): the platform's admin is its own login (lib/access.ts requirePlatformAdmin), not any business's owner. */
+const platformAdmin = requirePlatformAdmin;
 
-/** Whether the signed-in person is the platform admin (the menu shows "Platform admin" only then). Anyone may ask. */
+/** Whether the signed-in person is the platform admin (the app opens the admin pages only then). Anyone may ask. */
 export const me = query({
   args: {},
-  handler: async (ctx) => {
-    const v = await viewerOf(ctx);
-    return { admin: v.kind === "owner" && allowedEmails().includes(v.email.toLowerCase()) };
-  },
+  handler: async (ctx) => ({ admin: !!(await platformAdminOf(ctx)) }),
 });
 
 type Row = { _id: string; kind: "business" | "invite"; name: string; owner: string; email: string | null; since: number; status: "active" | "setting_up" | "invited" | "expired";
@@ -52,18 +43,17 @@ export const overview = query({
   handler: async (ctx) => {
     await platformAdmin(ctx);
     const now = Date.now();
-    const def = await defaultBusiness(ctx);
     const rows: Row[] = [];
     for (const b of await ctx.db.query("businesses").collect()) {
       const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id)).collect()).filter((m) => !m.revokedAt);
       const owners = ms.filter((m) => m.role === "owner").sort((a, c) => a.createdAt - c.createdAt);
       const ownerUsers: Doc<"users">[] = [];
       for (const m of owners) { const u = m.userId ? await ctx.db.get(m.userId) : await ctx.db.query("users").withIndex("email", (q) => q.eq("email", m.email)).first(); if (u) ownerUsers.push(u); }
-      const yours = def?._id === b._id;
+      const yours = !!b.protected; // MT1: the platform's own business (Wrangler), shown first with "Owner"
       const ownerName = b.ownerName?.trim() || ownerUsers[0]?.name || owners[0]?.email || "";
       rows.push({
         _id: b._id, kind: "business", name: b.name, owner: ownerName, email: owners[0]?.email ?? null, since: b.createdAt, yours,
-        status: yours || b.setupDoneAt ? "active" : "setting_up",
+        status: b.setupDoneAt ? "active" : "setting_up",
         clients: ms.filter((m) => m.role === "client").length, vendors: ms.filter((m) => m.role === "vendor").length, team: ms.filter((m) => m.role === "team").length,
         lastActive: ownerUsers.reduce<number | null>((t, u) => (u.lastSignInAt && (!t || u.lastSignInAt > t) ? u.lastSignInAt : t), null), expiresAt: null,
       });
@@ -103,9 +93,9 @@ export const otherInvites = rawQuery({
   },
 });
 
-/** Is this email free to own a new business? Not an owner here, not already a login of any kind, not a team member. */
+/** Is this email free to own a new business? Not the platform admin's, not already a login of any kind, not a team member. */
 async function emailInUse(ctx: QueryCtx | MutationCtx, email: string) {
-  if (allowedEmails().includes(email)) return true;
+  if (isPlatformAdmin(email)) return true;
   const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt);
   if (ms.length) return true;
   // Phase 7 reviews (L3): a login made from a business invite that ran out or was cancelled before the code was entered
@@ -129,7 +119,8 @@ export const invite = mutation({
     let inviteId: Id<"businessInvites">;
     if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS }); }
     else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
-    await audit(ctx, { kind: "sent", text: `invited the business ${business} (${email}) to WranglerPortal`, where: "Platform admin" });
+    // MT1 (Dec 21): the platform admin belongs to no business, so this isn't in any business's Activity; the invite row
+    // itself keeps when it was sent (sentAt), resent and cancelled.
     await ctx.scheduler.runAfter(0, internal.platform.mailInvite, { inviteId, at: now });
     return { inviteId };
   },
@@ -171,8 +162,8 @@ export const inviteMail = internalQuery({
   handler: async (ctx, { inviteId }) => {
     const i = await ctx.db.get(inviteId);
     if (!i || i.revokedAt || i.acceptedAt) return null;
-    const def = await defaultBusiness(ctx);
-    return { i, privacyUrl: def?.privacyUrl ?? null };
+    // MT1: the platform's own email, so no business's privacy link (the same as its other emails, platformBrand(null))
+    return { i, privacyUrl: null };
   },
 });
 
@@ -188,22 +179,26 @@ export const mailInvite = internalAction({
   },
 });
 
-/** Phase 7 (decision 4 of the read-back): whose name a sign-in or reset code email carries. Wrangler's own people (its
- *  owner, its clients, vendors and team, and anyone invited by it) get Wrangler Productions' as before; everyone else
- *  (another business's owner, clients, vendors or team) gets WranglerPortal's, since the code comes before we know
- *  which business they're signing in to. Reads only whether an address belongs to Wrangler; returns one word. */
+/** Phase 7 (decision 4 of the read-back), MT1 (Dec 21): whose look a sign-in or reset code email wears. Someone tied to
+ *  exactly one business (a membership, an invite, a vendor record or a team invite) that carries Wrangler's flag
+ *  (legacy.noPoweredBy) gets that business's look, as before MT1; anyone else (tied to another business, to none or to
+ *  several, or the platform admin) gets WranglerPortal's, since the code comes before we know which business they're
+ *  signing in to. The email goes only to the address asked about. */
 export const codeBrand = internalQuery({
   args: { email: v.string() },
   handler: async (ctx, { email: raw }) => {
     const email = raw.trim().toLowerCase();
-    if (allowedEmails().includes(email)) return "wrangler" as const;
-    const D = (await defaultBusiness(ctx))?._id ?? null;
-    if (!D) return "wrangler" as const; // no businesses yet: nothing to tell apart
-    const ours = (b: Id<"businesses"> | undefined) => (b ?? D) === D;
-    if ((await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => !m.revokedAt && m.businessId === D)) return "wrangler" as const;
-    if ((await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((i) => !i.revokedAt && ours(i.businessId))) return "wrangler" as const;
-    if ((await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((x) => !x.archivedAt && ours(x.businessId))) return "wrangler" as const;
-    if ((await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((i) => !i.revokedAt && ours(i.businessId))) return "wrangler" as const;
-    return "platform" as const;
+    if (isPlatformAdmin(email)) return null;
+    const ids = new Set<string>();
+    for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!m.revokedAt) ids.add(m.businessId);
+    for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && i.businessId) ids.add(i.businessId);
+    for (const x of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!x.archivedAt && x.businessId) ids.add(x.businessId);
+    for (const i of await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && i.businessId) ids.add(i.businessId);
+    if (ids.size !== 1) return null;
+    const id = [...ids][0] as Id<"businesses">;
+    // As before MT1: only Wrangler's own people get its name on their codes (the flag on its record); everyone else's
+    // codes say WranglerPortal (Phase 7).
+    const b = await ctx.db.get(id);
+    return b?.legacy?.noPoweredBy ? await mailBrandOf(ctx, id) : null;
   },
 });

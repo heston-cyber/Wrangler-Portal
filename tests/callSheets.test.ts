@@ -261,7 +261,7 @@ describe("call sheets", () => {
     const t = withoutPeople(page);
     expect(nodesOf(t, "crew")[0].attrs!.rows).toEqual([]);
     expect(nodesOf(t, "location")[0].attrs!.name).toBe("");
-    const b = brandFrom(null, { ownerEmail: "h@w.co", logoUrl: null, isDefault: true });
+    const b = brandFrom(null, { ownerEmail: "h@w.co", logoUrl: null, noPoweredBy: true });
     const m40 = callSheetMail(b, { name: "Jordan Ellis", title: "Launch · Harbor Coffee", date: "2030-11-05", dayLong: "Tuesday, Nov 5", call: "7:30 AM", where: "Studio B", from: "Heston Hill", link: "https://x/y" });
     expect(m40.subject).toBe("Call sheet for Tuesday, Nov 5: Launch · Harbor Coffee");
     expect(m40.text).toContain("Open the call sheet");
