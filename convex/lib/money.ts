@@ -149,6 +149,7 @@ export function paceOf(spent: number, budget: number, month: string, today: stri
 
 // ---------- payees ----------
 const PREFIX = /^(?:(?:pos|debit card|check ?card|visa|recurring|purchase|online|electronic|preauthorized|pre-authorized|authorized|ach|web|ppd|ccd|withdrawal|payment|debit|credit|card|on|\d{2}\/\d{2}(?:\/\d{2,4})?|\d{4,})[\s:#*-]+)+/i;
+const INITIALS = /\b(?:irs|ups|usps|atm|usa|llc|qt|bp|cvs|hsn|kfc|att|dmv|hbo|okc|nyc|dfw|ymca|aaa|bmw|gmc|ikea|rei|ihop)\b/gi;
 /** A bank's text made readable: "DEBIT CARD PURCHASE 06/12 SQ *JOES COFFEE 8829 TULSA OK" becomes "Joes Coffee". */
 export function cleanPayee(raw: string): string {
   let s = raw.replace(/\s+/g, " ").trim();
@@ -158,7 +159,8 @@ export function cleanPayee(raw: string): string {
   s = s.replace(/\s+(?:[A-Za-z.]+\s+)?(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?:\s+(?:US|USA))?$/, "");
   s = s.replace(/[\s*#,;:.-]+$/, "").trim();
   if (s.length < 2) s = whole;
-  if (s === s.toUpperCase() || s === s.toLowerCase()) s = s.toLowerCase().replace(/(^|[\s/&*-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+  s = s.replace(/([A-Za-z])\s?\*\s?(?=[A-Za-z])/g, "$1 ");
+  if (s === s.toUpperCase() || s === s.toLowerCase()) s = s.toLowerCase().replace(/(^|[\s/&*-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(INITIALS, (w) => w.toUpperCase());
   return Array.from(s).slice(0, 80).join("");
 }
 /** What groups the same payee together: letters only, so store and reference numbers don't matter. */
@@ -192,10 +194,18 @@ export function guessCategory(text: string, cents: number): string | null {
   return null;
 }
 export type Rule = { match: string; category: string; payee?: string };
+/** Whether a rule's words are in a bank's text. Two letters ("qt", "bp") have to be a word of their own. */
+const fits = (s: string, match: string) => (match.length > 2 ? s.includes(match) : match.length === 2 && ` ${s.replace(/[^a-z0-9]+/g, " ")} `.includes(` ${match} `));
 /** The rule for a line: the longest words that appear in it, so "adobe stock" beats "adobe". */
 export function ruleFor<R extends Rule>(text: string, rules: readonly R[]): R | null {
   const s = text.toLowerCase().replace(/\s+/g, " ");
-  return rules.filter((r) => r.match && s.includes(r.match)).sort((a, b) => b.match.length - a.match.length)[0] ?? null;
+  return rules.filter((r) => fits(s, r.match)).sort((a, b) => b.match.length - a.match.length)[0] ?? null;
+}
+/** The words a new rule for this payee looks for: as much of its name as the bank's own text has in it. Null when none is. */
+export function ruleWords(text: string, payee: string): string | null {
+  const s = text.toLowerCase().replace(/\s+/g, " "), w = payee.toLowerCase().split(/\s+/).filter(Boolean);
+  for (let n = w.length; n; n--) { const m = w.slice(0, n).join(" "); if (fits(s, m)) return m; }
+  return null;
 }
 
 // ---------- pairing the bank's lines with payments WP already counted ----------

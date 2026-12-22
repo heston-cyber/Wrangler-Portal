@@ -103,7 +103,7 @@ const SalesLanding = lazy(() => import("./modules/landing/Landing").then((m) => 
 const FinancesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.FinancesLanding })));
 const MarketingLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingLanding })));
 const MarketingSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.MarketingSoon })));
-const BudgetSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.BudgetSoon })));
+const BudgetPages = lazy(() => import("./modules/budget/Budget")); // D241
 const ProductionOverview = lazy(() => import("./modules/production/Production"));
 const ProductionStage = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionStage })));
 const ProductionDelivery = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionDelivery }))); // D150
@@ -437,7 +437,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/pre-pro\/docs\/?$/.test(path)) page = <Suspense fallback={<Loading />}><CreativeDocs key={search} /></Suspense>; // the same doc maker as Creative planning
   else if (/^\/sales\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SalesLanding /></Suspense>;
   else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
-  else if (/^\/budget\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetSoon /></Suspense>;
+  else if (/^\/budget(?:\/(?:transactions|budgets|recurring|taxes|setup))?\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetPages /></Suspense>;
   else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
   else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;

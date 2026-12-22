@@ -225,7 +225,7 @@ describe("Budget (D241)", () => {
     expect(r).toMatchObject({ added: 3, sorted: 2, paired: 1 });
     const o = await w.heston.query(api.budget.overview, YEAR), by = Object.fromEntries(o.byCategory.map((c: any) => [c.key, c.cents]));
     expect(by).toEqual({ client_income: 80000, software: 5999 * 2 + 2999, music: 2999 });
-    await expect(w.heston.mutation(api.budgetImport.saveRule, { match: "ab", category: "software" })).rejects.toThrow(/three letters/);
+    await expect(w.heston.mutation(api.budgetImport.saveRule, { match: "a", category: "software" })).rejects.toThrow(/two letters/);
   });
 
   test("TB.6 Schedule C: half of meals, miles on both sides of July 1, and never miles and gas together", async () => {

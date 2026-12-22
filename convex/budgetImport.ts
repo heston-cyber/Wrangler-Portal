@@ -126,7 +126,7 @@ export const saveRule = mutation({
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
     const match = words(a.match);
-    if (match.length < 3) throw new ConvexError("Type at least three letters of what the bank calls it.");
+    if (match.length < 2) throw new ConvexError("Type at least two letters of what the bank calls it.");
     const c = await mustCategory(ctx, a.category), { map } = await catsOf(ctx), all = await ctx.db.query("moneyRules").collect();
     const id = a.id ? ctx.db.normalizeId("moneyRules", a.id) : null;
     if (a.id && !all.some((r) => r._id === id)) throw new ConvexError("That rule isn't here any more.");

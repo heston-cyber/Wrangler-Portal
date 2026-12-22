@@ -1,7 +1,9 @@
 // Budget (D241): reading bank files (TB.4, TB.5), finding recurring bills, pairing and mileage, without a database.
+import { strFromU8, unzipSync } from "fflate";
+import { accountantZip, type AccountantData } from "../src/lib/budgetCsv";
 import { describe, expect, test } from "vitest";
 import { csvRows, looksFlipped, planImport, importKeys, readBankFile, readCents, readDay, type CsvLayout } from "../convex/lib/bankFile";
-import { CATEGORIES, TAX_LINES, budgetsFor, categoriesOf, catMap, cleanPayee, feeBetween, findRecurring, guessCategory, isDay, matchesFor, mileRate, milesOf, paceOf, ruleFor, surePairs, taxesOf } from "../convex/lib/money";
+import { CATEGORIES, TAX_LINES, budgetsFor, categoriesOf, catMap, cleanPayee, feeBetween, findRecurring, guessCategory, isDay, matchesFor, mileRate, milesOf, paceOf, ruleFor, ruleWords, surePairs, taxesOf } from "../convex/lib/money";
 
 const csv = (text: string, name = "a.csv") => { const r = readBankFile(name, text); if (!r.ok || r.format !== "csv") throw new Error(JSON.stringify(r)); return r.layout; };
 const rows = (l: CsvLayout, flip = false) => csvRows(l, flip).rows.map((r) => [r.day, r.cents, r.text]);
@@ -84,9 +86,13 @@ describe("sums", () => {
     expect([...budgetsFor([{ category: "a", from: "2026-03", cents: 5 }, { category: "a", from: "2026-01", cents: 4 }, { category: "a", from: "2026-05", cents: 0 }], "2026-04")]).toEqual([["a", 5]]);
   });
   test("a bank's words made readable, a first guess, and the longest rule", () => {
-    expect(["SQ *JOES COFFEE 8829 TULSA OK", "DEBIT CARD PURCHASE 06/12 ADOBE *CREATIVE CLOUD", "AMZN MKTP US*2K4LX", "Zelle to Jordan", "TST* BARONS GRILL", "PAYPAL *FRAMEIO", "SHELL OIL 5744 BROKEN ARROW OK"].map(cleanPayee)).toEqual(["Joes Coffee", "Adobe *Creative Cloud", "Amzn Mktp Us", "Zelle to Jordan", "Barons Grill", "Frameio", "Shell Oil"]);
+    expect(["SQ *JOES COFFEE 8829 TULSA OK", "DEBIT CARD PURCHASE 06/12 ADOBE *CREATIVE CLOUD", "AMZN MKTP US*2K4LX", "Zelle to Jordan", "TST* BARONS GRILL", "PAYPAL *FRAMEIO", "SHELL OIL 5744 BROKEN ARROW OK"].map(cleanPayee)).toEqual(["Joes Coffee", "Adobe Creative Cloud", "Amzn Mktp Us", "Zelle to Jordan", "Barons Grill", "Frameio", "Shell Oil"]);
     expect([guessCategory("ADOBE *CC", -100), guessCategory("SHELL OIL", -100), guessCategory("STRIPE TRANSFER", 100), guessCategory("ADOBE refund", 100), guessCategory("Joe Smith", -100), guessCategory("Interest paid", 5)]).toEqual(["software", "car", "transfer", null, null, "other_income"]);
     expect(ruleFor("ADOBE *STOCK 1", [{ match: "adobe", category: "a" }, { match: "adobe *stock", category: "b" }])!.category).toBe("b");
+    // two letters have to be a word of their own; the words a new rule gets are the ones the bank really writes
+    expect(["QT 421 TULSA OK", "BOUTQTX", "SHOP*QT"].map((t) => !!ruleFor(t, [{ match: "qt", category: "car" }]))).toEqual([true, false, true]);
+    expect([ruleWords("ADOBE *CREATIVE CLOUD 408", "Adobe Creative Cloud"), ruleWords("STATE FARM  INSURANCE 800", "State Farm Insurance"), ruleWords("QT 421 TULSA OK", "QT"), ruleWords("CHECK 1042", "The gaffer")]).toEqual(["adobe", "state farm insurance", "qt", null]);
+    expect(cleanPayee("IRS USATAXPYMT")).toBe("IRS Usataxpymt");
   });
   test("pairing: fees within reason, runs of payments behind a Stripe deposit, and nothing sure when two could fit", () => {
     expect([feeBetween(97070, [100000]), feeBetween(-31500, [-30000]), feeBetween(100001, [100000]), feeBetween(50000, [100000]), feeBetween(-100, [100]), feeBetween(100, [])]).toEqual([2930, 1500, null, null, null, null]);
@@ -103,5 +109,21 @@ describe("sums", () => {
       ...m("Reasors", ["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22", "2026-11-29"], [3000, 11000, 4500, 21000, 900]), ...m("Lens", ["2026-05-05"], 200000), ...m("Payroll", ["2026-11-06", "2026-11-13", "2026-11-20", "2026-11-27"], 50000)];
     expect(findRecurring(all, "2026-12-01").map((r) => [r.payee, r.often, r.lastCents, r.nextDay, r.yearCents, r.changedFrom, r.ended])).toEqual([
       ["Payroll", "week", 50000, "2026-12-04", 2600000, null, false], ["Domain", "year", 1200, "2026-12-28", 1200, null, false], ["Adobe", "month", 6499, "2026-12-30", 77988, 5999, false], ["Gym", "month", 3000, "2026-04-02", 36000, null, true]]);
+  });
+});
+
+describe("the accountant's file", () => {
+  test("three CSVs: the year by line, every transaction, the miles; nothing a spreadsheet would run", () => {
+    const line = (line: string, name: string, cents: number, spentCents = cents) => ({ line, name, cents, spentCents, parts: [{ key: "k", name: "Meals, clients", cents, spentCents, note: "50% written off" }] });
+    const d: AccountantData = { year: 2026, setAsidePct: 25, car: "miles", mileRows: [{ from: "2026-07-01", rate: 760, final: true, miles10: 1000, cents: 7600 }], trips: [{ day: "2026-08-01", miles: 100, purpose: "+shoot", from: null, to: "OKC", rate: 0.76 }],
+      taxes: { income: [line("1", "Gross receipts", 500000)], deductions: [line("24b", "Deductible meals", 2500, 5000)], incomeCents: 500000, deductionCents: 2500, netCents: 497500, taxPaidCents: 0, setAsideCents: 124375, setAsideLeftCents: 124375 },
+      lines: [{ day: "2026-08-01", payee: "=HYPERLINK(1)", detail: null, cents: -5000, category: "Meals", taxLine: "24b Deductible meals", counts: "Yes", feeCents: 0, feeLine: null, account: "Card", project: null, receipts: 1 }] };
+    const z = accountantZip(d, "Harbor & Co."), files = Object.fromEntries(Object.entries(unzipSync(z.bytes)).map(([k, v]) => [k, strFromU8(v)]));
+    expect(z.name).toBe("harbor-co-2026-taxes.zip");
+    expect(Object.keys(files).sort()).toEqual(["2026-mileage.csv", "2026-schedule-c-summary.csv", "2026-transactions.csv"]);
+    expect(files["2026-transactions.csv"]).toContain("2026-08-01,'=HYPERLINK(1),,-50,Meals,24b Deductible meals,Yes,,,Card,,1");
+    expect(files["2026-schedule-c-summary.csv"]).toContain("Line 24b,Deductible meals,50,25,");
+    expect(files["2026-schedule-c-summary.csv"]).toContain(",Profit,,4975");
+    expect(files["2026-mileage.csv"]).toContain("2026-08-01,100,'+shoot,,OKC,0.76");
   });
 });

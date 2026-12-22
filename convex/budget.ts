@@ -15,7 +15,7 @@ import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { canRun, tidyName } from "./lib/noteBody";
 import { label } from "./lib/bookingRows";
 import { catsOf, dayIn, entriesIn, has, liveByKey, liveLines, moneyIn, namer, rangeOk, settingsOf, stands, type Entry, type Row } from "./lib/budgetRead";
-import { TAX_LINES, addDays, addMonths, budgetsFor, counts, daysBetween, feeBetween, guessCategory, isDay, isMonth, isUnsorted, matchesFor, monthEnd, monthsOf, paceOf, totalsOf, type Category } from "./lib/money";
+import { TAX_LINES, addDays, addMonths, budgetsFor, counts, daysBetween, feeBetween, guessCategory, isDay, isMonth, isUnsorted, matchesFor, monthEnd, monthsOf, paceOf, ruleWords, totalsOf, type Category } from "./lib/money";
 
 export const MAX_CENTS = 1_000_000_000; // $10,000,000 on one line
 export const MAX_FILES = 5, MAX_FILE = 15 * 1024 * 1024;
@@ -73,18 +73,19 @@ export const overview = query({
     rangeOk(a.from, a.to);
     const { list, map } = await catsOf(ctx);
     // At least six months, so there is something to compare with.
-    const sixBack = `${addMonths(a.to.slice(0, 7), -5)}-01`, from = sixBack < a.from ? sixBack : a.from;
+    // A range that runs past today ("This year") is compared up to this month, not to months that haven't come.
+    const today = dayIn(Date.now(), a.tz), month = (today >= a.from && today < a.to ? today : a.to).slice(0, 7);
+    const sixBack = `${addMonths(month, -5)}-01`, from = sixBack < a.from ? sixBack : a.from;
     const { rows } = await moneyIn(ctx, from, a.to, a.tz);
     const lines = rows.map((r) => r.line), t = totalsOf(lines, map, a.from, a.to);
-    const month = a.to.slice(0, 7), today = dayIn(Date.now(), a.tz);
-    const months = new Map(monthsOf(from, a.to).slice(-12).map((m) => [m, { month: m, inCents: 0, outCents: 0 }]));
+    const months = new Map(monthsOf(from, `${month}-01`).slice(-12).map((m) => [m, { month: m, inCents: 0, outCents: 0 }]));
     let invoiceCents = 0;
     for (const { line, live } of rows) {
       const m = months.get(line.day.slice(0, 7));
       if (m) for (const c of counts(line, map)) if (c.group === "income") m.inCents += c.cents; else m.outCents += c.cents;
       if (live && live.kind !== "vendor" && line.day >= a.from) invoiceCents += line.cents;
     }
-    const budgets = budgetsFor(await ctx.db.query("moneyBudgets").collect(), month), used = totalsOf(lines, map, `${month}-01`, a.to);
+    const budgets = budgetsFor(await ctx.db.query("moneyBudgets").collect(), month), used = totalsOf(lines, map, `${month}-01`, monthEnd(month) < a.to ? monthEnd(month) : a.to);
     const byCategory = list.filter((c) => t.byCategory[c.key]).map((c) => ({ key: c.key, name: c.name, group: c.group, cents: t.byCategory[c.key] })).sort((x, y) => y.cents - x.cents);
     return {
       from: a.from, to: a.to, inCents: t.inCents, outCents: t.outCents, leftCents: t.leftCents, invoiceCents, byCategory, unsorted: t.unsorted, months: [...months.values()], month,
@@ -136,6 +137,7 @@ export const transactions = query({
         // Worth a look before it's sorted: a payment WP already counted could be this same money.
         match: !!e && unsorted && matchesFor({ day: e.day, cents: e.cents, text: `${e.bankText ?? ""} ${e.payee}` }, free).length > 0,
         account: e?.accountId ? accounts.get(e.accountId) ?? null : null, project: await names.project(e?.projectId ?? l?.projectId), files: e?.files?.length ?? 0, live: l?.kind ?? null, source: e?.source ?? null,
+        words: e && unsorted ? ruleWords(e.bankText ?? e.payee, e.payee) : null, // what "always file this way" would look for
       });
     }
     const t = totalsOf(wanted.map((r) => r.line), map);
@@ -163,6 +165,7 @@ export const entry = query({
     return {
       _id: e._id, day: e.day, cents: e.cents, payee: e.payee, bankText: e.bankText ?? null, category: e.category && map.has(e.category) ? e.category : null, note: e.note ?? null, accountId: e.accountId ?? null,
       project: await names.project(e.projectId), source: e.source, fromFile: !!e.importKey, files, createdBy: e.createdBy, guess: guess && !map.get(guess)?.hidden ? guess : null,
+      words: ruleWords(e.bankText ?? e.payee, e.payee),
       pair: stands(e, keys) ? { feeCents: e.pair!.feeCents, lines: paid.filter((x) => x !== null) } : null, broken: !!e.pair && !stands(e, keys), options,
       double: await inLedger(ctx, e),
     };
