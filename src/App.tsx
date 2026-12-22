@@ -3,7 +3,7 @@ import { useDeviceCheckIn } from "./modules/security/Security";
 import { NotificationsPage } from "./modules/bell/Bell";
 import { ConfirmPage } from "./modules/connector/Confirm";
 import { registerWorker } from "./lib/push";
-import { NotAllowedBoundary } from "./ErrorBoundary";
+import { AskAgain, NotAllowedBoundary } from "./ErrorBoundary";
 import { canOpen, type Perms } from "./lib/teamAccess";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -202,7 +202,7 @@ function kitSide(): KitSide | null {
 }
 const isSignHost = () => /^sign\./i.test(location.hostname);
 
-const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
+export const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
 
 /** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board. */
 export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv)\/[A-Za-z0-9_-]{16,64})\/?$/;
@@ -537,7 +537,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   const workSurface = Boolean(video) || /^\/sign\/(b|d)\//.test(path) || /^\/sign\/templates\/[^/]+/.test(path) || /^\/production\/call-sheets\/([^/]+\/edit|templates\/[^/]+)/.test(path) || /^\/settings\/help\/edit\//.test(path);
   return (
     <UploadProvider>
-      <Shell me={me} overlay={Boolean(video)} light={!workSurface}>{page}</Shell>
+      <Shell me={me} overlay={Boolean(video)} light={!workSurface}><AskAgain waiting={<Loading />}>{page}</AskAgain></Shell>
     </UploadProvider>
   );
 }
