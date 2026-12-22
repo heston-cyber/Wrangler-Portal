@@ -2826,7 +2826,7 @@ export default defineSchema({
     pinHash: v.optional(v.string()),
     pinKey: v.optional(v.string()),      // second review L2: which server secret the hash was made with (a short tag)
     passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number(), proved: v.optional(v.boolean()) })), // proved: added right after proving who they were, so it counts as a second step (lib/secondStep.ts)
-    challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // adding a passkey, waiting for its answer
+    challenge: v.optional(v.object({ value: v.string(), at: v.number(), step: v.optional(v.boolean()) })), // adding a passkey, waiting for its answer (step: it's to be a second step)
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
   // Dec 22: a second step this sign-in passed, or is in the middle of (secondStep.ts). One row per sign-in, gone a day later.

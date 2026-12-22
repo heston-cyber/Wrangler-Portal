@@ -2,18 +2,17 @@
 // what was pressed. One host for the whole site (App.tsx); a page wraps the call: `const save = useStepUp(useMutation(…))`.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errSaid } from "../lib/errText";
-import { SecondStep, useSecondStep } from "./SecondStep";
+import { STEP_NEEDED, SecondStep, useSecondStep } from "./SecondStep";
 import { Modal } from "./kit";
 import { DialogHeader, SkeletonRows } from "./wp";
 
-const NEEDED = "Confirm it's you first."; // convex/lib/secondStep.ts STEP_NEEDED
 type Ask = { done: (ok: boolean) => void };
 let host: ((a: Ask) => void) | null = null;
 
 /** Asks now, whatever the server would say. False: they closed it. */
 export const askStep = () => new Promise<boolean>((done) => (host ? host({ done }) : done(false)));
 export async function stepUp<R>(run: () => Promise<R>): Promise<R> {
-  try { return await run(); } catch (e) { if (!errSaid(e).includes(NEEDED)) throw e; }
+  try { return await run(); } catch (e) { if (!errSaid(e).includes(STEP_NEEDED)) throw e; }
   if (!(await askStep())) throw new Error("Nothing was changed. This one needs you to confirm it's you.");
   return await run();
 }

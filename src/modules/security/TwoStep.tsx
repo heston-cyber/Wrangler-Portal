@@ -7,7 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CardLogo, CenterCard, SystemPage } from "../../shell/SignIn";
 import { AppSetUp, FirstWay, SecondStep, useAddPasskey, useSecondStep } from "../../ui/SecondStep";
-import { askStep, stepUp, useStepUp } from "../../ui/StepUp";
+import { stepUp, useStepUp } from "../../ui/StepUp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useConfirm } from "../../ui/kit";
 import { Button, Card, DialogHeader, ListRow, SectionHead, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
@@ -51,8 +51,7 @@ function Rows({ show }: { show: (m: string) => void }) {
   const sure = async (title: string, body: string, yes: string, f: () => Promise<unknown>, done: string) => { if (await ask({ title, body, yes })) await run(f, done); };
   const makeCodes = () => run(async () => setOpen({ codes: (await stepUp(() => newCodes({}))).codes }));
   const ways = (st.app ? 1 : 0) + st.passkeys.length, need = !!st.required?.now;
-  // A passkey can be added without a second step by an owner handing their phone over; it wouldn't count here, so ask first.
-  const passkey = () => run(async () => { if (!step.proved && !(await askStep())) return; await addKey(); show(`This ${deviceName()} can confirm it's you now.`); });
+  const passkey = () => run(async () => { await stepUp(addKey); show(`This ${deviceName()} can confirm it's you now.`); });
   return (
     <>
       <ListRow lead={{ icon: "lock" }} title="Two-step sign-in" chip={<StatusChip tone={st.on ? "success" : "neutral"}>{st.on ? "On" : "Off"}</StatusChip>}
@@ -69,7 +68,7 @@ function Rows({ show }: { show: (m: string) => void }) {
       </>}
       {open === "on" && <TurnOn email={st.email} proved={step.proved} onClose={() => setOpen(null)} />}
       {open === "app" && <Modal onClose={() => setOpen(null)} label="Authenticator app" width={520}><div className="crm-dialog team-dialog"><DialogHeader eyebrow="Security" title={st.app ? "Change your authenticator app" : "Add an authenticator app"} body={st.app ? "The one you have now stops working once the new one's code is in." : undefined} onClose={() => setOpen(null)} />
-        <AppSetUp onDone={async () => { setOpen(null); show("Your authenticator app is set up."); }} onCancel={() => setOpen(null)} /></div></Modal>}
+        <AppSetUp guard={stepUp} onDone={async () => { setOpen(null); show("Your authenticator app is set up."); }} onCancel={() => setOpen(null)} /></div></Modal>}
       {open && typeof open === "object" && <Modal onClose={() => undefined} label="Your recovery codes" width={520}><div className="crm-dialog team-dialog"><DialogHeader eyebrow="Security" title="Your recovery codes" /><Codes codes={open.codes} onDone={() => { setOpen(null); show("Recovery codes saved."); }} /></div></Modal>}
       {confirmNode}
     </>

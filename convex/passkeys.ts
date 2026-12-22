@@ -35,9 +35,10 @@ async function checked(keys: Key[], response: any, challenge: string, at: { orig
 const transports = (t?: string[]) => t as AuthenticatorTransportFuture[] | undefined;
 
 export const registerOptions = action({
-  args: { origin: v.string() },
+  args: { origin: v.string(), step: v.optional(v.boolean()) }, // step: it's to be a second step, not only to hand a phone back
   handler: async (ctx, a) => {
-    const me = await ctx.runQuery(internal.handBack.forRegister, {}); // who's asking first, then where from
+    const forStep = a.step ? { step: true } : {};
+    const me = await ctx.runQuery(internal.handBack.forRegister, forStep); // who's asking first, then where from
     const { rpID } = site(a.origin);
     const opts = await generateRegistrationOptions({
       rpName: "Wrangler Portal", rpID, userID: me.userId, userName: me.email, userDisplayName: me.name,
@@ -45,7 +46,7 @@ export const registerOptions = action({
       excludeCredentials: me.have.map((k) => ({ id: isoBase64URL.toBuffer(k.id), type: "public-key" as const, transports: transports(k.transports) })),
       authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
     });
-    await ctx.runMutation(internal.handBack.saveChallenge, { value: opts.challenge });
+    await ctx.runMutation(internal.handBack.saveChallenge, { value: opts.challenge, ...forStep });
     return opts;
   },
 });

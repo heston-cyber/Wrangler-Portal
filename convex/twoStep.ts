@@ -101,9 +101,9 @@ export const confirmApp = rawMutation({
     if (!key) return { error: "expired" };
     const at = await totpMatch(key, code, now);
     if (at === null) return { error: "wrong" };
-    const had = !!r.app;
+    const had = !!r.app, first = !(await hasStrong(ctx, me.userId, r));
     await ctx.db.patch(r._id, { app: { box: r.pending.box, at: now, last: at }, pending: undefined, fails: 0, waitUntil: undefined, updatedAt: now });
-    await stepPassed(ctx, me, "app");
+    if (first) await stepPassed(ctx, me, "app"); // a later one needed a pass already, and mustn't make that last longer
     if (had) await closeDoors(ctx, me.userId, me.root); // the old app may be on a phone they no longer have
     await tell(ctx, me.userId, had ? "changed their authenticator app" : "added an authenticator app to sign in");
     return { ok: true };

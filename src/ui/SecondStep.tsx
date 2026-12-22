@@ -7,13 +7,14 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { encode } from "uqr";
 import { api } from "../../convex/_generated/api";
 import { chunkSafe } from "../lib/chunkReload";
-import { errText } from "../lib/errText";
+import { errSaid, errText } from "../lib/errText";
 import { inIphoneApp } from "../lib/inApp";
 import { canPasskey, deviceName } from "../modules/production/HandBackSetup";
 import { CodeBoxes } from "../shell/SignIn";
 import { Button, TextField } from "./wp";
 
 export const useSecondStep = () => useQuery(api.secondStep.state, {});
+export const STEP_NEEDED = "Confirm it's you first."; // convex/lib/secondStep.ts
 type Step = NonNullable<ReturnType<typeof useSecondStep>>;
 type Way = "passkey" | "app" | "recovery";
 /** What this device calls it. */
@@ -84,9 +85,17 @@ export function FirstWay({ email, proved: was, onDone, onCancel, cancel = "Cance
   const add = useAddPasskey(), added = useRef(false); // added: what comes after it failed, so pressing again doesn't add it twice
   const mail = () => run(async () => { await send({}); setSent(true); setCode(""); });
   const enter = () => run(async () => { const r = await check({ code }); if ("ok" in r) { setProved(true); setSent(false); } else { setCode(""); setError(EMAILED[r.error]); if (r.error !== "wrong") setSent(false); } });
-  if (proved && app) return <AppSetUp onDone={onDone} onCancel={onCancel} cancel={cancel} other={canPasskey() && !inIphoneApp() ? { label: `Use ${unlock()} instead`, go: () => setApp(false) } : undefined} />;
+  // Ten minutes after the emailed code, it's no proof any more: start again from there.
+  const guard = async <R,>(f: () => Promise<R>) => {
+    try { return await f(); } catch (e) {
+      if (!errSaid(e).includes(STEP_NEEDED)) throw e;
+      setProved(false);
+      throw new Error("That took over ten minutes, so we need to check it's you again.");
+    }
+  };
+  if (proved && app) return <AppSetUp guard={guard} onDone={onDone} onCancel={onCancel} cancel={cancel} other={canPasskey() && !inIphoneApp() ? { label: `Use ${unlock()} instead`, go: () => setApp(false) } : undefined} />;
   return (
-    <form className="second-step" onSubmit={(e) => { e.preventDefault(); if (busy) return; void (proved ? run(async () => { if (!added.current) { await add(); added.current = true; } await onDone(); }) : sent ? enter() : mail()); }}>
+    <form className="second-step" onSubmit={(e) => { e.preventDefault(); if (busy) return; void (proved ? run(() => guard(async () => { if (!added.current) { await add(); added.current = true; } await onDone(); })) : sent ? enter() : mail()); }}>
       <p className="wp-small">{proved ? `Now set up ${unlock()} on this ${deviceName()}. Next time, that's all you'll need.` : sent ? `Enter the 6-digit code we sent to ${email}.` : `First we'll email a code to ${email}, to be sure it's you. Then you choose how to confirm it's you from now on.`}</p>
       {sent && !proved && <CodeBoxes value={code} onChange={setCode} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -103,17 +112,17 @@ export function useAddPasskey() {
   const options = useAction(api.passkeys.registerOptions), register = useAction(api.passkeys.register);
   return async () => {
     const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
-    await register({ origin: location.origin, response: await startRegistration(await options({ origin: location.origin })), device: deviceName() });
+    await register({ origin: location.origin, response: await startRegistration(await options({ origin: location.origin, step: true })), device: deviceName() });
   };
 }
 
 /** An authenticator app: a square to scan (or the key to type), then the first code it shows. */
-export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other }: { onDone: () => Promise<unknown>; onCancel: () => void; cancel?: string; other?: { label: string; go: () => void } }) {
+export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other, guard }: { guard: <R>(f: () => Promise<R>) => Promise<R>; onDone: () => Promise<unknown>; onCancel: () => void; cancel?: string; other?: { label: string; go: () => void } }) {
   const start = useMutation(api.twoStep.startApp), confirm = useMutation(api.twoStep.confirmApp);
   const [made, setMade] = useState<{ key: string; link: string } | null>(null), [code, setCode] = useState(""), [copied, setCopied] = useState(false);
   const { busy, error, run } = useRun();
   const added = useRef(false);
-  const go = () => run(async () => {
+  const go = () => run(() => guard(async () => {
     if (added.current) { await onDone(); return; }
     if (!made) { setMade(await start({})); return; }
     const r = await confirm({ code });
@@ -121,7 +130,7 @@ export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other }: { onDon
     setCode("");
     if (r.error === "expired") setMade(null);
     throw new Error(r.error === "expired" ? "That took over 15 minutes, so the square is no use now. Start again." : "That isn't the code showing now. Check that the app says WP, wait for the next code and try again.");
-  });
+  }));
   return (
     <form className="second-step" onSubmit={(e) => { e.preventDefault(); if (!busy) void go(); }}>
       {!made ? <p className="wp-small">An authenticator app shows a new 6-digit code every 30 seconds. Apple's Passwords app, Google Authenticator and 1Password all do. Have yours ready.</p> : <>
