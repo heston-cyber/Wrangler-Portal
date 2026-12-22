@@ -49,6 +49,20 @@ describe("the portal's Worker (infra/cloudflare-app)", () => {
     expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
     expect(res.headers.get("strict-transport-security")).toMatch(/max-age=31536000/);
   });
+  test("Google's answer (/google/callback) goes to the backend as it came, and on to where the backend says; never kept", async () => {
+    const calls: Array<[string, unknown]> = [];
+    for (const to of ["https://app.wranglerportal.com/settings/calendar?gcode=c1&gstate=s1", "wranglerportal://calendar-added?gcode=c1&gstate=s1", "wranglerportal-mac://calendar-added?gcode=c1&gstate=s1"]) {
+      globalThis.fetch = (async (u: string, init: RequestInit) => { calls.push([String(u), init?.redirect]); return new Response(null, { status: 302, headers: { location: to } }); }) as typeof fetch;
+      const res = await app.fetch(new Request("https://app.wranglerportal.com/google/callback?code=4%2Fc1&state=s1"), { ASSETS: assets() });
+      expect([res.status, res.headers.get("location"), res.headers.get("cache-control"), res.headers.get("referrer-policy")]).toEqual([302, to, "no-store", "no-referrer"]);
+    }
+    expect(calls[0]).toEqual(["https://handsome-hummingbird-11.convex.site/calendar/callback?code=4%2Fc1&state=s1", "manual"]);
+    expect(seen).toEqual([]); // the app's own page is never loaded with the code
+    for (const bad of [async () => new Response("no", { status: 500 }), async () => new Response("ok"), async () => { throw new Error("down"); }]) {
+      globalThis.fetch = bad as typeof fetch;
+      expect((await app.fetch(new Request("https://app.wranglerportal.com/google/callback?code=c"), { ASSETS: assets() })).status).toBe(503);
+    }
+  });
   test("a page path the assets don't have is the app's index.html; a missing file is a plain 404", async () => {
     const onlyRoot = assets((u) => (u.pathname === "/" ? html() : new Response("Not found", { status: 404, headers: { "cache-control": "public, max-age=31536000, immutable" } })));
     for (const path of ["/projects/abc", "/settings/security", "/x/nNhd2kkMd5O7FEDNOpgdpg", "/inbox/"]) {
