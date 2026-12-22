@@ -319,7 +319,7 @@ export const mutation = customMutation(rawMutation, {
 });
 
 // (by name, not through _generated/api, whose types are made from every file that imports this one)
-const hereRef = makeFunctionReference<"query", { place: string }, Id<"businesses">>("switcher:here");
+const hereRef = makeFunctionReference<"query", { place?: string }, Id<"businesses"> | null>("switcher:here");
 const named = (args: unknown, biz: Id<"businesses">) => ((args as { asBusiness?: unknown } | undefined)?.asBusiness ? args : withBiz(args, biz));
 /** What an action started from one business's page runs stays in that business, also if the person switches while it runs
  *  (lib/functions.ts moveTo then lets it reach nothing). A step that names its own business keeps it. */
@@ -334,16 +334,24 @@ function staying(ctx: ActionCtx, biz: Id<"businesses">): ActionCtx {
   });
 }
 const placedAction = customAction(rawAction, { args: placeArg, input: async () => ({ ctx: {}, args: {} }) });
-/** A public action. MT3: takes the page's place, as a mutation does. One that acts through a link (`token`, `share`) works
- *  for the link's business instead, which its own check finds. */
-export const action = ((def: { args?: PropertyValidators; handler: (ctx: ActionCtx, args: Record<string, unknown>) => unknown }) => rawAction({
+type PlacedAction = typeof placedAction;
+/** A public action. An action runs in steps, and each step asks afresh who is calling: someone who switches business while
+ *  it runs would have it check their rights in one and work in the other (security check, Dec 22, H1). So the business is
+ *  read once, here, whether or not the caller sent the page's place, and every step stays in it. One that acts through a
+ *  link (`token`, `share`) works for the link's business instead, which its own check finds; `tokenAction` below is for one
+ *  whose `token` is something else. Someone signed out, or in no business, has none to hold. */
+const heldAction = (links: boolean) => ((def: { args?: PropertyValidators; handler: (ctx: ActionCtx, args: Record<string, unknown>) => unknown }) => rawAction({
   args: { ...def.args, ...placeArg },
   handler: async (ctx, { place, ...args }: Record<string, unknown>) => {
-    if (place === undefined) return await def.handler(ctx, args);
-    const biz = await ctx.runQuery(hereRef, { place: place as string });
-    return await def.handler(args.token || args.share ? ctx : staying(ctx, biz), args);
+    const linked = links && !!(args.token || args.share);
+    if (linked && place === undefined) return await def.handler(ctx, args);
+    const biz = await ctx.runQuery(hereRef, place === undefined ? {} : { place: place as string });
+    return await def.handler(linked || !biz ? ctx : staying(ctx, biz), args);
   },
-})) as unknown as typeof placedAction;
+})) as unknown as PlacedAction;
+export const action = heldAction(true);
+/** The same for an action whose `token` isn't a link of ours (Todoist's key). */
+export const tokenAction = heldAction(false);
 
 // Internal functions. Called from an action on behalf of a signed-in person (Convex passes their sign-in along), they
 // get the same guard as a public function. Called with `asBusiness` (trusted server code acting for a business),

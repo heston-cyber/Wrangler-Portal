@@ -8,7 +8,7 @@ import { action, forBusiness, internalAction, internalMutation, internalQuery, q
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMe } from "./lib/access";
+import { requireMe, ownerStep } from "./lib/access";
 import { appendEvent } from "./lib/wsAudit";
 import { sha256Bytes } from "./lib/wsPdf";
 import { randomToken } from "./lib/hash";
@@ -115,7 +115,7 @@ export const disconnect = action({
   },
 });
 
-export const removeConnection = internalMutation({ args: {}, handler: async (ctx) => { for (const r of await ctx.db.query("wsDropbox").collect()) await ctx.db.delete(r._id); } });
+export const removeConnection = internalMutation({ args: {}, handler: async (ctx) => { await ownerStep(ctx); for (const r of await ctx.db.query("wsDropbox").collect()) await ctx.db.delete(r._id); } });
 
 // ---------- calling Dropbox ----------
 

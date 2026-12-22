@@ -9,7 +9,7 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMe, requireOwner } from "./lib/access";
+import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
 import { checkReviewExport, httpRangeReader, mp4HasIndex } from "./lib/mp4";
 import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolderName, projectFolderOf, projectMatches, safeFolderName, splitJob, versionInName, videoFolderPlace } from "./lib/dropboxPath";
@@ -358,7 +358,7 @@ export const disconnect = action({
 
 export const removeConnection = internalMutation({
   args: {},
-  handler: async (ctx) => { for (const row of await ctx.db.query("dropbox").collect()) await ctx.db.delete(row._id); },
+  handler: async (ctx) => { await ownerStep(ctx); for (const row of await ctx.db.query("dropbox").collect()) await ctx.db.delete(row._id); },
 });
 
 // A fresh access token (Dropbox's last 4 hours; the refresh token doesn't expire).

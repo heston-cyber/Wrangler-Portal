@@ -7,7 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { errText } from "../lib/errText";
-import { isMoving, isQuiet, moveQuietly, moveTo, onMoving, setPlace } from "../lib/place";
+import { isMoving, isQuiet, moveQuietly, moveTo, onMoving, onThisSite, setPlace } from "../lib/place";
 import { useUploads } from "../lib/uploads";
 import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useConfirm } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -110,7 +110,7 @@ const INVITE: Record<Invite["kind"], (i: Invite) => string> = {
 
 // ---------- which business this tab is showing ----------
 
-const strip = (...keys: string[]) => { const u = new URL(window.location.href); for (const k of keys) u.searchParams.delete(k); return `${u.pathname}${u.search}${u.hash}`; };
+const strip = (...keys: string[]) => { const u = new URL(window.location.href); for (const k of keys) u.searchParams.delete(k); return onThisSite(`${u.pathname}${u.search}${u.hash}`); };
 
 /**
  * The gate every signed-in page opens behind. It holds the business this tab opened in, so each save can name it

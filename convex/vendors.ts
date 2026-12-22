@@ -211,8 +211,11 @@ export const archive = mutation({
     if (archived && !x.archivedAt) await endAccess(ctx, x);
     if (!archived && x.archivedAt && x.invitedAt) {
       const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).first();
-      if (x.joinedAt) await ensureMembership(ctx, b._id, x.email, "vendor", user?._id);
-      else if (await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user!._id);
+      // Someone who has other businesses by now is asked again, as with any invite: nobody is put on their login unasked.
+      const elsewhere = !!user && user.role !== "guest" && !(await joinsAtOnce(ctx, user));
+      if (elsewhere) await ctx.db.patch(vendorId, { joinedAt: undefined, declinedAt: undefined, inviteExpiresAt: Date.now() + INVITE_MS });
+      else if (x.joinedAt) await ensureMembership(ctx, b._id, x.email, "vendor", user?._id);
+      else if (user && await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user._id);
     }
     return null;
   },

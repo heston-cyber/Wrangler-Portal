@@ -149,17 +149,25 @@ export const leave = rawMutation({
         await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { asBusiness: m.businessId, accountId: r._id, before: now + 1 });
       }
     }
+    // Keys that act as the business don't say who holds them, so when a co-owner leaves they stop and the other owner makes
+    // new ones (security check, Dec 22, L4). Claude keys (portalKeys) already stop with the owner who made them.
+    let stopped = 0;
+    if (m.role === "owner") {
+      for (const t of ["connectorKeys", "wsConnectorKeys"] as const) for (const k of await ctx.db.query(t).withIndex("by_business", (q) => q.eq("businessId", m.businessId)).collect()) if (!k.revokedAt) { await ctx.db.patch(k._id, { revokedAt: now }); stopped++; }
+      for (const k of await ctx.db.query("sheetKeys").withIndex("by_business", (q) => q.eq("businessId", m.businessId)).collect()) { await ctx.db.delete(k._id); stopped++; }
+    }
     const who = (me.name as string | undefined)?.trim() || me.email;
-    await ctx.db.insert("auditLog", { businessId: m.businessId, at: now, kind: "team", who: who.slice(0, 80), role: roleName(m), userId: me._id, text: m.role === "vendor" ? "left the vendor portal" : m.role === "client" ? "left the client portal" : "left the business", where: "Settings › Team" });
+    await ctx.db.insert("auditLog", { businessId: m.businessId, at: now, kind: "team", who: who.slice(0, 80), role: roleName(m), userId: me._id, text: m.role === "vendor" ? "left the vendor portal" : m.role === "client" ? "left the client portal" : `left the business${stopped ? ". The business's connector and sheet keys were stopped; make new ones in Settings" : ""}`, where: "Settings › Team" });
     return null;
   },
 });
 
 /** For actions (lib/functions.ts action): the business of the place a page was showing, or a refusal when this device has
- *  moved to another since. */
+ *  moved to another since. Without `place`: the business this device is in now (null: signed out, or in none). */
 export const here = internalQuery({
-  args: { place: v.string() },
-  handler: async (ctx, { place }): Promise<Id<"businesses">> => {
+  args: { place: v.optional(v.string()) },
+  handler: async (ctx, { place }): Promise<Id<"businesses"> | null> => {
+    if (place === undefined) return ctx.scope?.place ? stampFor(ctx.scope) : null;
     const biz = ctx.scope?.place === place ? stampFor(ctx.scope) : null;
     if (!biz) throw new ConvexError(MOVED);
     return biz;
