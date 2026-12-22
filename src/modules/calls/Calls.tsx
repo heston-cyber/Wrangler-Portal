@@ -14,6 +14,7 @@ import { errText } from "../docs/pages/common";
 import { Banner, Frame } from "../payments/ClientInvoice";
 import { SetHead } from "../settings/Frame";
 import { AHEAD, BUFFERS, DAY_NAMES, LENGTHS, NOTICE } from "../../../convex/lib/callSlots";
+import { TimeInput } from "../../ui/pickers";
 
 // ---------- times in a zone ----------
 const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago"; } catch { return "America/Chicago"; } };
@@ -345,8 +346,8 @@ export function CallSettings({ show }: { show: (m: string) => void }) {
             <div key={i} className="bc-row">
               <span className="l"><b>{DAY_NAMES[i]}</b><small>{h.on ? `${clock(h.start)} – ${clock(h.end)}` : "Not offered"}</small></span>
               <span className="v bc-hours">
-                {h.on && <><input className="input" type="time" step={900} aria-label={`${DAY_NAMES[i]} from`} value={h.start} onChange={(e) => setDay(i, { start: e.target.value })} />
-                  <span className="secondary">to</span><input className="input" type="time" step={900} aria-label={`${DAY_NAMES[i]} until`} value={h.end} onChange={(e) => setDay(i, { end: e.target.value })} /></>}
+                {h.on && <><TimeInput className="input" step={900} aria-label={`${DAY_NAMES[i]} from`} value={h.start} onChange={(e) => setDay(i, { start: e.target.value })} />
+                  <span className="secondary">to</span><TimeInput className="input" step={900} aria-label={`${DAY_NAMES[i]} until`} value={h.end} onChange={(e) => setDay(i, { end: e.target.value })} /></>}
                 <Toggle checked={h.on} onChange={(on) => setDay(i, { on })} label={`Offer ${DAY_NAMES[i]}`} disabled={off} />
               </span>
             </div>

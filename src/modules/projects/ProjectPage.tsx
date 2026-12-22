@@ -10,7 +10,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, Checkbox, EmptyState, ListRow, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../ui/kit";
+import { Menu, MenuItem, MenuLabel, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { ShareDialog } from "../review/Share";
@@ -30,6 +30,9 @@ import { MoveProjectDialog } from "./Homes";
 const ProjectTasks = lazy(() => import("../work/Work").then((m) => ({ default: m.ProjectTasks }))); // 5m (D197)
 import { stageName, type Stage, bytes, openFileLink } from "./common";
 import { copyAsk } from "../../lib/download";
+import { DateInput, TimeInput } from "../../ui/pickers";
+import { beforesLeft, centralNote } from "../../lib/myTime";
+import { BEFORES, beforeLabel } from "../../../convex/lib/tasks";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
 export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "delivery" | "ledger";
@@ -142,34 +145,51 @@ function NextStepDialog({ page, onClose, show }: { page: Page; onClose: () => vo
   );
 }
 
+type DateRow = { id: string | null; label: string; date: string; time: string | null; before: number[] };
+const blank = (label = ""): DateRow => ({ id: null, label, date: "", time: null, before: [] });
+/** C-091: my own reminders before a key date. They need its time to count back from. */
+function DateReminders({ row, onChange }: { row: DateRow; onChange: (before: number[]) => void }) {
+  const can = beforesLeft(row.date, row.time).map((b) => b.before);
+  const n = row.before.length;
+  return (
+    <Menu label="Remind me" align="end" trigger={(p) => <button type="button" className={`icon-btn${n ? " on" : ""}`} aria-label={`Remind me before ${row.label || "this date"}${n ? ` (${n} set)` : ""}`} title={n ? row.before.map(beforeLabel).join(", ") : "Remind me"} {...p}><Icon name="bell" size={16} /></button>}>
+      <MenuLabel>Remind me</MenuLabel>
+      {!row.date || !row.time ? <p className="mg-menuhint">Give the date a time first.</p>
+        : BEFORES.map((m) => <MenuItem key={m} keepOpen checked={row.before.includes(m)} disabled={!row.before.includes(m) && !can.includes(m)} onSelect={() => onChange(row.before.includes(m) ? row.before.filter((x) => x !== m) : [...row.before, m].sort((a, b) => a - b))}>{beforeLabel(m)}</MenuItem>)}
+    </Menu>
+  );
+}
+
 function KeyDatesDialog({ page, onClose, show }: { page: Page; onClose: () => void; show: (m: string) => void }) {
   const save = useMutation(api.projects.setKeyDates);
-  const [rows, setRows] = useState(page.keyDates.length ? page.keyDates.map((d) => ({ ...d })) : [{ label: "Kickoff", date: "" }, { label: "Shoot", date: "" }, { label: "First cut", date: "" }, { label: "Final due", date: "" }]);
+  const [rows, setRows] = useState<DateRow[]>(page.keyDates.length ? page.keyDates.map((d) => ({ ...d })) : ["Kickoff", "Shoot", "First cut", "Final due"].map(blank));
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  const set = (i: number, k: "label" | "date", val: string) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: val } : x)));
+  const set = (i: number, to: Partial<DateRow>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...to } : x)));
   return (
     <Modal onClose={onClose} label="Key dates" width={600}>
       <form style={{ display: "grid", gap: 18 }} onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError(null);
-        try { await save({ projectId: page._id, dates: rows.filter((r) => r.label.trim() || r.date) }); show("Key dates saved."); onClose(); } catch (err) { setError(errText(err)); setBusy(false); }
+        try { await save({ projectId: page._id, dates: rows.filter((r) => r.date).map((r) => ({ id: r.id, label: r.label, date: r.date, time: r.time, before: r.time ? r.before : [] })) }); show("Key dates saved."); onClose(); } catch (err) { setError(errText(err)); setBusy(false); }
       }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}>
             <span className="eyebrow">{page.label}</span>
             <h2 className="headline">Key dates.</h2>
-            <p className="secondary" style={{ margin: 0 }}>Shown on the project page, in date order. Leave a date empty to drop it.</p>
+            <p className="secondary" style={{ margin: 0 }}>Shown on the project page, in date order. Leave a date empty to drop it. A time is optional{centralNote() ? ", in Central time," : ""} and lets you set a reminder before it; reminders are only yours.</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
         <div className="pj-dates">
           {rows.map((r, i) => (
             <div className="row" key={i}>
-              <input className="input" aria-label="Name" value={r.label} maxLength={40} onChange={(e) => set(i, "label", e.target.value)} placeholder="Name" />
-              <input className="input" aria-label={`${r.label || "Date"}: date`} type="date" value={r.date} onChange={(e) => set(i, "date", e.target.value)} />
+              <input className="input" aria-label="Name" value={r.label} maxLength={40} onChange={(e) => set(i, { label: e.target.value })} placeholder="Name" />
+              <DateInput className="input" aria-label={`${r.label || "Date"}: date`} value={r.date} onChange={(e) => set(i, { date: e.target.value })} />
+              <TimeInput className="input" aria-label={`${r.label || "Date"}: time`} placeholder="Time" value={r.time ?? ""} onChange={(e) => set(i, { time: e.target.value || null })} />
+              <DateReminders row={r} onChange={(before) => set(i, { before })} />
               <button type="button" className="icon-btn" aria-label="Remove" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
             </div>
           ))}
-          {rows.length < 12 && <Button size="sm" variant="ghost" icon="plus" onClick={() => setRows((x) => [...x, { label: "", date: "" }])}>Add a date</Button>}
+          {rows.length < 12 && <Button size="sm" variant="ghost" icon="plus" onClick={() => setRows((x) => [...x, blank()])}>Add a date</Button>}
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot">

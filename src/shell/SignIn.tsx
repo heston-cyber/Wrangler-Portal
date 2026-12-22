@@ -9,7 +9,7 @@ import { Curtain } from "./Curtain";
 import { api } from "../../convex/_generated/api";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/wp";
-import wpLogo from "../assets/d1/wp-logo.png";
+import wpLogo from "../assets/d1/wp-logo.svg";
 
 type Flow = "signIn" | "signUp" | "code" | "reset" | "resetCode";
 

@@ -21,7 +21,7 @@ import { SITE } from "./lib/site";
 import { bump, inviteCap } from "./lib/rate";
 import { audit } from "./lib/audit";
 import { EMPTY_KIT, type Kit } from "./brandKit";
-import { ownerNames } from "./auth";
+import { reservedName } from "./auth";
 import { addressError, cleanAddress } from "./lib/postal";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
@@ -110,7 +110,7 @@ export const about = mutation({
     const name = plain(a.name, 60);
     if (name.length < 2) throw new ConvexError("Type your name.");
     // Reviews (Phase 7, M3): the same guard as users.setName: nobody else may take the owner's name.
-    if (ownerNames().has(name.toLowerCase())) throw new ConvexError("That name is taken.");
+    if (reservedName(name)) throw new ConvexError("That name is taken.");
     const phone = plain(a.phone, 30);
     if (phone && !/^[0-9+().\-\s]{7,30}$/.test(phone)) throw new ConvexError("That doesn't look like a phone number.");
     await ctx.db.patch(v.userId, { name });

@@ -13,6 +13,7 @@ import { errText } from "../docs/pages/common";
 import { exportFiles, type FileKey } from "../../lib/reportsCsv";
 import { usePerms } from "../../lib/teamAccess";
 import { MonthBars, TZ, iso, monthLabel, rangeText, usd } from "./ReportsWidgets";
+import { DateInput } from "../../ui/pickers";
 
 type Preset = "month" | "3months" | "year" | "lastyear" | "custom";
 const PRESETS: Array<{ key: Preset; label: string; phone?: string }> = [
@@ -95,8 +96,8 @@ export default function ReportsPage() {
         </div>
         {preset === "custom" && editing && (
           <div className="rp-custom">
-            <label className="wp-field"><span className="wp-field-label">From</span><input className="input" type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} /></label>
-            <label className="wp-field"><span className="wp-field-label">To</span><input className="input" type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></label>
+            <label className="wp-field"><span className="wp-field-label">From</span><DateInput className="input" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} /></label>
+            <label className="wp-field"><span className="wp-field-label">To</span><DateInput className="input" value={custom.to} min={custom.from} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></label>
             <span className="wp-small secondary">Reports and exports use this range.</span>
           </div>
         )}

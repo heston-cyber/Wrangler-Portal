@@ -63,15 +63,17 @@ export async function placeOf(ctx: Ctx, user: Person, sessionId?: Id<"authSessio
 }
 
 /** Keeps every device this person is signed in on where it is now, before something changes where they'd start (a switch on
- *  one device, a business they join). Devices with a choice of their own keep that. */
+ *  one device, a business they join). Devices with a choice of their own keep that; a choice that has ended (they left there,
+ *  or were removed) is no choice, so that device is held where it fell back to (review, Dec 22, M1). */
 export async function holdDevices(ctx: MutationCtx, user: Person, places: Place[], except?: Id<"authSessions">) {
   const now = Date.now();
   for (const s of await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", user._id)).collect()) {
     if (s.expirationTime < now || s._id === except) continue;
     const { root, row } = await savedPlace(ctx, s._id, user._id);
-    if (row || root !== s._id) continue; // a page follows the session it belongs to
+    if (root !== s._id || (row && places.some((m) => m._id === row.membershipId))) continue; // a page follows the session it belongs to
     const at = await placeIn(ctx, user, places, s._id);
-    if (at) await ctx.db.insert("sessionPlaces", { sessionId: s._id, userId: user._id, membershipId: at._id, at: now });
+    if (at && row) await ctx.db.patch(row._id, { membershipId: at._id, at: now });
+    else if (at) await ctx.db.insert("sessionPlaces", { sessionId: s._id, userId: user._id, membershipId: at._id, at: now });
   }
 }
 
