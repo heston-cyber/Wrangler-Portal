@@ -278,6 +278,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "mktPackets.get": { pages: ["owner"], args: () => "skip" },
   "mktPackets.choices": { pages: ["owner"], args: () => "skip" },
   "mktPackets.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /pk/<token>
+  "mktThreads.list": { pages: ["owner"], args: () => ({}) },
+  "mktThreads.get": { pages: ["owner"], args: () => "skip" },
+  "mktThreads.preview": { pages: ["owner"], args: () => "skip" },
+  "mktPeople.list": { pages: ["owner"], args: () => ({}) },
+  "mktPeople.reach": { pages: ["owner"], args: () => ({ tags: [] }) },
+  "mktPeople.fromClients": { pages: ["owner"], args: () => "skip" },
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

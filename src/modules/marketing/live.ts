@@ -15,6 +15,7 @@ type Page = ReturnType<typeof lazy<ComponentType<MarketingPageProps>>>;
 export const MARKETING_LIVE: Partial<Record<Key, Page>> = {
   ideas: lazy(() => import("./ideas/Ideas")),
   kit: lazy(() => import("./kit/CreativeKit")),
+  threads: lazy(() => import("./threads/Threads")),
   journal: lazy(() => import("./journal/Journal")),
   packets: lazy(() => import("./packets/Packets")),
 };

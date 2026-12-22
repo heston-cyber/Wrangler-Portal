@@ -17,7 +17,7 @@ import "./marketing.css";
 
 export type Show = (m: string) => void;
 export type Home = { type: "client" | "project"; id: string; name: string } | null;
-export type Table = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets";
+export type Table = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets" | "mktBlasts";
 export type FileOut = { id: string; name: string; size: number; type: string; picture: boolean; inline: boolean; url: string | null };
 export const PICTURES = "image/png,image/jpeg,image/gif,image/webp,image/avif";
 const MAX_BYTES = 25 * 1024 * 1024;

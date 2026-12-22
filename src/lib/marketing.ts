@@ -12,6 +12,13 @@ export function clipped(params: URLSearchParams): { title: string; text: string;
   return { title: (params.get("t") ?? "").trim().slice(0, 200), text: (params.get("x") ?? "").trim().slice(0, 1500), link: /^https?:\/\//i.test(link) ? link.slice(0, 2000) : "" };
 }
 
+/** Could the server take this as a web page's address (convex/lib/mkt.ts webLink)? */
+export const looksLikeLink = (raw: string): boolean => {
+  const t = raw.trim();
+  if (!t || /\s/.test(t) || (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t) && !/^https?:\/\//i.test(t))) return false;
+  try { return /\.[^.]/.test(new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`).hostname); } catch { return false; }
+};
+
 export const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
 export const QUESTIONS = [

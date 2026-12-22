@@ -82,7 +82,7 @@ type Words = { title: string; summary: string; body: string | Doc };
 const text = (b: Words["body"]) => (typeof b === "string" ? b : JSON.stringify(b.toJSON()));
 
 function Sheet({ a, show }: { a: Full; show: Show }) {
-  const save = useMutation(api.mktJournal.save), update = useMutation(api.mktJournal.update), remove = useMutation(api.mktJournal.remove), create = useMutation(api.mktJournal.create);
+  const save = useMutation(api.mktJournal.save), update = useMutation(api.mktJournal.update), remove = useMutation(api.mktJournal.remove), create = useMutation(api.mktJournal.create), toEmail = useMutation(api.mktThreads.create);
   const up = useUploads("mktArticles", show);
   const [ask, confirmNode] = useConfirm();
   const ed = useRef<Editor | null>(null), cover = useRef<HTMLInputElement>(null);
@@ -141,6 +141,10 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
       show(`Copied. Paste it into your website's editor.${left()}`);
     } catch { copyText(html, show, `Copied as HTML.${left()}`); }
   };
+  const email = async () => {
+    if (s.state !== "saved") { show("One moment, the article is still saving."); return; }
+    try { const id = await toEmail({ articleId: a._id }); navigate(`/marketing/threads/${id}`); show(`A draft, not sent.${left() ? " Pictures aren't copied: add them again." : ""}`); } catch (e) { show(errLine(e)); }
+  };
   const del = async () => { if (!(await ask({ title: `Delete ${v.title || "this article"}?`, body: `Its words and pictures are deleted for good.${a.status === "published" ? " The copy on your website isn't touched." : ""}`, yes: "Delete", danger: true }))) return; const back = s.drop(); try { await remove({ articleId: a._id }); show("Deleted."); navigate(PAGE); } catch (e) { back(); show(errLine(e)); } };
   const coverFile = a.files.find((f) => f.id === a.coverId), files = a.files.filter((f) => !f.inline && f.id !== a.coverId);
   return (
@@ -161,6 +165,7 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
             <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void take("md")}>Download Markdown</MenuItem>
             <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void take("html")}>Download HTML</MenuItem>
             <hr className="sep" />
+            <MenuItem icon={<Icon name="mail" size={16} />} onSelect={() => void email()}>Start an email from it</MenuItem>
             <MenuItem icon={<Icon name="globe" size={16} />} onSelect={() => setPublishing(true)}>It's published</MenuItem>
           </Menu>
           <Menu label="Article options" align="end" trigger={(p) => <button {...p} type="button" className="nt-tool" aria-label="Article options"><Icon name="more" size={16} /></button>}>
