@@ -1,11 +1,12 @@
 // C-088 (Heston, Dec 22): the Mac app's download status. A small download icon appears in the top bar with the first
 // download, ringed by its progress. Pointing at it shows the status, laid out like Finder's copy window; a click keeps
-// it open until another click on the icon, a click outside, or Escape.
+// it open until another click on the icon, a click outside, or Escape. C-119: a finished file has "Reveal in Finder", and
+// "Clear" takes the finished ones off the list.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { swallowNextClick } from "./kit";
-import { cancelDownload, overall, rowText, showsDownloads, useDownloads, type DownloadRow } from "../lib/downloads";
+import { cancelDownload, canReveal, clearFinished, overall, reveal, rowText, showsDownloads, useDownloads, type DownloadRow } from "../lib/downloads";
 
 export function DownloadsButton() {
   return showsDownloads() ? <Status /> : null;
@@ -48,6 +49,7 @@ function Status() {
         <div ref={pop} className="dls-pop" role="dialog" aria-label="Downloads" onMouseEnter={enter} onMouseLeave={leave}
           style={{ top: Math.round(at.bottom + 8), right: Math.max(12, Math.round(window.innerWidth - at.right - 40)) }}>
           {rows.map((r) => <Row key={r.id} r={r} />)}
+          {canReveal() && on < rows.length && <div className="dls-foot"><button type="button" className="dls-act" onClick={clearFinished}>Clear</button></div>}
         </div>, document.body)}
     </span>
   );
@@ -56,6 +58,7 @@ function Status() {
 function Row({ r }: { r: DownloadRow }) {
   const going = r.state === "downloading";
   const { title, line } = rowText(r);
+  const [gone, setGone] = useState(false);
   const pct = r.state === "done" ? 100 : r.total ? Math.min(100, (100 * r.received) / r.total) : null;
   return (
     <div className={`dls-row ${r.state}`}>
@@ -68,8 +71,9 @@ function Row({ r }: { r: DownloadRow }) {
             <button type="button" className="x" aria-label={`Stop downloading ${r.name}`} onClick={() => cancelDownload(r.id)}><Icon name="close" size={14} /></button>
           </span>
         )}
-        <span className="s">{line}</span>
+        <span className="s" role={gone ? "status" : undefined}>{gone ? "It’s been moved or deleted." : line}</span>
       </span>
+      {!gone && canReveal(r) && <button type="button" className="dls-act" aria-label={`Reveal ${r.name} in Finder`} onClick={() => { void reveal(r.id).then((ok) => { if (!ok) setGone(true); }); }}>Reveal in Finder</button>}
     </div>
   );
 }

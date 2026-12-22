@@ -6,18 +6,19 @@ import { Zip, ZipPassThrough } from "fflate";
 import { trackDownload } from "./downloads";
 
 export type Progress = { done: number; total: number; file: string; files: number; ofFiles: number };
-type Sink = { write: (chunk: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void>; handsOver?: boolean };
+type Sink = { write: (chunk: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void>; handsOver?: boolean; /** the name it was given in the save box */ savedAs?: string };
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "file";
 
 // Where the bytes go: a file on disk picked up front (streams; no memory limit), or a Blob at the end.
 async function openSink(name: string, mime: string): Promise<Sink> {
-  const w = window as unknown as { showSaveFilePicker?: (o: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ getFile?: () => Promise<{ size: number }>; remove?: () => Promise<void>; createWritable: () => Promise<{ write: (c: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }> }> };
+  const w = window as unknown as { showSaveFilePicker?: (o: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ name?: string; getFile?: () => Promise<{ size: number }>; remove?: () => Promise<void>; createWritable: () => Promise<{ write: (c: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }> }> };
   if (w.showSaveFilePicker) {
     const ext = name.includes(".") ? "." + name.split(".").pop()! : "";
     const handle = await w.showSaveFilePicker({ suggestedName: name, types: ext ? [{ description: mime, accept: { [mime]: [ext] } }] : [] });
     const ws = await handle.createWritable();
     return {
+      savedAs: handle.name ?? name,
       write: (c) => ws.write(c), close: () => ws.close(),
       // The save box makes an empty file at once (or empties the one being replaced): with nothing saved, it goes again.
       abort: async () => { await ws.abort(); if (handle.remove && (await handle.getFile?.())?.size === 0) await handle.remove(); },
@@ -179,7 +180,7 @@ export async function downloadOne(url: string | (() => Promise<string>), name: s
     await pump(typeof url === "string" ? url : await url(), (c) => sink.write(c), (n) => { t.progress(n); onProgress({ done: n, total: total ?? 0, file: name, files: 1, ofFiles: 1 }); }, t.signal);
     stopIf(t.signal);
     await sink.close();
-    t.end("done", sink.handsOver);
+    t.end("done", sink.handsOver, sink.savedAs);
     return true;
   } catch (e) {
     await sink.abort().catch(() => {});
@@ -247,7 +248,7 @@ export async function downloadZip(files: ZipFile[], zipName: string, onProgress:
     if (missed.length === files.length) throw new Error("None of the files could be reached.");
     stopIf(t.signal);
     await sink.close();
-    t.end("done", sink.handsOver);
+    t.end("done", sink.handsOver, sink.savedAs);
     return { copies, missed };
   } catch (e) {
     await sink.abort().catch(() => {});

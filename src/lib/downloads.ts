@@ -4,9 +4,14 @@
 import { useSyncExternalStore } from "react";
 
 export type DownloadRow = { id: string; name: string; received: number; total: number | null; state: "downloading" | "done" | "failed" | "cancelled"; startedAt: number };
-type Bridge = { v?: number; onDownloads?: (h: (list: DownloadRow[]) => void) => void; cancelDownload?: (id: string) => void };
+type Bridge = {
+  v?: number; onDownloads?: (h: (list: DownloadRow[]) => void, o?: { keep: boolean }) => void; cancelDownload?: (id: string) => void;
+  // C-119: each is optional, so an older copy of the app is never asked
+  revealDownload?: (id: string) => Promise<boolean>; clearDownloads?: (ids?: string[]) => void; savedDownload?: (f: { name: string; received: number }) => Promise<boolean>;
+};
 const bridge = (): Bridge | null => { const d = (window as unknown as { wranglerDesktop?: Bridge }).wranglerDesktop; return d?.v === 1 ? d : null; };
-/** How long a finished, failed or cancelled download stays in the list (the app uses the same). */
+/** How long a finished, failed or cancelled download stays in the list. An app that can show files in Finder keeps its
+ *  finished ones until they're cleared or it quits (C-119). */
 export const KEEP_MS = 60_000;
 
 let fromApp: DownloadRow[] = [];
@@ -55,8 +60,12 @@ export function trackDownload(name: string, total: number | null) {
     signal: stop.signal,
     progress: (received: number) => { set({ received }); soon(); },
     /** `handedOver`: the app lists the finished file itself, so this row gives way to that one. */
-    end: (state: "done" | "failed" | "cancelled", handedOver?: boolean) => {
-      if (handedOver && bridge()?.onDownloads) { setTimeout(() => { mine.delete(id); changed(); }, 400); return; }
+    end: (state: "done" | "failed" | "cancelled", handedOver?: boolean, savedAs?: string) => {
+      const giveWay = () => setTimeout(() => { mine.delete(id); changed(); }, 400);
+      if (handedOver && bridge()?.onDownloads) { giveWay(); return; }
+      // From a save box: the app is told, and lists the file itself when it knows where it went (C-119).
+      const d = bridge(), received = mine.get(id)?.row.received ?? 0;
+      if (state === "done" && savedAs && d?.savedDownload) void Promise.resolve().then(() => d.savedDownload!({ name: savedAs, received })).then((took) => { if (took === true) giveWay(); }).catch(() => { /* this row stays, with no button */ });
       set({ state }); changed(); setTimeout(() => { mine.delete(id); changed(); }, KEEP_MS);
     },
   };
@@ -66,17 +75,39 @@ export function cancelDownload(id: string) {
   if (m) m.stop(); else { try { bridge()?.cancelDownload?.(id); } catch { /* the app went away */ } }
 }
 
+/** C-119 (Heston, Dec 22): "a little button next to the downloaded files that says reveal in Finder". Only for a file the
+ *  app saved, in an app new enough to do it. */
+export const canReveal = (r?: DownloadRow) => typeof bridge()?.revealDownload === "function" && (!r || (r.state === "done" && fromApp.some((a) => a.id === r.id)));
+/** False: the file isn't where it was saved any more. Call it straight from a click. */
+export async function reveal(id: string): Promise<boolean> {
+  try { return (await bridge()?.revealDownload?.(id)) === true; } catch { return false; }
+}
+/** Takes what's finished, failed or stopped off the list. The files stay where they are. */
+export function clearFinished() {
+  for (const [id, m] of mine) if (m.row.state !== "downloading") mine.delete(id);
+  try { bridge()?.clearDownloads?.(); } catch { /* the app went away */ }
+  changed();
+}
+
 const isRow = (x: unknown): x is DownloadRow => { const r = x as DownloadRow; return !!r && typeof r.id === "string" && typeof r.name === "string" && Number.isFinite(r.received) && ["downloading", "done", "failed", "cancelled"].includes(r.state); };
 let asked = false;
+/** Starts hearing the app's list. Once for this page's life: the app keeps one listener, and the list outlives any one button. */
+export function hearApp() {
+  if (asked) return;
+  asked = true;
+  try {
+    const hear = (rows: DownloadRow[]) => { fromApp = Array.isArray(rows) ? rows.filter(isRow) : []; changed(); };
+    if (canReveal()) bridge()?.onDownloads?.(hear, { keep: true }); else bridge()?.onDownloads?.(hear);
+  } catch { /* an older app */ }
+}
 function listen(f: () => void) {
-  if (!asked) { // once for this page's life: the app keeps one listener, and the list outlives any one button
-    asked = true;
-    try { bridge()?.onDownloads?.((rows) => { fromApp = Array.isArray(rows) ? rows.filter(isRow) : []; changed(); }); } catch { /* an older app */ }
-  }
+  hearApp();
   heard.add(f);
   return () => { heard.delete(f); };
 }
-export const useDownloads = () => useSyncExternalStore(listen, () => list, () => list);
+/** Everything listed now. */
+export const downloads = () => list;
+export const useDownloads = () => useSyncExternalStore(listen, downloads, downloads);
 /** The status is drawn inside the Mac app only. */
 export const showsDownloads = () => !!bridge();
 
