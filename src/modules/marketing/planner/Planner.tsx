@@ -14,7 +14,7 @@ import { Sep, TopBar } from "../../../shell/Shell";
 import { linkProps, navigate } from "../../../lib/router";
 import { placeKey } from "../../../lib/place";
 import type { MarketingPageProps } from "../live";
-import { Marks, Pic, StatusTag, dayText, formatsText, nameOf, needs, overdue, postHref, today, weekEnds, whenText, type Board, type Row } from "./parts";
+import { Marks, Pic, StatusTag, dayText, formatsText, nameOf, needs, nowOf, overdue, postHref, today, weekEnds, whenText, type Board, type Row } from "./parts";
 import { PostPage } from "./Editor";
 import { NewPost } from "./NewPost";
 import { PostedDialog } from "./PostedDialog";
@@ -164,7 +164,7 @@ const key = (p: Row) => (p.day ? `${p.day} ${p.time ?? "24:00"}` : "9999");
 
 function PostCard({ p, owner, spec }: { p: Row; owner: boolean; spec: ItemSpec }) {
   const need = needs(p, owner), late = overdue(p), formats = formatsText(p);
-  const line = need ?? (p.status === "review" ? "Waiting on approval" : p.status === "posted" ? `Live on ${p.posted.length} platform${p.posted.length === 1 ? "" : "s"}` : p.posted.length ? "Partly posted" : p.status === "approved" && !p.at ? "No date yet. Pick a day and a time." : null);
+  const now = nowOf(p), line = need ?? (now === "sending" ? "Posting now" : p.status === "review" ? "Waiting on approval" : p.status === "posted" ? `Live on ${p.posted.length} platform${p.posted.length === 1 ? "" : "s"}` : p.posted.length ? "Partly posted" : p.status === "approved" && !p.at ? "No date yet. Pick a day and a time." : null);
   const when = p.status === "posted" ? dayText(p.postedAt ?? p.updatedAt) : whenText(p) || "No date";
   return (
     <Holdable as="a" id={p._id} spec={spec} drag={p.status !== "posted"} {...linkProps(postHref(p._id))} className={`mkp-card${late ? " late" : ""}`}>
@@ -228,14 +228,14 @@ function PostRow({ p, spec, narrow }: { p: Row; spec: ItemSpec; narrow: boolean 
     <Holdable as="a" id={p._id} spec={spec} drag={false} {...linkProps(postHref(p._id))} className="mkp-row phone" role="row">
       <Pic src={p.thumb} kind={p.kind} className="sq" />
       <span className="txt" role="cell"><span className="ttl">{nameOf(p)}</span><span className="sub"><Marks places={p.places} /><span className={late ? "late" : ""}>{when || "No date"}</span></span></span>
-      <StatusTag status={p.status} /><Icon name="chevron-right" size={16} className="chev" />
+      <StatusTag status={p.status} now={nowOf(p)} /><Icon name="chevron-right" size={16} className="chev" />
     </Holdable>
   );
   return (
     <Holdable as="a" id={p._id} spec={spec} drag={false} {...linkProps(postHref(p._id))} className="mkp-row" role="row">
       <span className="post" role="cell"><Pic src={p.thumb} kind={p.kind} className="sq" /><span className="txt"><span className="ttl">{nameOf(p)}</span><span className="sub">{[formatsText(p), p.client?.name].filter(Boolean).join(" · ") || "Nothing added yet"}</span></span></span>
       <span className="marks" role="cell"><Marks places={p.places} size={16} /></span>
-      <span role="cell"><StatusTag status={p.status} /></span>
+      <span role="cell"><StatusTag status={p.status} now={nowOf(p)} /></span>
       <span role="cell" className={`when${late ? " late" : when ? "" : " none"}`}>{when || "Not scheduled"}</span>
       <span role="cell"><Avatar name={p.by} size={20} two /></span>
     </Holdable>
@@ -251,7 +251,7 @@ function First({ onNew }: { onNew: () => void }) {
       <ol>
         <li><b>1</b><span><strong>Make a post</strong>Add a cut from Review, a file from Dropbox or an upload, and write the caption.</span><Button variant="primary" icon="plus" onClick={onNew}>New post</Button></li>
         <li><b>2</b><span><strong>Send it for review</strong>The Planner checks each platform's limits, then the owner approves it.</span></li>
-        <li><b>3</b><span><strong>Give it a day and a time</strong>For now you post it yourself and mark it posted here. Posting by itself comes with connected accounts.</span></li>
+        <li><b>3</b><span><strong>Give it a day and a time</strong>It goes up on Instagram and YouTube on its own once they're connected. For TikTok you get a reminder with everything ready.</span></li>
       </ol>
     </section>
   );

@@ -28,6 +28,7 @@ import { SiteWatchSettings } from "./SiteWatch";
 import { KickoffSettings } from "../projects/Brief";
 import { ToolsSettings } from "./ToolsSettings";
 import { IntegrationsSection } from "./Integrations";
+import { SocialSettings } from "./SocialSettings";
 import { AppearanceSection } from "./Appearance";
 import RatesSection from "./RatesSection";
 import { BrandKitEditor } from "./BrandKit";
@@ -133,6 +134,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
       {key === "account" && <AccountSection me={me} show={show} />}
       {key === "notifications" && <OwnerNotifications show={show} />}
       {key === "integrations" && <IntegrationsSection />}
+      {key === "social" && <SocialSettings show={show} />}
       {key === "dropbox" && <DropboxSettings show={show} />}
       {key === "connectors" && <>
         <SetHead title="Run your portal from Claude." sub="One connector for everything." />

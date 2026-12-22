@@ -6,7 +6,7 @@ import { Icon } from "../../../ui/Icon";
 import { linkProps } from "../../../lib/router";
 import { addDays, clock, dayNum, dayShort, layoutDay, markOn, nowLocal, onDay, tiny, toHHMM, toMin, weekday, type Item } from "../../production/calendarModel";
 import { colorVar } from "../../production/Calendar";
-import { Mark, Marks, Pic, StatusTag, nameOf, overdue, postHref, timeText, whenText, type Row } from "../planner/parts";
+import { Mark, Marks, Pic, StatusTag, nameOf, needs, nowOf, overdue, postHref, timeText, whenText, type Row } from "../planner/parts";
 import { inMonth, linesOf, onThisDay, shownPlaces, spot, toneOf, weeksOf, type Shown } from "./model";
 import type { Dragging } from "./drag";
 
@@ -20,7 +20,7 @@ export const dayPlain = (day: string) => dayShort(day).replace(/^(\w+) /, "$1, "
 /** Where an item opens for this person; null: a page they may not open, so it is only a line. */
 type Opens = (x: Item) => string | null;
 const to = (href: string | null) => (href ? linkProps(href) : {});
-const said = (p: Row) => [nameOf(p), p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", "), whenText(spot(p), { weekday: true }), overdue(p) ? "Time to post" : null].filter(Boolean).join(" · ");
+const said = (p: Row) => [nameOf(p), p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", "), whenText(spot(p), { weekday: true }), needs(p, false)].filter(Boolean).join(" · ");
 const canGo = (dr: Dragging | null) => !!dr?.over && !dr.no;
 
 function ItemChip({ x, day, opens }: { x: Item; day: string; opens: Opens }) {
@@ -127,7 +127,7 @@ export function PostLine({ p }: { p: Row }) {
     <a {...linkProps(postHref(p._id))} className={`mcal-row${late ? " late" : ""}`}>
       {late ? <Icon name="alert" size={16} className="al" /> : <Pic src={p.thumb} kind={p.kind} className="sq" />}
       <span className="txt"><b>{nameOf(p)}</b><small>{[s.time ? timeText(s.time) : "No time yet", late ? "Time to post" : where].filter(Boolean).join(" · ")}</small></span>
-      {!late && <StatusTag status={p.status} />}<Icon name="chevron-right" size={16} className="chev" />
+      {!late && <StatusTag status={p.status} now={nowOf(p)} />}<Icon name="chevron-right" size={16} className="chev" />
     </a>
   );
 }

@@ -54,3 +54,27 @@ export async function smallPicture(url: string, kind: "photo" | "video"): Promis
     return blob && { blob, ...(seconds ? { seconds } : {}) };
   } finally { v.removeAttribute("src"); v.load(); }
 }
+
+const IG_PHOTO = 8 * 1024 * 1024; // the biggest photo Instagram takes from an app
+/** A photo Instagram will take (MK4): it accepts only JPGs up to 8 MB from apps, so anything else is made into one here,
+ *  before it's sent. A picture this browser can't read (an iPhone's HEIC, outside Safari) goes up as it is. */
+export async function asJpg(f: File): Promise<File> {
+  const photo = f.type.startsWith("image/") || /\.(png|webp|jpe?g|heic|heif)$/i.test(f.name);
+  if (!photo || (/^image\/jpe?g$/.test(f.type) && f.size <= IG_PHOTO)) return f;
+  const url = URL.createObjectURL(f), i = new Image();
+  try {
+    const ready = once(i, "load", 30_000); i.src = url;
+    if (!(await ready) || !i.naturalWidth) return f;
+    const s = Math.min(1, 2880 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(i.naturalWidth * s)); c.height = Math.max(1, Math.round(i.naturalHeight * s));
+    const g = c.getContext("2d");
+    if (!g) return f;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // a JPG has no see-through parts
+    g.drawImage(i, 0, 0, c.width, c.height);
+    for (const q of [0.92, 0.8, 0.65]) {
+      const b = await new Promise<Blob | null>((done) => c.toBlob(done, "image/jpeg", q));
+      if (b && b.type === "image/jpeg" && b.size <= IG_PHOTO) return new File([b], `${f.name.replace(/\.[a-z0-9]+$/i, "") || "photo"}.jpg`, { type: "image/jpeg" });
+    }
+    return f;
+  } catch { return f; } finally { URL.revokeObjectURL(url); }
+}

@@ -275,6 +275,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
   "posts.sources": { pages: ["owner"], args: () => "skip" },
   "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
+  "social.accounts": { pages: ["owner"], args: () => ({}) }, // Settings › Integrations › Social posting (MK4)
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

@@ -12,10 +12,10 @@
 // asked whether a post is up before it's told to publish, and YouTube whether it has the whole file. When neither can
 // say, it's Failed with "look first", never tried again by itself.
 import { v, ConvexError } from "convex/values";
-import { internal } from "./_generated/api";
-import type { MutationCtx } from "./_generated/server";
+import { api, internal } from "./_generated/api";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
 import { requireAll } from "./lib/access";
 import { businessContact, businessInScope } from "./lib/business";
 import { deleteFile, recordFile } from "./lib/fileOwners";
@@ -23,10 +23,12 @@ import { mailBrandOf } from "./lib/mail";
 import { postAlertMail } from "./lib/mails";
 import { PLATFORM_NAMES, problemsOf, type Platform } from "./lib/posts";
 import { howItGoes } from "./lib/postHow";
+import { reviewForInstagram } from "./lib/postMedia";
 import { addLog, approvalOff, bodyOf, stillInReview, wordsOf } from "./lib/postRows";
 import { SITE } from "./lib/site";
 import { LATE_MS, RETRY_MS, connects, platformsText, type Connects } from "./lib/social";
 import { deliverOnce } from "./invoiceReminders";
+import { comesAsDownload } from "./library";
 
 type Post = Doc<"posts">;
 type Send = Doc<"postSends">;
@@ -265,6 +267,31 @@ export const remindLater = mutation({
     return { at };
   },
 });
+
+// The reminder's "Save the video": one of the post's files, as a copy a phone can post. A Review cut's is the one
+// Instagram would get (an MP4, at most 1920 across), not its master.
+export const saveFor = internalQuery({
+  args: { postId: v.string(), mediaId: v.string() },
+  handler: async (ctx, a): Promise<{ name: string; from: "dropbox" } | { name: string; from: "here"; url: string | null }> => {
+    await requireAll(ctx, "marketing");
+    const id = ctx.db.normalizeId("posts", a.postId), m = (id ? await ctx.db.get(id) : null)?.media.find((x) => x.id === a.mediaId);
+    if (!m) throw new ConvexError("That file isn't on this post any more.");
+    if (m.source === "dropbox") return { name: m.name, from: "dropbox" };
+    if (m.source === "upload") return { name: m.name, from: "here", url: m.storageId ? await ctx.storage.getUrl(m.storageId) : null };
+    const ver = m.versionId ? await ctx.db.get(m.versionId) : null, vid = ver ? await ctx.db.get(ver.videoId) : null;
+    if (!ver || !vid) throw new ConvexError("That video was deleted from Review.");
+    return { name: `${vid.title} v${ver.number}.mp4`, from: "here", url: (await reviewForInstagram(ver, true))[0] ?? null };
+  },
+});
+export const saveLink = action({
+  args: { postId: v.string(), mediaId: v.string() },
+  handler: async (ctx, a): Promise<{ url: string; name: string; attachment: boolean }> => {
+    const f: { name: string; from: "dropbox" } | { name: string; from: "here"; url: string | null } = await ctx.runQuery(internal.publish.saveFor, a);
+    const url: string | null = f.from === "dropbox" ? await ctx.runAction(api.posts.fileUrl, a) : f.url;
+    if (!url) throw new ConvexError("That file can't be downloaded right now. Try again in a few minutes.");
+    return { url, name: f.name, attachment: await comesAsDownload(url) };
+  },
+});
 export const again = internalMutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
@@ -277,3 +304,16 @@ export const again = internalMutation({
     await ctx.runMutation(internal.bell.post, { kind: "posts", ...(p.businessId ? { businessId: p.businessId } : {}), title: `Time to post on ${platformsText(left.map((s) => s.platform))}: ${titleOf(p)}`, key: `post-again:${p._id}:${was}`, link: `/marketing/planner/${p._id}?post=now`, only: who });
   },
 });
+
+/** For home.needs: posts that didn't go out or wait for a person, and accounts that need a new sign-in. */
+export async function postNeeds(ctx: QueryCtx) {
+  const biz = businessInScope(ctx);
+  if (!biz) return [];
+  const out: Array<{ kind: "post"; at: number; postId: Id<"posts">; title: string; what: "failed" | "remind"; on: string } | { kind: "social"; at: number; platform: Connects; name: string; text: string }> = [];
+  for (const p of await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", "scheduled")).take(500)) {
+    const failed = p.sends?.filter((s) => s.state === "failed") ?? [], mine = failed.length ? failed : p.sends?.filter((s) => s.state === "reminder") ?? [];
+    if (mine.length) out.push({ kind: "post", at: Math.max(...mine.map((s) => s.at)), postId: p._id, title: titleOf(p), what: failed.length ? "failed" : "remind", on: platformsText(mine.map((s) => s.platform)) });
+  }
+  for (const r of await ctx.db.query("socialAccounts").withIndex("by_business", (q) => q.eq("businessId", biz)).collect()) if (r.trouble) out.push({ kind: "social", at: r.trouble.at, platform: r.platform, name: PLATFORM_NAMES[r.platform], text: r.trouble.text });
+  return out;
+}

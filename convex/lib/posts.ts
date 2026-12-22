@@ -156,3 +156,15 @@ export function cleanWords(w: Words): Words {
   const youtube: YouTube = { ...(y?.title?.trim() ? { title: text(y.title.replace(/\s+/g, " "), 300) } : {}), ...(y?.visibility ? { visibility: y.visibility } : {}), ...(y?.playlist?.trim() ? { playlist: text(y.playlist.trim(), 150) } : {}), ...(y?.kids !== undefined ? { kids: y.kids } : {}) };
   return { caption: text(w.caption, MAX_CAPTION)!, ...(w.split ? { split: true } : {}), ...(Object.keys(captions).length ? { captions } : {}), ...(w.notes?.trim() ? { notes: text(w.notes, MAX_NOTES) } : {}), ...(Object.keys(youtube).length ? { youtube } : {}) };
 }
+
+/** Where a scheduled post stands (MK4). failed: a platform didn't take it. due: a person has to post it. sending: its time
+ *  has come and WP is on it. Null: nothing's happening yet, or it's done. */
+export type Now = "failed" | "due" | "sending" | null;
+export function nowOf(p: { status: Status; at?: number | null; sends?: readonly { state: "sending" | "failed" | "reminder" }[] }, now = Date.now()): Now {
+  if (p.status !== "scheduled") return null;
+  const has = (s: "failed" | "reminder" | "sending") => !!p.sends?.some((x) => x.state === s);
+  if (has("failed")) return "failed";
+  if (has("reminder")) return "due";
+  if (has("sending")) return "sending";
+  return !p.at || p.at > now ? null : now - p.at < 5 * 60_000 ? "sending" : "due"; // WP looks every minute
+}

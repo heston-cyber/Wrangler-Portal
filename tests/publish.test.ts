@@ -237,6 +237,10 @@ describe("Marketing: posting on time (MK4)", () => {
     await w.heston.mutation(api.posts.schedule, { postId: b, day: "2027-01-05", time: "10:00" });
     await pass(w, 32);
     expect((await get(w, b)).sends).toMatchObject([{ state: "reminder", text: "The Instagram sign-in stopped working." }]);
+    // The Dashboard names each one; the other business's owner sees none of it.
+    const needs = async (who: typeof w.heston) => (await who.query(api.home.needs, {})).filter((n: { kind: string }) => n.kind === "post" || n.kind === "social");
+    expect((await needs(w.heston)).map((n: any) => [n.kind, n.what ?? n.platform, n.on ?? n.name]).sort()).toEqual([["post", "remind", "Instagram"], ["post", "remind", "Instagram"], ["social", "instagram", "Instagram"]]);
+    expect(await needs(w.boss)).toEqual([]);
     // Signed in again: the same post goes out.
     ended = false;
     const state = new URL(await w.heston.action(api.social.authUrl, { platform: "instagram" })).searchParams.get("state")!;
@@ -399,6 +403,14 @@ describe("Marketing: posting on time (MK4)", () => {
     const id = await post(w, [["tiktok", "video"]], { schedule: false });
     await w.heston.mutation(api.posts.schedule, { postId: id, day: "2027-01-05", time: "10:00" });
     await pass(w, 46);
+    // The reminder's Download: Review's own file, for the team that runs Marketing and nobody else.
+    const m = (await get(w, id)).mediaList[0].id, link = { postId: id, mediaId: m };
+    expect(await pat.action(api.publish.saveLink, link)).toMatchObject({ name: "Teaser v1.mp4", url: expect.stringMatching(/b-cdn\.net\/.*mp4/) });
+    const lee = await team("lee@w.example", ["review"]);
+    await expect(lee.action(api.publish.saveLink, link)).rejects.toThrow(/Not allowed/);
+    await expect(w.boss.action(api.publish.saveLink, link)).rejects.toThrow();
+    await expect(w.t.action(api.publish.saveLink, link)).rejects.toThrow();
+    await expect(pat.action(api.publish.saveLink, { postId: id, mediaId: "nope" })).rejects.toThrow(/isn't on this post/);
     await pat.mutation(api.publish.remindLater, { postId: id });
     await pass(w, 62);
     const got = await w.t.run(async (ctx) => Promise.all((await ctx.db.query("bellItems").collect()).filter((b) => b.kind === "posts").map(async (b) => (await ctx.db.get(b.userId))!.name)));

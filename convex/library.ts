@@ -895,7 +895,7 @@ export const downloadLink = action({
 /** Does this link come back marked as a download (Content-Disposition: attachment)? Asked from here because a page
  *  can't read that header from another site. One byte is asked for, as the site itself (the CDN only answers the
  *  site's own address; review H1); any trouble counts as no. */
-async function comesAsDownload(url: string): Promise<boolean> {
+export async function comesAsDownload(url: string): Promise<boolean> {
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
   try {

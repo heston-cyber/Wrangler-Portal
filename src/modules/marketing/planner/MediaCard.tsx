@@ -11,7 +11,7 @@ import { Modal } from "../../../ui/kit";
 import { errLine, type ItemSpec } from "../../../ui/hold";
 import { DragScope, Holdable, dropZone, reorder } from "../../../ui/holdDrag";
 import { clockText } from "../../../lib/format";
-import { pictureOf, send, smallPicture } from "./media";
+import { asJpg, pictureOf, send, smallPicture } from "./media";
 import { MediaPicker } from "./MediaPicker";
 import { Pic, type MediaItem, type Post } from "./parts";
 
@@ -66,7 +66,8 @@ export function MediaCard({ post, locked, tell }: { post: Post; locked: boolean;
     } else { const r = await setCover({ postId: post._id, cover: { mediaId: m.id, at } }); if (r.back) tell(r.back); }
   };
   const upload = async (files: File[]) => {
-    for (const f of files) {
+    for (const given of files) {
+      const f = await asJpg(given); // Instagram takes only JPGs
       const row = { name: f.name, part: 0 };
       const show = () => setSending((s) => (s.includes(row) ? [...s] : [...s, row])), end = () => setSending((s) => s.filter((x) => x !== row));
       show();
