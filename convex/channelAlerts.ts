@@ -55,7 +55,7 @@ async function listeners(ctx: QueryCtx | MutationCtx, id: Id<"channelMessages">)
 async function wording(ctx: QueryCtx | MutationCtx, c: Channel, m: Message, h: Heard) {
   const { title } = await headOf(ctx, c, h.p);
   const line = h.direct ? `${m.name} sent you a message` : c.kind === "client" && m.role === "client" && !h.named ? `${m.name} sent a message` : `${m.name} ${h.named ? "mentioned you" : "wrote"} in ${title}`;
-  return { title, line, path: `/messages?channel=${c._id}&at=${m.seq - h.from}` };
+  return { title, line, path: `/messages?channel=${c._id}&at=${(h.named ? m.seq : h.read + 1) - h.from}` }; // opens where they left off
 }
 /** Everything one person was told about one channel starts with this. */
 const about = (channelId: Id<"channels">, memberId: Id<"memberships">) => `ch:${channelId}:${memberId}:`;
