@@ -57,7 +57,9 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
           {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "mac" ? <Button variant="primary" onClick={() => setAsking(true)}>Invite someone</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
       </header>
       <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
-      {shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
+      {/* Dec 22: no tab asks for its list until it's known this is the admin. Asked sooner, anyone else who opened /admin?tab=… got the error page instead of "Not available." */}
+      {!admin ? <SkeletonRows n={3} />
+        : shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
         : shownTab === "mac" ? <MacDownloadTab show={show} asking={asking} setAsking={setAsking} />
         : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />
         : shownTab === "deleted" ? <DeletedBusinesses show={show} />
