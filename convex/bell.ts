@@ -9,9 +9,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
-import { allowedEmails } from "./lib/owners";
 import { demoFlag } from "./lib/demo";
-import { defaultBusiness } from "./lib/business";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { bellBadge, canPush, hasAppPhone } from "./lib/appPush";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
@@ -32,14 +30,13 @@ async function prefsOf(ctx: Ctx, userId: Id<"users">) {
   return { row, bellOff: new Set(row?.bellOff ?? []), phoneOn: new Set(row?.phoneOn ?? PHONE_DEFAULT) };
 }
 
-/** Who a business's items go to: its owners (memberships, and ALLOWED_EMAILS for the default business) and team members whose switches cover the kind. */
+/** Who a business's items go to: its owners (owner memberships; MT1: nothing else) and team members whose switches cover the kind. */
 // D157: an Editor only hears about the projects they're assigned to, so an item reaches them only when it names one of those.
 async function recipients(ctx: MutationCtx, businessId: Id<"businesses">, kind: BellKind, projectId?: Id<"projects">): Promise<Id<"users">[]> {
   const out = new Set<string>();
   const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", businessId)).collect()).filter((m) => !m.revokedAt);
   const userOf = async (email: string, userId?: Id<"users">) => userId ?? (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first())?._id;
   for (const m of ms.filter((x) => x.role === "owner")) { const u = await userOf(m.email, m.userId); if (u) out.add(u); }
-  if ((await defaultBusiness(ctx))?._id === businessId) for (const e of allowedEmails()) { const u = await userOf(e); if (u) out.add(u); }
   // Review (Dec 8): a task reminder is one person's (taskReminders.ts puts it in their bell itself). Nothing posted
   // here as "tasks" reaches anyone.
   if (kind === "tasks") return [];
@@ -62,8 +59,9 @@ export const post = internalMutation({
   handler: async (ctx, a) => {
     const now = Date.now();
     // 5e review H3 (Nov 6): an alert lands only in the business it's about. Without one it's dropped (and noted in the
-    // log), never put in Wrangler's bell; only Site watch, which is about the portal itself, goes to the default business.
-    const businessId = a.businessId ?? (a.kind === "sitewatch" ? (await defaultBusiness(ctx))?._id : undefined);
+    // log), never put in any business's bell. MT1 (Dec 21): that includes Site watch, which is the platform's: it reaches
+    // the platform admin on its own page and by email (support address), never a business's owner.
+    const businessId = a.businessId;
     if (!businessId) { console.warn(`bell: no business for ${a.kind} (${a.key.slice(0, 40)}); not posted`); return 0; }
     const head = `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
     let made = 0;

@@ -4,7 +4,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { randomToken } from "./hash";
-import { defaultBusiness } from "./business";
 import { NOTICES, noticesFor, type Side } from "./notify";
 
 type Row = Doc<"emailPrefs">;
@@ -26,9 +25,8 @@ export function viewFor(side: Side, row: Partial<Row> | null): NoticeView[] {
 }
 
 export async function prefRow(ctx: QueryCtx | MutationCtx, email: string, biz: Id<"businesses"> | null) {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
-  const b = biz ?? def;
-  return (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", email.trim().toLowerCase())).collect()).find((r) => (r.businessId ?? def) === b) ?? null;
+  if (!biz) return null; // MT1: no business, no row
+  return (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", email.trim().toLowerCase())).collect()).find((r) => r.businessId === biz) ?? null;
 }
 
 /** Turn one switch on or off for this address in this business (the row is made on first use). */

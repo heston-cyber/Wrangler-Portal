@@ -6,7 +6,7 @@ import { SUPPORT } from "./email";
 import { addressOneLine } from "./postal";
 import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { businessContact, defaultBusiness } from "./business";
+import { businessContact, NO_BUSINESS } from "./business";
 import { textOn } from "./color";
 import { SITE } from "./site";
 
@@ -18,7 +18,7 @@ export type MailBrand = {
   accent: string;          // "#FF0000"
   onAccent: string;        // button text on the accent
   logoUrl: string;         // the logo on dark (hosted)
-  isDefault: boolean;      // Wrangler: no "Powered by" line
+  noPoweredBy: boolean;    // MT1: the business keeps its original look (legacy.noPoweredBy, Wrangler): no "Powered by" line
   ownerName: string | null; // "Heston Hill": who "shared" and "sent" things in client emails
   address?: string | null;  // Oct 30: on invoice and receipt emails
   privacyUrl?: string | null;
@@ -84,19 +84,19 @@ export function shortLink(href: string) {
 }
 
 /** The brand for a business row (or the default when there is none). */
-export function brandFrom(b: { name?: string; legalName?: string | null; ownerName?: string | null; emailFromName?: string | null; replyTo?: string | null; accent?: string | null; address?: string | null; privacyUrl?: string | null } | null, opts: { ownerEmail: string; logoUrl: string | null; isDefault: boolean }): MailBrand {
-  const name = b?.name ?? "Wrangler Productions";
+export function brandFrom(b: { name?: string; legalName?: string | null; ownerName?: string | null; emailFromName?: string | null; replyTo?: string | null; accent?: string | null; address?: string | null; privacyUrl?: string | null } | null, opts: { ownerEmail: string; logoUrl: string | null; noPoweredBy: boolean }): MailBrand {
+  const name = b?.name ?? NO_BUSINESS;
   const legal = b?.legalName?.trim();
   const accent = b?.accent ?? "#FF0000";
   // Wrangler keeps light text on red (approved exception); every other business gets what reaches 4.5:1.
-  const onAccent = opts.isDefault && !b?.accent ? "#FFFFFF" : textOn(accent).text;
+  const onAccent = opts.noPoweredBy && !b?.accent ? "#FFFFFF" : textOn(accent).text;
   return {
     name, fromName: b?.emailFromName?.trim() || name,
     // "Wrangler Productions, a DBA of Hill Creative LLC"; a legal name that already includes the name stands alone.
     footerName: !legal || legal === name ? name : legal.toLowerCase().includes(name.toLowerCase()) ? legal : `${name}, a DBA of ${legal}`,
     replyTo: b?.replyTo?.trim() || opts.ownerEmail, accent, onAccent,
-    logoUrl: opts.logoUrl ?? `${SITE()}/brand/wp-logo-email.png`, isDefault: opts.isDefault,
-    ownerName: b?.ownerName?.trim() || (opts.isDefault ? "Heston Hill" : null),
+    logoUrl: opts.logoUrl ?? `${SITE()}/brand/wp-logo-email.png`, noPoweredBy: opts.noPoweredBy,
+    ownerName: b?.ownerName?.trim() || null, // MT1: the business's own (the migration saved Wrangler's in its record)
     // Dec 9: the address has lines now; an email footer keeps it on one.
     address: addressOneLine(b?.address), privacyUrl: b?.privacyUrl?.trim() || null,
   };
@@ -194,7 +194,7 @@ export function clientFooter(brand: MailBrand, unsubscribe?: { what: string; hre
   return [
     { t: "small", text: "— WranglerPortal" },
     ...(unsubscribe ? [{ t: "small", text: `Stop emails about ${unsubscribe.what}:`, link: { label: "unsubscribe", href: unsubscribe.href } } as Block] : []),
-    ...(!brand.isDefault ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
+    ...(!brand.noPoweredBy ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
   ];
 }
 
@@ -202,12 +202,12 @@ export function clientFooter(brand: MailBrand, unsubscribe?: { what: string; hre
 /** Phase 7 (email 38): the platform's own emails (a business invite), from WranglerPortal, not from any business. */
 export function platformBrand(privacyUrl: string | null = null): MailBrand {
   return { name: "WranglerPortal", fromName: "WranglerPortal", footerName: "WranglerPortal, run by Hill Creative LLC", replyTo: SUPPORT(), accent: "#FF0000", onAccent: "#FFFFFF",
-    logoUrl: `${SITE()}/brand/wp-logo-email.png`, isDefault: true, ownerName: "Heston Hill", privacyUrl };
+    logoUrl: `${SITE()}/brand/wp-logo-email.png`, noPoweredBy: true, ownerName: "Heston Hill", privacyUrl };
 }
 
 export async function mailBrandOf(ctx: QueryCtx, businessId: Id<"businesses"> | null | undefined): Promise<MailBrand> {
   const c = await businessContact(ctx, businessId ?? null);
-  const b = c.gone ? null : c.businessId ? await ctx.db.get(c.businessId) : await defaultBusiness(ctx); // a deleted business never borrows Wrangler's brand (6b review)
+  const b = c.businessId ? await ctx.db.get(c.businessId) : null; // a deleted (or unnamed) business never borrows another's brand (6b review, MT1)
   const logoUrl = b?.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null;
-  return brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.gone ? SUPPORT() : c.ownerEmail, logoUrl, isDefault: c.isDefault });
+  return brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.gone ? SUPPORT() : c.ownerEmail, logoUrl, noPoweredBy: !!c.legacy.noPoweredBy });
 }

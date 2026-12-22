@@ -334,7 +334,7 @@ describe("call-sheet guests", () => {
     expect(projectClosed({ stage: "delivery", deliveryUnlockedAt: 1 })).toBe(true);
     expect(projectClosed({ stage: "delivery" })).toBe(false);
     expect(projectClosed({ stage: "polish", deliveryUnlockedAt: 1 })).toBe(false);
-    const m = guestCallSheetMail(brandFrom(null, { ownerEmail: "h@w.co", logoUrl: null, isDefault: true }), { name: "Riley Quinn", title: "Product shoot · Harbor Coffee", dayLong: "Tuesday, Nov 3", call: "9:00 AM", where: "Studio B", from: "Heston Hill", link: "https://app.wranglerportal.com/guest/abc" });
+    const m = guestCallSheetMail(brandFrom(null, { ownerEmail: "h@w.co", logoUrl: null, noPoweredBy: true }), { name: "Riley Quinn", title: "Product shoot · Harbor Coffee", dayLong: "Tuesday, Nov 3", call: "9:00 AM", where: "Studio B", from: "Heston Hill", link: "https://app.wranglerportal.com/guest/abc" });
     expect(m.subject).toBe("Call sheet for Tuesday, Nov 3: Product shoot · Harbor Coffee");
     for (const line of ["Hi Riley,", "added you to the call sheet for Tuesday, Nov 3.", "Your call", "9:00 AM", "Studio B", "Heston Hill", "No account needed.", "Your access ends the day after the shoot, or sooner if the project is closed, the shoot is cancelled or your access is ended.", "Open the call sheet"]) expect(m.text).toContain(line);
   });

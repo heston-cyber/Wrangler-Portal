@@ -18,7 +18,7 @@ import { coveredVideos, labelOf, shareState } from "./lib/shareAccess";
 import { signStillUrl, signedThumbUrl } from "./lib/media";
 import { SITE } from "./lib/email";
 import { forBusiness } from "./lib/functions";
-import { defaultBusiness, publicBrand } from "./lib/business";
+import { publicBrand } from "./lib/business";
 
 const SITE_NAME = "WranglerPortal"; // step 6b: the portal's own name; the business is named in the description
 const GENERIC = () => `${SITE()}/brand/og-default.png`;
@@ -97,6 +97,6 @@ export const businessOfShare = internalQuery({
   handler: async (ctx, { token }) => {
     const s = await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique();
     if (!s) return null;
-    return s.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    return s.businessId ?? null;
   },
 });

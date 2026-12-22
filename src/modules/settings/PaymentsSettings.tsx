@@ -56,7 +56,7 @@ function VendorPayouts() {
   const balanceOf = useAction(api.vendorPayouts.balance);
   const [bal, setBal] = useState<number | string | null>(null);
   useEffect(() => { if (!st?.on) return; let live = true; balanceOf({}).then((r) => live && setBal(r && "availableCents" in r ? r.availableCents : r ? r.error : "Couldn't check"), (e) => live && setBal(err(e))); return () => { live = false; }; }, [st?.on, balanceOf]);
-  if (!st?.isDefault) return null;
+  if (!st?.shared) return null;
   const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return (
     <div className="panel pay-card">

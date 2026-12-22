@@ -1,11 +1,17 @@
 // Phase 7 step 1 (D110; frames 751:1808 "Businesses" and 854:10912 "Invite a business"): the platform admin page, Heston
-// only. Names, owners, status and counts; never a business's clients or work. The Requests tab (people asking for an
+// only. MT1 (Dec 21; MT1-D1): it's the platform admin's own login's whole app (no business, no portal behind it), with
+// Site watch and the deleted businesses' safety-net exports moved here from Wrangler's Settings. Names, owners, status and counts; never a business's clients or work. The Requests tab (people asking for an
 // invite on the product site) comes with Phase P (Heston, Nov 18), so only Businesses shows here for now.
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
 import { DemosTab } from "./Demos";
+import { SecuritySection } from "../security/Security"; // MT1 review: the admin login's own password, devices and sign-outs
+import { SiteWatchSettings } from "../settings/SiteWatch";
+import { DeletedBusinesses } from "../settings/YourData";
+import { useAuthActions } from "@convex-dev/auth/react";
+import { useLocation } from "../../lib/router";
 import { Modal, useToast } from "../../ui/kit";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
@@ -22,26 +28,37 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const resend = useMutation(api.platform.resend);
   const revoke = useMutation(api.platform.revoke);
   const [inviting, setInviting] = useState(false);
-  // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). Remembered in the address (?tab=demos).
-  const [tab, setTab] = useState<"businesses" | "demos">(() => new URLSearchParams(location.search).get("tab") === "demos" ? "demos" : "businesses");
+  const { signOut } = useAuthActions();
+  const { path } = useLocation();
+  // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). Remembered in the address (?tab=…).
+  // MT1: Site watch (its pages keep their /settings/sitewatch addresses) and Deleted businesses too.
+  type Tab = "businesses" | "demos" | "sitewatch" | "deleted" | "security";
+  const fromUrl = (): Tab => { const t = new URLSearchParams(location.search).get("tab"); return /^\/settings\/sitewatch/.test(location.pathname) ? "sitewatch" : t === "demos" || t === "sitewatch" || t === "deleted" || t === "security" ? t : "businesses"; };
+  const [tab, setTab] = useState<Tab>(fromUrl);
   const [making, setMaking] = useState(false);
-  const pick = (k: "businesses" | "demos") => { setTab(k); try { history.replaceState(null, "", k === "demos" ? "?tab=demos" : location.pathname); } catch { /* ignore */ } };
+  const pick = (k: Tab) => { setTab(k); if (k === "sitewatch") navigate("/settings/sitewatch"); else try { history.replaceState(null, "", k === "businesses" ? "/admin" : `/admin?tab=${k}`); } catch { /* ignore */ } };
   const [toast, show] = useToast();
+  const out = <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>;
   if (admin && !admin.admin) return (
     <Frame inShell={false} bar={null}><EmptyState icon="lock" title="Not available." body="This page is for the platform's admin." actions={<Button onClick={() => navigate("/")}>Back to the portal</Button>} /></Frame>
   );
+  const shownTab: Tab = /^\/settings\/sitewatch/.test(path) ? "sitewatch" : tab === "sitewatch" ? "businesses" : tab;
+  const TITLE: Record<Tab, string> = { businesses: "Businesses", demos: "Demos", sitewatch: "Site watch", deleted: "Deleted businesses", security: "Security" };
   const t = o?.totals;
   return (
     <Frame inShell={false} bar={null}>
       <div className="pa-top"><span className="pa-brand"><b>WranglerPortal</b><StatusChip tone="accent">Admin</StatusChip></span><span className="wp-small secondary">{me.name || me.email} · only you see this page</span></div>
       <header className="wp-pagehead">
-        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">{tab === "demos" ? "Demos" : "Businesses"}</h1>
-          {tab === "businesses" && <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p>}</div>
-        <div className="actions"><Button variant="ghost" onClick={() => navigate("/")}>Back to the portal</Button>
-          {tab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button>}</div>
+        <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">{TITLE[shownTab]}</h1>
+          {shownTab === "businesses" && <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p>}</div>
+        <div className="actions">{out}
+          {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
       </header>
-      <Tabs label="Platform" value={tab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }]} />
-      {tab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} /> : <>
+      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
+      {shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
+        : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />
+        : shownTab === "deleted" ? <DeletedBusinesses show={show} />
+        : shownTab === "security" ? <SecuritySection show={show} head={null} /> : <>
       <div className="pov-stats prod-tiles pa-stats">
         <div className="pov-stat prod-tile"><span className="lbl">Businesses</span><b>{t ? t.businesses : "…"}</b><span className="sub">{t ? `${t.active} active${t.settingUp ? ` · ${t.settingUp} setting up` : ""}${t.invited ? ` · ${t.invited} invited` : ""}` : ""}</span></div>
         <div className="pov-stat prod-tile"><span className="lbl">Clients (total)</span><b>{t ? t.clients : "…"}</b><span className="sub">counts only</span></div>

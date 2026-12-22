@@ -363,6 +363,9 @@ function SignedIn() {
   if (me?.locked) return <Suspense fallback={<Loading />}><ReleaseSigning key={me.locked.releaseId} releaseId={me.locked.releaseId} /></Suspense>;
   // Phase 5b step 4 (D127): a call-sheet guest sees their call sheets and nothing else, whatever address they open.
   if (me && me.role === "guest") return <Suspense fallback={<Loading />}><GuestApp token={null} /></Suspense>;
+  // MT1 (Heston, Dec 21; MT1-D1): the platform admin's own login sees the admin pages only (businesses, demos, Site watch,
+  // deleted businesses), whatever address is opened. It belongs to no business, so nothing of one is there to show.
+  if (me && me.role === "admin") return <Suspense fallback={<Loading />}><PlatformAdmin me={me} /></Suspense>;
   // Phase 3c step 4: vendors get the vendor side (their bookings, briefings and invoices), nothing else.
   if (me && !me.allowed && me.role === "vendor") {
     // A client page's address (from a client email) on the vendor side: offer the switch.

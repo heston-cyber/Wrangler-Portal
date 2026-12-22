@@ -15,7 +15,7 @@ const internal = anyApi;
 type Sent = { from: string; to: string; subject: string; text: string };
 let sent: Sent[] = [];
 let resendDown = false;
-beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.RESEND_API_KEY = "re_test"; });
+beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.RESEND_API_KEY = "re_test"; process.env.PLATFORM_ADMINS = "admin@platform.example"; });
 beforeEach(() => {
   sent = []; resendDown = false;
   delete process.env.SUPPORT_EMAIL; delete process.env.ALERT_EMAIL; delete process.env.EMAIL_ONLY_TO;
@@ -40,10 +40,11 @@ async function setup() {
     const b = await ctx.db.insert("businesses", { slug: "other", name: "Other Films", createdAt: 1 });
     const boss = await ctx.db.insert("users", { email: "boss@otherfilms.example", name: "Boss", role: "owner" });
     await ctx.db.insert("memberships", { businessId: b, email: "boss@otherfilms.example", userId: boss, role: "owner", createdAt: 1 });
+    const admin = await ctx.db.insert("users", { email: "admin@platform.example", name: "Admin", role: "admin" });
     const sess = async (userId: Id<"users">) => `${userId}|${await ctx.db.insert("authSessions", { userId, expirationTime: Date.now() + 3_600_000 })}`;
-    return { heston: await sess(owner), boss: await sess(boss) };
+    return { heston: await sess(owner), boss: await sess(boss), admin: await sess(admin) };
   });
-  return { t, heston: t.withIdentity({ subject: ids.heston }), boss: t.withIdentity({ subject: ids.boss }) };
+  return { t, heston: t.withIdentity({ subject: ids.heston }), boss: t.withIdentity({ subject: ids.boss }), admin: t.withIdentity({ subject: ids.admin }) };
 }
 type W = Awaited<ReturnType<typeof setup>>;
 
@@ -73,7 +74,7 @@ test("T151.2 an urgent problem emails support once; again only after it closes a
   expect(urgentMails()[0].to).toBe("support@wranglerproductions.com");
   const f = (await finding(w, "email:invoice"))!;
   expect(f.alertedAt).toBeTypeOf("number");
-  await w.heston.mutation(api.siteWatch.markDone, { id: f._id });
+  await w.admin.mutation(api.siteWatch.markDone, { id: f._id }); // MT1: Site watch is the platform admin's
   expect((await finding(w, "email:invoice"))!.alertedAt).toBeUndefined();
   vi.advanceTimersByTime(60_000); // a minute later (fake timers hold the clock still)
   await fail(w, "invoice"); // it comes back

@@ -50,7 +50,7 @@ describe("Phase 8d · the rest of the site", () => {
     for (const action of ["messages.send", "clients.invite", "clients.invitePerson", "shares.addMember", "team.invite", "team.setRole", "team.setPerm", "team.assign", "team.remove", "briefs.send", "fileRequests.sendDraft", "subscriptions.setFailRule"]) {
       expect((await x.a("site_change", { action, args: {} })).text, action).toMatch(/needs the owner/);
     }
-    for (const [action, args] of [["calendar.save", { calendarId: "c", calendarName: "Cal", inviteVendors: false, inviteClient: true }], ["clients.setSettings", { clientId: x.w.harbor, watermarkOff: true }], ["clients.revokeInvite", {}], ["shares.removeMember", {}], ["delivery.saveSettings", {}], ["calls.saveSettings", {}], ["siteWatch.setPaused", { paused: true }]] as const) {
+    for (const [action, args] of [["calendar.save", { calendarId: "c", calendarName: "Cal", inviteVendors: false, inviteClient: true }], ["clients.setSettings", { clientId: x.w.harbor, watermarkOff: true }], ["clients.revokeInvite", {}], ["shares.removeMember", {}], ["delivery.saveSettings", {}], ["calls.saveSettings", {}]] as const) {
       expect((await x.a("site_change", { action, args })).text, action).toMatch(/needs the owner/);
     }
     expect((await x.a("site_change", { action: "calls.setPaused", args: { paused: false } })).text).toMatch(/lets anyone with the link book/);
