@@ -18,6 +18,7 @@ import { connectWebhook } from "./payments";
 import { webflow as webflowLeads } from "./leads";
 import { agentHttp as siteWatchAgent } from "./siteWatch";
 import { pdfRoute as briefingPdf } from "./briefings";
+import { chunk as deliveryChunk, chunkPreflight as deliveryChunkPreflight } from "./deliveryMedia";
 import { route as fileTicket, linkRoute as fileLinkRoute } from "./fileTickets";
 import { adminHttp as demoAdmin } from "./demo";
 import { upload as demoAsset } from "./demoAssets";
@@ -73,6 +74,9 @@ http.route({ pathPrefix: "/social/instagram/", method: "POST", handler: metaHook
 // Phase 4: big files for a file request, in pieces (fileRequests.ts).
 http.route({ path: "/upload/chunk", method: "POST", handler: uploadChunk });
 http.route({ path: "/upload/chunk", method: "OPTIONS", handler: uploadChunkPreflight });
+// C-096 (Dec 22): the same for a file going into a delivery (deliveryMedia.ts).
+http.route({ path: "/upload/delivery", method: "POST", handler: deliveryChunk });
+http.route({ path: "/upload/delivery", method: "OPTIONS", handler: deliveryChunkPreflight });
 // D147 (Nov 4): a shared briefing's PDF by its link (/b/<token> shows it); off when the link is turned off.
 http.route({ pathPrefix: "/b-pdf/", method: "GET", handler: briefingPdf });
 http.route({ pathPrefix: "/f/", method: "GET", handler: fileTicket }); // second 5e review: W-9s, through a 10-minute ticket

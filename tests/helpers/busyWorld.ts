@@ -96,7 +96,7 @@ export function busySeed(): Record<string, Row[]> {
   return s;
 }
 const BUSIEST = new Set(["projects", "clients", "shares", "versions", "videos"]);
-const BUSY = new Set(["notes", "invoices", "tasks", "clientPeople", "shareMembers", "shareActivity", "views", "inboxItems", "wsDocuments", "wsVersions", "wsSignings", "msgThreads", "messages", "auditLog", "bellItems"]);
+const BUSY = new Set(["notes", "invoices", "tasks", "clientPeople", "shareMembers", "shareActivity", "views", "inboxItems", "wsDocuments", "wsVersions", "wsSignings", "msgThreads", "messages", "auditLog", "bellItems", "moneyEntries"]);
 /** 2,000 of each of the busiest records in every business; business 0 also has 2,000 in the next busiest. */
 export const big = (table: string, k: number) => (BUSIEST.has(table) || (k === 0 && BUSY.has(table)) ? 2000 : k === 0 ? 100 : 5);
 /** Not every record in the same state: every other invoice paid (in the range the reports ask for), and so on. */
@@ -115,6 +115,9 @@ const state = (table: string, i: number): object => {
     case "notes": return { authorKind: i % 2 ? "client" : "owner", status: i % 3 ? "open" : "done", createdAt: i * 1000 };
     case "deals": return { stage: ["lead", "quoted", "contract_sent", "signed", "in_production", "delivered", "paid"][i % 7] };
     case "vendorInvoices": return i % 2 ? { status: "paid", paidAt: paid, paidOn: day } : {};
+    // Budget (D241, TB.8): 2,000 lines from January to March (the days the matrix asks Budget for), a third of it on projects and a tenth not sorted yet.
+    case "moneyEntries": return { day, cents: i % 9 ? -1000 - i : 5000 + i, payee: `Payee ${i % 80}`, bankText: `CARD PURCHASE PAYEE ${i % 80} STORE ${i}`, category: i % 10 ? ["software", "meals", "travel", "gear", "other_income"][i % 5] : undefined, ...(i % 3 ? { projectId: undefined, tagged: undefined } : { tagged: "yes" }), pair: undefined, gone: undefined, files: undefined };
+    case "moneyTrips": return { day };
     default: return {};
   }
 };

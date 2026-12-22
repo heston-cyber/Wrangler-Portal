@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
 import { DemosTab } from "./Demos";
+import { MacDownloadTab } from "./MacDownload";
 import { SecuritySection } from "../security/Security"; // MT1 review: the admin login's own password, devices and sign-outs
 import { SiteWatchSettings } from "../settings/SiteWatch";
 import { DeletedBusinesses } from "../settings/YourData";
@@ -32,10 +33,10 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const { path } = useLocation();
   // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). Remembered in the address (?tab=…).
   // MT1: Site watch (its pages keep their /settings/sitewatch addresses) and Deleted businesses too.
-  type Tab = "businesses" | "demos" | "sitewatch" | "deleted" | "security";
-  const fromUrl = (): Tab => { const t = new URLSearchParams(location.search).get("tab"); return /^\/settings\/sitewatch/.test(location.pathname) ? "sitewatch" : t === "demos" || t === "sitewatch" || t === "deleted" || t === "security" ? t : "businesses"; };
+  type Tab = "businesses" | "demos" | "mac" | "sitewatch" | "deleted" | "security";
+  const fromUrl = (): Tab => { const t = new URLSearchParams(location.search).get("tab"); return /^\/settings\/sitewatch/.test(location.pathname) ? "sitewatch" : t === "demos" || t === "mac" || t === "sitewatch" || t === "deleted" || t === "security" ? t : "businesses"; };
   const [tab, setTab] = useState<Tab>(fromUrl);
-  const [making, setMaking] = useState(false);
+  const [making, setMaking] = useState(false), [asking, setAsking] = useState(false);
   const pick = (k: Tab) => { setTab(k); if (k === "sitewatch") navigate("/settings/sitewatch"); else try { history.replaceState(null, "", k === "businesses" ? "/admin" : `/admin?tab=${k}`); } catch { /* ignore */ } };
   const [toast, show] = useToast();
   const out = <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>;
@@ -43,19 +44,23 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
     <Frame inShell={false} bar={null}><EmptyState icon="lock" title="Not available." body="This page is for the platform's admin." actions={<Button onClick={() => navigate("/")}>Back to the portal</Button>} /></Frame>
   );
   const shownTab: Tab = /^\/settings\/sitewatch/.test(path) ? "sitewatch" : tab === "sitewatch" ? "businesses" : tab;
-  const TITLE: Record<Tab, string> = { businesses: "Businesses", demos: "Demos", sitewatch: "Site watch", deleted: "Deleted businesses", security: "Security" };
+  const TITLE: Record<Tab, string> = { businesses: "Businesses", demos: "Demos", mac: "Mac download", sitewatch: "Site watch", deleted: "Deleted businesses", security: "Security" };
   const t = o?.totals;
   return (
     <Frame inShell={false} bar={null}>
       <div className="pa-top"><span className="pa-brand"><b>WranglerPortal</b><StatusChip tone="accent">Admin</StatusChip></span><span className="wp-small secondary">{me.name || me.email} · only you see this page</span></div>
       <header className="wp-pagehead">
         <div className="txt"><span className="wp-eyebrow">Platform</span><h1 className="wp-h2">{TITLE[shownTab]}</h1>
-          {shownTab === "businesses" && <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p>}</div>
+          {shownTab === "businesses" && <p className="wp-body">Every business on WranglerPortal. You see names, owners, status and usage; never their clients or their work.</p>}
+          {shownTab === "mac" && <p className="wp-body">Who may open the download page and get the Mac app.</p>}</div>
         <div className="actions">{out}
-          {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
+          {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "mac" ? <Button variant="primary" onClick={() => setAsking(true)}>Invite someone</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
       </header>
-      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
-      {shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
+      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
+      {/* Dec 22: no tab asks for its list until it's known this is the admin. Asked sooner, anyone else who opened /admin?tab=… got the error page instead of "Not available." */}
+      {!admin ? <SkeletonRows n={3} />
+        : shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
+        : shownTab === "mac" ? <MacDownloadTab show={show} asking={asking} setAsking={setAsking} />
         : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />
         : shownTab === "deleted" ? <DeletedBusinesses show={show} />
         : shownTab === "security" ? <SecuritySection show={show} head={null} /> : <>

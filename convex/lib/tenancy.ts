@@ -25,6 +25,8 @@ export const BUSINESS_TABLES = [
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
   "downloads", // Dec 14 (step 9): who downloaded what
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
+  "deliveryUploads", "deliveryComments", // C-096, C-097 (Dec 22)
+  "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
   "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
@@ -32,6 +34,7 @@ export const BUSINESS_TABLES = [
 
 export const GLOBAL_TABLES = [
   "businessInvites", // Phase 7 (Nov 18): the platform's own invites
+  "macDownload", "macDownloadPeople", // Dec 22: who may download WP for Mac, set by the platform admin
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
   "sessionDevices", "emailChanges", // Phase 5e step 2: a login's own, not a business's
@@ -76,6 +79,7 @@ export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
   gear: { by_status: "by_business_status" },
   inboxNotes: { by_status: "by_business_status" },
   invoices: { by_updated: "by_business_updated" },
+  moneyEntries: { by_tagged: "by_business_tagged" },
   msgThreads: { by_last: "by_business_last" },
   pendingActions: { by_status: "by_business_status" },
   projects: { by_name: "by_business_name", by_dropbox_folder: "by_business_dropbox_folder" },

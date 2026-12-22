@@ -55,7 +55,7 @@ describe("Phase 9 step 3: the new menu", () => {
   it("T3b the new addresses are routed", () => {
     for (const frag of ["pre-pro", "sales", "finances", "budget", "marketing"]) expect(app).toContain(`\\/${frag}`);
   });
-  it("T6 Budget is owner only, Marketing has its own switch; the landing pages open for whoever can open a page inside", () => {
+  it("T6 Budget and Marketing each need their own switch; the landing pages open for whoever can open a page inside", () => {
     for (const p of ["/marketing", ...MARKETING_PAGES.map((m) => `/marketing/${m[0]}`), "/marketing/planner/abc123"]) {
       expect(pathNeeds(p), p).toEqual(["marketing"]);
       expect(canOpen(p, { ...all, marketing: false }, true, "producer"), p).toBe(false); // every other switch isn't enough
@@ -64,11 +64,11 @@ describe("Phase 9 step 3: the new menu", () => {
     }
     for (const role of TEAM_ROLES) expect(SUGGESTED[role].marketing, role).toBe(false); // off until the owner turns it on
     expect(cleanPerms("editor", all).marketing).toBe(false); // and never for an Editor
-    for (const p of ["/budget"]) {
-      expect(pathNeeds(p), p).toBe("owner");
-      expect(canOpen(p, all, true, "producer"), p).toBe(false); // a team member with every switch on still can't
-      expect(canOpen(p, none, false), p).toBe(true); // the owner
-    }
+    // BG-D2 (Heston, Dec 22): Budget is the owner's, and a Producer's or Bookkeeper's only once they turn its switch on.
+    expect(pathNeeds("/budget")).toEqual(["budget"]);
+    expect(canOpen("/budget", { ...all, budget: false }, true, "producer")).toBe(false);
+    expect(canOpen("/budget", { ...none, budget: true }, true, "bookkeeper")).toBe(true);
+    expect(canOpen("/budget", none, false)).toBe(true);
     expect(canOpen("/sales", none, true, "producer")).toBe(false);
     expect(canOpen("/sales", { ...none, docs: true }, true, "producer")).toBe(true);
     expect(canOpen("/finances", { ...none, reports: true }, true, "producer")).toBe(true);

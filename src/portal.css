@@ -4289,45 +4289,6 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 @media (max-width: 900px) { .wk-two { grid-template-columns: 1fr; } .wk-tplrow { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) { .wk-fields { grid-template-columns: 1fr; } .wk-day { min-height: 64px; } .wk-chip { font-size: 10px; } .wk-totask { opacity: 1; } }
 
-/* ---------- 5n Delivery ---------- */
-.dl-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
-.dl-main, .dl-side { display: grid; gap: 16px; }
-.dl-list { display: grid; }
-.dl-row { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid rgba(var(--paper), .08); }
-.dl-row .t { display: grid; flex: 1; min-width: 0; } .dl-row .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-row .grip { color: var(--text-secondary); cursor: grab; }
-.dl-row.dragging, .dl-tile.dragging { opacity: .4; }
-.dl-row select.input.sm, .dl-albumhead select.input.sm { width: auto; padding: 4px 8px; font-size: 13px; }
-.dl-album { padding: 12px 18px; border-top: 1px solid rgba(var(--paper), .08); display: grid; gap: 10px; }
-.dl-albumhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dl-albumhead .sp { flex: 1; }
-.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.dl-tile { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-block); border: 0; padding: 0; cursor: pointer; }
-.dl-tile.cover { box-shadow: 0 0 0 2px var(--accent); }
-.dl-thumb { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); }
-.dl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.dl-cover, .dl-new { position: absolute; left: 6px; top: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; }
-.dl-new { left: auto; right: 34px; background: var(--accent); }
-.dl-more { position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
-.dl-menu { position: absolute; right: 6px; top: 34px; z-index: 5; }
-.dl-big { font-size: 22px; display: block; margin-bottom: 6px; }
-.dl-client { display: grid; gap: 24px; }
-.dl-sec { display: grid; gap: 10px; }
-.dl-sec h2 { margin: 0; }
-.dl-vids { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-.dl-vid { display: flex; align-items: center; gap: 16px; padding: 14px; border-radius: 14px; border: 0; color: var(--text-primary); text-align: left; cursor: pointer; }
-.dl-vid .t { display: grid; min-width: 0; } .dl-vid .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-viewer { display: grid; gap: 10px; }
-.dl-stage { display: grid; place-items: center; background: #000; border-radius: 12px; min-height: 300px; max-height: 72vh; overflow: hidden; }
-.dl-stage video, .dl-stage img { max-width: 100%; max-height: 72vh; display: block; }
-.dl-vbar { display: flex; align-items: center; gap: 10px; }
-.dl-vbar .t { display: grid; min-width: 0; } .dl-vbar .sp { flex: 1; }
-.dl-film { display: flex; gap: 6px; overflow-x: auto; }
-.dl-film button { flex: none; width: 64px; height: 64px; border: 0; padding: 0; border-radius: 8px; overflow: hidden; opacity: .55; cursor: pointer; background: var(--surface-block); }
-.dl-film button.on { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
-.dl-switch { width: auto; margin-bottom: 14px; }
-.dl-offer { align-items: center; gap: 14px; flex-wrap: wrap; }
-@media (max-width: 900px) { .dl-cols { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {
   /* The app's tab bar sits at the bottom on a phone: the board's bar and zoom sit above it. */
   .wp-shell .cv-phonebar, .cv-phonebar { bottom: calc(104px + env(safe-area-inset-bottom)); }
@@ -4754,3 +4715,31 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .wp-inviteacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .wp-placeask { display: grid; gap: 14px; }
 .wp-moved { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface-base); }
+/* Dec 22 · Admin › Mac download (Figma DL1 1370:189) */
+.md-label { margin: 10px 0 0; font-size: 15px; font-weight: 500; }
+.md-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.md-mode { display: flex; gap: 12px; padding: 16px; border: 1px solid var(--border-faint); border-radius: 12px; cursor: pointer; }
+.md-mode.on { border-color: var(--accent); background: var(--tag-red-bg); }
+.md-mode:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-mode input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); outline: none; }
+.md-mode > span { display: grid; gap: 4px; align-content: start; }
+.md-mode b { font-weight: 500; }
+.md-table { margin-top: 12px; }
+.md-row { display: grid; grid-template-columns: 1.6fr 1.3fr .8fr 1.2fr auto; gap: 16px; align-items: center; min-height: 50px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); color: var(--text-secondary); font-size: 14px; }
+.md-row:last-child { border-bottom: 0; }
+.md-row.head { min-height: 0; font-size: 13px; }
+.md-row > * { min-width: 0; overflow-wrap: anywhere; }
+.md-row > :last-child { min-width: 150px; }
+.md-row .who { display: grid; gap: 2px; }
+.md-row .who b { color: var(--text-primary); font-weight: 500; font-size: 15px; }
+.md-row .acts { display: flex; justify-content: flex-end; gap: 14px; overflow-wrap: normal; }
+.md-row .acts .linkbtn { color: var(--text-danger); text-decoration: none; }
+.md-row .acts .linkbtn:hover { text-decoration: underline; }
+@media (max-width: 720px) {
+  .md-modes { grid-template-columns: 1fr; gap: 10px; }
+  .md-row.head { display: none; }
+  .md-row { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 14px 0; }
+  .md-row > :nth-child(1) { grid-area: 1 / 1; } .md-row > :nth-child(3) { grid-area: 1 / 2; }
+  .md-row > :nth-child(2), .md-row > :nth-child(4), .md-row > :nth-child(5) { grid-column: 1 / -1; }
+  .md-row .acts { justify-content: flex-start; min-height: 32px; align-items: center; }
+}
