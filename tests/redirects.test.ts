@@ -1,4 +1,5 @@
 // Phase 0.5b (Oct 28): every link sent on review.wranglerportal.com forwards to the same place on app.
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 // @ts-expect-error plain JS Worker module
 import { target } from "../infra/cloudflare-redirects/redirect-worker.js";
@@ -14,8 +15,8 @@ test("review. links keep their path and query, permanently", () => {
   }
 });
 
-test("the bare domain and www go to the app's front page, temporarily", () => {
-  for (const h of ["https://wranglerportal.com/lander", "https://www.wranglerportal.com/", "https://wranglerportal.com/?x=1"]) {
-    expect(target(h)).toEqual({ location: "https://app.wranglerportal.com/", status: 302 });
-  }
+// Dec 21: wranglerportal.com and www are the product site (its own Worker); a route left here would take them back.
+test("only review. is forwarded: the bare domain and www belong to the product site", () => {
+  const toml = readFileSync("infra/cloudflare-redirects/wrangler.toml", "utf8");
+  expect([...toml.matchAll(/pattern = "([^"]+)"/g)].map((m) => m[1])).toEqual(["review.wranglerportal.com/*"]);
 });
