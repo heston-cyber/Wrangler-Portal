@@ -13,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { navigate, linkProps } from "../../lib/router";
 import { Frame } from "../payments/ClientInvoice";
 import { useBrand, type Brand } from "../../lib/brand";
-import wpLogo from "../../assets/d1/wp-logo.png";
+import wpLogo from "../../assets/d1/wp-logo.svg";
 
 type St = NonNullable<ReturnType<typeof useQuery<typeof api.clientOnboard.state>>>;
 type Step = 2 | 3 | 4;

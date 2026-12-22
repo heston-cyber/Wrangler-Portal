@@ -13,6 +13,7 @@ import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { clock, shootDay } from "../projects/Shoots";
+import { DateInput } from "../../ui/pickers";
 
 const KINDS = ["camera", "lens", "audio", "lighting", "grip", "drone", "computer", "other"] as const;
 type Kind = (typeof KINDS)[number];
@@ -114,7 +115,7 @@ function GearDialog({ item, onClose, onDone }: { item?: Item; onClose: () => voi
             <select className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Serial number (optional)</span>
             <input className="input" value={serial} maxLength={80} autoComplete="off" placeholder={item?.serialLast4 ? `Ends in ${item.serialLast4}. Type a new one to replace it.` : "Optional"} onChange={(e) => setSerial(e.target.value)} /></label>
-          <label className="wp-field qz-q"><span className="wp-field-label">Bought (optional)</span><input className="input" type="date" value={bought} onChange={(e) => setBought(e.target.value)} /></label>
+          <label className="wp-field qz-q"><span className="wp-field-label">Bought (optional)</span><DateInput className="input" value={bought} onChange={(e) => setBought(e.target.value)} /></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Price paid (optional)</span><input className="input" inputMode="decimal" value={price} placeholder="$0,000.00" onChange={(e) => setPrice(e.target.value)} /></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Insurance value (optional)</span><input className="input" inputMode="decimal" value={insured} placeholder="$0,000.00" onChange={(e) => setInsured(e.target.value)} /></label>
           <label className="wp-field qz-q wide"><span className="wp-field-label">Notes (optional)</span><textarea className="input" rows={3} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
@@ -147,8 +148,8 @@ function MaintenanceDialog({ item, onClose, onDone }: { item: Item; onClose: () 
       <div className="crm-dialog">
         <DialogHeader eyebrow={item.name} title="Log maintenance." body="What was done, and when it's next due." onClose={onClose} />
         <div className="qz-grid sh-grid">
-          <label className="wp-field qz-q"><span className="wp-field-label">Done on</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          <label className="wp-field qz-q"><span className="wp-field-label">Next due (optional)</span><input className="input" type="date" min={date} value={next} onChange={(e) => setNext(e.target.value)} /></label>
+          <label className="wp-field qz-q"><span className="wp-field-label">Done on</span><DateInput className="input" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="wp-field qz-q"><span className="wp-field-label">Next due (optional)</span><DateInput className="input" min={date} value={next} onChange={(e) => setNext(e.target.value)} /></label>
           <label className="wp-field qz-q wide"><span className="wp-field-label">What was done</span><input className="input" maxLength={300} value={what} placeholder="Sensor cleaned" onChange={(e) => setWhat(e.target.value)} autoFocus /></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Cost (optional)</span><input className="input" inputMode="decimal" value={cost} placeholder="$0.00" onChange={(e) => setCost(e.target.value)} /></label>
         </div>

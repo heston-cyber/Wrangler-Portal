@@ -13,6 +13,11 @@ export function inAppShell(): boolean {
   return w.wranglerApp?.v === 1 || w.wranglerDesktop?.v === 1;
 }
 
+/** The Mac (or Windows) app. Its menus open on hover and are glass (C-093, C-094); it lists downloads (C-088). */
+export function inDesktopApp(): boolean {
+  return typeof window !== "undefined" && (window as unknown as { wranglerDesktop?: { v?: number } }).wranglerDesktop?.v === 1;
+}
+
 /** The iPhone app's own bridge (the only app that uses the hand-off page; the Mac and Windows app signs in itself). */
 export function inIphoneApp(): boolean {
   return (window as unknown as { wranglerApp?: { v?: number } }).wranglerApp?.v === 1;

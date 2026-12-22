@@ -13,7 +13,10 @@ describe("M6 cut page menu", () => {
   it("CM1 the owner's menu", () => {
     for (const t of ["Share…", "Upload a new version", "Download this version", "Rename video", 'label="Move to project"', ">Copy link<", ">Delete video<"]) expect(menu).toContain(t);
     expect(menu.indexOf("Delete video")).toBeGreaterThan(menu.indexOf("Keyboard shortcuts"));
-    expect(menu).toMatch(/<MenuItem icon=\{<Icon name="trash" size=\{16\} \/>\} danger onSelect=\{\(\) => void deleteCut\(\)\}>Delete video<\/MenuItem>\s*$/);
+    expect(menu).toContain('dele: <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => void deleteCut()}>Delete video</MenuItem>');
+    // C-094: last in the Mac app's grouped menu and in everyone else's.
+    expect(menu.match(/\{row\.dele\}\s*<\/>/g)).toHaveLength(2);
+    for (const k of ["share", "up", "rename", "move", "link", "reg", "final", "name", "tc", "finder", "edl", "keys", "dele"]) expect(menu.split(`{row.${k}}`), k).toHaveLength(3);
     expect(menu).toContain("disabled={data.project?._id === p._id}");
     expect(src).toContain('const libOv = useQuery(api.library.overview, owner ? {} : "skip");');
   });

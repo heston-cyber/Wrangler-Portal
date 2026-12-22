@@ -4,27 +4,41 @@ import { Icon, type IconSize } from "./Icon";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "../config";
 import { hapticSelect } from "../lib/haptic";
-import { appBottom, appMenu } from "../lib/inApp";
+import { appBottom, appMenu, inDesktopApp } from "../lib/inApp";
+import { followPointer, menuPinned, onItsWay, swallowPress } from "./deskMenus";
 
 // ---------- Menu: a button that opens a popover list ----------
 type MenuCtx = { close: () => void };
 const MenuContext = createContext<MenuCtx>({ close: () => {} });
+/** C-092: a date or time picker is open on top. Escape and a press outside are its own then: they close it, not what's under it. */
+export const pickerOpen = () => !!document.querySelector(".pick-pop");
 /** For a field inside a menu that finishes the job itself (a link typed and added). */
 export const useMenuClose = () => useContext(MenuContext).close;
 
 export function Menu({ trigger, children, align = "start", side = "bottom", label, className }: {
-  trigger: (props: { onClick: (e: React.MouseEvent) => void; "aria-expanded": boolean; "aria-haspopup": "menu"; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;
+  trigger: (props: { onClick: (e: React.MouseEvent) => void; onMouseEnter?: () => void; onMouseLeave?: () => void; "aria-expanded": boolean; "aria-haspopup": "menu"; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;
   children: React.ReactNode;
   align?: "start" | "end" | "center";
   side?: "bottom" | "top";
   label?: string;
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  // C-094: "hover" only in the Mac app: open while the pointer is over the button or the menu; a click makes it "stay".
+  const desk = inDesktopApp();
+  const [how, setHow] = useState<"" | "hover" | "stay">("");
+  const open = how !== "";
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => setHow(""), []);
+  const timer = useRef(0);
+  const soon = (f: () => void, ms: number) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(f, ms); };
+  useEffect(() => { if (desk) followPointer(); return () => window.clearTimeout(timer.current); }, [desk]);
+  const enter = () => { window.clearTimeout(timer.current); if (!open) soon(() => { if (!menuPinned()) { setPos(null); setHow((h) => h || "hover"); } }, 140); };
+  const leave = () => { window.clearTimeout(timer.current); if (open) soon(() => setHow((h) => (h === "hover" ? "" : h)), 260); };
+  const sub = useSubState();
+  const closeSub = sub.setOpen;
+  useEffect(() => { if (!open) closeSub(null); }, [open, closeSub]);
 
   useLayoutEffect(() => {
     if (!open || !btn.current || !pop.current) return;
@@ -51,24 +65,29 @@ export function Menu({ trigger, children, align = "start", side = "bottom", labe
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       if (pop.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node)) return;
-      swallowNextClick();
-      setOpen(false);
+      if (pickerOpen() || (e.target as HTMLElement).closest?.(".msub-pop")) return; // a picker or a submenu of this menu
+      if (how === "stay") { if (desk) swallowPress(e); else swallowNextClick(); } // one that was only hovered is on its way out already
+      close();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
-    const onScroll = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !pickerOpen()) { e.stopPropagation(); close(); btn.current?.focus(); return; }
+      if (desk && how === "stay" && !pickerOpen() && !(e.target as HTMLElement).closest?.("input, textarea, select")) stepRows(e, pop.current);
+    };
+    const onScroll = () => close();
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onScroll);
     return () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); window.removeEventListener("resize", onScroll); };
-  }, [open]);
+  }, [open, how, desk, close]);
 
   return (
     <>
-      {trigger({ onClick: (e) => { e.stopPropagation(); e.preventDefault(); setPos(null); setOpen((o) => !o); }, "aria-expanded": open, "aria-haspopup": "menu", ref: btn })}
+      {trigger({ onClick: (e) => { e.stopPropagation(); e.preventDefault(); window.clearTimeout(timer.current); if (!open) setPos(null); setHow(how === "stay" ? "" : "stay"); }, ...(desk ? { onMouseEnter: enter, onMouseLeave: leave } : {}), "aria-expanded": open, "aria-haspopup": "menu", ref: btn })}
       {open && createPortal(
         <div ref={pop} className={`menu${className ? " " + className : ""}`} role="menu" aria-label={label} style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
+          data-pinned={how === "stay" || undefined} {...(desk ? { onMouseEnter: () => window.clearTimeout(timer.current), onMouseLeave: leave, onPointerDown: () => setHow("stay") } : {})}
           onClick={(e) => e.stopPropagation()}>
-          <MenuContext.Provider value={{ close }}>{children}</MenuContext.Provider>
+          <MenuContext.Provider value={{ close }}><SubContext.Provider value={sub}>{children}</SubContext.Provider></MenuContext.Provider>
         </div>,
         document.body,
       )}
@@ -83,7 +102,7 @@ export function MenuItem({ icon, children, onSelect, kbd, checked, danger, disab
   const sub = useContext(SubContext);
   return (
     <button type="button" role="menuitem" className={`mitem${danger ? " danger" : ""}`} disabled={disabled}
-      onMouseEnter={() => sub.setOpen(null)} onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={() => sub.want(null)} onMouseDown={(e) => e.preventDefault()}
       onClick={() => { if (!keepOpen) close(); onSelect?.(); }}>
       {icon}
       <span>{children}</span>
@@ -95,6 +114,15 @@ export function MenuItem({ icon, children, onSelect, kbd, checked, danger, disab
 export const MenuSep = () => <div className="sep" role="separator" />;
 
 // ---------- ContextMenu: the same menu, opened at the pointer (right-click) or under a ⋯ button ----------
+/** Up and down through a menu's rows. */
+function stepRows(e: KeyboardEvent, root: HTMLElement | null) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const menu = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".menu") ?? root;
+  const items = [...(menu?.querySelectorAll<HTMLButtonElement>(":scope > .mitem:not(:disabled), :scope > .msub > .mitem:not(:disabled), :scope > span > .mitem:not(:disabled)") ?? [])];
+  const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  items[i < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+}
 /** Heston (Nov 17, 10:47): a tap outside an open menu only closes it. The tap's click (and its link or button) is
  *  swallowed, so nothing under the menu is opened by the same tap; the next tap works as usual. */
 export function swallowNextClick() {
@@ -117,16 +145,11 @@ export function ContextMenu({ at, onClose, children, label }: { at: { x: number;
   }, [at.x, at.y]);
   useEffect(() => {
     const inMenu = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.(".menu"); // this menu or one of its submenus
-    const onDown = (e: PointerEvent) => { if (!inMenu(e.target)) { swallowNextClick(); onClose(); } };
+    const onDown = (e: PointerEvent) => { if (!inMenu(e.target) && !pickerOpen()) { if (inDesktopApp()) swallowPress(e); else swallowNextClick(); onClose(); } };
     const onKey = (e: KeyboardEvent) => {
+      if (pickerOpen()) return;
       if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const menu = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".menu") ?? pop.current;
-        const items = [...(menu?.querySelectorAll<HTMLButtonElement>(":scope > .mitem:not(:disabled), :scope > .msub > .mitem:not(:disabled)") ?? [])];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-      }
+      stepRows(e, pop.current);
     };
     const onCtx = (e: MouseEvent) => { if (!inMenu(e.target)) onClose(); };
     window.addEventListener("pointerdown", onDown, true);
@@ -140,7 +163,7 @@ export function ContextMenu({ at, onClose, children, label }: { at: { x: number;
     };
   }, [onClose]);
   return createPortal(
-    <div ref={pop} className="menu" role="menu" aria-label={label} style={pos ?? { left: -9999, top: -9999 }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={pop} className="menu" data-pinned role="menu" aria-label={label} style={pos ?? { left: -9999, top: -9999 }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <MenuContext.Provider value={{ close: onClose }}><SubContext.Provider value={useSubState()}>{children}</SubContext.Provider></MenuContext.Provider>
     </div>,
     document.body,
@@ -283,11 +306,30 @@ export function roundRect(x: number, y: number, w: number, h: number, r: number)
 }
 
 // ---------- MenuSub: an item that opens a submenu to its side (hover, click or →; ← or Esc closes it) ----------
-type SubCtx = { open: string | null; setOpen: (id: string | null) => void };
-const SubContext = createContext<SubCtx>({ open: null, setOpen: () => {} });
-function useSubState(): SubCtx { const [open, setOpen] = useState<string | null>(null); return { open, setOpen }; }
+/** `want`: the pointer came to a row, so its submenu opens, or (null) the open one goes. */
+type SubCtx = { open: string | null; setOpen: (id: string | null) => void; want: (id: string | null) => void; pop: { current: HTMLElement | null } };
+const SubContext = createContext<SubCtx>({ open: null, setOpen: () => {}, want: () => {}, pop: { current: null } });
+function useSubState(): SubCtx {
+  const [open, set] = useState<string | null>(null);
+  const timer = useRef(0), pop = useRef<HTMLElement | null>(null);
+  const setOpen = useCallback((id: string | null) => { window.clearTimeout(timer.current); set(id); }, []);
+  // C-094: in the Mac app rows crossed on the way to an open side menu don't take it away.
+  const want = useCallback((id: string | null) => {
+    window.clearTimeout(timer.current);
+    if (!inDesktopApp()) { set(id); return; }
+    timer.current = window.setTimeout(() => set(id), onItsWay(pop.current) ? 320 : 90);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return { open, setOpen, want, pop };
+}
 let subSeq = 0;
-export function MenuSub({ icon, label, children }: { icon?: React.ReactNode; label: React.ReactNode; children: React.ReactNode }) {
+/** C-094: rows that belong together. In the Mac app they sit behind one row with a side menu (`value`: what's picked now);
+ *  everywhere else they stay where they were, under `heading` when there is one. Every group is listed in docs/MAC-MENUS.md. */
+export function MenuGroup({ icon, label, value, heading, children }: { icon?: React.ReactNode; label: string; value?: React.ReactNode; heading?: string; children: React.ReactNode }) {
+  if (inDesktopApp()) return <MenuSub icon={icon} label={label} value={value}>{children}</MenuSub>;
+  return <>{heading && <MenuLabel>{heading}</MenuLabel>}{children}</>;
+}
+export function MenuSub({ icon, label, value, children }: { icon?: React.ReactNode; label: React.ReactNode; value?: React.ReactNode; children: React.ReactNode }) {
   const parent = useContext(SubContext);
   const id = useRef(`s${++subSeq}`).current;
   const btn = useRef<HTMLButtonElement>(null);
@@ -297,18 +339,19 @@ export function MenuSub({ icon, label, children }: { icon?: React.ReactNode; lab
   const inner = useSubState();
   useLayoutEffect(() => {
     if (!open || !btn.current || !pop.current) { setPos(null); return; }
-    const r = btn.current.getBoundingClientRect(), p = pop.current.getBoundingClientRect();
+    parent.pop.current = pop.current;
+    const r = btn.current.getBoundingClientRect(), p = { width: pop.current.offsetWidth, height: pop.current.offsetHeight }; // its own size, not mid-animation
     let left = r.right + 4;
     if (left + p.width > window.innerWidth - 8) left = Math.max(8, r.left - p.width - 4);
     const top = Math.max(8, Math.min(r.top - 6, window.innerHeight - p.height - 8));
     setPos({ left, top });
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const show = (focusFirst = false) => { parent.setOpen(id); if (focusFirst) setTimeout(() => pop.current?.querySelector<HTMLButtonElement>(".mitem:not(:disabled)")?.focus(), 0); };
   return (
-    <div className="msub" onMouseEnter={() => show()}>
+    <div className="msub" onMouseEnter={() => parent.want(id)}>
       <button ref={btn} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} className={`mitem${open ? " open" : ""}`}
         onClick={() => show(true)} onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); show(true); } }}>
-        {icon}<span>{label}</span><span className="msub-arrow" aria-hidden>›</span>
+        {icon}<span>{label}</span>{value != null && value !== "" && <span className="msub-now">{value}</span>}<span className="msub-arrow" aria-hidden>›</span>
       </button>
       {open && createPortal(
         <div ref={pop} className="menu msub-pop" role="menu" style={pos ?? { left: -9999, top: -9999 }} onClick={(e) => e.stopPropagation()}
@@ -338,7 +381,7 @@ export function Modal({ onClose, children, label, width, slideOut }: { onClose: 
     timer.current = window.setTimeout(onClose, 170);
   }, [slideOut, onClose]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); dismiss(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".menu")) { e.stopPropagation(); dismiss(); } }; // a menu or picker open in it closes first
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [dismiss]);
@@ -445,7 +488,7 @@ export function useContextMenu(): [(e: React.MouseEvent, items: React.ReactNode,
   }, [at]);
   useEffect(() => {
     if (!at) return;
-    const onDown = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node)) { swallowNextClick(); setAt(null); } };
+    const onDown = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node)) { if (inDesktopApp()) swallowPress(e); else swallowNextClick(); setAt(null); } };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAt(null); };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
@@ -455,7 +498,7 @@ export function useContextMenu(): [(e: React.MouseEvent, items: React.ReactNode,
   }, [at, close]);
   const open = (e: React.MouseEvent, items: React.ReactNode, label?: string) => { e.preventDefault(); e.stopPropagation(); setPos(null); setAt({ x: e.clientX, y: e.clientY, items, label }); };
   const node = at ? createPortal(
-    <div ref={pop} className="menu" role="menu" aria-label={at.label} style={{ position: "fixed", zIndex: 1000, ...(pos ?? { left: -9999, top: -9999 }) }} onClick={(e) => e.stopPropagation()}>
+    <div ref={pop} className="menu" data-pinned role="menu" aria-label={at.label} style={{ position: "fixed", zIndex: 1000, ...(pos ?? { left: -9999, top: -9999 }) }} onClick={(e) => e.stopPropagation()}>
       <MenuContext.Provider value={{ close }}>{at.items}</MenuContext.Provider>
     </div>, document.body) : null;
   return [open, node];

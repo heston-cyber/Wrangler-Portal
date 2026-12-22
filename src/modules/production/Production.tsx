@@ -266,19 +266,6 @@ export function ProductionShoots() {
   );
 }
 
-// D150 (Heston, Nov 4): Production › Delivery, a placeholder. Later: the catalog of each client's stored media.
-export function ProductionDelivery() {
-  return (
-    <>
-      <TopBar><span className="here">Delivery</span></TopBar>
-      <div className="wp-page prod">
-        <PageHeader title="Delivery." sub="Coming soon." />
-        <EmptyState icon="folder" title="Coming soon." body="This will be the catalog of the media you store for each client: finished videos, raw footage and stills, ready to find and send." />
-      </div>
-    </>
-  );
-}
-
 // Heston (Nov 4, 21:01): each stage of Production has its own overview, opened from the stage's name in the menu.
 // Built from the pages' own data (no new reads): what's waiting in the stage, and a link to each of its pages.
 type StageKey = "pre-pro" | "prin-pro" | "post-pro";

@@ -27,6 +27,7 @@ import { mutation as rawMutation } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { nextDateAt } from "./lib/dateReminders";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -483,6 +484,13 @@ export const step = internalMutation({
         for (const t of mine) await ctx.db.patch(t._id, { assignee: undefined, assigneeEmail: undefined });
         tasks += mine.length;
         if (mine.length === PAGE) full = true;
+      }
+      // C-091: their own reminders before projects' key dates, in any business (never shown to anyone else). One already
+      // sent keeps only the login's id, like the rest of a project's record.
+      for (const p of await ctx.db.query("projects").withIndex("by_remind", (q) => q.gt("remindAt", 0)).collect()) {
+        if (!p.dateReminders?.some((r) => r.userId === d.userId)) continue;
+        const left = p.dateReminders.filter((r) => r.userId !== d.userId);
+        await ctx.db.patch(p._id, { dateReminders: left.length ? left : undefined, remindAt: nextDateAt(left) });
       }
       if (bell.length) counts.bellItems = (counts.bellItems ?? 0) + bell.length;
       if (tasks) counts.tasks = (counts.tasks ?? 0) + tasks;
