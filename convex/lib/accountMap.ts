@@ -133,6 +133,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   moneyCategories: { action: "keep", why: "Budget: a category's name" },
   moneyImports: { action: "keep", why: "Budget: who brought a bank file in, and its name (money record)" },
   moneyBanks: { action: "keep", why: "Budget: a connected bank's and its accounts' names, and who connected it (the business's, until it's disconnected)" },
+  moneySettings: { action: "keep", why: "Budget: who agreed to what WP gets from a connected bank, and when (the record of that yes)" },
   moneyTrips: { action: "keep", why: "Budget: who logged a drive (tax record)" },
   meetings: { action: "rename", why: "WP Meetings: their private meetings are deleted with their files; the team's they wrote stay, with their name replaced, there and among the people who were at a meeting" },
   meetingBodies: { action: "rename", why: "the words of the same meetings: deleted with a private one; a team one loses the login id" },

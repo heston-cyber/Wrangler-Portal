@@ -24,7 +24,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf } from "./lib/access";
 import { audit } from "./lib/audit";
 import { BANK_AGREE } from "./lib/bankAgree";
-import { requireSecondStep, stepLogin } from "./lib/secondStep";
+import { requireSecondStep } from "./lib/secondStep";
 import { businessInScope } from "./lib/business";
 import { eachBusiness } from "./lib/eachBusiness";
 import { SITE } from "./lib/site";
@@ -161,7 +161,7 @@ async function agreed(ctx: MutationCtx, a: { by: string; agree?: string }, alway
     if (!always && had.some((x) => x.version === BANK_AGREE.version)) return;
     throw new ConvexError(a.agree ? "The wording has changed. Reload this page, then read it again." : "Tick that you agree first.");
   }
-  const { userId } = await stepLogin(ctx), bankAgreed = [...had, { at: Date.now(), by: a.by, userId, version: a.agree }].slice(-100);
+  const bankAgreed = [...had, { at: Date.now(), by: a.by, version: a.agree }].slice(-100);
   if (s) await ctx.db.patch(s._id, { bankAgreed }); else await ctx.db.insert("moneySettings", { bankAgreed });
   await audit(ctx, { kind: "settings", text: `agreed that WP gets and keeps their bank's data through Plaid (wording of ${BANK_AGREE.version})`, where: "Budget › Set up", link: "/budget/setup" });
 }
