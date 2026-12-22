@@ -16,11 +16,11 @@ describe("Phase 9 step 3: the new menu", () => {
     // D248 (Dec 6): Tasks is Manager, and Projects lives inside it
     expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar", "Creative planning", "Pre pro", "Shoots", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
     const sub = (l: string) => owner.main.find((i) => i.label === l)!.layer!.map((s) => s.label);
-    expect(sub("Manager")).toEqual(["To-do lists", "Tasks", "Notes", "Projects"]);
-    expect(owner.main.find((i) => i.label === "Manager")!.layer!.map((s) => s.to)).toEqual(["/work/lists", "/work", "/work/notes", "/projects"]); // Notes: M1 (Heston, Dec 21)
+    expect(sub("Manager")).toEqual(["To-do lists", "Tasks", "Notes", "Meetings", "Projects"]);
+    expect(owner.main.find((i) => i.label === "Manager")!.layer!.map((s) => s.to)).toEqual(["/work/lists", "/work", "/work/notes", "/work/meetings", "/projects"]); // Notes: M1 (Heston, Dec 21)
     // each Manager page lights exactly one of the four
     const lit = (p: string) => owner.main.find((i) => i.label === "Manager")!.layer!.filter((s) => s.match(p)).map((s) => s.label);
-    for (const [p, l] of [["/work", "Tasks"], ["/work/all", "Tasks"], ["/work/templates", "Tasks"], ["/work/lists", "To-do lists"], ["/work/notes", "Notes"], ["/projects", "Projects"], ["/projects/not-attached", "Projects"], ["/projects/abc123", "Projects"]]) expect(lit(p), p).toEqual([l]);
+    for (const [p, l] of [["/work", "Tasks"], ["/work/all", "Tasks"], ["/work/templates", "Tasks"], ["/work/lists", "To-do lists"], ["/work/notes", "Notes"], ["/work/meetings", "Meetings"], ["/projects", "Projects"], ["/projects/not-attached", "Projects"], ["/projects/abc123", "Projects"]]) expect(lit(p), p).toEqual([l]);
     expect(sub("Creative planning")).toEqual(["Canvas", "Docs", "Brand kits", "Locations"]);
     expect(sub("Pre pro")).toEqual(["Docs", "Shot lists", "Call sheets", "Crew", "Bookings", "Briefings", "Gear"]);
     expect(sub("Sales")).toEqual(["Pipeline", "Follow-ups", "Proposals", "Quotes", "Contracts"]);
