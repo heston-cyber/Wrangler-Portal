@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, canStreamToDisk, downloadOne, downloadWithoutSaveBox, downloadZip, zipProblem, type Progress } from "../../lib/download";
+import { bytesText, copiesText, downloadZip, saveCut, savedText, zipProblem, type GetHow, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { BrandImg } from "../../ui/BrandImg";
-import { Menu, MenuItem, Thumb, useToast } from "../../ui/kit";
+import { Menu, MenuItem, Thumb, useConfirm, useToast } from "../../ui/kit";
 import { ago } from "../../lib/format";
 import { linkProps } from "../../lib/router";
 import { guestKey, readGuestName, readPasscode, ViewerCtx, writeGuestName, writePasscode, type Viewer } from "../../lib/viewer";
@@ -48,17 +48,14 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const pct = (p: Progress) => (p.total ? `${Math.round((100 * p.done) / p.total)}%` : bytesText(p.done));
   // D152 fix (H1): the link is made per click, after the save box, by a check of this share (never sent with the page).
   const downloadLink = useAction(api.library.downloadLink);
-  const linkFor = (versionId: string) => async () => (await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) } })).url;
+  const linkFor = (versionId: string, how: GetHow = {}) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...how });
+  const [confirmCopy, confirmCopyNode] = useConfirm();
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
+    setBusy({ done: 0, total: f.bytes ?? 0, file: f.name, files: 1, ofFiles: 1 }); // at once: a second click isn't a second download
     try {
-      // Dec 9: no save box (phones, Safari, Firefox): the browser's own download manager takes the file.
-      if (!canStreamToDisk()) {
-        const how = await downloadWithoutSaveBox(async () => await downloadLink({ versionId: f.versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, attach: true }), f.name, f.bytes, setBusy);
-        show(how === "browser" ? "Your browser is downloading it. Look in its downloads." : how === "saved" ? "Downloaded" : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
-        return;
-      }
-      const ok = await downloadOne(linkFor(f.versionId), f.name, f.bytes, setBusy); if (ok) show("Downloaded");
+      const r = await saveCut({ get: (how) => linkFor(f.versionId, how)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: confirmCopy });
+      if (r) show(savedText(r));
     }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
@@ -67,7 +64,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
     if (busy || !files.length) return;
     const no = zipProblem(files); // Dec 9: a phone can't hold a set of cuts in memory to zip them
     if (no) { show(no); return; }
-    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show("Downloaded"); }
+    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show(`Downloaded${copiesText(ok.copies)}`); }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }
@@ -205,7 +202,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
           );
         })}
       </div>
-      {toast}
+      {confirmCopyNode}{toast}
     </div>
   );
 }

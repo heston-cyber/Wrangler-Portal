@@ -42,6 +42,31 @@ export function appMenu(open: boolean) {
   try { const m = bridge()?.menu; if (typeof m === "function") (m as (o: boolean) => void)(open); } catch { /* the menu still works */ }
 }
 
+/** C-082 on the iPhone (Dec 22, apps 04bcfc0, build 15): Google's sign-in runs in the app's own sign-in sheet, which
+ *  comes back to the app; sent to a browser instead, the answer ends up where nobody is signed in to the portal.
+ *  "add" is another Google account (More calendars), "connect" is the business's own calendar. The app says how it ended
+ *  with an event. null: a browser, or an app build without it, so the page opens Google itself as before. */
+export type GoogleInApp = { email: string } | { cancelled: true };
+const GOOGLE_CALLS = { add: ["addGoogleCalendar", "wranglerApp:calendarAdded"], connect: ["connectGoogleCalendar", "wranglerApp:calendarConnected"] } as const;
+export const GOOGLE_WAIT_MS = 5 * 60_000; // no word from the app by then: the button is freed (a late answer still saves, and the page shows it)
+export function googleInApp(kind: keyof typeof GOOGLE_CALLS): Promise<GoogleInApp> | null {
+  const [call, event] = GOOGLE_CALLS[kind];
+  const b = bridge() as Record<string, unknown> | null;
+  if (typeof b?.[call] !== "function") return null;
+  return new Promise((resolve, reject) => {
+    const end = () => { window.removeEventListener(event, heard); clearTimeout(timer); };
+    const heard = (e: Event) => {
+      end();
+      const d = ((e as CustomEvent).detail ?? {}) as { email?: unknown; error?: unknown };
+      if (typeof d.error === "string" && d.error) reject(new Error(d.error));
+      else resolve(typeof d.email === "string" && d.email ? { email: d.email } : { cancelled: true });
+    };
+    const timer = setTimeout(() => { end(); resolve({ cancelled: true }); }, GOOGLE_WAIT_MS);
+    window.addEventListener(event, heard);
+    try { (b[call] as () => void)(); } catch (e) { end(); reject(e); }
+  });
+}
+
 /** True when this tab is a page inside the app. */
 export function inApp(): boolean {
   if (!inAppShell()) return false;

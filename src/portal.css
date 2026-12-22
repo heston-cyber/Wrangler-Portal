@@ -2481,8 +2481,8 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 /* ---------- Phase 4 · Settings › Calendar (741:1953) ---------- */
 .cal-card { display: grid; gap: 14px; }
 .cal-who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cal-who > svg { color: var(--text-accent); }
-.cal-who > span:not(.wp-status) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-who > svg, .cal-who > .wp-icon { color: var(--text-accent); }
+.cal-who > span:not(.wp-status, .wp-icon) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cal-err { margin: 0; color: var(--text-warning); }
 .cal-off { justify-self: start; }
 .sh-done > :first-child { color: var(--text-success); flex: none; }
