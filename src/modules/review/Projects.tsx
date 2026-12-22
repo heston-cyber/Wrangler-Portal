@@ -10,7 +10,7 @@ import { Sep, TopBar } from "../../shell/Shell";
 import { useUpload } from "../../shell/UploadDialog";
 import { linkProps, navigate } from "../../lib/router";
 import { isVideoFile } from "../../lib/uploads";
-import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useToast } from "../../ui/kit";
+import { Menu, MenuGroup, MenuItem, MenuLabel, MenuSep, Modal, useToast } from "../../ui/kit";
 import { NewVideo } from "./Register";
 import { dayBucket, projectLabel } from "../../lib/format";
 import { SelectBar, VideoCard, VideoRow, openedMeta, useSelection, type Overview, type VideoItem } from "./VideoRows";
@@ -216,11 +216,13 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
               <button className={`btn sm${view === "list" ? " on" : ""}`} style={{ flex: 1 }} onClick={() => setView("list")}><Icon name="list" size={14} />List</button>
             </div>
             <MenuSep />
-            <MenuLabel>Show</MenuLabel>
-            {FILTERS.map((f) => <MenuItem key={f.key} keepOpen checked={filter === f.key} onSelect={() => setFilter(f.key)}>{f.label}</MenuItem>)}
+            <MenuGroup label="Show" heading="Show" value={FILTERS.find((f) => f.key === filter)?.label}>
+              {FILTERS.map((f) => <MenuItem key={f.key} keepOpen checked={filter === f.key} onSelect={() => setFilter(f.key)}>{f.label}</MenuItem>)}
+            </MenuGroup>
             <MenuSep />
-            <MenuLabel>Sort inside groups</MenuLabel>
-            {SORTS.map((o) => <MenuItem key={o.key} keepOpen checked={sort === o.key} onSelect={() => setSort(o.key)}>{o.label}</MenuItem>)}
+            <MenuGroup label="Sort inside groups" heading="Sort inside groups" value={SORTS.find((o) => o.key === sort)?.label}>
+              {SORTS.map((o) => <MenuItem key={o.key} keepOpen checked={sort === o.key} onSelect={() => setSort(o.key)}>{o.label}</MenuItem>)}
+            </MenuGroup>
             <MenuSep />
             <MenuItem icon={<Icon name="rows" size={16} />} onSelect={() => setShowDetails(true)}>Show details…</MenuItem>
             <MenuItem keepOpen checked={lib.approveFinal} onSelect={() => lib.setApproveFinal(!lib.approveFinal)}>Approve final buttons</MenuItem>

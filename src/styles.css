@@ -1398,7 +1398,7 @@ button.ws-hubcard:disabled { opacity: .6; cursor: default; }
 /* Phase 5b step 3: the call sheet's blocks in the builder (a contract never has them). */
 .wsb-cs-table td, .wsb-cs-table td:nth-child(n) { width: auto; }
 .wsb-cs-table td:last-child { width: 30px; }
-.wsb-cs-table input[type="time"] { min-width: 88px; }
+.wsb-cs-table .dp-box.time { min-width: 104px; }
 .wsb-cs-loc { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .wsb-cs-loc > div { display: grid; gap: 4px; align-content: start; }
 .wsb-cs-loc label:not(.wsb-check) { display: flex; align-items: center; gap: 8px; white-space: nowrap; }

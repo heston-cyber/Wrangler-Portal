@@ -1,7 +1,7 @@
 // Wrangler artwork. Phase 1 (Oct 29): the wordmark is the approved Logo component (the business-accent REC dot and
 // the WP mark, Figma 02 · Components › Logo); the spark and watermark files stay for the few places that use them.
 import { asset } from "../config";
-import wpLogo from "../assets/d1/wp-logo.png";
+import wpLogo from "../assets/d1/wp-logo.svg";
 
 const FILES = {
   spark: "/brand/spark-cream.png",
