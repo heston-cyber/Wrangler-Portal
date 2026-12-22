@@ -71,13 +71,14 @@ export function AskName({ title, body, label, start = "", yes, extra, onClose, s
 
 export function Publish({ d, fresh, onClose, show }: { d: NonNullable<Data["delivery"]>; fresh: number; onClose: () => void; show: (t: string) => void }) {
   const publish = useMutation(api.delivery.publish);
-  const [tell, setTell] = useState(d.state === "draft");
+  const reach = d.people.length > 0; // a one-off, or a project not shared with its client yet: there's no one to tell
+  const [tell, setTell] = useState(reach && d.state === "draft");
   const [busy, setBusy] = useState(false);
   return (
     <Modal onClose={onClose} label="Publish" width={480}>
       <div className="crm-dialog">
-        <DialogHeader eyebrow="Delivery" title={d.state === "draft" ? "Publish the delivery?" : "Publish changes?"} body={fresh ? `${fresh} new file${fresh === 1 ? "" : "s"} become visible to the client.` : "The client sees it as it is now."} onClose={onClose} />
-        <label className="cr-switch"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} disabled={!d.people.length} /> Tell the client in their Inbox: “New files are ready in your Delivery.”</label>
+        <DialogHeader eyebrow="Delivery" title={d.state === "draft" ? "Publish the delivery?" : "Publish changes?"} body={`${fresh ? `${fresh} new file${fresh === 1 ? " goes" : "s go"} on the page.` : "The page changes to how it is now."} ${reach ? "The client sees it, and so does anyone with a link." : "Anyone with a link sees it."}`} onClose={onClose} />
+        {reach && <label className="cr-switch"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} /> Tell the client in their Inbox: “New files are ready in your Delivery.”</label>}
         <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} onClick={async () => { setBusy(true); try { const r = await publish({ deliveryId: d._id, tell }); show(r.told ? `Published. ${r.told} told.` : "Published."); onClose(); } catch (e) { show(errLine(e)); setBusy(false); } }}>Publish</Button></div>
       </div>
     </Modal>

@@ -83,21 +83,23 @@ export function HoverGlow() {
     const ask = () => { if (!frame) frame = requestAnimationFrame(place); };
     const move = (e: PointerEvent) => { if (e.pointerType !== "mouse" && e.pointerType !== "pen") return; lastX = e.clientX; lastY = e.clientY; ask(); };
     const leave = () => { target = null; b.dataset.on = ""; };
-    // Dec 22: a click that closes a menu or a dialog took the button away and left its gray box behind until the mouse moved.
-    // Look again once what was clicked has had time to go (the closing fades take under 0.3 s).
-    const looks = new Set<ReturnType<typeof setTimeout>>();
-    const again = () => { for (const ms of [50, 350]) { const id = setTimeout(() => { looks.delete(id); if (target) ask(); }, ms); looks.add(id); } };
     const follow = () => { if (target) ask(); }; // scrolling or resizing moves what's under the mouse
+    // A press or a key can take away what's under a mouse that hasn't moved (a dialog closes, a video opens over the
+    // page): look again once that's done, so the highlight isn't left on its own.
+    let looks: number[] = [];
+    const again = () => { looks.forEach(clearTimeout); looks = target ? [120, 450].map((ms) => window.setTimeout(follow, ms)) : []; };
+    window.addEventListener("click", again, { passive: true, capture: true });
+    window.addEventListener("keyup", again, { passive: true, capture: true });
     window.addEventListener("pointermove", move, { passive: true });
-    window.addEventListener("click", again, { capture: true });
     window.addEventListener("scroll", follow, { passive: true, capture: true });
     window.addEventListener("resize", follow, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     window.addEventListener("blur", leave);
     return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("click", again, { capture: true });
       looks.forEach(clearTimeout);
+      window.removeEventListener("click", again, { capture: true });
+      window.removeEventListener("keyup", again, { capture: true });
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("scroll", follow, { capture: true });
       window.removeEventListener("resize", follow);
       document.documentElement.removeEventListener("pointerleave", leave);

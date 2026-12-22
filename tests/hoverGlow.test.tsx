@@ -7,10 +7,10 @@
 //   D1 every kind of Dashboard item opens a menu: Needs you rows (with Remind and Cancel signing on a contract, Start
 //      the contract on an accepted proposal), clients (Rename, Add a person), activity rows and the tiles
 import { readFileSync } from "node:fs";
-import { act } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { HoverGlow, clickableAt, glowBox } from "../src/ui/HoverGlow";
+import { clickableAt, glowBox, HoverGlow } from "../src/ui/HoverGlow";
 
 const box = (el: Element, w = 120, h = 36) => { (el as HTMLElement).getBoundingClientRect = () => ({ width: w, height: h, left: 0, top: 0, right: w, bottom: h, x: 0, y: 0, toJSON: () => ({}) }); return el; };
 const make = (html: string) => { document.body.innerHTML = html; document.querySelectorAll("*").forEach((e) => box(e)); return (sel: string) => document.querySelector(sel)!; };
@@ -57,24 +57,31 @@ describe("the hover highlight", () => {
   });
 });
 
-describe("the highlight after a click (Dec 22: a menu closed and its gray box stayed)", () => {
-  it("G6 goes when what was clicked goes, without the mouse moving", () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
-    vi.stubGlobal("matchMedia", () => ({ matches: true })); window.matchMedia = (() => ({ matches: true })) as never;
-    document.body.innerHTML = `<button id="item">Only me</button><div id="site"></div>`;
-    const item = document.getElementById("item")!; box(item);
-    document.elementFromPoint = () => document.getElementById("item");
-    const root = createRoot(document.getElementById("site")!);
-    act(() => root.render(<HoverGlow />));
-    const glow = document.querySelector<HTMLElement>(".wp-hoverglow")!;
-    const move = new Event("pointermove"); Object.assign(move, { pointerType: "mouse", clientX: 5, clientY: 5 });
-    window.dispatchEvent(move); vi.advanceTimersByTime(50);
-    expect(glow.dataset.on).toBe("1");
-    item.dispatchEvent(new Event("click", { bubbles: true })); item.remove();
-    vi.advanceTimersByTime(500);
-    expect(glow.dataset.on).toBe("");
-    act(() => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals();
+describe("the highlight after a press", () => {
+  it("G2b goes when the press takes away what was under the mouse (Dec 22)", async () => {
+    const frames = globalThis.requestAnimationFrame, media = window.matchMedia, from = document.elementFromPoint;
+    vi.useFakeTimers();
+    globalThis.requestAnimationFrame = ((f: FrameRequestCallback) => setTimeout(() => f(0), 0)) as never;
+    window.matchMedia = (() => ({ matches: true })) as never;
+    document.body.innerHTML = `<div id="root"></div><button id="gone">Row in a dialog</button>`;
+    const btn = box(document.querySelector("#gone")!);
+    let under: Element | null = btn;
+    document.elementFromPoint = () => under;
+    const root = createRoot(document.querySelector("#root")!);
+    try {
+      act(() => root.render(createElement(HoverGlow)));
+      const glow = document.querySelector<HTMLElement>(".wp-hoverglow")!;
+      window.dispatchEvent(Object.assign(new Event("pointermove"), { pointerType: "mouse", clientX: 5, clientY: 5 }));
+      vi.advanceTimersByTime(20);
+      expect(glow.dataset.on).toBe("1");
+      btn.dispatchEvent(new Event("click", { bubbles: true }));
+      under = document.body; btn.remove();
+      vi.advanceTimersByTime(600);
+      expect(glow.dataset.on).toBe("");
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers(); globalThis.requestAnimationFrame = frames; window.matchMedia = media; document.elementFromPoint = from;
+    }
   });
 });
 
