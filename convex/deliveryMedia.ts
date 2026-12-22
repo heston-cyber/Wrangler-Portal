@@ -16,7 +16,7 @@ import { claimUpload, deleteFile, recordFile } from "./lib/fileOwners";
 import { bump } from "./lib/rate";
 import { CHUNK, content, DIRECT_MAX, dropboxToken, MAX_BYTES, rpc, safeName } from "./fileRequests";
 import { DropboxError } from "./dropbox";
-import { deliveryOf, MAX_FILES, mediaOf, runsDeliveries, touch } from "./delivery";
+import { deliveryOf, homesOf, MAX_FILES, mediaOf, runsDeliveries, touch } from "./delivery";
 import { corsHeaders } from "./signing";
 
 /** The most one file kept in the portal itself may weigh (no Dropbox connected). */
@@ -320,21 +320,21 @@ export const settled = internalMutation({
     return null;
   },
 });
-const folderOf = async (ctx: QueryCtx, x: Doc<"deliveryAssets">) => { const d = await ctx.db.get(x.deliveryId); return d ? (await ctx.db.get(d.projectId))?.dropboxFolder : undefined; };
+const foldersOf = async (ctx: QueryCtx, x: Doc<"deliveryAssets">) => { const d = await ctx.db.get(x.deliveryId); return await homesOf(ctx, d ? await ctx.db.get(d.projectId) : null); };
 /** Where a delivered file went when it was moved or renamed in Dropbox, or null. Its id alone isn't enough (review L6):
- *  the same size, and still in this project's folder or the client's part of Delivery files. A file filed under someone
+ *  the same size, and still in this project's folders or its client's part of Delivery files. A file filed under someone
  *  else, or saved over, isn't this client's any more. */
-type Moved = { dbxId?: string; size?: number; folder?: string };
+type Moved = { dbxId?: string; size?: number; folders: string[] };
 async function movedTo(token: string, was: string, m: Moved): Promise<string | null> {
   if (!m.dbxId || !m.size) return null;
   const r = await rpc(token, "/files/get_metadata", { path: m.dbxId });
   const at = r.status === 200 && r.json?.[".tag"] === "file" && r.json.size === m.size ? String(r.json.path_lower ?? "") : "";
-  const own = /^\/delivery files\/[^/]+\//.exec(was.toLowerCase())?.[0];
-  return at && [m.folder ? `${m.folder.toLowerCase().replace(/\/$/, "")}/` : null, own].some((f) => f && at.startsWith(f)) ? at : null;
+  const own = /^\/delivery files\/[^/]+\/[^/]+(?=\/)/.exec(was.toLowerCase())?.[0];
+  return at && [...m.folders, ...(own ? [own] : [])].some((f) => at.startsWith(`${f.toLowerCase()}/`)) ? at : null;
 }
 export const pictureSource = internalQuery({
   args: { assetId: v.id("deliveryAssets") },
-  handler: async (ctx, a) => { const x = await ctx.db.get(a.assetId); return x ? { path: x.source === "dropbox" && canThumb(x) ? x.dropboxPath! : null, moved: { dbxId: x.dbxId, size: x.size, folder: (await folderOf(ctx, x)) }, largeId: x.largeId ?? null, businessId: x.businessId ?? null } : null; },
+  handler: async (ctx, a) => { const x = await ctx.db.get(a.assetId); return x ? { path: x.source === "dropbox" && canThumb(x) ? x.dropboxPath! : null, moved: { dbxId: x.dbxId, size: x.size, folders: await foldersOf(ctx, x) }, largeId: x.largeId ?? null, businessId: x.businessId ?? null } : null; },
 });
 /** The screen-size picture of a photo in Dropbox, made the first time someone opens it. Null: none can be made. The
  *  caller has already been checked (delivery.assetUrl). */
@@ -361,7 +361,7 @@ export const large = internalAction({
 });
 /** A link to the file itself, about 4 hours: at its path, or by Dropbox's own id when it was moved or renamed there. */
 export const fileUrl = internalAction({
-  args: { path: v.string(), moved: v.object({ dbxId: v.optional(v.string()), size: v.optional(v.number()), folder: v.optional(v.string()) }) },
+  args: { path: v.string(), moved: v.object({ dbxId: v.optional(v.string()), size: v.optional(v.number()), folders: v.array(v.string()) }) },
   handler: async (ctx: ActionCtx, { path, moved }): Promise<string> => {
     try { return await ctx.runAction(internal.dropbox.temporaryLink, { path }); }
     catch (e) {

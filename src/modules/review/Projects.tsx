@@ -369,7 +369,7 @@ function DeleteProject({ p, vids, onClose, onDone }: { p: Overview["projects"][n
           <h2 className="headline">Delete {projectLabel(p)}? <span className="rest">This can't be undone.</span></h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
-        <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {counts(vids)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
+        <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {counts(vids)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. Its Delivery page goes too, with the links to it and any files uploaded there that aren't in Dropbox.</p>
         {error && <p className="error">{error}</p>}
         <div className="dfoot">
           <button className="btn" onClick={onClose}>Cancel</button>
@@ -406,7 +406,7 @@ function DeleteClient({ client, projects, vids, onClose, onDone }: { client: str
         </div>
         <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>
           {projects.length
-            ? <>Its {plural(projects.length, "project")} ({projects.map((p) => projectLabel(p)).join(", ")}) and their {counts(theirs)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</>
+            ? <>Its {plural(projects.length, "project")} ({projects.map((p) => projectLabel(p)).join(", ")}) and their {counts(theirs)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. Their Delivery pages go too, with the links to them and any files uploaded there that aren't in Dropbox.</>
             : <>It has no projects, so only the client is removed.</>}
         </p>
         <label className="field">

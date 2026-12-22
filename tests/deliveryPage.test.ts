@@ -355,6 +355,17 @@ describe("delivery page", () => {
     expect(await cuts(ed as never)).toEqual({ shown: [], canAdd: false });
     await w.t.run((ctx) => ctx.db.insert("projectTeam", { businessId: w.A, projectId: w.p, userId: editor, createdAt: 0 } as never));
     expect((await cuts(ed as never)).shown).toHaveLength(2);
+    // Delivered, then moved to another project of the same client: still in the first one's delivery, which the owner is
+    // told and an Editor of the second project alone isn't.
+    await w.t.run(async (ctx) => {
+      const p = (await ctx.db.get(w.p))!;
+      const other = await ctx.db.insert("projects", { businessId: w.A, name: "Second", clientId: p.clientId, createdAt: 0, updatedAt: 0 } as never);
+      for (const r of await ctx.db.query("projectTeam").collect()) await ctx.db.patch(r._id, { projectId: other } as never);
+      await ctx.db.patch(vid, { projectId: other } as never);
+    });
+    expect((await cuts()).shown.map((x: { live: boolean }) => x.live)).toEqual([true, true]);
+    expect((await cuts(ed as never)).shown).toEqual([]);
+    await w.t.run((ctx) => ctx.db.patch(vid, { projectId: w.p } as never));
     await expect(cuts(w.maya)).rejects.toThrow(); await expect(cuts(w.t as never)).rejects.toThrow();
     expect(await cuts(w.boss).catch(() => ({ shown: [] }))).toMatchObject({ shown: [] });
     // Deleting a delivered version takes it off the client's page, and the answer follows; a deleted video is just empty.
@@ -456,6 +467,16 @@ describe("delivery page", () => {
     await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
     fakeDropbox({ "/projects/26200 other client/guide.pdf": { id: "id:guide", size: 1000 } }); // filed under someone else
     await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
+    // Uploaded here: the client's part of Delivery files is fine; with no client, only the project's own (one-offs share nothing).
+    const name = await w.t.run(async (ctx) => { await ctx.db.patch(files["guide.pdf"], { dropboxPath: "/delivery files/one-offs/26127 launch/guide.pdf" }); return (await ctx.db.get((await ctx.db.get(w.p))!.clientId!))!.name.toLowerCase(); });
+    fakeDropbox({ [`/delivery files/${name}/tidy/guide.pdf`]: { id: "id:guide", size: 1000 } });
+    expect((await get()).url).toContain("tidy/guide.pdf");
+    await w.t.run((ctx) => ctx.db.patch(w.p, { clientId: undefined }));
+    await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
+    fakeDropbox({ "/delivery files/one-offs/26200 someone else/guide.pdf": { id: "id:guide", size: 1000 } });
+    await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
+    fakeDropbox({ "/delivery files/one-offs/26127 launch/old/guide.pdf": { id: "id:guide", size: 1000 } });
+    expect((await get()).url).toContain("old/guide.pdf");
   });
 
   test("T-DP.16 an upload stops when its person leaves the team", async () => {

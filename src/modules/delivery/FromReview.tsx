@@ -28,8 +28,9 @@ export function deliveryWarning(gone: InDelivery[], doing: "deleting" | "moving"
 
 /** The same, inside a dialog that removes cuts. `versions`: only these numbers count (Approve final keeps one). */
 export function DeliveryWarning({ videoIds, versions }: { videoIds: Array<Id<"videos">>; versions?: number[] }) {
-  const r = useQuery(api.delivery.cuts, videoIds.length ? { videoIds: videoIds.slice(0, 100) } : "skip");
-  const text = deliveryWarning((r?.shown ?? []).filter((x) => !versions || versions.includes(x.number)));
+  // 100 at a time (the most a delete takes is 200)
+  const a = useQuery(api.delivery.cuts, videoIds.length ? { videoIds: videoIds.slice(0, 100) } : "skip"), b = useQuery(api.delivery.cuts, videoIds.length > 100 ? { videoIds: videoIds.slice(100, 200) } : "skip");
+  const text = deliveryWarning([...(a?.shown ?? []), ...(b?.shown ?? [])].filter((x) => !versions || versions.includes(x.number)));
   if (!text) return null;
   return <div className="warnbox" role="status"><b>{text}</b></div>;
 }

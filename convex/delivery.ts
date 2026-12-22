@@ -31,6 +31,8 @@ import { ATTACH_LINK_SECONDS, comesAsDownload, resolveDownload } from "./library
 import { fileLink } from "./lib/fileLinks";
 import { deleteFile } from "./lib/fileOwners";
 import { dropAssets, sweepUp } from "./lib/deliveryDrop";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { safeName } from "./fileRequests";
 import { placesOf } from "./lib/place";
 import { assignedOnly, cleanPerms } from "./lib/perms";
 import { sessionBlocked } from "./lib/sessionLock";
@@ -177,7 +179,7 @@ export const cuts = query({
     const me = await requireMe(ctx, "review");
     const only = await projectsFor(ctx, me);
     const shown: Array<{ videoId: Id<"videos">; versionId: Id<"versions">; number: number; folder: string; live: boolean }> = [];
-    const pages = new Map<string, { d: Doc<"deliveries"> | null; items: Doc<"deliveryItems">[]; out: Set<string> }>();
+    const pages = new Map<string, { d: Doc<"deliveries"> | null; p: Doc<"projects"> | null; items: Doc<"deliveryItems">[]; out: Set<string> }>();
     for (const id of new Set(videoIds.slice(0, 100))) {
       const vid = await ctx.db.get(id);
       if (!vid || (only && !only.has(vid.projectId))) continue;
@@ -187,11 +189,12 @@ export const cuts = query({
           let page = pages.get(x.deliveryId);
           if (!page) {
             const items = await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", x.deliveryId)).collect();
-            page = { d: await ctx.db.get(x.deliveryId), items, out: new Set(inside(items, null, (i) => i.published).map((i) => i._id as string)) };
+            const d = await ctx.db.get(x.deliveryId);
+            page = { d, p: d ? await ctx.db.get(d.projectId) : null, items, out: new Set(inside(items, null, (i) => i.published).map((i) => i._id as string)) };
             pages.set(x.deliveryId, page);
           }
-          if (!page.d) continue;
-          shown.push({ videoId: id, versionId: ver._id, number: ver.number, folder: page.items.find((i) => i._id === x.itemId)?.title ?? "Delivery", live: x.published && page.out.has(x.itemId) && live(page.d) });
+          if (!page.d || (only && !only.has(page.d.projectId))) continue;
+          shown.push({ videoId: id, versionId: ver._id, number: ver.number, folder: page.items.find((i) => i._id === x.itemId)?.title ?? "Delivery", live: x.published && page.out.has(x.itemId) && live(page.d) && !!page.p && await stillTheirs(ctx, page.p, x) });
         }
       }
     }
@@ -592,6 +595,12 @@ async function pictureOf(ctx: Ctx, p: Doc<"projects">, x: Doc<"deliveryAssets">)
   return ver ? await signedThumbUrl(ver) : null;
 }
 
+/** The Dropbox folders a project's delivered files may be in after a move: its own, and its client's part of Delivery files
+ *  (deliveryMedia.ts adds the project's own part, where the file was). Projects with no client share nobody's. */
+export async function homesOf(ctx: Ctx, p: Doc<"projects"> | null | undefined): Promise<string[]> {
+  const c = p?.clientId ? await ctx.db.get(p.clientId) : null;
+  return [...(p?.dropboxFolder ? [p.dropboxFolder.replace(/\/$/, "")] : []), ...(c?.name ? [`/Delivery files/${safeName(c.name, 80)}`] : [])];
+}
 export const assetFor = internalQuery({
   args: askArgs,
   handler: async (ctx, a) => {
@@ -599,7 +608,7 @@ export const assetFor = internalQuery({
     const ver = f.older ?? await cutOf(ctx, f.p, f.x);
     const ext = /\.([a-z0-9]{2,5})$/i.exec(f.x.name)?.[1] ?? "mp4";
     return {
-      x: f.x, folder: f.p.dropboxFolder, businessId: f.businessId, download: f.download, media: mediaOf(f.x.name), older: !!f.older,
+      x: f.x, folders: await homesOf(ctx, f.p), businessId: f.businessId, download: f.download, media: mediaOf(f.x.name), older: !!f.older,
       cut: f.older?._id ?? (f.x.source === "version" ? f.x.versionId! : null), // downloaded as the cut's own file
       name: f.older ? `${f.x.name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/ v\d+$/i, "")} v${f.older.number}.${ext}` : f.x.name,
       // To watch: the copy made for playing, so a screen never gets the master when a copy will do.
@@ -636,7 +645,7 @@ export const assetUrl = action({
 });
 type FileLink = { url: string; name: string; download: boolean; fallback?: boolean; copy?: boolean; attachment?: boolean };
 async function linkTo(ctx: ActionCtx, { use, ...a }: { assetId: Id<"deliveryAssets">; token?: string; proof?: string; versionId?: Id<"versions">; use?: "view" | "download" }, attach: boolean): Promise<FileLink> {
-  const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null; folder?: string } = await ctx.runQuery(internal.delivery.assetFor, a);
+  const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null; folders: string[] } = await ctx.runQuery(internal.delivery.assetFor, a);
   if (use === "download" && !f.download) throw new ConvexError("Downloads are off for this link.");
   const looking = use === "view" || !f.download;
   const as = forBusiness(ctx, f.businessId);
@@ -655,7 +664,7 @@ async function linkTo(ctx: ActionCtx, { use, ...a }: { assetId: Id<"deliveryAsse
   // that no picture could be made of isn't handed out.
   if (!f.download && f.media !== "video" && f.media !== "audio") throw new ConvexError("There's no preview of this file.");
   if (f.x.source === "file") { const url = await fileLink(f.x.fileId, f.x.name); if (!url) throw new ConvexError(NOT_HERE); return out(url); }
-  return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, moved: { dbxId: f.x.dbxId, size: f.x.size, folder: f.folder } }));
+  return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, moved: { dbxId: f.x.dbxId, size: f.x.size, folders: f.folders } }));
 }
 
 // ---------- the client's side ----------
@@ -857,6 +866,9 @@ export async function runsDeliveries(ctx: Ctx, email: string, businessId: Id<"bu
  *  business's own link, and comment as the business. Anyone else on the team is a visitor to the link like the rest. */
 export async function runsIt(ctx: Ctx, d: { businessId?: Id<"businesses"> }) {
   const who = await staffHere(ctx);
+  const uid = who ? await getAuthUserId(ctx) : null;
+  const role = uid ? (await ctx.db.get(uid))?.role : null;
+  if (role === "guest" || role === "admin") return false; // those logins are nobody's team (lib/access.ts viewerOf)
   return !!who && !(await sessionBlocked(ctx)) && await runsDeliveries(ctx, who.email, d.businessId);
 }
 

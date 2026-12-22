@@ -136,10 +136,11 @@ const sharedBoard = async (ctx: QueryCtx, a: Args) => {
 /** Dec 22 (review M3): a published delivery is what the client and everyone with a link are looking at, so arranging it or
  *  changing its look shows to them at once. A draft nobody can open is changed straight away. */
 const onDeliveryPage = async (ctx: QueryCtx, a: Args) => {
-  const x = Array.isArray(a.assetIds) ? await get(ctx, "deliveryAssets", a.assetIds[0]) : null;
-  const it = a.itemId ? await get(ctx, "deliveryItems", a.itemId) : null;
-  const d = await get(ctx, "deliveries", a.deliveryId ?? x?.deliveryId ?? it?.deliveryId);
-  return d?.state === "published" ? "This delivery is published: the client, and anyone with a link to it, see the change at once." : null;
+  const files = [...(Array.isArray(a.assetIds) ? a.assetIds.slice(0, 500) : []), ...(a.assetId ? [a.assetId] : [])];
+  const seen = await Promise.all([...files.map((id) => get(ctx, "deliveryAssets", id)), ...[a.itemId, a.to].filter(Boolean).map((id) => get(ctx, "deliveryItems", id))]);
+  for (const id of new Set([a.deliveryId, ...seen.map((x) => x?.deliveryId)].filter(Boolean)))
+    if ((await get(ctx, "deliveries", id))?.state === "published") return "This delivery is published: the client, and anyone with a link to it, see the change at once.";
+  return null;
 };
 /** Review M4 (built as the build suggests, Heston to confirm): a task the client or a vendor sees is a message to them. */
 /** A creative doc's name as Heston knows it: its build's title and kind. */
@@ -410,7 +411,7 @@ export const ACTIONS: Record<string, Entry> = {
     },
   }),
   "projects.removeDeliveryFile": del("projects", projects.removeDeliveryFile, "Take a file off a project's delivery"),
-  "library.deleteProject": del("projects", library.deleteProject, "Delete a project with its videos and every version from Review", "Its videos and versions leave Review for good. Files in Dropbox stay."),
+  "library.deleteProject": del("projects", library.deleteProject, "Delete a project with its videos and every version from Review", "Its videos and versions leave Review for good, and its delivery with the links to it. Files in Dropbox stay; files uploaded to the delivery and kept only in the portal go."),
 
   // ---- production ----
   "production.overview": r("production", production.overview, "The Production page: each stage's live line and today's tiles"),
@@ -605,7 +606,7 @@ export const ACTIONS: Record<string, Entry> = {
   "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
   "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder", { outside: onDeliveryPage }),
   "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder (not published yet)"),
-  "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details"),
+  "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details, or its place in the folder", { outside: async (ctx, a) => (a.before === undefined ? null : await onDeliveryPage(ctx, a)) }),
   "delivery.publish": ask("delivery", delivery.publish, "Publish a delivery's changes", "The project's people see the new delivery; with tell: true they're emailed too.", {
     shows: async (ctx, a) => {
       const d = await get(ctx, "deliveries", a.deliveryId);
