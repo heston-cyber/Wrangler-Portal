@@ -1,3 +1,4 @@
+import { heldBack } from "../convex/lib/gcal";
 // C-058 (Dec 19): the calendars manager. More Google accounts and Apple (iCloud) calendars beside the main Google
 // account, with a fake Google and a fake Apple CalDAV server. MC-T1..MC-T8 (read-back plan, approved Dec 19).
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -39,6 +40,7 @@ function fake() {
     google: { main: new Map<string, any>(), second: new Map<string, any>() } as Record<"main" | "second", Map<string, any>>,
     apple: new Map<string, { ics: string; etag: string; v: number }>(), appleRemoved: new Map<string, number>(), v: 1, n: 0,
     applePassword: PW as string | null, forbidPut: false,
+    challenge: "", // PKCE: the fingerprint Google holds for the code it gave out
     icg: null as null | string, // C-083: how a work calendar is shared with both Google accounts (Google's accessRole), or not at all
   };
   const xml = (body: string, status = 207) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">${body}</d:multistatus>`, { status });
@@ -55,6 +57,11 @@ function fake() {
     if (url.startsWith("https://oauth2.googleapis.com/revoke")) return ok({});
     if (url === "https://oauth2.googleapis.com/token") {
       const p = new URLSearchParams(raw);
+      // As Google does it (PKCE): a code asked for with a fingerprint only works with the secret behind it.
+      if (p.get("code") && f.challenge) {
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(p.get("code_verifier") ?? "")));
+        if (btoa(String.fromCharCode(...hash)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== f.challenge) return ok({ error: "invalid_grant", error_description: "Invalid code verifier." }, 400);
+      }
       const second = p.get("code") === "c2" || p.get("refresh_token") === "grt2";
       const email = second ? SECOND : "heston@wranglerproductions.com";
       return ok({ access_token: `${second ? "g2" : "g1"}at-${++f.n}`, expires_in: 3600, refresh_token: second ? "grt2" : "grt", id_token: `x.${btoa(JSON.stringify({ email })).replace(/=+$/, "")}.y` });
@@ -591,6 +598,36 @@ describe("C-082 Google sign-in started in the app", () => {
     await settle(w);
     expect((await list(w.heston)).accounts).toHaveLength(0); // Pat's own
   });
+
+  test("AG-T4 a code caught by another app can't be finished with someone else's own sign-in; the secret never leaves the server", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    const pat = await withTeam(w);
+    const his = await start(w, w.heston, { app: "wranglerportal" });
+    expect(his.searchParams.get("code_challenge_method")).toBe("S256");
+    f.challenge = his.searchParams.get("code_challenge")!; // Google ties the code "c2" to Heston's sign-in
+    expect(f.challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const verifier = await w.t.run(async (ctx) => (await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", his.searchParams.get("state")!)).unique())!.verifier!);
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(his.href).not.toContain(verifier);
+    expect(await back(w, `code=c2&state=${his.searchParams.get("state")}`)).not.toContain(verifier);
+    const pats = (await start(w, pat, { app: "wranglerportal" })).searchParams.get("state")!;
+    await expect(pat.action(api.calendar.finish, { code: "c2", state: pats })).rejects.toThrow(/Invalid code verifier/);
+    expect((await list(pat)).accounts).toHaveLength(0);
+    expect(await w.heston.action(api.calendar.finish, { code: "c2", state: his.searchParams.get("state")! })).toEqual({ email: SECOND });
+    await settle(w);
+  });
+  test("AG-T5 the main calendar's sign-in carries the secret too", async () => {
+    const w = await world();
+    const f = fake();
+    process.env.GOOGLE_CLIENT_ID = "gid"; process.env.GOOGLE_CLIENT_SECRET = "gsecret";
+    const url = new URL(await w.heston.action(api.calendar.authUrl, {}));
+    f.challenge = url.searchParams.get("code_challenge")!;
+    expect(f.challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await w.heston.action(api.calendar.finish, { code: "c1", state: url.searchParams.get("state")! })).toEqual({ email: "heston@wranglerproductions.com" });
+    await settle(w);
+  });
 });
 
 // C-083 (Dec 21): a calendar shared as busy times only. Google sends no titles or details.
@@ -637,5 +674,37 @@ describe("C-083 busy-only calendars", () => {
     await pullAll(w);
     expect(await icg()).toMatchObject({ busyOnly: false });
     expect((await seen(w)).sort()).toEqual([["Busy", true, true, null], ["Edit review", false, true, null]]);
+  });
+
+  test("BO-T3 a calendar cut back to busy times only: the old details stop showing and are deleted (main and added)", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "reader";
+    const full = { summary: "Edit review", location: "Room 2", description: "Bring the drive", attendees: [{ email: "guest@icgadv.example" }], visibility: undefined };
+    f.google.main.set("b1", busy("b1", "14", full));
+    f.google.second.set("b1", busy("b1", "15", full));
+    await mainGoogle(w);
+    await secondGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    const extra = (await list(w.heston)).accounts[0].calendars.find((c: any) => c.name === "ICG");
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: extra.id, on: true });
+    await settle(w);
+    const evs = async () => (await range(w.heston)).events.filter((e: any) => e.date === day(1));
+    expect((await evs()).map((e: any) => [e.title, e.location, e.description, e.guestEmails])).toEqual([1, 2].map(() => ["Edit review", "Room 2", "Bring the drive", ["guest@icgadv.example"]]));
+    // ICG goes back to free/busy: the events themselves didn't change in Google.
+    f.icg = "freeBusyReader";
+    f.google.main.set("b1", busy("b1", "14"));
+    f.google.second.set("b1", busy("b1", "15"));
+    await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w);
+    await pullAll(w);
+    expect((await evs()).map((e: any) => [e.title, e.detailsHidden, e.location, e.description, e.guestEmails, e.guests, e.conference])).toEqual([1, 2].map(() => ["Busy", true, null, null, [], [], null]));
+    const rows = await w.t.run(async (ctx) => (await ctx.db.query("calendarEvents").collect()).filter((r) => r.googleId === "b1"));
+    expect(rows).toHaveLength(2);
+    for (const r of rows) { expect(r).toMatchObject({ title: "(No title)", guests: [] }); expect(r.location).toBeUndefined(); expect(r.description).toBeUndefined(); }
+  });
+  test("BO-T4 a private event with no title but with guests or a place isn't called Busy", async () => {
+    expect(heldBack({ title: "(No title)", readOnly: true, visibility: "private", guests: [] }, false)).toBe(true);
+    for (const x of [{ guests: [{ email: "a@b.example" }] }, { location: "Room 2" }, { description: "Notes" }]) expect(heldBack({ title: "(No title)", readOnly: true, visibility: "private", ...x }, false)).toBe(false);
+    expect(heldBack({ title: "Edit review", location: "Room 2" }, true)).toBe(true); // busy-only: never shown, whatever is saved
   });
 });

@@ -229,7 +229,7 @@ export const authUrl = action({
 });
 
 export const insertState = internalMutation({
-  args: { state: v.string(), userId: v.string(), kind: v.optional(v.string()), app: v.optional(v.string()) },
+  args: { state: v.string(), userId: v.string(), kind: v.optional(v.string()), app: v.optional(v.string()), verifier: v.optional(v.string()) },
   handler: async (ctx, a) => {
     for (const old of await ctx.db.query("oauthStates").collect()) if (Date.now() - old.createdAt > 3600_000) await ctx.db.delete(old._id);
     await ctx.db.insert("oauthStates", { ...a, createdAt: Date.now() });

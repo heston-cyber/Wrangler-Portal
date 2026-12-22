@@ -21,9 +21,9 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf, type Me } from "./lib/access";
-import { APP_SCHEME, APP_SCHEMES, emailOf, gcal, googleSignIn, hasKeys, redirectUri, scoped, scopedAction, tokenRequest } from "./calendar";
+import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
 import { calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
-import { NO_TITLE, addDays, fromGoogle, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
 import { canSeal, open, seal } from "./lib/secretBox";
@@ -121,8 +121,9 @@ export const addGoogle = action({
     const me: { userId: string } = await ctx.runQuery(internal.users.assertAllowed, { perm: [...PERMS] });
     if (!hasKeys()) throw new ConvexError("Google Calendar isn't set up for the portal yet (the Google sign-in keys go in Convex).");
     const state = randomToken();
-    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendarAdd", ...(app ? { app } : {}) });
-    return googleSignIn({ prompt: "consent select_account", state });
+    const { verifier, ask } = await pkce();
+    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendarAdd", verifier, ...(app ? { app } : {}) });
+    return googleSignIn({ prompt: "consent select_account", state, ...ask });
   },
 });
 /** calendar.callback asks: did the iPhone app start this sign-in? Its address to go back to, or null (the website). */
@@ -144,7 +145,7 @@ export const takeAddState = internalMutation({
     const row = await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", state)).unique();
     if (!row) return false;
     await ctx.db.delete(row._id);
-    return row.kind === "calendarAdd" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000;
+    return row.kind === "calendarAdd" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
   },
 });
 /** Called by calendar.finish (already scoped to the signer's business) for an added Google account. */
@@ -155,7 +156,7 @@ export const finishGoogle = internalAction({
     const ok = await ctx.runMutation(internal.calendarAccounts.takeAddState, { state, userId });
     if (!ok) throw new ConvexError("That sign-in expired or was started by someone else. Press Add a Google account again.");
     let tok;
-    try { tok = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri() }); }
+    try { tok = await tokenRequest(codeParams(code, ok.verifier)); }
     catch (e) { throw new ConvexError(msg(e)); }
     if (!tok.refresh_token) throw new ConvexError("Google didn't send a refresh token. Remove the portal from that Google account's third-party access, then add it again.");
     const email = (emailOf(tok.id_token) || "").toLowerCase();
@@ -267,7 +268,7 @@ function mergeList(old: Acct["list"], items: Array<{ id: string; name: string; w
     const o = old.find((x) => x.id === it.id);
     if (o) {
       const { busyOnly: was, ...rest } = o;
-      if (was && !it.busyOnly) delete rest.syncToken; // C-083: full details shared now: read it all again
+      if (!!was !== !!it.busyOnly) delete rest.syncToken; // C-083: what's shared changed: read it all again
       return { ...rest, name: it.name.slice(0, 120), writable: it.writable, ...(it.busyOnly ? { busyOnly: true } : {}) };
     }
     return { id: it.id, name: it.name.slice(0, 120), color: next(), on: appleOn || !!it.primary, writable: it.writable, ...(it.busyOnly ? { busyOnly: true } : {}) };
@@ -667,6 +668,7 @@ export const apply = internalMutation({
     const acct = await ctx.db.get(a.accountId);
     if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && x.on)) return;
     const calendarId = calKey(acct._id, a.calendar);
+    const busyOnly = !!acct.list.find((x) => x.id === a.calendar)?.busyOnly;
     const now = Date.now();
     for (const key of a.removedKeys ?? []) { const r = await byKey(ctx, biz, calendarId, key); if (r && r.pending !== "create" && !(r.pending && (r.pendingAt ?? 0) > now - 60_000)) await ctx.db.delete(r._id); }
     // Apple: an object read again (or removed) replaces all its rows (a series' occurrences may have changed).
@@ -688,7 +690,8 @@ export const apply = internalMutation({
       if (row) {
         if (row.pending) { if (a.run) await ctx.db.patch(row._id, seen); continue; } // the portal's edit goes first
         const named = row.title === NO_TITLE && it.title !== NO_TITLE; // C-083: the title is shared now
-        if (!named && (it.etag ? it.etag === row.etag : it.updated && it.updated <= row.gUpdated)) { if (a.run) await ctx.db.patch(row._id, seen); continue; }
+        const cut = busyOnly && hasDetails(row) && !hasDetails(it); // the calendar went back to busy times only: the old details go
+        if (!named && !cut && (it.etag ? it.etag === row.etag : it.updated && it.updated <= row.gUpdated)) { if (a.run) await ctx.db.patch(row._id, seen); continue; }
         await ctx.db.patch(row._id, { ...fields, pushError: undefined });
       } else await ctx.db.insert("calendarEvents", { kind: "google", accountId: acct._id, calendarId, googleId: it.key, ...stripUndef(fields), createdAt: now });
     }

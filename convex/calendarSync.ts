@@ -35,7 +35,7 @@ import { requireMe, requireAll, type Me } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
 import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
 import { calendarFor, extraCalendars, queueExtraPush, rowAccount } from "./calendarAccounts";
-import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
 import { portalPeople } from "./projects";
@@ -115,13 +115,15 @@ export const range = query({
       for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_date", (q) => q.eq("businessId", biz).gte("date", addDays(from, -62)).lte("date", to)).collect()) {
         if (r.kind !== "google" || r.endDate < from || r.pending === "delete") continue;
         if (r.accountId ? !extraOn.has(r.calendarId) : !ok || !on.has(r.calendarId)) continue;
-        const held = heldBack(r, busyOnly.has(r.calendarId)); // C-083: Google shares only that it's busy
+        // C-083: Google shares only that it's busy. Details saved before a calendar was cut back never show either.
+        const held = heldBack(r, busyOnly.has(r.calendarId));
+        const guests = held ? [] : r.guests, description = held ? undefined : r.description;
         events.push({
-          _id: r._id, calendarId: r.calendarId, title: held ? "Busy" : r.title, detailsHidden: held, location: r.location ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
-          guests: r.guests.map((g) => g.name || g.email), guestEmails: r.guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
+          _id: r._id, calendarId: r.calendarId, title: held ? "Busy" : r.title, detailsHidden: held, location: (held ? null : r.location) ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
+          guests: guests.map((g) => g.name || g.email), guestEmails: guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
           // Dec 19 calendar round (C-047): the event sheet's settings, and its Meet or Zoom link
-          description: r.description ?? null, reminders: r.reminders ?? null, busy: !r.free, visibility: r.visibility ?? "default", repeat: r.rrule ?? null,
-          conference: r.zoom ? { kind: "zoom", url: r.zoom.url } : r.meet ? { kind: "meet", url: r.meet } : zoomIn(r.description) ? { kind: "zoom", url: zoomIn(r.description)! } : r.conf ? { kind: r.conf, url: null } : null,
+          description: description ?? null, reminders: r.reminders ?? null, busy: !r.free, visibility: r.visibility ?? "default", repeat: r.rrule ?? null,
+          conference: held ? null : r.zoom ? { kind: "zoom", url: r.zoom.url } : r.meet ? { kind: "meet", url: r.meet } : zoomIn(r.description) ? { kind: "zoom", url: zoomIn(r.description)! } : r.conf ? { kind: r.conf, url: null } : null,
           pending: !!r.pending, pushError: r.pushError ?? null, syncedAt: r.syncedAt || null, shootId: r.shootId ?? null, projectId: r.projectId ?? null, canUndo: !!r.prev && now - r.prev.at < UNDO_MS,
         });
       }
@@ -794,8 +796,9 @@ export const setList = internalMutation({
     };
     const list = items.slice(0, 100).map((x) => {
       const o = old.get(x.id);
-      // C-083: full details shared now: read it all again (nothing changed in Google, so a sync token would bring nothing).
-      if (o?.busyOnly && !x.busyOnly) { delete o.syncToken; delete o.page; }
+      // C-083: what's shared changed (full details or busy times only): read it all again (the events themselves didn't change
+      // in Google, so a sync token would bring nothing).
+      if (o && !!o.busyOnly !== !!x.busyOnly) { delete o.syncToken; delete o.page; }
       return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
     });
     await ctx.db.patch(c._id, { list });
@@ -899,7 +902,8 @@ export const apply = internalMutation({
     const biz = bizOf(ctx);
     const c = await conn(ctx);
     if (!c) return;
-    const writableCal = calendarsOf(c).find((x) => x.id === calendarId)?.writable ?? true;
+    const cal = calendarsOf(c).find((x) => x.id === calendarId);
+    const writableCal = cal?.writable ?? true;
     const now = Date.now();
     for (const it of items) {
       const up = updatedMs(it.updated) || (it.status === "cancelled" ? now : 0); // a deletion may come with only its id
@@ -940,7 +944,8 @@ export const apply = internalMutation({
       };
       if (row) {
         const named = row.title === NO_TITLE && g.title !== NO_TITLE && !row.pending; // C-083: the title is shared now
-        if (up <= row.gUpdated && !named) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
+        const cut = !!cal?.busyOnly && hasDetails(row) && !hasDetails(g) && !row.pending; // it went back to busy times only: the old details go
+        if (up <= row.gUpdated && !named && !cut) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
         if (row.pending && (row.pendingAt ?? 0) >= up) { await ctx.db.patch(row._id, { ...seen }); continue; } // the portal's later edit wins (its write is on its way)
         // Review fix M2: Google changed it after a portal edit that hasn't reached Google yet. Google wins only where it
         // changed the same things; otherwise its other changes are taken and the portal's edit is written again.
@@ -958,7 +963,7 @@ export const apply = internalMutation({
           }
         }
       }
-      if (row) await ctx.db.patch(row._id, { ...g, ...meta, pending: undefined, pendingAt: undefined, prev: undefined, guestsDirty: undefined, extrasDirty: undefined, confDirty: undefined, pushError: undefined, base: undefined });
+      if (row) await ctx.db.patch(row._id, { ...g, ...meta, ...(cal?.busyOnly ? { zoom: undefined, conf: undefined } : {}), pending: undefined, pendingAt: undefined, prev: undefined, guestsDirty: undefined, extrasDirty: undefined, confDirty: undefined, pushError: undefined, base: undefined });
       else await ctx.db.insert("calendarEvents", { kind: "google", calendarId, googleId: it.id, ...g, ...meta, createdAt: now });
     }
   },
