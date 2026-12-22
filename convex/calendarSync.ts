@@ -69,9 +69,11 @@ const byGoogle = (ctx: Ctx, biz: Biz, calendarId: string, googleId: string) =>
 /** The calendar list, with the picked calendar on it even before the first pull. */
 export function calendarsOf(c: Doc<"calendars">) {
   const list = c.list ?? [];
-  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false }, ...list];
+  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false, removed: false }, ...list];
   return list;
 }
+/** The ones not removed (calendarAccounts.setRemoved): all anyone is shown or can use. */
+export const listedOf = (c: Doc<"calendars">) => calendarsOf(c).filter((x) => !x.removed);
 function state(c: Doc<"calendars"> | null): "none" | "disconnected" | "ok" {
   if (!c) return "none";
   return c.disconnectedAt ? "disconnected" : "ok";
@@ -105,7 +107,7 @@ export const range = query({
     if (to > addDays(from, 100)) to = addDays(from, 100);
     const c = await conn(ctx);
     const ok = !!c && !c.disconnectedAt;
-    const cals = c ? calendarsOf(c) : [];
+    const cals = c ? listedOf(c) : [];
     const on = new Set(cals.filter((x) => x.on).map((x) => x.id));
     const busyOnly = new Set(cals.filter((x) => x.busyOnly).map((x) => x.id)); // C-083
     const now = Date.now();
@@ -231,9 +233,9 @@ export const setShown = mutation({
     const c = await conn(ctx);
     if (!c) throw new ConvexError("Connect Google Calendar first.");
     const list = calendarsOf(c);
-    if (!list.some((x) => x.id === calendarId)) throw new ConvexError("That calendar isn't on your Google account any more.");
+    if (!list.some((x) => x.id === calendarId && !x.removed)) throw new ConvexError("That calendar isn't on your Google account any more.");
     const picked = calendarId === c.calendarId;
-    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(!on && !picked ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
+    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
     if (on) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
     // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it). Deleted in batches.
     else if (!picked) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
@@ -386,7 +388,7 @@ export const create = mutation({
     const c = await writable(ctx);
     const calendarId = a.calendarId || c.calendarId;
     if (!calendarId) throw new ConvexError("Pick the calendar for new events in Settings › Calendar first.");
-    const cal = calendarsOf(c).find((x) => x.id === calendarId);
+    const cal = listedOf(c).find((x) => x.id === calendarId);
     if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
     const e = await cleanEvent(ctx, a);
     const x = defined(await cleanExtras(ctx, a));
@@ -684,6 +686,7 @@ export const pull = internalAction({
     const run: string | null = await ctx.runMutation(internal.calendarSync.lock, {});
     if (!run) return "busy";
     let result = "ok";
+    const began = Date.now();
     try {
       const call = await google(ctx);
       // Review fix M2: writes that didn't reach Google (or failed) go first, so a Google change read below meets them there.
@@ -693,7 +696,7 @@ export const pull = internalAction({
       if (lr.status !== 200) throw new Error(`calendar list ${lr.status}`);
       const items = (lr.json?.items ?? []).map(listItem);
       const toPull: ToPull[] = await ctx.runMutation(internal.calendarSync.setList, { items });
-      for (const cal of toPull) if ((await pullCalendar(ctx, call, cal)) === "partial") result = "partial";
+      for (const cal of toPull) if ((await pullCalendar(ctx, call, cal, began)) === "partial") result = "partial";
       const dates: { n: number; error: string | null } = await ctx.runAction(internal.calendarSync.pushDates, {});
       // Review fix H3: an edit-date error pushDates just recorded stays (it's still true).
       if (!dates.error) await ctx.runMutation(internal.calendar.patchConnection, { clearError: true });
@@ -709,7 +712,7 @@ export const pull = internalAction({
   },
 });
 
-async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull): Promise<"ok" | "partial" | "gone"> {
+async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull, began: number): Promise<"ok" | "partial" | "gone"> {
   let tok = cal.syncToken;
   let saved = cal.page;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -727,7 +730,7 @@ async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull
       // 410: the sync token expired; 400 on a saved page: Google forgot it. Either way: read it in full again.
       if (r.status === 410 || (r.status === 400 && page && saved)) {
         tok = undefined; saved = undefined; restart = true;
-        await ctx.runMutation(internal.calendarSync.saveToken, { calendarId: cal.id });
+        await ctx.runMutation(internal.calendarSync.saveToken, { calendarId: cal.id, began });
         break;
       }
       if (r.status === 404) { await ctx.runMutation(internal.calendarSync.calendarGone, { calendarId: cal.id }); return "gone"; }
@@ -737,12 +740,12 @@ async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull
       page = r.json?.nextPageToken;
       if (page) continue;
       if (full) await ctx.runMutation(internal.calendarSync.sweep, { calendarId: cal.id, run });
-      await ctx.runMutation(internal.calendarSync.saveToken, { calendarId: cal.id, syncToken: r.json?.nextSyncToken });
+      await ctx.runMutation(internal.calendarSync.saveToken, { calendarId: cal.id, syncToken: r.json?.nextSyncToken, began });
       return "ok";
     }
     if (!restart) {
       // Review fix M6: the page cap: the next pull carries on from this page (same query, same run), and says "partial".
-      await ctx.runMutation(internal.calendarSync.savePage, { calendarId: cal.id, page: { token: page!, run, ...(timeMin ? { timeMin, timeMax } : {}) } });
+      await ctx.runMutation(internal.calendarSync.savePage, { calendarId: cal.id, page: { token: page!, run, ...(timeMin ? { timeMin, timeMax } : {}) }, began });
       return "partial";
     }
   }
@@ -812,30 +815,38 @@ export const setList = internalMutation({
       // C-083: what's shared changed (full details or busy times only): read it all again (the events themselves didn't change
       // in Google, so a sync token would bring nothing).
       if (o && !!o.busyOnly !== !!x.busyOnly) { delete o.syncToken; delete o.page; }
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
     });
+    // Dec 22: a removed one stays removed even while Google leaves it off the list (it would come back as a new calendar).
+    for (const o of c.list ?? []) if (o.removed && !list.some((x) => x.id === o.id)) list.push(o as (typeof list)[number]);
     await ctx.db.patch(c._id, { list });
     // A calendar gone from the account: its events go too (in batches).
     for (const o of c.list ?? []) if (!list.some((x) => x.id === o.id)) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "gone", calendarId: o.id, before: Date.now() });
     return list.filter((x) => x.on || x.id === c.calendarId).map((x) => ({ id: x.id, ...(x.syncToken ? { syncToken: x.syncToken } : {}), ...(x.page ? { page: x.page } : {}) }));
   },
 });
+/** Dec 22 (review M1, M2): a read that began before its calendar was hidden, removed, or shown again: its events may have
+ *  been deleted since, so it saves nothing and the next pull reads the calendar in full. */
+function stale(c: Doc<"calendars">, calendarId: string, began?: number) {
+  const x = calendarsOf(c).find((y) => y.id === calendarId);
+  return !!x && calendarId !== c.calendarId && (!x.on || (began !== undefined && (x.shownAt ?? 0) >= began));
+}
 /** A finished read: its sync token (none: read it in full next time). Either way the saved page is done with. */
 export const saveToken = internalMutation({
-  args: { calendarId: v.string(), syncToken: v.optional(v.string()) },
-  handler: async (ctx, { calendarId, syncToken }) => {
+  args: { calendarId: v.string(), syncToken: v.optional(v.string()), began: v.optional(v.number()) },
+  handler: async (ctx, { calendarId, syncToken, began }) => {
     bizOf(ctx);
     const c = await conn(ctx);
-    if (!c?.list) return;
+    if (!c?.list || stale(c, calendarId, began)) return;
     await ctx.db.patch(c._id, { list: c.list.map((x) => (x.id === calendarId ? { ...x, syncToken, page: undefined, ...(syncToken ? { syncedAt: Date.now() } : {}) } : x)) });
   },
 });
 export const savePage = internalMutation({
-  args: { calendarId: v.string(), page: v.object({ token: v.string(), run: v.number(), timeMin: v.optional(v.string()), timeMax: v.optional(v.string()) }) },
-  handler: async (ctx, { calendarId, page }) => {
+  args: { calendarId: v.string(), page: v.object({ token: v.string(), run: v.number(), timeMin: v.optional(v.string()), timeMax: v.optional(v.string()) }), began: v.optional(v.number()) },
+  handler: async (ctx, { calendarId, page, began }) => {
     bizOf(ctx);
     const c = await conn(ctx);
-    if (!c?.list) return;
+    if (!c?.list || stale(c, calendarId, began)) return;
     await ctx.db.patch(c._id, { list: c.list.map((x) => (x.id === calendarId ? { ...x, page } : x)) });
   },
 });
@@ -871,10 +882,12 @@ export const purge = internalMutation({
   args: { why: v.union(v.literal("all"), v.literal("hidden"), v.literal("gone")), before: v.number(), calendarId: v.optional(v.string()), cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, a) => {
     const biz = bizOf(ctx);
+    let removed = false; // Dec 22: a removed calendar keeps nothing, a write stuck for over a day included
     if (a.why !== "all") {
       const c = await conn(ctx);
       const x = c ? calendarsOf(c).find((y) => y.id === a.calendarId) : undefined;
-      if (c && (a.calendarId === c.calendarId || (x && (x.on || x.syncToken || x.page)))) return 0;
+      if (c && (a.calendarId === c.calendarId || (x && !x.removed && (x.on || x.syncToken || x.page)))) return 0;
+      removed = !!x?.removed;
     }
     const q = a.calendarId !== undefined
       ? ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", a.calendarId!))
@@ -882,7 +895,7 @@ export const purge = internalMutation({
     const page = await q.paginate({ cursor: a.cursor ?? null, numItems: BATCH });
     let n = 0;
     for (const r of page.page) {
-      if (r.accountId || r.createdAt >= a.before || (a.why !== "all" && (r.kind !== "google" || r.pending))) continue; // C-058: added accounts' events aren't the main account's
+      if (r.accountId || r.createdAt >= a.before || (a.why !== "all" && (r.kind !== "google" || (r.pending && !removed)))) continue; // C-058: added accounts' events aren't the main account's
       await ctx.db.delete(r._id);
       n++;
     }
@@ -915,6 +928,7 @@ export const apply = internalMutation({
     const biz = bizOf(ctx);
     const c = await conn(ctx);
     if (!c) return;
+    if (stale(c, calendarId)) return; // hidden or removed while it was being read
     const cal = calendarsOf(c).find((x) => x.id === calendarId);
     const writableCal = cal?.writable ?? true;
     const now = Date.now();
