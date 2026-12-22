@@ -263,6 +263,13 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
+  "meetings.list": { pages: ["owner"], args: () => ({}) },
+  "meetings.search": { pages: ["owner"], args: () => "skip" },
+  "meetings.get": { pages: ["owner"], args: () => "skip" },
+  "meetings.linked": { pages: ["owner"], args: () => "skip" },
+  "meetings.choices": { pages: ["owner"], args: () => "skip" },
+  "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
   "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
   "posts.get": { pages: ["owner"], args: () => "skip" },
   "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)

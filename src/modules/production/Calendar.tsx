@@ -144,7 +144,9 @@ export default function CalendarPage() {
     if (isView(v)) setView(v);
     if (q.get("new") === "1" && d === undefined) return; // wait until we know whether events can be added
     if (q.get("new") === "1" && canAdd) setForm({ init: {} });
-    if (q.has("view") || q.has("new")) history.replaceState(null, "", location.pathname);
+    const day = q.get("day"); // a meeting's "when" opens its day
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) { setAnchor(day); setPicked(day); }
+    if (q.has("view") || q.has("new") || q.has("day")) history.replaceState(null, "", location.pathname);
   }, [search, d === undefined, canAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -836,10 +838,20 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
   const cancelShoot = useMutation(api.shoots.cancel);
   const [ask, confirmNode] = useConfirm();
   const [toast, show] = useToast();
+  const { perms } = usePerms();
   const ref = useRef<HTMLDivElement>(null);
   const ev = item.kind === "event" ? d?.events.find((e) => e._id === item.ref.eventId) : null;
   const shoot = item.kind === "shoot" ? d?.shoots.find((s) => s._id === item.ref.shootId) : null;
   const picked = d?.conn.calendars.find((c) => c.picked)?.name ?? null;
+  // WP Meetings (M2): the event's own meeting page, or a new one with its title, time and people.
+  const meeting = useQuery(api.meetings.forEvent, ev && perms.meetings ? { eventId: ev._id } : "skip");
+  const startMeeting = useMutation(api.meetings.startFrom);
+  const [starting, setStarting] = useState(false);
+  const notes = async () => {
+    if (!ev || starting) return;
+    setStarting(true);
+    try { const id = meeting?.meetingId ?? (await startMeeting({ eventId: ev._id })); onClose(); navigate(`/work/meetings?meeting=${id}`); } catch (e) { show(errText(e)); setStarting(false); }
+  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !pickerOpen()) { e.stopPropagation(); onClose(); } };
     const click = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".dialog")) { swallowNextClick(); onClose(); } }; // Nov 17: the closing tap opens nothing
@@ -887,6 +899,7 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
           : <ButtonLink size="sm" variant="primary" to={`/projects/${item.ref.projectId}`} iconEnd={false}>Open project</ButtonLink>)}
         {item.kind === "date" && <ButtonLink size="sm" variant="primary" to={`/projects/${item.ref.projectId}`} iconEnd={false}>Open project</ButtonLink>}
         {(item.kind === "shoot" || (item.kind === "event" && !ev?.readOnly)) && <Button size="sm" onClick={onEdit}>Edit</Button>}
+        {meeting && <Button size="sm" icon="users" loading={starting} onClick={() => void notes()}>{meeting.meetingId ? "Open meeting notes" : "Start meeting notes"}</Button>}
       </div>
       {item.kind !== "date" && (
         <div className="cal-popfoot">
@@ -952,8 +965,7 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Dat
   const [busyFree, setBusyFree] = useState(ev ? (ev.busy ?? true) : (init?.busy ?? true));
   const [visibility, setVisibility] = useState<string>(ev?.visibility ?? init?.visibility ?? "default");
   const [reminder, setReminder] = useState<number>(ev ? (ev.reminders ? (ev.reminders.length ? ev.reminders[0] : -1) : 10) : (init?.reminder ?? 10));
-  const zoom = useQuery(api.zoom.settings, {});
-  const zoomOn = !!zoom?.connection && !zoom.connection.disconnected;
+  const zoomOn = !!data?.zoomOn; // not zoom.settings: that's the owner's alone, and a team member makes events too
   const acct = (id: string | null | undefined) => (id ? data?.extra.find((a) => a.calendars.some((c) => c.id === id)) : undefined);
   const kind = acct(ev ? ev.calendarId : calendarId)?.provider ?? "main";
   const confs = kind === "apple" ? [] : kind === "google" ? ["meet"] : ["meet", ...(zoomOn && repeat === REPEATS[0] ? ["zoom"] : [])];
