@@ -85,6 +85,11 @@ describe("the bot check", () => {
     process.env.TURNSTILE_SECRET = "";
     expect((await t.query(api.signup.page, {})).siteKey).toBeNull();
     await expect(t.action(api.signup.request, { ...SAM, bot: good("request") })).rejects.toThrow(/person/);
+    // With neither, only the preview has Cloudflare's test pair; the live site, the demo and a site with no address stay closed.
+    process.env.TURNSTILE_SITE_KEY = "";
+    expect(isTestSecret(turnstileKeys()!.secret)).toBe(true);
+    for (const site of ["https://app.wranglerportal.com", "https://demo.wranglerportal.com", ""]) { process.env.SITE_URL = site; expect(turnstileKeys()).toBeNull(); }
+    process.env.SITE_URL = "https://preview.wranglerportal.com"; process.env.TURNSTILE_SITE_KEY = "site-key";
     process.env.TURNSTILE_SECRET = "1x0000000000000000000000000000000AA";
     expect(isTestSecret(process.env.TURNSTILE_SECRET)).toBe(true);
     expect(turnstileKeys()).toBeTruthy();

@@ -8,8 +8,12 @@ export const NOT_A_PERSON = "We couldn't check that you're a person. Try again."
 /** Cloudflare's own test secrets (they start 1x, 2x or 3x and pass or fail everything): for the preview and the tests only. */
 export const isTestSecret = (secret: string) => /^[123]x0{10}/.test(secret);
 
+/** Cloudflare's public test pair, which passes everyone: the preview's, until it has keys of its own (nobody pastes any). */
+const PREVIEW = "https://preview.wranglerportal.com", PREVIEW_KEYS = { siteKey: "1x00000000000000000000AA", secret: "1x0000000000000000000000000000000AA" };
+
 export function turnstileKeys(): { siteKey: string; secret: string } | null {
   const siteKey = (process.env.TURNSTILE_SITE_KEY ?? "").trim(), secret = (process.env.TURNSTILE_SECRET ?? "").trim();
+  if (!siteKey && !secret && SITE() === PREVIEW) return PREVIEW_KEYS;
   if (!siteKey || !secret || (isTestSecret(secret) && SITE() === SITE_DEFAULT)) return null; // a test secret on the live site is no check at all
   return { siteKey, secret };
 }
