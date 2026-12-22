@@ -70,7 +70,7 @@ test("QS-3 who it's for", async () => {
     if (client) await w.heston.mutation(api.proposals.saveAnswers, { proposalId: id, answers: { client } });
     return id;
   };
-  const save = (id: string, client: unknown, more = {}) => docs.mutation(api.proposals.saveAnswers, { proposalId: id, answers: { ...rest, client, ...more } });
+  const save = (id: string, client: unknown) => docs.mutation(api.proposals.saveAnswers, { proposalId: id, answers: { ...rest, client } });
   const answer = async (id: string) => (await w.heston.query(api.proposals.get, { proposalId: id })).answers;
   const none = { mode: "none", company: "", name: "", email: "" };
   // The owner picked Harbor in the page: it can't be changed, and the teammate finishes it for Harbor.
@@ -81,16 +81,17 @@ test("QS-3 who it's for", async () => {
   expect((await w.heston.query(api.proposals.get, { proposalId: a })).client.name).toBe("Harbor Coffee");
   // Nobody picked: theirs doesn't count, however it's sent; "No client yet" does.
   const b = await start({ mode: "existing", company: "", name: "", email: "" }); // the owner opened the list and left it
-  await save(b, harbor, { __for: { clientId: w.harbor } });
+  await save(b, harbor);
   expect(await answer(b)).toMatchObject({ client: { company: "" } });
-  expect((await answer(b)).__for).toEqual({});
   await expect(docs.mutation(api.proposals.finish, { proposalId: b, how: "self" })).rejects.toThrow();
   await save(b, none);
   await docs.mutation(api.proposals.finish, { proposalId: b, how: "self" });
   expect((await w.heston.query(api.proposals.get, { proposalId: b })).client).toBeNull();
-  // An answer that was there before the pick was recorded (or got in another way) is still refused.
+  // An answer that got in another way is refused, and the owner's page saving it back unchanged doesn't make it a pick.
   const c = await start();
   await w.t.run((ctx) => ctx.db.patch(c, { answers: { ...rest, client: harbor } }));
+  await expect(docs.mutation(api.proposals.finish, { proposalId: c, how: "self" })).rejects.toThrow(/Not allowed. Someone with Clients and leads/);
+  await w.heston.mutation(api.proposals.saveAnswers, { proposalId: c, answers: { ...rest, days: 2, client: harbor } });
   await expect(docs.mutation(api.proposals.finish, { proposalId: c, how: "self" })).rejects.toThrow(/Not allowed. Someone with Clients and leads/);
   // A new lead the owner typed is made by someone who may.
   const d = await start({ mode: "new", saveAs: "lead", company: "New Co", name: "Ann", email: "ann@x.example" });
@@ -98,4 +99,38 @@ test("QS-3 who it's for", async () => {
   await expect(docs.mutation(api.proposals.finish, { proposalId: d, how: "self" })).rejects.toThrow(/Not allowed. This adds a new client or lead/);
   await w.heston.mutation(api.proposals.finish, { proposalId: d, how: "self" });
   expect((await w.heston.query(api.proposals.get, { proposalId: d })).deal).toBeTruthy();
+});
+
+test("QS-4 the pick follows the last person who may pick", async () => {
+  const w = await world();
+  const docs = await member(w, "pat", ["docs"]), both = await member(w, "kim", ["docs", "clients"]);
+  const other = await w.t.run((ctx) => ctx.db.insert("clients", { businessId: w.A, name: "Other Co", createdAt: 0 }));
+  const rest = { title: "Film", type: "Brand film", scope: "One day.", days: 1, colors: ["#1F4E79"], __lines: [] };
+  const harbor = { mode: "existing", clientId: w.harbor, company: "Harbor Coffee", name: "Maya Brooks", email: "maya@x.example" };
+  const row = (id: Id<"proposals">) => w.t.run((ctx) => ctx.db.get(id));
+  const kit = () => w.t.run(async (ctx) => (await ctx.db.get(w.harbor))!.brandKit ?? null);
+  // Moved to another client after it was finished: a teammate's edit can't take it back.
+  const a = await w.heston.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
+  await both.mutation(api.proposals.saveAnswers, { proposalId: a, answers: { ...rest, colors: [], client: harbor } }); // Clients without the rates can pick
+  expect((await row(a))!.clientId).toBe(w.harbor);
+  await docs.mutation(api.proposals.finish, { proposalId: a, how: "self" });
+  await w.t.run((ctx) => ctx.db.patch(a, { clientId: other })); // what Move does
+  const now = (await w.heston.query(api.proposals.get, { proposalId: a })).answers;
+  await w.heston.mutation(api.proposals.saveAnswers, { proposalId: a, answers: { ...now, days: 3 } });
+  await docs.mutation(api.proposals.saveAnswers, { proposalId: a, answers: { ...now, scope: "Two days." } });
+  await expect(docs.mutation(api.proposals.finish, { proposalId: a, how: "self" })).rejects.toThrow(/Not allowed/);
+  expect((await row(a))!.clientId).toBe(other);
+  // Started from Harbor's page, then changed: it's for whoever was picked, and Harbor's brand kit isn't touched.
+  const before = await kit();
+  const change = async (client: unknown) => {
+    const id = await w.heston.mutation(api.proposals.startQuestionnaire, { clientId: w.harbor }) as Id<"proposals">;
+    await w.heston.mutation(api.proposals.saveAnswers, { proposalId: id, answers: { ...rest, client } });
+    await w.heston.mutation(api.proposals.finish, { proposalId: id, how: "self" });
+    return (await w.heston.query(api.proposals.get, { proposalId: id }));
+  };
+  expect((await change({ mode: "none", company: "", name: "", email: "" })).client).toBeNull();
+  expect((await change({ mode: "new", saveAs: "company", company: "New Co", name: "Ann", email: "ann@x.example" })).client.name).toBe("New Co");
+  const lead = await change({ mode: "new", saveAs: "lead", company: "Lead Co", name: "Bo", email: "bo@x.example" });
+  expect(lead).toMatchObject({ client: null, deal: { stage: "lead" } });
+  expect(await kit()).toEqual(before);
 });

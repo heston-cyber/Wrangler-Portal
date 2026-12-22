@@ -129,7 +129,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   const set = (id: string, v: unknown) => { setA({ ...a, [id]: v }); setDirty(true); setErr(null); };
   const setLines = (lines: PLine[]) => { setA({ ...a, __lines: lines }); setDirty(true); };
   const go = (n: number) => { setStep(n); setDirty(true); setErr(null); top.current?.scrollIntoView({ block: "start" }); };
-  const useSuggested = () => { const { __hand: _h, ...rest } = a; setA({ ...rest, __lines: mergeLines([], sugg) }); setDirty(true); };
+  const useSuggested = () => { setA({ ...a, __hand: false, __lines: mergeLines([], sugg) }); setDirty(true); };
   // Without Clients and leads an unanswered client goes on as "No client yet"; without the rates there are no levels to pick.
   const noClient = (x: Question) => x.bind === "client" && !who && !namesSomeone(a[x.id] as ClientAnswer | undefined) && (a[x.id] as ClientAnswer | undefined)?.mode !== "none";
   const missing = (s: Step) => s.questions.filter((x) => (x.required && isEmpty(a[x.id]) && !(x.bind === "pricing.level" && !r)) || noClient(x));

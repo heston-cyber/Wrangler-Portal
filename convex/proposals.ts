@@ -645,15 +645,21 @@ export const saveAnswers = mutation({
     if (!OPEN.has(p.status)) throw new ConvexError("This proposal has been sent; its answers can't change.");
     if (!a.answers || typeof a.answers !== "object" || Array.isArray(a.answers) || JSON.stringify(a.answers).length > MAX_ANSWERS) throw new ConvexError("Those answers are too long.");
     const was = (p.answers ?? {}) as Answers, lines = cleanLines((a.answers as Answers).__lines);
-    const { __hand: hand, __for: _f, ...answers }: Answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, was.__lines) };
-    // Dec 22: who it's for is picked with Clients and leads. Without it the answer stays as it was; an empty one can become "No client yet".
-    const q = clientQuestion(questionnaireOf(b))?.id, picks = !me.team || me.team.perms.clients;
-    if (q && !picks && (namesSomeone(was[q] as ClientAnswer | undefined) || (answers[q] as ClientAnswer | undefined)?.mode !== "none")) { if (was[q] === undefined) delete answers[q]; else answers[q] = was[q]; }
-    const c = q ? answers[q] as ClientAnswer | undefined : undefined;
-    const picked = !picks ? was.__for : c?.mode === "existing" ? { ...(c.clientId ? { clientId: c.clientId } : {}), ...(c.dealId ? { dealId: c.dealId } : {}) } : undefined;
-    if (picked) answers.__for = picked;
-    if (seesRates(me) ? hand === true : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? [])) answers.__hand = true;
-    await ctx.db.patch(p._id, { answers, ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
+    const { __hand: hand, ...answers }: Answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, was.__lines) };
+    // Dec 22: who it's for is picked with Clients and leads. Without it the answer stays as it was; an empty one can become
+    // "No client yet". A new pick goes on the proposal right away, so a teammate can finish it for them (only what the
+    // proposal is on counts there, never the answer, which a Move leaves behind).
+    const q = clientQuestion(questionnaireOf(b))?.id, c0 = (q ? was[q] : undefined) as ClientAnswer | undefined, c = (q ? answers[q] : undefined) as ClientAnswer | undefined;
+    let on: { clientId?: Id<"clients">; dealId?: Id<"deals"> } | null = null;
+    if (q && me.team && !me.team.perms.clients) { if (namesSomeone(c0) || c?.mode !== "none") { if (c0 === undefined) delete answers[q]; else answers[q] = c0; } }
+    else if (c && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
+      const clientId = c.mode === "existing" && c.clientId ? ctx.db.normalizeId("clients", c.clientId) : null, dealId = c.mode === "existing" && c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
+      const found = !!(clientId && (await ctx.db.get(clientId))) || !!(dealId && (await ctx.db.get(dealId)));
+      if (found || p.filling) on = { clientId: found && clientId ? clientId : undefined, dealId: found && dealId ? dealId : undefined };
+    }
+    const byHand = seesRates(me) ? hand !== false && was.__hand : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? []);
+    if (byHand && lines.length) answers.__hand = true;
+    await ctx.db.patch(p._id, { answers, ...(on ?? {}), ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
     return null;
   },
 });
@@ -708,11 +714,13 @@ export const fileUrls = query({
 
 /** The client the answers name: an existing company or lead, or a new one saved as the owner chose in step 1
  *  (a new lead card, or a new company with its person). Dec 22: making one, or picking one the proposal isn't already for,
- *  needs the Clients switch; with Docs alone a proposal can be for "No client yet", or for whoever was `picked` by someone with it. */
-async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">, picked: Answers["__for"]): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
+ *  needs the Clients switch; with Docs alone a proposal can be for "No client yet", or for whoever it's already on. */
+async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
   if (!c) throw new ConvexError("Answer Client first: who it's for.");
   if (c.mode === "none") return { name: "", email: "", company: "" }; // D149: no client yet; who it goes to is picked in the Send dialog
+  const picks = !me.team || me.team.perms.clients;
   const email = (c.email ?? "").trim().toLowerCase();
+  if (!picks && !(email && (c.name ?? "").trim())) throw new ConvexError("The client isn't filled in. Someone with Clients and leads has to do that first.");
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email) || email.length > 254) throw new ConvexError("Add the client's email (step 1).");
   if (!(c.name ?? "").trim()) throw new ConvexError("Add the client's name (step 1).");
   const out = { name: c.name.trim().slice(0, 120), email, company: (c.company ?? "").trim().slice(0, 120) };
@@ -721,11 +729,10 @@ async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefin
     const dealId = c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
     if (clientId && !(await ctx.db.get(clientId))) throw new ConvexError("That company isn't here.");
     if (dealId && !(await ctx.db.get(dealId))) throw new ConvexError("That lead isn't here.");
-    const known = (!clientId || clientId === p.clientId || clientId === picked?.clientId) && (!dealId || dealId === p.dealId || dealId === picked?.dealId);
-    if (!known && me.team && !me.team.perms.clients) throw new ConvexError("Not allowed. Someone with Clients and leads has to pick who it's for.");
+    if (!picks && ((clientId && clientId !== p.clientId) || (dealId && dealId !== p.dealId))) throw new ConvexError("Not allowed. Someone with Clients and leads has to pick who it's for.");
     return { ...out, ...(clientId ? { clientId } : {}), ...(dealId ? { dealId } : {}) };
   }
-  if (me.team && !me.team.perms.clients) throw new ConvexError("Not allowed. This adds a new client or lead, so someone with Clients and leads has to finish it.");
+  if (!picks) throw new ConvexError("Not allowed. This adds a new client or lead, so someone with Clients and leads has to finish it.");
   const now = Date.now();
   if (c.saveAs === "company") {
     if (!out.company) throw new ConvexError("Add the company name (step 1).");
@@ -786,7 +793,7 @@ export const finish = mutation({
     let cAns = bound(qn, ans, "client") as ClientAnswer | undefined;
     // Review fix: finishing again (Edit answers) reuses the lead or company the first finish made.
     if (cAns?.mode === "new" && (p.dealId || p.clientId)) cAns = { ...cAns, mode: "existing", ...(p.clientId ? { clientId: p.clientId } : {}), ...(p.dealId ? { dealId: p.dealId } : {}) };
-    const who = await resolveClient(ctx, me, cAns, title, p, ans.__for);
+    const who = await resolveClient(ctx, me, cAns, title, p);
     const clientQ = clientQuestion(qn);
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
     const clientId = who.clientId ?? p.clientId;

@@ -96,7 +96,7 @@ test("QP-4 priced by hand", async () => {
   expect(box.textContent).toContain("A teammate priced these by hand");
   await press("Replace them with suggested prices");
   await settle();
-  expect(saved.at(-1)!.answers.__hand).toBeUndefined();
+  expect(saved.at(-1)!.answers.__hand).toBe(false);
   expect(saved.at(-1)!.answers.__lines).toEqual([expect.objectContaining({ auto: "shoot", unitCents: 640_000 })]);
 });
 
