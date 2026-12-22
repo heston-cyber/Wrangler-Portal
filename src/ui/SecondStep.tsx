@@ -134,9 +134,9 @@ export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other, guard }: 
   return (
     <form className="second-step" onSubmit={(e) => { e.preventDefault(); if (!busy) void go(); }}>
       {!made ? <p className="wp-small">An authenticator app shows a new 6-digit code every 30 seconds. Apple's Passwords app, Google Authenticator and 1Password all do. Have yours ready.</p> : <>
-        <p className="wp-small">Scan this with your authenticator app, then enter the code it shows. On this phone already? <a href={made.link}>Open it in your app</a>.</p>
+        <p className="wp-small">Scan this with your authenticator app, then enter the code it shows.{/iPhone|iPad|phone/.test(deviceName()) && <> Is the app on this {deviceName()}? <a className="wp-link" href={made.link}>Open it there</a>.</>}</p>
         <Square text={made.link} />
-        <p className="wp-small secondary keyline">Can't scan it? Type this key: <code>{made.key.replace(/(.{4})(?=.)/g, "$1 ")}</code> <button type="button" className="wp-link" onClick={() => void navigator.clipboard?.writeText(made.key).then(() => setCopied(true), () => undefined)}>{copied ? "Copied" : "Copy"}</button></p>
+        <p className="wp-small secondary ts-key">Can't scan it? Type this key: <code>{made.key.replace(/(.{4})(?=.)/g, "$1 ")}</code> <button type="button" className="wp-link" onClick={() => void navigator.clipboard?.writeText(made.key).then(() => setCopied(true), () => undefined)}>{copied ? "Copied" : "Copy"}</button></p>
         <CodeBoxes value={code} onChange={setCode} /></>}
       {error && <p className="error" role="alert">{error}</p>}
       {other && !made && <div className="ways"><button type="button" className="wp-link" disabled={busy} onClick={other.go}>{other.label}</button></div>}

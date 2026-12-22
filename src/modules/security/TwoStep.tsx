@@ -54,13 +54,13 @@ function Rows({ show }: { show: (m: string) => void }) {
   const passkey = () => run(async () => { await stepUp(addKey); show(`This ${deviceName()} can confirm it's you now.`); });
   return (
     <>
+      <p className="wp-small secondary team-pad">{st.on ? "After your password, WP asks for one of these: once on each device, then again before big changes." : ways ? "Almost there: save your recovery codes to turn it on." : `${st.required && !need ? `You'll need it from ${day(st.required.from)}. ` : ""}After your password, WP asks for your phone too, so a stolen password isn't enough.`}</p>
       <ListRow lead={{ icon: "lock" }} title="Two-step sign-in" chip={<StatusChip tone={st.on ? "success" : "neutral"}>{st.on ? "On" : "Off"}</StatusChip>}
-        meta={st.on ? "After your password, WP asks for one of these." : ways ? "Almost there. Save your recovery codes to turn it on." : st.required && !need ? `You'll need it from ${day(st.required.from)}. After your password, WP asks for your phone too.` : "After your password, WP asks for your phone too, so a stolen password isn't enough."}
         action={st.on ? (need ? undefined : <Button size="sm" disabled={busy} onClick={() => void sure("Turn off two-step sign-in?", "Your password alone will open your account again. Your recovery codes stop working.", "Turn off", () => turnOff({}), "Two-step sign-in is off.")}>Turn off</Button>)
           : ways ? <Button size="sm" variant="primary" loading={busy} onClick={() => void makeCodes()}>Save my codes</Button> : <Button size="sm" variant="primary" onClick={() => setOpen("on")}>Turn on</Button>} />
       {ways > 0 && <>
         <ListRow lead={{ icon: "phone" }} title="Authenticator app" meta={st.app ? `Added ${day(st.app.at)}` : "Shows a new code every 30 seconds."}
-          action={st.app ? <span className="ts-acts"><Button size="sm" variant="ghost" onClick={() => setOpen("app")}>Change</Button><Button size="sm" disabled={busy} onClick={() => void sure("Take your authenticator app off?", "Its codes stop working, and your other devices are asked again.", "Take off", () => removeApp({}), "Your authenticator app is off.")}>Take off</Button></span> : <Button size="sm" onClick={() => setOpen("app")}>Add</Button>} />
+          action={<Button size="sm" onClick={() => setOpen("app")}>{st.app ? "Change" : "Add"}</Button>} />
         {st.passkeys.map((k) => <ListRow key={k.id} lead={{ icon: "check-circle" }} title={`Passkey on your ${k.device}`} meta={`Added ${day(k.at)}`} action={<Button size="sm" disabled={busy} onClick={() => void sure(`Take the passkey on your ${k.device} off?`, "It stops working here, and your other devices are asked again.", "Take off", () => removeKey({ id: k.id }), "That passkey is off.")}>Take off</Button>} />)}
         {canPasskey() && <ListRow lead={{ icon: "plus" }} title={`Add a passkey on this ${deviceName()}`} meta="Face ID, Touch ID or this device's own lock." action={<Button size="sm" disabled={busy} onClick={() => void passkey()}>Add</Button>} />}
         {st.codes && <ListRow lead={{ icon: "document" }} title="Recovery codes" meta={`${st.codes.left} of 10 left. Made ${day(st.codes.at)}.`} chip={st.codes.left < 3 ? <StatusChip tone="warning">{st.codes.left ? "Running out" : "None left"}</StatusChip> : undefined}
@@ -68,7 +68,8 @@ function Rows({ show }: { show: (m: string) => void }) {
       </>}
       {open === "on" && <TurnOn email={st.email} proved={step.proved} onClose={() => setOpen(null)} />}
       {open === "app" && <Modal onClose={() => setOpen(null)} label="Authenticator app" width={520}><div className="crm-dialog team-dialog"><DialogHeader eyebrow="Security" title={st.app ? "Change your authenticator app" : "Add an authenticator app"} body={st.app ? "The one you have now stops working once the new one's code is in." : undefined} onClose={() => setOpen(null)} />
-        <AppSetUp guard={stepUp} onDone={async () => { setOpen(null); show("Your authenticator app is set up."); }} onCancel={() => setOpen(null)} /></div></Modal>}
+        <AppSetUp guard={stepUp} onDone={async () => { setOpen(null); show("Your authenticator app is set up."); }} onCancel={() => setOpen(null)}
+          other={st.app ? { label: "Take it off instead", go: () => { setOpen(null); void sure("Take your authenticator app off?", "Its codes stop working, and your other devices are asked again.", "Take off", () => removeApp({}), "Your authenticator app is off."); } } : undefined} /></div></Modal>}
       {open && typeof open === "object" && <Modal onClose={() => undefined} label="Your recovery codes" width={520}><div className="crm-dialog team-dialog"><DialogHeader eyebrow="Security" title="Your recovery codes" /><Codes codes={open.codes} onDone={() => { setOpen(null); show("Recovery codes saved."); }} /></div></Modal>}
       {confirmNode}
     </>
@@ -137,7 +138,7 @@ export function StepPage({ ask, onSetting, onSignOut }: { ask: boolean; onSettin
           : !step ? <SkeletonRows n={2} label="Loading" />
             : setup ? <FirstWay email={step.email} proved={step.proved} onCancel={onSignOut} cancel="Sign out" onDone={async () => setCodes((await newCodes({})).codes)} />
               : <SecondStep step={step} onPassed={async () => undefined} onCancel={onSignOut} cancel="Sign out" />}
-        {!setup && (help ? <p className="wp-small secondary">On someone's team? Ask the owner to reset it: Settings › Team, then your name. It's your own business, or you're a client? Write to <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a> from this email address. We check it's you, and the reset takes a day.</p>
+        {!setup && (help ? <p className="wp-small secondary">On a team? Ask the owner to reset it, on your page in Settings › Team. Own the business, or a client of one? Write to <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a> from this email address. We check it's you, and the reset takes a day.</p>
           : <button type="button" className="wp-link ts-help" onClick={() => setHelp(true)}>Lost your phone and your codes?</button>)}
       </div>
     </CenterCard>
