@@ -111,6 +111,12 @@ const OPEN: Record<string, string> = {
   "team.joinPage": "a team invite's link: answers only for that invite's own long random token (its hash is stored), with the business, role, inviter and the invited email; tested in team.test.ts",
   // Dec 16: Delete my account. The confirm page's "what will happen" (accountDeletion.test.ts).
   "accountDeletion.preview": "the caller's own login only (kind, email, businesses, what blocks it); null for anyone signed out, a guest, a handed-over phone or a login with no side",
+  // MT4 (Dec 22): the two public forms, tested in signup.test.ts, and what a paused or new business's own people see.
+  "signup.page": "whether sign-up is open, the bot check's public key, the terms' address and the address our emails come from; the same for everyone",
+  "signup.request": "Request an invite: saves a request for the platform admin only, after the bot check; always the same answer; capped per email and for the site",
+  "signup.start": "Create account: emails a code, after the bot check; the same answer whether the email has a login or not; refused while sign-up is closed",
+  "limits.mine": "a new business's starting limits and what it has used, for its own owner and team; null for anyone else (limits.test.ts)",
+  "pausedPapers.mine": "a paused business's client or vendor: the papers they signed and receipts for what they paid, by their own email; null for anyone else and while it isn't paused (paused.test.ts)",
   // App build N2 (Dec 17): the apps ask which versions still work before anyone signs in (appContract.test.ts).
   "appConfig.versions": "the minimum and latest app version numbers only; no data of any business or person",
 };
@@ -693,6 +699,9 @@ for (const f of ["newest", "start", "emailMe"]) {
   SIGNED_IN.add(`macDownload.${f}`); VENDOR.add(`macDownload.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`macDownload.${f}`] = MAC;
 }
+
+// MT4 (Dec 22): signup.startMine (another business of their own) is refused here: the matrix's logins never confirmed their
+// email, and sign-up is closed. Someone who did, while it's open, is tested in signup.test.ts.
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));

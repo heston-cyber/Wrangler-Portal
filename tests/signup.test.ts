@@ -1,0 +1,280 @@
+// MT4 steps 2 to 4 (Heston, Dec 22: "looks good"). T4.2 the forms are refused without a passed bot check. T4.3 five codes an
+// hour to one address, and the site's ceiling. T4.7 a new business's starting limits. T4.8 a request, asked twice, invited,
+// declined. T4.9 with sign-up closed nobody makes a business, whatever they call. T4.10 open: a business of their own.
+// T4.11 the page says the same whether an email has a login or not. Blocked names.
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { convexTest } from "convex-test";
+import { anyApi } from "convex/server";
+import { internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import schema from "../convex/schema";
+import { sendEmail } from "../convex/lib/email";
+import { EMAILS_A_DAY, OVER_EMAILS, VIDEO_BYTES } from "../convex/lib/newLimits";
+import { takenName } from "../convex/lib/taken";
+import { isTestSecret, turnstileKeys } from "../convex/lib/turnstile";
+import { modules } from "./matrix";
+import { business, person } from "./helpers/places";
+
+const api = anyApi;
+const ADMIN = "admin@platform.example", PW = "longenoughpassword";
+beforeAll(async () => {
+  delete process.env.ALLOWED_EMAILS;
+  process.env.BUNNY_STREAM_LIBRARY_ID = "1"; process.env.BUNNY_STREAM_API_KEY = "b";
+  process.env.PLATFORM_ADMINS = ADMIN;
+  process.env.CONVEX_SITE_URL = "https://x.convex.site";
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_ONLY_TO = "";
+  const { generateKeyPairSync } = await import("node:crypto");
+  const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  process.env.JWT_PRIVATE_KEY = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  process.env.JWKS = JSON.stringify({ keys: [{ use: "sig", alg: "RS256", ...pair.publicKey.export({ format: "jwk" }) }] });
+});
+beforeEach(() => {
+  process.env.SITE_URL = "https://preview.wranglerportal.com";
+  process.env.TURNSTILE_SITE_KEY = "site-key"; process.env.TURNSTILE_SECRET = "a-real-looking-secret";
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+type Mail = { to: string; subject: string; text: string; kind: string };
+/** Resend, and Cloudflare: "good:<action>" passes once, for that form, on this site; anything else fails. */
+function net(o: { host?: string } = {}) {
+  const mails: Mail[] = [], used = new Set<string>();
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+    const b = (() => { try { return JSON.parse(String(init?.body)); } catch { return {}; } })();
+    if (String(url) === "https://api.resend.com/emails") { mails.push({ to: b.to[0], subject: b.subject, text: b.text, kind: b.tags?.[0]?.value ?? "" }); return new Response(JSON.stringify({ id: "em_1" })); }
+    if (String(url).endsWith("/siteverify")) {
+      const [, action] = /^good\d*:(\w+)$/.exec(b.response) ?? [], ok = !!action && !used.has(b.response);
+      used.add(b.response);
+      return new Response(JSON.stringify(ok ? { success: true, hostname: o.host ?? "preview.wranglerportal.com", action } : { success: false }));
+    }
+    return new Response("{}", { status: 500 });
+  }));
+  return mails;
+}
+let n = 0;
+const good = (action: "request" | "create") => `good${++n}:${action}`;
+const world = async (open = false) => {
+  const t = convexTest(schema, modules);
+  const sub = await t.run(async (ctx) => {
+    if (open) await ctx.db.insert("signupMode", { key: "signup", open: true, at: 0, by: ADMIN });
+    const u = await ctx.db.insert("users", { email: ADMIN, name: "Admin", role: "admin" });
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  return { t: t as never as Parameters<typeof business>[0], admin: t.withIdentity({ subject: sub }) };
+};
+const settle = async (t: Parameters<typeof business>[0]) => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
+const count = (t: Parameters<typeof business>[0], table: "businesses" | "users" | "accessRequests" | "signupStarts" | "businessInvites") => t.run(async (ctx) => (await ctx.db.query(table).collect()).length);
+const SAM = { name: "Sam Ortiz", email: "Sam@Northline.example", business: "Northline Creative" };
+
+describe("the bot check", () => {
+  test("T4.2 both forms are refused with no check, a failed one, one used twice, another form's, or another site's", async () => {
+    const { t } = await world(true), mails = net(), twice = good("request");
+    await t.action(api.signup.request, { ...SAM, bot: twice });
+    for (const bot of ["", "bad", twice, good("create")]) await expect(t.action(api.signup.request, { ...SAM, email: "x@y.example", bot })).rejects.toThrow(/check that you're a person/);
+    for (const bot of ["", "bad", good("request")]) await expect(t.action(api.signup.start, { name: "Sam", email: "x@y.example", bot })).rejects.toThrow(/check that you're a person/);
+    expect(await count(t, "accessRequests")).toBe(1);
+    net({ host: "evil.example" });
+    await expect(t.action(api.signup.request, { ...SAM, bot: good("request") })).rejects.toThrow(/check that you're a person/);
+    expect(mails.filter((m) => m.kind === "code")).toEqual([]);
+    expect(await count(t, "signupStarts")).toBe(0);
+    await settle(t);
+  });
+  test("without its keys the forms are closed; Cloudflare's test keys never count on the live site", async () => {
+    const { t } = await world(true);
+    net();
+    process.env.TURNSTILE_SECRET = "";
+    expect((await t.query(api.signup.page, {})).siteKey).toBeNull();
+    await expect(t.action(api.signup.request, { ...SAM, bot: good("request") })).rejects.toThrow(/person/);
+    process.env.TURNSTILE_SECRET = "1x0000000000000000000000000000000AA";
+    expect(isTestSecret(process.env.TURNSTILE_SECRET)).toBe(true);
+    expect(turnstileKeys()).toBeTruthy();
+    process.env.SITE_URL = "https://app.wranglerportal.com";
+    expect(turnstileKeys()).toBeNull();
+  });
+});
+
+describe("T4.8 Request an invite", { timeout: 60_000 }, () => {
+  test("saved once, one email to the admin; asked again it takes the new words; Invite sends the invite; Decline tells nobody", async () => {
+    const { t, admin } = await world(), mails = net();
+    expect(await t.action(api.signup.request, { ...SAM, does: "Editor", website: "northline.example", about: "Six clients", bot: good("request") })).toEqual({ ok: true });
+    await settle(t);
+    expect(mails[0].text).toContain("Northline Creative");
+    expect(mails).toHaveLength(1);
+    expect(await t.action(api.signup.request, { ...SAM, about: "Seven clients now", from: "demo", bot: good("request") })).toEqual({ ok: true });
+    await settle(t);
+    expect(mails).toHaveLength(1);
+    let r = await admin.query(api.platform.requests, {});
+    expect(r).toMatchObject({ waiting: 1, rows: [{ email: "sam@northline.example", about: "Seven clients now", status: "new" }] });
+    const boss = t.withIdentity({ subject: (await business(t, "Beta Films")).bossSub });
+    for (const as of [t, boss]) for (const f of [() => as.query(api.platform.requests, {}), () => as.mutation(api.platform.answerRequest, { requestId: r.rows[0]._id }), () => as.query(api.platform.signupState, {}), () => as.query(api.platform.limitsUsed, {})]) await expect(f()).rejects.toThrow(/Not allowed|Sign in first/);
+    await admin.mutation(api.platform.answerRequest, { requestId: r.rows[0]._id, invite: { business: SAM.business, email: "sam@northline.example" } });
+    await settle(t);
+    expect(mails[1]).toMatchObject({ to: "sam@northline.example" });
+    r = await admin.query(api.platform.requests, {});
+    expect(r).toMatchObject({ waiting: 0, rows: [{ status: "invited", joined: false }] });
+    // An answered one stays answered, and the form says the same.
+    expect(await t.action(api.signup.request, { ...SAM, bot: good("request") })).toEqual({ ok: true });
+    await settle(t);
+    expect((await admin.query(api.platform.requests, {})).waiting).toBe(0);
+    expect(mails).toHaveLength(2);
+    await t.action(api.signup.request, { ...SAM, email: "no@else.example", bot: good("request") });
+    await settle(t);
+    const sent = mails.length, no = (await admin.query(api.platform.requests, {})).rows.find((x: { email: string }) => x.email === "no@else.example");
+    await admin.mutation(api.platform.answerRequest, { requestId: no._id });
+    await settle(t);
+    expect(mails).toHaveLength(sent);
+  });
+});
+
+describe("Create account", { timeout: 60_000 }, () => {
+  const codeIn = (mails: Mail[], to: string) => /\b(\d{6})\b/.exec(mails.filter((m) => m.to === to && /code/i.test(m.subject)).pop()!.text)![1];
+  const finish = (t: Parameters<typeof business>[0], email: string, code: string) => t.action(api.auth.signIn, { provider: "new-account", params: { email, code, password: PW } });
+
+  test("T4.9 closed: no code, no account, no business, whatever is called", async () => {
+    const { t } = await world(false), mails = net();
+    const { subs } = await person(t, "robin@reyes.example", [[(await business(t, "Beta Films")).biz, "client"]]);
+    const users = await count(t, "users");
+    await expect(t.action(api.signup.start, { name: "Sam", email: SAM.email, bot: good("create") })).rejects.toThrow(/invite only/);
+    // A sign-up begun while it was open can't be finished once it's closed.
+    await t.run((ctx) => ctx.db.insert("signupStarts", { email: "sam@northline.example", name: "Sam", codeHash: "x", tries: 0, at: Date.now(), expiresAt: Date.now() + 60_000 }));
+    await expect(finish(t, "sam@northline.example", "123456")).rejects.toThrow(/invite only/);
+    await expect(t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: SAM.email, password: PW, emailVerified: true, name: "Sam" } })).rejects.toThrow(/hasn't been invited/);
+    await expect(t.withIdentity({ subject: subs[0] }).mutation(api.signup.startMine, { business: "Mine" })).rejects.toThrow(/invite only/);
+    expect([await count(t, "users"), await count(t, "businesses"), mails.length]).toEqual([users, 1, 0]);
+    expect((await t.query(api.signup.page, {})).open).toBe(false);
+  });
+
+  test("T4.10 open: the code proves the email, then a new login with a new, empty business on starting limits; a wrong or used code doesn't", async () => {
+    const { t } = await world(true), mails = net(), b = await business(t, "Beta Films");
+    await t.action(api.signup.start, { name: "Sam Ortiz", email: SAM.email, bot: good("create") });
+    expect([await count(t, "users"), await count(t, "businesses")]).toEqual([2, 1]); // nothing is made until the code comes back
+    const email = "sam@northline.example", code = codeIn(mails, email), wrong = code === "111111" ? "222222" : "111111";
+    await expect(finish(t, email, wrong)).rejects.toThrow(/didn't match/);
+    const r = await finish(t, email, code) as { tokens?: unknown };
+    expect(r.tokens).toBeTruthy();
+    const made = await t.run(async (ctx) => {
+      const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).unique())!;
+      return { u, biz: (await ctx.db.query("businesses").collect()).filter((x) => x._id !== b.biz), m: (await ctx.db.query("memberships").collect()).filter((x) => x.email === email), sub: `${u._id}|${await ctx.db.insert("authSessions", { userId: u._id, expirationTime: Date.now() + 3_600_000 })}` };
+    });
+    expect(made.biz).toHaveLength(1);
+    expect(made.biz[0]).toMatchObject({ name: "Sam's business", newLimits: true });
+    expect(made.m).toMatchObject([{ role: "owner", businessId: made.biz[0]._id }]);
+    expect(made.u.emailVerificationTime).toBeTruthy();
+    const sam = t.withIdentity({ subject: made.sub });
+    expect((await sam.query(api.library.overview, {})).projects).toEqual([]);
+    expect(await sam.query(api.setup.state, {})).toBeTruthy(); // its setup opens
+    await expect(finish(t, email, code)).rejects.toThrow(/didn't match/);
+    // Five wrong tries use a code up.
+    await t.action(api.signup.start, { name: "Ann", email: "ann@x.example", bot: good("create") });
+    const c = codeIn(mails, "ann@x.example"), w = c === "111111" ? "222222" : "111111";
+    for (let i = 0; i < 5; i++) await expect(finish(t, "ann@x.example", w)).rejects.toThrow(/didn't match/);
+    await expect(finish(t, "ann@x.example", c)).rejects.toThrow(/didn't match/);
+  });
+
+  test("T4.11 the same answer whether the email has a login or not; only its own inbox learns which", async () => {
+    const { t } = await world(true), mails = net();
+    await person(t, "robin@reyes.example", [[(await business(t, "Beta Films")).biz, "client"]]);
+    const answers = [];
+    for (const email of ["robin@reyes.example", "new@x.example", ADMIN]) answers.push(await t.action(api.signup.start, { name: "Someone", email, bot: good("create") }));
+    expect(answers).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(mails.map((m) => [m.to, /\b\d{6}\b/.test(m.text)])).toEqual([["robin@reyes.example", false], ["new@x.example", true], [ADMIN, false]]);
+    const said = [];
+    for (const email of ["robin@reyes.example", "never@x.example"]) said.push(await finish(t, email, "123456").catch((e: { data?: string; message: string }) => e.data ?? e.message));
+    expect(said[0]).toBe(said[1]);
+    // The sixth code in an hour is refused the same way for both.
+    for (const email of ["robin@reyes.example", "new@x.example"]) {
+      for (let i = 0; i < 4; i++) await t.action(api.signup.start, { name: "Someone", email, bot: good("create") });
+      await expect(t.action(api.signup.start, { name: "Someone", email, bot: good("create") })).rejects.toThrow(/lot of codes/);
+    }
+  });
+
+  test("T4.3 five codes an hour across sign-in, reset and Create account; the site's ceiling; someone with a login still gets in", async () => {
+    const { t } = await world(true), mails = net(), b = await business(t, "Beta Films");
+    // Maya is invited, makes her password (code 1), and asks for resets.
+    await t.run((ctx) => ctx.db.insert("invites", { businessId: b.biz, email: "maya@harbor.example", createdAt: Date.now() }));
+    await t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: "maya@harbor.example", password: PW, name: "Maya" } });
+    await t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email: "maya@harbor.example", code: codeIn(mails, "maya@harbor.example") } });
+    const reset = () => t.action(api.auth.signIn, { provider: "password", params: { flow: "reset", email: "maya@harbor.example" } });
+    for (let i = 0; i < 4; i++) await reset();
+    const five = mails.length;
+    await expect(reset()).rejects.toThrow(/lot of codes/);
+    expect(mails).toHaveLength(five);
+    const back = await t.action(api.auth.signIn, { provider: "password", params: { flow: "signIn", email: "maya@harbor.example", password: PW } }) as { tokens?: unknown };
+    expect(back.tokens).toBeTruthy(); // a confirmed login needs no code, so it's never held up
+    for (let i = 0; i < 60; i++) await t.mutation(internal.signup.begin, { email: `p${i}@x.example`, name: "P P", codeHash: "h" });
+    await expect(t.action(api.signup.start, { name: "Late", email: "late@x.example", bot: good("create") })).rejects.toThrow(/signing up right now/);
+  });
+
+  test("Start a business, from the switcher: another of their own; this device moves to it; the old one is untouched; guests and the admin can't", async () => {
+    const { t, admin } = await world(true);
+    net();
+    const b = await business(t, "Beta Films"), { subs } = await person(t, "robin@reyes.example", [[b.biz, "client"]]);
+    const me = t.withIdentity({ subject: subs[0] });
+    expect((await me.query(api.switcher.mine, {})).canStart).toBe(true);
+    await expect(me.mutation(api.signup.startMine, { business: "Wrangler Productions" })).rejects.toThrow(/too close to ours/);
+    await me.mutation(api.signup.startMine, { business: "Reyes Films" });
+    expect((await me.query(api.switcher.mine, {})).places.map((p: { name: string; here: boolean }) => [p.name, p.here])).toEqual([["Beta Films", false], ["Reyes Films", true]]);
+    expect((await me.query(api.users.me, {})).role).toBe("owner");
+    await expect(admin.mutation(api.signup.startMine, { business: "Mine" })).rejects.toThrow(/Not allowed/);
+    await expect(t.mutation(api.signup.startMine, { business: "Mine" })).rejects.toThrow(/Sign in first/);
+  });
+
+  test("the switch: only the admin, only with OPEN typed, never on the live site before the terms, and closing is one press", async () => {
+    const { t, admin } = await world(false), boss = t.withIdentity({ subject: (await business(t, "Beta Films")).bossSub });
+    await expect(boss.mutation(api.platform.setSignup, { open: true, typed: "OPEN" })).rejects.toThrow(/Not allowed/);
+    await expect(admin.mutation(api.platform.setSignup, { open: true, typed: "ope" })).rejects.toThrow(/Type OPEN/);
+    process.env.SITE_URL = "https://app.wranglerportal.com";
+    await expect(admin.mutation(api.platform.setSignup, { open: true, typed: "OPEN" })).rejects.toThrow(/terms/);
+    process.env.SITE_URL = "https://preview.wranglerportal.com";
+    await admin.mutation(api.platform.setSignup, { open: true, typed: "open" });
+    expect((await t.query(api.signup.page, {})).open).toBe(true);
+    await admin.mutation(api.platform.setSignup, { open: false });
+    expect((await t.query(api.signup.page, {})).open).toBe(false);
+  });
+});
+
+describe("names that would look like us", () => {
+  test("refused however they're spelled, at setup and in Settings; ordinary ones are fine; ours keeps its own", async () => {
+    for (const x of ["Wrangler Portal", "WRANGLER-PRODUCTIONS", "W r a n g l e r p o r t a l", "Wrang1er Producti0ns", "Ｗrangler Portal", "Wránglér Productions", "Hill Creative LLC", "WP", "The WranglerPortal Team"]) expect([x, takenName(x)]).toEqual([x, true]);
+    for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures"]) expect([x, takenName(x)]).toEqual([x, false]);
+    const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
+    for (const a of [{ name: "Wrangler Productions" }, { legalName: "Hill Creative LLC" }, { emailFromName: "WranglerPortal" }]) await expect(boss.mutation(api.business.updateSettings, a)).rejects.toThrow(/too close to ours/);
+    await boss.mutation(api.business.updateSettings, { name: "Beta Pictures" });
+    await t.run((ctx) => ctx.db.patch(b.biz, { protected: true, name: "Wrangler Productions" } as never));
+    await boss.mutation(api.business.updateSettings, { emailFromName: "Wrangler Productions" });
+  });
+});
+
+describe("T4.7 a new business's starting limits", { timeout: 60_000 }, () => {
+  test("50 emails a day, codes and copies and receipts still go; 20 GB; 3 hours; lifting works; an older business has none", async () => {
+    const { t, admin } = await world(), mails = net(), b = await business(t, "Beta Films"), old = await business(t, "Old Films");
+    await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: true }));
+    const boss = t.withIdentity({ subject: b.bossSub }), oldBoss = t.withIdentity({ subject: old.bossSub });
+    const ctx = { runMutation: (ref: never, args: never) => t.mutation(ref, args), runQuery: (ref: never, args: never) => t.query(ref, args) } as never;
+    const send = (businessId: Id<"businesses">, tag: string, must = false) => sendEmail({ to: "maya@harbor.example", subject: "S", text: "x", tag, business: businessId, must }, ctx);
+    for (let i = 0; i < EMAILS_A_DAY; i++) expect(await send(b.biz, "share")).toBe("em_1");
+    expect(await send(b.biz, "share")).toBe("limit");
+    await expect(send(b.biz, "ws-sign", true)).rejects.toThrow(OVER_EMAILS);
+    for (const tag of ["ws-code", "ws-copy", "receipt", "guest-code", "code"]) expect(await send(b.biz, tag)).toBe("em_1");
+    expect(await send(old.biz, "share")).toBe("em_1");
+    expect(mails).toHaveLength(EMAILS_A_DAY + 6);
+    const { videoId, versionId } = await t.run(async (c) => {
+      const videoId = await c.db.insert("videos", { businessId: b.biz, projectId: b.project, title: "V", createdAt: 0, updatedAt: 0 });
+      const versionId = await c.db.insert("versions", { businessId: b.biz, videoId, number: 1, status: "ready", bunnyGuid: "g1", fileName: "a.mp4", fileSize: VIDEO_BYTES - 1000, lengthSeconds: 2 * 3600, startTimecode: "01:00:00:00", createdAt: 0 } as never);
+      await c.db.insert("transcripts", { businessId: b.biz, versionId, status: "done", attempts: 1, updatedAt: 0 } as never);
+      return { videoId, versionId };
+    });
+    expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { emails: 50, bytes: VIDEO_BYTES - 1000, seconds: 7200 }, max: { emails: 50 } });
+    expect(await oldBoss.query(api.limits.mine, {})).toBeNull();
+    await expect(boss.action(api.uploads.startUpload, { videoId, fileName: "b.mp4", fileSize: 5000 })).rejects.toThrow(/20 GB/);
+    const next = (s: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", lengthSeconds: s, startTimecode: "01:00:00:00", createdAt: 0 } as never));
+    expect(await t.query(internal.limits.hours, { versionId: await next(3600) as Id<"versions"> })).toBe(true);
+    expect(await t.query(internal.limits.hours, { versionId: await next(3601) as Id<"versions"> })).toBe(false);
+    expect(await t.query(internal.limits.hours, { versionId: versionId as Id<"versions"> })).toBe(true); // its own earlier try isn't counted twice
+    expect((await admin.query(api.platform.limitsUsed, {}))[b.biz]).toMatchObject({ emails: 50 });
+    await expect(boss.mutation(api.platform.trust, { businessId: b.biz })).rejects.toThrow(/Not allowed/);
+    await admin.mutation(api.platform.trust, { businessId: b.biz });
+    expect(await send(b.biz, "share")).toBe("em_1");
+    expect(await boss.query(api.limits.mine, {})).toBeNull();
+  });
+});

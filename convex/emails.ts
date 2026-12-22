@@ -10,7 +10,7 @@ import { requireSignedIn } from "./lib/access";
 import { httpAction, internalMutation as rawInternalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { hasLogin } from "./lib/joining";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { frameTc } from "./lib/frames";
@@ -118,7 +118,7 @@ export const unclaim = rawInternalMutation({
 export const unsubUrl = (key: string, kind: Kind) => `${process.env.CONVEX_SITE_URL ?? ""}/email/stop?k=${encodeURIComponent(key)}&t=${kind}`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deliver(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: Mail, business: string | null, unsubscribe?: string, replyTo?: string | null): Promise<boolean> {
+async function deliver(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: Mail, business: Id<"businesses"> | null, unsubscribe?: string, replyTo?: string | null): Promise<boolean> {
   if (!(await ctx.runMutation(internal.emails.claim, { key, kind, to }))) return false;
   try {
     const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, unsubscribe, replyTo, business }, ctx);
@@ -406,7 +406,7 @@ export const noteEmails = internalAction({
       const m = d.ask && d.link
         ? testimonialAskMail(d.brand, { name: await ctx.runQuery(internal.shoots.nameOf, { email: r.email }), project: d.ask.project, link: `${SITE()}${d.link}`, unsub: unsubUrl(r.key, "notes") })
         : noteMail(d.brand, { ...d, unsub: unsubUrl(r.key, "notes") });
-      if (await deliver(ctx, `note:${noteId}:${r.email}`, "notes", r.email, m, unsubUrl(r.key, "notes"), d.brand.replyTo)) { sent++; await ctx.runMutation(internal.emails.markInboxEmailed, { key: `note:${noteId}`, email: r.email }); }
+      if (await deliver(ctx, `note:${noteId}:${r.email}`, "notes", r.email, m, d.brand.businessId ?? null, unsubUrl(r.key, "notes"), d.brand.replyTo)) { sent++; await ctx.runMutation(internal.emails.markInboxEmailed, { key: `note:${noteId}`, email: r.email }); }
     }
     return { sent };
   },

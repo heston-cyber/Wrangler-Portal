@@ -248,6 +248,7 @@ function Links() {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
     if (guestKit && (kit === "guest" || kit === "guestout")) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><GuestApp key={guestKit[1] ?? "home"} token={guestKit[1] ?? null} /></Suspense></KitApp></Suspense>;
     const sh = /^\/s\/([^/]+)(?:\/v\/([^/]+))?\/?$/.exec(path);
+    if (SIGNUP_PATH.test(path)) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SignUpPage /></Suspense></KitApp></Suspense>; // MT4: open with ?kit=guestout
     const jk = /^\/team\/join\/([A-Za-z0-9_-]{20,64})\/?$/.exec(path); // Phase 5e: the Join page
     if (jk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><JoinTeam token={jk[1]} /></Suspense></KitApp></Suspense>;
     const qk = /^\/q\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D149: the no-account quote page

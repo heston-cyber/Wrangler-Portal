@@ -14,9 +14,12 @@ export function EmailLimitNote() {
   const l = useQuery(api.limits.mine, {});
   if (!l || l.used.emails < l.max.emails) return null;
   return (
-    <div className="wp-page wp-invites"><p className="wp-limitnote" role="status"><Icon name="alert" size={16} plain /><span><b>Today's {l.max.emails} emails are used.</b> New businesses start with a daily limit. Emails you send now don't go out; sign-in codes, signed copies and receipts still do. It starts again at midnight UTC.</span></p></div>
+    <div className="wp-page wp-invites"><p className="wp-limitnote" role="status"><Icon name="alert" size={16} plain /><span><b>Today's {l.max.emails} emails are used.</b> New businesses start with a daily limit. Emails you send now don't go out; sign-in codes, signed copies and receipts still do. It starts again at {resetsAt()}.</span></p></div>
   );
 }
+/** When the day's count starts again (midnight UTC, convex/lib/newLimits.ts), in the reader's own time. */
+const resetsAt = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+
 export function StartingLimits() {
   const l = useQuery(api.limits.mine, {});
   if (!l) return null;

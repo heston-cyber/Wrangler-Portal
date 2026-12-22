@@ -22,7 +22,7 @@ export type MailBrand = {
   ownerName: string | null; // "Heston Hill": who "shared" and "sent" things in client emails
   address?: string | null;  // Oct 30: on invoice and receipt emails
   privacyUrl?: string | null;
-  businessId?: string | null; // MT4: whose mail it is (lib/email.ts asks before it leaves); null = the platform's own
+  businessId?: Id<"businesses"> | null; // MT4: whose mail it is (lib/email.ts asks before it leaves); null = the platform's own
 };
 
 export type Block =

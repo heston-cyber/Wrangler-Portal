@@ -294,6 +294,11 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
     "platform.resend": { inviteId: "nope" }, "platform.revoke": { inviteId: "nope" }, "platform.otherInvites": { email: "sam@northline.example" }, // Q4 (Nov 18): admin only
+    // MT4 (Dec 22): pausing, limits, requests and the sign-up switch are the platform admin's; the forms are anyone's (signup.test.ts)
+    "platform.pause": { businessId: ids.businessId, reason: "Not paid", hard: false }, "platform.unpause": { businessId: ids.businessId }, "platform.trust": { businessId: ids.businessId }, "platform.limitsUsed": {},
+    "platform.requests": {}, "platform.answerRequest": { requestId: "nope" }, "platform.signupState": {}, "platform.setSignup": { open: true, typed: "OPEN" },
+    "signup.page": {}, "signup.request": { name: "Sam", email: "sam@northline.example", business: "Northline Creative", bot: "x" }, "signup.start": { name: "Sam", email: "sam@northline.example", bot: "x" }, "signup.startMine": { business: "Northline Creative" },
+    "limits.mine": {}, "pausedPapers.mine": {}, "pausedPapers.signedCopy": { documentId: ids.docId },
     // WP for Mac's download (Dec 22): the person's own answer, and the list, which is the platform admin's only (macDownload.test.ts)
     "macDownload.state": {}, "macDownload.invited": { token: "0".repeat(64) }, "macDownload.newest": {}, "macDownload.start": {}, "macDownload.emailMe": {},
     "macDownload.people": {}, "macDownload.lookup": { email: "sam@northline.example" }, "macDownload.setMode": { mode: "accounts" }, "macDownload.resend": { id: "nope" }, "macDownload.remove": { id: "nope" },
