@@ -1,6 +1,6 @@
 // Marketing › Planner (MK2, Dec 22): the posts a business plans for Instagram, TikTok and YouTube, from idea to posted.
-// Nothing here posts anything: that comes with the connected accounts (MK4). Until then a person posts it and says so
-// (markPosted).
+// Nothing here posts anything. A scheduled post is picked up at its time by publish.ts (MK4), which posts it to the
+// connected accounts or reminds a person to; whoever posts one themselves says so here (markPosted).
 //
 // Who may do what: every function needs the Marketing switch (off for every role until the owner turns it on). Approving
 // is the owner's alone, unless the owner turned approval off for the business. Picking from Review needs Review too, a
@@ -14,6 +14,7 @@ import { action, internalQuery, mutation, query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireOwner, type Me } from "./lib/access";
+import { howItGoes } from "./lib/postHow";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { audit } from "./lib/audit";
@@ -21,19 +22,23 @@ import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { tidyName } from "./lib/noteBody";
 import { addDays, isDay, isTime } from "./lib/gcal";
+import { connects } from "./lib/social";
+import { approvalOff, bodyOf, sendingNow, stillInReview, withLines, wordsOf } from "./lib/postRows";
 import {
-  MAX_COVER_BYTES, MAX_LOG, MAX_MEDIA, MAX_PHOTO_BYTES, MAX_TITLE, MAX_VIDEO_BYTES, PLATFORM_NAMES, STATUS_NAMES,
+  MAX_COVER_BYTES, MAX_MEDIA, MAX_PHOTO_BYTES, MAX_TITLE, MAX_VIDEO_BYTES, PLATFORM_NAMES, STATUS_NAMES,
   checklistOf, cleanWords, isFormat, kindOf, momentFor, postLink, problemsOf, whyNot, type Status, type Words,
 } from "./lib/posts";
 
 type Ctx = QueryCtx | MutationCtx;
 type Post = Doc<"posts">;
-type Body = Doc<"postBodies">;
 type Media = Post["media"][number];
 const OPEN: Status[] = ["idea", "drafting", "review", "approved", "scheduled"];
 const OPEN_MAX = 300, POSTED_MAX = 100, FOUND_MAX = 100;
 const GONE = "That post isn't here any more.";
 const LOCKED = "It's posted, so it's locked. Duplicate it to post it again.";
+const SENDING = "WP is posting it right now. Give it a few minutes.";
+/** Not while WP is posting it: what goes up is what was approved, and nothing half changed. */
+const notNow = (p: Post) => { if (sendingNow(p)) throw new ConvexError(SENDING); };
 const who = (me: Me) => me.name?.trim() || me.email;
 const platform = v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube"));
 const status = v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted"));
@@ -50,16 +55,10 @@ async function mustHave(ctx: Ctx, postId: string): Promise<Post> {
 async function editable(ctx: Ctx, postId: string): Promise<Post> {
   const p = await mustHave(ctx, postId);
   if (p.status === "posted") throw new ConvexError(LOCKED);
+  notNow(p);
   return p;
 }
-const bodyOf = async (ctx: Ctx, p: Post) => await ctx.db.query("postBodies").withIndex("by_post", (q) => q.eq("postId", p._id)).unique();
-const wordsOf = (b: Body | null): Words => ({ caption: b?.caption ?? "", ...(b?.split ? { split: true } : {}), ...(b?.captions ? { captions: b.captions } : {}), ...(b?.notes ? { notes: b.notes } : {}), ...(b?.youtube ? { youtube: b.youtube } : {}) });
 const can = async (ctx: Ctx, perm: "clients" | "projects" | "review") => { try { await requireAll(ctx, perm); return true; } catch { return false; } };
-/** The owner turned approval off for this business (posts.setApproval). */
-async function approvalOff(ctx: Ctx): Promise<boolean> {
-  const biz = businessInScope(ctx);
-  return !!(biz && (await ctx.db.get(biz))?.marketing?.skipApproval);
-}
 
 // ---------- reading ----------
 
@@ -78,7 +77,7 @@ async function rowsOf(ctx: Ctx, posts: Post[], names: boolean, off: boolean) {
   if (names) for (const p of posts) if (p.clientId && !clients.has(p.clientId)) clients.set(p.clientId, (await ctx.db.get(p.clientId))?.name ?? null);
   return await Promise.all(posts.map(async (p) => ({
     _id: p._id, title: p.title, status: p.status, places: p.places, day: p.day ?? null, time: p.time ?? null, at: p.at ?? null,
-    checks: { done: p.checks.done + (!off && p.approvedAt ? 1 : 0), of: p.checks.of + (off ? 0 : 1) }, problem: p.problem ?? null, by: p.createdBy, stamp: p.stamp ?? 0, changed: p.status === "review" && (p.stamp ?? 0) > (p.sentStamp ?? 0), updatedAt: p.updatedAt, postedAt: p.postedAt ?? null, posted: (p.results ?? []).map((r) => r.platform),
+    checks: { done: p.checks.done + (!off && p.approvedAt ? 1 : 0), of: p.checks.of + (off ? 0 : 1) }, problem: p.problem ?? null, by: p.createdBy, stamp: p.stamp ?? 0, changed: p.status === "review" && (p.stamp ?? 0) > (p.sentStamp ?? 0), updatedAt: p.updatedAt, postedAt: p.postedAt ?? null, posted: (p.results ?? []).map((r) => r.platform), sends: p.sends ?? [],
     notes: !!p.hasNotes, media: p.media.length, kind: p.media[0]?.kind ?? null, seconds: p.media.length === 1 ? p.media[0]!.seconds ?? null : null,
     thumb: await thumbOf(ctx, p.media[0], p.cover), client: p.clientId && clients.get(p.clientId) ? { _id: p.clientId, name: clients.get(p.clientId)! } : null,
   })));
@@ -156,7 +155,7 @@ export const get = query({
     }
     const [row] = await rowsOf(ctx, [p], names, off);
     return {
-      ...row!, words: w, rev: p.rev, mediaList: media, cover: p.cover ? { mediaId: p.cover.mediaId, at: p.cover.at, url: p.cover.storageId ? await ctx.storage.getUrl(p.cover.storageId) : null } : null,
+      ...row!, how: p.status === "posted" ? [] : await howItGoes(ctx, p), words: w, rev: p.rev, mediaList: media, cover: p.cover ? { mediaId: p.cover.mediaId, at: p.cover.at, url: p.cover.storageId ? await ctx.storage.getUrl(p.cover.storageId) : null } : null,
       approvedBy: p.approvedBy ?? null, approvedAt: p.approvedAt ?? null, results: p.results ?? [], log: b?.log ?? [], createdAt: p.createdAt,
       owner: !me.team, approvalOff: off, canClient: names, canReview: await can(ctx, "review"), canDropbox: await can(ctx, "projects"),
     };
@@ -185,23 +184,28 @@ async function settle(ctx: MutationCtx, me: Me, p: Post, patch: Partial<Post>, o
     if (problems.length) back = `It's back in Drafting: ${problems[0]!.text.replace(/\.$/, "")}.`;
     else if (me.team && !off && next.status !== "review") back = "It's back in Drafting, because it changed after it was approved.";
   }
-  if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); lines.push("moved it back to Drafting"); }
+  // A teammate approved it while approval was off, and it's on again: the owner's turn.
+  const unapproved = !back && !off && (next.status === "approved" || next.status === "scheduled") && !next.approvedByOwner && !sendingNow(next);
+  if (unapproved) { Object.assign(next, { status: "review" as const, sentStamp: next.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); back = "It's in Ready for review, because the owner hasn't approved it yet."; lines.push("moved it to Ready for review"); }
+  else if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); lines.push("moved it back to Drafting"); }
   else if (next.status === "scheduled" && !next.at) { next.status = "approved"; back = "It's off the schedule, because it has no day and time."; lines.push("took it off the schedule"); }
+  // Off the schedule, or set for a later time: what happened at the old time is over. Picked up at `sendAt` (publish.ts);
+  // once it has been, only a new time still to come sets it again.
+  const on = next.status === "scheduled", moved = on && p.at !== next.at && !!next.at && next.at > now;
+  if (!on || moved) next.sends = undefined;
+  next.sendAt = on ? (next.at && next.at > now ? next.at : p.sendAt) : undefined;
+  // Its time has been and gone, and a place it goes to has heard nothing (added since, or its mark was taken off): that
+  // one waits for a person, who can post it or let WP. It never goes public because of a switch.
+  if (on && !next.sendAt) for (const x of next.places) if (!next.results?.some((r) => r.platform === x.platform) && !next.sends?.some((s) => s.platform === x.platform)) next.sends = [...(next.sends ?? []), { platform: x.platform, state: "reminder", text: "Its time had already passed.", at: now, ...(next.maybeUp?.some((m) => m === x.platform) ? { unsure: true } : {}) }];
   const checks = checklistOf(next, w, true); // "Approved" is counted when it's read (rowsOf): the owner can turn it off
   await ctx.db.patch(p._id, {
-    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at,
+    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at, sends: next.sends, sendAt: next.sendAt,
     checks: { done: checks.filter((c) => c.done).length, of: checks.length }, problem: problems[0]?.text, hasNotes: w.notes ? true : undefined, updatedAt: now,
   });
-  const log = [...(b?.log ?? [])];
-  for (const text of lines) {
-    const last = log.at(-1);
-    // Typing saves every few seconds: one line for a sitting, not one for each save.
-    if (last && last.text === text && last.by === who(me) && now - last.at < 3_600_000) log[log.length - 1] = { ...last, at: now };
-    else log.push({ at: now, by: who(me), text });
-  }
+  const log = withLines(b?.log ?? [], who(me), lines, now);
   const words = { caption: w.caption, split: w.split, captions: w.captions, notes: w.notes, youtube: w.youtube };
-  if (b) await ctx.db.patch(b._id, { ...(o.words ? words : {}), log: log.slice(-MAX_LOG) });
-  else await ctx.db.insert("postBodies", { postId: p._id, ...words, log: log.slice(-MAX_LOG) });
+  if (b) await ctx.db.patch(b._id, { ...(o.words ? words : {}), log });
+  else await ctx.db.insert("postBodies", { postId: p._id, ...words, log });
   return { status: next.status, back };
 }
 
@@ -275,6 +279,7 @@ export const update = mutation({
       if (format === null && p.results?.some((r) => r.platform === on)) throw new ConvexError(`It's already on ${PLATFORM_NAMES[on]}.`);
       const there = p.places.some((y) => y.platform === on);
       patch.places = format === null ? p.places.filter((y) => y.platform !== on) : there ? p.places.map((y) => (y.platform === on ? x : y)) : [...p.places, x];
+      if (format === null) patch.sends = p.sends?.filter((x) => x.platform !== on);
       // The one it was still waiting for came off: everywhere it goes is done.
       if (p.results?.length && patch.places.every((y) => p.results!.some((r) => r.platform === y.platform))) Object.assign(patch, { status: "posted" as const, postedAt: Date.now() });
       said.push("changed where it goes");
@@ -290,13 +295,7 @@ export const update = mutation({
   },
 });
 
-/** A cut deleted from Review can't be posted. */
-async function stillInReview(ctx: MutationCtx, p: Post) {
-  for (const m of p.media) {
-    const ver = m.versionId ? await ctx.db.get(m.versionId) : null;
-    if (m.source === "review" && !(ver && (await ctx.db.get(ver.videoId)))) throw new ConvexError(`${m.name} was deleted from Review. Take it off, or add it again.`);
-  }
-}
+async function mustBeInReview(ctx: MutationCtx, p: Post) { const no = await stillInReview(ctx, p); if (no) throw new ConvexError(no); }
 
 /** Moves it along (a card dropped in another column, or the editor's button). The rules are lib/posts.ts `whyNot`.
  *  `seen` is the post's stamp on the page that asks: an approval is only of what that page showed. */
@@ -306,12 +305,13 @@ export const setStatus = mutation({
     const me = await requireAll(ctx, "marketing");
     const p = await mustHave(ctx, a.postId);
     if (p.status === a.status) return { status: p.status };
+    notNow(p);
     const w = wordsOf(await bodyOf(ctx, p));
     const no = whyNot(p, a.status, problemsOf(p, w), { owner: !me.team, approvalOff: await approvalOff(ctx), now: Date.now() });
     if (no) throw new ConvexError(no);
-    const approves = (a.status === "approved" || a.status === "scheduled") && !p.approvedAt;
+    const approves = (a.status === "approved" || a.status === "scheduled") && (!p.approvedAt || (!me.team && !p.approvedByOwner && !(await approvalOff(ctx))));
     if (approves && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then approve it.");
-    if (a.status === "review" || a.status === "approved" || a.status === "scheduled") await stillInReview(ctx, p);
+    if (a.status === "review" || a.status === "approved" || a.status === "scheduled") await mustBeInReview(ctx, p);
     const patch: Partial<Post> = { status: a.status, ...(a.status === "review" ? { sentStamp: p.stamp ?? 0 } : {}), ...(approves ? { approvedAt: Date.now(), approvedBy: who(me), approvedByOwner: !me.team } : a.status === "approved" || a.status === "scheduled" ? {} : { approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }) };
     await settle(ctx, me, p, patch, { log: a.status === "approved" && approves ? "approved it" : a.status === "review" ? "said it's ready for review" : `moved it to ${STATUS_NAMES[a.status]}` });
     if (a.status === "approved" && approves) await audit(ctx, { kind: "settings", text: `approved the post ${p.title || "Untitled"}`, where: "Marketing › Planner", link: `/marketing/planner/${p._id}` });
@@ -331,7 +331,7 @@ export const schedule = mutation({
     const day = dayOf(a.day), time = timeOf(a.time), at = momentFor(day, time) ?? undefined;
     const no = whyNot({ status: p.status, at }, "scheduled", problemsOf(p, wordsOf(await bodyOf(ctx, p))), { owner: !me.team, approvalOff: off, now: Date.now() });
     if (no) throw new ConvexError(no);
-    await stillInReview(ctx, p);
+    await mustBeInReview(ctx, p);
     return { status: (await settle(ctx, me, p, { day, time, at, status: "scheduled" }, { log: "scheduled it" })).status };
   },
 });
@@ -341,7 +341,10 @@ export const markPosted = mutation({
   args: { postId: v.string(), places: v.array(v.object({ platform, url: v.optional(v.string()) })) },
   handler: async (ctx, a): Promise<{ status: Status }> => {
     const me = await requireAll(ctx, "marketing");
-    const p = await editable(ctx, a.postId);
+    const p = await mustHave(ctx, a.postId);
+    if (p.status === "posted") throw new ConvexError(LOCKED);
+    // One place still going up doesn't stop someone from saying another is done.
+    if (p.sends?.some((s) => s.state === "sending" && a.places.some((x) => x.platform === s.platform))) throw new ConvexError(SENDING);
     if (!a.places.length) throw new ConvexError("Pick where it was posted.");
     const off = await approvalOff(ctx), now = Date.now();
     if (!["approved", "scheduled"].includes(p.status)) {
@@ -360,19 +363,26 @@ export const markPosted = mutation({
     }
     const all = p.places.every((x) => results.some((r) => r.platform === x.platform));
     const names = a.places.map((x) => PLATFORM_NAMES[x.platform]).join(" and ");
-    await settle(ctx, me, p, { results, ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me), approvedByOwner: !me.team }) } : {}) }, { log: `said it's on ${names}` });
+    const sends = p.sends?.filter((s) => !results.some((r) => r.platform === s.platform));
+    await settle(ctx, me, p, { results, sends: sends?.length ? sends : undefined, maybeUp: p.maybeUp?.filter((x) => !results.some((r) => r.platform === x)), ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me), approvedByOwner: !me.team }) } : {}) }, { log: `said it's on ${names}` });
     return { status: all ? "posted" : p.status };
   },
 });
 
-/** Marked by mistake: the marks come off and it's Approved again. */
+/** Marked by mistake: the marks people made come off. What WP posted itself is up, so that stays, and the rest waits for a
+ *  person again; with nothing left it's Approved again. */
 export const unmarkPosted = mutation({
   args: { postId: v.string() },
   handler: async (ctx, { postId }) => {
     const me = await requireAll(ctx, "marketing");
     const p = await mustHave(ctx, postId);
     if (!p.results?.length) return null;
-    await settle(ctx, me, p, { results: undefined, postedAt: undefined, ...(p.status === "posted" ? { status: "approved" as const } : {}) }, { log: "said it isn't posted after all" });
+    notNow(p);
+    const auto = p.results.filter((r) => r.auto);
+    if (auto.length === p.results.length) throw new ConvexError("WP posted it itself, so it is up. Duplicate it to post it again.");
+    // Every hand-made mark comes off, so WP doesn't know which one was wrong: it asks before it posts to any of them.
+    const maybeUp = [...new Set([...(p.maybeUp ?? []), ...p.results.flatMap((r) => (!r.auto && connects(r.platform) ? [r.platform] : []))])];
+    await settle(ctx, me, p, { results: auto.length ? auto : undefined, postedAt: undefined, ...(maybeUp.length ? { maybeUp } : {}), ...(p.status === "posted" ? { status: auto.length ? "scheduled" as const : "approved" as const } : {}) }, { log: "said it isn't posted after all" });
     return null;
   },
 });
@@ -410,6 +420,7 @@ export const remove = mutation({
     await requireAll(ctx, "marketing");
     const p = await postOf(ctx, postId);
     if (!p) return null;
+    notNow(p);
     await dropFiles(ctx, p, filesOf(p));
     const b = await bodyOf(ctx, p);
     if (b) await ctx.db.delete(b._id);
@@ -432,8 +443,8 @@ export const setApproval = mutation({
     await audit(ctx, { kind: "settings", text: skip ? "turned off approval for posts" : "turned on approval for posts", where: "Marketing › Planner" });
     let waiting = 0;
     if (!skip) for (const s of ["approved", "scheduled"] as const) for (const p of await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", s)).collect()) {
-      if (p.approvedByOwner) continue;
-      await ctx.db.patch(p._id, { status: "review", sentStamp: p.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined, updatedAt: Date.now() });
+      if (p.approvedByOwner || sendingNow(p)) continue; // one going up this moment is past stopping
+      await ctx.db.patch(p._id, { status: "review", sentStamp: p.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined, sendAt: undefined, sends: undefined, updatedAt: Date.now() });
       waiting++;
     }
     return { waiting };
@@ -498,7 +509,7 @@ export const attach = mutation({
     if (!meta || !(await claimUpload(ctx, a.storageId, biz, "post", me.userId)).fresh) return lost;
     const refuse = async (error: string) => { await deleteFile(ctx, a.storageId, biz); return { error }; };
     const p = await postOf(ctx, a.postId);
-    if (!p || p.status === "posted") return await refuse(p ? LOCKED : GONE); // deleted or posted while it uploaded
+    if (!p || p.status === "posted" || sendingNow(p)) return await refuse(!p ? GONE : p.status === "posted" ? LOCKED : SENDING); // deleted or posted while it uploaded
     const type = meta.contentType ?? "", secs = (n: number | undefined) => (n && Number.isFinite(n) && n > 0 && n < 86_400 ? n : undefined);
     const as = a.as;
     if (as.kind === "media") {

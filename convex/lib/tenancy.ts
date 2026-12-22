@@ -31,6 +31,7 @@ export const BUSINESS_TABLES = [
   "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
   "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyBanks", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
+  "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

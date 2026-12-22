@@ -135,6 +135,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   moneyImports: { action: "keep", why: "Budget: who brought a bank file in, and its name (money record)" },
   moneyBanks: { action: "keep", why: "Budget: a connected bank's and its accounts' names, and who connected it (the business's, until it's disconnected)" },
   moneyTrips: { action: "keep", why: "Budget: who logged a drive (tax record)" },
+  socialAccounts: { action: "keep", why: "the business's own Instagram and YouTube connections, with the name of who signed in" },
+  postSends: { action: "keep", why: "a post on its way to a platform: no person in it" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },

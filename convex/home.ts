@@ -21,6 +21,7 @@ import { todayCentral } from "./lib/bookings";
 import { shootMoveNeeds } from "./calendarSync";
 import { weatherNeeds } from "./callSheets";
 import { callNeeds } from "./calls";
+import { postNeeds } from "./publish";
 
 const MAX_NOTE_GROUPS = 10;
 
@@ -36,7 +37,9 @@ export type Need =
   | { kind: "testimonial"; at: number; testimonialId: Id<"testimonials">; who: string; project: string } // Phase 5
   | { kind: "shootMoved"; at: number; shootId: Id<"shoots">; projectId: Id<"projects">; project: string; date: string; call: string; wasDate: string; wasCall: string; people: number; crew: number; sheetId: Id<"callSheets"> | null; kept: boolean } // Phase 5b step 5 (D143); kept: review fix H2
   | { kind: "call"; at: number; callId: Id<"calls">; dealId: Id<"deals"> | null; who: string; what: "booked" | "moved" | "cancelled"; start: number; end: number; was: number | null; calError: string | null } // Phase 5d (Q86)
-  | { kind: "weatherChanged"; at: number; callSheetId: Id<"callSheets">; title: string; date: string; line: string; was: string }; // D148: the forecast changed after the sheet was sent
+  | { kind: "weatherChanged"; at: number; callSheetId: Id<"callSheets">; title: string; date: string; line: string; was: string } // D148: the forecast changed after the sheet was sent
+  | { kind: "post"; at: number; postId: Id<"posts">; title: string; what: "failed" | "remind"; on: string } // Marketing (MK4): it didn't go up, or it's time to post it by hand
+  | { kind: "social"; at: number; platform: "instagram" | "youtube"; name: string; text: string }; // MK4: an account that needs a new sign-in
 
 /** The client a document belongs to: the client of its first signer that's one of a client's people. */
 export async function docClient(ctx: QueryCtx, emails: string[]) {
@@ -113,7 +116,8 @@ export const needs = query({
     // D148 (Nov 4): a sent call sheet's forecast changed: readers still have the sent line until an update goes out.
     out.push(...(await weatherNeeds(ctx)));
     out.push(...(await callNeeds(ctx))); // Phase 5d (Q86): a lead booked, moved or cancelled a call, until Done
-    const order = { call: 0, shootMoved: 0, weatherChanged: 0, proposal: 0, quote: 0, vendorInvoice: 0, footage: 0, testimonial: 0, notes: 1, doc: 2, draft: 3, request: 4 } as const;
+    out.push(...(await postNeeds(ctx))); // MK4: posts that failed or wait for a person, and accounts to sign in to again
+    const order = { post: 0, social: 0, call: 0, shootMoved: 0, weatherChanged: 0, proposal: 0, quote: 0, vendorInvoice: 0, footage: 0, testimonial: 0, notes: 1, doc: 2, draft: 3, request: 4 } as const;
     return out.sort((a, b) => order[a.kind] - order[b.kind] || b.at - a.at);
   },
 });

@@ -235,6 +235,9 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "workNotes.create": { title: "N" }, "workNotes.save": { noteId: ids.workNoteId, rev: 1, title: "Lighting", body: "{\"type\":\"doc\",\"content\":[]}" }, "workNotes.update": { noteId: ids.workNoteId, pinned: true },
     "workNotes.makeTask": { noteId: ids.workNoteId, text: "Rent a dome" }, "workNotes.attachUrl": { noteId: ids.workNoteId }, "workNotes.attach": { noteId: ids.workNoteId, storageId: ids.storageId, name: "x.txt", inline: false },
     "workNotes.detach": { noteId: ids.workNoteId, fileId: "nope" }, "workNotes.remove": { noteId: "nope" },
+    // Marketing: connected accounts and posting (MK4, Dec 22)
+    "social.accounts": {}, "social.saveKeys": { platform: "instagram", appId: "123456789012345", secret: "0123456789abcdef0123456789abcdef" }, "social.authUrl": { platform: "youtube" }, "social.finish": { platform: "youtube", code: "c", state: "s" }, "social.disconnect": { platform: "youtube", keys: true },
+    "publish.tryAgain": { postId: ids.postId, platform: "instagram" }, "publish.notThere": { postId: ids.postId, platform: "instagram" }, "publish.remindLater": { postId: ids.postId }, "publish.saveLink": { postId: ids.postId, mediaId: "m1" },
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
     "meetings.forEvent": { eventId: ids.calendarEventId }, "meetings.startFrom": { eventId: ids.calendarEventId }, "meetings.addEvent": { meetingId: ids.meetingId, calendar: { invite: false } },

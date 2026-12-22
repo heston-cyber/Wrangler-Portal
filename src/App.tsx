@@ -204,6 +204,7 @@ function kitSide(): KitSide | null {
     return KIT_SIDES.includes(s as KitSide) ? (s as KitSide) : null;
   } catch { return null; }
 }
+const SocialReturn = lazy(() => import("./modules/settings/SocialReturn")); // MK4: back from Instagram's or Google's sign-in
 const isSignHost = () => /^sign\./i.test(location.hostname);
 
 export const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
@@ -334,6 +335,8 @@ function Links() {
   // Phase 5b step 4: a call-sheet guest's link (email 41), signed in or out; the page decides.
   const guestLink = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
   if (guestLink) return <Suspense fallback={<Loading />}><GuestApp key={guestLink[1] ?? "home"} token={guestLink[1] ?? null} /></Suspense>;
+  // MK4: the page Meta gives someone who asked it to have their Instagram data deleted. Signed in or out; it asks nothing.
+  if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number. Posts already on Instagram stay there until you delete them on Instagram." />;
   if (isLoading) return <Loading />;
   if (!isAuthenticated) return <SignIn invitedEmail={new URLSearchParams(location.search).get("invited")} owner={new URLSearchParams(location.search).get("side") === "owner"} vendor={new URLSearchParams(location.search).get("side") === "vendor"} have={new URLSearchParams(location.search).get("have") === "1"} resetEmail={new URLSearchParams(location.search).get("reset")} />;
   return <SignedIn />;
@@ -411,7 +414,9 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   let page: React.ReactNode;
   const overview = /^\/(clients|review|sign|proposals|vendors)\/overview\/?$/.exec(path); // Phase 5b step 2: a tool's overview, before the pages that would read "overview" as an id
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
-  if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
+  const back = /^\/connect\/(instagram|youtube)\/?$/.exec(path);
+  if (back) page = <Suspense fallback={<Loading />}><SocialReturn platform={back[1] as "instagram" | "youtube"} /></Suspense>;
+  else if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
   else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "notes", "meetings", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects

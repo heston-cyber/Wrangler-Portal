@@ -16,6 +16,7 @@ export function IntegrationsSection() {
   const zoom = useQuery(api.zoom.settings, {});
   const dbx = useQuery(api.dropbox.status, {});
   const sheet = useQuery(api.register.sheetKey, {});
+  const social = useQuery(api.social.accounts, {});
   const accounts = cal ? [...(cal.main ? [cal.main] : []), ...cal.accounts] : [];
   const stripe = pay?.stripe;
   const rows: Array<{ key: string; icon: IconName; title: string; meta: string; state: State; to?: string }> = [
@@ -27,6 +28,8 @@ export function IntegrationsSection() {
       state: zoom === undefined ? null : !zoom?.connection ? "off" : zoom.connection.disconnected ? "fix" : "on" },
     { key: "dropbox", icon: "folder", title: "Dropbox", to: "/settings/dropbox", meta: (dbx?.connected && dbx.email) || "Finished renders come in from your drop folder.",
       state: dbx === undefined ? null : dbx?.connected ? "on" : "off" },
+    { key: "social", icon: "send", title: "Instagram, YouTube and TikTok", to: "/settings/social", meta: social?.filter((a) => a.connected).map((a) => a.name).join(", ") || "Approved posts go up on their own at the time you picked.",
+      state: social === undefined ? null : social.some((a) => a.trouble) ? "fix" : social.some((a) => a.connected) ? "on" : "off" },
     { key: "sheet", icon: "document", title: "Google Sheet copy", to: "/settings/sheet", meta: "Your video register in a Google Sheet, refreshed every 10 minutes.",
       state: sheet === undefined ? null : sheet ? "on" : "off" },
     { key: "slack", icon: "mail", title: "Slack", meta: "There's no Slack connection to set up here yet.", state: null },

@@ -1,4 +1,5 @@
 import { httpRouter } from "convex/server";
+import { metaHook } from "./social";
 import { auth } from "./auth";
 import { post as portalMcpPost, other as portalMcpOther } from "./portalMcp";
 import { callback as dropboxCallback, webhookNotify, webhookVerify } from "./dropbox";
@@ -71,6 +72,7 @@ http.route({ path: "/p-respond", method: "OPTIONS", handler: wsPreflight });
 // Phase 4: Google Calendar sign-in (Settings › Calendar).
 http.route({ path: "/calendar/callback", method: "GET", handler: calendarCallback });
 http.route({ path: "/zoom/callback", method: "GET", handler: zoomCallback }); // C-047
+http.route({ pathPrefix: "/social/instagram/", method: "POST", handler: metaHook }); // MK4: WP was removed in Instagram, signed by Meta with that business's own app secret
 // Phase 4: big files for a file request, in pieces (fileRequests.ts).
 http.route({ path: "/upload/chunk", method: "POST", handler: uploadChunk });
 http.route({ path: "/upload/chunk", method: "OPTIONS", handler: uploadChunkPreflight });
