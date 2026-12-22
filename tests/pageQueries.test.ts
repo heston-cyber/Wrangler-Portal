@@ -264,6 +264,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
+  "mktFiles.homes": { pages: ["owner"], args: () => "skip" },
   "mktIdeas.list": { pages: ["owner"], args: () => ({}) },
   "mktIdeas.search": { pages: ["owner"], args: () => "skip" },
   "mktIdeas.get": { pages: ["owner"], args: () => "skip" },

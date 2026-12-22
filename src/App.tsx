@@ -127,6 +127,7 @@ const CreativeDocPage = lazy(() => import("./modules/creative/Creative").then((m
 const BrandKits = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.BrandKits })));
 const KitPage = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.KitPage })));
 const SharedCreativeDoc = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedCreativeDoc })));
+const SharedPacket = lazy(() => import("./modules/marketing/packets/SharedPacket")); // Marketing › Packets: /pk/<token>
 const SharedKit = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedKit })));
 const DeliveryList = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.DeliveryList }))); // 5n Delivery
 const DeliveryPage = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.DeliveryPage })));
@@ -260,6 +261,8 @@ function Links() {
     if (brief) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><BriefingLink token={brief[1]} /></Suspense></KitApp></Suspense>;
     const dlk = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link
     if (dlk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedDelivery token={dlk[1]} /></Suspense></KitApp></Suspense>;
+    const pkk = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's link
+    if (pkk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedPacket token={pkk[1]} /></Suspense></KitApp></Suspense>;
     const cpub = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5l: a creative doc, kit or board's link
     if (cpub) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}>{cpub[1] === "cd" ? <SharedCreativeDoc token={cpub[2]} /> : cpub[1] === "kit" ? <SharedKit token={cpub[2]} /> : <SharedCanvas token={cpub[2]} />}</Suspense></KitApp></Suspense>;
     const inv = /^\/i\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
@@ -310,6 +313,8 @@ function Links() {
   // 5l (D191, D183): a creative doc's, brand kit's or board's view-only link (/cd, /kit, /cv), no account needed.
   const deliveryLink = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link, no account
   if (deliveryLink) return <Suspense fallback={<Loading />}><SharedDelivery key={deliveryLink[1]} token={deliveryLink[1]} /></Suspense>;
+  const packetLink = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's view-only link, no account
+  if (packetLink) return <Suspense fallback={<Loading />}><SharedPacket key={packetLink[1]} token={packetLink[1]} /></Suspense>;
   const creativeLink = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
   if (creativeLink) {
     const [, k, tok] = creativeLink;

@@ -226,7 +226,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "workNotes.makeTask": { noteId: ids.workNoteId, text: "Rent a dome" }, "workNotes.attachUrl": { noteId: ids.workNoteId }, "workNotes.attach": { noteId: ids.workNoteId, storageId: ids.storageId, name: "x.txt", inline: false },
     "workNotes.detach": { noteId: ids.workNoteId, fileId: "nope" }, "workNotes.remove": { noteId: "nope" },
     // Marketing (D242, Dec 22): Ideas, Creative kit, Journal, Packets. The packet's link is on, so "shared" gets the real one.
-    "mktFiles.uploadUrl": { on: { table: "mktIdeas", id: ids.mktIdeaId } }, "mktFiles.attach": { on: { table: "mktIdeas", id: ids.mktIdeaId }, storageId: ids.storageId, name: "x.png" }, "mktFiles.detach": { on: { table: "mktIdeas", id: ids.mktIdeaId }, fileId: "nope" },
+    "mktFiles.homes": {}, "mktFiles.uploadUrl": { on: { table: "mktIdeas", id: ids.mktIdeaId } }, "mktFiles.attach": { on: { table: "mktIdeas", id: ids.mktIdeaId }, storageId: ids.storageId, name: "x.png" }, "mktFiles.detach": { on: { table: "mktIdeas", id: ids.mktIdeaId }, fileId: "nope" },
     "mktIdeas.list": {}, "mktIdeas.search": { text: "Rooftop" }, "mktIdeas.get": { ideaId: ids.mktIdeaId }, "mktIdeas.create": { title: "I", text: "", link: "", tags: [] },
     "mktIdeas.save": { ideaId: ids.mktIdeaId, rev: 1, title: "Rooftop", text: "Dusk", link: "", tags: [] }, "mktIdeas.mark": { ideaId: ids.mktIdeaId, pinned: true }, "mktIdeas.remove": { ideaId: "nope" },
     "mktKits.list": {}, "mktKits.get": { kitId: ids.mktKitId }, "mktKits.choices": {}, "mktKits.create": { name: "K" }, "mktKits.save": { kitId: ids.mktKitId, rev: 1, name: "Warm film", answers: {}, colors: [], lines: [], links: [] },

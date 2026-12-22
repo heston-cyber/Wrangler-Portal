@@ -111,9 +111,10 @@ describe("Marketing", () => {
     expect(first).toMatchObject({ title: "Rooftop at dusk", status: "draft", idea: { _id: i }, tags: ["night"] });
     expect(first.body).toMatch(/One long take/);
     const pic = await attach(w, "mktArticles", id, { inline: true });
-    const img = { type: "image", attrs: { fileId: pic.id, alt: "" } };
+    const img = { type: "noteImage", attrs: { fileId: pic.id, alt: "" } };
     expect(await w.heston.mutation(api.mktJournal.save, { articleId: id, rev: first.rev, title: "Dusk", summary: "How we lit it", body: doc(p("Blue hour runs twenty minutes"), img) })).toMatchObject({ conflict: false });
     expect(await w.heston.mutation(api.mktJournal.save, { articleId: id, rev: first.rev, title: "Old", summary: "", body: doc(p("old")) })).toMatchObject({ conflict: true });
+    expect((await w.heston.query(api.mktJournal.get, { articleId: id })).body).toContain(pic.id);
     expect(await w.heston.query(api.mktJournal.search, { text: "hour" })).toMatchObject([{ _id: id, title: "Dusk", snippet: "How we lit it" }]);
     await expect(w.heston.mutation(api.mktJournal.update, { articleId: id, publishedUrl: "javascript:alert(1)" })).rejects.toThrow(/web address/);
     await expect(w.heston.mutation(api.mktJournal.update, { articleId: id, coverId: pic.id })).rejects.toThrow(/isn't on this/); // a picture in the words isn't a cover: it goes when the words let it go
@@ -228,6 +229,7 @@ describe("Marketing", () => {
     const got = await only.query(api.mktPackets.get, { packetId: pk });
     expect(got.home).toBeNull();
     expect(got.items).toMatchObject([{ state: "closed", title: "", picture: null, to: null }, { state: "closed", title: "", colors: [] }]);
+    expect(await only.query(api.mktFiles.homes, {})).toEqual({ clients: null, projects: null });
     expect(await only.query(api.mktPackets.choices, { packetId: pk, kind: "video" })).toEqual([]);
     expect(await only.query(api.mktPackets.choices, { packetId: pk, kind: "delivery" })).toEqual([]);
     const own = await only.mutation(api.mktPackets.create, { name: "Own" });

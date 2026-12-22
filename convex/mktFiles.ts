@@ -1,13 +1,26 @@
 // Marketing: pictures and files on an idea, a creative kit, an article or a packet. One place for all four, so the rules
 // (this business's own fresh upload, 25 MB, nothing that can run when it's opened) are written once.
 import { v } from "convex/values";
-import { mutation } from "./lib/functions";
+import { mutation, query } from "./lib/functions";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { canRun, tidyName } from "./lib/noteBody";
-import { MAX_FILES, MAX_FILE_BYTES, find, isPicture, marketing, must } from "./lib/mkt";
+import { label } from "./lib/bookingRows";
+import { MAX_FILES, MAX_FILE_BYTES, find, has, isPicture, marketing, must } from "./lib/mkt";
 import type { Doc } from "./_generated/dataModel";
 
 const on = v.object({ table: v.union(v.literal("mktIdeas"), v.literal("mktKits"), v.literal("mktArticles"), v.literal("mktPackets")), id: v.string() });
+
+/** The clients and projects a record can be for, for the picker. null: this person doesn't have that page. */
+export const homes = query({
+  args: {},
+  handler: async (ctx) => {
+    await marketing(ctx);
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    const clients = (await has(ctx, "clients")) ? (await ctx.db.query("clients").collect()).map((c) => ({ id: c._id as string, name: c.name })).sort(byName) : null;
+    const projects = (await has(ctx, "projects")) ? (await ctx.db.query("projects").collect()).map((x) => ({ id: x._id as string, name: label(x) })).sort(byName) : null;
+    return { clients, projects };
+  },
+});
 
 export const uploadUrl = mutation({
   args: { on },
