@@ -160,8 +160,10 @@ export const brand = internalQuery({ args: {}, handler: async (ctx) => mailBrand
  * 5e review (Nov 6): it no longer reads the account's own counter, which only exists for an email with a login and so
  * told anyone which emails have one. It keeps its own count per email, for any email, with the library's arithmetic
  * (5 tries, one back every 12 minutes), so an email without a login answers exactly as one with a login would.
+ * A raw save, with no place: it's about an email, and someone who just signed out of a business in this tab still has that
+ * place, which the server would refuse, so the try went uncounted (seen on the preview, Dec 22).
  */
-export const signInLocked = mutation({
+export const signInLocked = rawMutation({
   args: { email: v.string() },
   handler: async (ctx, { email }) => {
     const e = email.trim().toLowerCase();
