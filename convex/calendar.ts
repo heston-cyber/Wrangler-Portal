@@ -220,7 +220,7 @@ export const save = mutation({
   args: { calendarId: v.string(), calendarName: v.string(), inviteVendors: v.boolean(), inviteClient: v.boolean() },
   handler: async (ctx, a) => {
     await requireMe(ctx);
-    await audit(ctx, { kind: "settings", text: "changed the Google Calendar settings", where: "Settings › Calendar", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: "changed the Google Calendar settings", where: "Settings › Calendar", link: "/settings/calendar" });
     const c = await ctx.db.query("calendars").first();
     if (!c) throw new ConvexError("Connect Google Calendar first.");
     const calendarId = a.calendarId.slice(0, 300);

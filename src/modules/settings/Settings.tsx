@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { TopBar } from "../../shell/Shell";
 import { Avatar, Modal, useToast } from "../../ui/kit";
-import { Button, Segmented, Toggle } from "../../ui/wp";
+import { Button, Card, SectionHead, Segmented, Toggle } from "../../ui/wp";
 import { Watermark } from "../review/player/Watermark";
 import lightArcs from "../../assets/d1/light-arcs.jpg";
 import { Icon } from "../../ui/Icon";
@@ -27,6 +27,7 @@ import { YourDataSection } from "./YourData";
 import { SiteWatchSettings } from "./SiteWatch";
 import { KickoffSettings } from "../projects/Brief";
 import { ToolsSettings } from "./ToolsSettings";
+import { IntegrationsSection } from "./Integrations";
 import { AppearanceSection } from "./Appearance";
 import RatesSection from "./RatesSection";
 import { BrandKitEditor } from "./BrandKit";
@@ -37,7 +38,7 @@ import { errText } from "../docs/pages/common";
 import { TeamSection } from "../team/TeamSettings";
 import { BellSettings } from "../bell/Bell";
 import { usePerms } from "../../lib/teamAccess";
-import { SecuritySection } from "../security/Security";
+import { SecuritySection, SignInRows } from "../security/Security";
 import { ActivityLog } from "../security/ActivityLog";
 import { HandBackCard } from "../production/HandBackSetup";
 
@@ -103,7 +104,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
     window.dispatchEvent(new Event("wr:navigate"));
   }, [section, path, search]);
   const narrow = useNarrow();
-  // /settings: the section list on a phone; the Business section on a computer.
+  // /settings: the section list on a phone; on a computer the first page, Account (C-076; it was Business).
   if (!section && narrow) {
     return (
       <>
@@ -112,7 +113,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
       </>
     );
   }
-  const key: SectionKey = section ?? "business";
+  const key: SectionKey = section ?? "account";
   if (key === "register") return <Register />;
   return (
     <SettingsFrame section={key}>
@@ -131,6 +132,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
       {key === "appearance" && <AppearanceSection />}
       {key === "account" && <AccountSection me={me} show={show} />}
       {key === "notifications" && <OwnerNotifications show={show} />}
+      {key === "integrations" && <IntegrationsSection />}
       {key === "dropbox" && <DropboxSettings show={show} />}
       {key === "connectors" && <>
         <SetHead title="Run your portal from Claude." sub="One connector for everything." />
@@ -198,9 +200,10 @@ function AccountSection({ me, show }: { me: { name: string | null; email: string
             <Button size="sm" disabled={!changed} onClick={async () => { await setName({ name }); show("Name saved"); }}>Save</Button>
           </span>
         </div>
-        <div className="prow"><span className="pl">Email</span><span className="pr secondary">{me.email}</span></div>
         <div className="prow"><span className="pl">Picture</span><span className="pr"><Avatar name={name || me.email} size="lg" /></span></div>
       </div>
+      {/* C-075 (Dec 21): the email and password here too, not only in Security. */}
+      <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={show} /></Card>
       <div className="panel">
         <div className="prow">
           <span className="pl">Sign out <span className="psub">Ends this session on this device.</span></span>
