@@ -442,6 +442,22 @@ export const saveAccount = mutation({
   },
 });
 
+/** An account added by mistake. Only an empty one: anything ever on it, or a bank connected to it, and it can only be closed. */
+export const removeAccount = mutation({
+  args: { id: v.string() },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "budget");
+    const id = ctx.db.normalizeId("moneyAccounts", a.id), cur = id ? await ctx.db.get(id) : null;
+    if (!id || !cur) return null;
+    const used = (await ctx.db.query("moneyEntries").withIndex("by_account", (q) => q.eq("accountId", id)).first()) || (await ctx.db.query("moneyImports").collect()).some((i) => i.accountId === id)
+      || (await ctx.db.query("moneyBanks").collect()).some((b) => b.accounts.some((x) => x.accountId === id));
+    if (used) throw new ConvexError("Only an empty account can be removed. Mark this one closed instead, and its transactions stay.");
+    await ctx.db.delete(id);
+    await audit(ctx, { kind: "deleted", text: `removed the empty account ${cur.name}`, where: "Budget", link: "/budget/setup" });
+    return null;
+  },
+});
+
 /** Rename, move to another tax line, or hide a category; or add one. Never deleted: lines filed under it keep it. */
 export const saveCategory = mutation({
   args: { key: v.optional(v.string()), name: v.string(), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))), line: v.optional(v.union(v.string(), v.null())), pct: v.optional(v.number()), hidden: v.optional(v.boolean()), car: v.optional(v.boolean()) },

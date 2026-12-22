@@ -77,7 +77,7 @@ function Dialog({ title, body, onClose, go, ready, label, children }: { title: s
   );
 }
 function AccountDialog({ a, onClose, show }: { a: Account | null; onClose: () => void; show: Show }) {
-  const save = useMutation(api.budget.saveAccount), [f, setF] = useState({ name: a?.name ?? "", kind: a?.kind ?? ("checking" as Account["kind"]), last4: a?.last4 ?? "", closed: a?.closed ?? false });
+  const save = useMutation(api.budget.saveAccount), remove = useMutation(api.budget.removeAccount), [no, setNo] = useState<string | null>(null), [f, setF] = useState({ name: a?.name ?? "", kind: a?.kind ?? ("checking" as Account["kind"]), last4: a?.last4 ?? "", closed: a?.closed ?? false });
   return (
     <Dialog title={a ? a.name : "Add an account"} onClose={onClose} ready={!!f.name.trim()} label={a ? "Save" : "Add it"} go={async () => { await save({ ...(a ? { id: a._id } : {}), name: f.name, kind: f.kind, last4: f.last4 || null, closed: f.closed }); show(a ? "Saved." : "Added."); }}>
       <TextField label="Name" value={f.name} maxLength={60} placeholder="Business checking" autoFocus={!a} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -86,6 +86,7 @@ function AccountDialog({ a, onClose, show }: { a: Account | null; onClose: () =>
         <TextField label="Last four digits" inputMode="numeric" value={f.last4} maxLength={4} placeholder="1234" hint="Only these four. Never the whole number." onChange={(e) => setF({ ...f, last4: e.target.value.replace(/\D/g, "") })} />
       </div>
       {a && <Checkbox checked={f.closed} onChange={(closed) => setF({ ...f, closed })} label="This account is closed" hint="Its transactions stay. It's left out of the menus." />}
+      {a && <div><Button size="sm" variant="ghost" onClick={async () => { setNo(null); try { await remove({ id: a._id }); show("Removed."); onClose(); } catch (e) { setNo(errText(e)); } }}>Remove this account</Button>{no && <p className="error" role="alert">{no}</p>}</div>}
     </Dialog>
   );
 }
