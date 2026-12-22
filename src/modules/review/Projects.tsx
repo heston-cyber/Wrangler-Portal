@@ -116,7 +116,7 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
   const downloadLink = useAction(api.library.downloadLink);
   // D152 fix (H1): each file's link is made just before it's fetched, after the save box.
   const pickedFiles = picked.map((x) => x.latest?.download).filter((d): d is NonNullable<typeof d> => !!d)
-    .map((d) => ({ url: async () => (await downloadLink({ versionId: d.versionId as Id<"versions"> })).url, name: d.name, bytes: d.bytes }));
+    .map((d) => ({ url: async () => await downloadLink({ versionId: d.versionId as Id<"versions"> }), name: d.name, bytes: d.bytes }));
   const pickedSize = pickedFiles.length && pickedFiles.every((f) => f.bytes) ? bytesText(pickedFiles.reduce((a, f) => a + (f.bytes ?? 0), 0)) : null;
   async function downloadSelected() {
     if (!pickedFiles.length) { showToast("Nothing playable is selected."); return; }

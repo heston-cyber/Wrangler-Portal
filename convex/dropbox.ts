@@ -390,6 +390,85 @@ export const temporaryLink = internalAction({
   handler: async (ctx, { path }): Promise<string> => (await dbx(ctx, "/files/get_temporary_link", { path })).link as string,
 });
 
+/** Dropbox saying "there's no file there" (and nothing else: a passing error is not a missing file). */
+const notThere = (e: unknown) => e instanceof DropboxError && e.status === 409 && /^path\/not_found/.test(e.summary);
+
+export type Master = { state: "found"; path: string; how: "path" | "id" | "size" } | { state: "gone" };
+/** Dec 22 (Heston: "I don't think it's downloading the original"): where a version's master is now. The path kept for it
+ *  first; then Dropbox's own id for the file (the same through a rename or a move); then, for a file renamed before ids
+ *  were kept (Dec 9), the one file in its old folder or its video's folder with exactly its size, that no other version
+ *  points at. Throws for anything but "not there" (not connected, Dropbox down), so nobody takes that for a missing file. */
+async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Master> {
+  const k: { path: string; size: number | null; dbxId: string | null; folders: string[] } | null = await ctx.runQuery(internal.dropbox.masterClues, { versionId });
+  if (!k) return { state: "gone" };
+  const at = async (path: string): Promise<string | null> => {
+    try { const m = await dbx(ctx, "/files/get_metadata", { path }); return m?.[".tag"] === "folder" ? null : (m?.path_display ?? m?.path_lower ?? path) as string; }
+    catch (e) { if (notThere(e)) return null; throw e; }
+  };
+  if (await at(k.path)) return { state: "found", path: k.path, how: "path" };
+  if (k.dbxId) { const now = await at(k.dbxId); if (now) return { state: "found", path: now, how: "id" }; }
+  if (!k.size) return { state: "gone" };
+  const ext = k.path.split(".").pop()!.toLowerCase();
+  const same = new Map<string, string>();
+  for (const folder of k.folders) {
+    let r: any;
+    try { r = await dbx(ctx, "/files/list_folder", { path: folder, recursive: false, limit: 500 }); }
+    catch (e) { if (notThere(e)) continue; throw e; }
+    for (const e of r.entries ?? []) if (e[".tag"] === "file" && e.size === k.size && String(e.name).toLowerCase().endsWith(`.${ext}`)) same.set(e.path_lower, e.path_display);
+  }
+  const free: string[] = same.size ? await ctx.runQuery(internal.dropbox.notOthers, { versionId, paths: [...same.values()] }) : [];
+  return free.length === 1 ? { state: "found", path: free[0], how: "size" } : { state: "gone" };
+}
+
+export const masterClues = internalQuery({
+  args: { versionId: v.id("versions") },
+  handler: async (ctx, { versionId }) => {
+    const x = await ctx.db.get(versionId);
+    if (!x?.dropboxPath) return null;
+    const vid = await ctx.db.get(x.videoId);
+    const row = (await ctx.db.query("dropFiles").withIndex("by_version", (q) => q.eq("versionId", versionId)).take(10)).find((f) => f.dbxId);
+    const parent = x.dropboxPath.slice(0, x.dropboxPath.lastIndexOf("/"));
+    return { path: x.dropboxPath, size: x.fileSize ?? null, dbxId: row?.dbxId ?? null, folders: [...new Set([parent.toLowerCase(), (vid?.dropboxFolder ?? "").toLowerCase()])].filter(Boolean) };
+  },
+});
+
+/** Of these paths, the ones no other version points at. */
+export const notOthers = internalQuery({
+  args: { versionId: v.id("versions"), paths: v.array(v.string()) },
+  handler: async (ctx, { versionId, paths }) => {
+    const out: string[] = [];
+    for (const p of paths.slice(0, 20)) {
+      const by = [...(await ctx.db.query("versions").withIndex("by_dropbox_path", (q) => q.eq("dropboxPath", p)).take(5)), ...(await ctx.db.query("versions").withIndex("by_dropbox_path", (q) => q.eq("dropboxPath", p.toLowerCase())).take(5))];
+      const row = await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", p.toLowerCase())).take(5);
+      if (!by.some((x) => x._id !== versionId) && !row.some((f) => f.versionId && f.versionId !== versionId)) out.push(p);
+    }
+    return out;
+  },
+});
+
+/** The version's master is at another path now: remember it (only if nothing changed it meanwhile). */
+export const masterMoved = internalMutation({
+  args: { versionId: v.id("versions"), was: v.string(), path: v.string() },
+  handler: async (ctx, { versionId, was, path }) => {
+    const x = await ctx.db.get(versionId);
+    if (x && x.dropboxPath === was) await ctx.db.patch(versionId, { dropboxPath: path });
+  },
+});
+
+/** A short-lived link to a version's master, or that it isn't in Dropbox any more. Throws when Dropbox can't be asked. */
+export const masterLink = internalAction({
+  args: { versionId: v.id("versions"), path: v.string() },
+  handler: async (ctx, { versionId, path }): Promise<{ url: string | null }> => {
+    try { return { url: (await dbx(ctx, "/files/get_temporary_link", { path })).link as string }; }
+    catch (e) { if (!notThere(e)) throw e; }
+    const m = await findMaster(ctx, versionId);
+    if (m.state === "gone") return { url: null };
+    const url = (await dbx(ctx, "/files/get_temporary_link", { path: m.path })).link as string;
+    if (m.path !== path) await ctx.runMutation(internal.dropbox.masterMoved, { versionId, was: path, path: m.path });
+    return { url };
+  },
+});
+
 export async function dbx(ctx: ActionCtx, path: string, body: unknown): Promise<any> {
   let r = await rawCall(await accessToken(ctx), path, body);
   if (r.status === 401) r = await rawCall(await accessToken(ctx, true), path, body);
@@ -1484,4 +1563,29 @@ export const syncSelfTest = internalAction({
     const r: { connected: boolean; businesses?: number; changes?: number; error?: string } = await ctx.runAction(internal.dropbox.sync, {});
     return { ok: r.connected && !r.error, connected: r.connected, businesses: r.businesses, changes: r.changes, error: r.error ? "failed" : undefined };
   },
+});
+
+// Dec 22: are the masters still where the portal thinks? Reads only, counts only (these logs can be read by others).
+export const mastersSelfTest = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ ok: boolean; versions: number; path: number; id: number; size: number; gone: number; failed: number }> => {
+    const n = { versions: 0, path: 0, id: 0, size: 0, gone: 0, failed: 0 };
+    if (!ctx.asBusiness) {
+      for (const b of await ctx.runQuery(internal.dropbox.connectedBusinesses, {}) as Id<"businesses">[]) {
+        const r: typeof n = await ctx.runAction(internal.dropbox.mastersSelfTest, { asBusiness: b });
+        for (const k of Object.keys(n) as Array<keyof typeof n>) n[k] += r[k];
+      }
+      return { ok: n.versions > 0 && !n.gone && !n.failed, ...n };
+    }
+    const ids: Id<"versions">[] = await ctx.runQuery(internal.dropbox.withMasters, {});
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (versionId) => {
+      n.versions++;
+      try { const m = await findMaster(ctx, versionId); n[m.state === "gone" ? "gone" : m.how]++; } catch { n.failed++; }
+    }));
+    return { ok: !n.gone && !n.failed, ...n };
+  },
+});
+export const withMasters = internalQuery({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("versions").withIndex("by_dropbox_path", (q) => q.gt("dropboxPath", "")).take(1000)).filter((x) => x.status === "ready" && x.source !== "file").map((x) => x._id),
 });
