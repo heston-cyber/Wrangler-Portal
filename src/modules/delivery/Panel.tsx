@@ -43,9 +43,10 @@ function Links({ d, here, items, show, onEdit }: { d: D; here: GFolder | null; i
   const [ask, askNode] = useConfirm();
   const [naming, setNaming] = useState<null | "new" | LinkRow>(null);
   const failed = (e: unknown) => show(errLine(e));
-  const opens = (l: LinkRow) => (l.itemId ? pathOf(items, l.itemId).map((x) => x.title).join(" › ") || "A folder" : "The whole page");
+  const opens = (l: LinkRow) => (l.itemId ? pathOf(items, l.itemId).map((x) => x.title).join(" › ") || "A removed folder" : "The whole page");
   const over = (l: LinkRow) => !!l.expiresAt && l.expiresAt < Date.now();
-  const works = (l: LinkRow) => l.on && !over(l);
+  const gone = (l: LinkRow) => !!l.itemId && !items.some((i) => i._id === l.itemId); // its folder was removed: it can only be deleted
+  const works = (l: LinkRow) => l.on && !over(l) && !gone(l);
   const rows = [...(all ?? [])].sort((a, b) => Number(works(b)) - Number(works(a)) || b.createdAt - a.createdAt);
   const on = rows.filter(works).length;
   const copy = async (l: LinkRow) => show((await copyText(linkUrl(l.token))) ? "Link copied." : linkUrl(l.token));
@@ -54,12 +55,12 @@ function Links({ d, here, items, show, onEdit }: { d: D; here: GFolder | null; i
     const name = l.name ?? opens(l), end = l.expiresAt ? longDay(dayOf(l.expiresAt)) : null;
     return (
       <li key={l._id} className={works(l) ? undefined : "off"}>
-        <div className="row strong"><span className="l" title={name}>{name}</span><Toggle label={`${name}: link on`} checked={l.on} onChange={(v) => void update({ linkId: l._id, on: v }).then(() => show(v ? "Link on." : "Link off. Its address stays the same."), failed)} /></div>
-        <p className="what">{[l.name ? `Opens ${l.itemId ? opens(l) : "the whole page"}` : null, openedText(l)].filter(Boolean).join(" · ")}</p>
+        <div className="row strong"><span className="l" title={name}>{name}</span><Toggle label={`${name}: link on`} checked={l.on && !gone(l)} disabled={gone(l)} onChange={(v) => void update({ linkId: l._id, on: v }).then(() => show(v ? "Link on." : "Link off. Its address stays the same."), failed)} /></div>
+        <p className="what">{[gone(l) ? "Its folder was removed, so it can't be turned on again" : l.name ? `Opens ${l.itemId ? opens(l) : "the whole page"}` : null, openedText(l)].filter(Boolean).join(" · ")}</p>
         <p className="what tags">{!l.on ? <span>Off</span> : null}{l.password && <span><Icon name="lock" size={14} />Password</span>}{end && <span className={over(l) ? "bad" : undefined}>{over(l) ? "Ended" : "Ends"} {end}</span>}<span>{l.downloads ? "Downloads on" : "View only"}</span></p>
         <div className="acts">
           <Button size="sm" variant="ghost" icon="link" disabled={!works(l)} onClick={() => void copy(l)}>Copy</Button>
-          <Button size="sm" variant="ghost" icon="edit" onClick={() => onEdit(l)}>Edit</Button>
+          <Button size="sm" variant="ghost" icon="edit" disabled={gone(l)} onClick={() => onEdit(l)}>Edit</Button>
           <Button size="sm" variant="ghost" icon="trash" onClick={() => void del(l)}>Delete</Button>
           <span className="sp" />
           <Menu align="end" label={name} trigger={(p) => <button type="button" className="icon-btn sm bare" aria-label={`More about ${name}`} {...p}><Icon name="more" size={16} /></button>}>
@@ -94,7 +95,8 @@ function Share({ d, here, picked: pickedId, setPicked, show, onDialog }: { d: D;
   const [busy, setBusy] = useState(false);
   const mine = (all ?? []).filter((l) => (l.itemId ?? null) === (here?._id ?? null));
   const l = mine.find((x) => x._id === pickedId) ?? mine.find((x) => x.on) ?? mine[0] ?? null;
-  const save = (c: Change) => { if (l) void update({ linkId: l._id, ...c }).catch((e) => show(errLine(e))); };
+  // A change keeps the panel on the link it was made to: turned off, it would otherwise give way to another one that's on.
+  const save = (c: Change) => { if (!l) return; setPicked(l._id); void update({ linkId: l._id, ...c }).catch((e) => show(errLine(e))); };
   const make = async (name?: string) => { const r = await create({ deliveryId: d._id, ...(here ? { itemId: here._id as Id<"deliveryItems"> } : {}), ...(name ? { name } : {}) }); setPicked(r.linkId); return r; };
   const flip = async (on: boolean) => { if (l) { save({ on }); return; } if (busy) return; setBusy(true); try { await make(); } catch (e) { show(errLine(e)); } setBusy(false); };
   const copy = async () => { if (l) show((await copyText(linkUrl(l.token))) ? "Link copied." : linkUrl(l.token)); };
@@ -139,7 +141,7 @@ function Share({ d, here, picked: pickedId, setPicked, show, onDialog }: { d: D;
         <section aria-disabled={!l}>
           <h3>Security</h3>
           <Ends key={`e${l?._id}`} l={l} live={!!l} save={save} />
-          <Password key={`p${l?._id}`} l={l} live={!!l} set={(passcode) => update({ linkId: l!._id, passcode })} show={show} />
+          <Password key={`p${l?._id}`} l={l} live={!!l} set={(passcode) => { setPicked(l!._id); return update({ linkId: l!._id, passcode }); }} show={show} />
           <Marks key={`w${l?._id}`} l={l} live={!!l} save={save} />
         </section>
       </div>

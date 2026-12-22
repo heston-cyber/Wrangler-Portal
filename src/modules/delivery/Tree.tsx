@@ -17,9 +17,9 @@ export type TreeRow = { _id: string; projectId: string; project: string; client:
 
 const read = (k: string): string[] => { try { const v = JSON.parse(localStorage.getItem(placeKey(k)) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 
-export function Tree({ rows, added, projectId, folder, area, onNew, onProject, menuFor, clientMenu, dropOn, dropFiles, onClose, onGo }: {
+export function Tree({ rows, added, canAddClients, projectId, folder, area, onNew, onProject, menuFor, clientMenu, dropOn, dropFiles, onClose, onGo }: {
   rows: TreeRow[] | undefined; /** clients added by hand: they show before they have a project here */ added: Array<{ _id: string; name: string }>; projectId: string | null; folder: string | null; area: Area | null;
-  onNew: (a: Area) => void; onProject: (c: { _id: string; name: string }) => void;
+  canAddClients: boolean; onNew: (a: Area) => void; onProject: (c: { _id: string; name: string }) => void;
   menuFor: (r: TreeRow, f: Folder | null) => React.ReactNode; clientMenu: (c: { _id: string; name: string }, empty: boolean) => React.ReactNode;
   dropOn: (r: TreeRow, folder: string | null, d: Dragged) => void; dropFiles: (r: TreeRow, folder: string, files: File[]) => void;
   onClose: () => void; onGo?: () => void;
@@ -82,7 +82,7 @@ export function Tree({ rows, added, projectId, folder, area, onNew, onProject, m
         <div className={`tr top${area === a && !projectId ? " on" : ""}`} role="treeitem" aria-expanded={isOpen(a)} aria-selected={area === a && !projectId}>
           <button type="button" className="tw" aria-label={isOpen(a) ? `Close ${label}` : `Open ${label}`} onClick={() => set(a, !open.has(a))}><Icon name={isOpen(a) ? "chevron-down" : "chevron-right"} size={14} /></button>
           <a {...linkProps(`/delivery?area=${a}`)} onClick={(e) => { e.preventDefault(); set(a, true); navigate(`/delivery?area=${a}`); onGo?.(); }}><Icon name={icon} size={16} /><span>{label}</span><small>{a === "clients" ? clients.length || "" : rowsOf.length || ""}</small></a>
-          <button type="button" className="mo" aria-label={NEW[a]} title={NEW[a]} onClick={() => { set(a, true); onNew(a); }}><Icon name="plus" size={14} /></button>
+          {(a !== "clients" || canAddClients) && <button type="button" className="mo" aria-label={NEW[a]} title={NEW[a]} onClick={() => { set(a, true); onNew(a); }}><Icon name="plus" size={14} /></button>}
         </div>
         {isOpen(a) && (a === "clients" ? clients.map(([id, name]) => {
           const k = `c:${id}`, its = list.filter((r) => r.client?._id === id), empty = !(rows ?? []).some((r) => r.client?._id === id);

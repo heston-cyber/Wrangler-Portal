@@ -46,7 +46,7 @@ export function OwnerDelivery({ projectId }: { projectId: string | null }) {
   const addFolder = useMutation(api.delivery.addAlbum), editItem = useMutation(api.delivery.editItem), removeItem = useMutation(api.delivery.removeItem), moveAssets = useMutation(api.delivery.moveAssets);
   const dropClient = useMutation(api.delivery.dropClient);
   const failed = (e: unknown) => show(errLine(e));
-  const onNew = (a: Area) => setAsking(a === "clients" && list?.canAddClients !== false ? { k: "client" } : { k: "project", ...(a === "oneoffs" ? { client: null } : {}) });
+  const onNew = (a: Area) => setAsking(a === "clients" ? { k: "client" } : { k: "project", ...(a === "oneoffs" ? { client: null } : {}) });
   const onProject = (client: Named) => setAsking({ k: "project", client });
   const go = (pid: string, f: string | null) => navigate(`/delivery/${pid}${f ? `?folder=${f}` : ""}`);
 
@@ -82,7 +82,7 @@ export function OwnerDelivery({ projectId }: { projectId: string | null }) {
     {empty && <MenuItem icon={<Icon name="close" size={16} />} onSelect={() => void dropClient({ clientId: c._id }).then(() => { show(`${c.name} is off this menu. It's still on your Clients page.`); if (params.get("client") === c._id) navigate("/delivery?area=clients"); }, failed)}>Take off this menu</MenuItem>}
   </>;
   const dropped = useRef<((files: File[], into: string | null) => void) | null>(null); // the open page's own uploader
-  const treeNode = (onGo?: () => void) => <Tree rows={list?.deliveries} added={list?.clients ?? []} clientMenu={clientMenu} onProject={onProject} projectId={projectId} folder={folder} area={area ?? (projectId ? null : "clients")} onNew={onNew} menuFor={treeMenu}
+  const treeNode = (onGo?: () => void) => <Tree rows={list?.deliveries} added={list?.clients ?? []} canAddClients={!!list?.canAddClients} clientMenu={clientMenu} onProject={onProject} projectId={projectId} folder={folder} area={area ?? (projectId ? null : "clients")} onNew={onNew} menuFor={treeMenu}
     dropOn={(_r, to, d) => dropOn(to, d)} dropFiles={(r, to, files) => { if (r.projectId === projectId) dropped.current?.(files, to); else show("Open that delivery first, then drop the files."); }} onClose={() => setTree(false)} onGo={onGo} />;
 
   return (
@@ -92,7 +92,7 @@ export function OwnerDelivery({ projectId }: { projectId: string | null }) {
         : <Covers list={list} area={area ?? "clients"} client={params.get("client")} tree={tree && !narrow ? treeNode() : null} onTree={() => setTree(true)} onNew={onNew} onProject={onProject} />}
       {narrow && sheet === "tree" && <Modal label="Delivery folders" onClose={() => setSheet(null)} slideOut><div className="dv-sheet">{treeNode(() => setSheet(null))}</div></Modal>}
       {asking?.k === "client" && <AddClient here={new Set([...(list?.clients ?? []).map((c) => c._id as string), ...(list?.deliveries ?? []).flatMap((x) => (x.client ? [x.client._id as string] : []))])} onClose={() => setAsking(null)} />}
-      {asking?.k === "project" && <AddProject client={asking.client} have={new Set((list?.deliveries ?? []).map((x) => x.projectId as string))} canFile={list?.canAddClients !== false} onClose={() => setAsking(null)} />}
+      {asking?.k === "project" && list && <AddProject client={asking.client} have={new Set((list?.deliveries ?? []).map((x) => x.projectId as string))} canFile={list.canAddClients} onClose={() => setAsking(null)} />}
       {asking?.k === "name" && <AskName {...asking} onClose={() => setAsking(null)} />}
       {confirmNode}{toast}
     </>
@@ -109,7 +109,7 @@ function Covers({ list, area, client, tree, onTree, onNew, onProject }: { list: 
   const added = area === "clients" && f === "all" ? (list?.clients ?? []).filter((c) => !client || c._id === client) : []; // before they have a project here
   const groups = area === "clients" ? [...new Map([...added, ...rows.map((r) => r.client!)].map((c) => [c._id as string, c.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ id, name, rows: rows.filter((r) => r.client!._id === id) })) : [{ id: "all", name: null, rows }];
   const name = client && area === "clients" ? all[0]?.client?.name ?? list?.clients.find((c) => c._id === client)?.name ?? "Client" : AREAS.find(([k]) => k === area)![1];
-  const add = () => (client && area === "clients" ? onProject({ _id: client, name }) : onNew(area)), newLabel = client && area === "clients" ? NEW.projects : NEW[area];
+  const add = () => (client && area === "clients" ? onProject({ _id: client, name }) : onNew(area)), can = area !== "clients" || !!list?.canAddClients, newLabel = client && area === "clients" ? NEW.projects : NEW[area];
   const card = (r: ListRow) => (
     <a key={r._id} className="dv-cover" {...linkProps(`/delivery/${r.projectId}`)}>
       <span className="pic">{r.cover ? <img src={r.cover} alt="" loading="lazy" /> : <Icon name="package" size={24} />}
@@ -124,10 +124,10 @@ function Covers({ list, area, client, tree, onTree, onNew, onProject }: { list: 
       <div className={`dv-shell${tree ? " t" : ""}`}>
         {tree}
         <div className="dv-mid"><div className="dv-list">
-          <header>{!tree && <IconButton icon="folder" label="Open the folder menu" iconSize={20} onClick={onTree} />}<div><h1>{name}</h1><p>{area === "clients" && !client ? "Finished files, kept for each client." : area === "clients" ? plural(all.length, "delivery", "deliveries") : area === "projects" ? "Every client project with a delivery." : "Projects with no client."}</p></div><span className="sp" /><Button variant="primary" icon="plus" onClick={add}>{newLabel}</Button></header>
+          <header>{!tree && <IconButton icon="folder" label="Open the folder menu" iconSize={20} onClick={onTree} />}<div><h1>{name}</h1><p>{area === "clients" && !client ? "Finished files, kept for each client." : area === "clients" ? plural(all.length, "delivery", "deliveries") : area === "projects" ? "Every client project with a delivery." : "Projects with no client."}</p></div><span className="sp" />{can && <Button variant="primary" icon="plus" onClick={add}>{newLabel}</Button>}</header>
           <nav className="wp-tabstrip" aria-label="Clients, projects or one-offs">{AREAS.map(([k, l]) => <a key={k} {...linkProps(`/delivery?area=${k}`)} aria-current={area === k && !client ? "page" : undefined}>{l}</a>)}</nav>
           <PillTabs label="Which deliveries" value={f} onChange={setF} items={[{ key: "all", label: "All", count: all.length }, { key: "draft", label: "Not published", count: all.filter(draft).length }, { key: "ending", label: "Ending soon", count: all.filter((r) => r.endingSoon).length }]} />
-          {list === undefined ? <SkeletonRows n={4} /> : !groups.some((g) => g.name || g.rows.length) ? <EmptyState icon="package" title={all.length ? "Nothing here." : area === "oneoffs" ? "No one-offs yet." : client || area === "projects" ? "No projects yet." : "No clients yet."} body={all.length ? undefined : area === "clients" && !client ? "Add a client, then its projects and their finished files." : "Make one, add the finished files, and send a link."} actions={all.length ? undefined : <Button variant="primary" onClick={add}>{newLabel}</Button>} />
+          {list === undefined ? <SkeletonRows n={4} /> : !groups.some((g) => g.name || g.rows.length) ? <EmptyState icon="package" title={all.length ? "Nothing here." : area === "oneoffs" ? "No one-offs yet." : client || area === "projects" ? "No projects yet." : "No clients yet."} body={all.length ? undefined : area === "clients" && !client ? "Add a client, then its projects and their finished files." : "Make one, add the finished files, and send a link."} actions={all.length || !can ? undefined : <Button variant="primary" onClick={add}>{newLabel}</Button>} />
             : groups.map((g) => <section key={g.id} aria-label={g.name ?? name}>{g.name && !client && <h2><a {...linkProps(`/delivery?area=clients&client=${g.id}`)}>{g.name}</a><small>{plural(g.rows.length, "project")}</small></h2>}{g.rows.length ? <div className="dv-covers">{g.rows.map(card)}</div> : g.name && <button type="button" className="dv-addproject" onClick={() => onProject({ _id: g.id, name: g.name! })}><Icon name="plus" size={16} />{`Add ${client ? "the first" : "a"} project`}</button>}</section>)}
         </div></div>
       </div>

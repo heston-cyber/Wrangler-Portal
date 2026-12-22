@@ -67,6 +67,7 @@ export const update = mutation({
   },
   handler: async (ctx, a) => {
     const l = await mine(ctx, a.linkId);
+    if (a.on && l.itemId && !(await ctx.db.get(l.itemId))) throw new ConvexError("That link's folder was removed, so it can't be turned on.");
     const patch: Partial<Doc<"deliveryLinks">> = {};
     if (a.name !== undefined) patch.name = tidy(a.name, 60) || undefined;
     for (const k of ["on", "downloads", "comments", "details", "versions"] as const) if (a[k] !== undefined) patch[k] = a[k];

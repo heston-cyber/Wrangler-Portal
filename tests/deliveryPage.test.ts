@@ -542,5 +542,9 @@ describe("delivery page", () => {
     expect(await w.t.query(api.delivery.shared, { token: l.token })).toBeNull();
     await w.heston.mutation(api.deliveryLinks.update, { linkId: l.linkId, on: true });
     expect(await w.t.query(api.delivery.shared, { token: l.token })).toMatchObject({ state: "passcode", items: [] });
+    // Its folder removed: it's off for good, and says so.
+    await w.heston.mutation(api.delivery.removeItem, { itemId: films });
+    await expect(w.heston.mutation(api.deliveryLinks.update, { linkId: l.linkId, on: true })).rejects.toThrow(/folder was removed/);
+    await w.heston.mutation(api.deliveryLinks.remove, { linkId: l.linkId });
   });
 });
