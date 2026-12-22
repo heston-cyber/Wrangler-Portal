@@ -1873,7 +1873,7 @@ export default defineSchema({
     status: v.union(v.literal("in_service"), v.literal("in_repair"), v.literal("retired")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_status", ["status", "name"]).index("by_business", ["businessId"]),
+  }).index("by_status", ["status", "name"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "name"]),
   gearMaintenance: defineTable({
     businessId: v.optional(v.id("businesses")),
     gearId: v.id("gear"),

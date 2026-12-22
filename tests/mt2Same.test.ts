@@ -4,7 +4,8 @@
 //   old   the guard with no narrowing (lib/narrow.ts off)
 //   new   as it ships
 //   long  as it ships, with every list read the way a long one is (lib/together.ts)
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { forgetWideReads } from "./helpers/readWatch";
 import { bigWorld, caller, type BigDb } from "./helpers/bigWorld";
 import { apart, busySeed, functions, home, logins, makeSeed, mixed, plain, realArgs, said, samePerson, w } from "./helpers/busyWorld";
 
@@ -58,3 +59,5 @@ test.each(["query", "mutation", "action"] as const)("T2.3: every %s answers and 
   expect(differ).toEqual([]);
   expect(ran).toBeGreaterThan(100);
 }, 120_000);
+
+afterAll(forgetWideReads); // the old way reads every business's records: that's what it's here to show

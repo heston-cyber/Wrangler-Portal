@@ -54,7 +54,7 @@ export const businessIndexOf = (table: string) => BUSINESS_INDEX[table] ?? "by_b
 
 // An index that isn't tied to one record or person (a date, a status, a number) spans every business. Its twin is the
 // same fields after businessId. A new index of that kind on a business table needs a twin here and in schema.ts:
-// tests/mt2Scale.test.ts fails, naming the line, when a read spans every business.
+// tests/mt2Reads.test.ts fails when one is missing, and tests/setup.ts names the line of any read that spans every business.
 export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
   auditLog: { by_at: "by_business_at" },
   callSheets: { by_status: "by_business_status" },
@@ -68,6 +68,7 @@ export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
   dropFiles: { by_path: "by_business_path", by_status: "by_business_status" },
   fileRequests: { by_status_due: "by_business_status_due" },
   footageStorage: { by_status: "by_business_status" },
+  gear: { by_status: "by_business_status" },
   inboxNotes: { by_status: "by_business_status" },
   invoices: { by_updated: "by_business_updated" },
   msgThreads: { by_last: "by_business_last" },
