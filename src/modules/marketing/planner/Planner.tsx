@@ -5,9 +5,9 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { PLATFORMS, PLATFORM_NAMES, STATUSES, STATUS_NAMES, type Platform, type Status } from "../../../../convex/lib/posts";
-import { Avatar, Button, DialogHeader, IconButton, PageHeader, SkeletonRows, TextArea, TextField } from "../../../ui/wp";
+import { Avatar, Button, ButtonLink, IconButton, PageHeader, SkeletonRows } from "../../../ui/wp";
 import { Icon } from "../../../ui/Icon";
-import { Menu, MenuItem, Modal, useIsNarrow } from "../../../ui/kit";
+import { Menu, MenuItem, useIsNarrow } from "../../../ui/kit";
 import { errLine, type ItemSpec } from "../../../ui/hold";
 import { DragScope, Holdable, dropZone, useActToast, type ActToast } from "../../../ui/holdDrag";
 import { Sep, TopBar } from "../../../shell/Shell";
@@ -16,6 +16,7 @@ import { placeKey } from "../../../lib/place";
 import type { MarketingPageProps } from "../live";
 import { Marks, Pic, StatusTag, dayText, formatsText, nameOf, needs, overdue, postHref, today, weekEnds, whenText, type Board, type Row } from "./parts";
 import { PostPage } from "./Editor";
+import { NewPost } from "./NewPost";
 import { PostedDialog } from "./PostedDialog";
 import "./planner.css";
 
@@ -73,6 +74,7 @@ function Posts({ say }: { say: (t: ActToast) => void }) {
       <div className="wp-page mkp">
         <PageHeader title="Planner" sub="Every post from idea to posted, for Instagram, TikTok and YouTube." actions={<>
           {board?.owner && <ApprovalMenu off={board.approvalOff} say={say} />}
+          {!narrow && <ButtonLink to="/marketing/calendar" size="sm" icon="calendar">Calendar</ButtonLink>}
           <Button variant="primary" icon="plus" size="sm" onClick={() => setAdding(true)}>New post</Button>
         </>} />
         {board === undefined ? <SkeletonRows n={5} label="Loading posts" /> : empty ? <First onNew={() => setAdding(true)} /> : (
@@ -240,7 +242,7 @@ function PostRow({ p, spec, narrow }: { p: Row; spec: ItemSpec; narrow: boolean 
   );
 }
 
-// ---------- the first visit, and a new post ----------
+// ---------- the first visit ----------
 function First({ onNew }: { onNew: () => void }) {
   return (
     <section className="mkp-first" aria-label="Plan your first post">
@@ -252,24 +254,5 @@ function First({ onNew }: { onNew: () => void }) {
         <li><b>3</b><span><strong>Give it a day and a time</strong>For now you post it yourself and mark it posted here. Posting by itself comes with connected accounts.</span></li>
       </ol>
     </section>
-  );
-}
-
-function NewPost({ onClose }: { onClose: () => void }) {
-  const create = useMutation(api.posts.create);
-  const [title, setTitle] = useState(""), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  return (
-    <Modal onClose={onClose} label="New post" width={480}>
-      <form className="crm-dialog" onSubmit={async (e) => {
-        e.preventDefault(); setBusy(true); setError(null);
-        try { navigate(postHref(await create({ title, ...(notes.trim() ? { notes } : {}) }))); } catch (x) { setError(errLine(x)); setBusy(false); }
-      }}>
-        <DialogHeader title="New post" body="It starts as an Idea. You add the video, caption and date next." onClose={onClose} />
-        <TextField label="What it's about" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Behind the scenes at the harbor" maxLength={120} autoFocus />
-        <TextArea label="Notes (optional)" compact value={notes} onChange={(e) => setNotes(e.target.value)} hint="For your team. Never posted." maxLength={5000} />
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" loading={busy} disabled={!title.trim()}>Make it</Button></div>
-      </form>
-    </Modal>
   );
 }

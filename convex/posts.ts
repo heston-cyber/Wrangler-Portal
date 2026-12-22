@@ -211,18 +211,19 @@ async function clientFor(ctx: MutationCtx, clientId: string): Promise<Id<"client
   if (!id || !(await ctx.db.get(id))) throw new ConvexError("That client isn't here any more.");
   return id;
 }
+function timeOf(time: string) { if (!isTime(time)) throw new ConvexError("Pick a time."); return time; }
 function dayOf(day: string) { if (!isDay(day)) throw new ConvexError("Pick a day."); return day; }
 
 /** A new post. With only a title it's an Idea. (Ideas' "Make this a post" calls this too: title and notes stay.) */
 export const create = mutation({
-  args: { title: v.optional(v.string()), notes: v.optional(v.string()), clientId: v.optional(v.string()), day: v.optional(v.string()), status: v.optional(v.union(v.literal("idea"), v.literal("drafting"))) },
+  args: { title: v.optional(v.string()), notes: v.optional(v.string()), clientId: v.optional(v.string()), day: v.optional(v.string()), time: v.optional(v.string()), status: v.optional(v.union(v.literal("idea"), v.literal("drafting"))) },
   handler: async (ctx, a): Promise<Id<"posts">> => {
     const me = await requireAll(ctx, "marketing");
     const clientId = a.clientId ? await clientFor(ctx, a.clientId) : undefined;
     const w = cleanWords({ caption: "", notes: a.notes }), now = Date.now();
-    const base = { title: tidyName(a.title ?? "", MAX_TITLE), status: a.status ?? ("idea" as const), media: [], places: [], ...(clientId ? { clientId } : {}), ...(a.day ? { day: dayOf(a.day) } : {}) };
-    const checks = checklistOf(base, w, true);
-    const id = await ctx.db.insert("posts", { ...base, checks: { done: 0, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
+    const base = { title: tidyName(a.title ?? "", MAX_TITLE), status: a.status ?? ("idea" as const), media: [], places: [], ...(clientId ? { clientId } : {}), ...(a.day ? { day: dayOf(a.day) } : {}), ...(a.time ? { time: timeOf(a.time) } : {}) };
+    const checks = checklistOf(base, w, true), at = momentFor(base.day, base.time);
+    const id = await ctx.db.insert("posts", { ...base, ...(at ? { at } : {}), checks: { done: 0, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
     await ctx.db.insert("postBodies", { postId: id, ...w, log: [{ at: now, by: who(me), text: "made this post" }] });
     return id;
   },
@@ -279,7 +280,7 @@ export const update = mutation({
     }
     if (a.day !== undefined || a.time !== undefined) {
       patch.day = a.day === undefined ? p.day : a.day ? dayOf(a.day) : undefined;
-      patch.time = a.time === undefined ? p.time : a.time ? (isTime(a.time) ? a.time : (() => { throw new ConvexError("Pick a time."); })()) : undefined;
+      patch.time = a.time === undefined ? p.time : a.time ? timeOf(a.time) : undefined;
       patch.at = momentFor(patch.day, patch.time) ?? undefined;
       if (p.status === "scheduled" && patch.at && patch.at <= Date.now()) throw new ConvexError("That time has passed. Pick a later one.");
       said.push("changed when it goes");
@@ -326,12 +327,11 @@ export const schedule = mutation({
     const p = await editable(ctx, a.postId);
     const off = await approvalOff(ctx);
     if (p.status !== "approved" || (!p.approvedAt && !off)) throw new ConvexError(p.status === "scheduled" ? "It's on the schedule already." : "Approve it first, then schedule it.");
-    if (!isTime(a.time)) throw new ConvexError("Pick a time.");
-    const day = dayOf(a.day), at = momentFor(day, a.time) ?? undefined;
+    const day = dayOf(a.day), time = timeOf(a.time), at = momentFor(day, time) ?? undefined;
     const no = whyNot({ status: p.status, at }, "scheduled", problemsOf(p, wordsOf(await bodyOf(ctx, p))), { owner: !me.team, approvalOff: off, now: Date.now() });
     if (no) throw new ConvexError(no);
     await stillInReview(ctx, p);
-    return { status: (await settle(ctx, me, p, { day, time: a.time, at, status: "scheduled" }, { log: "scheduled it" })).status };
+    return { status: (await settle(ctx, me, p, { day, time, at, status: "scheduled" }, { log: "scheduled it" })).status };
   },
 });
 

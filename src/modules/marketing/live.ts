@@ -14,5 +14,6 @@ type Page = ReturnType<typeof lazy<ComponentType<MarketingPageProps>>>;
 
 export const MARKETING_LIVE: Partial<Record<Key, Page>> = {
   planner: lazy(() => import("./planner/Planner")),
+  calendar: lazy(() => import("./calendar/Calendar")),
 };
 export const marketingLive = (key: string): boolean => Object.prototype.hasOwnProperty.call(MARKETING_LIVE, key);
