@@ -400,7 +400,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: notes someone keeps private (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes and meetings someone keeps private (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));
