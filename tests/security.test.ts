@@ -28,7 +28,8 @@ const stub = (mails: Sent[]) => vi.stubGlobal("fetch", vi.fn(async (input: strin
   if (url === "https://api.resend.com/emails") { const b = JSON.parse(String(init?.body)); mails.push({ to: b.to[0], subject: b.subject, text: b.text }); return new Response(JSON.stringify({ id: "em" }), { status: 200 }); }
   return new Response("{}", { status: 500 });
 }));
-const settle = async (w: W) => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await w.t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
+// (held timers stay held: vitest 5 throws the waiting ones away when they are faked a second time)
+const settle = async (w: W) => { if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await w.t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
 const codeIn = (m: Sent) => /\b(\d{6})\b/.exec(m.text)![1];
 const PW = "longenoughpassword";
 const CASEY = "casey@harbor.example";

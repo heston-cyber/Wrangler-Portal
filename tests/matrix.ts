@@ -7,7 +7,10 @@ import type { Id } from "../convex/_generated/dataModel";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const modules = import.meta.glob("../convex/**/*.ts");
+/** Each file loads once and is handed over at once after that. In vitest 5 every load takes real time, which would put
+ *  mt3Steps' business switches (counted in promise steps) all before an action's first step instead of between its steps. */
+const once = <V>(load: () => Promise<V>) => { let got: Promise<V> | undefined; return () => (got ??= load()); };
+export const modules = Object.fromEntries(Object.entries(import.meta.glob("../convex/**/*.ts")).map(([path, load]) => [path, once(load)]));
 
 export type Ids = { portalKeyId: Id<"portalKeys">; pendingId: Id<"pendingActions">; requestId: Id<"wsRequests">; buildId: Id<"wsBuilds">; templateId: Id<"wsTemplates">; clauseId: Id<"wsClauses">; styleId: Id<"wsStyles">; docId: Id<"wsDocuments">; wsVersionId: Id<"wsVersions">; projectId: Id<"projects">; videoId: Id<"videos">; shareId: Id<"shares">; replyId: Id<"replies">; versionId: Id<"versions">; noteId: Id<"notes">; fileId: Id<"dropFiles">; inviteId: Id<"invites">; keyId: Id<"connectorKeys">; storageId: Id<"_storage">; clientRecId: Id<"clients">; personId: Id<"clientPeople">; inboxItemId: Id<"inboxItems">; inboxNoteId: Id<"inboxNotes">; deliveryFileId: Id<"deliveryFiles">; invoiceId: Id<"invoices">; planId: Id<"plans">; productId: Id<"products">; subscriptionId: Id<"subscriptions">; dealId: Id<"deals">; followUpId: Id<"followUps">; estimateId: Id<"estimates">; entryId: Id<"ledgerEntries">; quoteId: Id<"quotes">; proposalId: Id<"proposals">; offerPersonId: Id<"offerRecipients">; vendorId: Id<"vendors">; bookingId: Id<"vendorBookings">; briefingId: Id<"briefings">; businessId: Id<"businesses">; vendorInvoiceId: Id<"vendorInvoices">; shootId: Id<"shoots">; fileRequestId: Id<"fileRequests">; fileUploadId: Id<"fileUploads">; briefId: Id<"briefs">; testimonialId: Id<"testimonials">; callSheetId: Id<"callSheets">; calendarEventId: Id<"calendarEvents">; gearId: Id<"gear">; callId: Id<"calls">; callToken: string; threadId: Id<"msgThreads">; guestToken: string; guestInvitedSub: string; teamInviteId: Id<"teamInvites">; teamMemberId: Id<"memberships">; bellItemId: Id<"bellItems">; dataExportId: Id<"dataExports">; deletionId: Id<"businessDeletions">; shotListId: Id<"shotLists">; shotSetupId: Id<"shotSetups">; shotId: Id<"shots">; channelId: Id<"channels">; vendorMemberId: Id<"memberships">; producerSub: string; editorSub: string; bookkeeperSub: string };
 
@@ -321,7 +324,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // Phase 7 step 4: a vendor's onboarding (vendors only, their own record in the business; vendorOnboard.test.ts)
     "vendorOnboard.state": { businessId: ids.businessId }, "vendorOnboard.step": { businessId: ids.businessId, at: 1 }, "vendorOnboard.tour": { businessId: ids.businessId, skipped: true },
     "vendorOnboard.profile": { businessId: ids.businessId, name: "Vee", roles: [] }, "vendorOnboard.payMethod": { businessId: ids.businessId, method: "ACH" },
-    "setup.state": {}, "setup.step": { at: 1 }, "setup.saveRates": { hourly: 150 }, "setup.firstClient": { company: "Fern & Field", name: "Priya Shah", email: "priya@fernandfield.example" }, "setup.hide": { hidden: true },
+    "setup.state": {}, "setup.next": {}, "setup.step": { at: 1 }, "setup.saveRates": { hourly: 150 }, "setup.firstClient": { company: "Fern & Field", name: "Priya Shah", email: "priya@fernandfield.example" }, "setup.hide": { hidden: true },
     // Phase 8a (Nov 18): the one connector's keys and the Confirm page (owner only; waiting answers [] to anyone else)
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
