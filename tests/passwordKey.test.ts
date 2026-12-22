@@ -55,6 +55,7 @@ describe("the password check (Dec 22)", () => {
     await s.no(s.signIn("notthepassword"));
     await s.no(s.signIn(PW, "nobody@else.com"));
     await s.no(s.signIn(""));
+    await expect(s.signIn("x".repeat(1001))).rejects.toThrow(/1,000/);
     await expect(s.signIn(PW, "not an email")).rejects.toThrow(/valid email/);
     await expect(s.signIn("x".repeat(1001))).rejects.toThrow(/1,000/);
   });
@@ -112,6 +113,7 @@ describe("the password check (Dec 22)", () => {
     const me = s.w.t.withIdentity({ subject: `${s.userId}|${sid}` });
     expect(await me.action(api.security.changePassword, { current: s.secret, next: NEXT })).toEqual({ error: "wrong" });
     expect(await me.action(api.security.startEmailChange, { newEmail: "new@wranglerproductions.com", current: "notthepassword" })).toEqual({ error: "wrong" });
+    await expect(me.action(api.security.changePassword, { current: PW, next: "x".repeat(1001) })).rejects.toThrow(/1,000/);
     expect(await me.action(api.security.changePassword, { current: PW, next: NEXT })).toEqual({ ok: true });
     expect((await s.signIn(NEXT)).tokens).toBeTruthy();
   });
