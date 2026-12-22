@@ -11,6 +11,7 @@ import {
 import { Button, DialogHeader, EmptyState, IconButton, Segmented, SkeletonRows, Tabs, Toggle } from "../../../ui/wp";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuItem, MenuSep, Modal, useConfirm, useIsNarrow } from "../../../ui/kit";
+import { DateInput, TimeInput } from "../../../ui/pickers";
 import { errLine } from "../../../ui/hold";
 import type { ActToast } from "../../../ui/holdDrag";
 import { Sep, TopBar } from "../../../shell/Shell";
@@ -296,7 +297,7 @@ function Where({ post, places, locked, onChange }: { post: Post; places: Place[]
 }
 const whenOf = (ms: number) => new Date(ms).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-function When({ post, locked, late, onChange }: { post: Post; locked: boolean; late: boolean; onChange: (a: { day?: string | null; time?: string | null }) => void }) {
+function When({ post, locked, late, onChange }: { post: Post; locked: boolean; late: boolean; onChange: (a: { day?: string | null; time?: string | null }) => Promise<void> }) {
   const at = momentFor(post.day, post.time);
   const say = locked ? `Marked posted ${whenOf(post.postedAt ?? post.updatedAt)}.`
     : late ? "That time has passed."
@@ -316,13 +317,12 @@ function When({ post, locked, late, onChange }: { post: Post; locked: boolean; l
     </section>
   );
 }
-/** Saves when a whole day or time is in it: a date typed by hand is half a date until the last digit. */
-function DateBox({ type, label, value, disabled, min, onSave }: { type: "date" | "time"; label: string; value: string | null; disabled: boolean; min?: string; onSave: (v: string | null) => void }) {
-  const [text, setText] = useState(value ?? ""), typing = useRef(false);
-  useEffect(() => { if (!typing.current) setText(value ?? ""); }, [value]);
-  const save = (v: string) => { if (v !== (value ?? "")) onSave(v || null); };
-  return <input className="input sm" type={type} aria-label={label} value={text} disabled={disabled} min={min}
-    onKeyDown={() => { typing.current = true; }} onChange={(e) => { setText(e.target.value); if (!typing.current) save(e.target.value); }} onBlur={(e) => { if (typing.current) { typing.current = false; save(e.target.value); } }} />;
+/** Saves as soon as a day or a time is picked, and shows it while it saves. If it can't be saved, the box goes back. */
+function DateBox({ type, label, value, disabled, min, onSave }: { type: "date" | "time"; label: string; value: string | null; disabled: boolean; min?: string; onSave: (v: string | null) => Promise<void> }) {
+  const [text, setText] = useState(value ?? ""), saved = useRef(value); saved.current = value;
+  useEffect(() => setText(value ?? ""), [value]);
+  const Box = type === "date" ? DateInput : TimeInput;
+  return <Box className="input sm" aria-label={label} value={text} disabled={disabled} min={min} onChange={(e) => { setText(e.target.value); void onSave(e.target.value || null).then(() => setText(saved.current ?? "")); }} />;
 }
 
 const Log = ({ post }: { post: Post }) => <ul className="mkp-log">{[...post.log].reverse().map((l, i) => <li key={i}><span><b>{l.by}</b> {l.text}</span><span className="hint">{ago(l.at)}</span></li>)}</ul>;
