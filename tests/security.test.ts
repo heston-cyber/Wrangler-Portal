@@ -105,8 +105,9 @@ describe("Phase 5e · Security", () => {
       expect(r instanceof Error || !r.tokens).toBe(true);
     }
     // the right password now gets nothing, by either path
-    await expect(signInWith(w, CASEY, PW)).rejects.toThrow(/TooManyFailedAttempts/);
-    const up = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: CASEY, password: PW } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
+    // (Dec 22: the answer is the same words as a wrong password; the page asks security.signInLocked for the wait)
+    await expect(signInWith(w, CASEY, PW)).rejects.toThrow(/don't match/);
+    const up= await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: CASEY, password: PW } }).catch((e: unknown) => e) as { tokens?: unknown } | Error;
     expect(up instanceof Error || !up.tokens).toBe(true);
   }, 30_000);
 
@@ -146,8 +147,8 @@ describe("Phase 5e · Security", () => {
     const code = codeIn(mails.filter((m) => m.to === CASEY).pop()!);
     // Asking for a code, or a wrong code, ends nothing: the old password still rests.
     await expect(w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", email: CASEY, code: code === "000000" ? "111111" : "000000", newPassword: "afreshpassword9" } })).rejects.toThrow();
-    await expect(signInWith(w, CASEY, PW)).rejects.toThrow(/TooManyFailedAttempts/);
-    const r = await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", email: CASEY, code, newPassword: "afreshpassword9" } }) as { tokens?: unknown };
+    await expect(signInWith(w, CASEY, PW)).rejects.toThrow(/don't match/);
+    const r= await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "reset-verification", email: CASEY, code, newPassword: "afreshpassword9" } }) as { tokens?: unknown };
     expect(r.tokens).toBeTruthy();
     expect((await signInWith(w, CASEY, "afreshpassword9")).tokens).toBeTruthy();
   }, 30_000);

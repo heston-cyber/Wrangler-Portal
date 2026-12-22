@@ -22,7 +22,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf, type Me } from "./lib/access";
 import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
-import { calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
+import { APPLY, calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
@@ -34,7 +34,7 @@ import { todayCentral } from "./lib/bookings";
 type Ctx = QueryCtx | MutationCtx;
 type Acct = Doc<"calendarAccounts">;
 type Biz = Id<"businesses">;
-const BACK_DAYS = 90, AHEAD_DAYS = 395, PAGES = 40, BATCH = 200;
+const BACK_DAYS = 90, AHEAD_DAYS = 395, PAGES = 40, BATCH = 100;
 const PERMS = ["shoots", "production"] as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Apple's app-specific passwords look like abcd-efgh-ijkl-mnop. Anything else is refused, so nobody pastes their real
@@ -569,7 +569,10 @@ async function pullGoogle(ctx: Runner, a: Acct) {
         if (r.status === 404) { done = true; break; }
         if (r.status !== 200) throw new Error(`events ${r.status}`);
         const slims: Slim[] = (r.json?.items ?? []).map(slim);
-        await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run: full ? run : undefined, items: slims.filter((s) => s.status !== "cancelled").map((s) => fromSlim(s, cal.writable)).filter((x): x is Item => !!x), removedKeys: slims.filter((s) => s.status === "cancelled").map((s) => s.id) });
+        for (let i = 0; i < slims.length; i += APPLY) {
+          const some = slims.slice(i, i + APPLY);
+          await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run: full ? run : undefined, items: some.filter((s) => s.status !== "cancelled").map((s) => fromSlim(s, cal.writable)).filter((x): x is Item => !!x), removedKeys: some.filter((s) => s.status === "cancelled").map((s) => s.id) });
+        }
         page = r.json?.nextPageToken;
         if (page) continue;
         if (full) await ctx.runMutation(internal.calendarAccounts.sweep, { accountId: a._id, calendar: cal.id, run });
@@ -644,14 +647,14 @@ async function pullApple(ctx: Runner, a: Acct) {
       try {
         const ch = await readChanges(call, cal.id, cal.syncToken);
         const { items, hrefs } = appleItems(ch.changed, cal.writable);
-        for (let i = 0; i < Math.max(items.length, 1); i += 200) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + 200), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [], removedHrefs: i === 0 ? ch.removed : [] });
+        for (let i = 0; i < Math.max(items.length, 1); i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + APPLY), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [], removedHrefs: i === 0 ? ch.removed : [] });
         await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: ch.token });
         continue;
       } catch (e) { if (!(e instanceof AppleTokenGone)) throw e; }
     }
     const run = Date.now();
     const { items, hrefs } = appleItems(await readWindow(call, cal.id, Date.now() - BACK_DAYS * 86_400_000, Date.now() + AHEAD_DAYS * 86_400_000), cal.writable);
-    for (let i = 0; i < Math.max(items.length, 1); i += 200) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: items.slice(i, i + 200), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [] });
+    for (let i = 0; i < Math.max(items.length, 1); i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: items.slice(i, i + APPLY), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [] });
     await ctx.runMutation(internal.calendarAccounts.sweep, { accountId: a._id, calendar: cal.id, run });
     await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: fresh?.syncToken ?? (await syncTokenOf(call, cal.id)) ?? undefined });
   }
