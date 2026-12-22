@@ -137,7 +137,7 @@ function OpenLink({ token, proof, s }: { token: string; proof?: string; s: Open 
   const go = (f: string | null, x: string | null = null) => navigate(`/dl/${token}${(f && f !== root) || x ? "?" : ""}${[f && f !== root && `folder=${f}`, x && `file=${x}`].filter(Boolean).join("&")}`);
   return (
     <div className="dv-public">
-      <header className="dv-pubbar"><span>{s.by ? <>Shared by <b>{s.by}</b></> : "Shared files"}</span><span className="sp" />
+      <header className="dv-pubbar"><span>{s.by ?? s.business ? <>Shared by <b>{s.by ?? s.business}</b></> : "Shared files"}</span><span className="sp" />
         {s.downloads && every.length > 0 && <Button size="sm" disabled={save.busy} onClick={() => void save.many(every, page.title)}><Icon name="download" size={16} />Download all</Button>}</header>
       <Gallery page={page} folders={folders} root={root} at={params.get("folder")} go={(f) => go(f)} downloads={s.downloads} details={s.details} mark={s.watermark} open={params.get("file")} onOpen={(x) => go(params.get("folder"), x)}
         talking={s.comments ? { as: "guest", token, ...(proof ? { proof } : {}) } : undefined} />

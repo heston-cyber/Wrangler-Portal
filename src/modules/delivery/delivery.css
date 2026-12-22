@@ -126,6 +126,7 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-pic img { width: 100%; height: 100%; display: block; object-fit: contain; }
 .dv-files.px-fill .dv-pic img, .dv-files.as-list .dv-pic img { object-fit: cover; }
 .dv-pic .none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--text-secondary); }
+.shot:has(> .play) .dv-pic .none > * { display: none; } /* the play button stands there */
 .dv-pic .none b { font: 600 12px/16px var(--font-body); letter-spacing: .04em; }
 .dv-file .shot { position: relative; display: block; aspect-ratio: 3 / 2; overflow: hidden; border-radius: 11px 11px 0 0; margin: 1px 1px 0; background: var(--surface-media); }
 .dv-file .shot .play { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, .58); color: #fff; }
