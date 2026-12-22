@@ -24,6 +24,7 @@ import { deliverOnce } from "./invoiceReminders";
 import { isPlatformAdmin } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
+import { freshStep } from "./lib/twoStep";
 import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
@@ -114,7 +115,8 @@ export const state = query({
 
 // ---------- password ----------
 
-export const who = internalQuery({ args: {}, handler: async (ctx) => { const m = await whoAmI(ctx); return { userId: m.userId, email: m.email, name: m.name, kind: m.kind }; } });
+/** Who's changing their password or email. A login with two-step sign-in gives its second step again first (freshStep). */
+export const who = internalQuery({ args: {}, handler: async (ctx) => { const m = await whoAmI(ctx); await freshStep(ctx); return { userId: m.userId, email: m.email, name: m.name, kind: m.kind }; } });
 
 /** Change password: the current one (wrong ones count toward the 5 tries), then a new one of 10+ characters. Other devices are signed out; email 51. */
 // (rawAction, MT3: it's about their login, not a business. The sign-in library's own functions take no business either.)

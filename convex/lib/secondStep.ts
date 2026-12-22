@@ -1,11 +1,11 @@
 // A second step (Heston, Dec 22: "MFA, we need to tighten up"): besides being signed in, prove it's you, before something
 // sensitive. Each sign-in passes for itself and for a few minutes. The app and the pages it opened count as one sign-in
-// (sessionLock.familyOf), and a phone handed over for a release can't pass or use one (sessionBlocked).
+// (sessionLock.familyOf), and a phone handed over for a release can't pass or use one (sessionDead).
 import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { familyOf, sessionBlocked } from "./sessionLock";
+import { familyOf, sessionDead } from "./sessionLock";
 
 type Ctx = QueryCtx | MutationCtx;
 export type StepMethod = NonNullable<Doc<"secondSteps">["method"]>;
@@ -22,7 +22,7 @@ export async function stepLogin(ctx: Ctx): Promise<{ userId: Id<"users">; email:
   const here = await getAuthSessionId(ctx), userId = await getAuthUserId(ctx);
   if (!here || !userId) throw new ConvexError("Sign in first.");
   const u = await ctx.db.get(userId), email = (u?.email ?? "").toLowerCase();
-  if (!u || !email || !u.role || u.role === "guest" || (await sessionBlocked(ctx))) throw new ConvexError("Not allowed.");
+  if (!u || !email || !u.role || u.role === "guest" || (await sessionDead(ctx))) throw new ConvexError("Not allowed.");
   return { userId, email, name: (u.name as string | undefined) || email, root: (await familyOf(ctx, here)).root };
 }
 export const stepRow = async (ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions"> }) => {
@@ -41,4 +41,11 @@ export async function requireSecondStep(ctx: Ctx, withinMs = STEP_MS, methods: r
 export async function stepPassed(ctx: MutationCtx, me: { userId: Id<"users">; root: Id<"authSessions"> }, method: StepMethod) {
   const r = await stepRow(ctx, me), now = Date.now(), done = { method, at: now, codeHash: undefined, codeUntil: undefined, tries: 0, challenge: undefined, updatedAt: now };
   if (r) await ctx.db.patch(r._id, done); else await ctx.db.insert("secondSteps", { userId: me.userId, sessionId: me.root, ...done });
+  if (!STRONG.includes(method)) return;
+  // One that counts also opens two-step sign-in's door for as long as this sign-in lasts (lib/twoStep.ts), and shows they
+  // aren't locked out: a reset someone asked for stops.
+  const door = await ctx.db.query("stepDoors").withIndex("by_session", (q) => q.eq("sessionId", me.root)).unique();
+  if (door) await ctx.db.patch(door._id, { userId: me.userId, at: now }); else await ctx.db.insert("stepDoors", { userId: me.userId, sessionId: me.root, at: now });
+  const login = await ctx.db.query("twoStep").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
+  if (login?.resetDue) await ctx.db.patch(login._id, { resetDue: undefined, resetHash: undefined, updatedAt: now });
 }

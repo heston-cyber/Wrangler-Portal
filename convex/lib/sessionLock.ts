@@ -7,6 +7,7 @@
 import { getAuthSessionId } from "@convex-dev/auth/server";
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
+import { owedStep } from "./twoStep";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -40,7 +41,7 @@ export async function lockOf(ctx: Ctx) {
 
 /** True when this sign-in can't act: its session row is gone, the phone is handed over (or was signed out), or it is a
  *  page the app opened and the app's own session is gone, expired or handed over. */
-export async function sessionBlocked(ctx: Ctx): Promise<boolean> {
+export async function sessionDead(ctx: Ctx): Promise<boolean> {
   const sessionId = await getAuthSessionId(ctx);
   if (!sessionId) return false; // no session in the token: getAuthUserId decides (signed out)
   const s = await ctx.db.get(sessionId);
@@ -53,6 +54,10 @@ export async function sessionBlocked(ctx: Ctx): Promise<boolean> {
   return !!(await familyLock(ctx, sessionId));
 }
 
+/** The same, or it still owes its second step (two-step sign-in, lib/twoStep.ts): either way it is nobody. What everything
+ *  that asks who is calling checks; only what passes the step, and what tells the page to ask for it, looks at sessionDead. */
+export const sessionBlocked = async (ctx: Ctx): Promise<boolean> => (await sessionDead(ctx)) || !!(await owedStep(ctx));
+
 /** End a session and, when it is the app's or one of its pages, the whole family: sessions, refresh tokens, the
  *  devices list's rows, the app's codes and its phone's alerts. */
 export async function endSessionFamily(ctx: MutationCtx, sessionId: Id<"authSessions">) {
@@ -62,6 +67,7 @@ export async function endSessionFamily(ctx: MutationCtx, sessionId: Id<"authSess
     if (await ctx.db.get(m)) await ctx.db.delete(m);
     for (const d of await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", m)).collect()) await ctx.db.delete(d._id);
     for (const d of await ctx.db.query("appDevices").withIndex("by_session", (q) => q.eq("sessionId", m)).collect()) await ctx.db.delete(d._id);
+    for (const d of await ctx.db.query("stepDoors").withIndex("by_session", (q) => q.eq("sessionId", m)).collect()) await ctx.db.delete(d._id);
   }
   for (const h of await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", f.root)).collect()) await ctx.db.delete(h._id);
 }

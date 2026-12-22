@@ -1069,6 +1069,29 @@ export function passwordChangedMail(b: MailBrand, d: { name: string | null; when
     { t: "button", label: "Reset your password", href: d.resetLink }, { t: "link", href: d.resetLink },
   ], [{ t: "small", text: "— Wrangler Portal" }]);
 }
+/** Two-step sign-in (Dec 22): something about how they sign in changed, or five wrong codes. */
+export function stepChangedMail(b: MailBrand, d: { name: string | null; did: string; when: string; resetLink: string }): Mail {
+  const line = d.did.replace("their ", "your ").replace(/^./, (c) => c.toUpperCase());
+  return mk(b, "review", "Two-step sign-in on your account", [
+    hi(d.name),
+    { t: "p", text: "This just happened on your WranglerPortal account:" },
+    { t: "sums", rows: [{ label: "What", value: line }, { label: "When", value: d.when }] },
+    { t: "p", text: "If this was you, or someone you asked, there is nothing to do.", tone: "muted" },
+    { t: "p", text: "If it was not, someone may know your password. Choose a new one right away, then check your devices in Settings › Security." },
+    { t: "button", label: "Reset your password", href: d.resetLink }, { t: "link", href: d.resetLink },
+  ], [{ t: "small", text: "— WranglerPortal" }]);
+}
+/** The admin was asked to reset it: a day's wait, and the link that stops it. */
+export function stepResetMail(b: MailBrand, d: { name: string | null; when: string; link: string }): Mail {
+  return mk(b, "review", "Did you ask us to reset your two-step sign-in?", [
+    hi(d.name),
+    { t: "p", text: "Someone asked WP support to reset two-step sign-in on your account, because they lost the phone or codes they sign in with." },
+    { t: "sums", rows: [{ label: "It resets", value: d.when }] },
+    { t: "p", text: "If this was you, there is nothing to do. After that time, sign in with your password and set it up again.", tone: "muted" },
+    { t: "p", text: "If it was not you, stop it now. Then choose a new password." },
+    { t: "button", label: "Stop the reset", href: d.link }, { t: "link", href: d.link },
+  ], [{ t: "small", text: "— WranglerPortal" }]);
+}
 /** Email 48 (Phase 5e step 6): the owner's export is ready. A link to Settings › Your data, where they sign in to download. */
 export function exportReadyMail(b: MailBrand, d: { name: string | null; business: string; made: string; size: string; until: string; link: string }): Mail {
   return mk(b, "review", `Your ${d.business} export is ready`, [

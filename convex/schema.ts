@@ -2837,6 +2837,20 @@ export default defineSchema({
     challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // a passkey waiting for its answer
     updatedAt: v.number(),
   }).index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_updated", ["updatedAt"]),
+  // Two-step sign-in (MF, Dec 22; twoStep.ts): one row per login that set something up. Passkeys are handBack's.
+  twoStep: defineTable({
+    userId: v.id("users"),
+    onAt: v.optional(v.number()),               // they turned it on: every sign-in of theirs is asked
+    app: v.optional(v.object({ box: v.string(), at: v.number(), last: v.number() })), // the authenticator's key, locked (lib/secretBox.ts); last: the newest 30-second window used, never taken twice
+    pending: v.optional(v.object({ box: v.string(), at: v.number() })),               // one being set up, not proved yet
+    codes: v.optional(v.array(v.string())), codesAt: v.optional(v.number()),          // recovery codes left, as hashes
+    fails: v.number(), waitUntil: v.optional(v.number()),                             // wrong codes in a row, and the wait after five
+    resetDue: v.optional(v.number()), resetHash: v.optional(v.string()), // the admin's reset, a day away; resetHash: the emailed link that stops it
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]).index("by_reset", ["resetHash"]),
+  // The sign-ins that passed their second step (lib/twoStep.ts owedStep). The app's own session, for the pages it opened.
+  stepDoors: defineTable({ userId: v.id("users"), sessionId: v.id("authSessions"), at: v.number() })
+    .index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_at", ["at"]),
   // A change of sign-in email waiting for its 6-digit code (sent to the new address; 10 minutes; 5 tries).
   emailChanges: defineTable({
     userId: v.id("users"),

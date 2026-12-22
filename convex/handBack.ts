@@ -9,9 +9,11 @@ import { internalMutation, internalQuery, mutation, query } from "./lib/function
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { requireOwner, viewerOf } from "./lib/access";
 import { endSessionFamily, familyOf, lockOf } from "./lib/sessionLock";
-import { PROOF, passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
+import { stepLogin, stepPassed } from "./lib/secondStep";
+import { mayChange } from "./lib/twoStep";
 import { audit } from "./lib/audit";
 import { randomToken, sha256Hex } from "./lib/hash";
 
@@ -57,6 +59,7 @@ export const removePasskey = mutation({
   handler: async (ctx, { id }) => {
     const me = await requireOwner(ctx);
     const r = await rowOf(ctx, me.userId);
+    if (r?.passkeys.some((k) => k.id === id && k.proved)) throw new ConvexError("That one also confirms it's you. Take it off in Settings › Security."); // twoStep.removeKey asks for a second step first
     if (r) await ctx.db.patch(r._id, { passkeys: r.passkeys.filter((k) => k.id !== id), updatedAt: Date.now() });
     return null;
   },
@@ -113,7 +116,7 @@ async function signOutLocked(ctx: MutationCtx, lock: Doc<"sessionLocks">) {
 /** Who may add a passkey: the owner (it hands a phone back), and any login that just proved who they are (Dec 22: it's their
  *  second step, lib/secondStep.ts). */
 async function mayAdd(ctx: Ctx) {
-  const me = await stepLogin(ctx), proved = !!passedAt(await stepRow(ctx, me), PROOF);
+  const me = await stepLogin(ctx), proved = await mayChange(ctx, me);
   if (!proved) await requireOwner(ctx);
   return { ...me, proved };
 }
@@ -159,6 +162,7 @@ export const addPasskey = internalMutation({
     else { if (r.passkeys.length >= 10) throw new ConvexError("Up to 10 passkeys."); await ctx.db.patch(r._id, { passkeys: [...r.passkeys.filter((k) => k.id !== a.id), key], updatedAt: Date.now() }); }
     if (me.proved) {
       await stepPassed(ctx, me, "passkey");
+      await ctx.scheduler.runAfter(0, internal.twoStep.changedMail, { userId: me.userId, did: `added a passkey (${key.device})`, at: key.at });
       const v = await viewerOf(ctx);
       if (v.kind === "owner" || v.kind === "team") await audit(ctx, { kind: "signin", text: `set up Face ID or a passkey on their ${key.device}`, where: "Settings › Security" });
     }

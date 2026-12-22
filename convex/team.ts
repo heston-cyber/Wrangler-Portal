@@ -9,6 +9,7 @@
 import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
+import { freshStep } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -115,6 +116,7 @@ export const invite = mutation({
   args: { email: v.string(), name: v.optional(v.string()), role: roleArg },
   handler: async (ctx, { email, name, role }) => {
     const me = await requireOwner(ctx);
+    await freshStep(ctx);
     const biz = myBusiness(ctx);
     const e = email.trim().toLowerCase();
     if (!EMAIL.test(e) || e.length > 200) throw new ConvexError("Enter a valid email.");
@@ -142,6 +144,7 @@ export const resendInvite = mutation({
   args: { inviteId: v.id("teamInvites") },
   handler: async (ctx, { inviteId }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const i = await ctx.db.get(inviteId);
     if (!i || i.revokedAt || i.acceptedAt) throw new ConvexError("That invite isn't open any more.");
     await bumpDay(ctx, "teamInvite", myBusiness(ctx));
@@ -190,6 +193,7 @@ export const setRole = mutation({
   args: { membershipId: v.id("memberships"), role: roleArg },
   handler: async (ctx, { membershipId, role }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     const b = await ctx.db.get(m.businessId);
     await ctx.db.patch(m._id, { teamRole: role, perms: rolePerms(b?.teamRoles, role) });
@@ -204,6 +208,7 @@ export const setPerm = mutation({
   args: { membershipId: v.id("memberships"), perm: permArg, on: v.boolean() },
   handler: async (ctx, { membershipId, perm, on }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     if (on && LOCKED_OFF[m.teamRole].includes(perm)) throw new ConvexError(lockedText(m.teamRole));
     await ctx.db.patch(m._id, { perms: { ...cleanPerms(m.teamRole, m.perms), [perm]: on } });
@@ -217,6 +222,7 @@ export const resetToRole = mutation({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     const b = await ctx.db.get(m.businessId);
     await ctx.db.patch(m._id, { perms: rolePerms(b?.teamRoles, m.teamRole) });
@@ -236,6 +242,7 @@ export const setRolePerm = mutation({
   args: { role: roleArg, perm: permArg, on: v.boolean() },
   handler: async (ctx, { role, perm, on }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     if (on && LOCKED_OFF[role].includes(perm)) throw new ConvexError(lockedText(role));
     const biz = myBusiness(ctx);
     const b = await ctx.db.get(biz);
@@ -252,6 +259,7 @@ export const resetRoles = mutation({
   args: {},
   handler: async (ctx) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     await audit(ctx, { kind: "team", text: "reset every role to the suggested switches", where: "Settings › Team", link: "/settings/team" });
     await saveRoles(ctx, myBusiness(ctx), { producer: { ...SUGGESTED.producer }, editor: { ...SUGGESTED.editor }, bookkeeper: { ...SUGGESTED.bookkeeper } });
     return { ok: true as const };

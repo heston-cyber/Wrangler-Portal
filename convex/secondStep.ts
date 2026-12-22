@@ -10,7 +10,8 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { sha256Hex } from "./lib/hash";
 import { secondStepMail } from "./lib/mails";
 import { bumpDay } from "./lib/rate";
-import { PROOF, passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
+import { hasStrong, mayChange } from "./lib/twoStep";
+import { passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
 
 const CODE_MIN = 10, CODE_TRIES = 5, GAP_MS = 30_000, CHALLENGE_MS = 5 * 60_000;
 const NO_CODE = "pending"; // the email's job hasn't made it yet; no hash equals this
@@ -22,7 +23,7 @@ export const state = query({
   handler: async (ctx) => {
     const me = await stepLogin(ctx), r = await stepRow(ctx, me);
     const keys = await ctx.db.query("handBack").withIndex("by_user", (q) => q.eq("userId", me.userId)).first();
-    return { passed: !!passedAt(r), proved: !!passedAt(r, PROOF), passkey: !!keys?.passkeys.some((k) => k.proved), email: me.email };
+    return { passed: !!passedAt(r), proved: await mayChange(ctx, me), passkey: !!keys?.passkeys.some((k) => k.proved), email: me.email };
   },
 });
 
@@ -31,6 +32,8 @@ export const sendCode = rawMutation({
   args: {},
   handler: async (ctx) => {
     const me = await stepLogin(ctx), r = await stepRow(ctx, me), now = Date.now();
+    // Only for the very first way to pass: after that the inbox alone must never be enough (lib/twoStep.ts mayChange).
+    if (await hasStrong(ctx, me.userId)) throw new ConvexError("Use your authenticator app, a passkey or a recovery code. An emailed code only works before you've set one up.");
     if (r?.sentAt && now - r.sentAt < GAP_MS) throw new ConvexError("A code is on its way. Give it half a minute, then ask again.");
     await bumpDay(ctx, "secondStep", me.userId);
     const fresh = { codeHash: NO_CODE, codeUntil: now + CODE_MIN * 60_000, sentAt: now, tries: 0, updatedAt: now };
@@ -122,6 +125,8 @@ export const sweep = internalMutation({
   handler: async (ctx) => {
     const old = await ctx.db.query("secondSteps").withIndex("by_updated", (q) => q.lt("updatedAt", Date.now() - 86_400_000)).take(500);
     for (const r of old) await ctx.db.delete(r._id);
+    // A sign-in lasts 30 days at most (auth.ts), so an older door belongs to one that has ended.
+    for (const d of await ctx.db.query("stepDoors").withIndex("by_at", (q) => q.lt("at", Date.now() - 31 * 86_400_000)).take(500)) await ctx.db.delete(d._id);
     return old.length;
   },
 });

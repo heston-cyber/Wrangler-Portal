@@ -181,6 +181,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "passkeys.registerOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.register": { origin: "https://app.wranglerportal.com", response: {}, device: "iPhone" },
     "passkeys.unlockOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.unlock": { origin: "https://app.wranglerportal.com", response: {} },
     // Dec 22: a second step, each login's own (secondStep.test.ts).
+    "twoStep.mine": {}, "twoStep.startApp": {}, "twoStep.confirmApp": { code: "000000" }, "twoStep.newCodes": {}, "twoStep.enter": { code: "000000" }, "twoStep.removeApp": {}, "twoStep.removeKey": { id: "nope" }, "twoStep.turnOff": {},
+    "twoStep.resetMember": { membershipId: ids.teamMemberId }, "twoStep.adminLook": { email: "x@example.com" }, "twoStep.adminReset": { email: "x@example.com" }, "twoStep.adminStop": { email: "x@example.com" }, "twoStep.stopReset": { token: "0".repeat(64) },
     "secondStep.state": {}, "secondStep.sendCode": {}, "secondStep.checkCode": { code: "000000" }, "passkeys.stepOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.step": { origin: "https://app.wranglerportal.com", response: {} },
     "releases.markShot": { shotId: ids.shotId, needed: true }, "releases.remove": { releaseId: ids.releaseId },
     "packing.lists": {}, "packing.get": { listId: ids.packListId }, "packing.gearChoices": { listId: ids.packListId }, "packing.create": { name: "Kit 2" }, "packing.rename": { listId: ids.packListId, name: "Kit" },
