@@ -129,7 +129,7 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     let ran = 0;
     for (const [path, load] of Object.entries(modules)) {
       const file = path.replace("../convex/", "").replace(/\.ts$/, "");
-      if (file.includes("_generated") || file === "auth") continue;
+      if (file.includes("_generated") || file.includes(".test") || file === "auth") continue;
       for (const [name, f] of Object.entries((await load()) as Record<string, { isPublic?: boolean; isAction?: boolean }>)) {
         const key = `${file.replace(/\//g, ".")}.${name}`;
         if (!f?.isPublic || !f.isAction || NO_PLACE.has(key)) continue;
