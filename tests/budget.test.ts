@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
+import { WRITES, stretches } from "../convex/lib/bankFile";
 import { LOCKED_OFF, PERMS, SUGGESTED, type Perm } from "../convex/lib/perms";
 import { ACTIONS } from "../convex/lib/siteActions";
 import { canOpen } from "../src/lib/teamAccess";
@@ -36,7 +37,16 @@ const vendorPaid = (w: W, cents: number, day: string) => w.t.run(async (ctx) => 
 const add = (who: any, day: string, cents: number, payee: string, category: string | null, more: object = {}) => who.mutation(api.budget.save, { day, cents, payee, category, ...more }) as Promise<string>;
 const account = (who: any, name = "Checking", kind = "checking") => who.mutation(api.budget.saveAccount, { name, kind, last4: "4321" }) as Promise<string>;
 const listAll = async (who: any, more: object = {}) => (await who.query(api.budget.transactions, { ...YEAR, ...more })).rows as any[];
-const bring = (who: any, accountId: string, rows: object[], fileName = "june.csv") => who.mutation(api.budgetImport.bringIn, { accountId, fileName, rows, tz: TZ });
+/** As the page does it: a stretch of days at a time, again until there's no more. */
+const bring = async (who: any, accountId: string, rows: object[], fileName = "june.csv") => {
+  const t = { added: 0, filled: 0, skipped: 0, sorted: 0, paired: 0 } as Record<string, any>; let importId: string | null = null;
+  for (const p of rows.length ? stretches(rows as never) : [{ rows }]) for (let more = true; more;) {
+    const r: any = await who.mutation(api.budgetImport.bringIn, { accountId, fileName, ...p, tz: TZ, ...(importId ? { importId } : {}) });
+    for (const k of Object.keys(t)) t[k] += r[k];
+    importId = r.importId; more = r.more;
+  }
+  return { ...t, importId } as any;
+};
 
 describe("Budget (D241)", () => {
   test("TB.1 only the owner, until they turn Budget on for a Producer or Bookkeeper; an Editor never; Claude never", async () => {
@@ -227,12 +237,60 @@ describe("Budget (D241)", () => {
     expect(await bring(w.heston, acct, Array.from({ length: 1500 }, (_, i) => ({ ...ok, text: `SHOP ${"abcdefghij"[i % 10]}` })))).toMatchObject({ added: 1500 });
   });
 
+  test("a second's worth at a time (Dec 22: 148 lines stopped a step on the preview): nothing twice, nothing lost", async () => {
+    const w = await world(), acct = await account(w.heston);
+    const rows = Array.from({ length: 330 }, (_, i) => ({ day: `2026-0${1 + Math.floor(i / 100)}-${String(1 + (i % 28)).padStart(2, "0")}`, cents: -(1000 + i), text: `SHOP ${"abcdefghij"[i % 10]} STORE` }));
+    // One step writes WRITES lines and says there's more. Left there, and the same file brought in again: the rest, once.
+    const one: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "year.csv", rows: rows.slice(0, 100), tz: TZ });
+    expect(one).toMatchObject({ added: WRITES, more: true, skipped: 0 });
+    const other = await account(w.heston, "Other");
+    await expect(w.heston.mutation(api.budgetImport.bringIn, { accountId: other, fileName: "x", rows: rows.slice(0, 1), tz: TZ, importId: one.importId })).rejects.toThrow(/isn't here any more/);
+    expect(await bring(w.heston, acct, rows, "year.csv")).toMatchObject({ added: 330 - WRITES, skipped: WRITES });
+    expect(await bring(w.heston, acct, rows)).toMatchObject({ added: 0, skipped: 330 });
+    const all = await w.t.run(async (ctx) => ({ lines: await ctx.db.query("moneyEntries").collect(), imports: await ctx.db.query("moneyImports").collect() }));
+    expect([all.lines.length, new Set(all.lines.map((e) => e.importKey)).size, all.imports.map((m) => [m.added, m.skipped])]).toEqual([330, 330, [[WRITES, 0], [330 - WRITES, WRITES]]]);
+    // A rule that fits all of them, and undoing, go in steps too.
+    const steps = async (go: () => Promise<{ n: number; more: boolean }>) => { let n = 0; for (let more = true; more;) { const x = await go(); expect(x.n).toBeLessThanOrEqual(WRITES); n += x.n; more = x.more; } return n; };
+    expect(await steps(() => w.heston.mutation(api.budgetImport.saveRule, { match: "store", category: "supplies", tz: TZ }))).toBe(330);
+    for (const m of all.imports) await steps(() => w.heston.mutation(api.budgetImport.undo, { id: m._id }));
+    expect(await w.t.run(async (ctx) => [(await ctx.db.query("moneyEntries").collect()).length, (await ctx.db.query("moneyImports").collect()).length])).toEqual([0, 0]);
+  });
+  test("two deposits one payment could be are both left to a person, also when they come in on different steps", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await invoice(w, { title: "A", at: Date.UTC(2026, 5, 10, 18), cents: 80000, outside: true });
+    const pay = (day: string) => ({ day, cents: 80000, text: "ZELLE FROM HARBOR" }), fill = Array.from({ length: WRITES }, (_, i) => ({ day: "2026-06-11", cents: -(500 + i), text: "SHOP" }));
+    const both = await bring(w.heston, acct, [pay("2026-06-10"), ...fill, pay("2026-06-12")]);
+    expect(both).toMatchObject({ added: WRITES + 2, paired: 0 });
+    for (let more = true; more;) more = (await w.heston.mutation(api.budgetImport.undo, { id: both.importId })).more;
+    expect(await bring(w.heston, acct, [pay("2026-06-10"), ...fill])).toMatchObject({ paired: 1 });
+    // A stretch says what lies outside it; a day is never cut in two.
+    expect(stretches([pay("2026-06-10"), ...Array.from({ length: 20 }, (_, i) => ({ day: "2026-06-11", cents: i + 1, text: "x" })), pay("2026-06-12")], 5).map((s) => [s.rows.length, s.others])).toEqual([[21, [{ day: "2026-06-12", cents: 80000 }]], [1, [{ day: "2026-06-10", cents: 80000 }]]]);
+  });
+
+  test("review, Dec 22: steps and stretches don't count a typed line twice, and a line that's already here can be the payment too", async () => {
+    // A typed $20 of gas: Target asks about it in the first stretch, Shell in the second still fills it in.
+    const w = await world(), acct = await account(w.heston);
+    await add(w.heston, "2026-06-10", -2000, "Shell", "car");
+    await w.heston.mutation(api.budgetImport.saveRule, { match: "shell", category: "car", tz: TZ });
+    const one: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-08", cents: -2000, text: "TARGET" }], tz: TZ });
+    const two: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-11", cents: -2000, text: "SHELL OIL" }], tz: TZ, importId: one.importId });
+    expect([one.added, two.added, two.filled]).toEqual([1, 0, 1]);
+    // An $800 deposit from Harbor waits on one account; another that fits the same payment comes in later, on another.
+    const v = await world(), a = await account(v.heston), b = await account(v.heston, "Savings"), pay = (day: string) => [{ day, cents: 80000, text: "ZELLE FROM HARBOR" }];
+    await bring(v.heston, a, pay("2026-06-09"));
+    await invoice(v, { title: "A", at: Date.UTC(2026, 5, 10, 18), cents: 80000, outside: true });
+    expect(await bring(v.heston, b, pay("2026-06-11"))).toMatchObject({ added: 1, paired: 0, sorted: 0 });
+    // What earlier stretches skipped is on the import's own record too.
+    const c: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "g", rows: [{ day: "2026-07-08", cents: -1, text: "X" }], tz: TZ, skipped: 300 });
+    expect((await w.t.run(async (ctx) => await ctx.db.get(c.importId as Id<"moneyImports">)))!.skipped).toBe(300);
+  });
+
   test("rules file what's waiting and what comes next; a payment WP already counts is paired first", async () => {
     const w = await world(), acct = await account(w.heston);
     await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 80000, outside: true });
     await bring(w.heston, acct, [{ day: "2026-06-10", cents: -5999, text: "ADOBE *CREATIVE CLOUD" }, { day: "2026-06-10", cents: -2999, text: "ADOBE *STOCK" }]);
-    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "Adobe", category: "software", payee: "Adobe", tz: TZ })).toBe(2);
-    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "adobe *stock", category: "music", tz: TZ })).toBe(0); // those are sorted now: a rule never re-files
+    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "Adobe", category: "software", payee: "Adobe", tz: TZ })).toEqual({ n: 2, more: false });
+    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "adobe *stock", category: "music", tz: TZ })).toEqual({ n: 0, more: false }); // those are sorted now: a rule never re-files
     await w.heston.mutation(api.budgetImport.saveRule, { match: "zelle from", category: "client_income", tz: TZ });
     const r = await bring(w.heston, acct, [{ day: "2026-07-10", cents: -2999, text: "ADOBE *STOCK" }, { day: "2026-07-10", cents: -5999, text: "ADOBE *CREATIVE CLOUD" }, { day: "2026-06-03", cents: 80000, text: "ZELLE FROM HARBOR" }]);
     expect(r).toMatchObject({ added: 3, sorted: 2, paired: 1 });
@@ -323,7 +381,7 @@ describe("Budget (D241)", () => {
 
   // ---------- what the independent review found (Dec 22), one test each ----------
   const totals = async (w: W) => { const o = await w.heston.query(api.budget.overview, YEAR); return [o.inCents, o.outCents, o.unsorted.count, o.twice.count]; };
-  const rule = (w: W, match: string, category: string) => w.heston.mutation(api.budgetImport.saveRule, { match, category, tz: TZ });
+  const rule = async (w: W, match: string, category: string) => (await w.heston.mutation(api.budgetImport.saveRule, { match, category, tz: TZ })).n;
 
   test("H1: a rule never files money WP may have counted: not on what's here, not on what comes in", async () => {
     const w = await world(), acct = await account(w.heston);

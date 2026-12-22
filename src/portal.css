@@ -239,7 +239,7 @@ select.input { appearance: none; padding-right: 36px; background-image: url("dat
 
 /* checkbox */
 .check { gap: 12px; font-size: var(--fs-text-small); font-weight: 500; color: var(--text-primary); }
-.check .box { width: 18px; height: 18px; border-radius: 5px; background: var(--surface-inset); box-shadow: none; border: 1.5px solid var(--border-strong); color: var(--on-accent); }
+.check .box { flex: none; width: 18px; height: 18px; border-radius: 5px; background: var(--surface-inset); box-shadow: none; border: 1.5px solid var(--border-strong); color: var(--on-accent); }
 .check:hover .box { border-color: var(--border-heavy); }
 .check input:checked + .box { background: var(--accent); border-color: var(--accent); box-shadow: none; }
 .check input:focus-visible + .box { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
