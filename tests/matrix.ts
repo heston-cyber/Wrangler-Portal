@@ -140,7 +140,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "zoom.settings": {}, "zoom.authUrl": {}, "zoom.disconnect": {}, "zoom.finish": { code: "c", state: "s" }, // C-047 (Dec 19)
     // C-058 (Dec 19): the calendars manager (added Google and Apple accounts)
     "calendarAccounts.list": {}, "calendarAccounts.addGoogle": {}, "calendarAccounts.addApple": { appleId: "pat@x.example", appPassword: "abcd-efgh-ijkl-mnop" },
-    "calendarAccounts.setCalendar": { calendarId: "acct:nope:cal", on: false }, "calendarAccounts.setShare": { accountId: "nope", team: true }, "calendarAccounts.remove": { accountId: "nope" },
+    "calendarAccounts.setCalendar": { calendarId: "acct:nope:cal", on: false }, "calendarAccounts.setRemoved": { calendarId: "acct:nope:cal", removed: true }, "calendarAccounts.setShare": { accountId: "nope", team: true }, "calendarAccounts.remove": { accountId: "nope" },
     // C-057 (Dec 19): a project's board (boards.ts)
     "boards.get": { projectId: ids.projectId }, "boards.item": { taskId: ids.taskId }, "boards.people": {}, "boards.activity": { projectId: ids.projectId }, "boards.exportRows": { projectId: ids.projectId },
     "boards.addGroup": { projectId: ids.projectId, name: "G" }, "boards.updateGroup": { projectId: ids.projectId, groupId: "main", name: "G" }, "boards.moveGroup": { projectId: ids.projectId, groupId: "main", before: null },

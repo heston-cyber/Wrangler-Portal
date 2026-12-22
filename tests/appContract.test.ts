@@ -17,6 +17,9 @@ export const OWNER_SEARCH_FIELDS = {
   videos: ["_id", "title", "projectId", "updatedAt", "lastOpenedAt"],
 };
 
+/** What the app's Light Meter reads from production.shoots (upcoming and past) and gear.list (Dec 22, Production tools thread). */
+export const METER_FIELDS = { shoots: ["_id", "project", "date"], gear: ["_id", "name", "kind", "status"] };
+
 /** An event as the app's event sheet sends it (calendarSync create and update). */
 const EVENT: Record<string, Arg> = {
   title: { type: "string" }, date: { type: "string" }, endDate: { type: "string" }, start: { type: "string", optional: true }, end: { type: "string", optional: true },
@@ -144,6 +147,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "calendarAccounts:addApple": { kind: "action", args: { appleId: { type: "string" }, appPassword: { type: "string" } } },
   "calendarAccounts:remove": { kind: "action", args: { accountId: { type: "string" } } },
   "calendarAccounts:setCalendar": { kind: "mutation", args: { calendarId: { type: "string" }, on: { type: "boolean", optional: true }, color: { type: "number", optional: true }, name: { type: "string", optional: true } } },
+  "calendarAccounts:setRemoved": { kind: "mutation", args: { calendarId: { type: "string" }, removed: { type: "boolean" } } }, // Dec 22: one calendar off WP, or back; list gives `removed: [{ id, name, account }]` and main.mine
   "calendarAccounts:setShare": { kind: "mutation", args: { accountId: { type: "string" }, team: { type: "boolean" } } },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
@@ -170,6 +174,9 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "documents:mine": { kind: "query", args: {} },
   // Dec 19 (app thread): the owner's Search sheet. Its fields are checked below (OWNER_SEARCH_FIELDS).
   "library:overview": { kind: "query", args: {} },
+  // Dec 22 (Production tools thread): the iPhone's Light Meter offers the shoots and the lenses. Their fields: METER_FIELDS.
+  "production:shoots": { kind: "query", args: {} },
+  "gear:list": { kind: "query", args: {} },
   "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
   "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },
   "security:signInLocked": { kind: "mutation", args: { email: { type: "string" } } },
@@ -276,6 +283,21 @@ describe("app contract", () => {
     expect(r.videos.length).toBeGreaterThan(0);
     for (const p of r.projects) for (const k of OWNER_SEARCH_FIELDS.projects) expect(p, `library.overview projects lost "${k}"`).toHaveProperty(k);
     for (const v of r.videos) for (const k of OWNER_SEARCH_FIELDS.videos) expect(v, `library.overview videos lost "${k}"`).toHaveProperty(k);
+  });
+
+  test("production.shoots and gear.list still return the fields the app's Light Meter reads", async () => {
+    const { world } = await import("./payHarness");
+    const w = await world();
+    await w.t.run(async (ctx) => {
+      for (const date of ["2020-01-01", "2099-01-01"]) await ctx.db.insert("shoots", { businessId: w.A, projectId: w.p, date, call: "08:00", location: "Studio", prepare: [], crew: [], status: "scheduled", history: [], createdAt: 0, updatedAt: 0 } as never);
+      await ctx.db.insert("gear", { businessId: w.A, name: "50mm", kind: "lens", status: "in_service", createdAt: 0, updatedAt: 0 } as never);
+    });
+    const { anyApi } = await import("convex/server");
+    const r = await w.heston.query(anyApi.production.shoots, {}) as { upcoming: Record<string, unknown>[]; past: Record<string, unknown>[] };
+    const g = await w.heston.query(anyApi.gear.list, {}) as { items: Record<string, unknown>[] };
+    expect([r.upcoming.length, r.past.length, g.items.length]).toEqual([1, 1, 1]);
+    for (const s of [...r.upcoming, ...r.past]) for (const k of METER_FIELDS.shoots) expect(s, `production.shoots lost "${k}"`).toHaveProperty(k);
+    for (const i of g.items) for (const k of METER_FIELDS.gear) expect(i, `gear.list lost "${k}"`).toHaveProperty(k);
   });
 
   test("shares.forTarget rows still carry what the app's Share sheet reads", async () => {

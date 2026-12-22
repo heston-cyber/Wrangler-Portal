@@ -552,6 +552,12 @@ describe("C-082 Google sign-in started in the app", () => {
     return new URL(await who.action(api.calendarAccounts.addGoogle, args));
   };
   const back = async (w: W, q: string) => (await w.t.fetch(`/calendar/callback?${q}`, { method: "GET" })).headers.get("location")!;
+  /** The Mac app's page: where its button (and its script) goes, and the page itself. */
+  const macBack = async (w: W, q: string) => {
+    const r = await w.t.fetch(`/calendar/callback?${q}`, { method: "GET" });
+    const html = await r.text();
+    return { r, html, to: /<a id="open" href="([^"]+)"/.exec(html)![1].replace(/&amp;/g, "&") };
+  };
 
   test("AG-T1 the app gets Google's answer at its own address and finishes it; the website's way is unchanged", async () => {
     const w = await world();
@@ -624,14 +630,14 @@ describe("C-082 Google sign-in started in the app", () => {
     await mainGoogle(w);
     for (const app of ["wranglerportal-mac", "wranglerportal-mac-preview"]) {
       const add = await start(w, w.heston, { app });
-      const to = new URL(await back(w, `code=c2&state=${add.searchParams.get("state")}`));
+      const to = new URL((await macBack(w, `code=c2&state=${add.searchParams.get("state")}`)).to);
       expect(to.href).toBe(`${app}://calendar-added?gcode=c2&gstate=${add.searchParams.get("state")}`);
       expect(await w.heston.action(api.calendar.finish, { code: "c2", state: to.searchParams.get("gstate")! })).toEqual({ email: SECOND });
       const main = new URL(await w.heston.action(api.calendar.authUrl, { app }));
       expect(main.origin + main.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth"); // how the Mac app knows it
       expect(main.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{16,80}$/);
-      expect(await back(w, `error=access_denied&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
-      expect(await back(w, `code=c1&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
+      expect((await macBack(w, `error=access_denied&state=${main.searchParams.get("state")}`)).to).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
+      expect((await macBack(w, `code=c1&state=${main.searchParams.get("state")}`)).to).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
       f.challenge = main.searchParams.get("code_challenge")!; // Google ties the code to this sign-in's secret
       const other = new URL(await w.heston.action(api.calendar.authUrl, { app })).searchParams.get("state")!;
       await expect(w.boss.action(api.calendar.finish, { code: "c1", state: other })).rejects.toThrow(/someone else/); // another business's owner
@@ -642,6 +648,32 @@ describe("C-082 Google sign-in started in the app", () => {
     await expect(w.heston.action(api.calendar.authUrl, { app: "evil" })).rejects.toThrow();
     const web = new URL(await w.heston.action(api.calendar.authUrl, {}));
     expect(await back(w, `code=c1&state=${web.searchParams.get("state")}`)).toMatch(/^https:\/\/app\.wranglerportal\.com\/settings\/calendar\?gcode=c1&gstate=/);
+  });
+
+  test("AG-T7 (Dec 22) the Mac app's tab says it can be closed, opens the app itself with a button as the way back, and gives nothing away", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    for (const [app, name] of [["wranglerportal-mac", "WP"], ["wranglerportal-mac-preview", "WP Preview"]]) {
+      const state = (await start(w, w.heston, { app })).searchParams.get("state");
+      const ok = await macBack(w, `code=${encodeURIComponent('4/"><script>x</script>')}&state=${state}`);
+      expect(ok.r.status).toBe(200);
+      expect(ok.html).toContain(`${name} finishes adding your calendar once it opens. Then you can close this tab.`);
+      expect(ok.html).toContain(`>Open ${name}</a>`);
+      expect(ok.html).not.toContain("<script>x"); // whatever is in the answer stays text
+      expect(new URL(ok.to).searchParams.get("gcode")).toBe('4/"><script>x</script>');
+      const h = (k: string) => ok.r.headers.get(k);
+      expect([h("cache-control"), h("referrer-policy"), h("x-frame-options")]).toEqual(["no-store", "no-referrer", "DENY"]);
+      const nonce = /script-src 'nonce-([\w-]{20,})'/.exec(h("content-security-policy")!)![1];
+      expect(h("content-security-policy")).toContain("default-src 'none'");
+      expect(ok.html).toContain(`<script nonce="${nonce}">history.replaceState(null,"",location.pathname);addEventListener("load",function(){location.href=document.getElementById("open").href});</script>`);
+      expect(ok.html).not.toMatch(/https?:\/\//); // nothing from anywhere else
+      expect((await macBack(w, `error=access_denied&state=${state}`)).html).toMatch(/Nothing was connected.*cancelled/s);
+      expect((await macBack(w, `error=server_error&state=${state}`)).html).toMatch(/Google couldn't finish the sign-in/);
+    }
+    // The iPhone's sign-in sheet still gets the direct redirect.
+    const phone = (await start(w, w.heston, { app: "wranglerportal" })).searchParams.get("state");
+    expect(await back(w, `code=c1&state=${phone}`)).toMatch(/^wranglerportal:\/\/calendar-added\?gcode=c1/);
   });
 
   test("AG-T5 the main calendar's sign-in carries the secret too", async () => {
@@ -749,5 +781,144 @@ describe("C-083 busy-only calendars", () => {
     const left = await w.t.run(async (ctx) => (await ctx.db.query("calendarEvents").collect()).filter((r) => r.accountId === accountId));
     expect(left.length).toBe(247); // 0, 100 and 150 went; 50 is written again and 200 is on its way
     expect(left.filter((r) => r.href === "changed.ics").map((r) => r.googleId).sort()).toEqual(["k050", "k200"]);
+  });
+});
+
+// Dec 22 (Heston: "I can't remove calendars. I should be able to remove them"): one calendar off WP, and back.
+describe("RC remove one calendar", () => {
+  test("RC1 an added account's calendar: gone from every list and view, its events deleted, not read again, still gone after a sync; put back, it's shown again as it was", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    await secondGoogle(w);
+    f.google.second.set("g1", { id: "g1", cal: SECOND, status: "confirmed", summary: "Gym", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    await pullAll(w);
+    const cal = (await list(w.heston)).accounts[0].calendars.find((c: any) => c.on);
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, color: 6, name: "Mine" });
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Gym");
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: cal.id, removed: true });
+    await settle(w);
+    for (let i = 0; i < 2; i++) {
+      const l = await list(w.heston), r = await range(w.heston);
+      expect(l.accounts[0].calendars.some((c: any) => c.id === cal.id)).toBe(false);
+      expect(r.extra[0].calendars.some((c: any) => c.id === cal.id)).toBe(false);
+      expect(l.removed).toEqual([{ id: cal.id, name: "Mine", account: SECOND }]);
+      expect(r.events.some((e: any) => e.title === "Gym")).toBe(false);
+      expect((await rows(w)).some((x) => x.calendarId === cal.id)).toBe(false);
+      await pullAll(w); // the list comes from Google again: it stays removed
+    }
+    expect(f.google.second.has("g1")).toBe(true); // nothing changed in Google
+    await expect(w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, on: true })).rejects.toThrow(/isn't here/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: cal.id, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/can't add/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: cal.id, removed: false });
+    await settle(w);
+    const l = await list(w.heston);
+    expect(l.removed).toEqual([]);
+    expect(l.accounts[0].calendars.find((c: any) => c.id === cal.id)).toMatchObject({ on: true, color: 6, name: "Mine" });
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Gym");
+  });
+
+  test("RC2 the main account's: the same, except the one shoots go on, which can't be removed; picking a removed one for shoots puts it back", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "reader";
+    f.google.main.set("i1", { id: "i1", cal: ICG, status: "confirmed", summary: "Edit review", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await settle(w);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Edit review");
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: MAIN, removed: true })).rejects.toThrow(/Shoots go on this calendar/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    await settle(w);
+    await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w);
+    const l = await list(w.heston), r = await range(w.heston);
+    expect(l.main.mine).toBe(true);
+    expect([...l.main.calendars, ...r.conn.calendars].some((c: any) => c.id === ICG)).toBe(false);
+    expect(l.removed).toEqual([{ id: ICG, name: "ICG", account: l.main.email }]);
+    expect(r.events.some((e: any) => e.title === "Edit review")).toBe(false);
+    expect((await rows(w)).some((x) => x.calendarId === ICG)).toBe(false);
+    await expect(w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true })).rejects.toThrow(/isn't on your Google/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: ICG, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/can't add/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: false });
+    await settle(w);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Edit review");
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    await w.heston.mutation(api.calendar.save, { calendarId: ICG, calendarName: "ICG", inviteVendors: false, inviteClient: false });
+    await settle(w);
+    expect((await list(w.heston)).main.calendars.find((c: any) => c.id === ICG)).toMatchObject({ on: true, picked: true });
+  });
+
+  test("RC3 whose it is: a team member can't remove the owner's (main or shared), and never sees what was removed; another business can't reach any of it", async () => {
+    const w = await world();
+    fake().icg = "reader";
+    const pat = await withTeam(w);
+    await mainGoogle(w);
+    await secondGoogle(w);
+    const acct = (await list(w.heston)).accounts[0];
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const id = acct.calendars[0].id;
+    await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: id, removed: true })).rejects.toThrow(/Only the person who connected/);
+    await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/Only the owner/);
+    for (const c of [id, ICG]) await expect(w.boss.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: true })).rejects.toThrow(/isn't here/);
+    for (const c of [id, ICG]) await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: true });
+    const seen = await list(pat);
+    expect([seen.main.mine, seen.removed]).toEqual([false, []]);
+    expect(JSON.stringify(seen)).not.toContain(ICG);
+    for (const c of [id, ICG]) await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: false })).rejects.toThrow(/Only the/);
+    expect((await list(w.boss)).removed).toEqual([]);
+    expect((await list(w.heston)).removed.map((r: any) => r.id).sort()).toEqual([id, ICG].sort());
+  });
+
+  test("RC4 (review) removed, or removed and put back, while it's being read: nothing is left behind, and nothing is missing after", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "reader";
+    const ev = (id: string, cal: string, summary: string) => ({ id, cal, status: "confirmed", summary, start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    f.google.main.set("i1", ev("i1", ICG, "Edit review"));
+    f.google.second.set("g1", ev("g1", SECOND, "Gym"));
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await secondGoogle(w);
+    const added = (await list(w.heston)).accounts[0].calendars.find((c: any) => c.on);
+    const accountId = (await list(w.heston)).accounts[0].id;
+    const set = (calendarId: string, removed: boolean) => w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId, removed });
+    const as = { asBusiness: w.A } as const;
+    const titles = async () => (await range(w.heston)).events.map((e: any) => e.title).sort();
+    const began = Date.now() - 1;
+    // A read that began before: its page and its token arrive after the calendar was removed.
+    await set(ICG, true); await set(added.id, true); await settle(w);
+    const late = async () => {
+      await w.t.mutation(anyApi.calendarSync.apply as any, { ...as, calendarId: ICG, items: [{ id: "i1", status: "confirmed", summary: "Edit review", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() }] });
+      await w.t.mutation(anyApi.calendarSync.saveToken as any, { ...as, calendarId: ICG, syncToken: "late", began });
+      await w.t.mutation(anyApi.calendarAccounts.saveToken as any, { ...as, accountId, calendarId: SECOND, syncToken: "late", began });
+    };
+    await late();
+    expect((await rows(w)).filter((r) => [ICG, added.id].includes(r.calendarId))).toEqual([]);
+    // Put back before that read ends: its token would mean "only changes from now on", with everything already deleted.
+    await set(ICG, false); await set(added.id, false);
+    await late();
+    await settle(w); await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); await pullAll(w);
+    expect(await titles()).toEqual(["Edit review", "Gym"]);
+  });
+
+  test("RC5 (review) not while a change is still on its way, nor the calendar Booking calls checks; a removed one is off Booking calls' list, and stays removed when Google leaves it out for a while", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "owner";
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await settle(w);
+    const id = await w.heston.mutation(api.calendarSync.create, { calendarId: MAIN, title: "x", date: day(3), endDate: day(3), guests: [] });
+    await w.t.run(async (ctx) => { await ctx.db.patch(id as never, { calendarId: ICG } as never); });
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/still being saved/);
+    await w.t.run(async (ctx) => { await ctx.db.delete(id as never); });
+    const prefs = { lengthMin: 30, bufferMin: 0, aheadDays: 14, noticeHours: 12, hours: Array.from({ length: 7 }, () => ({ on: true, start: "09:00", end: "17:00" })) };
+    await w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: ICG });
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/Booking calls checks/);
+    await w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: MAIN });
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    expect((await w.heston.query(api.calls.settings, {}) as any).calendar.list.map((c: any) => c.id)).toEqual([MAIN]);
+    await expect(w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: ICG })).rejects.toThrow(/Pick one of your calendars/);
+    for (const icg of ["", "owner"]) { f.icg = icg as never; await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); expect((await list(w.heston)).removed.map((r: any) => r.id)).toEqual([ICG]); }
   });
 });

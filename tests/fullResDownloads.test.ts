@@ -35,6 +35,8 @@ beforeEach(() => {
       dropboxCalls.push({ url, body: JSON.parse(String(init?.body)) });
       return masterGone ? json({ error_summary: "path/not_found/" }, 409) : json({ link: "https://dl.dropboxusercontent.com/master.mov" });
     }
+    // Dec 22: before the copy stands in, the master is looked for by its id and in its folder.
+    if (/\/files\/(get_metadata|list_folder)$/.test(url)) return json({ error_summary: "path/not_found/" }, 409);
     if (/^https:\/\/(dl\.dropboxusercontent\.com|wrangler-review-stills\.b-cdn\.net|vz-)/.test(url)) {
       const h = new Headers(init?.headers);
       probes.push({ url, range: h.get("range"), referer: h.get("referer") });
@@ -85,9 +87,9 @@ test("D152.1 the page says what Download gives (type, size, a name from the titl
   const vid = (await w.t.query(api.library.video, { videoId: w.ids.video, share: guest(token) }))!;
   const by = (n: number) => vid.versions.find((v) => v.number === n)!.download;
   // Dec 9: `hd` says a 1080p copy can be picked instead of the original (D152.7).
-  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true });
-  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false });
-  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false }); // the upload's own name is never shown (L2)
+  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true, copy: null });
+  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false, copy: null });
+  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false, copy: 1080 }); // the upload's own name is never shown (L2)
   const open = JSON.stringify(await w.t.query(api.shares.open, { token }));
   expect(open).not.toContain("/original");
   expect(open).not.toContain("upload.mov");
@@ -103,7 +105,7 @@ test("D152.2 Download: the master from Dropbox (4-hour link, made per click), th
   expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v3, share })).toMatchObject({ url: `https://${STREAM}/guid-3/play_1080p.mp4`, name: "4MLC_26_v3.mp4" });
   // The master has left Dropbox: the largest copy instead, and the answer says so.
   masterGone = true;
-  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share })).toEqual({ url: `https://${STREAM}/guid-1/play_1080p.mp4`, name: "4MLC_26_v1.mp4", fallback: true });
+  expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share })).toEqual({ url: `https://${STREAM}/guid-1/play_1080p.mp4`, name: "4MLC_26_v1_1080p.mp4", fallback: true });
   // The owner gets the upload's own name.
   masterGone = false;
   expect((await w.me.action(api.library.downloadLink, { versionId: w.ids.v1 })).name).toBe("4MLC_26_v1.mov");
@@ -228,7 +230,7 @@ test("D152.8 a browser with no save box gets a link marked as a download, and is
   expect(await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, attach: true })).toEqual({ url: "https://dl.dropboxusercontent.com/master.mov", name: "4MLC_26_v1.mov", fallback: false, attachment: true });
   masterGone = true; cdnRuleOn = true;
   const copy = await w.t.action(api.library.downloadLink, { versionId: w.ids.v1, share, attach: true });
-  expect(copy).toMatchObject({ fallback: true, attachment: true, name: "4MLC_26_v1.mp4" });
+  expect(copy).toMatchObject({ fallback: true, attachment: true, name: "4MLC_26_v1_1080p.mp4" });
   expect(copy.url).toContain("/guid-1/play_1080p.mp4?");
   expect(copy.url).toContain("download=1");
   // The same gate as ever, before anything is fetched: downloads off, nobody, another business's owner.
