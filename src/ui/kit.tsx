@@ -4,7 +4,7 @@ import { Icon, type IconSize } from "./Icon";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "../config";
 import { hapticSelect } from "../lib/haptic";
-import { appBottom, appMenu, inDesktopApp } from "../lib/inApp";
+import { appBars, appBottom, appMenu, inDesktopApp } from "../lib/inApp";
 import { followPointer, menuPinned, onItsWay, swallowPress } from "./deskMenus";
 
 // ---------- Menu: a button that opens a popover list ----------
@@ -392,7 +392,7 @@ export function Modal({ onClose, children, label, width, slideOut }: { onClose: 
     if (!d || !b) return;
     const fit = () => {
       if (window.innerWidth > 820) { delete d.dataset.full; return; }
-      const need = b.scrollHeight, room = window.innerHeight - 16;
+      const need = b.scrollHeight, room = window.innerHeight - 16 - appBars();
       // a little slack either way, so a sheet right at the edge doesn't flip back and forth
       if (need > room) d.dataset.full = "1"; else if (need < room - 48) delete d.dataset.full;
     };

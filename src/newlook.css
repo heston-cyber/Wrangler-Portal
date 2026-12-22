@@ -1575,6 +1575,13 @@ html.in-app .wp-page a.holding { transform: scale(.97); transition: transform 30
    apps ff16bda), so the toast and the select-several bar sit just above it. */
 html.in-app .toast { bottom: calc(16px + var(--wr-app-bottom, 0px)); }
 html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); }
+/* Dialogs too (Dec 22, from the build 16 check): a sheet stands on the tab bar, and one that fills the screen scrolls clear
+   of the top bar and the tab bar, so its buttons and its close button can be reached. */
+@media (max-width: 820px) {
+  html.in-app .backdrop:not(:has(> .dialog[data-full])) { padding-top: calc(8px + var(--wr-app-top, 0px)); padding-bottom: calc(8px + var(--wr-app-bottom, 94px)); }
+  html.in-app .backdrop > .dialog:not([data-full]) { max-height: calc(100dvh - 16px - var(--wr-app-top, 0px) - var(--wr-app-bottom, 94px)); }
+  html.in-app .backdrop > .dialog[data-full] > .dbody { padding-top: calc(32px + max(env(safe-area-inset-top, 0px), var(--wr-app-top, 0px))); padding-bottom: calc(24px + var(--wr-app-bottom, 94px)); }
+}
 
 /* WP Notes (M1, Dec 22) · Manager › Notes. Built from To-do lists and the kit: S9 has no frame for it. One left edge down the
    note (tools, title, facts, words, files); gaps are 4, 8, 16 and 28. */
