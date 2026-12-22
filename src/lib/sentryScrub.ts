@@ -9,7 +9,7 @@ import { maskText } from "../../convex/lib/mask";
  *  /s share, /q quote, /p proposal, /b briefing, /i invoice, /m lead messages, /dl delivery, /sub subscription,
  *  /call call page, /x signing, /team/join, /join, /cd creative doc, /kit brand kit, /cv canvas; also /guest (call-sheet
  *  guest link), /d (demo link) and /book (public booking slug, masked to be safe). */
-const TOKEN_KINDS = ["s", "q", "p", "b", "i", "m", "dl", "sub", "call", "x", "join", "cd", "kit", "cv", "guest", "d", "book"];
+const TOKEN_KINDS = ["s", "q", "p", "b", "i", "m", "dl", "sub", "call", "x", "join", "cd", "kit", "cv", "pk", "guest", "d", "book"];
 const KEEP_SEGMENTS = new Set(["v", "c", "verify"]); // words in a link's own path, never secrets
 
 /** Short route words (the router's own: "projects", "not-attached", "subscriptions"). Link tokens are 16+ characters and ids

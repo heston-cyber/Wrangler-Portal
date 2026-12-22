@@ -55,7 +55,7 @@ describe("Phase 9 step 3: the new menu", () => {
   it("T3b the new addresses are routed", () => {
     for (const frag of ["pre-pro", "sales", "finances", "budget", "marketing"]) expect(app).toContain(`\\/${frag}`);
   });
-  it("T6 Budget and Marketing each need their own switch; the landing pages open for whoever can open a page inside", () => {
+  it("T6 Budget and Marketing each have their own switch; the landing pages open for whoever can open a page inside", () => {
     for (const p of ["/marketing", ...MARKETING_PAGES.map((m) => `/marketing/${m[0]}`), "/marketing/planner/abc123"]) {
       expect(pathNeeds(p), p).toEqual(["marketing"]);
       expect(canOpen(p, { ...all, marketing: false }, true, "producer"), p).toBe(false); // every other switch isn't enough

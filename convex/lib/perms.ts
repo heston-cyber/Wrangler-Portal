@@ -24,8 +24,9 @@ export const PERM_NAMES: Record<Perm, string> = {
 const none: Perms = { projects: false, shoots: false, production: false, clients: false, review: false, docs: false, payments: false, reports: false, vendorPayments: false, settings: false, value: false, notes: false, meetings: false, budget: false, marketing: false };
 
 /** The suggested switches (the Roles frame, 814:11079; "Reset all to suggested"). WP Notes (M1): Notes is off for every
- *  role until the owner turns it on, and locked off for Editors (notes aren't split by project). WP Meetings (M2), Budget (BG-D2) and Marketing are the same
- *  (Dec 5: owner only, "with a team-role switch when it is built"). */
+ *  role until the owner turns it on, and locked off for Editors (notes aren't split by project). WP Meetings (M2) and
+ *  Marketing are the same (Dec 5: Marketing owner only, "with a team-role switch when it is built"), and so is Budget
+ *  (BG-D2, Dec 22): the owner's until they turn it on for somebody. */
 export const SUGGESTED: Record<TeamRole, Perms> = {
   // Heston (Nov 5, 17:30): "Producer can see budgets": what a project is worth is on for a Producer too.
   producer: { ...none, projects: true, shoots: true, production: true, clients: true, review: true, docs: true, value: true },

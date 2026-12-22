@@ -116,7 +116,7 @@ describe("MT3: alerts and emails for someone in several businesses", { timeout: 
     expect(mails[0].text).toBe(`Open it: ${SITE}/tasks?task=9&in=${b.biz}.\n\nOr the link ${SITE}/i/abcdefghijklmnopqrst`);
     expect(mails[0].html).toContain(`href="${SITE}/tasks?task=9&amp;in=${b.biz}`);
     expect(mails[1].text).toBe(body);
-    for (const p of ["/s/tok", "/x/tok", "/team/join/tok", "/?invited=a@b.co&side=client", "/?in=other", "/q/tok"]) expect(pathIn(p, "B")).toBe(p);
+    for (const p of ["/s/tok", "/pk/tok", "/x/tok", "/team/join/tok", "/?invited=a@b.co&side=client", "/?in=other", "/q/tok"]) expect(pathIn(p, "B")).toBe(p);
     expect(pathIn("/", "B")).toBe("/?in=B");
     expect(pathIn("/projects/1?tab=delivery#files", "B")).toBe("/projects/1?tab=delivery&in=B#files");
     expect(pathIn("/settings/your-data", "B")).toBe("/settings/your-data?in=B"); // starts like a link page, isn't one
