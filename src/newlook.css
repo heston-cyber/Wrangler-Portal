@@ -1788,7 +1788,7 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
   --gl-fill: rgba(40, 40, 43, .6); --gl-fill-thick: rgba(38, 38, 41, .8); --gl-hover: rgba(255, 255, 255, .11); --gl-line: rgba(255, 255, 255, .12);
   --gl-edge: inset 0 0 0 .5px rgba(255, 255, 255, .14), inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 .5px rgba(0, 0, 0, .6), 0 14px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
 }
-:root[data-desk] :is(.menu:not(.gm), .bell-panel, .cal-pop, .pop-glass, .pjn-slash, .dls-pop, .toast, .selbar, .cv-toolbar, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-help, .cv-menubtn > .cv-tbtn) {
+:root[data-desk] :is(.menu:not(.gm), .bell-panel, .cal-pop, .pop-glass, .pjn-slash, .dls-pop, .toast, .selbar, .cv-toolbar, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-help, .cv-menubtn > .cv-tbtn, .bf-menu, .tour, .wsb-pickcount, .wsb-pickactions) {
   background: var(--gl-fill); border-color: transparent; box-shadow: var(--gl-edge);
   -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important;
 }
@@ -1801,6 +1801,11 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
 :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .7), 0 0 0 .5px rgba(0, 0, 0, .13), 0 1px 3px rgba(0, 0, 0, .07); }
 :root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(255, 255, 255, .1); }
 :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn):is(:hover, .on, [aria-expanded="true"]) { background: var(--gl-hover); }
+/* and the pages' own icon buttons (⋯, filter, close, next and back): the same round, lit look. The small ones inside a
+   row, a list or a menu stay plain: glass is for controls, not for content. */
+:root[data-desk] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .55); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .8), 0 0 0 .5px rgba(0, 0, 0, .15), 0 1px 3px rgba(0, 0, 0, .08); }
+:root[data-desk][data-theme="dark"] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(255, 255, 255, .1); }
+:root[data-desk] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *):is(:hover, [aria-expanded="true"]) { background: var(--gl-hover); }
 /* rows and lines inside glass are see-through too */
 :root[data-desk] .menu:not(.gm) { border-radius: 13px; padding: 5px; }
 :root[data-desk] .menu:not(.gm) .mitem { border-radius: 8px; }
@@ -1811,6 +1816,7 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
 @media (prefers-reduced-transparency: reduce) {
   :root[data-desk] { --gl-fill: var(--surface-float); --gl-fill-thick: var(--surface-float); --gl-blur: none; }
   :root[data-desk] .wp-shell:not(.overlay) .main > .topbar { background: var(--surface-base); }
+  :root[data-desk] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *), :root[data-desk][data-theme="dark"] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *) { background: var(--surface-block); box-shadow: none; }
   :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn), :root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: var(--surface-block); box-shadow: none; }
 }
 /* C-094: what a group is set to, beside its name */
