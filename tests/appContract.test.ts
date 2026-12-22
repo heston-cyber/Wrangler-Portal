@@ -144,6 +144,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "calendarAccounts:addApple": { kind: "action", args: { appleId: { type: "string" }, appPassword: { type: "string" } } },
   "calendarAccounts:remove": { kind: "action", args: { accountId: { type: "string" } } },
   "calendarAccounts:setCalendar": { kind: "mutation", args: { calendarId: { type: "string" }, on: { type: "boolean", optional: true }, color: { type: "number", optional: true }, name: { type: "string", optional: true } } },
+  "calendarAccounts:setRemoved": { kind: "mutation", args: { calendarId: { type: "string" }, removed: { type: "boolean" } } }, // Dec 22: one calendar off WP, or back; list gives `removed: [{ id, name, account }]` and main.mine
   "calendarAccounts:setShare": { kind: "mutation", args: { accountId: { type: "string" }, team: { type: "boolean" } } },
   // Dec 19 (app thread, Figma check): an owner opening a cut marks it opened (the Search sheet's recent order).
   "library:markOpened": { kind: "mutation", args: { videoId: { type: "id:videos" } } },
