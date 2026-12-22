@@ -11,7 +11,7 @@ import { world } from "./payHarness";
 import { todayCentral } from "../convex/lib/bookings";
 import { dateEventId, fromGoogle, newEventId, toGoogle } from "../convex/lib/gcal";
 import { eventId as shootEventId } from "../convex/calendar";
-import { APPLY } from "../convex/calendarSync";
+import { APPLY, inSteps } from "../convex/calendarSync";
 import { moveNeedsAsk, snap15 } from "../src/modules/production/calendarModel";
 
 const api = anyApi;
@@ -787,7 +787,22 @@ describe("T5b.4 review fixes", () => {
     const { rows, c } = await w.t.run(async (ctx) => ({ rows: (await ctx.db.query("calendarEvents").collect()).filter((r) => r.googleId.startsWith("big")), c: (await ctx.db.query("calendars").first())! }));
     expect(new Set(rows.map((r) => r.googleId)).size).toBe(250);
     expect(c.list!.find((x) => x.id === PICKED)!.syncToken).toBe("after-big");
-    expect(APPLY).toBeLessThanOrEqual(50);
+    expect(APPLY).toBeLessThanOrEqual(10); // about 25 ms an event on the live site: 40 ran past the second
+  });
+  test("CS-STEP a step that runs out of time is tried again in halves, in order; it gives up on one event alone, and on any other error at once", async () => {
+    const slow = new Error("Function execution timed out (maximum duration: 1s)");
+    const items = Array.from({ length: 23 }, (_, i) => i);
+    const done: number[] = [];
+    let tries = 0;
+    await inSteps(items, async (some) => { tries++; if (some.length > 3) throw slow; done.push(...some); });
+    expect(done).toEqual(items);
+    expect(tries).toBeLessThan(23);
+    tries = 0;
+    await expect(inSteps(items, async () => { tries++; throw slow; })).rejects.toThrow(/timed out/);
+    expect(tries).toBe(5); // 10, 5, 3, 2, 1, and stops
+    tries = 0;
+    await expect(inSteps(items, async () => { tries++; throw new Error("no access"); })).rejects.toThrow("no access");
+    expect(tries).toBe(1);
   });
 
   test("M6 a long full read (with timeMax) carries on from its saved page next time, and says 'partial' until it's done", async () => {
