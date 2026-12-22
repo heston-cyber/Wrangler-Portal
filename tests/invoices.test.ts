@@ -347,7 +347,7 @@ describe("Dec 9: paid outside Stripe", () => {
       const calls = fakeStripe({ oob: shape });
       const id = await sent(w);
       const before = calls.length;
-      await w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: "2026-12-01", note: "  Check   #1042 " });
+      await w.heston.action(api.invoices.markPaidOutside, { invoiceId: id, method: "check", paidOn: "2026-12-01", note: "  Check   #1042 (kept private) " });
       const made = calls.slice(before);
       // One call that changes anything; the rest read Stripe's copy back.
       expect(made.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual(["POST invoices/in_1/pay"]);
@@ -357,7 +357,7 @@ describe("Dec 9: paid outside Stripe", () => {
 
       const inv = await w.heston.query(api.invoices.get, { invoiceId: id });
       expect(inv).toMatchObject({ status: "paid", totalCents: 500000, amountPaidCents: 500000, amountRemainingCents: 0, paidAt: noon("2026-12-01") });
-      expect(inv.paidOutside).toMatchObject({ method: "check", label: "Check", paidOn: "2026-12-01", cents: 500000, note: "Check #1042", by: "Heston", pending: false });
+      expect(inv.paidOutside).toMatchObject({ method: "check", label: "Check", paidOn: "2026-12-01", cents: 500000, note: "Check #1042 (kept private)", by: "Heston", pending: false });
       expect(inv.payments).toEqual([{ id: "outside", at: noon("2026-12-01"), method: "Check", cents: 500000, status: "paid" }]);
       expect(paidEntries(inv)).toHaveLength(1);
       expect(paidEntries(inv)[0]).toMatchObject({ by: "Heston", detail: "Paid in full · check, outside Stripe (paid 2026-12-01)" });
@@ -366,7 +366,9 @@ describe("Dec 9: paid outside Stripe", () => {
       const page = await w.t.query(api.invoicePay.page, { token });
       expect(page).toMatchObject({ status: "paid", canPay: false, amountRemainingCents: 0, paidOutside: true });
       expect(page.payments).toEqual([{ id: "outside", at: noon("2026-12-01"), method: "Check", cents: 500000, status: "paid" }]);
-      expect(JSON.stringify(page)).not.toContain("1042");
+      // A phrase no random id can contain (the bare number "1042" can, now and then, inside a token).
+      expect(JSON.stringify(page)).not.toContain("kept private");
+      expect(JSON.stringify(page)).not.toContain("Check #1042");
       // A final invoice paid in full opens the project's final files and tells the client in their Inbox (the dialog says so).
       expect((await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.deliveryUnlockedAt))).toBeTruthy();
       expect(inv.history.map((h: { kind: string }) => h.kind)).toContain("delivery_opened");
