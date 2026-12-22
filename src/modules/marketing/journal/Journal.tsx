@@ -122,7 +122,7 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
       <Crumbs page="Journal" to={PAGE} here={v.title || "Untitled"} />
       <div className="wp-page mk-page reading"><section className="mk-open" style={{ maxWidth: 760 }} aria-label={v.title || "Untitled"}>
         <a className="wp-setback nt-back" {...linkProps(PAGE)}><Icon name="arrow-left" size={20} />Journal</a>
-        <header className="nt-head"><Said state={s.state} at={a.updatedAt} /><span className="nt-said">· {plural(words, "word")}</span><span className="sp" />
+        <header className="nt-head"><Said state={s.state} at={a.updatedAt} /><span className="nt-said mk-count">· {plural(words, "word")}</span><span className="sp" />
           <Menu label="Status" align="end" trigger={(p) => <button {...p} type="button" className="td-home nt-who"><span>{STATUS[a.status][0]}</span><Icon name="chevron-down" size={14} /></button>}>
             <MenuItem checked={a.status === "draft"} onSelect={() => void change({ status: "draft" })}>Draft</MenuItem>
             <MenuItem checked={a.status === "ready"} onSelect={() => void change({ status: "ready" })}>Ready to publish</MenuItem>

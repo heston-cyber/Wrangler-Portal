@@ -75,7 +75,7 @@ function IdeaCard({ i }: { i: Row }) {
       <span className="in">
         <span className="top"><b>{i.name}</b>{i.pinned && <Icon name="bookmark-plus" size={16} label="Pinned" />}</span>
         {i.snippet && <p>{i.snippet}</p>}
-        {(i.link || i.tags.length > 0 || i.home) && <span className="foot">{i.link && <span className="mk-tag"><Icon name="link" size={14} /><span>{hostOf(i.link)}</span></span>}<HomeTag home={i.home} />{i.tags.map((t) => <span key={t}>#{t}</span>)}</span>}
+        {(i.link || i.tags.length > 0 || i.home) && <span className="foot">{i.link && hostOf(i.link) !== i.name && <span className="mk-tag"><Icon name="link" size={14} /><span>{hostOf(i.link)}</span></span>}<HomeTag home={i.home} />{i.tags.map((t) => <span key={t}>#{t}</span>)}</span>}
       </span>
     </a>
   );
