@@ -8,7 +8,7 @@ self.addEventListener("push", (e) => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
   const url = typeof d.url === "string" && d.url.startsWith("/") && !d.url.startsWith("//") && !d.url.startsWith("/\\") ? d.url : "/notifications"; // only this site's own pages
   e.waitUntil(self.registration.showNotification(d.title || "Wrangler Portal", {
-    body: d.body || "", tag: d.tag || undefined, data: { url }, icon: "/brand/app-icon-192.png", badge: "/brand/app-icon-192.png",
+    body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, data: { url }, icon: "/brand/app-icon-192.png", badge: "/brand/app-icon-192.png",
   }));
 });
 

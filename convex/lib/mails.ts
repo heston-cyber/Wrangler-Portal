@@ -964,6 +964,16 @@ export function ownerMessageMail(b: MailBrand, d: { who: string; about: string; 
   ], ownerFoot("a client or lead sends you a message"), snippet(d.text).slice(0, 90));
 }
 
+/** Channels, phase 3: someone named them, wrote to them directly, or a client wrote (the owner, the team, crew). */
+export function channelMail(b: MailBrand, d: { line: string; sender: string; text: string; files: number; more: number; link: string }): Mail {
+  return mk(b, "updates", d.line, [
+    { t: "eyebrow", text: d.line },
+    { t: "quote", rows: [{ who: d.sender, text: snippet(d.text) || (d.files ? `${d.files} ${d.files === 1 ? "file" : "files"}` : "") }] },
+    ...(d.more > 0 ? [{ t: "p", text: `And ${d.more} more ${d.more === 1 ? "message" : "messages"}.`, tone: "muted" } as Block] : []),
+    { t: "button", label: "Read and reply", href: d.link },
+  ], [{ t: "small", text: `Answer in Messages: a reply to this email goes to ${b.name}, not to the conversation.` }, ...ownerFoot("someone names you or writes to you in Messages")], snippet(d.text).slice(0, 90));
+}
+
 /** Booking calls (Heston, Nov 4, 21:57): the 6-digit code that confirms a lead's email before their time is booked. */
 export function callCodeMail(b: MailBrand, d: { code: string; minutes: number; when: string }): Mail {
   return mk(b, "updates", `${d.code} is your code to book with ${b.name}`, [
