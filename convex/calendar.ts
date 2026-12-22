@@ -15,7 +15,7 @@ import { startedHere } from "./lib/business";
 import { portalPeople } from "./projects";
 import { label } from "./lib/bookingRows";
 import { demoFlag } from "./lib/demo";
-import { SITE } from "./lib/site";
+import { SITE, SITE_DEFAULT } from "./lib/site";
 import { base64url, randomToken as randomSecret } from "./lib/hash";
 import { backToApp } from "./lib/backToApp";
 
@@ -28,7 +28,14 @@ export const APP_SCHEMES = ["wranglerportal", "wranglerportal-practice", "wrangl
 export const APP_SCHEME = v.union(v.literal("wranglerportal"), v.literal("wranglerportal-practice"), v.literal("wranglerportal-mac"), v.literal("wranglerportal-mac-preview"));
 export const creds = () => ({ id: process.env.GOOGLE_CLIENT_ID ?? "", secret: process.env.GOOGLE_CLIENT_SECRET ?? "" });
 export const hasKeys = () => !!(creds().id && creds().secret);
-export const redirectUri = () => `${(process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "")}/calendar/callback`;
+/** Where Google sends its answer. Google only verifies an app whose return address is on a domain we own, so the live
+ *  site's is its own (infra/cloudflare-app passes /google/callback on to `callback` here). The preview, the demo and
+ *  practice builds keep their backend's address. Both addresses must be on the Google client's list. */
+export const redirectUri = () => {
+  const backend = (process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
+  return backend === LIVE_BACKEND ? `${SITE_DEFAULT}/google/callback` : `${backend}/calendar/callback`;
+};
+const LIVE_BACKEND = "https://handsome-hummingbird-11.convex.site"; // as in infra/cloudflare-app/app-worker.js
 /** Review fix H1: every internal function here acts for one business. A job with none (the old unscoped way) would read
  *  whichever business's connection comes first, so it's refused. Queries and mutations: a signed-in owner or asBusiness. */
 export function scoped(ctx: object) {
