@@ -30,7 +30,7 @@ describe("playback log", () => {
   test("logs for the owner only, caps an hour at 300, and the CI view has no names", async () => {
     const { t, me, stranger, versionId } = await setup();
     await me.mutation(api.player.log, { versionId, kind: "error", code: 3, msg: "PIPELINE_ERROR_DECODE".repeat(40), t: 13.5466, src: "file", ua: "UA" });
-    await expect(stranger.mutation(api.player.log, { versionId, kind: "error" })).rejects.toThrow(/Not allowed/);
+    await expect(stranger.mutation(api.player.log, { versionId, kind: "error" })).rejects.toThrow(/no longer exists/); // (a login in no business isn't even told it's there: Dec 22)
     await expect(t.mutation(api.player.log, { versionId, kind: "error" })).rejects.toThrow(/Sign in/);
     const rows = await t.query(internal.player.recent, {});
     expect(rows).toHaveLength(1);
@@ -42,7 +42,7 @@ describe("playback log", () => {
 
   test("a failed 1080p file marks the version for every device, owner only", async () => {
     const { me, stranger, versionId, videoId } = await setup();
-    await expect(stranger.mutation(api.player.fileFailed, { versionId })).rejects.toThrow(/Not allowed/);
+    await expect(stranger.mutation(api.player.fileFailed, { versionId })).rejects.toThrow(/no longer exists/);
     expect((await me.query(api.library.video, { videoId })).versions[0].streamOnly).toBe(false);
     await me.mutation(api.player.fileFailed, { versionId });
     expect((await me.query(api.library.video, { videoId })).versions[0].streamOnly).toBe(true);

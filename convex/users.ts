@@ -8,7 +8,7 @@ import { BUSINESS_TABLES } from "./lib/tenancy";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ownerNames } from "./auth";
 import { sidesOf } from "./lib/roles";
-import { goTo, placeOf } from "./lib/place";
+import { goTo, placeOf, placesOf } from "./lib/place";
 
 // The signed-in person, or null. `allowed` = owner (the site as before); `role` tells the page which side to show.
 export const me = query({
@@ -112,7 +112,12 @@ export const setName = mutation({
     const me = who.kind === "team" ? { userId: who.userId, kind: "team" as const } : await requireSignedIn(ctx);
     const n = name.trim().replace(/\s+/g, " ").slice(0, 60);
     if (!n) throw new ConvexError("Enter a name.");
-    if (me.kind !== "owner" && ownerNames().has(n.toLowerCase())) throw new ConvexError("That name is taken.");
+    // The reserved names are for the owners of the platform's own business (the protected one). A login has one name in all
+    // its businesses, so any other owner could carry one into a business they're a client of (security check, Dec 22, L2).
+    const user = await ctx.db.get(me.userId);
+    let reserved = false;
+    if (me.kind === "owner") for (const m of await placesOf(ctx, user?.email ?? "")) if (m.role === "owner" && (await ctx.db.get(m.businessId))?.protected) reserved = true;
+    if (!reserved && n !== user?.name && ownerNames().has(n.toLowerCase())) throw new ConvexError("That name is taken.");
     await ctx.db.patch(me.userId, { name: n });
   },
 });
