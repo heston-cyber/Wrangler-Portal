@@ -116,7 +116,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
       </div>
       {making === "team" && <NewTeam onClose={() => setMaking(null)} onMade={made} />}
       {making === "project" && <NewProjectChannel have={have} onClose={() => setMaking(null)} onMade={made} />}
-      {making === "direct" && <NewDirect businessId={businessId} onClose={() => setMaking(null)} onMade={made} />}
+      {making === "direct" && <NewDirect businessId={businessId} crew={side === "vendor"} onClose={() => setMaking(null)} onMade={made} />}
       {toast}
     </>
   );

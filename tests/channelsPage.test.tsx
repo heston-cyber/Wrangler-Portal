@@ -236,4 +236,7 @@ it("CP9 everyone on the team opens Messages; crew ask as one business's", async 
   await draw(<ChannelsPage side="vendor" businessId={"biz1" as never} business="North Films" />);
   expect(S.asked.filter(([n]) => n === "channels.list").every(([, a]) => (a as { businessId?: string }).businessId === "biz1")).toBe(true);
   expect(heads()).toEqual(["Direct messages"]); expect(S.asked.some(([n]) => n.startsWith("messages."))).toBe(false);
+  S.answers["channels.people"] = { people: [], projects: [], business: false };
+  await press("New message"); // crew never write to a client, so clients aren't mentioned (preview check, Dec 22)
+  expect(document.body.textContent).toContain("Only the two of you see it."); expect(document.body.textContent).not.toContain("A message to a client");
 });
