@@ -243,12 +243,21 @@ test("RO16 (second review M-B, L1) two versions once saved over one path: the ol
   expect(await w.path()).toBe(NOW);
 });
 
+test("RO18 (third review M1) a matching revision never excuses another size: a row whose revision moved on to a later render", async () => {
+  const w = await setup({ dbxId: "id:now", hash: "h-now" });
+  files = [{ id: "id:now", path: OLD, size: SIZE + 7, hash: "h-now", rev: "r" }];
+  expect(await w.get()).toMatchObject({ fallback: true });
+  files = [{ id: "id:now", path: NOW, size: SIZE + 7, hash: "h-now", rev: "r" }];
+  expect(await w.get()).toMatchObject({ fallback: true });
+  expect(await w.path()).toBe(OLD);
+});
+
 test("RO17 (second review L2) nothing goes on the download list until a place to save is picked, or for a copy that may still be refused", async () => {
   const w = await setup({ dbxId: "id:v2" });
   const rows = () => w.t.run(async (ctx) => (await ctx.db.query("downloads").collect()).map((r) => `${r.name} ${r.quality}`));
-  await w.get({ note: "later" });
+  expect(await w.get({ note: "later" })).toEqual({ url: "", name: "00002_CGSafety_v2.mp4", fallback: false }); // and no link either (third review L1)
   files = [];
-  await w.get({ note: "original" });
+  expect(await w.get({ note: "original" })).toMatchObject({ url: "", fallback: true });
   expect(await rows()).toEqual([]);
   await w.get();
   expect(await rows()).toEqual(["00002_CGSafety_v2_1080p.mp4 1080p"]);

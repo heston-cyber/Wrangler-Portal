@@ -870,7 +870,9 @@ export const downloadLink = action({
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
     // Dec 22: `note`, from a page that asks before it saves: "later" writes nothing yet (it asks again once the person has
     // picked where to save), "original" writes nothing when it's only the copy (they may still say no).
-    if (note !== "later" && !(note === "original" && r.fallback)) try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
+    // Neither gives a link then, so nobody can take a file without it being noted.
+    if (note === "later" || (note === "original" && r.fallback)) return { ...r, url: "" };
+    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
     catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
