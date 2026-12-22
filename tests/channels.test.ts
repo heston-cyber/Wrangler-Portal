@@ -448,12 +448,13 @@ test("CH1.13: a deleted account leaves its words without its name; an export lea
   const team = await boss.as.mutation(api.channels.createTeam, { name: "Core", people: [producer.id] });
   const dm = await producer.as.mutation(api.channels.openDirect, { person: editor.id });
   const secret = await t.run(async (ctx) => await ctx.storage.store(new Blob(["x"], { type: "application/pdf" })));
+  await say(boss, team, "Boss words"); await say(editor, dm, "Ed words");
   await say(producer, team, "Team words"); await say(producer, dm, "Private words", { files: [{ storageId: secret, name: "Resignation.pdf" }] });
   const out: string[] = [];
   for (const table of BUSINESS_TABLES.filter((x) => !OMIT_TABLES.has(x))) out.push(JSON.stringify(await t.query(internal.yourData.exportPage, { asBusiness: north.biz, table, cursor: null } as never)));
   expect(out.join()).toContain("Team words");
   expect(out.join()).not.toContain("Private words");
-  for (const x of [dm, secret, "Resignation"]) expect(out.join()).not.toContain(x);
+  for (const x of [dm, secret, "Resignation", "Ed words"]) expect(out.join()).not.toContain(x);
   vi.useFakeTimers();
   vi.advanceTimersByTime(1000); // the run takes what was made before it started
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
@@ -466,6 +467,10 @@ test("CH1.13: a deleted account leaves its words without its name; an export lea
   expect(left.members).toEqual([]); expect(left.reads).toEqual([]);
   expect(left.messages.map((m) => m.text)).toEqual(["Team words", "Private words"]);
   for (const m of left.messages) { expect(m.userId).toBeUndefined(); expect(m.name).not.toBe("pat"); }
+  // Everyone else's stay as they were, in both channels.
+  expect((await see(boss, team))?.messages.map((m) => [m.text, m.by.name === "pat"])).toEqual([["Boss words", false], ["Team words", false]]);
+  expect((await see(boss, team))?.messages[0].by.name).toBe("North Films boss");
+  expect((await see(editor, dm))?.messages[0]).toMatchObject({ text: "Ed words", by: { name: "ed" } });
   const row = (await listed(boss)).find((c) => c._id === team);
   expect(row?.lastName).not.toBe("pat");
 });
