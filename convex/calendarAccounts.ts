@@ -31,6 +31,7 @@ import { canSeal, open, seal } from "./lib/secretBox";
 import { APPLE_START, AppleChanged, AppleForbidden, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
 import { buildIcs, eventsOf, type IcsEvent } from "./lib/ics";
 import { todayCentral } from "./lib/bookings";
+import { calendarHasMeetings, eventDeleted, eventNeverMade, followEvent } from "./lib/meetingLink";
 
 type Ctx = QueryCtx | MutationCtx;
 type Acct = Doc<"calendarAccounts">;
@@ -369,6 +370,7 @@ export const setShare = mutation({
     const a = await accountFor(ctx, me, accountId);
     if (a.addedBy !== me.userId) throw new ConvexError("Only the person who added this account can change who sees it.");
     await ctx.db.patch(a._id, { team });
+    if (!team) await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { accountId: a._id });
     await audit(ctx, { kind: "settings", text: `${team ? "showed" : "stopped showing"} the calendar account ${a.email} to the team`, where: "Settings › Calendar", link: "/settings/calendar" }); // review L10
     return null;
   },
@@ -410,6 +412,7 @@ export const beginRemove = internalMutation({
     if (a.addedBy !== userId && !owner) throw new ConvexError("Only the person who added this account (or the owner) can remove it.");
     await ctx.db.delete(a._id);
     await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: a._id, before: Date.now() + 1 });
+    await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { accountId: a._id });
     await audit(ctx, { kind: "settings", text: a.team ? `removed the calendar account ${a.email}` : "removed a private calendar account", where: "Settings › Calendar", link: "/settings/calendar" });
     return null;
   },
@@ -706,7 +709,7 @@ async function pullApple(ctx: Runner, a: Acct) {
         const { items, hrefs } = appleItems(ch.changed, cal.writable);
         const gone = [...hrefs, ...ch.removed];
         for (let cursor: string | null = null, more = gone.length > 0; more;) { // the review (M1): a page of rows at a time
-          const r: { cursor: string; done: boolean } = await ctx.runMutation(internal.calendarAccounts.dropHrefs, { accountId: a._id, calendar: cal.id, hrefs: gone, keepKeys: items.map((x) => x.key), cursor });
+          const r: { cursor: string; done: boolean } = await ctx.runMutation(internal.calendarAccounts.dropHrefs, { accountId: a._id, calendar: cal.id, hrefs: gone, removed: ch.removed, keepKeys: items.map((x) => x.key), cursor });
           cursor = r.cursor; more = !r.done;
         }
         for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + APPLY) });
@@ -729,14 +732,18 @@ const byKey = (ctx: Ctx, biz: Biz, calendarId: string, key: string) =>
 /** Apple: an object read again (or removed) replaces all its rows (a series' occurrences may have changed). One page of the
  *  calendar's rows at a time; the caller goes on until it's done, then writes the new ones. */
 export const dropHrefs = internalMutation({
-  args: { accountId: v.id("calendarAccounts"), calendar: v.string(), hrefs: v.array(v.string()), keepKeys: v.array(v.string()), cursor: v.union(v.string(), v.null()) },
+  args: { accountId: v.id("calendarAccounts"), calendar: v.string(), hrefs: v.array(v.string()), removed: v.optional(v.array(v.string())), keepKeys: v.array(v.string()), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, a) => {
     const biz = scoped(ctx);
     const acct = await ctx.db.get(a.accountId);
     if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && x.on)) return { cursor: "", done: true };
-    const gone = new Set(a.hrefs), keys = new Set(a.keepKeys);
+    const gone = new Set(a.hrefs), keys = new Set(a.keepKeys), removed = new Set(a.removed);
     const page = await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calKey(acct._id, a.calendar))).paginate({ cursor: a.cursor, numItems: BATCH });
-    for (const r of page.page) if (r.href && gone.has(r.href) && !keys.has(r.googleId) && !r.pending) await ctx.db.delete(r._id); // a portal edit on its way stays
+    for (const r of page.page) if (r.href && gone.has(r.href) && !keys.has(r.googleId) && !r.pending) { // a portal edit on its way stays
+      // WP Meetings (M2): only an object Apple says it removed was deleted. One that merely changed can also have moved out of the days the portal reads.
+      if (removed.has(r.href)) await eventDeleted(ctx, biz, r);
+      await ctx.db.delete(r._id);
+    }
     return { cursor: page.continueCursor, done: page.isDone };
   },
 });
@@ -751,7 +758,13 @@ export const apply = internalMutation({
     const calendarId = calKey(acct._id, a.calendar);
     const busyOnly = !!acct.list.find((x) => x.id === a.calendar)?.busyOnly;
     const now = Date.now();
-    for (const key of a.removedKeys ?? []) { const r = await byKey(ctx, biz, calendarId, key); if (r && r.pending !== "create" && !(r.pending && (r.pendingAt ?? 0) > now - 60_000)) await ctx.db.delete(r._id); }
+    const meetings = await calendarHasMeetings(ctx, biz, calendarId); // WP Meetings (M2): they move with their events
+    for (const key of a.removedKeys ?? []) {
+      const r = await byKey(ctx, biz, calendarId, key);
+      if (!r || r.pending === "create" || (r.pending && (r.pendingAt ?? 0) > now - 60_000)) continue;
+      if (meetings) await eventDeleted(ctx, biz, r);
+      await ctx.db.delete(r._id);
+    }
     for (const it of a.items) {
       const row = await byKey(ctx, biz, calendarId, it.key);
       const seen = a.run ? { seen: a.run } : {};
@@ -767,6 +780,7 @@ export const apply = internalMutation({
         if (!named && !cut && (it.etag ? it.etag === row.etag : it.updated && it.updated <= row.gUpdated)) { if (a.run) await ctx.db.patch(row._id, seen); continue; }
         await ctx.db.patch(row._id, { ...fields, pushError: undefined });
       } else await ctx.db.insert("calendarEvents", { kind: "google", accountId: acct._id, calendarId, googleId: it.key, ...stripUndef(fields), createdAt: now });
+      if (meetings) await followEvent(ctx, biz, { calendarId, googleId: it.key, date: it.date, endDate: it.endDate, start: it.start, end: it.end });
     }
   },
 });
@@ -896,13 +910,13 @@ export const pushed = internalMutation({
 export const refused = internalMutation({
   args: { eventId: v.id("calendarEvents"), pendingAt: v.number() },
   handler: async (ctx, a) => {
-    scoped(ctx);
+    const biz = scoped(ctx);
     const r = await ctx.db.get(a.eventId);
     if (!r || !r.accountId || (r.pendingAt ?? 0) !== a.pendingAt) return;
     const acct = await ctx.db.get(r.accountId);
     const k = splitKey(r.calendarId);
     if (acct && k) await ctx.db.patch(acct._id, { list: acct.list.map((x) => x.id === k.raw ? { ...x, writable: false, syncToken: undefined } : x) });
-    if (r.pending === "create") { await ctx.db.delete(r._id); return; }
+    if (r.pending === "create") { await eventNeverMade(ctx, biz, r); await ctx.db.delete(r._id); return; }
     await ctx.db.patch(r._id, { pending: undefined, pendingAt: undefined, etag: undefined, gUpdated: 0, guestsDirty: undefined, extrasDirty: undefined, base: undefined, pushError: "Apple keeps this calendar view only, so the change wasn't saved there." });
     await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct!._id });
   },
@@ -911,4 +925,4 @@ export const pushFailed = internalMutation({
   args: { eventId: v.id("calendarEvents"), pendingAt: v.number(), error: v.string() },
   handler: async (ctx, a) => { scoped(ctx); const r = await ctx.db.get(a.eventId); if (r && (r.pendingAt ?? 0) === a.pendingAt) await ctx.db.patch(r._id, { pushError: a.error.slice(0, 200) }); },
 });
-export const gone = internalMutation({ args: { eventId: v.id("calendarEvents") }, handler: async (ctx, { eventId }) => { scoped(ctx); if (await ctx.db.get(eventId)) await ctx.db.delete(eventId); } });
+export const gone = internalMutation({ args: { eventId: v.id("calendarEvents") }, handler: async (ctx, { eventId }) => { const biz = scoped(ctx); const r = await ctx.db.get(eventId); if (!r) return; await eventDeleted(ctx, biz, r); await ctx.db.delete(eventId); } });

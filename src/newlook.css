@@ -1821,3 +1821,11 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
 /* C-094: what a group is set to, beside its name */
 .msub-now { margin-left: auto; padding-left: 16px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 12px; }
 .msub-now + .msub-arrow { margin-left: 0; }
+
+/* WP Meetings (M2, Dec 22): the page is Notes' own layout; only what Notes has no use for is here. */
+.nt-fact.still { cursor: default; } .nt-fact.still:hover { background: transparent; }
+a.nt-fact { text-decoration: none; }
+.nt-head .mt-join { margin-right: 4px; }
+.cal-frow.mt-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cal-frow.mt-two > .wp-field { grid-column: auto; } .cal-frow.mt-two > .wp-field:only-child { grid-column: 1 / -1; }
+.nt-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

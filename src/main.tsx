@@ -4,8 +4,8 @@ import { HoverGlow } from "./ui/HoverGlow"; // Nov 21: the gliding hover highlig
 import ReactDOM from "react-dom/client";
 import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
-import App from "./App";
-import { ErrorBoundary } from "./ErrorBoundary";
+import App, { Loading } from "./App";
+import { AskAgain, ErrorBoundary } from "./ErrorBoundary";
 import { PreviewTestThrow } from "./lib/sentryTest";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
@@ -35,7 +35,7 @@ carryPlace(convex); // MT3: for someone in several businesses, every save says w
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ConvexAuthProvider client={convex}>
-      <ErrorBoundary><PreviewTestThrow /><App /></ErrorBoundary>
+      <ErrorBoundary><PreviewTestThrow /><AskAgain waiting={<Loading />}><App /></AskAgain></ErrorBoundary>
       <HoverGlow />
     </ConvexAuthProvider>
   </React.StrictMode>,
