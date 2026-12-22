@@ -83,7 +83,7 @@ function TurnOn({ email, proved, onClose }: { email: string; proved: boolean; on
   return (
     <Modal onClose={codes ? () => undefined : onClose} label="Turn on two-step sign-in" width={520}>
       <div className="crm-dialog team-dialog">
-        <DialogHeader eyebrow="Security" title={codes ? "Your recovery codes" : "Turn on two-step sign-in"} body={codes ? undefined : "After your password, WP asks for your phone or this device too. It asks once on each device, then again before big changes. Using the WP app on your iPhone? Update it first."} onClose={codes ? undefined : onClose} />
+        <DialogHeader eyebrow="Security" title={codes ? "Your recovery codes" : "Turn on two-step sign-in"} body={codes ? undefined : "After your password, WP asks for your phone or this device too. It asks once on each device, then again before big changes. Do you use the WP app on an iPhone? Wait for its next update: today's can't ask you, so it wouldn't open."} onClose={codes ? undefined : onClose} />
         {codes ? <Codes codes={codes} onDone={onClose} /> : <FirstWay email={email} proved={proved} onCancel={onClose} onDone={async () => setCodes((await newCodes({})).codes)} />}
       </div>
     </Modal>
