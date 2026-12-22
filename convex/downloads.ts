@@ -14,8 +14,8 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf, removeShareDownloads } from "./lib/downloadRows";
-import { requireFor, viewerOf } from "./lib/access";
-import { accessToVideo, authorOf, limitKey, shareArg, versionShown } from "./lib/viewer";
+import { requireFor, staffHere } from "./lib/access";
+import { accessToVideo, seenAs, shareArg, through, versionShown } from "./lib/viewer";
 import { labelOf, notifiesDownloads } from "./lib/shareAccess";
 import { businessContact } from "./lib/business";
 import { SITE } from "./lib/email";
@@ -31,6 +31,7 @@ const projectLabel = (p: { name: string; jobNumber?: string } | null) => (p ? (p
 export const record = internalMutation({
   args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, name: v.string() },
   handler: async (ctx, a) => {
+    await through(ctx, a.share);
     const x = await ctx.db.get(a.versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) return null;
@@ -39,15 +40,13 @@ export const record = internalMutation({
     const base = { what: "cut" as const, videoId: vid._id, versionId: x._id, version: x.number, quality: a.quality ?? ("original" as const), name: a.name, projectId: vid.projectId, ...(vid.businessId ? { businessId: vid.businessId } : {}) };
     // Review L3: someone on this business's own team who came in through a link (an Editor on another project, say)
     // is the owner side too: kept, never counted, never announced.
-    const me = await viewerOf(ctx);
-    const staff = me.kind === "owner" || me.kind === "team" ? me : null;
-    const bizOf = vid.businessId ?? null;
-    if (access.kind === "owner" || (staff && staff.businessId === bizOf)) return await addDownload(ctx, { ...base, viewer: "owner", who: access.kind === "owner" ? access.name : staff!.name, whoKey: "owner" }, false);
+    const staff = await staffHere(ctx);
+    if (access.kind === "owner" || staff) return await addDownload(ctx, { ...base, viewer: "owner", who: access.kind === "owner" ? access.name : staff!.name, whoKey: "owner" }, false);
+    const by = seenAs(access);
     return await addDownload(ctx, {
-      ...base, shareId: access.share._id, viewer: access.kind,
-      who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access),
-      // Review L5: an invited client is one person whichever link they came through; a guest is a browser on a link.
-      whoKey: access.kind === "client" ? `u:${access.userId}` : limitKey(access),
+      ...base, shareId: access.share._id, viewer: by.kind,
+      who: by.whoFull,
+      whoKey: by.whoKey, // Review L5: an invited client is one person whichever link they came through; a guest is a browser on a link.
     }, notifiesDownloads(access.share));
   },
 });

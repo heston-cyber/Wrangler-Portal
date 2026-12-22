@@ -4,8 +4,7 @@
 // document and approves it, and Hand over starts the signing on this phone: no link is emailed, the owner's in-person
 // check replaces the email code, and every signing step after that is Sign's own (rule 9). The signed copy is emailed
 // to the signer when it's done (Sign's usual finish).
-import { action } from "./_generated/server";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

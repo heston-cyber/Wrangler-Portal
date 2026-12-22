@@ -544,7 +544,7 @@ export const deleteStep = internalMutation({
       for (const m of ms) { if (m.userId) users.add(m.userId); emails.add(m.email.toLowerCase()); await ctx.db.delete(m._id); }
       const gs = ms.length < BATCH ? await ctx.db.query("guestPasses").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).take(BATCH) : [];
       for (const g of gs) { emails.add(g.email.toLowerCase()); await ctx.db.delete(g._id); }
-      const done = ms.length < BATCH && gs.length < BATCH;
+      const done = ms.length < BATCH && gs.length < BATCH; // (an invite still waiting stops too: lib/business.ts closing)
       if (done) for (const e of emails) { const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first(); if (u) users.add(u._id); }
       return next({ users: [...users], emails: done ? [] : [...emails], ...(done ? { step: "signout" as const, tableIndex: 0 } : {}) });
     }
@@ -591,7 +591,7 @@ export const deleteStep = internalMutation({
         if (await stillBelongs(ctx as unknown as MutationCtx, u)) continue;
         await endSessions(ctx as unknown as MutationCtx, u);
         for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(a._id);
-        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
+        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         await ctx.db.delete(u);
       }

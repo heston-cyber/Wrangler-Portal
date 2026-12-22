@@ -14,14 +14,15 @@
 // so a change made on the iPhone meanwhile is read first, then the portal's edit is written over it (last write wins).
 // v1 limits (said in the app): Zoom meetings go on the main account's events; Meet on Google calendars only; a repeating
 // Apple event is shown but changed on the iPhone (the portal shows its occurrences read-only).
-import { action } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf, type Me } from "./lib/access";
 import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
+import { startedHere } from "./lib/business";
+import { placesOf } from "./lib/place";
 import { APPLY, calendarsOf, listedOf, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
@@ -153,7 +154,7 @@ export const takeAddState = internalMutation({
     const row = await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", state)).unique();
     if (!row) return false;
     await ctx.db.delete(row._id);
-    return row.kind === "calendarAdd" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
+    return row.kind === "calendarAdd" && row.userId === userId && startedHere(ctx, row) && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
   },
 });
 /** Called by calendar.finish (already scoped to the signer's business) for an added Google account. */
@@ -440,15 +441,15 @@ export const purge = internalMutation({
 
 /** Review M2: is the person who connected an account still the owner or on the team of this business? */
 async function stillHere(ctx: QueryCtx, userId: Id<"users">, biz: Biz) {
-  // Second review L-A: the same rules as viewerOf (lib/access.ts): owner by a live owner membership (MT1: only);
-  // team by a live team membership with a role, for a "team" login that still has the switches.
+  // Second review L-A: the same rules as viewerOf: a live owner membership, or a live team one that still has the
+  // switches. MT3: whichever of their businesses they happen to be in right now.
   const u = await ctx.db.get(userId);
   const email = (u?.email ?? "").toLowerCase();
   if (!u || !email) return false;
-  const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt && m.businessId === biz);
+  const ms = (await placesOf(ctx, email)).filter((m) => m.businessId === biz);
   if (ms.some((m) => m.role === "owner")) return true;
-  const team = ms.find((m) => m.role === "team" && m.teamRole);
-  return !!team && u.role === "team" && PERMS.some((p) => cleanPerms(team.teamRole!, team.perms)[p]);
+  const team = ms.find((m) => m.role === "team");
+  return !!team && PERMS.some((p) => cleanPerms(team.teamRole!, team.perms)[p]);
 }
 /** Review M2: someone taken off the team: the accounts they connected go, with their events. */
 export async function dropAccountsOf(ctx: MutationCtx, userId: Id<"users">) {

@@ -2,14 +2,36 @@
 // 816:12336 phone). The signer pages' dark curtain (a unique background, Design Log Nov 5). The invitee gives a name and
 // sets a password (10+ characters), then confirms the email with the 6-digit code; after that they sign in as everyone does.
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../../../convex/_generated/api";
 import { Button, ButtonLink } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { CodeBoxes } from "../../shell/SignIn";
+import SignIn, { CodeBoxes } from "../../shell/SignIn";
+import { errText } from "../../lib/errText";
 import { navigate } from "../../lib/router";
 import { Curtain } from "../../shell/Curtain";
+
+function JoinWithLogin({ business, role, by, invite }: { business: string; role: string; by: string; invite: string }) {
+  const accept = useMutation(api.switcher.accept), decline = useMutation(api.switcher.decline);
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (what: "yes" | "no") => {
+    setBusy(what); setErr(null);
+    try { await (what === "yes" ? accept : decline)({ invite }); location.assign("/"); } // a full load: nothing of the last business stays on screen
+    catch (e) { setErr(errText(e, "That didn't work. Try again.")); setBusy(null); }
+  };
+  return (
+    <div className="wsx-card glass team-join">
+      <span className="wp-eyebrow">Team invite · {business}</span>
+      <h1 className="headline">Join {business} as {/^[AEIOU]/.test(role) ? "an" : "a"} {role}</h1>
+      <p className="caption">{by} invited you. {business} is added to your login. It stays separate from the other businesses you're in, and you can switch between them.</p>
+      {err && <p className="error" role="alert">{err}</p>}
+      <Button variant="primary" loading={busy === "yes"} disabled={!!busy} onClick={() => void run("yes")}>Join the team</Button>
+      <button type="button" className="linkbtn wp-small secondary" onClick={() => void run("no")} disabled={!!busy}>No thanks</button>
+    </div>
+  );
+}
 
 export default function JoinTeam({ token }: { token: string }) {
   const p = useQuery(api.team.joinPage, { token });
@@ -36,6 +58,10 @@ export default function JoinTeam({ token }: { token: string }) {
       <h1 className="headline">You've joined the team</h1><p className="caption">Sign in with your email and password.</p>
       <ButtonLink variant="primary" to="/" iconEnd={false}>Sign in</ButtonLink></div></Curtain>
   );
+  // MT3 (D3): this email has a login already: sign in with it, then one tap adds the business.
+  if (p.have) return p.invite
+    ? <Curtain legal={legal}><JoinWithLogin business={p.business} role={p.role} by={p.invitedBy} invite={p.invite} /></Curtain>
+    : <SignIn invitedEmail={p.email} have note={<>{p.invitedBy} invited you to join {p.business}. You already have a login with this email: sign in, then press Join.</>} />;
   const explain = (m: string) => /10 characters/.test(m) ? "Use at least 10 characters for the password."
     : /Invalid code|Could not verify|expired/i.test(m) ? "That code didn't match, or it's older than 10 minutes. Ask for a new one."
     : /invited/i.test(m) ? "This invite can't be used any more. Ask for a new one."

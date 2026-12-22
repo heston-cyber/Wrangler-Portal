@@ -13,18 +13,19 @@
 // reaches it, and nothing may write one (a write that can't say whose it is, is refused rather than given to anyone).
 import { ConvexError } from "convex/values";
 import { nameKey } from "./names";
+import { makeFunctionReference } from "convex/server";
 import { customAction, customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
-import { v } from "convex/values";
+import { v, type PropertyValidators } from "convex/values";
 import { wrapDatabaseReader, wrapDatabaseWriter, type Rules } from "convex-helpers/server/rowLevelSecurity";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internalAction as rawInternalAction, internalMutation as rawInternalMutation, internalQuery as rawInternalQuery, mutation as rawMutation, query as rawQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { action as rawAction, internalAction as rawInternalAction, internalMutation as rawInternalMutation, internalQuery as rawInternalQuery, mutation as rawMutation, query as rawQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { DataModel, Id } from "../_generated/dataModel";
 import { installDemoFetchGuard } from "./demo";
 
 // D218 (Dec 4): on the demo deployment nothing leaves, whatever code tries (lib/demo.ts).
 installDemoFetchGuard();
 import { BUSINESS_TABLES, INHERITED_TABLES } from "./tenancy";
-import { sideOf } from "./roles";
+import { placeOf } from "./place";
 import { narrowDb } from "./narrow";
 import { allowed, type Scope } from "./scope";
 export { allowed, type Scope } from "./scope";
@@ -42,15 +43,20 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   if (user?.role === "admin") { scope.none = true; return scope; }
   // Second review A (Nov 17): a blocked session keeps its own business here (an action already running can't spill into
   // another business); refusing it is viewerOf's and the sign-in helpers' job (lib/sessionLock.ts).
-  const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt);
-  const ownerM = ms.filter((m) => m.role === "owner").sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (ownerM) { scope.owner = ownerM.businessId; scope.isOwner = true; return scope; }
-  // Phase 5e: a team member sees only the business they work in (what they may do there is each function's own check).
-  const teamM = ms.filter((m) => m.role === "team").sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (teamM && user?.role === "team") { scope.owner = teamM.businessId; scope.isTeam = true; return scope; }
-  if (user?.role === "team") return scope;
-  // Nov 2: a login on its vendor side gets no client reach (vendor calls focus on one of their vendor businesses).
-  if (sideOf(user?.role, ms) !== "vendor") for (const m of ms) if (m.role === "client") scope.members.add(m.businessId);
+  // MT3: exactly one business, the one of the place this device is in (lib/place.ts): an owner's and a team member's as
+  // before; a client's is the only one their call can reach. A vendor's is where their call starts; it may name another
+  // they work for (the apps' "Working for" choice), and then acts for that one only (vendorPortal.ts).
+  const { places, place } = await placeOf(ctx, user!);
+  // Signed in, but in no business (their access was taken back, or they left): they reach none, and don't settle on the first
+  // one a record of theirs turns up in, as a signed-out visitor with a link does (Dec 22). A link still opens (`visit`).
+  if (!place) { scope.none = true; return scope; }
+  scope.place = place._id;
+  scope.clientOf = new Set(places.filter((m) => m.role === "client").map((m) => m.businessId as string));
+  if (place.role === "owner") { scope.owner = place.businessId; scope.isOwner = true; return scope; }
+  if (place.role === "team") { scope.owner = place.businessId; scope.isTeam = true; return scope; } // Phase 5e: what they may do there is each function's own check
+  scope.client = place.role === "client";
+  for (const m of places) if (m._id === place._id || (place.role === "vendor" && m.role === "vendor")) scope.members.add(m.businessId);
+  scope.pin = place.businessId;
   return scope;
 }
 
@@ -92,6 +98,41 @@ export function focusBusiness(ctx: object, businessId: Id<"businesses"> | undefi
   scope.pin = scope.pin ?? b;
 }
 
+/** The database under the guard, for `visit` below and nothing else. */
+const beneath = new WeakMap<Scope, QueryCtx["db"]>();
+
+/** Moves a call to one business. In a business they're in now, a person stays who they are. In any other, they're just
+ *  someone with the link: never its owner or team; its client if they are one (`link`, for the call that opened it). */
+function moveTo(scope: Scope, b: Id<"businesses">, link: boolean): boolean {
+  if ((scope.isOwner || scope.isTeam) && scope.owner === b) return true; // the business they're in: as themselves
+  if (scope.only) return scope.only === b; // a call acts for one business from start to end
+  if (scope.members.has(b) && (scope.client || !link || !scope.clientOf?.has(b))) { scope.only = b; return true; }
+  if (!scope.isOwner && !scope.isTeam && !scope.members.size && scope.pin && scope.pin !== b) return false; // signed out, and already reading another's
+  scope.owner = null; scope.isOwner = false; scope.isTeam = false; scope.none = false; scope.client = false; scope.members = new Set();
+  scope.only = b; scope.pin = b; scope.visit = true;
+  return true;
+}
+
+/**
+ * MT3 (Heston, Dec 22): a private link (a review link, an invoice, a briefing, a quote) opens for whoever holds it, also
+ * when they're signed in to another business. `find` looks up one record by the link's secret, over every business; the
+ * rest of the call then reaches only that record's business, as anyone with the link would: a client there if they are one
+ * (viewerOf), and otherwise a visitor. Without this, someone signed in to their own business was told "missing".
+ * Only ever look up by a secret here: tests/mt3Links.test.ts holds every use to a token index.
+ */
+export async function visit<T extends { businessId?: Id<"businesses"> }>(ctx: QueryCtx | MutationCtx, find: (db: QueryCtx["db"]) => Promise<T | null>): Promise<T | null> {
+  const scope = (ctx as { scope?: Scope | null }).scope;
+  if (!scope) return await find(ctx.db); // trusted server code, or a job already acting for one business's owner
+  const row = await find(beneath.get(scope) ?? ctx.db);
+  if (!row?.businessId || (scope.none && !(await ctx.auth.getUserIdentity()))) return null; // a job acting for no business stays there
+  return moveTo(scope, row.businessId, true) ? row : null;
+}
+/** The same for a business's public booking page, found by its address (businesses are not secret; what it shows is). */
+export function visitPublic(ctx: object, businessId: Id<"businesses">) {
+  const scope = (ctx as { scope?: Scope | null }).scope;
+  if (scope && !moveTo(scope, businessId, true)) throw new Error("Already acting for another business.");
+}
+
 function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> {
   const rules: Record<string, unknown> = {};
   const rule = async (_: unknown, doc: { businessId?: Id<"businesses"> }) => allowed(scope, doc.businessId);
@@ -105,8 +146,8 @@ function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> 
 }
 // The guard. MT2: under the rules, a read of a business table starts from the caller's own records (lib/narrow.ts), so
 // it costs the same however many businesses there are. The rules still check every record that comes back.
-const guardedReader = (ctx: QueryCtx, scope: Scope) => wrapDatabaseReader(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db));
-const guardedWriter = (ctx: MutationCtx, scope: Scope) => wrapDatabaseWriter(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db)) as unknown as MutationCtx["db"];
+const guardedReader = (ctx: QueryCtx, scope: Scope) => (beneath.set(scope, ctx.db), wrapDatabaseReader(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db)));
+const guardedWriter = (ctx: MutationCtx, scope: Scope) => (beneath.set(scope, ctx.db), wrapDatabaseWriter(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db))) as unknown as MutationCtx["db"];
 
 /**
  * Step 5: the client record a project or share names (matched by name, ignoring case, within the business; made if
@@ -184,6 +225,10 @@ function ownerScope(biz: Id<"businesses">): Scope {
 /** MT1: what a job scheduled by someone who reached no business acts for: an empty scope (sees and writes nothing of any
  *  business), carried in `asBusiness` as this marker so the job can't fall back to plain access. */
 export const NO_BIZ = "none" as const;
+/** MT3 (security check, Dec 22): an action started by someone signed in who was in no business. Its later steps still may
+ *  act for nobody but the person: if they've joined a business since, the step is refused, or the first step's check could
+ *  be passed in one business and the rest done in the next. */
+export const NOWHERE = "nowhere" as const;
 const emptyScope = (): Scope => ({ owner: null, members: new Set(), pin: null, only: null, isOwner: false, none: true });
 
 // Step 4: trusted server code (crons, the Claude connectors, signing links) says which business it's acting for by
@@ -191,19 +236,20 @@ const emptyScope = (): Scope => ({ owner: null, members: new Set(), pin: null, o
 // anything it runs or schedules carries the business along.
 // Exported for the few plain internal functions (from _generated/server) that business-scoped code runs: the business
 // comes along in their arguments, and Convex refuses an argument a function doesn't name.
-export const asBusinessArg = { asBusiness: v.optional(v.union(v.id("businesses"), v.literal(NO_BIZ))) };
+export const asBusinessArg = { asBusiness: v.optional(v.union(v.id("businesses"), v.literal(NO_BIZ), v.literal(NOWHERE))) };
 // A carried business wins over one the call names (code acting for one business can't name another), except NO_BIZ:
 // code acting for no business that names one (a fan-out, a record it was handed) acts for that one.
-const withBiz = (args: unknown, biz: Id<"businesses"> | typeof NO_BIZ | null | undefined) => {
+const withBiz = (args: unknown, biz: Id<"businesses"> | typeof NO_BIZ | typeof NOWHERE | null | undefined) => {
   if (!biz) return args;
   const a = (args as Record<string, unknown>) ?? {};
-  if (biz === NO_BIZ && a.asBusiness) return args;
+  if ((biz === NO_BIZ || biz === NOWHERE) && a.asBusiness) return args;
   return { ...a, asBusiness: biz };
 };
 
 type Scheduler = MutationCtx["scheduler"];
 // Step 6: the business can be decided when the job is scheduled (a function), not when the call starts, so a guest's
 // job belongs to the share they reached during the call.
+type Marked = Id<"businesses"> | typeof NO_BIZ | typeof NOWHERE;
 type BizSource = Id<"businesses"> | typeof NO_BIZ | null | undefined | (() => Id<"businesses"> | typeof NO_BIZ | null | undefined);
 function carryingScheduler(s: Scheduler, src: BizSource): Scheduler {
   if (!src) return s;
@@ -259,37 +305,94 @@ const stampOf = (scope: Scope) => async () => {
   throw new Error("Which business this belongs to isn't clear.");
 };
 
-export const mutation = customMutation(rawMutation, customCtx(async (ctx: MutationCtx) => {
-  const scope = await scopeFor(ctx);
-  const guarded = guardedWriter(ctx, scope);
-  const stamp = stampOf(scope);
-  return { db: stampingDb(guarded, stamp), scope, scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)) };
-}));
+/**
+ * MT3: the place (membership) the page was showing when someone pressed the button. The website adds it to every save for
+ * people with more than one (src/lib/place.ts). If this device has moved to another business since, in another tab, the
+ * save is refused: nothing a page of one business sends can land in another. Left out (the apps, link pages, people with
+ * one place), nothing changes.
+ */
+export const placeArg = { place: v.optional(v.string()) };
+export const MOVED = "You're in another business now. Reload this page, then try again.";
+
+export const mutation = customMutation(rawMutation, {
+  args: placeArg,
+  input: async (ctx: MutationCtx, { place }: { place?: string }) => {
+    const scope = await scopeFor(ctx);
+    if (place !== undefined && scope.place !== place) throw new ConvexError(MOVED);
+    const guarded = guardedWriter(ctx, scope);
+    const stamp = stampOf(scope);
+    return { ctx: { db: stampingDb(guarded, stamp), scope, scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)) }, args: {} };
+  },
+});
+
+// (by name, not through _generated/api, whose types are made from every file that imports this one)
+const hereRef = makeFunctionReference<"query", { place?: string; vendorOf?: string }, Id<"businesses"> | typeof NOWHERE | null>("switcher:here");
+const named = (args: unknown, biz: Id<"businesses"> | typeof NOWHERE | typeof NO_BIZ) => ((args as { asBusiness?: unknown } | undefined)?.asBusiness ? args : withBiz(args, biz));
+/** What an action started from one business's page runs stays in that business, also if the person switches while it runs
+ *  (lib/functions.ts moveTo then lets it reach nothing). A step that names its own business keeps it. */
+function staying(ctx: ActionCtx, biz: Id<"businesses"> | typeof NOWHERE): ActionCtx {
+  const later = biz === NOWHERE ? NO_BIZ : biz; // (a job runs with nobody signed in: started from no business, it acts for none)
+  return new Proxy(ctx, {
+    get(target, prop, receiver) {
+      if (prop === "runQuery" || prop === "runMutation" || prop === "runAction") return (f: never, a?: unknown) => (target[prop] as (f: never, a: never) => unknown)(f, named(a, biz) as never);
+      if (prop === "scheduler") return { runAfter: (d: number, f: never, a?: unknown) => target.scheduler.runAfter(d, f, named(a, later) as never), runAt: (d: number, f: never, a?: unknown) => target.scheduler.runAt(d, f, named(a, later) as never), cancel: (id: never) => target.scheduler.cancel(id) };
+      const x = Reflect.get(target, prop, receiver);
+      return typeof x === "function" ? x.bind(target) : x;
+    },
+  });
+}
+const placedAction = customAction(rawAction, { args: placeArg, input: async () => ({ ctx: {}, args: {} }) });
+type PlacedAction = typeof placedAction;
+/** A public action. An action runs in steps, and each step asks afresh who is calling: someone who switches business while
+ *  it runs would have it check their rights in one and work in the other (security check, Dec 22, H1). So the business is
+ *  read once, here, whether or not the caller sent the page's place, and every step stays in it. One that acts through a
+ *  link (`token`, `share`) works for the link's business instead, which its own check finds; `tokenAction` below is for one
+ *  whose `token` is something else. Someone signed out has none to hold; someone in no business stays in none (NOWHERE). A
+ *  vendor's call may name another business they work for (`businessId`, the apps' "Working for"): then it's held there. */
+const heldAction = (links: boolean) => ((def: { args?: PropertyValidators; handler: (ctx: ActionCtx, args: Record<string, unknown>) => unknown }) => rawAction({
+  args: { ...def.args, ...placeArg },
+  handler: async (ctx, { place, ...args }: Record<string, unknown>) => {
+    const linked = links && !!(args.token || args.share);
+    if (linked && place === undefined) return await def.handler(ctx, args);
+    const biz = await ctx.runQuery(hereRef, { ...(place === undefined ? {} : { place: place as string }), ...(typeof args.businessId === "string" ? { vendorOf: args.businessId } : {}) });
+    return await def.handler(linked || !biz ? ctx : staying(ctx, biz), args);
+  },
+})) as unknown as PlacedAction;
+export const action = heldAction(true);
+/** The same for an action whose `token` isn't a link of ours (Todoist's key). */
+export const tokenAction = heldAction(false);
 
 // Internal functions. Called from an action on behalf of a signed-in person (Convex passes their sign-in along), they
 // get the same guard as a public function. Called with `asBusiness` (trusted server code acting for a business),
 // they see only that business (NO_BIZ: none at all). Called with neither, they're trusted server code with plain
 // access; MT1: a business record they write must name its business itself (nothing is stamped for them).
+const unlessMoved = async (ctx: QueryCtx | MutationCtx, b: Marked | undefined) => {
+  if (b !== NOWHERE) return b;
+  if ((await scopeFor(ctx)).place) throw new ConvexError(MOVED);
+  return undefined;
+};
 export const internalQuery = customQuery(rawInternalQuery, {
   args: asBusinessArg,
-  input: async (ctx: QueryCtx, { asBusiness }: { asBusiness?: Id<"businesses"> | typeof NO_BIZ }) => {
+  input: async (ctx: QueryCtx, { asBusiness: named }: { asBusiness?: Marked }) => {
+    const asBusiness = await unlessMoved(ctx, named);
     const identity = await ctx.auth.getUserIdentity();
     if (!identity && !asBusiness) return { ctx: { db: ctx.db, scope: null as Scope | null, asBusiness: undefined as Id<"businesses"> | undefined }, args: {} };
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
-    const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
-    if (identity && biz) focusBusiness({ scope }, biz); // a signed-in client, acting through one business's share
+    const scope = identity && asBusiness !== NO_BIZ ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
+    if (identity && biz && !moveTo(scope, biz, false)) throw new Error("Already acting for another business."); // someone signed in, acting through one business's link (MT3: whichever business they're in)
     return { ctx: { db: guardedReader(ctx, scope), scope, asBusiness: biz }, args: {} };
   },
 });
 
 export const internalMutation = customMutation(rawInternalMutation, {
   args: asBusinessArg,
-  input: async (ctx: MutationCtx, { asBusiness }: { asBusiness?: Id<"businesses"> | typeof NO_BIZ }) => {
+  input: async (ctx: MutationCtx, { asBusiness: named }: { asBusiness?: Marked }) => {
+    const asBusiness = await unlessMoved(ctx, named);
     const identity = await ctx.auth.getUserIdentity();
     if (!identity && !asBusiness) return { ctx: { db: stampingDb(ctx.db, async () => null), scheduler: ctx.scheduler, scope: null as Scope | null, asBusiness: undefined as Id<"businesses"> | undefined }, args: {} };
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
-    const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
-    if (identity && biz) focusBusiness({ scope }, biz); // a signed-in client, acting through one business's share
+    const scope = identity && asBusiness !== NO_BIZ ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
+    if (identity && biz && !moveTo(scope, biz, false)) throw new Error("Already acting for another business."); // someone signed in, acting through one business's link (MT3: whichever business they're in)
     const guarded = guardedWriter(ctx, scope);
     return { ctx: { db: stampingDb(guarded, stampOf(scope)), scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)), scope: scope as Scope | null, asBusiness: biz }, args: {} };
   },
@@ -297,8 +400,9 @@ export const internalMutation = customMutation(rawInternalMutation, {
 
 export const internalAction = customAction(rawInternalAction, {
   args: asBusinessArg,
-  input: async (ctx: ActionCtx, { asBusiness }: { asBusiness?: Id<"businesses"> | typeof NO_BIZ }) => {
-    const s = carrying(ctx, asBusiness); // no business named (a cron): the same context, unchanged; NO_BIZ is carried on to what it runs
+  input: async (ctx: ActionCtx, { asBusiness: named }: { asBusiness?: Marked }) => {
+    const asBusiness = named === NOWHERE ? undefined : named;
+    const s = named === NOWHERE ? staying(ctx, NOWHERE) : carrying(ctx, asBusiness); // no business named (a cron): the same context, unchanged; NO_BIZ is carried on to what it runs
     // ctx.asBusiness: the business this run acts for (undefined when it acts for none in particular).
     return { ctx: { runQuery: s.runQuery, runMutation: s.runMutation, runAction: s.runAction, scheduler: s.scheduler, asBusiness: asBusiness === NO_BIZ ? undefined : asBusiness }, args: {} };
   },

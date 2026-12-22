@@ -5,7 +5,8 @@
 // C-091 (Dec 22): a reminder can also be so long before the task's date and time (it moves with them), and a project's
 // key date can have one too (it goes to whoever set it).
 import { v } from "convex/values";
-import { bellBadge, canPush } from "./lib/appPush";
+import { canPush } from "./lib/appPush";
+import { prefsOf } from "./bell";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -110,11 +111,11 @@ async function projectsMember(ctx: Ctx, businessId: Id<"businesses">, email: str
 }
 /** One reminder in one person's bell (and on their phone, where they've switched that on). */
 async function ring(ctx: MutationCtx, businessId: Id<"businesses">, userId: Id<"users">, text: string, link: string, key: string, now: number) {
-  const prefs = await ctx.db.query("alertPrefs").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
-  if ((prefs?.bellOff ?? []).includes("tasks") || (await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", key)).first())) return;
+  const prefs = await prefsOf(ctx, userId, businessId);
+  if (prefs.bellOff.has("tasks") || (await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", key)).first())) return;
   await ctx.db.insert("bellItems", { businessId, userId, kind: "tasks", title: text.slice(0, 160), link, key, at: now });
-  if ((prefs?.phoneOn ?? []).includes("tasks") && (await canPush(ctx, userId)))
-    await ctx.scheduler.runAfter(0, internal.push.send, { userId, head: `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · Tasks`, body: text.slice(0, 160), url: link, tag: key, badge: await bellBadge(ctx, userId) });
+  if (prefs.phoneOn.has("tasks") && (await canPush(ctx, userId)))
+    await ctx.scheduler.runAfter(0, internal.push.send, { userId, head: `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · Tasks`, body: text.slice(0, 160), url: link, tag: key, business: businessId });
 }
 
 export const mailData = internalQuery({

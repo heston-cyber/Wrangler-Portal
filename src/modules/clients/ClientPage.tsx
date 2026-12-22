@@ -39,6 +39,7 @@ const rows = <T,>(list: T[], render: (x: T, i: number) => React.ReactNode, key: 
 // ---------- People ----------
 function accessText(p: Person) {
   if (p.access.state === "active") return "Active";
+  if (p.access.state === "invited" && p.access.declined) return "declined the invite";
   if (p.access.state === "invited") return <><span className="pc-only">invited {monthDay(p.access.at)}</span><span className="ph-only">Invited</span></>;
   return "not invited";
 }

@@ -25,6 +25,7 @@
 //    older backup can re-apply it (replay; docs/BACKUPS.md).
 import { mutation as rawMutation } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, query } from "./lib/functions";
+import { stopBusinessKeys } from "./lib/businessKeys";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { nextDateAt } from "./lib/dateReminders";
@@ -183,7 +184,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     await ctx.db.delete(s._id);
   }
   // 2. The login's own settings.
-  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "projectTeam", "appHandoffs", "appDevices"] as const)
+  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "projectTeam", "appHandoffs", "appDevices"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   // C-058: calendar accounts they added (their own Google or Apple sign-in), and the copies of those events.
@@ -195,8 +196,14 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   }
   // 3. What lets them in, in the businesses they were in (so coming back needs a new invite). Another business's invite
   //    to the same address is that business's own, and stays. The vendor record stays the business's.
-  for (const r of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", f.email)).collect()) await ctx.db.delete(r._id);
-  for (const r of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
+  for (const r of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", f.email)).collect()) {
+    await ctx.db.delete(r._id);
+    if (r.role === "owner" && !r.revokedAt) await stopBusinessKeys(ctx, r.businessId);
+  }
+  for (const r of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) {
+    await ctx.db.delete(r._id);
+    if (r.role === "owner" && !r.revokedAt) await stopBusinessKeys(ctx, r.businessId);
+  }
   const shares: Array<Id<"shares">> = [];
   for (const x of f.emails) {
     if (x.held) continue; // an email change (security.ts moveContacts) may have carried the other login's own invites and records onto it

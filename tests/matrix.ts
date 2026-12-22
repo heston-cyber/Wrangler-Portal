@@ -154,6 +154,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "lists.addItem": { listId: ids.todoListId, text: "Gaff" }, "lists.updateItem": { listId: ids.todoListId, itemId: "i1", flagged: true }, "lists.completeItem": { listId: ids.todoListId, itemId: "i1", done: true },
     "lists.reorderItems": { listId: ids.todoListId, itemIds: ["i1"] }, "lists.removeItem": { listId: ids.todoListId, itemId: "nope" }, "lists.autoCategorize": { listId: ids.todoListId },
     "fileRequests.forProject": { projectId: "nope" }, "fileRequests.create": { projectId: ids.projectId, title: "X", due: "2030-01-02", remind: false }, "fileRequests.setStatus": { requestId: ids.fileRequestId, status: "closed" },
+    "switcher.mine": {}, "switcher.go": { to: "nope" }, "switcher.accept": { invite: "nope" }, "switcher.decline": { invite: "nope" }, "switcher.leave": { from: "nope" },
     "users.switchSide": { side: "vendor" }, "users.setTools": { tools: {} }, "briefs.settings": {}, "briefs.saveSettings": { questionnaire: { steps: [] } }, "briefs.resetSettings": {}, "briefs.forProject": { projectId: "nope" }, "briefs.send": { projectId: ids.projectId }, "briefs.create": {}, "briefs.sendDraft": { briefId: "nope" }, "fileRequests.sendDraft": { requestId: "nope" },
     "briefs.remind": { briefId: ids.briefId }, "briefs.forEstimate": { briefId: "nope" }, "briefs.forClientProject": { projectId: "nope" }, "briefs.page": { briefId: "nope" },
     "briefs.save": { briefId: ids.briefId, changes: {}, step: 0 }, "briefs.submit": { briefId: ids.briefId, changes: {} },
@@ -397,7 +398,7 @@ export async function setup() {
     const offerPersonId = await ctx.db.insert("offerRecipients", { quoteId, email: "p@x.example", token: "matrixmatrixmatrixmatrix", sentAt: 0, opens: 0 }); // D149
     const vendorId = await ctx.db.insert("vendors", { name: "V", email: "v@x.example", roles: [], rates: [], createdAt: 0, updatedAt: 0 });
     const bookingId = await ctx.db.insert("vendorBookings", { vendorId, projectId, role: "Shooter", start: "2030-01-01", end: "2030-01-02", rate: { cents: 100000, unit: "day" }, status: "offered", offeredAt: 0, createdAt: 0, updatedAt: 0 });
-    const businessId = (await ctx.db.query("businesses").first())?._id ?? await ctx.db.insert("businesses", { slug: "matrix", name: "Matrix Co", createdAt: 0 });
+    const businessId = (await ctx.db.query("businesses").first())?._id ?? await ctx.db.insert("businesses", { slug: "wrangler", name: "Wrangler Productions", createdAt: 0 }); // MT3: the one the records above end up in, so its vendor meets each function's own check, not just the wall between businesses
     const briefingId = await ctx.db.insert("briefings", { buildId, projectId, bookingId, status: "draft", history: [], createdAt: 0, updatedAt: 0 });
     const vendorInvoiceId = await ctx.db.insert("vendorInvoices", { vendorId, bookingId, projectId, number: "INV-0001", mode: "hours", hours: [], lines: [], rate: { cents: 1, unit: "day" }, totalCents: 0, status: "draft", createdAt: 0, updatedAt: 0 });
     const shootId = await ctx.db.insert("shoots", { projectId, date: "2030-01-02", call: "07:00", location: "X", prepare: [], crew: [], status: "scheduled", history: [], createdAt: 0, updatedAt: 0 });

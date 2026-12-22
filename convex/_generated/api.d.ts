@@ -158,6 +158,7 @@ import type * as testdata from "../testdata.js";
 import type * as transcribe from "../transcribe.js";
 import type * as transcripts from "../transcripts.js";
 import type * as stillsDb from "../stillsDb.js";
+import type * as switcher from "../switcher.js";
 import type * as uploads from "../uploads.js";
 import type * as users from "../users.js";
 import type * as views from "../views.js";
@@ -365,6 +366,7 @@ declare const fullApi: ApiFromModules<{
   transcribe: typeof transcribe;
   transcripts: typeof transcripts;
   stillsDb: typeof stillsDb;
+  switcher: typeof switcher;
   uploads: typeof uploads;
   business: typeof business;
   inbox: typeof inbox;

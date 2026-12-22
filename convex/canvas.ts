@@ -6,7 +6,7 @@
 // web pages refused. A mood board is a canvas that starts from the Mood board layout. Owner and team with Projects.
 import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
-import { mutation, query, focusBusiness } from "./lib/functions";
+import { mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -309,9 +309,9 @@ export const stopSharing = mutation({
 
 async function byToken(ctx: Ctx, token: string): Promise<{ c: Doc<"canvases">; role: "view" | "edit"; person: Doc<"canvasPeople"> | null } | null> {
   if (!TOKEN.test(token)) return null;
-  const person = await ctx.db.query("canvasPeople").withIndex("by_token", (q) => q.eq("token", token)).first();
+  const person = await visit(ctx, (db) => db.query("canvasPeople").withIndex("by_token", (q) => q.eq("token", token)).first());
   if (person) { const c = await ctx.db.get(person.canvasId); return c ? { c, role: person.role, person } : null; }
-  const c = await ctx.db.query("canvases").withIndex("by_link", (q) => q.eq("link.token", token)).first();
+  const c = await visit(ctx, (db) => db.query("canvases").withIndex("by_link", (q) => q.eq("link.token", token)).first());
   return c?.link?.on ? { c, role: "view", person: null } : null;
 }
 

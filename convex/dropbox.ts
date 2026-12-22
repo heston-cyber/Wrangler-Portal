@@ -2,14 +2,14 @@
 // Flow: Dropbox tells us something changed (webhook, plus a check every minute) → we list what changed → once a
 // file has stopped changing and is complete, Bunny pulls it through a share link → the link is deleted as soon as
 // Bunny has the file. Tokens stay in the backend; the Settings page only ever sees names, dates and statuses.
-import { action, httpAction } from "./_generated/server";
-import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { httpAction } from "./_generated/server";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMe, requireOwner } from "./lib/access";
+import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
 import { checkReviewExport, httpRangeReader, mp4HasIndex } from "./lib/mp4";
 import { directLink, fileSpot, folderPlace, pickProject, placeFor, projectFolderName, projectFolderOf, projectMatches, safeFolderName, splitJob, versionInName, videoFolderPlace } from "./lib/dropboxPath";
@@ -24,7 +24,8 @@ import { eachBusiness } from "./lib/eachBusiness";
 import { audit } from "./lib/audit";
 import { carriesText, moveVideoCore, videoCarries } from "./library";
 import { SITE, SITE_SLASH } from "./lib/site";
-import { businessFor } from "./lib/business";
+import { businessInScope } from "./lib/business";
+import { placesOf } from "./lib/place";
 
 const API = "https://api.dropboxapi.com/2";
 const SETTLE_MS = 60_000; // a file must sit unchanged this long before we look at it
@@ -233,7 +234,8 @@ export const insertState = internalMutation({
   args: { state: v.string(), userId: v.string(), kind: v.optional(v.string()), app: v.optional(v.string()), verifier: v.optional(v.string()) },
   handler: async (ctx, a) => {
     for (const old of await ctx.db.query("oauthStates").collect()) if (Date.now() - old.createdAt > 3600_000) await ctx.db.delete(old._id);
-    await ctx.db.insert("oauthStates", { ...a, createdAt: Date.now() });
+    const biz = businessInScope(ctx); // MT3: whoever switches business before the answer comes back still connects this one
+    await ctx.db.insert("oauthStates", { ...a, ...(biz ? { startedFor: biz } : {}), createdAt: Date.now() });
   },
 });
 
@@ -245,10 +247,12 @@ export const takeState = internalMutation({
     await ctx.db.delete(row._id);
     if (Date.now() - row.createdAt >= 15 * 60_000) return false as const;
     if (row.kind && row.kind !== "dropbox") return false as const; // Phase 4: a Google Calendar sign-in's state
-    // Phase 0.5d step 4: the connection belongs to the business of the owner who started it.
+    // Phase 0.5d step 4: the connection belongs to the business of the owner who started it. MT3: the one they were in
+    // when they did (they may own several), while they still own it.
     const user = await ctx.db.get(row.userId as Id<"users">);
-    const email = (user?.email ?? "").toLowerCase();
-    return { businessId: email ? await businessFor(ctx, email, "owner") : null };
+    const owned = (await placesOf(ctx, user?.email ?? "")).filter((m) => m.role === "owner");
+    const biz = row.startedFor ?? (owned.length === 1 ? owned[0].businessId : null);
+    return { businessId: biz && owned.some((m) => m.businessId === biz) ? biz : null };
   },
 });
 
@@ -342,8 +346,9 @@ export const patchConnection = internalMutation({
 
 export const disconnect = action({
   args: {},
-  handler: async (ctx) => {
-    await ctx.runQuery(internal.users.assertAllowed, {});
+  handler: async (raw) => {
+    const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
+    const ctx = forBusiness(raw, me.businessId); // the business of the check, for Dropbox's own call too
     const conn = await ctx.runQuery(internal.dropbox.getConnection, {});
     if (conn) {
       try { await rawCall(await accessToken(ctx), "/auth/token/revoke", null); } catch { /* already gone */ }
@@ -354,7 +359,7 @@ export const disconnect = action({
 
 export const removeConnection = internalMutation({
   args: {},
-  handler: async (ctx) => { for (const row of await ctx.db.query("dropbox").collect()) await ctx.db.delete(row._id); },
+  handler: async (ctx) => { await ownerStep(ctx); for (const row of await ctx.db.query("dropbox").collect()) await ctx.db.delete(row._id); },
 });
 
 // A fresh access token (Dropbox's last 4 hours; the refresh token doesn't expire).

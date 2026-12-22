@@ -11,7 +11,9 @@ export const SUPPORT = () => (process.env.SUPPORT_EMAIL ?? "").trim() || "suppor
 export const REPLY_TO = SUPPORT;
 /** The portal's own sender name, for its system mail (same verified address). */
 export const PORTAL_FROM = () => FROM().replace(/^[^<]*</, "Wrangler Portal <");
-export { SITE } from "./site";
+import { SITE } from "./site";
+import { linksIn } from "./linkIn";
+export { SITE };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 // A plain HTML twin of the text (mail filters trust multipart text+HTML more than text alone): paragraphs kept,
@@ -22,8 +24,8 @@ export function htmlFromText(text: string): string {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Runner = { runMutation: (ref: any, args: any) => Promise<any> };
-export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }> }, ctx?: Runner): Promise<string> {
+type Runner = { runMutation: (ref: any, args: any) => Promise<any>; runQuery?: (ref: any, args: any) => Promise<any>; asBusiness?: string };
+export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }>; business?: string | null }, ctx?: Runner): Promise<string> {
   // D212/D218 (Dec 4): the demo deployment never sends email. The send "finishes", and the demo bar says what it would
   // have done ("In your own portal, this would email … to Maya Brooks"); the code in a code email shows there too.
   assertNoDemoConflict(); // review H1: DEMO_MODE beside live keys sends nothing and says so
@@ -37,7 +39,11 @@ export async function sendEmail(msg: { to: string; subject: string; text: string
   if (only.length && !only.includes(msg.to.trim().toLowerCase())) { console.log(`email held (preview): ${msg.tag ?? "email"}`); return "held"; }
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error("Email isn't set up (no Resend key).");
-  const body: Record<string, unknown> = { from: msg.from ?? FROM(), to: [msg.to], subject: msg.subject, text: msg.text, html: msg.html ?? htmlFromText(msg.text) };
+  // MT3: to someone in several businesses, a link into the portal says which one it's about (lib/linkIn.ts).
+  const biz = msg.business ?? ctx?.asBusiness;
+  const several = !!biz && !!ctx?.runQuery && (await ctx.runQuery(internal.appDevices.inSeveral, { email: msg.to }).catch(() => false));
+  const html = msg.html ?? htmlFromText(msg.text);
+  const body: Record<string, unknown> = { from: msg.from ?? FROM(), to: [msg.to], subject: msg.subject, text: several ? linksIn(msg.text, SITE(), biz!) : msg.text, html: several ? linksIn(html, SITE(), biz!, true) : html };
   if (msg.attachments?.length) body.attachments = msg.attachments;
   if (msg.unsubscribe) body.headers = { "List-Unsubscribe": `<${msg.unsubscribe}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
   if (msg.replyTo !== null) body.reply_to = msg.replyTo ?? REPLY_TO();

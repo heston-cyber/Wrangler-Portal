@@ -3,12 +3,12 @@
 // Wrangler Review's app can't see it. Every completed document lands there as
 //   <year>/WS-00002 Title (signed).pdf   and   <year>/WS-00002 Title (audit).json
 // Each upload is read back and hashed, so "archived" means the copy in Dropbox matches the signed copy byte for byte.
-import { action, httpAction, type ActionCtx } from "./_generated/server";
-import { forBusiness, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
+import { httpAction, type ActionCtx } from "./_generated/server";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMe } from "./lib/access";
+import { requireMe, ownerStep } from "./lib/access";
 import { appendEvent } from "./lib/wsAudit";
 import { sha256Bytes } from "./lib/wsPdf";
 import { randomToken } from "./lib/hash";
@@ -108,14 +108,15 @@ export const patchConnection = internalMutation({
 
 export const disconnect = action({
   args: {},
-  handler: async (ctx) => {
-    await ctx.runQuery(internal.users.assertAllowed, {});
+  handler: async (raw) => {
+    const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
+    const ctx = forBusiness(raw, me.businessId); // the business of the check, for Dropbox's own call too
     try { await call(ctx, "/auth/token/revoke", null); } catch { /* already gone */ }
     await ctx.runMutation(internal.wsArchive.removeConnection, {});
   },
 });
 
-export const removeConnection = internalMutation({ args: {}, handler: async (ctx) => { for (const r of await ctx.db.query("wsDropbox").collect()) await ctx.db.delete(r._id); } });
+export const removeConnection = internalMutation({ args: {}, handler: async (ctx) => { await ownerStep(ctx); for (const r of await ctx.db.query("wsDropbox").collect()) await ctx.db.delete(r._id); } });
 
 // ---------- calling Dropbox ----------
 

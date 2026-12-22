@@ -7,7 +7,7 @@ import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { requireFor, requireMe } from "./lib/access";
-import { accessToVersion, authorOf, limitKey, noteVisible, ownsNote, shareArg, type Access } from "./lib/viewer";
+import { accessToVersion, authorOf, limitKey, noteVisible, ownsNote, shareArg, through, type Access } from "./lib/viewer";
 import { bump } from "./lib/rate";
 import { stillOk } from "./lib/stillOk";
 import { signStillUrl } from "./lib/media";
@@ -138,6 +138,7 @@ export const create = mutation({
 // A still URL a note may carry: only our stills zone or Convex storage, never an arbitrary address.
 
 async function noteFor(ctx: Parameters<typeof accessToVersion>[0], noteId: Id<"notes">, share: Parameters<typeof accessToVersion>[2], need: "view" | "comment"): Promise<{ note: Doc<"notes">; access: Access }> {
+  await through(ctx, share);
   const note = await ctx.db.get(noteId);
   if (!note) throw new ConvexError("That note no longer exists.");
   const { access } = await accessToVersion(ctx, note.versionId, share, need);

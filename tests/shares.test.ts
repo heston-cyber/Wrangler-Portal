@@ -229,12 +229,15 @@ describe("the gate", () => {
 describe("the owner's side", () => {
   test("the invite email goes out once per person with the link; the list shows who has an account", async () => {
     const { t, ids, me } = await setup();
-    const mails: Mail[] = [];
-    stubResend(mails);
+    const sent: Mail[] = [];
+    stubResend(sent);
     const r = await me.mutation(api.shares.create, { target: { kind: "video", videoId: ids.brand }, ...base, access: "comment", who: "invited", emails: ["maya@harbor.example", "new.person@example.com"] });
+    // This link's mails only: the tests above leave invites in the queue, and theirs can go out while this one runs.
+    const ours = () => sent.filter((m) => m.text.includes(`/s/${r.token}`));
     vi.useFakeTimers();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     vi.useRealTimers();
+    const mails = ours();
     expect(mails.map((m) => m.to).sort()).toEqual(["maya@harbor.example", "new.person@example.com"]);
     const toMaya = mails.find((m) => m.to === "maya@harbor.example")!;
     expect(toMaya.subject).toBe('Heston shared Brand Film with you on WranglerPortal');
@@ -255,7 +258,7 @@ describe("the owner's side", () => {
     vi.useFakeTimers();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     vi.useRealTimers();
-    expect(mails).toHaveLength(2);
+    expect(ours()).toHaveLength(2);
   });
 
   test("activity: opens and views are recorded once per half hour per person; owner opens don't count as a client's", async () => {

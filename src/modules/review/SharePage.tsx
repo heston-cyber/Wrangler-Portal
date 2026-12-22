@@ -84,6 +84,8 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
       <SignIn invitedEmail={null} note={<>{res.label ? <>“{res.label}” was shared with specific people. </> : null}Sign in with the email it was shared with, or create your account with that email.</>} />
     );
   }
+  // MT3 (D3): their login has other businesses. Joining adds this one to it, then the link opens.
+  if (res.state === "join") return <JoinFirst business={res.from ?? "This business"} invite={res.invite} />;
   if (res.state === "notInvited") return <Frame eyebrow={res.label ?? "WranglerPortal"} title="This link isn't shared with your account." text="It was shared with a particular email. If that's a different address of yours, sign out and sign in with that one." icon="lock" action={<Button onClick={() => void signOut()}>Sign out</Button>} />;
   if (res.state === "passcode" || res.state === "wrongPasscode") {
     return (
@@ -206,6 +208,17 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
 }
 
 // The gate screens: the centred glass card on the corona light, like sign-in (P1 / Client / Share gate).
+function JoinFirst({ business, invite }: { business: string; invite: string }) {
+  const accept = useMutation(api.switcher.accept);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const join = async () => {
+    setBusy(true); setMsg(null);
+    try { await accept({ invite }); } // the link opens by itself: they're this business's client now
+    catch (e) { setMsg(errText(e, "That didn't work. Try again.")); setBusy(false); }
+  };
+  return <Frame eyebrow="WranglerPortal" title={`Join ${business} to open this.`} bad={!!msg} text={msg ?? `${business} shared this with you. Joining adds ${business} to your login as a client. It stays separate from the other businesses you're in, and you can switch between them.`} action={<Button variant="primary" loading={busy} onClick={() => void join()}>Join and open</Button>} />;
+}
 function Frame({ icon, eyebrow, title, text, action, bad, children }: { icon?: "alert" | "lock"; eyebrow?: string; title: string; text?: string; action?: React.ReactNode; bad?: boolean; children?: React.ReactNode }) {
   return (
     <SystemPage icon={icon} eyebrow={eyebrow} title={title} body={text ? <span className={bad ? "wp-badtext" : undefined}>{text}</span> : undefined}>

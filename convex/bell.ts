@@ -11,7 +11,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { demoFlag } from "./lib/demo";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
-import { bellBadge, canPush, hasAppPhone } from "./lib/appPush";
+import { canPush, hasAppPhone } from "./lib/appPush";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
 
 export const KEEP_DAYS = 90;
@@ -21,13 +21,20 @@ type Ctx = QueryCtx | MutationCtx;
 /** The owner or a team member (the bell is the back office's). */
 async function me(ctx: Ctx) {
   const v = await viewerOf(ctx);
-  if (v.kind === "owner" || v.kind === "team") return v;
+  if ((v.kind === "owner" || v.kind === "team") && v.businessId) return { ...v, businessId: v.businessId };
   throw new ConvexError(v.kind === "nobody" && !(await getAuthUserId(ctx)) ? "Sign in first." : "Not allowed.");
 }
 
-async function prefsOf(ctx: Ctx, userId: Id<"users">) {
-  const row = await ctx.db.query("alertPrefs").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
-  return { row, bellOff: new Set(row?.bellOff ?? []), phoneOn: new Set(row?.phoneOn ?? PHONE_DEFAULT) };
+/** A person's switches in one business (MT3). Until they change one there, the switches they had before MT3 count. */
+export async function prefsOf(ctx: Ctx, userId: Id<"users">, businessId: Id<"businesses">) {
+  const rows = await ctx.db.query("alertPrefs").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  const row = rows.find((r) => r.businessId === businessId) ?? null;
+  const from = row ?? rows.find((r) => !r.businessId);
+  return { row, bellOff: new Set(from?.bellOff ?? []), phoneOn: new Set(from?.phoneOn ?? PHONE_DEFAULT) };
+}
+async function savePrefs(ctx: MutationCtx, m: { userId: Id<"users">; businessId: Id<"businesses"> }, p: Awaited<ReturnType<typeof prefsOf>>) {
+  const set = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn] };
+  if (p.row) await ctx.db.patch(p.row._id, set); else await ctx.db.insert("alertPrefs", { userId: m.userId, businessId: m.businessId, ...set });
 }
 
 /** Who a business's items go to: its owners (owner memberships; MT1: nothing else) and team members whose switches cover the kind. */
@@ -66,13 +73,13 @@ export const post = internalMutation({
     const head = `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
     let made = 0;
     for (const userId of await recipients(ctx, businessId, a.kind, a.projectId)) {
-      const p = await prefsOf(ctx, userId);
+      const p = await prefsOf(ctx, userId, businessId);
       if (p.bellOff.has(a.kind)) continue;
       if (await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", a.key)).first()) continue;
       await ctx.db.insert("bellItems", { businessId, userId, kind: a.kind, title: a.title.slice(0, 160), ...(a.link ? { link: a.link } : {}), key: a.key, at: now });
       made++;
       if (p.phoneOn.has(a.kind) && (await canPush(ctx, userId))) {
-        await ctx.scheduler.runAfter(0, internal.push.send, { userId, head, body: a.title.slice(0, 160), url: a.link ?? "/notifications", tag: a.key, badge: await bellBadge(ctx, userId) });
+        await ctx.scheduler.runAfter(0, internal.push.send, { userId, head, body: a.title.slice(0, 160), url: a.link ?? "/notifications", tag: a.key, business: businessId });
       }
     }
     return made;
@@ -131,7 +138,7 @@ export const prefs = query({
   args: {},
   handler: async (ctx) => {
     const m = await me(ctx);
-    const p = await prefsOf(ctx, m.userId);
+    const p = await prefsOf(ctx, m.userId, m.businessId);
     const subs = await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", m.userId)).collect();
     // A team member only sees the kinds their switches cover.
     const kinds = BELL_KINDS.filter((k) => m.kind !== "team" || BELL_PERM[k] === "all" || ((BELL_PERM[k] ?? []) as Perm[]).some((x) => m.team.perms[x]));
@@ -147,11 +154,10 @@ export const setPref = mutation({
   args: { kind: kindArg, bell: v.optional(v.boolean()), phone: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const m = await me(ctx);
-    const p = await prefsOf(ctx, m.userId);
+    const p = await prefsOf(ctx, m.userId, m.businessId);
     if (a.bell !== undefined) { if (a.bell) p.bellOff.delete(a.kind); else p.bellOff.add(a.kind); }
     if (a.phone !== undefined) { if (a.phone) p.phoneOn.add(a.kind); else p.phoneOn.delete(a.kind); }
-    const row = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn] };
-    if (p.row) await ctx.db.patch(p.row._id, row); else await ctx.db.insert("alertPrefs", { userId: m.userId, ...row });
+    await savePrefs(ctx, m, p);
   },
 });
 
@@ -160,8 +166,9 @@ export const phoneAllOff = mutation({
   args: {},
   handler: async (ctx) => {
     const m = await me(ctx);
-    const p = await prefsOf(ctx, m.userId);
-    if (p.row) await ctx.db.patch(p.row._id, { phoneOn: [] }); else await ctx.db.insert("alertPrefs", { userId: m.userId, bellOff: [], phoneOn: [] });
+    const p = await prefsOf(ctx, m.userId, m.businessId);
+    p.phoneOn.clear();
+    await savePrefs(ctx, m, p);
   },
 });
 
