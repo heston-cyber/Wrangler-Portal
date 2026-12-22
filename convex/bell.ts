@@ -225,8 +225,12 @@ export const saveKeyPair = internalMutation({
 export const subsOf = internalQuery({ args: { userId: v.id("users") }, handler: async (ctx, { userId }) => {
   const u = await ctx.db.get(userId), held = !!u && (await mustStep(ctx, u, await loginRow(ctx, userId))), out = [];
   for (const s of await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) {
-    // A login held to two-step sign-in: a browser that's signed out, handed over or back at the door hears nothing.
-    if (held && s.sessionId && (!(await ctx.db.get(s.sessionId)) || (await familyLock(ctx, s.sessionId)) || (await owedBy(ctx, userId, s.sessionId)))) continue;
+    // A browser that's signed out, handed over or (for a login held to two-step sign-in) back at the door hears nothing, as
+    // the iPhone app (lib/appPush.ts). One from before this was kept is heard until it opens the site again.
+    if (s.sessionId) {
+      const on = await ctx.db.get(s.sessionId);
+      if (!on || on.userId !== userId || on.expirationTime < Date.now() || (await familyLock(ctx, s.sessionId)) || (held && (await owedBy(ctx, userId, s.sessionId)))) continue;
+    }
     out.push({ _id: s._id, endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth });
   }
   return out;

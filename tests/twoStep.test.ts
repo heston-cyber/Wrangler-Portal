@@ -373,7 +373,26 @@ describe("the app and its pages (MF-T6), and asking again (MF-T9)", () => {
     expect(await as(page).query(api.users.me, {})).toMatchObject({ role: "owner" });
     expect(await as(page).query(api.secondStep.state, {})).toMatchObject({ passed: false, proved: false });
     for (const [f, a] of [[api.twoStep.startApp, {}], [api.twoStep.newCodes, {}], [api.handBack.setPin, { pin: "1234" }]] as const) await expect(as(page).mutation(f as never, a as never)).rejects.toThrow(/Confirm it's you/);
+    await expect(t.withIdentity({ subject: page.sub }).query(internal.handBack.forRegister, {})).rejects.toThrow(/Confirm it's you/); // a passkey hands a phone back too
     expect(await as(app).mutation(api.twoStep.startApp, {})).toHaveProperty("key");
+  });
+
+  test("second look, 2: a browser's alerts stop when its sign-in ends, runs out or is handed over, two-step or not", async () => {
+    const { t, w, as } = await world(), hears = async () => (await t.query(internal.bell.subsOf, { userId: w.tess.u })).length, s = w.tess.sub.split("|")[1] as never;
+    delete process.env.SECOND_STEP_FROM;
+    await as(w.tess).mutation(api.bell.subscribe, { endpoint: "https://push.example/bbbbbbbbbbbb", p256dh: "p", auth: "a", label: "Mac" });
+    expect(await hears()).toBe(1);
+    const lock = await t.run(async (ctx) => {
+      const buildId = await ctx.db.insert("wsBuilds", { businessId: w.one, title: "R", blocks: [], fields: {}, style: {}, signers: [], createdAt: 0, updatedAt: 0 } as never);
+      const releaseId = await ctx.db.insert("releases", { businessId: w.one, kind: "talent", name: "R", email: "r@x.example", shotIds: [], buildId, createdAt: 0, updatedAt: 0 } as never);
+      return ctx.db.insert("sessionLocks", { sessionId: s, userId: w.tess.u, releaseId, tries: 0, at: Date.now() } as never);
+    });
+    expect(await hears()).toBe(0);
+    await t.run(async (ctx) => ctx.db.delete(lock)); expect(await hears()).toBe(1);
+    await t.run(async (ctx) => ctx.db.patch(s, { expirationTime: Date.now() - 1 } as never));
+    expect(await hears()).toBe(0);
+    await t.run(async (ctx) => ctx.db.delete(s));
+    expect(await hears()).toBe(0);
   });
 
   test("security M4, L4: a browser's alerts stop at the door and after a reset; an authenticator from before the site had its own secret moves to it", async () => {
@@ -387,7 +406,7 @@ describe("the app and its pages (MF-T6), and asking again (MF-T9)", () => {
       process.env.TWO_STEP_KEY = "short";
       const phone = await again(w.olive);
       expect(await as(phone).mutation(api.twoStep.enter, { code: await next(key) })).toEqual({ ok: true });
-      await expect(as(phone).mutation(api.twoStep.newCodes, {})).rejects.toThrow(/too short/);
+      await expect(as(phone).mutation(api.twoStep.newCodes, {})).rejects.toThrow(/isn't set up on this site yet/);
       process.env.TWO_STEP_KEY = "k".repeat(40);
       later(60_000);
       expect(await as(phone).mutation(api.twoStep.enter, { code: await next(key, 0) })).toEqual({ ok: true });

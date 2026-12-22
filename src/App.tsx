@@ -45,7 +45,7 @@ import { AppHandoff } from "./modules/app/AppHandoff";
 import { clearUnread, useDesktopBridge } from "./lib/desktop";
 import { keepsPage, useDeviceSetup } from "./lib/deviceSetup";
 import DeviceSetup from "./shell/DeviceSetup";
-import { SettingUp, StepPage, StopReset, TwoStepNotice, useSettingUp } from "./modules/security/TwoStep";
+import { ResetNotice, SettingUp, StepPage, StopReset, TwoStepNotice, useSettingUp } from "./modules/security/TwoStep";
 import { StepUpHost } from "./ui/StepUp";
 import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
@@ -581,7 +581,7 @@ function ClientShell({ me, overlay = false, children }: { me: MeRow; overlay?: b
 function ClientShellIn({ me, overlay, children }: { me: MeRow; overlay: boolean; children?: React.ReactNode }) {
   const mine = useQuery(api.shares.mine, {});
   const client = (mine ?? []).find((s) => s.client)?.client ?? null;
-  return <Shell me={me} side="client" overlay={overlay} subtitle={client}>{children ?? <ClientRoutes me={me} />}</Shell>;
+  return <Shell me={me} side="client" overlay={overlay} subtitle={client}>{!overlay && <ResetNotice />}{children ?? <ClientRoutes me={me} />}</Shell>;
 }
 
 // A share link opened by a signed-in client: inside their portal (P1 / Client / Review › project); the video page

@@ -122,7 +122,7 @@ async function signOutLocked(ctx: MutationCtx, lock: Doc<"sessionLocks">) {
 async function mayAdd(ctx: Ctx, step?: boolean) {
   const me = await stepLogin(ctx), proved = await mayChange(ctx, me);
   if (step && !proved) throw new ConvexError(STEP_NEEDED);
-  if (!proved) await requireOwner(ctx);
+  if (!proved) { await requireOwner(ctx); await freshStep(ctx); } // it hands a phone back, as the PIN does (setPin)
   return { ...me, proved };
 }
 /** Adding a passkey: the person (unlocked), their name for the device prompt, and the keys this device mustn't add again. One

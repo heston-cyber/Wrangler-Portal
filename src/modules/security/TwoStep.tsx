@@ -96,7 +96,7 @@ export function TwoStepCard({ show }: { show: (m: string) => void }) {
 export function TwoStepRow({ show, rows }: { show: (m: string) => void; rows?: boolean }) {
   const st = useQuery(api.twoStep.mine, {}), [open, setOpen] = useState(false);
   if (!st) return null;
-  const sub = st.on && (!st.codes?.kept || !st.codes.left) ? "On, but you have no recovery codes saved. Make new ones." : st.on ? "On. After your password, WP asks for your phone too." : "Off. Ask for your phone as well as your password.", button = <Button size="sm" onClick={() => setOpen(true)}>{st.on ? "Manage" : "Set up"}</Button>;
+  const sub = st.resetDue ? `Resets ${dayTime(st.resetDue)}. Press Manage if you didn't ask for it.` : st.on && (!st.codes?.kept || !st.codes.left) ? "On, but you have no recovery codes saved. Make new ones." : st.on ? "On. After your password, WP asks for your phone too." : "Off. Ask for your phone as well as your password.", button = <Button size="sm" onClick={() => setOpen(true)}>{st.on ? "Manage" : "Set up"}</Button>;
   return (
     <>
       {rows ? <div className="r"><span className="l"><b>Two-step sign-in</b><span>{sub}</span></span><span className="v">{button}</span></div> : <ListRow lead={{ icon: "phone" }} title="Two-step sign-in" meta={sub} action={button} />}
@@ -105,9 +105,21 @@ export function TwoStepRow({ show, rows }: { show: (m: string) => void; rows?: b
   );
 }
 
+/** On every side: support is resetting this login's second step. Someone with their inbox could have deleted the email. */
+export function ResetNotice() {
+  const st = useQuery(api.twoStep.mine, {}), stopMine = useMutation(api.twoStep.stopMine), [err, setErr] = useState(false);
+  if (!st?.resetDue) return null;
+  return (
+    <div className="wp-notice glass ts-notice" role="alert"><Icon name="alert" size={20} />
+      <span className="txt"><b>Your two-step sign-in resets {dayTime(st.resetDue)}</b><br />{err ? "That didn't go through. Try again." : "Someone asked WP support for this. If it wasn't you, stop it, then change your password."}</span>
+      <Button size="sm" variant="primary" onClick={() => { setErr(false); stopMine({}).catch(() => setErr(true)); }}>This wasn't me</Button>
+    </div>
+  );
+}
+
 /** Owner and team: before it's required, and when they have no recovery codes left. "Not now" hides it until tomorrow. */
 export function TwoStepNotice() {
-  const st = useQuery(api.twoStep.mine, {}), stopMine = useMutation(api.twoStep.stopMine);
+  const st = useQuery(api.twoStep.mine, {});
   const today = new Date().toDateString(), [hidden, setHidden] = useState(() => { try { return localStorage.getItem("wr.twostep.later") === today; } catch { return false; } });
   // Pages open when the day comes don't hear of it (nothing in the database changes): they open again, at the door.
   const from = st && !st.on && st.required && !st.required.now ? st.required.from : null;
@@ -117,12 +129,7 @@ export function TwoStepNotice() {
     const t = window.setTimeout(() => window.location.reload(), wait);
     return () => window.clearTimeout(t);
   }, [from]);
-  if (st?.resetDue) return (
-    <div className="wp-notice glass ts-notice" role="alert"><Icon name="alert" size={20} />
-      <span className="txt"><b>Your two-step sign-in is being reset on {dayTime(st.resetDue)}</b><br />Someone asked WP support for this. If it wasn't you, stop it, then change your password.</span>
-      <Button size="sm" variant="primary" onClick={() => void stopMine({}).catch(() => undefined)}>This wasn't me</Button>
-    </div>
-  );
+  if (st?.resetDue) return <ResetNotice />;
   if (!st || hidden || /^\/settings\/security/.test(location.pathname)) return null;
   const soon = !!st.required && !st.on, out = st.on && st.codes?.left === 0, half = (st.on && !!st.codes && !st.codes.kept) || (!st.on && st.must && !st.codes); // half: left before the codes were made, or kept
   if (!soon && !out && !half) return null;
@@ -144,7 +151,7 @@ const holders = new Set<() => void>();
 const holdSetUp = (on: boolean) => { holding = on; for (const f of holders) f(); };
 export const useSettingUp = () => useSyncExternalStore((f) => { holders.add(f); return () => { holders.delete(f); }; }, () => holding);
 export function SettingUp() {
-  const me = useQuery(api.users.me), step = me && "step" in me ? me.step : null, over = me === null || step === "ask"; // ask: another device of theirs finished it first
+  const me = useQuery(api.users.me), step = me && "step" in me ? me.step : null, over = me === null || step === "ask" || !!(me && (("ended" in me && me.ended) || me.locked)); // ask: another device of theirs finished it first
   useEffect(() => { if (over) holdSetUp(false); }, [over]);
   return over ? null : <StepPage ask={false} />;
 }
