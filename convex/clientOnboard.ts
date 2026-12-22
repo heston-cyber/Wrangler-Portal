@@ -4,6 +4,7 @@
 // later; the Getting started card on their Home shows what's left. Clients who were here before Phase 7 (their invite has
 // no end date) see only the tour (D114). People a client asks to add wait for the owner (D112): nothing reaches them until
 // the owner approves, which adds them to the company and sends their invite.
+import { refuseOverEmails } from "./lib/newLimits";
 import { shownName } from "./lib/names";
 import { v, ConvexError } from "convex/values";
 import { focusBusiness, internalAction, internalQuery, mutation, query } from "./lib/functions";
@@ -118,7 +119,7 @@ export const about = mutation({
     const name = plain(a.name, 60);
     if (name.length < 2) throw new ConvexError("Type your name.");
     // Reviews (Phase 7, M3): the same guard as users.setName: nobody else may take the owner's name.
-    if (reservedName(name)) throw new ConvexError("That name is taken.");
+    if (name !== p.name && name !== v.name && reservedName(name)) throw new ConvexError("That name is taken.");
     const phone = plain(a.phone, 30);
     if (phone && !/^[0-9+().\-\s]{7,30}$/.test(phone)) throw new ConvexError("That doesn't look like a phone number.");
     await ctx.db.patch(v.userId, { name });
@@ -239,6 +240,7 @@ export const decide = mutation({
     if (!c) throw new ConvexError("That company isn't here.");
     const now = Date.now();
     if (!a.approve) { await ctx.db.patch(r._id, { status: "declined", decidedAt: now }); return null; }
+    await refuseOverEmails(ctx, r.businessId); // MT4: it stays waiting for an answer
     const inv = await ensureInvite(ctx, r.email, r.name);
     const people = await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect();
     const same = people.find((x) => x.email === inv.email);

@@ -16,7 +16,7 @@ import { accessToVersion, limitKey, shareArg } from "./lib/viewer";
 import { bump } from "./lib/rate";
 import { ensureInvite } from "./clients";
 import { randomToken } from "./lib/hash";
-import { SITE, sendEmail } from "./lib/email";
+import { SITE, didntGo, sendEmail } from "./lib/email";
 import { downloadInfo, downloadName, signedThumbUrl } from "./lib/media";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { shareInviteMail } from "./lib/mails";
@@ -451,7 +451,8 @@ export const sendInviteEmail = internalAction({
     const d = await ctx.runQuery(internal.shares.inviteEmailData, { shareId, email });
     if (!d) return { sent: false };
     const m = inviteEmail(d);
-    await sendEmail({ from: m.from, to: email, subject: m.subject, text: m.text, html: m.html, replyTo: d.brand.replyTo, tag: "share-invite" }, ctx);
+    const id = await sendEmail({ from: m.from, to: email, subject: m.subject, text: m.text, html: m.html, replyTo: d.brand.replyTo, tag: "share-invite", business: d.brand.businessId ?? null }, ctx);
+    if (didntGo(id)) return { sent: false }; // MT4: the share still says it hasn't been emailed
     await ctx.runMutation(internal.shares.markEmailed, { memberId: d.memberId });
     return { sent: true };
   },

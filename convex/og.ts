@@ -12,6 +12,7 @@
 import { httpAction } from "./_generated/server";
 import { internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
+import { pauseOf } from "./lib/paused";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { coveredVideos, labelOf, shareState } from "./lib/shareAccess";
@@ -32,6 +33,7 @@ export const forShare = internalQuery({
     const generic = (state: string): OgData & { frameUrl: string | null } => ({ title: SITE_NAME, description: "Video review on WranglerPortal.", image: GENERIC(), imageIsFrame: false, url: `${SITE()}/s/${token}`, siteName: SITE_NAME, state, frameUrl: null });
     const share = await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique();
     if (!share) return generic("missing");
+    if (await pauseOf(ctx, share.businessId)) return generic("paused"); // MT4
     const state = shareState(share);
     if (state) return generic(state);
     const { label, gone } = await labelOf(ctx, share);

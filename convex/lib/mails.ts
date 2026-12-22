@@ -1018,6 +1018,37 @@ export function clientAddRequestMail(b: MailBrand, d: { by: string; name: string
 }
 
 // ---------- 38: a business invite (Phase 7, frame 753:2117), from WranglerPortal ----------
+/** MT4 step 4: the code for Create account. */
+export function newAccountCodeMail(b: MailBrand, d: { code: string; minutes: number }): Mail {
+  return mk(b, "review", `${d.code} is your WranglerPortal code`, [
+    { t: "p", text: "Your code to create your WranglerPortal account is" }, { t: "code", code: d.code },
+    { t: "p", text: `It works for ${d.minutes} minutes. Enter it on the page where you were creating your account.` },
+    { t: "small", text: "If you didn't ask for it, ignore this email. Nothing is made without the code." },
+  ], [{ t: "small", text: `WranglerPortal · ${SITE_HOST()}` }], `It works for ${d.minutes} minutes.`);
+}
+/** MT4-D4 (its words are frame 854:12185's): Create account was used with an email that already has a login. The page says
+ *  "Check your email" either way, so only the address's owner learns it. */
+export function haveLoginMail(b: MailBrand, d: { email: string; link: string; resetLink: string }): Mail {
+  return mk(b, "review", "You already have a WranglerPortal login", [
+    { t: "p", text: "Hello," },
+    { t: "p", text: `Someone used ${d.email} to create a WranglerPortal account. This email already has one, so nothing was made.` },
+    { t: "p", text: "Sign in with your password. To add another business, open the business menu once you're in and choose Start a business." },
+    { t: "button", label: "Sign in", href: d.link },
+    { t: "small", text: "Forgot your password?", link: { label: "Reset it", href: d.resetLink } },
+    { t: "small", text: "If this wasn't you, ignore this email." },
+  ], [{ t: "small", text: `WranglerPortal · ${SITE_HOST()}` }], "This email already has a login. Sign in instead.");
+}
+/** Email 57 (854:12268), to the platform's own address: someone asked for an invite. */
+export function accessRequestMail(b: MailBrand, d: { name: string; business: string; does: string | null; email: string; website: string | null; about: string | null; link: string }): Mail {
+  return mk(b, "review", `${d.name} asked for an invite`, [
+    { t: "p", text: "Hi Heston," },
+    { t: "p", text: `${d.name} asked for an invite to WranglerPortal.` },
+    { t: "sums", rows: [{ label: "Business", value: d.business }, ...(d.does ? [{ label: "Does", value: d.does }] : []), { label: "Email", value: d.email }, ...(d.website ? [{ label: "Website", value: d.website }] : [])] },
+    ...(d.about ? [{ t: "p" as const, text: `“${d.about}”`, tone: "muted" as const }] : []),
+    { t: "p", text: "Nothing is sent to them until you press Invite." },
+    { t: "button", label: "Review the request", href: d.link }, { t: "link", href: d.link },
+  ], [{ t: "small", text: "— WranglerPortal" }], `${d.business} would like an invite.`);
+}
 export function businessInviteMail(b: MailBrand, d: { business: string; note: string | null; link: string; until: string }): Mail {
   return mk(b, "review", `Heston Hill invited ${d.business} to WranglerPortal`, [
     { t: "p", text: "Hello," },

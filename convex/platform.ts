@@ -21,6 +21,11 @@ import { deliverOnce } from "./invoiceReminders";
 import { SUPPORT } from "./lib/email";
 import { SITE } from "./lib/site";
 import { bump } from "./lib/rate";
+import { deletionAgain } from "./yourData";
+import { usedOf } from "./lib/newLimits";
+import { pauseOf } from "./lib/paused";
+import { whyClosed } from "./lib/signupOpen";
+import { turnstileKeys } from "./lib/turnstile";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
 const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f<>{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -35,7 +40,7 @@ export const me = query({
 });
 
 type Row = { _id: string; kind: "business" | "invite"; name: string; owner: string; email: string | null; since: number; status: "active" | "setting_up" | "invited" | "expired";
-  yours: boolean; clients: number; vendors: number; team: number; lastActive: number | null; expiresAt: number | null };
+  yours: boolean; paused: { at: number; reason: string; hard: boolean } | null; limits: boolean; deleting: number | null; clients: number; vendors: number; team: number; lastActive: number | null; expiresAt: number | null };
 
 /** Businesses and open invites, with counts only (D110). */
 export const overview = query({
@@ -44,6 +49,8 @@ export const overview = query({
     await platformAdmin(ctx);
     const now = Date.now();
     const rows: Row[] = [];
+    const pauses = new Map((await ctx.db.query("businessPauses").withIndex("by_ended", (q) => q.eq("endedAt", undefined)).collect()).map((p) => [p.businessId as string, { at: p.at, reason: p.reason, hard: !!p.hard }]));
+    const going = new Map((await ctx.db.query("businessDeletions").collect()).filter((d) => d.status === "scheduled").map((d) => [d.businessId as string, d.deleteAt])); // its owner asked to delete it (it waits while it's paused)
     for (const b of await ctx.db.query("businesses").collect()) {
       const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id)).collect()).filter((m) => !m.revokedAt);
       const owners = ms.filter((m) => m.role === "owner").sort((a, c) => a.createdAt - c.createdAt);
@@ -54,14 +61,15 @@ export const overview = query({
       rows.push({
         _id: b._id, kind: "business", name: b.name, owner: ownerName, email: owners[0]?.email ?? null, since: b.createdAt, yours,
         status: b.setupDoneAt ? "active" : "setting_up",
+        paused: pauses.get(b._id) ?? null, limits: !!b.newLimits, deleting: going.get(b._id) ?? null, // MT4
         clients: ms.filter((m) => m.role === "client").length, vendors: ms.filter((m) => m.role === "vendor").length, team: ms.filter((m) => m.role === "team").length,
         lastActive: ownerUsers.reduce<number | null>((t, u) => (u.lastSignInAt && (!t || u.lastSignInAt > t) ? u.lastSignInAt : t), null), expiresAt: null,
       });
     }
     for (const i of await ctx.db.query("businessInvites").collect()) {
-      if (i.acceptedAt || i.revokedAt) continue;
+      if (i.acceptedAt || i.revokedAt || i.self) continue;
       rows.push({ _id: i._id, kind: "invite", name: i.business, owner: i.email, email: i.email, since: i.sentAt, yours: false, status: i.expiresAt > now ? "invited" : "expired",
-        clients: 0, vendors: 0, team: 0, lastActive: null, expiresAt: i.expiresAt });
+        paused: null, limits: false, deleting: null, clients: 0, vendors: 0, team: 0, lastActive: null, expiresAt: i.expiresAt });
     }
     const order = { active: 0, setting_up: 1, invited: 2, expired: 3 } as const;
     rows.sort((a, b) => (a.yours === b.yours ? 0 : a.yours ? -1 : 1) || order[a.status] - order[b.status] || b.since - a.since);
@@ -108,7 +116,7 @@ export async function openBusinessInvite(ctx: MutationCtx, a: { business: string
   const now = Date.now();
   const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt);
   let inviteId: Id<"businessInvites">;
-  if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined }); }
+  if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined, self: undefined }); } // (self: it was left by a sign-up; now it's an invite)
   else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
   return { inviteId, now };
 }
@@ -199,5 +207,117 @@ export const codeBrand = internalQuery({
     // codes say WranglerPortal (Phase 7).
     const b = await ctx.db.get(id);
     return b?.legacy?.noPoweredBy ? await mailBrandOf(ctx, id) : null;
+  },
+});
+
+// ---------- MT4 (Heston, Dec 22): pausing a business, its starting limits, requests for an invite, and who may sign up ----------
+
+const theBusiness = async (ctx: MutationCtx, raw: string) => {
+  const id = ctx.db.normalizeId("businesses", raw), b = id ? await ctx.db.get(id) : null;
+  if (!b) throw new ConvexError("That business isn't here.");
+  return b;
+};
+
+/** Pause a business (lib/paused.ts says what that stops). `hard` shuts its clients and vendors out of their signed papers
+ *  and receipts too. Pressing it again changes the reason or that choice. Nobody is emailed. */
+export const pause = mutation({
+  args: { businessId: v.string(), reason: v.string(), hard: v.boolean() },
+  handler: async (ctx, a) => {
+    const me = await platformAdmin(ctx), b = await theBusiness(ctx, a.businessId), reason = clean(a.reason, 300);
+    if (b.protected) throw new ConvexError(`${b.name} runs WranglerPortal, so it can't be paused.`);
+    if (reason.length < 3) throw new ConvexError("Say why, in a few words. Only you see it.");
+    const now = Date.now(), open = await pauseOf(ctx, b._id);
+    if (open) await ctx.db.patch(open._id, { reason, hard: a.hard || undefined });
+    else await ctx.db.insert("businessPauses", { businessId: b._id, at: now, by: me.email, reason, ...(a.hard ? { hard: true } : {}) });
+    return null;
+  },
+});
+/** Turn it back on: everything is as it was. Email held back while it was paused isn't sent. */
+export const unpause = mutation({
+  args: { businessId: v.string() },
+  handler: async (ctx, a) => {
+    const me = await platformAdmin(ctx), b = await theBusiness(ctx, a.businessId);
+    const was = await pauseOf(ctx, b._id);
+    for (let p = was; p; p = await pauseOf(ctx, b._id)) await ctx.db.patch(p._id, { endedAt: Date.now(), endedBy: me.email });
+    if (was) await deletionAgain(ctx, b._id); // its owner had asked to delete it: a new week to change their mind
+    return null;
+  },
+});
+/** MT4-D5: lifts a new business's starting limits, for good. */
+export const trust = mutation({
+  args: { businessId: v.string() },
+  handler: async (ctx, a) => {
+    await platformAdmin(ctx);
+    const b = await theBusiness(ctx, a.businessId);
+    if (b.newLimits) await ctx.db.patch(b._id, { newLimits: undefined });
+    return null;
+  },
+});
+
+/** What each new business has used of its starting limits: three counts, nothing of what they are (D110). Plain access: the
+ *  platform admin's own scope reaches no business's records. */
+export const limitsUsed = rawQuery({
+  args: {},
+  handler: async (ctx) => {
+    await platformAdmin(ctx);
+    const out: Record<string, Awaited<ReturnType<typeof usedOf>>> = {};
+    for (const b of await ctx.db.query("businesses").collect()) if (b.newLimits) out[b._id] = await usedOf(ctx, b._id);
+    return out;
+  },
+});
+
+/** The Requests tab (854:10978): the ones waiting first, then the answered ones, newest first. */
+export const requests = query({
+  args: {},
+  handler: async (ctx) => {
+    await platformAdmin(ctx);
+    // The newest of each: the form is public, so the list is never read whole.
+    const some = async (status: "new" | "invited" | "declined", n: number) => await ctx.db.query("accessRequests").withIndex("by_status_answered", (q) => q.eq("status", status)).order("desc").take(n);
+    const rows = [...(await some("new", 500)), ...(await some("invited", 100)), ...(await some("declined", 100))];
+    const out = [];
+    for (const r of rows.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.at - a.at)) {
+      const i = r.inviteId ? await ctx.db.get(r.inviteId) : null;
+      out.push({ _id: r._id, name: r.name, email: r.email, business: r.business, does: r.does ?? null, website: r.website ?? null, about: r.about ?? null, from: r.from, at: r.at, status: r.status,
+        answeredAt: r.answeredAt ?? null, joined: !!i?.acceptedAt });
+    }
+    return { rows: out, waiting: out.filter((r) => r.status === "new").length };
+  },
+});
+/** Invite: the same as Invite a business, filled in from the request (854:10912). Decline: nobody is told (MT4-D3). */
+export const answerRequest = mutation({
+  args: { requestId: v.string(), invite: v.optional(v.object({ business: v.string(), email: v.string(), note: v.optional(v.string()) })) },
+  handler: async (ctx, a) => {
+    await platformAdmin(ctx);
+    const id = ctx.db.normalizeId("accessRequests", a.requestId), r = id ? await ctx.db.get(id) : null;
+    if (!r) throw new ConvexError("That request isn't here any more.");
+    if (!a.invite) { if (r.status === "new") await ctx.db.patch(r._id, { status: "declined", answeredAt: Date.now() }); return null; }
+    const { inviteId, now } = await openBusinessInvite(ctx, a.invite);
+    await ctx.db.patch(r._id, { status: "invited", answeredAt: now, inviteId });
+    await ctx.scheduler.runAfter(0, internal.platform.mailInvite, { inviteId, at: now });
+    return null;
+  },
+});
+
+/** Who may make a business: only the invited, or anyone. */
+export const signupState = query({
+  args: {},
+  handler: async (ctx) => {
+    await platformAdmin(ctx);
+    const row = await ctx.db.query("signupMode").withIndex("by_key", (q) => q.eq("key", "signup")).unique();
+    return { open: !!row?.open, at: row?.at ?? null, blocked: whyClosed(), checks: !!turnstileKeys() };
+  },
+});
+export const setSignup = mutation({
+  args: { open: v.boolean(), typed: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const me = await platformAdmin(ctx);
+    if (a.open) {
+      const why = whyClosed();
+      if (why) throw new ConvexError(why);
+      if (a.typed?.trim().toUpperCase() !== "OPEN") throw new ConvexError("Type OPEN to let anyone create an account.");
+    }
+    const row = await ctx.db.query("signupMode").withIndex("by_key", (q) => q.eq("key", "signup")).unique(), set = { open: a.open, at: Date.now(), by: me.email };
+    if (row) await ctx.db.patch(row._id, set); else await ctx.db.insert("signupMode", { key: "signup", ...set });
+    return null;
   },
 });

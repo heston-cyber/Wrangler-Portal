@@ -11,7 +11,7 @@ import { isMoving, isQuiet, moveQuietly, moveTo, onMoving, onThisSite, setPlace 
 import { useUploads } from "../lib/uploads";
 import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useConfirm } from "../ui/kit";
 import { Icon } from "../ui/Icon";
-import { Badge, Button, Card } from "../ui/wp";
+import { Badge, Button, Card, Checkbox, TextField } from "../ui/wp";
 import { SystemPage } from "./SignIn";
 
 type Mine = NonNullable<FunctionReturnType<typeof api.switcher.mine>>;
@@ -25,12 +25,13 @@ export function useMove() {
   const go = useMutation(api.switcher.go), leave = useMutation(api.switcher.leave), accept = useMutation(api.switcher.accept), decline = useMutation(api.switcher.decline);
   const busy = useUploads().filter((u) => u.status === "starting" || u.status === "uploading").length;
   const [ask, dialog] = useConfirm();
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null), [starting, setStarting] = useState(false);
   const clear = async (doing: string) => !busy || ask({ title: "Stop the upload?", body: `${busy === 1 ? "A video is" : `${busy} videos are`} still uploading. ${doing} now stops ${busy === 1 ? "it" : "them"}, and you'd have to start again.`, yes: "Stop and switch", no: "Keep uploading" });
   const run = async (f: () => Promise<unknown>, to = "/") => { setErr(null); try { await moveTo(f, to); } catch (e) { setErr(errText(e, "That didn't work. Try again.")); } };
   return {
     err, busy,
-    node: <>{dialog}{err && <Modal label="Couldn't switch" width={420} onClose={() => setErr(null)}><div className="wp-placeask"><h2 className="headline">That didn't work.</h2><p className="secondary">{err}</p><div className="dfoot"><Button onClick={() => setErr(null)}>Close</Button></div></div></Modal>}</>,
+    start: () => setStarting(true), // MT4 step 4: another business of their own
+    node: <>{dialog}{starting && <StartBusiness clear={() => clear("Starting a business")} onClose={() => setStarting(false)} />}{err && <Modal label="Couldn't switch" width={420} onClose={() => setErr(null)}><div className="wp-placeask"><h2 className="headline">That didn't work.</h2><p className="secondary">{err}</p><div className="dfoot"><Button onClick={() => setErr(null)}>Close</Button></div></div></Modal>}</>,
     to: async (p: Pick<PlaceRow, "id">, page = "/") => { if (await clear("Switching")) await run(() => go({ to: p.id }), page); },
     accept: async (i: Pick<Invite, "id">) => { if (await clear("Joining")) await run(() => accept({ invite: i.id })); },
     decline: async (i: Pick<Invite, "id" | "name">) => {
@@ -42,6 +43,29 @@ export function useMove() {
       if (await clear("Leaving")) await run(() => leave({ from: p.id }));
     },
   };
+}
+
+/** MT4 step 4 (only while sign-up is open to everyone): someone signed in makes a business; this browser moves to its setup. */
+function StartBusiness({ clear, onClose }: { clear: () => Promise<boolean>; onClose: () => void }) {
+  const make = useMutation(api.signup.startMine), terms = useQuery(api.signup.page, {})?.terms ?? null;
+  const [name, setName] = useState(""), [agree, setAgree] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    if (!(await clear())) return;
+    setBusy(true); setErr(null);
+    try { await moveTo(() => make({ business: name, ...(terms ? { terms: agree ? terms.version : "" } : {}) }), "/"); }
+    catch (e) { setErr(errText(e, "That didn't work. Try again.")); setBusy(false); }
+  };
+  return (
+    <Modal onClose={onClose} label="Start a business" width={480}>
+      <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        <div className="dhead"><div><h2 className="headline">Start a business.</h2><p className="caption">It gets its own space on your login, separate from your other businesses. Next you set up its look and your first client.</p></div></div>
+        <TextField label="Business name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus required />
+        {terms && <Checkbox checked={agree} onChange={setAgree} label={<>I agree to the <a href={terms.url} target="_blank" rel="noreferrer">terms</a>.</>} />}
+        {err && <p className="error" role="alert">{err}</p>}
+        <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button type="submit" variant="primary" loading={busy} disabled={name.trim().length < 2 || (!!terms && !agree)}>Start it</Button></div>
+      </form>
+    </Modal>
+  );
 }
 
 const LABEL: Record<PlaceRow["kind"], (p: PlaceRow) => string> = { owner: () => "Business", team: () => "Working at", client: () => "Client of", vendor: () => "Working for" };
@@ -67,6 +91,7 @@ export function PlaceSwitch({ name }: { name?: string }) {
         {mine.places.map((p) => <MenuItem key={p.id} onSelect={() => { if (!p.here) void move.to(p); }}><Row p={p} /></MenuItem>)}
         {mine.invites.length > 0 && <><MenuSep /><MenuLabel>Invites</MenuLabel></>}
         {mine.invites.map((i) => <MenuItem key={i.id} onSelect={() => void move.accept(i)}><span className="vp-swrow"><span className="wp-placename"><span>{i.name}</span><span className="secondary">{i.role}</span></span><span className="secondary">Accept</span></span></MenuItem>)}
+        {mine.canStart && <><MenuSep /><MenuItem onSelect={() => move.start()}>Start a business</MenuItem></>}
         {here?.canLeave && others.length > 0 && <><MenuSep /><MenuItem onSelect={() => void move.leave(here)}>Leave {here.name}</MenuItem></>}
       </Menu>
       {move.node}
@@ -76,9 +101,9 @@ export function PlaceSwitch({ name }: { name?: string }) {
 
 /** The account menu's rows: the person's other businesses. (`move` is the menu's owner's: a menu's own rows are gone once picked.) */
 export function PlaceItems({ move }: { move: ReturnType<typeof useMove> }) {
-  const others = usePlaces()?.places.filter((p) => !p.here) ?? [];
-  if (!others.length) return null;
-  return <><MenuSep />{others.map((p) => <MenuItem key={p.id} icon={<Icon name="building" size={20} />} onSelect={() => void move.to(p)}>Switch to {p.name}{others.some((o) => o !== p && o.name === p.name) ? ` (${p.role})` : ""}</MenuItem>)}</>;
+  const mine = usePlaces(), others = mine?.places.filter((p) => !p.here) ?? [];
+  if (!others.length && !mine?.canStart) return null;
+  return <><MenuSep />{others.map((p) => <MenuItem key={p.id} icon={<Icon name="building" size={20} />} onSelect={() => void move.to(p)}>Switch to {p.name}{others.some((o) => o !== p && o.name === p.name) ? ` (${p.role})` : ""}</MenuItem>)}{mine?.canStart && <MenuItem icon={<Icon name="plus" size={20} />} onSelect={() => move.start()}>Start a business</MenuItem>}</>;
 }
 
 /** Home: each invite waiting for this person's answer. `inCard`: on the page of a login with no business left. */

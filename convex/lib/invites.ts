@@ -54,7 +54,7 @@ export async function makeBusiness(ctx: MutationCtx, inv: Doc<"businessInvites">
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "business";
   let slug = base;
   for (let n = 2; await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", slug)).first(); n++) slug = `${base}-${n}`;
-  const businessId = await ctx.db.insert("businesses", { slug, name, createdAt: now, invitedFrom: inv._id, ...(user.name ? { ownerName: user.name as string } : {}) });
+  const businessId = await ctx.db.insert("businesses", { slug, name, createdAt: now, invitedFrom: inv._id, newLimits: true, ...(inv.terms ? { terms: inv.terms } : {}), ...(user.name ? { ownerName: user.name as string } : {}) });
   await ensureMembership(ctx, businessId, email, "owner", user._id);
   await ctx.db.patch(inv._id, { acceptedAt: now, businessId });
   return businessId;

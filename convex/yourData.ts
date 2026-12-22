@@ -16,6 +16,7 @@
 //   5. A reminder a week before, in email 49's layout.
 //   6. The download is the portal's own link, given only to the signed-in owner; its file is removed after 7 days.
 import { strToU8, zipSync } from "fflate";
+import { pauseOf } from "./lib/paused";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { ownsFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
@@ -470,19 +471,30 @@ export const deletionFacts = internalQuery({
     const d = await ctx.db.get(deletionId);
     if (!d) return null;
     const owner = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", d.ownerEmail)).first();
-    return { d, ownerName: owner?.name ?? null, brand: await mailBrandOf(ctx, d.businessId) };
+    return { d, ownerName: owner?.name ?? null, brand: await mailBrandOf(ctx, d.businessId), paused: !!(await pauseOf(ctx, d.businessId)) };
   },
 });
+
+/** MT4: a business that was paused is on again (platform.ts unpause) and its owner had asked to delete it: they get at
+ *  least the usual week to change their mind, and the reminder that says so. */
+export async function deletionAgain(ctx: MutationCtx, businessId: Id<"businesses">) {
+  const d = (await ctx.db.query("businessDeletions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect()).find((x) => x.status === "scheduled");
+  if (!d || d.deleteAt > Date.now() + REMIND_DAYS * DAY) return; // its reminder is still to come
+  for (const j of d.jobs ?? []) { try { await ctx.scheduler.cancel(j); } catch { /* already ran */ } }
+  const deleteAt = Date.now() + REMIND_DAYS * DAY;
+  await ctx.db.patch(d._id, { deleteAt, jobs: [await ctx.scheduler.runAt(deleteAt, internal.yourData.runDeletion, { deletionId: d._id, asBusiness: businessId })] });
+  await ctx.scheduler.runAfter(0, internal.yourData.sendDeletionMail, { deletionId: d._id, reminder: true, asBusiness: businessId });
+}
 
 /** Email 49 (and its reminder a week before). */
 export const sendDeletionMail = internalAction({
   args: { deletionId: v.id("businessDeletions"), reminder: v.boolean() },
   handler: async (ctx, { deletionId, reminder }) => {
     const f = await ctx.runQuery(internal.yourData.deletionFacts, { deletionId });
-    if (!f || f.d.status !== "scheduled") return;
+    if (!f || f.d.status !== "scheduled" || (reminder && f.paused)) return; // (paused: they couldn't open it to cancel; they're told once it's back on)
     if (reminder && Date.now() < f.d.deleteAt - REMIND_DAYS * DAY - 60_000) return; // never early
     const link = `${SITE()}/settings/your-data`;
-    await deliverOnce(ctx, `deletion-${reminder ? "reminder" : "scheduled"}:${deletionId}`, reminder ? "deletion_reminder" : "deletion_scheduled", f.d.ownerEmail,
+    await deliverOnce(ctx, `deletion-${reminder ? `reminder:${fmtDay(f.d.deleteAt)}` : "scheduled"}:${deletionId}`, reminder ? "deletion_reminder" : "deletion_scheduled", f.d.ownerEmail,
       deletionMail(f.brand, { name: f.ownerName, business: f.d.name, askedBy: f.d.requestedBy, on: fmtDay(f.d.deleteAt), link, reminder }), f.brand.replyTo, f.d.businessId);
   },
 });
@@ -501,6 +513,9 @@ export const startDeletion = internalMutation({
     const now = Date.now();
     if (d.status === "scheduled") {
       if (now < d.deleteAt) return null;
+      // MT4: a paused business's owner can't get in to cancel, so it waits; turning the business back on sets a new day
+      // (deletionAgain below). The platform admin sees it's waiting.
+      if (await pauseOf(ctx, d.businessId)) return null;
       await ctx.db.patch(deletionId, { status: "running", startedAt: now, step: "export", heartbeat: now, attempts: 1 });
     } else if (resume && (d.status === "running" || d.status === "failed")) {
       // MT2: from the table's start again. What was deleted is gone, and a cursor kept from before an index change is refused.
@@ -622,6 +637,7 @@ export const deleteStep = internalMutation({
         for (const f of filesOf("businesses", b)) if (await ownsFile(ctx, f.id, d.businessId, { w9: true })) await ctx.db.insert("deletionFiles", { deletionId, fileId: f.id, purgeAt: d.purgeAt ?? now + KEEP_FINAL_DAYS * DAY }); // its logos
         await ctx.db.delete(d.businessId);
       }
+      for (const p of await ctx.db.query("businessPauses").withIndex("by_business_ended", (q) => q.eq("businessId", d.businessId)).take(BATCH)) await ctx.db.delete(p._id); // MT4: last, so nothing opens on the way
       await ctx.db.patch(deletionId, { status: "done", step: "done", doneAt: now, heartbeat: now, users: [], emails: [] });
     }
   },

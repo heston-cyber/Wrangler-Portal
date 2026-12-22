@@ -3,11 +3,13 @@
 import { action, forBusiness, internalAction, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
+import { OVER_VIDEO } from "./lib/newLimits";
 import { v, ConvexError } from "convex/values";
 import { bunnyCall, bunnyEnv, getBunnyVideo, type BunnyVideo } from "./bunny";
 import { fpsFromFloat } from "./lib/frames";
 import { httpRangeReader, mp4FrameCount } from "./lib/mp4";
 import type { Id } from "./_generated/dataModel";
+import type { ActionCtx } from "./_generated/server";
 import { signUrl } from "./lib/media";
 import { NEW_VERSION_DELAY_MS } from "./emails";
 import { SITE_SLASH } from "./lib/site";
@@ -25,15 +27,18 @@ const MAX_POLLS = 720; // 2 hours
 export const startUpload = action({
   args: { videoId: v.id("videos"), fileName: v.string(), fileSize: v.optional(v.number()) },
   handler: async (ctx, a): Promise<{ versionId: Id<"versions">; number: number; libraryId: string; videoId: string; expire: number; signature: string; endpoint: string }> => {
-    const who: { name: string } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
+    const who: { name: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
     const { lib, key } = bunnyEnv();
     const title = a.fileName.slice(0, 200);
+    const no: string | null = await ctx.runQuery(internal.limits.room, { videoId: a.videoId, size: a.fileSize }); // MT4-D5
+    if (no) throw new ConvexError(no);
     const created = (await bunnyCall(`/library/${lib}/videos`, { method: "POST", body: JSON.stringify({ title }) })) as { guid?: string };
     if (!created.guid) throw new ConvexError("Bunny didn't create the video.");
     const { versionId, number }: { versionId: Id<"versions">; number: number } = await ctx.runMutation(internal.library.insertVersion, {
       videoId: a.videoId, bunnyGuid: created.guid, fileName: a.fileName, fileSize: a.fileSize, uploaderName: who.name,
-    });
+    }).catch(async (e) => { await bunnyCall(`/library/${lib}/videos/${created.guid}`, { method: "DELETE" }).catch(() => null); throw e; });
     const expire = Math.floor(Date.now() / 1000) + 24 * 3600;
+    if (await ctx.runQuery(internal.limits.limited, { versionId })) await forBusiness(ctx, who.businessId).scheduler.runAfter(24 * 3600_000 + 10 * 60_000, internal.uploads.leftBehind, { versionId });
     const signature = await sha256Hex(`${lib}${key}${expire}${created.guid}`);
     return { versionId, number, libraryId: lib, videoId: created.guid, expire, signature, endpoint: "https://video.bunnycdn.com/tusupload" };
   },
@@ -44,7 +49,7 @@ export const uploadFinished = action({
   args: { versionId: v.id("versions") },
   handler: async (ctx, { versionId }) => {
     const { businessId } = await ctx.runQuery(internal.users.assertAllowed, { ids: [versionId], perm: ["review"] });
-    await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "processing", pollCount: 0 } });
+    await ctx.runMutation(internal.library.patchVersion, { versionId, only: "uploading", patch: { status: "processing", pollCount: 0 } });
     // Step 6: the whole pipeline after the upload (poll, new-version emails, transcript, waveform) acts for this business.
     await forBusiness(ctx, businessId).scheduler.runAfter(2000, internal.uploads.poll, { versionId });
   },
@@ -54,7 +59,33 @@ export const uploadFailed = action({
   args: { versionId: v.id("versions"), error: v.string() },
   handler: async (ctx, { versionId, error }) => {
     await ctx.runQuery(internal.users.assertAllowed, { ids: [versionId], perm: ["review"] });
-    await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: error.slice(0, 300) } });
+    if (!(await ctx.runMutation(internal.library.patchVersion, { versionId, only: "uploading", patch: { status: "failed", error: error.slice(0, 300) } }))) return;
+    if (await ctx.runQuery(internal.limits.limited, { versionId })) await takeOut(ctx, versionId);
+  },
+});
+/** MT4-D5: a failed upload of a new business leaves nothing at Bunny, so it doesn't count towards its 20 GB (and the address
+ *  it was given to send the file to is no use any more). If Bunny can't be asked, it keeps counting. */
+async function takeOut(ctx: ActionCtx, versionId: Id<"versions">) {
+  const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
+  if (!row) return;
+  await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" })
+    .then(() => ctx.runMutation(internal.library.patchVersion, { versionId, patch: { takenOut: true } })).catch(() => null);
+}
+/** MT4-D5: a day after a new business's upload began, when nothing more can be sent for it: one the browser never came back
+ *  about is looked at now, so its real size counts (poll) or, if nothing arrived, it's cleared. */
+export const leftBehind = internalAction({
+  args: { versionId: v.id("versions") },
+  handler: async (ctx, { versionId }) => {
+    const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
+    if (!row || (row.version.status !== "uploading" && row.version.status !== "processing")) return;
+    const b = await getBunnyVideo(row.version.bunnyGuid).catch(() => null);
+    if (b && b.status !== 0) {
+      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "processing", pollCount: 0 } });
+      await ctx.scheduler.runAfter(0, internal.uploads.poll, { versionId });
+      return;
+    }
+    await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: "This upload never finished. Upload the file again." } });
+    await takeOut(ctx, versionId);
   },
 });
 
@@ -122,6 +153,11 @@ export const poll = internalAction({
     }
     if (stages) patch.stages = stages;
     await ctx.runMutation(internal.library.patchVersion, { versionId, patch });
+    if (ready && !row.version.dropboxPath && (await ctx.runQuery(internal.limits.tooMuch, { versionId }))) { // MT4: the browser gave a smaller size than the file had
+      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: OVER_VIDEO, takenOut: true } });
+      await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" }).catch(() => null);
+      return;
+    }
     // Came from the Dropbox drop folder: once Bunny has the file (anything past "created"), delete the share link.
     if (row.version.dropboxPath && b.status !== 0 && (ready || failed || count % 3 === 1)) {
       await ctx.scheduler.runAfter(0, internal.dropbox.revokeForVersion, { versionId });

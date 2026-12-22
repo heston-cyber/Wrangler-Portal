@@ -6,6 +6,7 @@
 import type { ActionCtx } from "../_generated/server";
 import { forBusiness } from "./functions";
 import { internal } from "../_generated/api";
+import { PAUSED } from "./paused";
 import type { Id } from "../_generated/dataModel";
 
 export const MODERN = ["2026-07-28"];
@@ -127,6 +128,7 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
       status: 401, headers: { "content-type": "application/json" },
     });
   }
+  if (await ctx.runQuery(internal.business.paused, { businessId: who.businessId })) return rpcError(null, -32002, PAUSED, undefined, 403); // MT4
   ctx = forBusiness(ctx, who.businessId); // every tool call from here on sees only the key's business
   // Phase 9 step 6b: the connector's wording is the same for every business ("the owner"); the one line that differs
   // says whose key this is, so Claude knows who the owner is.

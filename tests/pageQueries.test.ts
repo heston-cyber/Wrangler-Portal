@@ -179,6 +179,10 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "platform.limitsUsed": { pages: [], args: () => ({}) }, "platform.requests": { pages: [], args: () => ({}) }, "platform.signupState": { pages: [], args: () => ({}) }, // MT4: the platform admin only (signup.test.ts)
+  "signup.page": { pages: [], args: () => ({}) }, // MT4: Request an invite and Create your account, open to anyone (signup.test.ts)
+  "limits.mine": { pages: ["owner"], args: () => ({}) }, // MT4: null for a business without starting limits
+  "pausedPapers.mine": { pages: [], args: () => ({}) }, // MT4: only on a paused business's page (paused.test.ts)
   "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
   "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)

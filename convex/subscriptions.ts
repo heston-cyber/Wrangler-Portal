@@ -12,6 +12,7 @@
 // state is read back from Stripe after each of its events (never trusting an old payload).
 import { viewerOf, requireAll } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
+import { pauseOf } from "./lib/paused";
 import { action, internalAction, internalMutation, internalQuery, query, focusBusiness, forBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -30,7 +31,7 @@ import { ownerSubscriptionFailedMail, subscriptionCancelledMail, subscriptionFai
 import { deliverOnce } from "./invoiceReminders";
 import { mutation } from "./lib/functions";
 import { keyMode, platformKey } from "./lib/stripeApi";
-import { sendEmail } from "./lib/email";
+import { didntGo, sendEmail } from "./lib/email";
 import { everyLabel, monthlyCents, priceLabel, usd, type Interval } from "./plans";
 import { methodLabel } from "./invoicePay";
 import { invoicePrefix } from "./lib/invoiceNumber";
@@ -207,7 +208,8 @@ export const sendStartedEmail = internalAction({
     if (!(await ctx.runMutation(internal.invoicePay.claimEmail, { key, to: d.to }))) return null;
     const m = subscriptionStartedMail(d.brand, d);
     try {
-      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "subscription", replyTo: d.brand.replyTo }, ctx);
+      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "subscription", replyTo: d.brand.replyTo, business: d.brand.businessId ?? null }, ctx);
+      if (didntGo(id)) { await ctx.runMutation(internal.emails.unclaim, { key, quiet: true }); return null; } // MT4: they can send it again later
       await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
       if (id !== "held") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `subscription:${subscriptionId}`, email: d.to });
       await ctx.runMutation(internal.subscriptions.note, { subscriptionId, kind: id === "held" ? "email_held" : "emailed", detail: d.to });
@@ -885,8 +887,8 @@ export const sendCancelled = internalAction({
   handler: async (ctx, { subscriptionId }): Promise<string> => {
     const d = await ctx.runQuery(internal.subscriptions.cancelledData, { subscriptionId });
     if (!d) return "skipped";
-    const r = await deliverOnce(ctx, `sub-cancelled:${subscriptionId}`, "subscription-cancelled", d.to, subscriptionCancelledMail(d.brand, d), d.brand.replyTo);
-    if (r !== "already" && r !== "off") await ctx.runMutation(internal.subscriptions.note, { subscriptionId, kind: r === "held" ? "email_held" : "emailed", detail: "cancellation" });
+    const r = await deliverOnce(ctx, `sub-cancelled:${subscriptionId}`, "subscription-cancelled", d.to, subscriptionCancelledMail(d.brand, d), d.brand.replyTo, (d.brand.businessId ?? null) as Id<"businesses"> | null);
+    if (r === "sent" || r === "held") await ctx.runMutation(internal.subscriptions.note, { subscriptionId, kind: r === "held" ? "email_held" : "emailed", detail: "cancellation" });
     return r;
   },
 });
@@ -942,7 +944,7 @@ export const failedData = internalQuery({
     const owner = s.businessId ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", s.businessId!)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, c) => a.createdAt - c.createdAt)[0]?.email ?? null : null;
     return {
       invoice: { status: i.status, processing: !!i.processing, lastFailureKey: i.lastFailure?.key ?? null, amountCents: i.amountRemainingCents, stripeId: i.stripe.invoiceId, accountId: i.stripe.accountId, paidSince: (i.payments ?? []).filter((p) => p.status !== "failed").map((p) => p.at) },
-      sub: s, client: client?.name ?? s.billTo.name, owner, rule: client?.subFailRule ?? b?.subFailRule ?? "past_due",
+      paused: !!(await pauseOf(ctx, s.businessId)), sub: s, client: client?.name ?? s.billTo.name, owner, rule: client?.subFailRule ?? b?.subFailRule ?? "past_due",
       brand: await mailBrandOf(ctx, s.businessId ?? null),
     };
   },
@@ -987,7 +989,9 @@ export const onFailed = internalAction({
     if (d.owner) await deliverOnce(ctx, `subfailed-owner:${invoiceId}:${failureKey}`, "subscription-failed-owner", d.owner,
       ownerSubscriptionFailedMail(d.brand, { client: d.client, plan: s.planName, amountCents: d.invoice.amountCents, reason: message, nextTry: next ? dateWords(next) : null, link: `${SITE()}/payments/subscriptions/${s._id}` }), d.brand.replyTo, s.businessId ?? null); // 5e review H3: its own business's bell
     // D64: after Stripe's last try, the owner's choice for this client (or the business's): keep it past due, or cancel.
-    if (next === null && d.rule === "cancel" && s.stripe?.subscriptionId) {
+    // MT4: never while the business is paused: the client can't change their card then, and nobody would hear of it. It stays
+    // past due, and the owner decides once it's back on.
+    if (next === null && d.rule === "cancel" && !d.paused && s.stripe?.subscriptionId) {
       try { await stripeCall("DELETE", `subscriptions/${s.stripe.subscriptionId}`, { account: s.stripe.accountId }); } catch { return "sent"; }
       await ctx.runMutation(internal.subscriptions.noteChange, { subscriptionId: s._id, kind: "canceled", by: "Portal", detail: "after the last retry failed (your setting)", canceledNow: true });
       await ctx.scheduler.runAfter(0, internal.subscriptions.sendCancelled, { subscriptionId: s._id });
@@ -1040,7 +1044,7 @@ export const runUpcoming = internalAction({
         const d = await ctx.runQuery(internal.subscriptions.upcomingData, { subscriptionId: u.id });
         if (!d) continue;
         const r = await deliverOnce(ctx, `sub-upcoming:${u.id}:${Math.round(u.at / 60_000)}`, "subscription-upcoming", d.to, upcomingChargeMail(d.brand, { ...d, on: dateWords(u.at) }), d.brand.replyTo, d.businessId);
-        if (r !== "already" && r !== "off") { sent++; await ctx.runMutation(internal.subscriptions.note, { subscriptionId: u.id, kind: r === "held" ? "email_held" : "upcoming_emailed", detail: dateWords(u.at) }); }
+        if (r === "sent" || r === "held") { sent++; await ctx.runMutation(internal.subscriptions.note, { subscriptionId: u.id, kind: r === "held" ? "email_held" : "upcoming_emailed", detail: dateWords(u.at) }); }
       } catch (e) { failed ??= e; }
       if (failed) throw failed;
     });

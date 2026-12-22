@@ -42,6 +42,10 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   vendorBookings: { action: "unlink", why: "bookings stay; a booked editor's Review link is switched off (as archiving the vendor does); who booked is the team's name" },
   guestPasses: { action: "unlink", why: "call-sheet passes for their email in their businesses are locked (AD-D6: guest logins later)" },
   macDownloadPeople: { action: "delete", why: "their place on the list of people who may download WP for Mac" },
+  accessRequests: { action: "delete", why: "MT4: what they wrote when they asked for an invite" },
+  signupStarts: { action: "delete", why: "MT4: an unfinished Create account" },
+  signupMode: { action: "keep", why: "MT4: who opened or closed sign-up is the platform admin, whose login can't be deleted" },
+  businessPauses: { action: "keep", why: "MT4: who paused a business is the platform admin, whose login can't be deleted" },
   businessInvites: { action: "unlink", why: "an unused invite to start a business is revoked; used ones are the platform's record" },
   deliveryLinks: { action: "unlink", why: "download links they made: switched off and their email taken off" },
   // ---- what they wrote: kept, with the name replaced (AD-D2) ----

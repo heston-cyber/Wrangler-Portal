@@ -49,6 +49,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
     if (/invited/i.test(msg)) return "This email hasn't been invited to WranglerPortal. Ask the person who shared with you to invite it.";
     if (/valid email/i.test(msg)) return "Enter a valid email.";
     if (/1,000 characters/.test(msg)) return "Use a password under 1,000 characters.";
+    if (/lot of codes/i.test(msg)) return "That's a lot of codes in one hour. Use the newest one we sent, or try again later."; // MT4: five an hour
     if (/10 characters/.test(msg)) return "Use at least 10 characters for the password.";
     if (/Invalid code|Could not verify code|expired/i.test(msg)) return "That code didn't match, or it's older than 10 minutes. Ask for a new one.";
     if (/Resend|Email isn't set up/i.test(msg)) return "The code email couldn't be sent. Try again in a minute.";
@@ -93,6 +94,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
         const l = await convex.mutation(api.security.signInLocked, { email: mail }).catch(() => null); // counts this failed try (5e review)
         if (l?.locked) { setLocked(l.minutes); return; }
       }
+      if (flow === "reset" && /lot of codes/i.test((err as Error).message || "")) setFlow("resetCode"); // MT4: the newest one we sent still works; this is where it goes
       setError(explain((err as Error).message || "", flow, known));
     } finally {
       setBusy(false);

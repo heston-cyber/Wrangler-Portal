@@ -29,6 +29,7 @@ import { PAY_METHODS, accountIn, looksLikeAccount, bookingState, daysIn, expecte
 import { label, paidAmount, paidDay } from "./lib/bookingRows";
 import { prefRow, setSwitch, viewFor } from "./lib/notifyPrefs";
 import { placeOf } from "./lib/place";
+import { pauseOf, pausedError } from "./lib/paused";
 import { markOpened, readerView, sentToVendor } from "./callSheets";
 import { applyTick } from "./shotLists";
 import { shotBlocks } from "./lib/shotList";
@@ -37,7 +38,7 @@ import { pageOf } from "./lib/wsBuilder";
 type Ctx = QueryCtx | MutationCtx;
 
 /** The vendor's businesses (live vendor memberships whose vendor record is still on that business's list). */
-async function myBusinesses(ctx: Ctx) {
+async function myBusinesses(ctx: Ctx, named?: Id<"businesses"> | "list" | null) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Sign in first.");
   if (await sessionBlocked(ctx)) throw new ConvexError("Not allowed."); // second review B: a session ended on the server
@@ -49,8 +50,11 @@ async function myBusinesses(ctx: Ctx) {
   // MT3: only while this device is in one of their vendor businesses (lib/place.ts). That one comes first and is the one a
   // call works for unless it names another they also work for (the apps' "Working for" choice names it on every call).
   if (place ? place.role !== "vendor" : user.role !== "vendor") throw new ConvexError("Not allowed.");
-  const ms = places.filter((m) => m.role === "vendor");
-  return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place ? [place] : []), ...ms].map((m) => m.businessId))] };
+  const ms = [];
+  for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) ms.push(m); // MT4: one that's paused is left out
+  const shut = !!(await pauseOf(ctx, place?.businessId));
+  if (shut && !(named === "list" ? ms.length : ms.some((m) => m.businessId === named))) throw pausedError(); // the one they're in is paused, and they didn't name another
+  return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place && !shut ? [place] : []), ...ms].map((m) => m.businessId))] };
 }
 
 /** Phase 7 step 4: the businesses this vendor login works for, oldest first (their first business is where they made
@@ -65,8 +69,9 @@ export async function asVendor(ctx: Ctx, businessId?: Id<"businesses"> | null) {
 }
 /** The same, but null (not a throw) when they don't work for that business, or are no longer on its list. */
 async function vendorIn(ctx: Ctx, businessId?: Id<"businesses"> | null) {
-  const { user, email, ids } = await myBusinesses(ctx);
+  const { user, email, ids } = await myBusinesses(ctx, businessId);
   const biz = businessId ?? ids[0];
+  if (biz && !ids.includes(biz) && (await pauseOf(ctx, biz)) && (await placeOf(ctx, user)).places.some((m) => m.role === "vendor" && m.businessId === biz)) throw pausedError();
   if (!biz || !ids.includes(biz)) return null;
   focusBusiness(ctx, biz);
   const vendor = (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((x) => !x.archivedAt && (x.businessId ?? biz) === biz);
@@ -74,7 +79,7 @@ async function vendorIn(ctx: Ctx, businessId?: Id<"businesses"> | null) {
 }
 /** A record's business, read without trusting it: the caller must be that business's vendor, and it must be theirs. */
 async function mine<T extends { businessId?: Id<"businesses"> }>(ctx: Ctx, doc: T | null, owns: (vendorId: Id<"vendors">) => boolean) {
-  await myBusinesses(ctx); // a vendor login first, whether or not the record exists
+  await myBusinesses(ctx, doc?.businessId); // a vendor login first, whether or not the record exists
   if (!doc) return null;
   const me = await vendorIn(ctx, doc.businessId ?? null);
   return me && owns(me.vendor._id) ? me : null;
@@ -129,7 +134,7 @@ async function myBriefings(ctx: Ctx, vendorId: Id<"vendors">) {
 export const businesses = query({
   args: {},
   handler: async (ctx) => {
-    const { user, ids } = await myBusinesses(ctx);
+    const { user, ids } = await myBusinesses(ctx, "list"); // MT4: with the one they're in paused, the others they can still name
     const list = [];
     for (const id of ids) {
       const b = await ctx.db.get(id);
@@ -653,7 +658,6 @@ export const setW9 = mutation({
 export const callSheet = query({
   args: { callSheetId: v.string() },
   handler: async (ctx, { callSheetId }) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);
@@ -689,7 +693,6 @@ export const callSheets = query({
 export const openCallSheet = mutation({
   args: { callSheetId: v.string() },
   handler: async (ctx, { callSheetId }) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);
@@ -707,7 +710,6 @@ export const openCallSheet = mutation({
 export const tickShot = mutation({
   args: { callSheetId: v.string(), shotId: v.string(), done: v.boolean(), at: v.number(), sent: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", a.callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);

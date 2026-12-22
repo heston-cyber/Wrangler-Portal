@@ -1,4 +1,5 @@
 // Transcript bookkeeping (the ElevenLabs call itself is in transcribe.ts, which runs in Node for the memory).
+import { tryEnded } from "./limits";
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -39,6 +40,7 @@ export const finish = internalMutation({
     if (row) {
       if (row.storageId && row.storageId !== a.storageId) await ctx.storage.delete(row.storageId);
       await ctx.db.patch(row._id, patch);
+      await tryEnded(ctx, row, true); // MT4-D5
     } else await ctx.db.insert("transcripts", { versionId: a.versionId, attempts: 1, ...patch });
   },
 });
@@ -63,6 +65,7 @@ export const sweepStuck = internalMutation({
     const now = Date.now();
     let retried = 0, failed = 0;
     for (const row of await ctx.db.query("transcripts").withIndex("by_status", (q) => q.eq("status", "running").lte("updatedAt", now - STUCK_AFTER_MS)).take(100)) {
+      await tryEnded(ctx, row, false); // MT4-D5: the try that died gives its time back; the next one counts it again
       if (row.attempts < 3) {
         await ctx.db.patch(row._id, { status: "pending", error: "Trying again: the last try stopped before it finished.", updatedAt: now });
         // MT1: the run acts for the row's own business (this sweep runs for none).

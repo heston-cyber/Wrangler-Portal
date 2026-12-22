@@ -22,6 +22,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf, type Me } from "./lib/access";
 import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
 import { startedHere } from "./lib/business";
+import { pausedNow } from "./lib/paused";
 import { placesOf } from "./lib/place";
 import { calendarsOf, inSteps, listedOf, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
@@ -463,9 +464,10 @@ export const due = internalQuery({
   args: {},
   handler: async (ctx) => {
     const out: Array<{ biz: Biz; accountId: Id<"calendarAccounts"> }> = [];
+    const off = await pausedNow(ctx); // MT4
     for (const a of await ctx.db.query("calendarAccounts").collect()) {
       const biz = a.businessId;
-      if (!biz || a.disconnectedAt) continue;
+      if (!biz || a.disconnectedAt || off.has(biz)) continue;
       if (a.provider === "apple" && !a.sealed) continue; // review L8: still being connected
       if (!(await stillHere(ctx, a.addedBy, biz))) continue; // review M2: they left the team
       out.push({ biz, accountId: a._id });

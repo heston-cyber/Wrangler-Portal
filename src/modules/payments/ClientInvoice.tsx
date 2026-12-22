@@ -22,6 +22,8 @@ const pdfOf = (inv: Inv, kind: "invoice" | "receipt") => pdfData(kind, {
   discountCents: inv.discountCents, taxPercent: inv.taxPercent, totalCents: inv.totalCents, amountPaidCents: inv.amountPaidCents, memo: inv.memo,
   paidAt: inv.paidAt, payments: inv.payments, payUrl: `${location.origin}/i/${inv.token}`,
 });
+/** MT4: the same receipt, from the page of a business that's paused (src/shell/Paused.tsx). */
+export const saveReceipt = (inv: Inv) => downloadPdf(pdfOf(inv, "receipt"));
 function PdfButton({ inv, kind, className, children }: { inv: Inv; kind: "invoice" | "receipt"; className: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   return <button type="button" className={className} disabled={busy} onClick={async () => { setBusy(true); try { await downloadPdf(pdfOf(inv, kind)); } finally { setBusy(false); } }}>{children}{busy && <span className="wp-spin" aria-hidden />}</button>;

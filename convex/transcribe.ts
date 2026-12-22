@@ -6,13 +6,14 @@
 // needed about 390 MB and anything over ~50 MB crashed the action).
 import { action, forBusiness, internalAction } from "./lib/functions";
 import { internal } from "./_generated/api";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { buildTranscript } from "./lib/transcript";
 import { httpRangeReader, mp4FrameCount } from "./lib/mp4";
 import { bodyChunks, postMultipart, TOO_BIG } from "./lib/sttUpload";
 import { shareArg } from "./lib/viewer";
 import { scrubCdn, signUrl } from "./lib/media";
 import { SITE_SLASH } from "./lib/site";
+import { OVER_TRANSCRIPTS } from "./lib/newLimits";
 
 const MAX_BYTES = 900_000_000;
 const SEND_DEADLINE_MS = 9 * 60_000; // a Node action stops at 10 minutes; fail cleanly (and get retried) before that
@@ -29,6 +30,12 @@ export const run = internalAction({
     if (!key) return { result: "no ElevenLabs key" };
     const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
     if (!row || row.version.status !== "ready") return { result: "version not ready" };
+    // MT4-D5: a new business's 3 hours, taken just before a render is sent and given back if it fails.
+    const over = async () => {
+      if (await ctx.runMutation(internal.limits.takeHours, { versionId })) return false;
+      await ctx.runMutation(internal.transcripts.fail, { versionId, error: OVER_TRANSCRIPTS });
+      return true;
+    };
     // This starts the moment the version is ready (Oct 21: no more fixed 1-minute wait). Bunny can make its MP4 copy
     // a little after that, so until the copy is there, check again every 15 seconds (for up to 10 minutes).
     const waitForMp4 = async (why: string): Promise<{ result: string }> => {
@@ -58,6 +65,7 @@ export const run = internalAction({
         await ctx.scheduler.runAfter(WAIT_MS, internal.transcribe.run, { versionId, attempt: attempt + 1 });
         return { result: "waiting for the small copy" };
       }
+      if (await over()) return { result: "over the new business's limit" };
       const tries = await ctx.runMutation(internal.transcripts.begin, { versionId });
       try {
         const { res, from, open } = await openRender(copy, row.version.fileUrl);
@@ -72,6 +80,7 @@ export const run = internalAction({
       } catch (e) {
         const msg = ((e as Error).message || String(e)).slice(0, 300);
         await ctx.runMutation(internal.transcripts.fail, { versionId, error: msg });
+        await ctx.runMutation(internal.limits.giveHours, { versionId });
         if (tries < 3 && !RETRY_NEVER.test(msg)) await ctx.scheduler.runAfter(5 * 60_000, internal.transcribe.run, { versionId, attempt: attempt + 1 });
         return { result: `failed: ${msg}` };
       }
@@ -88,6 +97,7 @@ export const run = internalAction({
       return await waitForMp4("network");
     }
     if (media.status === 404) return await waitForMp4("not made yet");
+    if (await over()) { void media.body?.cancel().catch(() => {}); return { result: "over the new business's limit" }; }
     const tries = await ctx.runMutation(internal.transcripts.begin, { versionId });
     try {
       if (!media.ok) throw new Error(`Couldn't read Bunny's MP4 (${media.status}).`);
@@ -113,6 +123,7 @@ export const run = internalAction({
     } catch (e) {
       const msg = ((e as Error).message || String(e)).slice(0, 300);
       await ctx.runMutation(internal.transcripts.fail, { versionId, error: msg });
+        await ctx.runMutation(internal.limits.giveHours, { versionId });
       // Network blips and ElevenLabs hiccups get two more tries, 5 minutes apart. Key or permission problems don't.
       if (tries < 3 && !RETRY_NEVER.test(msg)) await ctx.scheduler.runAfter(5 * 60_000, internal.transcribe.run, { versionId, attempt: attempt + 1 });
       return { result: `failed: ${msg}` };
@@ -184,7 +195,11 @@ export const voiceWords = action({
     // Security review (Oct 27): only a recording (an audio upload) is sent off, never another stored file.
     if (!blob || !/^(audio|video)\//i.test(blob.type)) throw new Error("The recording didn't upload.");
     await forBusiness(ctx, biz).runMutation(internal.notes.registerVoice, { storageId, versionId });
-    return await sttWords(key, blob, mime);
+    if (biz && !(await forBusiness(ctx, biz).runMutation(internal.limits.takeHours, { businessId: biz, seconds: 1 }))) throw new ConvexError(OVER_TRANSCRIPTS); // MT4-D5
+    const out = await sttWords(key, blob, mime);
+    // Its length: the last word's end, or by its size (128 kbit/s) when most of it was silence.
+    if (biz) await forBusiness(ctx, biz).runMutation(internal.limits.takeHours, { businessId: biz, seconds: Math.max(out.words[out.words.length - 1]?.end ?? 0, blob.size / 16_000), after: true });
+    return out;
   },
 });
 

@@ -11,6 +11,7 @@ import { httpAction } from "./_generated/server";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { pauseOf } from "./lib/paused";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -23,7 +24,7 @@ import { todayCentral } from "./lib/bookings";
 import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { fileRequestMail, ownerFilesMail, requestFor, shootDay } from "./lib/mails";
-import { deliverOnce } from "./invoiceReminders";
+import { deliverOnce, gotIt } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { corsHeaders } from "./signing";
 
@@ -417,7 +418,7 @@ export const uploadByToken = internalQuery({
     if (!u || u.mode !== "chunks") return null;
     const r = await ctx.db.get(u.requestId);
     const w = r ? await placeOf(ctx, r) : null;
-    if (!r || !w) return null;
+    if (!r || !w || (await pauseOf(ctx, w.businessId))) return null; // MT4: paused, the upload stops
     return { ...u, open: r.status === "open", businessId: w.businessId };
   },
 });
@@ -466,8 +467,9 @@ export const mail = internalAction({
     for (const email of emails) {
       const m = fileRequestMail(d.brand, { kind, name: await ctx.runQuery(internal.shoots.nameOf, { email }), project: d.project, title: d.r.title, details: d.r.details ?? null, due: d.r.due, uploaded: d.r.files.length, link: `${SITE()}/requests/${requestId}` });
       try {
-        if ((await deliverOnce(ctx, `files-${kind}:${requestId}:${email.toLowerCase()}`, kind === "asked" ? "file_request" : "files_due", email, m, d.brand.replyTo, d.biz)) === "sent") sent++;
-        if (kind === "asked") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `files:${requestId}`, email });
+        const r = await deliverOnce(ctx, `files-${kind}:${requestId}:${email.toLowerCase()}`, kind === "asked" ? "file_request" : "files_due", email, m, d.brand.replyTo, d.biz);
+        if (r === "sent") sent++;
+        if (gotIt(r) && kind === "asked") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `files:${requestId}`, email });
       } catch (e) { console.error("file request email", String((e as Error).message).slice(0, 120)); }
     }
     return sent;

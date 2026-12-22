@@ -21,6 +21,7 @@ import { SITE } from "./lib/site";
 import { mailBrandOf } from "./lib/mail";
 import { ownerQuoteAnsweredMail, quoteMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
+import { didntGo } from "./lib/email";
 import { callerIp } from "./lib/wsSigning";
 import { corsHeaders } from "./signing";
 import { fillAgreement, moveCardFor, newAgreementDraft } from "./crm";
@@ -249,7 +250,7 @@ export const send = action({
     for (const j of jobs) {
       try {
         const r = await deliverOnce(ctx, j.key, "quote", j.email, mail(j.name, j.link), d.brand.replyTo, d.q.businessId ?? null);
-        if (r === "held") { out.held = true; await ctx.runMutation(internal.quotes.note, { quoteId: a.quoteId, kind: "email_held", detail: j.email }); } else out.sent++;
+        if (r === "held") { out.held = true; await ctx.runMutation(internal.quotes.note, { quoteId: a.quoteId, kind: "email_held", detail: j.email }); } else if (didntGo(r)) out.failed.push(j.email); else out.sent++;
       } catch { out.failed.push(j.email); }
     }
     return out;

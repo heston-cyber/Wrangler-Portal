@@ -28,7 +28,7 @@ import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { callSheetMail, callSheetUpdateMail, guestCallSheetMail } from "./lib/mails";
 import { addPass, dropPasses, hasOwnLogin, passesOff, ownLoginHere, projectClosed, sheetBusiness } from "./lib/guests";
-import { deliverOnce } from "./invoiceReminders";
+import { deliverOnce, gotIt } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { defaultStyle, insertBuild } from "./builder";
 import { randomToken } from "./lib/hash";
@@ -637,8 +637,9 @@ export const mail = internalAction({
         ? callSheetUpdateMail(d.brand, { name: o.name, title: d.title, dayLong: sheetDayLong(d.date), changed: a.changed ?? "The call sheet changed", call: clockOf(o.call), was: o.was !== undefined ? clockOf(o.was) : null, from: d.from, message: a.message, link })
         : o.kind === "guest" ? guestCallSheetMail(d.brand, first) : callSheetMail(d.brand, { ...first, date: d.date });
       try {
-        if ((await deliverOnce(ctx, o.key, kind, o.email, m, d.brand.replyTo, d.biz)) === "sent") sent++;
-        if (o.kind === "client" && o.inbox) await ctx.runMutation(internal.emails.markInboxEmailed, { key: o.inbox, email: o.email });
+        const r = await deliverOnce(ctx, o.key, kind, o.email, m, d.brand.replyTo, d.biz);
+        if (r === "sent") sent++;
+        if (gotIt(r) && o.kind === "client" && o.inbox) await ctx.runMutation(internal.emails.markInboxEmailed, { key: o.inbox, email: o.email });
       } catch (e) { console.error("call sheet email", String((e as Error).message).slice(0, 120)); }
     }
     return sent;
