@@ -172,6 +172,13 @@ test("QS-5 the client question can't be swapped, and a finished proposal changes
   expect(await row(b)).toMatchObject({ dealId: lead });
   expect((await row(b)).clientId).toBeUndefined();
 
+  // The lead has since become Harbor (its first estimate does that), and the owner picks Harbor; clearing the picker first loses nothing.
+  const d = await w.heston.mutation(api.proposals.startQuestionnaire, { dealId: lead }) as Id<"proposals">;
+  await save(w.heston, d, { ...rest, client: { mode: "existing", company: "", name: "", email: "" } });
+  await save(w.heston, d, { ...rest, client: harbor });
+  await w.heston.mutation(api.proposals.finish, { proposalId: d, how: "self" });
+  expect(await row(d)).toMatchObject({ clientId: w.harbor, dealId: lead });
+
   // Finished for Harbor, then edited to Other Co: nothing moves until the owner finishes; a teammate can't finish that change.
   const c = await w.heston.mutation(api.proposals.startQuestionnaire, { dealId: lead }) as Id<"proposals">;
   await save(w.heston, c, { ...rest, client: harbor });

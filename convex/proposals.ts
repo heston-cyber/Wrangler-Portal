@@ -632,8 +632,11 @@ function keepRates(lines: PLine[], was: PLine[] | undefined): PLine[] {
   const key = (l: PLine) => l.auto ?? l.id, old = new Map((was ?? []).map((l) => [key(l), l]));
   return lines.map((l) => { const o = old.get(key(l)); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
 }
-/** Someone else at the company it's already for: the lead it came from stays. */
-const sameLead = (p: Doc<"proposals">, clientId: Id<"clients"> | undefined) => (clientId && clientId === p.clientId ? p.dealId : undefined);
+/** Someone at the company it's already for, or at the one its lead has since become: the lead it came from stays. */
+async function sameLead(ctx: QueryCtx, p: Doc<"proposals">, clientId: Id<"clients"> | undefined) {
+  if (!clientId || !p.dealId) return undefined;
+  return clientId === p.clientId || (await ctx.db.get(p.dealId))?.clientId === clientId ? p.dealId : undefined;
+}
 const clientQuestion = (qn: Questionnaire) => qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
 const newIdLite = () => Math.random().toString(36).slice(2, 10);
 
@@ -655,10 +658,10 @@ export const saveAnswers = mutation({
     const q = clientQuestion(questionnaireOf(b))?.id, c0 = (q ? was[q] : undefined) as ClientAnswer | undefined, c = (q ? answers[q] : undefined) as ClientAnswer | undefined;
     let on: { clientId?: Id<"clients">; dealId?: Id<"deals"> } | null = null;
     if (q && me.team && !me.team.perms.clients) { if (namesSomeone(c0) || c?.mode !== "none") { if (c0 === undefined) delete answers[q]; else answers[q] = c0; } }
-    else if (p.filling && c && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
+    else if (p.filling && c && !(c.mode === "existing" && !c.clientId && !c.dealId) /* nobody picked yet */ && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
       const cid = c.mode === "existing" && c.clientId ? ctx.db.normalizeId("clients", c.clientId) : null, did = c.mode === "existing" && c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
       const clientId = cid && (await ctx.db.get(cid)) ? cid : undefined, dealId = did && (await ctx.db.get(did)) ? did : undefined;
-      on = { clientId, dealId: dealId ?? sameLead(p, clientId) };
+      on = { clientId, dealId: dealId ?? (await sameLead(ctx, p, clientId)) };
     }
     const byHand = seesRates(me) ? hand !== false && was.__hand : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? []);
     if (byHand && lines.length) answers.__hand = true;
@@ -802,7 +805,7 @@ export const finish = mutation({
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
     // A different client or lead replaces both; "No client yet" leaves what the proposal is on (a Move may have put it there).
     const moved = !!(who.clientId || who.dealId);
-    const clientId = who.clientId ?? (!moved || who.dealId === p.dealId ? p.clientId : undefined), dealId = who.dealId ?? (moved ? sameLead(p, who.clientId) : p.dealId);
+    const clientId = who.clientId ?? (!moved || who.dealId === p.dealId ? p.clientId : undefined), dealId = who.dealId ?? (moved ? await sameLead(ctx, p, who.clientId) : p.dealId);
     // Without the Clients switch the brand answers stay on the proposal, as they do for a lead.
     if (clientId && (!me.team || me.team.perms.clients)) await fillKit(ctx, clientId, qn, ans, await ownFiles(ctx, p._id));
     const f = build.fields as Fields;
