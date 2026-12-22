@@ -189,7 +189,7 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);
     expect((await bell(w)).length).toBe(2);
     expect(sent).toHaveLength(2);
-    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminders).toEqual([{ id: "a", ...past, sent: true }]);
+    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminders).toEqual([{ id: "a", ...past, sent: true, before: null, off: false }]);
     expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminder).toBeNull();
     expect(await w.t.run(async (ctx) => [(await ctx.db.get(forPat as Id<"tasks">))!.remindAt ?? null, (await ctx.db.get(later as Id<"tasks">))!.remindAt !== undefined, (await ctx.db.get(stale as Id<"tasks">))!.remindAt ?? null, (await ctx.db.get(theirs as Id<"tasks">))!.remindAt ?? null])).toEqual([null, true, null, null]);
     // Saving the task again with the same reminder doesn't send it again, even under a new id (review); a new time
@@ -197,7 +197,7 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     await w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "a", ...past }], title: "Send the call sheet today" });
     await w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "another-id", ...past }] });
     expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);
-    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminders).toEqual([{ id: "another-id", ...past, sent: true }]);
+    expect((await w.heston.query(api.work.get, { taskId: forPat }))!.reminders).toEqual([{ id: "another-id", ...past, sent: true, before: null, off: false }]);
     await expect(w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "b", ...centralAt(-30) }] })).rejects.toThrow(/already passed/);
     await w.heston.mutation(api.work.update, { taskId: forPat, reminders: [{ id: "b", ...centralAt(45) }] });
     expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(0);

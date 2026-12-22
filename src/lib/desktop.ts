@@ -15,6 +15,9 @@ export type DesktopBridge = {
   onNavigate(handler: (path: string) => void): void;
   /** 0.1.7 on: the app's own address, for a sign-in that happens in the browser. Missing or null: none. */
   returnScheme?: string | null;
+  /** 0.1.8 on: the app's own downloads (C-088), and stopping one. Read by lib/downloads.ts. */
+  onDownloads?(handler: (list: import("./downloads").DownloadRow[]) => void): void;
+  cancelDownload?(id: string): void;
 };
 
 /** The desktop app's bridge, when this page is inside it (version 1 only). */
