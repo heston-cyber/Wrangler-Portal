@@ -18,7 +18,7 @@ async function openSink(name: string, mime: string): Promise<Sink> {
     const ws = await handle.createWritable();
     return {
       write: (c) => ws.write(c), close: () => ws.close(),
-      // The save box makes an empty file at once: it goes again when nothing was saved (a file that was there stays).
+      // The save box makes an empty file at once (or empties the one being replaced): with nothing saved, it goes again.
       abort: async () => { await ws.abort(); if (handle.remove && (await handle.getFile?.())?.size === 0) await handle.remove(); },
     };
   }
@@ -77,25 +77,45 @@ export type NativeLink = { url: string; attachment?: boolean; fallback?: boolean
 export class CopyOnly extends Error {
   constructor() { super("Only the smaller copy is left."); }
 }
-export const COPY_ASK = { title: "Save the smaller copy?", body: "The original isn't available any more. There's a 1080p copy you can save instead.", yes: "Save the copy", danger: false };
+export type Ask = { title: string; body: string; yes: string; danger: boolean };
+/** "1080p", from a copy's own name ("Cut_1080p.mp4"). */
+export const copySize = (name: string) => /_(\d{3,4}p)\.mp4$/.exec(name)?.[1] ?? "smaller";
+export const copyAsk = (name: string): Ask => ({ title: "Save the smaller copy?", body: `The original isn't available any more. There's a ${copySize(name)} copy you can save instead.`, yes: "Save the copy", danger: false });
+const READY: Ask = { title: "Ready to save", body: "Choose where to save the file.", yes: "Save", danger: false };
 type CutLink = { url: string; name: string; fallback: boolean; attachment?: boolean };
 /**
  * Saves one cut. `get` asks for its link (`attach`: marked as a download, for a browser with no save box). When only
- * the copy is left, `ask` is put to the person first; a yes is a fresh click, so the save box or the tab opens again,
- * now with the copy's own name. Null: they said no, or closed the save box.
+ * the copy is left, `ask` is put to the person before anything is saved, and it's saved under the copy's own name.
+ * The save box opens after that: picking a file there empties it at once, so a No must come before it. If the link took
+ * so long that the browser no longer counts the click, one more click is asked for. Null: they said no, or closed the
+ * save box. `copy`: the size of the copy that was saved ("1080p"), or null for the original.
  */
-export async function saveCut(o: { get: (attach: boolean) => Promise<CutLink>; name: string; bytes: number | null; onProgress: (p: Progress) => void; ask: () => Promise<boolean> }): Promise<{ how: "browser" | "saved" | "opened"; copy: boolean } | null> {
-  const run = async (name: string, bytes: number | null, copyOk: boolean) => {
-    const link = async (attach: boolean) => { const r = await o.get(attach); if (r.fallback && !copyOk) { copyName = r.name; throw new CopyOnly(); } return r; };
-    if (!canStreamToDisk()) return await downloadWithoutSaveBox(() => link(true), name, bytes, o.onProgress);
-    return (await downloadOne(async () => (await link(false)).url, name, bytes, o.onProgress)) ? "saved" as const : null;
-  };
-  let copyName = o.name;
-  try { const how = await run(o.name, o.bytes, false); return how && { how, copy: false }; }
+export async function saveCut(o: { get: (attach: boolean) => Promise<CutLink>; name: string; bytes: number | null; onProgress: (p: Progress) => void; ask: (q: Ask) => Promise<boolean> }): Promise<{ how: "browser" | "saved" | "opened"; copy: string | null } | null> {
+  if (canStreamToDisk()) {
+    const r = await o.get(false);
+    if (r.fallback && !(await o.ask(copyAsk(r.name)))) return null;
+    const save = () => downloadOne(r.url, r.fallback ? r.name : o.name, r.fallback ? null : o.bytes, o.onProgress);
+    let ok: boolean;
+    try { ok = await save(); }
+    catch (e) { if ((e as Error).name !== "SecurityError") throw e; ok = (await o.ask(READY)) && await save(); }
+    return ok ? { how: "saved", copy: r.fallback ? copySize(r.name) : null } : null;
+  }
+  let copyName: string | null = null;
+  const run = (name: string, bytes: number | null) => downloadWithoutSaveBox(async () => {
+    const r = await o.get(true);
+    if (r.fallback && !copyName) { copyName = r.name; throw new CopyOnly(); }
+    return r;
+  }, name, bytes, o.onProgress);
+  try { return { how: await run(o.name, o.bytes), copy: null }; }
   catch (e) { if (!(e instanceof CopyOnly)) throw e; }
-  if (!(await o.ask())) return null;
-  const how = await run(copyName, null, true);
-  return how && { how, copy: true };
+  // A yes is a fresh click, so the tab may open again.
+  if (!(await o.ask(copyAsk(copyName!)))) return null;
+  return { how: await run(copyName!, null), copy: copySize(copyName!) };
+}
+/** What to say once it's saved (or on its way). */
+export function savedText(r: { how: "browser" | "saved" | "opened"; copy: string | null }): string {
+  const copy = r.copy ? `the ${r.copy} copy` : null;
+  return r.how === "browser" ? `Your browser is downloading ${copy ?? "it"}. Look in its downloads.` : r.how === "saved" ? `Downloaded${copy ? ` ${copy}` : ""}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).";
 }
 /**
  * A download for a browser with no save box. `link` asks for a link marked as a download and says whether the file
@@ -150,10 +170,11 @@ export async function downloadOne(url: string | (() => Promise<string>), name: s
 }
 
 /** Saves several files as one zip. Each entry is stored as it is (no compression). A link may bring its own name: a cut
- *  whose original is gone goes in under its copy's name ("…_1080p.mp4"), never the original's. */
-export async function downloadZip(files: Array<{ url: string | (() => Promise<string | { url: string; name: string }>); name: string; bytes: number | null }>, zipName: string, onProgress: (p: Progress) => void): Promise<boolean> {
-  let sink: Sink;
-  try { sink = await openSink(safeName(zipName), "application/zip"); } catch (e) { if ((e as Error).name === "AbortError") return false; throw e; }
+ *  whose original is gone goes in under its copy's name ("…_1080p.mp4"), never the original's, and is counted in `copies`.
+ *  Null: they closed the save box. */
+export async function downloadZip(files: Array<{ url: string | (() => Promise<string | { url: string; name: string; fallback?: boolean }>); name: string; bytes: number | null }>, zipName: string, onProgress: (p: Progress) => void): Promise<{ copies: number } | null> {
+  let sink: Sink, copies = 0;
+  try { sink = await openSink(safeName(zipName), "application/zip"); } catch (e) { if ((e as Error).name === "AbortError") return null; throw e; }
   const total = files.every((f) => f.bytes) ? files.reduce((a, f) => a + (f.bytes ?? 0), 0) : 0;
   let written = Promise.resolve();
   let failed: Error | null = null;
@@ -168,6 +189,7 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
       const f = files[i];
       const at = typeof f.url === "string" ? f.url : await f.url();
       let name = safeName(typeof at === "string" ? f.name : at.name);
+      if (typeof at !== "string" && at.fallback) copies++;
       for (let n = 2; seen.has(name.toLowerCase()); n++) name = name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
       seen.add(name.toLowerCase());
       const entry = new ZipPassThrough(name);
@@ -181,8 +203,11 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     await written;
     if (failed) throw failed;
     await sink.close();
-    return true;
+    return { copies };
   } catch (e) { await sink.abort().catch(() => {}); throw e; }
 }
+
+/** The end of a zip's message when some originals were gone (nothing when they were all there). */
+export const copiesText = (n: number) => (n ? `. ${n} original${n === 1 ? " isn't" : "s aren't"} available any more, so ${n === 1 ? "its smaller copy is" : "their smaller copies are"} in there instead.` : "");
 
 export const bytesText = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);

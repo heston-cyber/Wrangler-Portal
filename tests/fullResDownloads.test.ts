@@ -87,9 +87,9 @@ test("D152.1 the page says what Download gives (type, size, a name from the titl
   const vid = (await w.t.query(api.library.video, { videoId: w.ids.video, share: guest(token) }))!;
   const by = (n: number) => vid.versions.find((v) => v.number === n)!.download;
   // Dec 9: `hd` says a 1080p copy can be picked instead of the original (D152.7).
-  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true });
-  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false });
-  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false }); // the upload's own name is never shown (L2)
+  expect(by(1)).toEqual({ ext: "mov", bytes: 21_000_000_000, name: "4MLC_26_v1.mov", hd: true, copy: null });
+  expect(by(2)).toEqual({ ext: "mp4", bytes: 3_200_000_000, name: "4MLC_26_v2.mp4", hd: false, copy: null });
+  expect(by(3)).toEqual({ ext: "mp4", bytes: null, name: "4MLC_26_v3.mp4", hd: false, copy: 1080 }); // the upload's own name is never shown (L2)
   const open = JSON.stringify(await w.t.query(api.shares.open, { token }));
   expect(open).not.toContain("/original");
   expect(open).not.toContain("upload.mov");

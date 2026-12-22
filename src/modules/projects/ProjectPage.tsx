@@ -29,7 +29,7 @@ import { LinkedNotes } from "../work/NoteRows";
 import { MoveProjectDialog } from "./Homes";
 const ProjectTasks = lazy(() => import("../work/Work").then((m) => ({ default: m.ProjectTasks }))); // 5m (D197)
 import { stageName, type Stage, bytes, openFileLink } from "./common";
-import { COPY_ASK } from "../../lib/download";
+import { copyAsk } from "../../lib/download";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
 export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "delivery" | "ledger";
@@ -271,7 +271,7 @@ function Delivery({ page, show, onAddFiles }: { page: Page; show: (m: string) =>
             <ListRow key={f._id} lead={{ icon: "video" }} title={f.name} meta={f.note ?? undefined}
               trailing={f.size ? <span className="secondary">{bytes(f.size)}</span> : undefined}
               action={<span className="pj-filebtns">
-                <button type="button" className="icon-btn" aria-label={`Download ${f.name}`} title="Download (your copy)" onClick={() => void openFileLink(() => link({ fileId: f._id }), (e) => show(errText(e)), () => confirm(COPY_ASK))}><Icon name="download" size={16} /></button>
+                <button type="button" className="icon-btn" aria-label={`Download ${f.name}`} title="Download (your copy)" onClick={() => void openFileLink(() => link({ fileId: f._id }), (e) => show(errText(e)), (name) => confirm(copyAsk(name)))}><Icon name="download" size={16} /></button>
                 <button type="button" className="icon-btn" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => void remove({ fileId: f._id })}><Icon name="close" size={16} /></button>
               </span>} />
           ))}

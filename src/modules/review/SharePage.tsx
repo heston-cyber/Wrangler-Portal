@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, COPY_ASK, downloadZip, saveCut, zipProblem, type Progress } from "../../lib/download";
+import { bytesText, copiesText, downloadZip, saveCut, savedText, zipProblem, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -53,8 +53,8 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
     try {
-      const r = await saveCut({ get: (attach) => linkFor(f.versionId, attach)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: () => confirmCopy(COPY_ASK) });
-      if (r) show(r.how === "browser" ? `Your browser is downloading ${r.copy ? "the 1080p copy" : "it"}. Look in its downloads.` : r.how === "saved" ? `Downloaded${r.copy ? " the 1080p copy" : ""}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
+      const r = await saveCut({ get: (attach) => linkFor(f.versionId, attach)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: confirmCopy });
+      if (r) show(savedText(r));
     }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
@@ -63,7 +63,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
     if (busy || !files.length) return;
     const no = zipProblem(files); // Dec 9: a phone can't hold a set of cuts in memory to zip them
     if (no) { show(no); return; }
-    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show("Downloaded"); }
+    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show(`Downloaded${copiesText(ok.copies)}`); }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }

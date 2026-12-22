@@ -14,7 +14,7 @@ import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useToast } from "../../ui/ki
 import { NewVideo } from "./Register";
 import { dayBucket, projectLabel } from "../../lib/format";
 import { SelectBar, VideoCard, VideoRow, openedMeta, useSelection, type Overview, type VideoItem } from "./VideoRows";
-import { bytesText, downloadZip, zipProblem } from "../../lib/download";
+import { bytesText, copiesText, downloadZip, zipProblem } from "../../lib/download";
 import { FILTERS, SORTS, passes, sorter as sortBy, useLibrarySettings, type FilterKey, type SortKey } from "../../lib/details";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
@@ -125,7 +125,7 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
     try {
       const name = project ? `${projectLabel(project)}.zip` : client ? `${client}.zip` : "Wrangler Review.zip";
       const ok = await downloadZip(pickedFiles, name, (p) => setSelBusy(`${p.total ? Math.round((100 * p.done) / p.total) + "%" : bytesText(p.done)} · ${p.files} of ${p.ofFiles}`));
-      if (ok) showToast(`Downloaded ${pickedFiles.length} ${pickedFiles.length === 1 ? "file" : "files"}`);
+      if (ok) showToast(`Downloaded ${pickedFiles.length} ${pickedFiles.length === 1 ? "file" : "files"}${copiesText(ok.copies)}`);
     } catch (e) { showToast("Download didn't work: " + errText(e, "Try again.")); }
     finally { setSelBusy(null); }
   }

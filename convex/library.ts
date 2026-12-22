@@ -400,7 +400,7 @@ export const video = query({
         ...slim,
         dropboxPath: owner ? x.dropboxPath ?? null : null,
         // Dec 9: `hd` says a 1080p copy can be picked instead of the original.
-        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x) } : null,
+        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x), copy: dl.from === "copy" ? bestCopy(x) : null } : null,
         noteCount: notes.filter((n) => n.versionId === x._id).length,
         openCount: notes.filter((n) => n.versionId === x._id && n.status === "open").length,
         transcript: (trs.get(x._id) ?? null) as "pending" | "running" | "done" | "failed" | null,
@@ -866,9 +866,9 @@ export const downloadLink = action({
       const url: string | null = await ctx.runQuery(internal.library.downloadHd, { versionId: a.versionId, ...(attach ? { attach: true, expiresAt: until } : {}) });
       if (!url) throw new ConvexError("That file isn't available.");
       r = { url, name: c.name, fallback: false };
-    } else r = await resolveDownload(ctx, a.versionId, c.name, until, attach);
+    } else { const d = await resolveDownload(ctx, a.versionId, c.name, until, attach); r = { url: d.url, name: d.name, fallback: d.fallback }; }
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
-    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : {}), name: r.name }); }
+    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
     catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
@@ -898,15 +898,15 @@ const ATTACH_LINK_SECONDS = 6 * 3600;
  *  so. Any other trouble (not connected, Dropbox not answering) is an error, never a smaller file under the original's
  *  name. `watch` (Delivery, which plays the same link): the copy will do then too, still marked `fallback`. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean, watch?: boolean): Promise<{ url: string; name: string; fallback: boolean }> {
+export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean, watch?: boolean): Promise<{ url: string; name: string; fallback: boolean; copy?: boolean }> {
   const s: { from: string; url: string | null; copyUrl: string | null; copyHeight: number; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}), ...(attach ? { attach } : {}) });
   if (!s) throw new ConvexError("That file isn't available.");
-  if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false }; }
+  if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false, ...(s.from === "copy" ? { copy: true } : {}) }; }
   let url: string | null = null;
   try { url = (await ctx.runAction(internal.dropbox.masterLink, { versionId, path: s.path!, ...(s.businessId ? { asBusiness: s.businessId } : {}) })).url; }
   catch (e) {
     console.error("master not reached", String((e as Error).message).slice(0, 120));
-    if (!watch || !s.copyUrl) throw new ConvexError(`The original can't be reached right now. Try again in a few minutes${s.copyUrl ? ", or download the 1080p copy" : ""}.`);
+    if (!watch || !s.copyUrl) throw new ConvexError("The original can't be reached right now. Try again in a few minutes.");
   }
   if (url) return { url, name, fallback: false };
   if (!s.copyUrl) throw new ConvexError("The original isn't available any more, and there's no copy to download.");
