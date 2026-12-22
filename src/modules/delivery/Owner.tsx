@@ -16,15 +16,17 @@ import { AddFiles, AskName, Publish, Renewal, Term, useDelivery, type Data } fro
 import { Gallery, type Dragged, type Tools } from "./Gallery";
 import { kidsOf, longDay, pathOf, plural, under, type GFile, type GFolder, type Mark } from "./model";
 import { Panel, useLinks } from "./Panel";
-import { AREAS, Tree, type Area, type TreeRow } from "./Tree";
+import { AddClient, AddProject } from "./add";
+import { AREAS, NEW, Tree, type Area, type TreeRow } from "./Tree";
 import { coverPicture, usePictures, useStills, useUploads } from "./upload";
 import "./delivery.css";
 
+type Named = { _id: string; name: string };
 type ListRow = NonNullable<ReturnType<typeof useQuery<typeof api.delivery.list>>>["deliveries"][number];
 const kept = (k: string, or: boolean) => { try { const v = localStorage.getItem(placeKey(k)); return v === null ? or : v === "1"; } catch { return or; } };
 const keep = (k: string, on: boolean) => { try { localStorage.setItem(placeKey(k), on ? "1" : "0"); } catch { /* private mode */ } };
 const inApp = () => document.documentElement.classList.contains("in-app");
-type Asking = null | { k: "pick"; area: Area } | { k: "oneoff" } | { k: "name"; title: string; label: string; start?: string; yes: string; save: (n: string) => Promise<unknown> };
+type Asking = null | { k: "client" } | { k: "project"; client?: Named | null } | { k: "name"; title: string; label: string; start?: string; yes: string; save: (n: string) => Promise<unknown> };
 
 export function OwnerDelivery({ projectId }: { projectId: string | null }) {
   const { search } = useLocation();
@@ -40,9 +42,12 @@ export function OwnerDelivery({ projectId }: { projectId: string | null }) {
   const setPanel = (on: boolean) => { if (narrow) setSheet(on ? "panel" : null); else { setPanelOn(on); keep("wp.delivery.panel", on); } };
   const [toast, show] = useToast();
   const [confirm, confirmNode] = useConfirm();
-  const [asking, setAsking] = useState<Asking>(() => (params.has("new") ? { k: "pick", area: "clients" } : null)); // New › Delivery
+  const [asking, setAsking] = useState<Asking>(() => (params.has("new") ? { k: "project" } : null)); // New › Delivery
   const addFolder = useMutation(api.delivery.addAlbum), editItem = useMutation(api.delivery.editItem), removeItem = useMutation(api.delivery.removeItem), moveAssets = useMutation(api.delivery.moveAssets);
+  const dropClient = useMutation(api.delivery.dropClient);
   const failed = (e: unknown) => show(errLine(e));
+  const onNew = (a: Area) => setAsking(a === "clients" ? { k: "client" } : { k: "project", ...(a === "oneoffs" ? { client: null } : {}) });
+  const onProject = (client: Named) => setAsking({ k: "project", client });
   const go = (pid: string, f: string | null) => navigate(`/delivery/${pid}${f ? `?folder=${f}` : ""}`);
 
   const newFolder = (deliveryId: string, pid: string, parentId: string | null) => setAsking({ k: "name", title: "New folder", label: "Name", yes: "Make it", save: async (title) => { const id = await addFolder({ deliveryId, title, ...(parentId ? { parentId: parentId as Id<"deliveryItems"> } : {}) }); go(pid, id); } });
@@ -71,56 +76,40 @@ export function OwnerDelivery({ projectId }: { projectId: string | null }) {
     <MenuItem icon={<Icon name="folder-plus" size={16} />} onSelect={() => newFolder(r._id, r.projectId, null)}>New folder…</MenuItem>
     <MenuItem icon={<Icon name="briefcase" size={16} />} onSelect={() => navigate(`/projects/${r.projectId}`)}>Open the project</MenuItem>
   </>);
+  const clientMenu = (c: Named, empty: boolean) => <>
+    {list?.canAddClients && <MenuItem icon={<Icon name="plus" size={16} />} onSelect={() => onProject(c)}>New project…</MenuItem>}
+    <MenuItem icon={<Icon name="building" size={16} />} onSelect={() => navigate(`/clients/${c._id}`)}>Open the client</MenuItem>
+    {empty && <MenuItem icon={<Icon name="close" size={16} />} onSelect={() => void dropClient({ clientId: c._id }).then(() => { show(`${c.name} is off this menu. It's still on your Clients page.`); if (params.get("client") === c._id) navigate("/delivery?area=clients"); }, failed)}>Take off this menu</MenuItem>}
+  </>;
   const dropped = useRef<((files: File[], into: string | null) => void) | null>(null); // the open page's own uploader
-  const treeNode = (onGo?: () => void) => <Tree rows={list?.deliveries} projectId={projectId} folder={folder} area={area ?? (projectId ? null : "clients")} onNew={(a) => setAsking(a === "oneoffs" ? { k: "oneoff" } : { k: "pick", area: a })} menuFor={treeMenu}
+  const treeNode = (onGo?: () => void) => <Tree rows={list?.deliveries} added={list?.clients ?? []} canAddClients={!!list?.canAddClients} clientMenu={clientMenu} onProject={onProject} projectId={projectId} folder={folder} area={area ?? (projectId ? null : "clients")} onNew={onNew} menuFor={treeMenu}
     dropOn={(_r, to, d) => dropOn(to, d)} dropFiles={(r, to, files) => { if (r.projectId === projectId) dropped.current?.(files, to); else show("Open that delivery first, then drop the files."); }} onClose={() => setTree(false)} onGo={onGo} />;
 
   return (
     <>
       {projectId ? <One key={projectId} projectId={projectId} folder={folder} file={params.get("file")} renew={params.has("renew")} narrow={narrow} tree={tree && !narrow ? treeNode() : null} onTree={() => setTree(true)} panel={narrow ? sheet === "panel" : panel} setPanel={setPanel}
         show={show} confirm={confirm} folderMenu={folderMenu} newFolder={newFolder} moveFiles={moveFiles} dropOn={dropOn} dropped={dropped} />
-        : <Covers list={list} area={area ?? "clients"} client={params.get("client")} tree={tree && !narrow ? treeNode() : null} onTree={() => setTree(true)} onNew={(a) => setAsking(a === "oneoffs" ? { k: "oneoff" } : { k: "pick", area: a })} />}
+        : <Covers list={list} area={area ?? "clients"} client={params.get("client")} tree={tree && !narrow ? treeNode() : null} onTree={() => setTree(true)} onNew={onNew} onProject={onProject} />}
       {narrow && sheet === "tree" && <Modal label="Delivery folders" onClose={() => setSheet(null)} slideOut><div className="dv-sheet">{treeNode(() => setSheet(null))}</div></Modal>}
-      {asking?.k === "pick" && <PickProject area={asking.area} have={new Set((list?.deliveries ?? []).map((x) => x.projectId as string))} onOneOff={() => setAsking({ k: "oneoff" })} onClose={() => setAsking(null)} show={show} />}
-      {asking?.k === "oneoff" && <OneOff onClose={() => setAsking(null)} onPick={() => setAsking({ k: "pick", area: "oneoffs" })} />}
+      {asking?.k === "client" && <AddClient here={new Set([...(list?.clients ?? []).map((c) => c._id as string), ...(list?.deliveries ?? []).flatMap((x) => (x.client ? [x.client._id as string] : []))])} onClose={() => setAsking(null)} />}
+      {asking?.k === "project" && list && <AddProject client={asking.client} have={new Set((list?.deliveries ?? []).map((x) => x.projectId as string))} canFile={list.canAddClients} onClose={() => setAsking(null)} />}
       {asking?.k === "name" && <AskName {...asking} onClose={() => setAsking(null)} />}
       {confirmNode}{toast}
     </>
   );
 }
 
-/** A project that has no delivery yet. */
-function PickProject({ area, have, onOneOff, onClose, show }: { area: Area; have: Set<string>; onOneOff: () => void; onClose: () => void; show: (t: string) => void }) {
-  const board = useQuery(api.homes.projectsBoard);
-  const ensure = useMutation(api.delivery.ensure);
-  const [q, setQ] = useState("");
-  const rows = (board?.projects ?? []).filter((p) => !have.has(p._id) && (area === "oneoffs" ? !p.clientId : true) && `${p.label} ${p.client ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
-  return (
-    <Modal onClose={onClose} label="New delivery" width={520}><div className="crm-dialog hm-pick">
-      <DialogHeader eyebrow="New delivery" title="Which project?" body="Each project has one delivery: its finished videos, photos, logos and anything else you hand over." onClose={onClose} />
-      <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a project" aria-label="Find a project" />
-      <div className="hm-list">{board === undefined ? <SkeletonRows n={4} /> : rows.length === 0 ? <p className="secondary">{q ? "Nothing matches." : "Every project has one."}</p> : rows.map((p) => <button key={p._id} className="hm-row" onClick={() => void ensure({ projectId: p._id }).then(() => { onClose(); navigate(`/delivery/${p._id}`); }, (e) => show(errLine(e)))}><Icon name="briefcase" size={20} /><span className="t"><b>{p.label}</b><span className="secondary">{p.client ?? "One-off"}</span></span></button>)}</div>
-      <div className="dfoot"><Button variant="ghost" icon="plus" onClick={onOneOff}>New one-off</Button></div>
-    </div></Modal>
-  );
-}
-function OneOff({ onClose, onPick }: { onClose: () => void; onPick: () => void }) {
-  const create = useMutation(api.library.createProject), ensure = useMutation(api.delivery.ensure);
-  const board = useQuery(api.homes.projectsBoard);
-  const some = (board?.projects ?? []).some((p) => !p.clientId);
-  return <AskName title="New one-off" body="A project with no client. It also shows on your Projects page." label="Name" yes="Make it" onClose={onClose} extra={some ? <button type="button" className="btn ghost" onClick={onPick}>Use one I have</button> : undefined}
-    save={async (name) => { const id = await create({ name }); await ensure({ projectId: id }); navigate(`/delivery/${id}`); }} />;
-}
-
 // ---------- every delivery, by its cover ----------
 
-function Covers({ list, area, client, tree, onTree, onNew }: { list: ReturnType<typeof useQuery<typeof api.delivery.list>>; area: Area; client: string | null; tree: React.ReactNode; onTree: () => void; onNew: (a: Area) => void }) {
+function Covers({ list, area, client, tree, onTree, onNew, onProject }: { list: ReturnType<typeof useQuery<typeof api.delivery.list>>; area: Area; client: string | null; tree: React.ReactNode; onTree: () => void; onNew: (a: Area) => void; onProject: (c: Named) => void }) {
   const [f, setF] = useState<"all" | "draft" | "ending">("all");
   const all = (list?.deliveries ?? []).filter((r) => (area === "oneoffs" ? !r.client : !!r.client) && (!client || area !== "clients" || r.client?._id === client));
   const draft = (r: ListRow) => r.state === "draft" || r.changed;
   const rows = all.filter((r) => f === "all" || (f === "draft" ? draft(r) : r.endingSoon));
-  const groups = area === "clients" ? [...new Map(rows.map((r) => [r.client!._id as string, r.client!.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ id, name, rows: rows.filter((r) => r.client!._id === id) })) : [{ id: "all", name: null, rows }];
-  const name = client && area === "clients" ? all[0]?.client?.name ?? "Client" : AREAS.find(([k]) => k === area)![1];
+  const added = area === "clients" && f === "all" ? (list?.clients ?? []).filter((c) => !client || c._id === client) : []; // before they have a project here
+  const groups = area === "clients" ? [...new Map([...added, ...rows.map((r) => r.client!)].map((c) => [c._id as string, c.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ id, name, rows: rows.filter((r) => r.client!._id === id) })) : [{ id: "all", name: null, rows }];
+  const name = client && area === "clients" ? all[0]?.client?.name ?? list?.clients.find((c) => c._id === client)?.name ?? "Client" : AREAS.find(([k]) => k === area)![1];
+  const add = () => (client && area === "clients" ? onProject({ _id: client, name }) : onNew(area)), can = area !== "clients" || !!list?.canAddClients, newLabel = client && area === "clients" ? NEW.projects : NEW[area];
   const card = (r: ListRow) => (
     <a key={r._id} className="dv-cover" {...linkProps(`/delivery/${r.projectId}`)}>
       <span className="pic">{r.cover ? <img src={r.cover} alt="" loading="lazy" /> : <Icon name="package" size={24} />}
@@ -135,11 +124,11 @@ function Covers({ list, area, client, tree, onTree, onNew }: { list: ReturnType<
       <div className={`dv-shell${tree ? " t" : ""}`}>
         {tree}
         <div className="dv-mid"><div className="dv-list">
-          <header>{!tree && <IconButton icon="folder" label="Open the folder menu" iconSize={20} onClick={onTree} />}<div><h1>{name}</h1><p>{area === "clients" && !client ? "Finished files, kept for each client." : area === "clients" ? plural(all.length, "delivery", "deliveries") : area === "projects" ? "Every client project with a delivery." : "Projects with no client."}</p></div><span className="sp" /><Button variant="primary" icon="plus" onClick={() => onNew(area)}>{area === "oneoffs" ? "New one-off" : "New delivery"}</Button></header>
+          <header>{!tree && <IconButton icon="folder" label="Open the folder menu" iconSize={20} onClick={onTree} />}<div><h1>{name}</h1><p>{area === "clients" && !client ? "Finished files, kept for each client." : area === "clients" ? plural(all.length, "delivery", "deliveries") : area === "projects" ? "Every client project with a delivery." : "Projects with no client."}</p></div><span className="sp" />{can && <Button variant="primary" icon="plus" onClick={add}>{newLabel}</Button>}</header>
           <nav className="wp-tabstrip" aria-label="Clients, projects or one-offs">{AREAS.map(([k, l]) => <a key={k} {...linkProps(`/delivery?area=${k}`)} aria-current={area === k && !client ? "page" : undefined}>{l}</a>)}</nav>
           <PillTabs label="Which deliveries" value={f} onChange={setF} items={[{ key: "all", label: "All", count: all.length }, { key: "draft", label: "Not published", count: all.filter(draft).length }, { key: "ending", label: "Ending soon", count: all.filter((r) => r.endingSoon).length }]} />
-          {list === undefined ? <SkeletonRows n={4} /> : rows.length === 0 ? <EmptyState icon="package" title={all.length ? "Nothing here." : area === "oneoffs" ? "No one-offs yet." : "No deliveries yet."} body={all.length ? undefined : "Make one, add the finished files, and send a link."} actions={all.length ? undefined : <Button variant="primary" onClick={() => onNew(area)}>{area === "oneoffs" ? "New one-off" : "New delivery"}</Button>} />
-            : groups.map((g) => <section key={g.id} aria-label={g.name ?? name}>{g.name && !client && <h2><a {...linkProps(`/delivery?area=clients&client=${g.id}`)}>{g.name}</a><small>{plural(g.rows.length, "project")}</small></h2>}<div className="dv-covers">{g.rows.map(card)}</div></section>)}
+          {list === undefined ? <SkeletonRows n={4} /> : !groups.some((g) => g.name || g.rows.length) ? <EmptyState icon="package" title={all.length ? "Nothing here." : area === "oneoffs" ? "No one-offs yet." : client || area === "projects" ? "No projects yet." : "No clients yet."} body={all.length ? undefined : area === "clients" && !client ? "Add a client, then its projects and their finished files." : "Make one, add the finished files, and send a link."} actions={all.length || !can ? undefined : <Button variant="primary" onClick={add}>{newLabel}</Button>} />
+            : groups.map((g) => <section key={g.id} aria-label={g.name ?? name}>{g.name && !client && <h2><a {...linkProps(`/delivery?area=clients&client=${g.id}`)}>{g.name}</a><small>{plural(g.rows.length, "project")}</small></h2>}{g.rows.length ? <div className="dv-covers">{g.rows.map(card)}</div> : g.name && <button type="button" className="dv-addproject" onClick={() => onProject({ _id: g.id, name: g.name! })}><Icon name="plus" size={16} />{`Add ${client ? "the first" : "a"} project`}</button>}</section>)}
         </div></div>
       </div>
     </>
@@ -244,7 +233,7 @@ function Editing({ projectId, folder, file, renew, narrow, tree, onTree, panel, 
     <Button size="sm" variant="primary" disabled={d.state !== "draft" && !d.changed} onClick={() => setDialog("publish")}>{d.state === "draft" ? "Publish" : narrow ? "Publish" : "Publish changes"}</Button>
   </>;
   const inPage = narrow || inApp(); // the apps and a phone have no room for (or no) top bar
-  const panelNode = <Panel g={g} d={d} here={here} show={show} onClose={() => setPanel(false)} onDialog={setDialog} />;
+  const panelNode = <Panel g={g} d={d} here={here} items={items} go={(f) => go(f)} show={show} onClose={() => setPanel(false)} onDialog={setDialog} />;
   return (
     <>
       <TopBar right={inPage ? undefined : controls}><a {...linkProps("/delivery")}>Delivery</a><Sep />{g.project.client && <><a {...linkProps(`/delivery?area=clients&client=${g.project.client._id}`)}>{g.project.client.name}</a><Sep /></>}<span className="here">{g.project.label}</span></TopBar>

@@ -210,6 +210,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "delivery.setLink": { linkId: ids.deliveryLinkId, on: true }, "delivery.shared": { token: "nope-nope-nope-nope" },
     // C-095 to C-099 (Dec 22): moving files, the page's look, the business's own links, comments through them, uploads and pictures
     "delivery.cuts": { videoIds: [ids.videoId] },
+    "delivery.addClient": { clientId: ids.clientRecId }, "delivery.dropClient": { clientId: ids.clientRecId }, "delivery.addProject": { name: "X", clientId: ids.clientRecId },
     "delivery.moveAssets": { assetIds: [ids.deliveryAssetId], to: ids.deliveryItemId }, "delivery.setLook": { deliveryId: ids.deliveryId, title: "Launch" },
     "deliveryLinks.list": { deliveryId: ids.deliveryId }, "deliveryLinks.create": { deliveryId: ids.deliveryId }, "deliveryLinks.update": { linkId: ids.deliveryPageLinkId, downloads: false }, "deliveryLinks.remove": { linkId: ids.deliveryPageLinkId },
     "deliveryLinks.allComments": { deliveryId: ids.deliveryId }, "deliveryLinks.reply": { linkId: ids.deliveryPageLinkId, assetId: ids.deliveryAssetId, text: "Thanks" }, "deliveryLinks.removeComment": { commentId: ids.deliveryCommentId },

@@ -566,6 +566,7 @@ export default defineSchema({
     fromProjects: v.optional(v.boolean()),
     rounds: v.optional(v.number()),          // Phase 2: rounds per video for this client's projects (missing: the business's)
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
+    onDelivery: v.optional(v.number()),      // Dec 22 (Heston): added to Delivery's menu by hand, so it shows there before it has a project
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)

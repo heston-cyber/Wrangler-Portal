@@ -665,6 +665,8 @@ for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", 
 // C-095 to C-099 (Dec 22): the page's look, moving files, the business's links and the comments on them, uploads and pictures.
 for (const f of ["delivery.moveAssets", "delivery.setLook", "deliveryLinks.list", "deliveryLinks.create", "deliveryLinks.update", "deliveryLinks.remove", "deliveryLinks.allComments", "deliveryLinks.reply", "deliveryLinks.removeComment",
   "deliveryMedia.start", "deliveryMedia.finishDirect", "deliveryMedia.finishPortal", "deliveryMedia.pictureUrl", "deliveryMedia.setPicture"]) TEAM.producer[f] = PROJECTS;
+// Dec 22: adding clients and projects from Delivery's menu needs the Projects and Clients switches both (deliveryPage.test.ts).
+for (const f of ["addClient", "dropClient", "addProject"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
 // Which cuts are in Delivery, for Review's own pages: an Editor only for the projects they're assigned to (deliveryPage.test.ts).
 for (const r of ["producer", "editor"] as const) TEAM[r]["delivery.cuts"] = REVIEW;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;

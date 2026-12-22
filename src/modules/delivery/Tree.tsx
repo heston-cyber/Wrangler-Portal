@@ -11,15 +11,16 @@ import { drag, type Dragged } from "./Gallery";
 
 export type Area = "clients" | "projects" | "oneoffs";
 export const AREAS: Array<[Area, string, IconName]> = [["clients", "Clients", "users"], ["projects", "Projects", "briefcase"], ["oneoffs", "One-offs", "star"]];
+export const NEW: Record<Area, string> = { clients: "New client", projects: "New project", oneoffs: "New one-off" };
 type Folder = { _id: string; parentId: string | null; title: string; files: number };
 export type TreeRow = { _id: string; projectId: string; project: string; client: { _id: string; name: string } | null; state: string; changed: boolean; folders: Folder[] };
 
 const read = (k: string): string[] => { try { const v = JSON.parse(localStorage.getItem(placeKey(k)) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 
-export function Tree({ rows, projectId, folder, area, onNew, menuFor, dropOn, dropFiles, onClose, onGo }: {
-  rows: TreeRow[] | undefined; projectId: string | null; folder: string | null; area: Area | null;
-  onNew: (a: Area) => void;
-  menuFor: (r: TreeRow, f: Folder | null) => React.ReactNode;
+export function Tree({ rows, added, canAddClients, projectId, folder, area, onNew, onProject, menuFor, clientMenu, dropOn, dropFiles, onClose, onGo }: {
+  rows: TreeRow[] | undefined; /** clients added by hand: they show before they have a project here */ added: Array<{ _id: string; name: string }>; projectId: string | null; folder: string | null; area: Area | null;
+  canAddClients: boolean; onNew: (a: Area) => void; onProject: (c: { _id: string; name: string }) => void;
+  menuFor: (r: TreeRow, f: Folder | null) => React.ReactNode; clientMenu: (c: { _id: string; name: string }, empty: boolean) => React.ReactNode;
   dropOn: (r: TreeRow, folder: string | null, d: Dragged) => void; dropFiles: (r: TreeRow, folder: string, files: File[]) => void;
   onClose: () => void; onGo?: () => void;
 }) {
@@ -40,9 +41,11 @@ export function Tree({ rows, projectId, folder, area, onNew, menuFor, dropOn, dr
     });
   }, [cur?.projectId, folder]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { if (area && !projectId) setOpen((s) => (s.has(area) ? s : new Set(s).add(area))); }, [area, projectId]);
+
   const find = q.trim().toLowerCase();
   const list = useMemo(() => [...(rows ?? [])].sort((a, b) => a.project.localeCompare(b.project, undefined, { numeric: true })).filter((r) => !find || r.project.toLowerCase().includes(find) || r.client?.name.toLowerCase().includes(find) || r.folders.some((f) => f.title.toLowerCase().includes(find))), [rows, find]);
-  const clients = [...new Map(list.filter((r) => r.client).map((r) => [r.client!._id, r.client!.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const clients = [...new Map([...added.filter((c) => !find || c.name.toLowerCase().includes(find)), ...list.flatMap((r) => (r.client ? [r.client] : []))].map((c) => [c._id, c.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const isOpen = (k: string) => !!find || open.has(k);
 
   const line = ({ k, depth, icon, name, to, on, kids, note, more, drop }: { k: string; depth: number; icon: IconName; name: string; to: string; on: boolean; kids: boolean; note?: React.ReactNode; more?: React.ReactNode; drop?: { on: (d: Dragged) => void; files?: (f: File[]) => void } }) => (
@@ -79,14 +82,14 @@ export function Tree({ rows, projectId, folder, area, onNew, menuFor, dropOn, dr
         <div className={`tr top${area === a && !projectId ? " on" : ""}`} role="treeitem" aria-expanded={isOpen(a)} aria-selected={area === a && !projectId}>
           <button type="button" className="tw" aria-label={isOpen(a) ? `Close ${label}` : `Open ${label}`} onClick={() => set(a, !open.has(a))}><Icon name={isOpen(a) ? "chevron-down" : "chevron-right"} size={14} /></button>
           <a {...linkProps(`/delivery?area=${a}`)} onClick={(e) => { e.preventDefault(); set(a, true); navigate(`/delivery?area=${a}`); onGo?.(); }}><Icon name={icon} size={16} /><span>{label}</span><small>{a === "clients" ? clients.length || "" : rowsOf.length || ""}</small></a>
-          <button type="button" className="mo" aria-label={a === "oneoffs" ? "New one-off" : "New delivery"} title={a === "oneoffs" ? "New one-off" : "New delivery"} onClick={() => onNew(a)}><Icon name="plus" size={14} /></button>
+          {(a !== "clients" || canAddClients) && <button type="button" className="mo" aria-label={NEW[a]} title={NEW[a]} onClick={() => { set(a, true); onNew(a); }}><Icon name="plus" size={14} /></button>}
         </div>
         {isOpen(a) && (a === "clients" ? clients.map(([id, name]) => {
-          const k = `c:${id}`;
-          return <div key={id} role="none">{line({ k, depth: 1, icon: "building", name, to: `/delivery?area=clients&client=${id}`, on: area === "clients" && !projectId && new URLSearchParams(location.search).get("client") === id, kids: true })}
-            {isOpen(k) && list.filter((r) => r.client?._id === id).map((r) => project(r, 2, "c"))}</div>;
+          const k = `c:${id}`, its = list.filter((r) => r.client?._id === id), empty = !(rows ?? []).some((r) => r.client?._id === id);
+          return <div key={id} role="none">{line({ k, depth: 1, icon: "building", name, to: `/delivery?area=clients&client=${id}`, on: area === "clients" && !projectId && new URLSearchParams(location.search).get("client") === id, kids: true, more: clientMenu({ _id: id, name }, empty) })}
+            {isOpen(k) && (empty ? <button type="button" className="addone" onClick={() => onProject({ _id: id, name })}><Icon name="plus" size={14} />Add a project</button> : its.map((r) => project(r, 2, "c")))}</div>;
         }) : rowsOf.map((r) => project(r, 1, a)))}
-        {isOpen(a) && !rowsOf.length && rows && <p className="none">{find ? "Nothing matches." : a === "oneoffs" ? "Projects with no client show here." : "Nothing delivered yet."}</p>}
+        {isOpen(a) && !(a === "clients" ? clients : rowsOf).length && rows && <p className="none">{find ? "Nothing matches." : a === "oneoffs" ? "Projects with no client show here." : a === "clients" ? "No clients here yet." : "No projects here yet."}</p>}
       </div>
     );
   };

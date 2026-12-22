@@ -7,45 +7,102 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { DateInput } from "../../ui/pickers";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, MenuItem, useConfirm } from "../../ui/kit";
-import { Button, IconButton, Segmented, StatusChip, Toggle } from "../../ui/wp";
+import { Button, IconButton, Segmented, SkeletonRows, StatusChip, Toggle } from "../../ui/wp";
 import { errLine } from "../../ui/hold";
 import { ago } from "../../lib/format";
 import { linkProps } from "../../lib/router";
 import { AskName, DownloadsCard, type Data } from "./dialogs";
-import { copyText, linkUrl, longDay, plural, usd, type GFolder, type Mark } from "./model";
+import { copyText, linkUrl, longDay, pathOf, plural, usd, type GFolder, type Mark } from "./model";
 
 type D = NonNullable<Data["delivery"]>;
 type LinkRow = NonNullable<ReturnType<typeof useLinks>>[number];
 type Change = Omit<Parameters<ReturnType<typeof useMutation<typeof api.deliveryLinks.update>>>[0], "linkId">;
 export const useLinks = (deliveryId: string) => useQuery(api.deliveryLinks.list, { deliveryId });
 
-export function Panel({ g, d, here, show, onClose, onDialog }: { g: Data; d: D; here: GFolder | null; show: (t: string) => void; onClose: () => void; onDialog: (k: "publish" | "renew" | "term") => void }) {
-  const [tab, setTab] = useState<"share" | "about">("share");
+export function Panel({ g, d, here, items, go, show, onClose, onDialog }: { g: Data; d: D; here: GFolder | null; items: GFolder[]; /** opens a folder (null: the whole page) */ go: (folder: string | null) => void; show: (t: string) => void; onClose: () => void; onDialog: (k: "publish" | "renew" | "term") => void }) {
+  const [tab, setTab] = useState<"share" | "links" | "about">("share");
+  const [picked, setPicked] = useState<string | null>(null); // the link the Share tab is on
   return (
     <aside className="dv-panel" aria-label="Sharing and settings">
-      <div className="ph"><Segmented label="Panel" value={tab} onChange={setTab} items={[{ key: "share", label: "Share" }, { key: "about", label: "Details" }]} /><span className="sp" /><IconButton icon="close" label="Close this panel" iconSize={16} className="sm" bare onClick={onClose} /></div>
-      {tab === "share" ? <Share key={here?._id ?? "all"} d={d} here={here} show={show} onDialog={onDialog} /> : <About g={g} d={d} onDialog={onDialog} />}
+      <div className="ph"><Segmented label="Panel" value={tab} onChange={setTab} items={[{ key: "share", label: "Share" }, { key: "links", label: "Links" }, { key: "about", label: "Details" }]} /><span className="sp" /><IconButton icon="close" label="Close this panel" iconSize={16} className="sm" bare onClick={onClose} /></div>
+      {tab === "share" ? <Share key={here?._id ?? "all"} d={d} here={here} picked={picked} setPicked={setPicked} show={show} onDialog={onDialog} />
+        : tab === "links" ? <Links d={d} here={here} items={items} show={show} onEdit={(l) => { setPicked(l._id); setTab("share"); if ((l.itemId ?? null) !== (here?._id ?? null)) go(l.itemId ?? null); }} />
+        : <About g={g} d={d} onDialog={onDialog} />}
     </aside>
   );
 }
 
-function Share({ d, here, show, onDialog }: { d: D; here: GFolder | null; show: (t: string) => void; onDialog: (k: "publish") => void }) {
+const DELETE = { title: "Delete this link?", body: "Its address stops working for good, and the comments left through it go too. To close it for a while, turn it off instead." };
+const openedText = (l: LinkRow) => (l.opens ? `Opened ${plural(l.opens, "time")}${l.openedAt ? `, last ${ago(l.openedAt)}` : ""}` : "Not opened yet");
+
+/** Every link to this delivery (Heston, Dec 22: "a little link manager tab"): the whole page's and each folder's, the ones
+ *  that are on first. One that's off stays here, to turn on again. */
+function Links({ d, here, items, show, onEdit }: { d: D; here: GFolder | null; items: GFolder[]; show: (t: string) => void; onEdit: (l: LinkRow) => void }) {
+  const all = useLinks(d._id);
+  const create = useMutation(api.deliveryLinks.create), update = useMutation(api.deliveryLinks.update), remove = useMutation(api.deliveryLinks.remove);
+  const [ask, askNode] = useConfirm();
+  const [naming, setNaming] = useState<null | "new" | LinkRow>(null);
+  const failed = (e: unknown) => show(errLine(e));
+  const opens = (l: LinkRow) => (l.itemId ? pathOf(items, l.itemId).map((x) => x.title).join(" › ") || "A removed folder" : "The whole page");
+  const over = (l: LinkRow) => !!l.expiresAt && l.expiresAt < Date.now();
+  const gone = (l: LinkRow) => !!l.itemId && !items.some((i) => i._id === l.itemId); // its folder was removed: it can only be deleted
+  const works = (l: LinkRow) => l.on && !over(l) && !gone(l);
+  const rows = [...(all ?? [])].sort((a, b) => Number(works(b)) - Number(works(a)) || b.createdAt - a.createdAt);
+  const on = rows.filter(works).length;
+  const copy = async (l: LinkRow) => show((await copyText(linkUrl(l.token))) ? "Link copied." : linkUrl(l.token));
+  const del = async (l: LinkRow) => { if (await ask({ ...DELETE, yes: "Delete" })) void remove({ linkId: l._id }).then(() => show("Link deleted."), failed); };
+  const card = (l: LinkRow) => {
+    const name = l.name ?? opens(l), end = l.expiresAt ? longDay(dayOf(l.expiresAt)) : null;
+    return (
+      <li key={l._id} className={works(l) ? undefined : "off"}>
+        <div className="row strong"><span className="l" title={name}>{name}</span><Toggle label={`${name}: link on`} checked={l.on && !gone(l)} disabled={gone(l)} onChange={(v) => void update({ linkId: l._id, on: v }).then(() => show(v ? "Link on." : "Link off. Its address stays the same."), failed)} /></div>
+        <p className="what">{[gone(l) ? "Its folder was removed, so it can't be turned on again" : l.name ? `Opens ${l.itemId ? opens(l) : "the whole page"}` : null, openedText(l)].filter(Boolean).join(" · ")}</p>
+        <p className="what tags">{!l.on ? <span>Off</span> : null}{l.password && <span><Icon name="lock" size={14} />Password</span>}{end && <span className={over(l) ? "bad" : undefined}>{over(l) ? "Ended" : "Ends"} {end}</span>}<span>{l.downloads ? "Downloads on" : "View only"}</span></p>
+        <div className="acts">
+          <Button size="sm" variant="ghost" icon="link" disabled={!works(l)} onClick={() => void copy(l)}>Copy</Button>
+          <Button size="sm" variant="ghost" icon="edit" disabled={gone(l)} onClick={() => onEdit(l)}>Edit</Button>
+          <Button size="sm" variant="ghost" icon="trash" onClick={() => void del(l)}>Delete</Button>
+          <span className="sp" />
+          <Menu align="end" label={name} trigger={(p) => <button type="button" className="icon-btn sm bare" aria-label={`More about ${name}`} {...p}><Icon name="more" size={16} /></button>}>
+            <MenuItem icon={<Icon name="external" size={16} />} disabled={!works(l)} onSelect={() => window.open(linkUrl(l.token), "_blank", "noopener")}>Open its page</MenuItem>
+            <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setNaming(l)}>{l.name ? "Rename…" : "Name it…"}</MenuItem>
+          </Menu>
+        </div>
+      </li>
+    );
+  };
+  return (
+    <>
+      <div className="pb">
+        {all === undefined ? <section><SkeletonRows n={3} /></section>
+          : !rows.length ? <section><h3>No links yet</h3><p className="what">Make one for the whole page, or open a folder and make one for just that folder.</p></section>
+          : <><p className="count">{on ? `${plural(on, "link")} on` : "No links on"}{rows.length > on ? `, ${rows.length - on} off or ended` : ""}</p><ul className="dv-links">{rows.map(card)}</ul></>}
+      </div>
+      <div className="pf one"><Button size="sm" icon="plus" disabled={all === undefined} onClick={() => setNaming("new")}>{here ? `New link to ${here.title}` : "New link to the whole page"}</Button></div>
+      {naming && <AskName title={naming === "new" ? "New link" : "Name this link"} body={naming === "new" ? "Name it for who it's for. It starts on, with downloads on and no password. Only you see the name." : "Only you see the name."} label="Name" start={naming === "new" ? "" : naming.name ?? ""} yes={naming === "new" ? "Make it" : "Save"} onClose={() => setNaming(null)}
+        save={async (name) => { if (naming === "new") await create({ deliveryId: d._id, name, ...(here ? { itemId: here._id as Id<"deliveryItems"> } : {}) }); else await update({ linkId: naming._id, name }); }} />}
+      {askNode}
+    </>
+  );
+}
+
+function Share({ d, here, picked: pickedId, setPicked, show, onDialog }: { d: D; here: GFolder | null; picked: string | null; setPicked: (id: string) => void; show: (t: string) => void; onDialog: (k: "publish") => void }) {
   const all = useLinks(d._id);
   const create = useMutation(api.deliveryLinks.create), update = useMutation(api.deliveryLinks.update), remove = useMutation(api.deliveryLinks.remove);
   const setLook = useMutation(api.delivery.setLook);
   const [ask, askNode] = useConfirm();
-  const [pickedId, setPicked] = useState<string | null>(null);
   const [naming, setNaming] = useState<null | "new" | "rename">(null);
   const [busy, setBusy] = useState(false);
   const mine = (all ?? []).filter((l) => (l.itemId ?? null) === (here?._id ?? null));
   const l = mine.find((x) => x._id === pickedId) ?? mine.find((x) => x.on) ?? mine[0] ?? null;
-  const save = (c: Change) => { if (l) void update({ linkId: l._id, ...c }).catch((e) => show(errLine(e))); };
+  // A change keeps the panel on the link it was made to: turned off, it would otherwise give way to another one that's on.
+  const save = (c: Change) => { if (!l) return; setPicked(l._id); void update({ linkId: l._id, ...c }).catch((e) => show(errLine(e))); };
   const make = async (name?: string) => { const r = await create({ deliveryId: d._id, ...(here ? { itemId: here._id as Id<"deliveryItems"> } : {}), ...(name ? { name } : {}) }); setPicked(r.linkId); return r; };
   const flip = async (on: boolean) => { if (l) { save({ on }); return; } if (busy) return; setBusy(true); try { await make(); } catch (e) { show(errLine(e)); } setBusy(false); };
   const copy = async () => { if (l) show((await copyText(linkUrl(l.token))) ? "Link copied." : linkUrl(l.token)); };
   const live = !!l?.on, over = !!l?.expiresAt && l.expiresAt < Date.now();
   const look = (c: Omit<Parameters<typeof setLook>[0], "deliveryId">) => void setLook({ deliveryId: d._id, ...c }).catch((e) => show(errLine(e)));
-  const may = (k: "downloads" | "comments" | "details" | "versions", icon: IconName, label: string) => <Row icon={icon} label={label}><Toggle label={label} checked={!!l?.[k]} disabled={!live} onChange={(on) => save({ [k]: on })} /></Row>;
+  const may = (k: "downloads" | "comments" | "details" | "versions", icon: IconName, label: string) => <Row icon={icon} label={label}><Toggle label={label} checked={!!l?.[k]} disabled={!l} onChange={(on) => save({ [k]: on })} /></Row>;
   return (
     <>
       <div className="pb">
@@ -58,16 +115,16 @@ function Share({ d, here, show, onDialog }: { d: D; here: GFolder | null; show: 
           <p className="what">{here ? <>Shows only <b>{here.title}</b> and what's inside it.</> : "Shows everything on this page."}</p>
           <div className={`url${live ? "" : " off"}`}><span>{l && live ? linkUrl(l.token).replace(/^https?:\/\//, "") : "Turn on to see the link"}</span><button type="button" disabled={!live} aria-label="Copy the link" onClick={() => void copy()}><Icon name="copy" size={16} /></button></div>
           {l && <div className="which">
-            {mine.length > 1 ? <select className="input sm" value={l._id} onChange={(e) => setPicked(e.target.value)} aria-label="Which link">{mine.map((x, i) => <option key={x._id} value={x._id}>{x.name ?? `Link ${i + 1}`}{x.on ? "" : " (off)"}</option>)}</select> : <span>{l.opens ? `Opened ${plural(l.opens, "time")}${l.openedAt ? `, last ${ago(l.openedAt)}` : ""}` : "Not opened yet"}</span>}
+            {mine.length > 1 ? <select className="input sm" value={l._id} onChange={(e) => setPicked(e.target.value)} aria-label="Which link">{mine.map((x, i) => <option key={x._id} value={x._id}>{x.name ?? `Link ${i + 1}`}{x.on ? "" : " (off)"}</option>)}</select> : <span>{openedText(l)}</span>}
             <Menu align="end" label="This link" trigger={(p) => <button type="button" className="icon-btn sm bare" aria-label="More about this link" {...p}><Icon name="more" size={16} /></button>}>
               <MenuItem icon={<Icon name="plus" size={16} />} onSelect={() => setNaming("new")}>Another link…</MenuItem>
               <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setNaming("rename")}>Name this link…</MenuItem>
-              <MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={async () => { if (await ask({ title: "Delete this link?", body: "It stops working for good, and the comments left through it go too. To close it for a while, turn it off instead." })) void remove({ linkId: l._id }).then(() => show("Link deleted."), (e) => show(errLine(e))); }}>Delete this link…</MenuItem>
+              <MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={async () => { if (await ask({ ...DELETE, yes: "Delete" })) void remove({ linkId: l._id }).then(() => show("Link deleted."), (e) => show(errLine(e))); }}>Delete this link…</MenuItem>
             </Menu>
           </div>}
-          {l && mine.length > 1 && <p className="what">{l.opens ? `Opened ${plural(l.opens, "time")}${l.openedAt ? `, last ${ago(l.openedAt)}` : ""}.` : "Not opened yet."}</p>}
+          {l && mine.length > 1 && <p className="what">{openedText(l)}.</p>}
         </section>
-        <section aria-disabled={!live}>
+        <section aria-disabled={!l}>
           <h3>Allow users to</h3>
           {may("downloads", "download", "Download files")}
           {may("comments", "note", "Comment")}
@@ -81,11 +138,11 @@ function Share({ d, here, show, onDialog }: { d: D; here: GFolder | null; show: 
           <Pick label="Display" value={d.page.display} items={[["grid", "Grid"], ["list", "List"]]} on={(v) => look({ display: v })} />
           <Pick label="Card size" value={d.page.size} items={[["s", "Small"], ["m", "Medium"], ["l", "Large"]]} on={(v) => look({ size: v })} />
         </section>
-        <section aria-disabled={!live}>
+        <section aria-disabled={!l}>
           <h3>Security</h3>
-          <Ends key={`e${l?._id}`} l={l} live={live} save={save} />
-          <Password key={`p${l?._id}`} l={l} live={live} set={(passcode) => update({ linkId: l!._id, passcode })} show={show} />
-          <Marks key={`w${l?._id}`} l={l} live={live} save={save} />
+          <Ends key={`e${l?._id}`} l={l} live={!!l} save={save} />
+          <Password key={`p${l?._id}`} l={l} live={!!l} set={(passcode) => { setPicked(l!._id); return update({ linkId: l!._id, passcode }); }} show={show} />
+          <Marks key={`w${l?._id}`} l={l} live={!!l} save={save} />
         </section>
       </div>
       <div className="pf">
