@@ -88,3 +88,4 @@
 .mk-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; } .mk-facts div { padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: var(--radius-card); } .mk-facts dd { margin: 0; font: 600 20px/28px var(--font-body); } .mk-facts dt { font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
 .mk-choices.short { max-height: min(260px, 34vh); } .mk-pick { padding: 8px 4px; border-bottom: 1px solid var(--border-hairline); }
 @media (max-width: 899px) { .mk-facts { grid-template-columns: 1fr 1fr; } .mk-row.plain { grid-template-columns: minmax(0, 1fr) auto; } .mk-row.plain > .end { grid-column: auto; } .mk-mail iframe { height: 56vh; } }
+.mk-say { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

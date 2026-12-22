@@ -11,20 +11,25 @@ import { okEmail } from "./lib/contacts";
 import { randomToken } from "./lib/hash";
 import { esc } from "./lib/mail";
 import { cleanTags } from "./lib/noteBody";
-import { marketing, oneLine, type Ctx } from "./lib/mkt";
+import { find, marketing, oneLine, type Ctx } from "./lib/mkt";
 import { requireAll } from "./lib/access";
 import { page } from "./emails";
 
-export const MAX_PEOPLE = 5000, SHOWN = 200, ADD_MAX = 500;
+export const MAX_PEOPLE = 2000, KEPT = 5000, SHOWN = 200, ADD_MAX = 500;
 type Contact = Doc<"mktContacts">;
 const tagsArg = v.optional(v.array(v.string()));
 
-/** Everyone kept here (removed people too: their choice still counts). At most MAX_PEOPLE, so one read is enough. */
-const everyone = (ctx: Ctx, biz: Id<"businesses">) => ctx.db.query("mktContacts").withIndex("by_business", (q) => q.eq("businessId", biz)).take(MAX_PEOPLE);
+/** Everyone kept here (removed people too: their choice still counts). At most KEPT, so one read is enough. */
+const everyone = (ctx: Ctx, biz: Id<"businesses">) => ctx.db.query("mktContacts").withIndex("by_business", (q) => q.eq("businessId", biz)).take(KEPT);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** May this person get an email for these tags (none: everyone)? */
 export const reaches = (c: Contact, tags: string[] | undefined) => c.status === "on" && !c.removedAt && (!tags?.length || !!c.tags?.some((t) => tags.some((x) => same(x, t))));
-export const reachOf = async (ctx: Ctx, biz: Id<"businesses">, tags: string[] | undefined) => (await everyone(ctx, biz)).filter((c) => reaches(c, tags)).length;
+/** Who an email for these tags goes to. `leaveOut`: earlier emails whose people already got this one's words. */
+export async function whoGets(ctx: Ctx, biz: Id<"businesses">, tags: string[] | undefined, leaveOut?: Id<"mktBlasts">[]): Promise<Contact[]> {
+  const got = new Set<string>();
+  for (const id of leaveOut ?? []) for (const s of await ctx.db.query("mktBlastSends").withIndex("by_blast", (q) => q.eq("blastId", id)).take(MAX_PEOPLE)) if (s.state !== "queued" && s.state !== "skipped") got.add(s.contactId);
+  return (await everyone(ctx, biz)).filter((c) => reaches(c, tags) && !got.has(c._id));
+}
 
 export const list = query({
   args: { text: v.optional(v.string()), tag: v.optional(v.string()), show: v.optional(v.union(v.literal("on"), v.literal("off"))) },
@@ -43,10 +48,13 @@ export const list = query({
   },
 });
 
-/** How many people an email for these tags would reach right now. */
+/** How many people an email for these tags would reach right now (`blastId`: less those a copy leaves out). */
 export const reach = query({
-  args: { tags: v.array(v.string()) },
-  handler: async (ctx, a) => { const { biz } = await marketing(ctx); return await reachOf(ctx, biz, a.tags.slice(0, 50)); },
+  args: { tags: v.array(v.string()), blastId: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const { biz } = await marketing(ctx), x = a.blastId ? await find(ctx, "mktBlasts", a.blastId) : null;
+    return (await whoGets(ctx, biz, a.tags.slice(0, 50), x?.leaveOut)).length;
+  },
 });
 
 /** People on the business's client records, to pick from. Being a client isn't a yes, so none is picked to start. */
@@ -57,7 +65,7 @@ export const fromClients = query({
     await requireAll(ctx, "clients");
     const have = new Set((await everyone(ctx, biz)).filter((c) => !c.removedAt || c.status !== "on").map((c) => c.email));
     const names = new Map<string, string>(), out = new Map<string, { email: string; name: string; client: string }>();
-    for (const p of await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", biz)).take(MAX_PEOPLE)) {
+    for (const p of await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", biz)).take(KEPT)) {
       const email = p.email.trim().toLowerCase();
       if (p.removedAt || have.has(email) || out.has(email) || !okEmail(email)) continue;
       if (!names.has(p.clientId)) names.set(p.clientId, (await ctx.db.get(p.clientId))?.name ?? "");
@@ -76,7 +84,8 @@ export const add = mutation({
     if (!a.sure || !how) throw new ConvexError("Say how these people asked to hear from you first.");
     if (a.people.length > ADD_MAX) throw new ConvexError(`Add up to ${ADD_MAX} people at a time.`);
     const tags = cleanTags((a.tags ?? []).slice(0, 50)), now = Date.now(), out = { added: 0, already: 0, off: 0, bad: 0 };
-    let room = MAX_PEOPLE - (await everyone(ctx, biz)).length;
+    const kept = await everyone(ctx, biz);
+    let room = Math.min(MAX_PEOPLE - kept.filter((c) => c.status === "on" && !c.removedAt).length, KEPT - kept.length);
     for (const p of a.people) {
       const email = p.email.trim().toLowerCase(), name = oneLine(p.name, 100);
       if (!okEmail(email)) { out.bad++; continue; }
@@ -89,11 +98,9 @@ export const add = mutation({
         if (all.length !== (was.tags ?? []).length || (!was.name && name)) await ctx.db.patch(was._id, { tags: all.length ? all : undefined, ...(!was.name && name ? { name } : {}) });
         continue;
       }
+      if (room-- <= 0) throw new ConvexError(`That would be more than ${MAX_PEOPLE.toLocaleString("en-US")} people. Nobody in this group was added.`);
       if (was) await ctx.db.patch(was._id, { removedAt: undefined, name: name || undefined, tags: tags.length ? tags : undefined, how, consentAt: now });
-      else {
-        if (room-- <= 0) throw new ConvexError(`That would be more than ${MAX_PEOPLE.toLocaleString("en-US")} people. Nobody in this group was added.`);
-        await ctx.db.insert("mktContacts", { email, ...(name ? { name } : {}), ...(tags.length ? { tags } : {}), status: "on", how, consentAt: now, key: randomToken(24), createdAt: now });
-      }
+      else await ctx.db.insert("mktContacts", { email, ...(name ? { name } : {}), ...(tags.length ? { tags } : {}), status: "on", how, consentAt: now, key: randomToken(24), createdAt: now });
       out.added++;
     }
     if (out.added) await audit(ctx, { kind: "settings", text: `added ${out.added} ${out.added === 1 ? "person" : "people"} to the email list (${how})`, where: "Marketing › Threads" });

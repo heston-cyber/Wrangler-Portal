@@ -6,6 +6,8 @@
 //   TH5 one bad address doesn't hold up the rest; a used-up plan stops it and says so
 //   TH6 the unsubscribe link: a button first, then done, undo, and never for a bounced address
 //   TH7 what came back: only when signed; bounces and complaints turn people off; a bad list stops itself
+//   TH9 (the review, Dec 22) who gets it is fixed at Send; a send never says sent when it wasn't; a copy leaves out
+//       whoever got the first one; a send that went quiet starts again
 //   TH8 the preview emails only the allowed addresses; another business reaches nothing
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -61,8 +63,9 @@ const row = (w: W, id: string) => w.t.run(async (ctx) => (await ctx.db.get(id as
 const sends = (w: W) => w.t.run(async (ctx) => ctx.db.query("mktBlastSends").collect());
 const contact = (w: W, email: string) => w.t.run(async (ctx) => (await ctx.db.query("mktContacts").collect()).find((c) => c.email === email)!);
 const send = (w: W, id: string, count: number, rev = 2) => w.heston.mutation(api.mktThreads.send, { blastId: id, rev, count });
-const step = (w: W, id: string) => w.t.action(internal.mktThreads.step, { asBusiness: w.A, blastId: id } as never);
+const step = async (w: W, id: string) => w.t.action(internal.mktThreads.step, { asBusiness: w.A, blastId: id, beat: (await row(w, id)).beat } as never);
 const run = async (w: W) => { await w.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(61_000)); };
+const patch = (w: W, id: string, f: (x: Awaited<ReturnType<typeof row>>) => Record<string, unknown>) => w.t.run(async (ctx) => { const x = (await ctx.db.get(id as Id<"mktBlasts">))!; await ctx.db.patch(x._id, f(x)); });
 async function teamUser(w: W) {
   const sub = await w.t.run(async (ctx) => {
     const u = await ctx.db.insert("users", { email: "mia@x.example", name: "Mia", role: "team", emailVerificationTime: 0 });
@@ -143,7 +146,7 @@ describe("Threads", () => {
     await expect(send(w, id, 2)).rejects.toThrow(/would now go to 3 people/);
     await expect(send(w, id, 3, 1)).rejects.toThrow(/changed somewhere else/);
     for (const off of ["BLAST_RESEND_API_KEY", "BLAST_FROM_DOMAIN", "BLAST_WEBHOOK_SECRET"]) { vi.stubEnv(off, ""); await expect(send(w, id, 3)).rejects.toThrow(/isn't set up/); env(true); }
-    vi.stubEnv("BLAST_RESEND_API_KEY", "re_main"); await expect(send(w, id, 3)).rejects.toThrow(/isn't set up/); env(true); // never the portal's own key
+    for (const [k, x] of [["BLAST_RESEND_API_KEY", "re_main"], ["BLAST_RESEND_API_KEY", "re_main\n"], ["BLAST_FROM_DOMAIN", "wranglerportal.com"]] as const) { vi.stubEnv(k, x); await expect(send(w, id, 3)).rejects.toThrow(/isn't set up/); env(true); } // never the portal's own key or domain
     await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { address: undefined }); });
     await expect(send(w, id, 3)).rejects.toThrow(/postal address/);
     await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { address: "1 Main St" }); });
@@ -179,7 +182,7 @@ describe("Threads", () => {
     expect(to).toHaveLength(229); expect(new Set(to).size).toBe(229);
     expect(to).not.toContain("p229@list.example"); expect(to).not.toContain("late@list.example");
     expect(await row(w, id)).toMatchObject({ status: "sent", counts: { sent: 229, failed: 0 } });
-    expect((await sends(w)).every((x) => x.state === "sent")).toBe(true);
+    expect((await sends(w)).filter((x) => x.state !== "sent").map((x) => [x.email, x.state])).toEqual([["p229@list.example", "skipped"]]);
     expect(s.asked.every((r) => r.mails.length <= 100)).toBe(true);
   });
 
@@ -273,5 +276,85 @@ describe("Threads", () => {
     await other.mutation(api.mktPeople.add, { people: [{ email: "p0@list.example", name: "" }], how: "Asked", sure: true });
     await w.t.mutation(internal.mktPeople.choose, { key: c.key, on: false });
     expect(await other.query(api.mktPeople.reach, { tags: [] })).toBe(1);
+  });
+
+  test("TH9 who gets it is fixed at Send, the first group goes ahead, and a bad list can't be carried on by hand", async () => {
+    const w = await world(), s = service();
+    await add(w, people(250)); await add(w, people(150), { tags: ["VIP"] });
+    const id = await blast(w, { tags: ["VIP"] }), other = await blast(w);
+    await send(w, id, 150); await step(w, id);
+    expect(s.inbox).toHaveLength(100); expect((await w.heston.query(api.mktThreads.get, { blastId: id }))!.nextAt).toBeGreaterThan(Date.now() + 9 * 60_000);
+    await w.heston.mutation(api.mktThreads.stop, { blastId: id });
+    await add(w, people(250), { tags: ["VIP"] }); // 100 more get the tag after Send
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: id });
+    await expect(send(w, other, 250)).rejects.toThrow(/still going out/);
+    await run(w);
+    expect(s.inbox).toHaveLength(150); expect(await row(w, id)).toMatchObject({ status: "sent", counts: { total: 150, sent: 150 } });
+    // Stopped by hand, then the bounces arrive: it can't carry on.
+    vi.advanceTimersByTime(86_400_000);
+    await send(w, other, 250); await step(w, other); await w.heston.mutation(api.mktThreads.stop, { blastId: other });
+    for (const x of (await sends(w)).filter((x) => x.blastId === other && x.state === "sent").slice(0, 6)) await back(w, "email.bounced", x._id);
+    expect(await row(w, other)).toMatchObject({ status: "stopped", halted: true });
+    await expect(w.heston.mutation(api.mktThreads.carryOn, { blastId: other })).rejects.toThrow(/Clean the list/);
+    // A copy of it is for the people who didn't get it, unless they're put back.
+    const copy = await w.heston.mutation(api.mktThreads.create, { copyOf: other });
+    expect(await w.heston.query(api.mktPeople.reach, { tags: [], blastId: copy })).toBe(150);
+    const again = await w.heston.mutation(api.mktThreads.create, { copyOf: copy, subject: "Mine", body: doc(p("mine")) });
+    expect(await w.heston.query(api.mktThreads.get, { blastId: again })).toMatchObject({ subject: "Mine", leaveOut: true });
+    await w.heston.mutation(api.mktThreads.save, { blastId: again, rev: 1, subject: "Mine", preview: "", body: doc(p("mine")), button: null, tags: [], everyone: true });
+    expect(await w.heston.query(api.mktPeople.reach, { tags: [], blastId: again })).toBe(244);
+    await expect(send(w, copy, 244, 1)).rejects.toThrow(/would now go to 150/);
+    s.inbox.length = 0; await send(w, copy, 150, 1); await run(w);
+    expect(s.inbox).toHaveLength(150); expect(s.inbox.map((m) => m.to[0])).not.toContain("p50@list.example");
+  });
+
+  test("TH9b it never says sent when it wasn't: a used key, a refused sender, a refusal after a lost answer", async () => {
+    const w = await world();
+    await add(w, people(3));
+    // A key used before without a lost answer isn't proof that anything arrived.
+    service(() => ({ status: 409, body: { name: "invalid_idempotent_request" } }));
+    const a = await blast(w); await send(w, a, 3); await run(w);
+    expect(await row(w, a)).toMatchObject({ status: "stopped", counts: { sent: 0, failed: 0 } });
+    // The next Send of the same draft on another copy of the portal has its own keys.
+    const first = (await row(w, a)).once; let s = service();
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: a }); await run(w);
+    expect((await row(w, a)).once).not.toBe(first); expect(s.inbox).toHaveLength(3);
+    // Something wrong with every one of them: they stay unsent, and all get it once it's fixed.
+    for (const body of [{ name: "invalid_from_address" }, { name: "validation_error", message: "Invalid `reply_to` field." }, { name: "validation_error", message: "Something else" }]) {
+      s = service(() => ({ status: 422, body }));
+      const b = await blast(w); await send(w, b, 3); await run(w);
+      expect(await row(w, b)).toMatchObject({ status: "stopped", counts: { sent: 0, failed: 0 } });
+      s = service(); await w.heston.mutation(api.mktThreads.carryOn, { blastId: b }); await run(w);
+      expect(s.inbox).toHaveLength(3); expect(await row(w, b)).toMatchObject({ status: "sent", counts: { sent: 3 } });
+    }
+    // The first try arrived but its answer was lost; the second is refused. Nobody gets another.
+    s = service((_r, n) => (n === 1 ? { status: 200, lose: true } : { status: 400 }));
+    const c = await blast(w); await send(w, c, 3); await run(w);
+    expect(s.inbox).toHaveLength(3); expect(await row(w, c)).toMatchObject({ status: "sent", counts: { sent: 0, failed: 3 } });
+  });
+
+  test("TH9c a send that went quiet starts again, an old step does nothing, and the next day counts afresh", async () => {
+    const w = await world(), s = service();
+    await add(w, people(2));
+    const id = await blast(w); await send(w, id, 2);
+    await w.t.run(async (ctx) => { for (const j of await ctx.db.system.query("_scheduled_functions").collect()) if (j.name.includes("step")) await ctx.scheduler.cancel(j._id); });
+    await run(w);
+    expect(s.inbox).toHaveLength(2); expect((await row(w, id)).status).toBe("sent");
+    const b = await blast(w); await send(w, b, 2); const old = (await row(w, b)).beat;
+    await w.heston.mutation(api.mktThreads.stop, { blastId: b }); await w.heston.mutation(api.mktThreads.carryOn, { blastId: b });
+    await w.t.action(internal.mktThreads.step, { asBusiness: w.A, blastId: b, beat: old } as never); expect(s.inbox).toHaveLength(2);
+    await w.heston.mutation(api.mktThreads.stop, { blastId: b });
+    // Tomorrow, with the day nearly used up, the rest doesn't fit; the law's postal address is checked again too.
+    vi.advanceTimersByTime(86_400_000);
+    await w.t.run(async (ctx) => { const day = Math.floor(Date.now() / 86_400_000); await ctx.db.insert("rateLimits", { key: `blast:${w.A}:d${day}`, count: 1999, hour: day * 24 }); });
+    await expect(w.heston.mutation(api.mktThreads.carryOn, { blastId: b })).rejects.toThrow(/2,000 people a day/);
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { address: undefined }); });
+    await expect(w.heston.mutation(api.mktThreads.carryOn, { blastId: b })).rejects.toThrow(/postal address/);
+    // One lost answer on a group that was only ever told no is tried again, however long ago that was.
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { address: "1 Main St" }); for (const r of await ctx.db.query("rateLimits").collect()) await ctx.db.delete(r._id); });
+    await patch(w, b, () => ({ pending: { n: 1, at: Date.now() - 25 * 3_600_000, tries: 1, open: false } }));
+    const t = service((_r, n) => (n === 1 ? { status: 503 } : null));
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: b }); await run(w);
+    expect(t.inbox).toHaveLength(2); expect(await row(w, b)).toMatchObject({ status: "sent", counts: { sent: 2, failed: 0 } });
   });
 });

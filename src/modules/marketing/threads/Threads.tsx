@@ -76,7 +76,7 @@ function OpenBlast({ blastId, show }: { blastId: string; show: Show }) {
 // ---------- writing one ----------
 
 type Doc = Editor["state"]["doc"];
-type Words = { subject: string; preview: string; body: string | Doc; button: { label: string; url: string }; tags: string[] };
+type Words = { subject: string; preview: string; body: string | Doc; button: { label: string; url: string }; tags: string[]; everyone: boolean };
 const text = (b: Words["body"]) => (typeof b === "string" ? b : JSON.stringify(b.toJSON()));
 /** Only a whole address is saved; a half-typed one waits, and the field says so. */
 const buttonOf = (b: Words["button"]) => (looksLikeLink(b.url) ? b : null);
@@ -87,17 +87,17 @@ function Draft({ b, show }: { b: Full; show: Show }) {
   const [ask, confirmNode] = useConfirm();
   const ed = useRef<Editor | null>(null);
   const s = useAutosave<Words>({
-    id: b._id, value: { subject: b.subject, preview: b.preview, body: b.body, button: b.button ?? { label: "", url: "" }, tags: b.tags }, rev: b.rev,
-    save: (v, rev) => save({ blastId: b._id, rev, subject: v.subject, preview: v.preview, body: text(v.body), button: buttonOf(v.button), tags: v.tags }),
+    id: b._id, value: { subject: b.subject, preview: b.preview, body: b.body, button: b.button ?? { label: "", url: "" }, tags: b.tags, everyone: false }, rev: b.rev,
+    save: (v, rev) => save({ blastId: b._id, rev, subject: v.subject, preview: v.preview, body: text(v.body), button: buttonOf(v.button), tags: v.tags, ...(v.everyone ? { everyone: true } : {}) }),
     onSwap: (v) => { if (ed.current && !ed.current.isDestroyed) swapWords(ed.current, text(v.body)); },
-    asNew: (v) => create({ subject: `${v.subject.slice(0, 180) || "No subject"} (my version)`, preview: v.preview, body: text(v.body) }),
+    asNew: (v) => create({ copyOf: b._id, subject: `${v.subject.slice(0, 180) || "No subject"} (my version)`, preview: v.preview, body: text(v.body) }),
     called: (v) => v.subject, say: show,
   });
   const [first] = useState(() => text(s.latest().body)); // the editor reads its words once
   const [fresh, setFresh] = useState<Record<string, string | null>>({}), [open, setOpen] = useState<"look" | "send" | null>(null);
   const v = s.value, badLink = !!v.button.url.trim() && !looksLikeLink(v.button.url);
   const pictures = useMemo(() => new Map<string, string | null>([...Object.entries(fresh), ...b.files.map((f) => [f.id, f.url] as const)]), [fresh, b.files]);
-  const reach = useQuery(api.mktPeople.reach, { tags: v.tags });
+  const reach = useQuery(api.mktPeople.reach, { tags: v.tags, ...(b.leaveOut && !v.everyone ? { blastId: b._id } : {}) });
   const addFiles = async (files: File[], inline: boolean) => {
     if (!inline) { show("Emails can't carry files. Put it in a page or packet and link to it."); return; }
     if (up.busy) { show("One moment, the last picture is still uploading."); return; }
@@ -123,6 +123,7 @@ function Draft({ b, show }: { b: Full; show: Show }) {
           </Menu></header>
         <SaveTrouble s={s} ask={ask} what="email" />
         <div className="mk-line"><AudiencePick tags={v.tags} onPick={(tags) => s.set({ tags })} /><span className="mk-hint">{reach === undefined ? "" : reach ? `${persons(reach)} on your list` : <>Nobody on your list yet. <a {...linkProps(`${PAGE}?tab=people`)}>Add people</a></>}</span></div>
+        {b.leaveOut && !v.everyone && <p className="mk-hint">Everyone who got the one you copied is left out. <button type="button" className="mk-say" onClick={() => s.set({ everyone: true })}>Include them</button></p>}
         <TitleBox value={v.subject} onChange={(subject) => s.set({ subject })} label="Subject" placeholder="Subject" max={200} autoFocus={!b.subject && window.innerWidth > 899} />
         <textarea className="mk-sum" rows={1} value={v.preview} maxLength={200} placeholder="The line that shows after the subject in their inbox" aria-label="Preview line" ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }} onChange={(e) => s.set({ preview: e.target.value.replace(/\n/g, " ") })} />
         <div className="mk-line"><button type="button" className="nt-fact" onClick={() => ed.current?.chain().focus().insertContent("{first name}").run()}><Icon name="user" size={14} /> Add their first name</button></div>
@@ -209,7 +210,7 @@ function Sent({ b, show }: { b: Full; show: Show }) {
           {b.status === "stopped" && b.owner && !b.halted && <Button size="sm" variant="primary" loading={busy} onClick={async () => { if (await ask({ title: "Carry on sending?", body: `It goes to the rest of the ${persons(c.total)} it was for. Nobody gets it twice.`, yes: "Carry on" })) void run(() => carryOn({ blastId: b._id })); }}>Carry on</Button>}
           <Button size="sm" icon="copy" loading={busy} onClick={() => void run(async () => { navigate(`${PAGE}/${await create({ copyOf: b._id })}`); show("Copied as a new draft. Pictures aren't copied: add them again."); })}>Copy</Button></header>
         <h1 className="mk-h1">{b.subject}</h1>
-        <p className="mk-hint">{forWho(b.tags)} · {b.status === "sending" ? `${num(c.sent)} of ${num(c.total)} so far` : `for ${persons(c.total)}`}</p>
+        <p className="mk-hint">{forWho(b.tags)} · {b.status === "sending" ? `${num(c.sent)} of ${num(c.total)} so far${b.nextAt ? `. The rest go at about ${new Date(b.nextAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}, once we've seen that these arrive` : ""}` : `for ${persons(c.total)}`}</p>
         {b.note && <div className="nt-warn" role="status"><p>{b.note}</p></div>}
         <dl className="mk-facts">{facts.map(([k, n]) => <div key={k}><dd>{num(n)}</dd><dt>{k}</dt></div>)}</dl>
         {m ? <div className="mk-mail"><iframe title="The email" sandbox="" srcDoc={m.html} /></div> : <SkeletonRows n={5} />}

@@ -2156,7 +2156,10 @@ export default defineSchema({
     counts: v.object({ total: v.number(), sent: v.number(), failed: v.number(), bounced: v.number(), complained: v.number(), off: v.number() }),
     // The group of 100 on its way: its number, when it was first tried, how often, and whether it goes one by one.
     // open: a try that hasn't been answered; lost: an earlier one never was, so some of it may have gone.
-    batch: v.number(), cursor: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
+    batch: v.number(), beat: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
+    // Set at Send: how many groups, its own part of the service's keys, how the business looked, the day it counted
+    // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one.
+    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))),
     files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
   // One row per person a blast goes to.
