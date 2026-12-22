@@ -33,6 +33,7 @@ export const GLOBAL_TABLES = [
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
   "sessionDevices", "emailChanges", // Phase 5e step 2: a login's own, not a business's
   "silentSignins", // Dec 17: a login's own (Fable review M-C)
+  "sessionPlaces", // MT3 (Dec 22): which business each signed-in device is in
   "sessionLocks", "handBack", // Q2 (Nov 17): handing a phone over for a release, and the owner's ways to unlock it
   "alertPrefs", "pushSubs", "pushKeys", // Phase 5e step 4
   "businessDeletions", "deletionFiles", "fileOwners", // Phase 5e step 6: outlive the business they delete
@@ -47,3 +48,50 @@ export const GLOBAL_TABLES = [
 export const INHERITED_TABLES = ["wsEvents"] as readonly string[];
 
 export const isBusinessTable = (table: string) => BUSINESS_TABLES.includes(table);
+
+// MT2 (Dec 22): how a read finds one business's records without reading everyone's (lib/narrow.ts uses both).
+// Every business table has an index on businessId alone: "by_business", or the older name here.
+const BUSINESS_INDEX: Record<string, string> = { calendarAccounts: "by_biz" };
+export const businessIndexOf = (table: string) => BUSINESS_INDEX[table] ?? "by_business";
+
+// An index that isn't tied to one record or person (a date, a status, a number) spans every business. Its twin is the
+// same fields after businessId. A new index of that kind on a business table needs a twin here and in schema.ts:
+// tests/mt2Reads.test.ts fails when one is missing, and tests/setup.ts names the line of any read that spans every business.
+export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
+  auditLog: { by_at: "by_business_at" },
+  callSheets: { by_status: "by_business_status" },
+  calls: { by_start: "by_business_start" },
+  clientApprovals: { by_at: "by_business_at" },
+  clients: { by_name: "by_business_name", by_dropbox_folder: "by_business_dropbox_folder" },
+  counters: { by_key: "by_business_key" },
+  dataExports: { by_requested: "by_business_requested" },
+  deliveryAssets: { by_dropbox_path: "by_business_dropbox_path" },
+  deliveryFiles: { by_dropbox_path: "by_business_dropbox_path" },
+  dropFiles: { by_path: "by_business_path", by_status: "by_business_status" },
+  fileRequests: { by_status_due: "by_business_status_due" },
+  footageStorage: { by_status: "by_business_status" },
+  gear: { by_status: "by_business_status" },
+  inboxNotes: { by_status: "by_business_status" },
+  invoices: { by_updated: "by_business_updated" },
+  msgThreads: { by_last: "by_business_last" },
+  pendingActions: { by_status: "by_business_status" },
+  projects: { by_name: "by_business_name", by_dropbox_folder: "by_business_dropbox_folder" },
+  proposals: { by_updated: "by_business_updated" },
+  quotes: { by_updated: "by_business_updated" },
+  shareActivity: { by_at: "by_business_at" },
+  shoots: { by_date: "by_business_date" },
+  tasks: { by_order: "by_business_order", by_audience: "by_business_audience" },
+  testimonials: { by_created: "by_business_created" },
+  vendorInvoices: { by_status: "by_business_status" },
+  versions: { by_dropbox_path: "by_business_dropbox_path" },
+  videos: { by_number: "by_business_number", by_dropbox_folder: "by_business_dropbox_folder" },
+  wsBuilds: { by_updated: "by_business_updated" },
+  wsClauses: { by_updated: "by_business_updated" },
+  wsDocuments: { by_updated: "by_business_updated", by_number: "by_business_number" },
+  wsFonts: { by_family: "by_business_family" },
+  wsOwnerSignatures: { by_adopted: "by_business_adopted" },
+  wsRequests: { by_status: "by_business_status" },
+  wsStyles: { by_updated: "by_business_updated" },
+  wsTemplates: { by_updated: "by_business_updated" },
+  wsSignings: { by_status: "by_business_status" },
+};

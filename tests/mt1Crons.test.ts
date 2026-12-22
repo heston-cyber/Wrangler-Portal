@@ -21,6 +21,7 @@ const settle = async (t: any) => { vi.useFakeTimers({ toFake: ["setTimeout", "cl
 describe("T1.3 scheduled jobs run per business", () => {
   test("every cron, with no business named, over records of several businesses: none fails for want of one, nothing is left untagged", async () => {
     const { t } = await setup();
+    await t.run(async (ctx: any) => { await ctx.db.insert("businesses", { slug: "another", name: "Another Co", createdAt: 1 }); });
     process.env.MT1_NO_SHIM = "1";
     const bizCount = await t.run(async (ctx: any) => (await ctx.db.query("businesses").collect()).length);
     expect(bizCount).toBeGreaterThanOrEqual(2);

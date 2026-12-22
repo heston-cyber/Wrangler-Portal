@@ -3,16 +3,18 @@
 // vendors and the client's people can be invited (Google sends the invites). Tokens stay in the backend.
 // Needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Convex (Heston's own Google Cloud sign-in setup) and the
 // redirect address below added to it. Until then the section says so and shoots save without a calendar event.
-import { action, httpAction } from "./_generated/server";
+import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query, type Scope } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, type Scope } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { requireMe } from "./lib/access";
+import { startedHere } from "./lib/business";
 import { portalPeople } from "./projects";
 import { label } from "./lib/bookingRows";
+import { demoFlag } from "./lib/demo";
 import { SITE, SITE_DEFAULT } from "./lib/site";
 import { base64url, randomToken as randomSecret } from "./lib/hash";
 import { backToApp } from "./lib/backToApp";
@@ -89,6 +91,7 @@ export const authUrl = action({
 });
 
 export async function tokenRequest(params: Record<string, string>) {
+  if (demoFlag()) throw new ConvexError("Google Calendar is off in the demo.");
   const res = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: creds().id, client_secret: creds().secret, ...params }) });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; refresh_token?: string; id_token?: string; error?: string; error_description?: string };
   if (!res.ok || !body.access_token) throw new Error(`Google sign-in failed: ${body.error_description || body.error || res.status}`);
@@ -141,7 +144,7 @@ export const takeState = internalMutation({
     const row = await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", state)).unique();
     if (!row) return false;
     await ctx.db.delete(row._id);
-    return row.kind === "calendar" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
+    return row.kind === "calendar" && row.userId === userId && startedHere(ctx, row) && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
   },
 });
 
@@ -268,7 +271,7 @@ export const disconnect = action({
     const c: Doc<"calendars"> | null = await ctx.runQuery(internal.calendar.getConnection, {});
     if (!c) return null;
     await ctx.runMutation(internal.calendar.beginDisconnect, {});
-    try { await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(c.refreshToken)}`, { method: "POST" }); } catch { /* already gone */ }
+    if (!demoFlag()) try { await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(c.refreshToken)}`, { method: "POST" }); } catch { /* already gone */ }
     await ctx.runMutation(internal.calendar.removeConnection, {});
     return null;
   },

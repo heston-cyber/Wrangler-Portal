@@ -3,7 +3,8 @@
 // Only an owner or team member of the task's own business is ever reminded: never a client, never a vendor, never
 // someone who has left the team. A task that's done, or given to nobody, sends nothing.
 import { v } from "convex/values";
-import { bellBadge, canPush } from "./lib/appPush";
+import { canPush } from "./lib/appPush";
+import { prefsOf } from "./bell";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -52,11 +53,11 @@ export const claimDue = internalMutation({
       if (!userId) continue; // not this business's owner or team: nothing is sent
       const key = `task-reminder:${t._id}:${last.id}:${last.at}`;
       const link = `/work?task=${t._id}`;
-      const prefs = await ctx.db.query("alertPrefs").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
-      if (!(prefs?.bellOff ?? []).includes("tasks") && !(await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", key)).first())) {
+      const prefs = await prefsOf(ctx, userId, t.businessId);
+      if (!prefs.bellOff.has("tasks") && !(await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", key)).first())) {
         await ctx.db.insert("bellItems", { businessId: t.businessId, userId, kind: "tasks", title: `Reminder: ${t.title}`.slice(0, 160), link, key, at: now });
-        if ((prefs?.phoneOn ?? []).includes("tasks") && (await canPush(ctx, userId)))
-          await ctx.scheduler.runAfter(0, internal.push.send, { userId, head: `${(await ctx.db.get(t.businessId))?.name ?? "WranglerPortal"} · Tasks`, body: `Reminder: ${t.title}`.slice(0, 160), url: link, tag: key, badge: await bellBadge(ctx, userId) });
+        if (prefs.phoneOn.has("tasks") && (await canPush(ctx, userId)))
+          await ctx.scheduler.runAfter(0, internal.push.send, { userId, head: `${(await ctx.db.get(t.businessId))?.name ?? "WranglerPortal"} · Tasks`, body: `Reminder: ${t.title}`.slice(0, 160), url: link, tag: key, business: t.businessId });
       }
       out.push({ taskId: t._id, businessId: t.businessId, to: t.assigneeEmail, key, day: last.day, time: last.time });
     }

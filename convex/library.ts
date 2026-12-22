@@ -3,19 +3,19 @@ import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { dropBoardOf } from "./lib/board";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, forBusiness, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { audit } from "./lib/audit";
-import { action } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
+import { belonging, recalling } from "./lib/together";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
 import { bestCopy, downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
-import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
+import { accessToVideo, accessToVersion, shareArg, through, versionShown, type ShareRef } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
 import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
@@ -45,12 +45,17 @@ export const overview = query({
     const videos = (await ctx.db.query("videos").collect()).filter((x) => !only || only.has(x.projectId));
     const opens = await ctx.db.query("opens").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const openedAt = new Map(opens.map((o) => [o.videoId as string, o.openedAt]));
+    // MT2: a long library reads each table once and shares it out by video, instead of asking for each video.
+    const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", videos.length);
+    const notesOf = await belonging(ctx, "notes", "by_video", "videoId", videos.length);
+    const transcriptsOf = await belonging(ctx, "transcripts", "by_version", "versionId", videos.length);
+    const held = await recalling(ctx, ["clients"], projects.length);
     const vidsOut = [];
     for (const vid of videos) {
-      const versions = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
+      const versions = await versionsOf(vid._id);
       const latest = versions.sort((a, b) => b.number - a.number)[0] ?? null;
-      const notes = await ctx.db.query("notes").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
-      const tr = latest ? await ctx.db.query("transcripts").withIndex("by_version", (q) => q.eq("versionId", latest._id)).first() : null;
+      const notes = await notesOf(vid._id);
+      const tr = latest ? (await transcriptsOf(latest._id))[0] ?? null : null;
       const storageBytes = versions.reduce((sum, x) => sum + (x.storageBytes ?? 0), 0);
       vidsOut.push({
         _id: vid._id,
@@ -79,13 +84,15 @@ export const overview = query({
         },
       });
     }
+    const inProject = new Map<string, number[]>(); // each project's videos, by when they last changed
+    for (const x of videos) { const l = inProject.get(x.projectId); if (l) l.push(x.updatedAt); else inProject.set(x.projectId, [x.updatedAt]); }
     return {
       projects: await Promise.all(projects.map(async (p) => ({
         _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, client: p.client ?? null, createdAt: p.createdAt,
-        roundsIncluded: await includedOrNull(ctx, p), // Phase 2: "Round n of N" on each video row
+        roundsIncluded: await includedOrNull(held, p), // Phase 2: "Round n of N" on each video row
         stage: p.stage ?? null,
-        videoCount: videos.filter((x) => x.projectId === p._id).length,
-        updatedAt: Math.max(p.createdAt, ...videos.filter((x) => x.projectId === p._id).map((x) => x.updatedAt)),
+        videoCount: inProject.get(p._id)?.length ?? 0,
+        updatedAt: Math.max(p.createdAt, ...(inProject.get(p._id) ?? [])),
       }))),
       videos: vidsOut,
       // Clients made with "New client" (they show even before they have projects).
@@ -369,6 +376,7 @@ export const moveVideo = mutation({
 export const video = query({
   args: { videoId: v.id("videos"), share: shareArg },
   handler: async (ctx, { videoId, share }) => {
+    await through(ctx, share);
     const vid = await ctx.db.get(videoId);
     if (!vid) { await requireMe(ctx, "review"); return null; }
     const access = await accessToVideo(ctx, videoId, share);
@@ -802,9 +810,9 @@ export const versionsForStorage = internalQuery({
 /** May the caller download this version? Runs behind the business guard: the owner of its business, or a share that
  *  shows this version and allows downloads. Gives what the file is, never where it lives. */
 const qualityArg = v.optional(v.union(v.literal("original"), v.literal("1080p")));
-export const downloadCheck = query({
-  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
-  handler: async (ctx, { versionId, share, quality }) => {
+const downloadArgs = { versionId: v.id("versions"), share: shareArg, quality: qualityArg };
+async function mayDownload(ctx: QueryCtx, { versionId, share, quality }: { versionId: Id<"versions">; share?: ShareRef; quality?: "original" | "1080p" }) {
+    await through(ctx, share);
     const x = await ctx.db.get(versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) throw new ConvexError("That file isn't available.");
@@ -819,7 +827,12 @@ export const downloadCheck = query({
       return { from: "hd" as const, ext: "mp4", name: downloadName(x, "mp4", { owner, title: vid.title }).replace(/\.mp4$/, "_1080p.mp4") };
     }
     return { from: d.from, ext: d.ext, name: downloadName(x, d.ext, { owner, title: vid.title }) };
-  },
+}
+export const downloadCheck = query({ args: downloadArgs, handler: mayDownload });
+/** MT3: the same check for downloadLink, which then acts for the cut's own business (the caller may be in another). */
+export const downloadGate = internalQuery({
+  args: downloadArgs,
+  handler: async (ctx, a) => ({ ...(await mayDownload(ctx, a)), businessId: (await ctx.db.get(a.versionId))?.businessId ?? null }),
 });
 
 /** Trusted: the link to a version's 1080p copy (only after downloadCheck said yes). */
@@ -857,8 +870,9 @@ export const downloadSource = internalQuery({
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
   args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()), note: v.optional(v.union(v.literal("later"), v.literal("original"))) },
-  handler: async (ctx, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
-    const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
+  handler: async (raw, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
+    const c: { from: string; ext: string; name: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.library.downloadGate, a);
+    const ctx = forBusiness(raw, c.businessId);
     const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
     let r: { url: string; name: string; fallback: boolean };
     if (c.from === "hd") {

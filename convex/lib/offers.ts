@@ -9,6 +9,7 @@
 //   - Stop one person's link; make a new copied link (Nov 4).
 // A quote or proposal sent before D149 keeps its one link (the doc's own token), named for its contact.
 import { ownerSideLooking } from "./access";
+import { visit } from "./functions";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -94,15 +95,15 @@ export async function resolve(ctx: QueryCtx | MutationCtx, kind: Kind, token: st
   if (!TOKEN.test(token)) return null;
   const table = kind === "quote" ? "quotes" : "proposals";
   const sent = (d: Offer | null) => (d && !OPENISH.has(d.status) ? d : null);
-  const legacy = sent(await ctx.db.query(table).withIndex("by_token", (x) => x.eq("token", token)).first() as Offer | null);
+  const legacy = sent(await visit(ctx, (db) => db.query(table).withIndex("by_token", (x) => x.eq("token", token)).first() as Promise<Offer | null>));
   if (legacy && legacy.contact) return { doc: legacy, r: null, via: "legacy" };
-  const r = await ctx.db.query("offerRecipients").withIndex("by_token", (x) => x.eq("token", token)).first();
+  const r = await visit(ctx, (db) => db.query("offerRecipients").withIndex("by_token", (x) => x.eq("token", token)).first());
   if (r) {
     if (r.stoppedAt) return null;
     const d = sent(await ctx.db.get((kind === "quote" ? r.quoteId : r.proposalId) as Id<"quotes">) as Offer | null);
     return d ? { doc: d, r, via: "email" } : null;
   }
-  const l = sent(await ctx.db.query(table).withIndex("by_link_token", (x) => x.eq("linkToken", token)).first() as Offer | null);
+  const l = sent(await visit(ctx, (db) => db.query(table).withIndex("by_link_token", (x) => x.eq("linkToken", token)).first() as Promise<Offer | null>));
   return l ? { doc: l, r: null, via: "link" } : null;
 }
 

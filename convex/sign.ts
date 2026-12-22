@@ -5,9 +5,9 @@
 // covered by one lock hash. Any change after that is a new version; earlier versions are kept as they were.
 // Sending, signing and completion are Phases S2–S3.
 import { fileLink } from "./lib/fileLinks";
-import { action, type ActionCtx } from "./_generated/server";
+import { type ActionCtx } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { claimIn, discardIn, recordIn, removeRecentIn } from "./fileOwners";
 import { deleteFile } from "./lib/fileOwners";

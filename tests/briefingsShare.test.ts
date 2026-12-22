@@ -155,7 +155,8 @@ describe("D147 briefings sent freely", () => {
       expect(await who.query(api.briefings.list, {})).toEqual([]);
       await expect(who.mutation(api.briefings.setLinkOff, { briefingId: id, off: true })).rejects.toThrow();
       await expect(who.action(api.briefings.share, { briefingId: id, to: [{ email: "x@y.com" }], copyLink: true })).rejects.toThrow();
-      expect(await who.query(api.briefings.page, { token: priya })).toBeNull(); // another business's owner isn't let into A's link
+      expect(await who.query(api.briefings.page, { token: "q".repeat(priya.length) })).toBeNull();
+      expect(await who.query(api.briefings.page, { token: priya })).toEqual(await w.t.query(api.briefings.page, { token: priya })); // MT3: with the link itself, what anyone with it sees
     }
     for (const who of [w.maya]) {
       await expect(who.query(api.briefings.get, { briefingId: id })).rejects.toThrow();

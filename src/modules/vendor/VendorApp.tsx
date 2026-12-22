@@ -3,7 +3,7 @@
 // 735:4610 / 735:4933). One login across the businesses a vendor works for (D94): the switcher picks one, the portal
 // takes on its look, and only its work shows. Invoices, Settings (W-9, payment method) and Review for editors come in
 // the next part of step 4.
-import { useSideSwitch } from "../../shell/SideSwitch";
+import { InviteCards, PlaceSwitch, useVendorPlace } from "../../shell/Places";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -30,9 +30,6 @@ import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
 import VendorOnboard, { VendorGettingStarted } from "../onboard/VendorOnboard";
 import { OnboardFrame } from "../onboard/ClientOnboard";
-const KEY = "wr.vendorBiz";
-const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-const write = (v: string) => { try { localStorage.setItem(KEY, v); } catch { /* private window */ } };
 
 const dollars = (c: number) => (c % 100 === 0 ? `$${(c / 100).toLocaleString("en-US")}` : money(c));
 const rateText = (r: { cents: number; unit: "day" | "hour" }) => `${dollars(r.cents)} / ${r.unit}`;
@@ -45,12 +42,12 @@ const briefText = (b: { readAt: number | null } | null) => (b ? (b.readAt ? "bri
 
 export default function VendorApp({ me }: { me: { name: string | null; email: string } }) {
   const mine = useQuery(api.vendorPortal.businesses, {});
-  const [picked, setPicked] = useState<string | null>(read());
+  const place = useVendorPlace(); // MT3: the business this browser is in (it was a choice kept in the browser)
   const list = (mine?.list ?? []) as Biz[];
-  const biz = (list.find((b) => b.businessId === picked) ?? list[0])?.businessId ?? null;
+  const biz = (list.find((b) => b.businessId === place.here) ?? list[0])?.businessId ?? null;
   const current = list.find((b) => b.businessId === biz) ?? null;
   useBrand(current);
-  const setBiz = (b: Id<"businesses">) => { setPicked(b); write(b); };
+  const setBiz = (b: Id<"businesses">) => place.set(b);
   // Phase 7 (email 37): the invite's ?biz= opens the vendor side on that business, once, if this login works for it.
   useEffect(() => {
     const want = new URLSearchParams(location.search).get("biz");
@@ -82,7 +79,7 @@ export default function VendorApp({ me }: { me: { name: string | null; email: st
   return (
     <Ctx.Provider value={ctx}>
       <ShellFrame me={me} side="vendor" overlay={false} light logo={current?.logoUrl ?? wpLogo} bizName={current?.name ?? "WranglerPortal"} shared={[]} unread={0} recent={[]} search={false}
-        nav={nav} top={<Switcher />}>
+        nav={nav} top={<PlaceSwitch name={current?.name} />}>
         <Routes path={path} me={me} />
       </ShellFrame>
     </Ctx.Provider>
@@ -115,29 +112,12 @@ function Routes({ path, me }: { path: string; me: { name: string | null; email: 
 const Loading = () => <div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div>;
 function EmptyFrame() {
   const [signOut, dialog] = useSignOutAsk();
-  return <div className="wp-page"><EmptyState icon="user" title="No work here yet." body="The businesses that invited you will show up here once they've added you. If you think this is wrong, reply to their invite email." actions={<Button onClick={signOut}>Sign out</Button>} />{dialog}</div>;
+  return <><InviteCards /><div className="wp-page"><EmptyState icon="user" title="No work here yet." body="The businesses that invited you will show up here once they've added you. If you think this is wrong, reply to their invite email." actions={<Button onClick={signOut}>Sign out</Button>} />{dialog}</div></>;
 }
 
-// ---------- the "Working for" switcher (734:5189) ----------
+// ---------- the "Working for" switcher (734:5189): shell/Places.tsx since MT3 ----------
 
-function SwitchRow({ b, on }: { b: Biz; on: boolean }) {
-  const c = useQuery(api.vendorPortal.counts, { businessId: b.businessId });
-  return <span className="vp-swrow"><span>{b.name}</span>{on ? <Icon name="check" size={14} plain /> : c?.total ? <span className="secondary">{c.total} new</span> : null}</span>;
-}
-export function Switcher() {
-  const { biz, setBiz, list } = useContext(Ctx);
-  const current = list.find((b) => b.businessId === biz);
-  if (!current) return null;
-  if (list.length < 2) return <div className="vp-switch one"><span className="wp-label">Working for</span><b>{current.name}</b></div>;
-  return (
-    <Menu label="Businesses you work for" trigger={(p) => (
-      <button {...p} className="vp-switch" type="button"><span className="wp-label">Working for</span><b>{current.name}</b><Icon name="chevron-down" size={16} /></button>
-    )}>
-      <div className="mlabel">Businesses you work for</div>
-      {list.map((b) => <MenuItem key={b.businessId} onSelect={() => { setBiz(b.businessId); navigate("/"); }}><SwitchRow b={b} on={b.businessId === biz} /></MenuItem>)}
-    </Menu>
-  );
-}
+const Switcher = () => { const { biz, list } = useContext(Ctx); return <PlaceSwitch name={list.find((b) => b.businessId === biz)?.name} />; };
 
 // ---------- Home (733:3100) ----------
 
@@ -379,7 +359,6 @@ function VendorBriefing({ briefingId }: { briefingId: string }) {
 
 function VendorMore({ me }: { me: { name: string | null; email: string } }) {
   const [signOut, dialog] = useSignOutAsk();
-  const sideSwitch = useSideSwitch();
   return (
     <div className="wp-page">
       <PageHeader title={me.name ?? me.email} sub={me.email} />
@@ -387,7 +366,6 @@ function VendorMore({ me }: { me: { name: string | null; email: string } }) {
       <Card label="More">
         <ListRow className="ilead" lead={{ icon: "settings" }} to="/settings" title="Settings" meta="Your account" chevron />
         <Divider />
-        {sideSwitch.other && <><ListRow className="ilead" lead={{ icon: "users" }} onClick={() => void sideSwitch.go()} title="Switch to the client side" meta="Same login, your projects as a client" /><Divider /></>}
         <ListRow className="ilead" lead={{ icon: "sign-out" }} onClick={signOut} title="Sign out" />
       </Card>
       {dialog}

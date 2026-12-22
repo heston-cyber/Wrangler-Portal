@@ -19,10 +19,12 @@ import { v, ConvexError } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { requireAll, seesValue } from "./lib/access";
+import { recalling } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
+import { dayOf } from "./lib/days";
 import { displayStatus, outsidePayment } from "./invoices";
-import { STAGES, ledgerCalc, ratesOf } from "./crm";
+import { STAGES, ledgerCalc, ledgerLooks, ratesOf } from "./crm";
 
 type Stage = (typeof STAGES)[number];
 const STAGE_NAME: Record<Stage, string> = { lead: "Lead", quoted: "Quoted", contract_sent: "Contract sent", signed: "Signed", in_production: "In production", delivered: "Delivered", paid: "Paid" };
@@ -41,8 +43,7 @@ export const REPORT_NAMES: Record<ReportKey, { label: string; sub: string }> = {
 
 /** "YYYY-MM-DD" for a moment, in a time zone (an unknown zone reads as Central, Wrangler's). */
 export function dayIn(ms: number, tz: string): string {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
-  catch { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
+  try { return dayOf(ms, tz); } catch { return dayOf(ms, "America/Chicago"); }
 }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 function monthsOf(from: string, to: string) {
@@ -90,16 +91,17 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
   const biz = bizId ? await ctx.db.get(bizId) : null;
 
   const invoices = await ctx.db.query("invoices").withIndex("by_updated").order("desc").take(MAX_ROWS);
+  const by = (await recalling(ctx, ["clients", "projects"], invoices.length)).db; // MT2: a long list reads them once
   const clientName = new Map<string, string | null>();
   const nameOf = async (clientId?: Doc<"invoices">["clientId"], fallback?: string | null) => {
     if (!clientId) return fallback ?? null;
-    if (!clientName.has(clientId)) clientName.set(clientId, (await ctx.db.get(clientId))?.name ?? null);
+    if (!clientName.has(clientId)) clientName.set(clientId, (await by.get(clientId))?.name ?? null);
     return clientName.get(clientId) ?? fallback ?? null;
   };
   const projects = new Map<string, Doc<"projects"> | null>();
   const projectOf = async (id?: Doc<"invoices">["projectId"]) => {
     if (!id) return null;
-    if (!projects.has(id)) projects.set(id, await ctx.db.get(id));
+    if (!projects.has(id)) projects.set(id, await by.get(id));
     return projects.get(id) ?? null;
   };
   const label = (p: Doc<"projects">) => (p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name);
@@ -212,10 +214,11 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
     const rates = await ratesOf(ctx, biz);
     for (const e of await ctx.db.query("ledgerEntries").collect()) if (!e.draft && inRange(e.date)) touched.add(e.projectId);
     byProject = [];
+    const looks = await ledgerLooks(ctx, touched.size); // MT2
     for (const id of touched) {
       const p = await projectOf(id as Doc<"invoices">["projectId"]);
       if (!p) continue;
-      const L = await ledgerCalc(ctx, p, rates);
+      const L = await ledgerCalc(ctx, p, rates, looks);
       byProject.push({ _id: p._id, project: label(p), client: await nameOf(p.clientId, null), priceCents: L.actual.priceCents, billed: L.actual.billed,
         costCents: L.actual.expenseCents, profitCents: L.actual.netCents, estimateProfitCents: L.estimate?.netCents ?? null });
     }

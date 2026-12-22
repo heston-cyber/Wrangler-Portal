@@ -4,9 +4,10 @@ import { shownName } from "./names";
 import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { clientLive } from "./inviteLive";
 import { sha256Hex } from "./hash";
 import { viewerOf, type Viewer } from "./access";
-import { focusBusiness } from "./functions";
+import { visit } from "./functions";
 
 export type Share = Doc<"shares">;
 
@@ -59,11 +60,18 @@ export function shareCovers(share: Share, vid: Doc<"videos">, project: Doc<"proj
   return share.clientId && project.clientId ? project.clientId === share.clientId : clientKey(project.client) === clientKey(share.client);
 }
 
+/** Does this project or client share cover this project? The rule of coveredProjects, for one already in hand. */
+export function coversProject(share: Share, p: Doc<"projects">): boolean {
+  if (!sameBusiness(share, p)) return false;
+  if (share.kind === "project") return share.projectId === p._id;
+  return share.kind === "client" && (share.clientId && p.clientId ? p.clientId === share.clientId : clientKey(p.client) === clientKey(share.client));
+}
+
 /** The projects a share covers (all of a client's, the one project, or the video's project), in the share's business only. */
 export async function coveredProjects(ctx: QueryCtx | MutationCtx, share: Share): Promise<Doc<"projects">[]> {
   if (share.kind === "client") {
     const all = await ctx.db.query("projects").collect();
-    return all.filter((p) => sameBusiness(share, p) && (share.clientId && p.clientId ? p.clientId === share.clientId : clientKey(p.client) === clientKey(share.client)));
+    return all.filter((p) => coversProject(share, p));
   }
   const projectId = share.kind === "project" ? share.projectId : (share.videoId && (await ctx.db.get(share.videoId))?.projectId);
   const p = projectId ? await ctx.db.get(projectId) : null;
@@ -93,16 +101,20 @@ export async function coversVideo(ctx: QueryCtx | MutationCtx, share: Share, vid
 
 export type Gate =
   | { ok: true; share: Share; viewer: Viewer; guest: boolean }
-  | { ok: false; reason: "missing" | "off" | "expired" | "signin" | "notInvited" | "passcode" | "wrongPasscode"; share?: Share };
+  | { ok: false; reason: "missing" | "off" | "expired" | "signin" | "notInvited" | "passcode" | "wrongPasscode"; share?: Share }
+  | { ok: false; reason: "join"; share: Share; invite: Id<"invites"> };
+
+/** The share a link names. Step 6: the rest of the call sees only its business. MT3: whichever of their own businesses the
+ *  caller is signed in to. Anything that takes a share looks it up first, before it reads what the share covers. */
+export const shareByToken = (ctx: QueryCtx | MutationCtx, token: string) => visit(ctx, (db) => db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique());
 
 /**
  * May this caller open this share? Owners always can (to check what a client will see). Invited shares need a
  * signed-in member whose invite still stands. Link shares with a passcode need the right one.
  */
 export async function gateShare(ctx: QueryCtx | MutationCtx, token: string, passcode?: string | null): Promise<Gate> {
-  const share = await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique();
+  const share = await shareByToken(ctx, token);
   if (!share) return { ok: false, reason: "missing" };
-  focusBusiness(ctx, share.businessId); // step 6: the rest of this call sees only the share's business
   const state = shareState(share);
   if (state) return { ok: false, reason: state, share };
   const viewer = await viewerOf(ctx);
@@ -112,6 +124,8 @@ export async function gateShare(ctx: QueryCtx | MutationCtx, token: string, pass
     const member = (await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", share._id)).collect()).find((m) => m.email === viewer.email);
     const invite = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", viewer.email)).collect()).find((i) => !i.revokedAt && sameBusiness(share, i));
     if (!member || !invite) return { ok: false, reason: "notInvited", share };
+    // MT3 (D3): their login has other businesses, and this one's invite is still waiting for their answer.
+    if (!invite.acceptedAt && viewer.businessId !== share.businessId) return clientLive(invite) && !invite.declinedAt ? { ok: false, reason: "join", share, invite: invite._id } : { ok: false, reason: "notInvited", share };
     return { ok: true, viewer, guest: false, share };
   }
   if (share.passcodeHash) {

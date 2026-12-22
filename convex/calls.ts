@@ -11,10 +11,11 @@
 //   - The lead moves or cancels from a private link (email 43). The owner gets emails 52–54 (switch "Booked calls" in
 //     Notifications) and a Needs you row on the Dashboard until Done. A lead who books twice keeps one card.
 //   - Signed in as another business's owner, the page shows nothing of this one (the database guard), like other links.
-import { focusBusiness, internalAction, internalMutation, internalQuery, mutation, query, type Scope } from "./lib/functions";
+import { focusBusiness, visit, visitPublic, internalAction, internalMutation, internalQuery, mutation, query, type Scope } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
@@ -76,9 +77,6 @@ async function bizBySlug(ctx: Ctx, slug: string) {
   if (!SLUG.test(s)) return null;
   return await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", s)).unique();
 }
-/** A signed-in owner of another business: the guard hides this one from them (they're told to use a private window). */
-const otherOwner = (ctx: object, biz: Id<"businesses">) => { const s = (ctx as { scope?: Scope | null }).scope; return !!s?.isOwner && s.owner !== biz; };
-
 /** Calls that hold a time: booked or held, and any new time being checked. `except`: a call being moved. */
 async function takenSpans(ctx: Ctx, now: number, except?: Id<"calls">): Promise<Span[]> {
   const out: Span[] = [];
@@ -103,8 +101,7 @@ export const page = query({
   handler: async (ctx, { slug, token }) => {
     const biz = await bizBySlug(ctx, slug);
     if (!biz) return null;
-    if (otherOwner(ctx, biz._id)) return { state: "otherOwner" as const, business: await brandBits(ctx, biz) };
-    focusBusiness(ctx, biz._id);
+    visitPublic(ctx, biz._id);
     const { row, open, ready } = await openState(ctx);
     const business = await brandBits(ctx, biz);
     const mine = token && TOKEN.test(token) ? await ctx.db.query("calls").withIndex("by_token", (q) => q.eq("token", token)).unique() : null;
@@ -125,8 +122,8 @@ export const refresh = mutation({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
     const biz = await bizBySlug(ctx, slug);
-    if (!biz || otherOwner(ctx, biz._id)) return null;
-    focusBusiness(ctx, biz._id);
+    if (!biz) return null;
+    visitPublic(ctx, biz._id);
     const { row, ready } = await openState(ctx);
     if (!ready || !row) return null; // a booked call can still be moved while the page is off
     const now = Date.now();
@@ -161,8 +158,8 @@ export const book = mutation({
   args: { slug: v.string(), start: v.number(), name: v.string(), email: v.string(), note: v.optional(v.string()), tz: v.string(), website: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const biz = await bizBySlug(ctx, a.slug);
-    if (!biz || otherOwner(ctx, biz._id)) throw new ConvexError("This booking page isn't open.");
-    focusBusiness(ctx, biz._id);
+    if (!biz) throw new ConvexError("This booking page isn't open.");
+    visitPublic(ctx, biz._id);
     // The hidden field only a robot fills in: it looks booked, and nothing is made.
     if (tidy(a.website, 200)) return { token: null, error: null };
     const { row, open } = await openState(ctx);
@@ -214,7 +211,7 @@ async function lapse(ctx: MutationCtx, c: Doc<"calls">, text: string, now: numbe
 
 async function callByToken(ctx: Ctx, token: string) {
   if (!TOKEN.test(token)) return null;
-  const c = await ctx.db.query("calls").withIndex("by_token", (q) => q.eq("token", token)).unique();
+  const c = await visit(ctx, (db) => db.query("calls").withIndex("by_token", (q) => q.eq("token", token)).unique());
   if (!c) return null;
   focusBusiness(ctx, c.businessId);
   return c;
@@ -584,7 +581,7 @@ export const expire = internalMutation({
 /** Review L5: once a day, picks never confirmed are deleted a week after they were let go (each in its own business). */
 export const lapsedDue = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("calls").collect()).filter((c) => c.status === "lapsed" && c.updatedAt < Date.now() - PURGE_AFTER).slice(0, 500).map((c) => ({ id: c._id, biz: c.businessId ?? null })),
+  handler: async (ctx): Promise<Array<{ id: Id<"calls">; biz: Id<"businesses"> | null }>> => (await ctx.db.query("calls").collect()).filter((c) => c.status === "lapsed" && c.updatedAt < Date.now() - PURGE_AFTER).slice(0, 500).map((c) => ({ id: c._id, biz: c.businessId ?? null })),
 });
 export const purge = internalMutation({
   args: { callId: v.id("calls") },
@@ -594,9 +591,9 @@ export const purgeLapsed = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     let n = 0;
-    for (const x of await ctx.runQuery(internal.calls.lapsedDue, {})) {
-      try { await ctx.runMutation(internal.calls.purge, { callId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) }); n++; } catch (e) { console.error("call purge", String((e as Error).message).slice(0, 120)); }
-    }
+    await eachBusiness(ctx, "calls.purgeLapsed", ctx.asBusiness, async (asBusiness) => {
+      for (const x of await ctx.runQuery(internal.calls.lapsedDue, { asBusiness })) try { await ctx.runMutation(internal.calls.purge, { callId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) }); n++; } catch (e) { console.error("call purge", String((e as Error).message).slice(0, 120)); }
+    });
     return n;
   },
 });

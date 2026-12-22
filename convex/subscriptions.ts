@@ -12,10 +12,10 @@
 // state is read back from Stripe after each of its events (never trusting an old payload).
 import { viewerOf, requireAll } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
-import { action } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, query, focusBusiness } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, query, focusBusiness, forBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -286,7 +286,7 @@ export const get = query({
 
 async function byToken(ctx: QueryCtx | MutationCtx, token: string) {
   if (!TOKEN.test(token)) return null;
-  return await ctx.db.query("subscriptions").withIndex("by_pay_token", (q) => q.eq("payToken", token)).first();
+  return await visit(ctx, (db) => db.query("subscriptions").withIndex("by_pay_token", (q) => q.eq("payToken", token)).first());
 }
 
 async function clientView(ctx: QueryCtx, s: Doc<"subscriptions">) {
@@ -378,9 +378,10 @@ export const payTarget = internalQuery({
 /** The Payment Element in setup mode: a SetupIntent for this subscription's customer on the business's account. */
 export const setupStart = action({
   args: { token: v.string() },
-  handler: async (ctx, { token }): Promise<{ clientSecret: string; accountId: string; publishableKey: string }> => {
-    const t = await ctx.runQuery(internal.subscriptions.payTarget, { token });
+  handler: async (raw, { token }): Promise<{ clientSecret: string; accountId: string; publishableKey: string }> => {
+    const t = await raw.runQuery(internal.subscriptions.payTarget, { token });
     if (!t) throw new ConvexError("This subscription isn't here.");
+    const ctx = forBusiness(raw, t.businessId); // MT3: the subscription's own business from here on, whichever one the person is in
     if (!t.connected) throw new ConvexError(`This can't be set up here right now. Reply to the email from the business.`);
     if (showStatus(t.subscription) === "canceled") throw new ConvexError("This subscription has ended.");
     if (!t.subscription.stripe?.subscriptionId && t.planArchived) throw new ConvexError("This plan isn't offered any more. Reply to the email from the business.");
@@ -403,9 +404,10 @@ export const setupStart = action({
  *  put it on the subscription and retry the open invoice straight away when a payment is owed (build answer 12). */
 export const setupDone = action({
   args: { token: v.string(), setupIntentId: v.string() },
-  handler: async (ctx, { token, setupIntentId }): Promise<{ ok: boolean; message: string | null }> => {
-    const t = await ctx.runQuery(internal.subscriptions.payTarget, { token });
+  handler: async (raw, { token, setupIntentId }): Promise<{ ok: boolean; message: string | null }> => {
+    const t = await raw.runQuery(internal.subscriptions.payTarget, { token });
     if (!t) throw new ConvexError("This subscription isn't here.");
+    const ctx = forBusiness(raw, t.businessId);
     if (!/^seti_[A-Za-z0-9]+$/.test(setupIntentId)) throw new ConvexError("That didn't come back from Stripe.");
     const s = t.subscription;
     const account = t.accountId;
@@ -937,7 +939,7 @@ export const failedData = internalQuery({
     if (!s) return null;
     const b = s.businessId ? await ctx.db.get(s.businessId) : null;
     const client = s.clientId ? await ctx.db.get(s.clientId) : null;
-    const owner = s.businessId ? (await ctx.db.query("memberships").collect()).filter((m) => m.businessId === s.businessId && m.role === "owner" && !m.revokedAt).sort((a, c) => a.createdAt - c.createdAt)[0]?.email ?? null : null;
+    const owner = s.businessId ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", s.businessId!)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, c) => a.createdAt - c.createdAt)[0]?.email ?? null : null;
     return {
       invoice: { status: i.status, processing: !!i.processing, lastFailureKey: i.lastFailure?.key ?? null, amountCents: i.amountRemainingCents, stripeId: i.stripe.invoiceId, accountId: i.stripe.accountId, paidSince: (i.payments ?? []).filter((p) => p.status !== "failed").map((p) => p.at) },
       sub: s, client: client?.name ?? s.billTo.name, owner, rule: client?.subFailRule ?? b?.subFailRule ?? "past_due",
@@ -998,10 +1000,10 @@ export const onFailed = internalAction({
 
 export const upcomingDue = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<Array<{ id: Id<"subscriptions">; at: number }>> => {
     const now = Date.now();
     const live = keyMode(platformKey()) === "live";
-    const out = [];
+    const out: Array<{ id: Id<"subscriptions">; at: number }> = [];
     for (const s of await ctx.db.query("subscriptions").collect()) {
       if (!!s.stripe?.livemode !== live || !s.stripe?.subscriptionId) continue;
       const st = showStatus(s, now);
@@ -1029,12 +1031,19 @@ export const runUpcoming = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     let sent = 0;
-    for (const u of await ctx.runQuery(internal.subscriptions.upcomingDue, {})) {
-      const d = await ctx.runQuery(internal.subscriptions.upcomingData, { subscriptionId: u.id });
-      if (!d) continue;
-      const r = await deliverOnce(ctx, `sub-upcoming:${u.id}:${Math.round(u.at / 60_000)}`, "subscription-upcoming", d.to, upcomingChargeMail(d.brand, { ...d, on: dateWords(u.at) }), d.brand.replyTo, d.businessId);
-      if (r !== "already" && r !== "off") { sent++; await ctx.runMutation(internal.subscriptions.note, { subscriptionId: u.id, kind: r === "held" ? "email_held" : "upcoming_emailed", detail: dateWords(u.at) }); }
-    }
+    await eachBusiness(ctx, "subscriptions.runUpcoming", ctx.asBusiness, async (asBusiness) => {
+      const due: Array<{ id: Id<"subscriptions">; at: number }> = await ctx.runQuery(internal.subscriptions.upcomingDue, { asBusiness });
+      let failed: unknown = null;
+      // MT2: an address that is refused doesn't hold up the clients after it (this email has one day to go out). It is
+      // tried again each hour, and the job still reports it.
+      for (const u of due) try {
+        const d = await ctx.runQuery(internal.subscriptions.upcomingData, { subscriptionId: u.id });
+        if (!d) continue;
+        const r = await deliverOnce(ctx, `sub-upcoming:${u.id}:${Math.round(u.at / 60_000)}`, "subscription-upcoming", d.to, upcomingChargeMail(d.brand, { ...d, on: dateWords(u.at) }), d.brand.replyTo, d.businessId);
+        if (r !== "already" && r !== "off") { sent++; await ctx.runMutation(internal.subscriptions.note, { subscriptionId: u.id, kind: r === "held" ? "email_held" : "upcoming_emailed", detail: dateWords(u.at) }); }
+      } catch (e) { failed ??= e; }
+      if (failed) throw failed;
+    });
     return sent;
   },
 });

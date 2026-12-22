@@ -3,8 +3,8 @@
 // copy is kept on each invoice when it's made (as Stripe does), and printed on the portal's invoice page, receipt and
 // PDF. Only the owner sets it (Settings › Payments). It's printed on invoices, so whoever can open an invoice sees it
 // there (a team member with Payments, and the client); the connector sees only "(on file)" (siteGuard's scrub).
-import { action, type ActionCtx } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, query } from "./lib/functions";
+import { type ActionCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { demoFlag } from "./lib/demo";
 import { internal } from "./_generated/api";

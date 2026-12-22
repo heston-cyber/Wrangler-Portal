@@ -90,7 +90,7 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
   if (!s) return [];
   // Re-review Med-3: this business's own calendar connection, never the first in the deployment.
   const biz = s.businessId ?? null;
-  const c = biz ? (await ctx.db.query("calendars").collect()).find((x) => x.businessId === biz) : undefined;
+  const c = biz ? await ctx.db.query("calendars").withIndex("by_business", (q) => q.eq("businessId", biz)).first() : null;
   const p = s.projectId ? await ctx.db.get(s.projectId) : null;
   // Re-review L6: a shoot coming off the calendar (cancelled, unticked) emails its guests a cancellation too.
   if (!c?.calendarId || !p || (!s.calendar && !s.calendarEvent)) return [];
@@ -176,21 +176,21 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
  * memberships only). Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
  */
 export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">): Promise<Id<"users">> {
-  const ms = (await ctx.db.query("memberships").collect()).filter((m) => m.businessId === biz && m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
+  const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
   const emails = ms.map((m) => m.email.toLowerCase());
   for (const e of emails) {
     const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first();
-    if (u && u.role !== "guest" && u.role !== "team") return u._id;
+    if (u && u.role !== "guest" && u.role !== "admin") return u._id;
   }
   throw new ConvexError("This business's owner hasn't signed in to the site yet, so the connector can't act for them.");
 }
 
-/** A context signed in as that login, marked as Claude's (Activity lines say "Claude"). No session: nothing per-device. */
-export function asUser<C extends QueryCtx | MutationCtx>(ctx: C, userId: Id<"users">): C {
+/** A context signed in as that login, as this business's owner (MT3: they may own others), marked as Claude's (Activity lines say "Claude"). No session: nothing per-device. */
+export function asUser<C extends QueryCtx | MutationCtx>(ctx: C, userId: Id<"users">, actFor: Id<"businesses">): C {
   const identity = { subject: userId as string, issuer: "wrangler-portal-connector", tokenIdentifier: `wrangler-portal-connector|${userId}` };
   // Review L7: a nested run would lose this sign-in and the guard, so none is allowed.
   const no = async () => { throw new ConvexError("That can't be done through the connector."); };
-  return { ...ctx, auth: { ...ctx.auth, getUserIdentity: async () => identity }, viaClaude: true, runQuery: no, runMutation: no, runAction: no } as C;
+  return { ...ctx, auth: { ...ctx.auth, getUserIdentity: async () => identity }, actFor, viaClaude: true, runQuery: no, runMutation: no, runAction: no } as C;
 }
 
 // ---------------- arguments, checked as Convex would ----------------

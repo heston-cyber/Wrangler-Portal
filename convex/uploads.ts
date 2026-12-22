@@ -1,8 +1,8 @@
 // Uploading a new version: the browser sends the file straight to Bunny (resumable TUS upload);
 // the backend creates the Bunny video, signs the upload, then polls Bunny until it's converted.
-import { action } from "./_generated/server";
-import { forBusiness, internalAction, internalQuery } from "./lib/functions";
+import { action, forBusiness, internalAction, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import { v, ConvexError } from "convex/values";
 import { bunnyCall, bunnyEnv, getBunnyVideo, type BunnyVideo } from "./bunny";
 import { fpsFromFloat } from "./lib/frames";
@@ -292,24 +292,27 @@ async function scrubSize(guid: string): Promise<number | null> {
 export const refreshStorage = internalAction({
   args: { all: v.optional(v.boolean()) },
   handler: async (ctx, { all }): Promise<{ checked: number; updated: number; failed: number }> => {
-    const due: Array<{ _id: Id<"versions">; bunnyGuid: string; scrubGuid: string | null; fileSize: number }> = await ctx.runQuery(internal.library.versionsForStorage, { all: all ?? false });
-    let updated = 0, failed = 0;
-    for (const ver of due) {
-      try {
-        // A review render (R3): the file in Bunny Storage plus its 360p scrub copy (whose size lands after "ready").
-        if (ver.scrubGuid) {
-          const s = await scrubSize(ver.scrubGuid);
-          if (s !== null) { await ctx.runMutation(internal.library.patchVersion, { versionId: ver._id, patch: { storageBytes: ver.fileSize + s, storageCheckedAt: Date.now() } }); updated++; }
-          continue;
-        }
-        const b = await getBunnyVideo(ver.bunnyGuid);
-        if (typeof b.storageSize === "number") {
-          await ctx.runMutation(internal.library.patchVersion, { versionId: ver._id, patch: { storageBytes: b.storageSize, storageCheckedAt: Date.now() } });
-          updated++;
-        }
-      } catch { failed++; }
-    }
-    return { checked: due.length, updated, failed };
+    let checked = 0, updated = 0, failed = 0;
+    await eachBusiness(ctx, "uploads.refreshStorage", ctx.asBusiness, async (asBusiness) => {
+      const due: Array<{ _id: Id<"versions">; bunnyGuid: string; scrubGuid: string | null; fileSize: number }> = await ctx.runQuery(internal.library.versionsForStorage, { all: all ?? false, asBusiness }) as never;
+      checked += due.length;
+      for (const ver of due) {
+        try {
+          // A review render (R3): the file in Bunny Storage plus its 360p scrub copy (whose size lands after "ready").
+          if (ver.scrubGuid) {
+            const s = await scrubSize(ver.scrubGuid);
+            if (s !== null) { await ctx.runMutation(internal.library.patchVersion, { versionId: ver._id, patch: { storageBytes: ver.fileSize + s, storageCheckedAt: Date.now() } }); updated++; }
+            continue;
+          }
+          const b = await getBunnyVideo(ver.bunnyGuid);
+          if (typeof b.storageSize === "number") {
+            await ctx.runMutation(internal.library.patchVersion, { versionId: ver._id, patch: { storageBytes: b.storageSize, storageCheckedAt: Date.now() } });
+            updated++;
+          }
+        } catch { failed++; }
+      }
+    }, { all });
+    return { checked, updated, failed };
   },
 });
 

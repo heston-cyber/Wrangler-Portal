@@ -480,7 +480,8 @@ export const startDeletion = internalMutation({
       if (now < d.deleteAt) return null;
       await ctx.db.patch(deletionId, { status: "running", startedAt: now, step: "export", heartbeat: now, attempts: 1 });
     } else if (resume && (d.status === "running" || d.status === "failed")) {
-      await ctx.db.patch(deletionId, { status: "running", heartbeat: now, attempts: (d.attempts ?? 1) + 1, error: undefined });
+      // MT2: from the table's start again. What was deleted is gone, and a cursor kept from before an index change is refused.
+      await ctx.db.patch(deletionId, { cursor: null, status: "running", heartbeat: now, attempts: (d.attempts ?? 1) + 1, error: undefined });
     } else return null;
     return { name: d.name, needExport: !d.finalExportId };
   },
@@ -582,7 +583,7 @@ export const deleteStep = internalMutation({
         if (await stillBelongs(ctx as unknown as MutationCtx, u)) continue;
         await endSessions(ctx as unknown as MutationCtx, u);
         for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(a._id);
-        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
+        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         await ctx.db.delete(u);
       }

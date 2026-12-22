@@ -216,12 +216,15 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
     expect((await t.run(async (ctx) => ctx.db.get(bProject as Id<"projects">)))?.name).toBe("Other Films Project");
   });
 
-  test("a guest on A's share link sees A's video; B's owner on it sees nothing", async () => {
+  test("a guest on A's share link sees A's video; B's owner on it sees exactly what a guest sees (MT3)", async () => {
     const { t, bSub } = await twoBusinesses();
     const guest = await t.query(api.shares.open, { token: "tok" });
     expect(JSON.stringify(guest)).toContain('"title":"V"');
     const asB = await t.withIdentity({ subject: bSub }).query(api.shares.open, { token: "tok" });
-    expect(JSON.stringify(asB)).not.toContain('"title":"V"');
+    // Before MT3 a signed-in owner of another business got "missing" on a link that worked signed out.
+    const { viewer, guest: _g, ...rest } = asB as Record<string, unknown>, { viewer: _v, guest: _h, ...plain } = guest as Record<string, unknown>;
+    expect(rest).toEqual(plain);
+    expect(viewer).toMatchObject({ kind: "client" }); // a signed-in person with the link, never "owner"
   });
 
   // Phase 8b (CLAUDE.md rule 5): B's Claude connector key runs every site action with A's record ids, the way B's

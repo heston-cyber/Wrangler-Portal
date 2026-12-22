@@ -5,7 +5,7 @@
 // team with Projects.
 import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
-import { focusBusiness, mutation, query } from "./lib/functions";
+import { focusBusiness, visit, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -166,7 +166,7 @@ export const sharedDoc = query({
   args: { token: v.string(), at: v.optional(v.number()) /* Phase 6 review M2: the page's link window, so fresh file links come each 10 minutes */ },
   handler: async (ctx, { token }) => {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-    const d = await ctx.db.query("creativeDocs").withIndex("by_share", (q) => q.eq("share.token", token)).first();
+    const d = await visit(ctx, (db) => db.query("creativeDocs").withIndex("by_share", (q) => q.eq("share.token", token)).first());
     if (!d?.share?.on) return null;
     focusBusiness(ctx, d.businessId);
     const b = await ctx.db.get(d.buildId);
@@ -297,7 +297,7 @@ export const sharedKit = query({
   args: { token: v.string(), at: v.optional(v.number()) /* Phase 6 review M2: the page's link window, so fresh file links come each 10 minutes */ },
   handler: async (ctx, { token }) => {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-    const k = await ctx.db.query("brandKits").withIndex("by_share", (q) => q.eq("share.token", token)).first();
+    const k = await visit(ctx, (db) => db.query("brandKits").withIndex("by_share", (q) => q.eq("share.token", token)).first());
     if (!k?.share?.on) return null;
     focusBusiness(ctx, k.businessId);
     const d = kitData(k);

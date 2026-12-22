@@ -7,17 +7,20 @@
 // Memberships are global rows (not filtered by business like business records), so every function that takes one checks
 // it belongs to the caller's business by hand (mine()).
 import { dropAccountsOf } from "./calendarAccounts";
-import { internalAction, internalQuery, mutation, query } from "./lib/functions";
+import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { hasLogin } from "./lib/joining";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireOwner } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { randomToken, sha256Hex } from "./lib/hash";
 import { SITE } from "./lib/site";
 import { TZ } from "./lib/gcal";
+import { placesOf } from "./lib/place";
 import { mailBrandOf } from "./lib/mail";
 import { teamInviteMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
@@ -85,7 +88,7 @@ export const page = query({
     }));
     const invites = (await ctx.db.query("teamInvites").withIndex("by_business", (q) => q.eq("businessId", biz)).collect())
       .filter((i) => !i.revokedAt && !i.acceptedAt).sort((a, z) => z.sentAt - a.sentAt)
-      .map((i) => ({ inviteId: i._id, email: i.email, name: i.name ?? null, role: i.teamRole, sentAt: i.sentAt, expiresAt: i.expiresAt, expired: i.expiresAt <= now }));
+      .map((i) => ({ inviteId: i._id, email: i.email, name: i.name ?? null, role: i.teamRole, sentAt: i.sentAt, expiresAt: i.expiresAt, expired: i.expiresAt <= now, declined: !!i.declinedAt }));
     const roles = Object.fromEntries(TEAM_ROLES.map((r) => [r, rolePerms(b?.teamRoles, r)])) as Record<TeamRole, Record<Perm, boolean>>;
     return { members, invites, roles, locked: LOCKED_OFF };
   },
@@ -119,14 +122,11 @@ export const invite = mutation({
     if (isPlatformAdmin(e)) return { error: "owner" as const }; // MT1: the platform admin's login is never a team member
     const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).filter((m) => !m.revokedAt);
     if (ms.some((m) => m.role === "team" && m.businessId === biz)) return { error: "already" as const };
-    if (ms.some((m) => m.role === "owner")) return { error: "owner" as const }; // MT1: a business's owner (by membership)
-    // One login is one kind of person (Phase 5e): an owner, a client or vendor of any business, or another team, can't be added.
-    if (ms.length) return { error: "otherLogin" as const };
-    const users = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).collect();
-    if (users.some((u) => u.role && u.role !== "team" && u.role !== "guest")) return { error: "otherLogin" as const };
-    const pending = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((i) => !i.revokedAt && !i.acceptedAt && i.expiresAt > Date.now());
-    if (pending && pending.businessId === biz) return { error: "pending" as const, inviteId: pending._id };
-    if (pending) return { error: "otherLogin" as const }; // invited to another business's team
+    if (ms.some((m) => m.role === "owner" && m.businessId === biz)) return { error: "owner" as const };
+    // MT3 (D1, D3): one login can own a business, work on several teams and be a client or vendor elsewhere. Someone with
+    // a login accepts the invite in their switcher; what else the address is used for is never said here.
+    const pending = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((i) => i.businessId === biz && !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > Date.now());
+    if (pending) return { error: "pending" as const, inviteId: pending._id };
     const now = Date.now();
     const token = randomToken(24);
     const n = name?.trim().slice(0, 60) || undefined;
@@ -147,7 +147,7 @@ export const resendInvite = mutation({
     await bumpDay(ctx, "teamInvite", myBusiness(ctx));
     const now = Date.now();
     const token = randomToken(24);
-    await ctx.db.patch(inviteId, { tokenHash: await tokenHash(token), sentAt: now, expiresAt: now + INVITE_DAYS * DAY });
+    await ctx.db.patch(inviteId, { tokenHash: await tokenHash(token), sentAt: now, expiresAt: now + INVITE_DAYS * DAY, declinedAt: undefined });
     await ctx.scheduler.runAfter(0, internal.team.inviteMail, { inviteId, token, at: now });
     await audit(ctx, { kind: "team", text: `sent the team invite to ${i.email} again`, where: "Settings › Team", link: "/settings/team" });
     return { ok: true as const };
@@ -167,7 +167,8 @@ export const cancelInvite = mutation({
   },
 });
 
-/** Take someone off the team: they're signed out everywhere and can't sign in to this business; their past work stays. */
+/** Take someone off the team: they can't open this business any more; their past work stays. They're signed out
+ *  everywhere, unless they have other businesses on their login (MT3): then only this one closes, on every device at once. */
 export const remove = mutation({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
@@ -177,7 +178,7 @@ export const remove = mutation({
     await audit(ctx, { kind: "team", text: `removed ${(await personOf(ctx, m)).name} from the team`, where: "Settings › Team", link: "/settings/team" });
     if (m.userId) {
       for (const r of await ctx.db.query("projectTeam").withIndex("by_user", (q) => q.eq("userId", m.userId!)).collect()) await ctx.db.delete(r._id);
-      await endSessions(ctx, m.userId);
+      if (!(await placesOf(ctx, m.email)).length) await endSessions(ctx, m.userId);
       await dropAccountsOf(ctx, m.userId); // C-058 review M2: calendar accounts they connected go, with their events
     }
     return { ok: true as const };
@@ -311,13 +312,16 @@ export const joinPage = query({
   handler: async (ctx, { token }) => {
     if (!TOKEN.test(token)) return { state: "missing" as const };
     const hash = await tokenHash(token);
-    const inv = await ctx.db.query("teamInvites").withIndex("by_token", (q) => q.eq("tokenHash", hash)).unique();
+    const inv = await visit(ctx, (db) => db.query("teamInvites").withIndex("by_token", (q) => q.eq("tokenHash", hash)).unique());
     if (!inv || inv.revokedAt) return { state: "missing" as const };
     const b = inv.businessId ? await ctx.db.get(inv.businessId) : null;
     const base = { business: b?.name ?? "", legalName: b?.legalName ?? b?.name ?? "", role: ROLE_NAMES[inv.teamRole], invitedBy: inv.invitedBy };
     if (inv.acceptedAt) return { state: "joined" as const, ...base };
     if (inv.expiresAt <= Date.now()) return { state: "expired" as const, ...base };
-    return { state: "open" as const, ...base, email: inv.email, name: inv.name ?? "" };
+    // MT3 (D3): someone with a login already signs in and says yes, instead of making one.
+    const userId = await getAuthUserId(ctx);
+    const you = userId ? (await ctx.db.get(userId))?.email?.toLowerCase() === inv.email : false;
+    return { state: "open" as const, ...base, email: inv.email, name: inv.name ?? "", have: await hasLogin(ctx, inv.email), invite: you ? inv._id : null };
   },
 });
 
@@ -328,7 +332,7 @@ export const inviteData = internalQuery({
   handler: async (ctx, { inviteId }) => {
     const i = await ctx.db.get(inviteId);
     if (!i) return null;
-    return { i, brand: await mailBrandOf(ctx, i.businessId ?? null) };
+    return { i, have: await hasLogin(ctx, i.email), brand: await mailBrandOf(ctx, i.businessId ?? null) };
   },
 });
 
@@ -340,6 +344,6 @@ export const inviteMail = internalAction({
     if (!d || d.i.revokedAt || d.i.acceptedAt || d.i.sentAt !== at) return;
     const link = `${SITE()}/team/join/${token}`;
     await deliverOnce(ctx, `team-invite:${inviteId}:${at}`, "team_invite", d.i.email,
-      teamInviteMail(d.brand, { invitedBy: d.i.invitedBy, role: ROLE_NAMES[d.i.teamRole], until: untilText(d.i.expiresAt), link }), d.brand.replyTo, d.i.businessId ?? null);
+      teamInviteMail(d.brand, { invitedBy: d.i.invitedBy, role: ROLE_NAMES[d.i.teamRole], until: untilText(d.i.expiresAt), link, have: d.have }), d.brand.replyTo, d.i.businessId ?? null);
   },
 });

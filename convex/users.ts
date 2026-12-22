@@ -8,6 +8,7 @@ import { BUSINESS_TABLES } from "./lib/tenancy";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ownerNames } from "./auth";
 import { sidesOf } from "./lib/roles";
+import { goTo, placeOf } from "./lib/place";
 
 // The signed-in person, or null. `allowed` = owner (the site as before); `role` tells the page which side to show.
 export const me = query({
@@ -38,11 +39,12 @@ export const me = query({
     const sides = owner || role === "guest" || role === "team" || role === "admin" ? [] : await sidesOf(ctx, email);
     // Phase 5e: a team member's role and switches decide their menu (the server checks every call again).
     const team = v.kind === "team" ? { role: v.team.role, perms: v.team.perms } : null;
-    return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: owner, role, sides, team, locked: null, ...(owner ? { tools: toolsOf(user.tools) } : {}) };
+    return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: owner, role, sides, team, locked: null, ...(owner ? { tools: toolsOf((await placeOf(ctx, user)).place?.tools ?? user.tools) } : {}) };
   },
 });
 
-/** Moves a client-and-vendor login to its other side (only to a side it has a live membership on). */
+/** Moves a client-and-vendor login to its other side (only to a side it has a live membership on). MT3: the website uses
+ *  places.go; this stays for the iPhone app and for tabs opened before it. */
 export const switchSide = mutation({
   args: { side: v.union(v.literal("client"), v.literal("vendor")) },
   handler: async (ctx, { side }) => {
@@ -52,9 +54,11 @@ export const switchSide = mutation({
     const email = (user?.email ?? "").toLowerCase();
     if (!user || !email) throw new ConvexError("Sign in first.");
     const kind = (await viewerOf(ctx)).kind;
-    if (kind === "owner" || kind === "nobody" || kind === "team" || user.role === "team") throw new ConvexError("Not allowed."); // Phase 5e: a team login has no other side
-    if (!(await sidesOf(ctx, email)).includes(side)) throw new ConvexError(side === "vendor" ? "No business has you as a vendor." : "No business has you as a client.");
-    if (user.role !== side) await ctx.db.patch(userId, { role: side });
+    if (kind !== "client" && kind !== "vendor") throw new ConvexError("Not allowed.");
+    const { places, place } = await placeOf(ctx, user);
+    const to = place?.role === side ? place : places.find((m) => m.role === side);
+    if (!to) throw new ConvexError(side === "vendor" ? "No business has you as a vendor." : "No business has you as a client.");
+    if (to !== place) await goTo(ctx, user, places, to);
     return side;
   },
 });
@@ -92,7 +96,10 @@ export const setTools = mutation({
   handler: async (ctx, { tools }) => {
     const me = await requireMe(ctx);
     if (JSON.stringify(tools ?? null).length > 4000) throw new ConvexError("That's too long.");
-    await ctx.db.patch(me.userId, { tools: toolsOf(tools) });
+    const user = await ctx.db.get(me.userId);
+    const { place } = await placeOf(ctx, user!);
+    if (place?.role !== "owner") throw new ConvexError("Not allowed.");
+    await ctx.db.patch(place._id, { tools: toolsOf(tools) }); // MT3: this business's menu; their others keep theirs
     return null;
   },
 });

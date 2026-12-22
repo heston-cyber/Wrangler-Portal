@@ -9,7 +9,7 @@
 //     business"); a lead gets email 44 with their link. When a client or lead writes: the owner gets email 45 (switch).
 //     Each is sent a couple of minutes later, once per unread stretch, and only if it still hasn't been read.
 //   - Vendors have no Messages (booked vendors keep their briefings).
-import { focusBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { focusBusiness, visit, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -21,7 +21,7 @@ import { SITE } from "./lib/site";
 import { label } from "./lib/bookingRows";
 import { clientPicture } from "./lib/profiles";
 import { businessOf, postToInbox } from "./lib/inbox";
-import { myProjects, portalPeople } from "./projects";
+import { myProjects, portalPeople, portalPeopleOf } from "./projects";
 import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { messageMail, ownerMessageMail } from "./lib/mails";
@@ -64,7 +64,7 @@ async function clientThread(ctx: Ctx, threadId: string) {
 /** A lead, by their private link. */
 async function leadThread(ctx: Ctx, token: string) {
   if (!TOKEN.test(token)) return null;
-  const t = await ctx.db.query("msgThreads").withIndex("by_token", (q) => q.eq("token", token)).unique();
+  const t = await visit(ctx, (db) => db.query("msgThreads").withIndex("by_token", (q) => q.eq("token", token)).unique());
   if (!t || t.kind !== "lead") return null;
   focusBusiness(ctx, t.businessId);
   return t;
@@ -405,8 +405,10 @@ export const startOptions = query({
   handler: async (ctx) => {
     await requireAll(ctx, "clients");
     const projects = [];
-    for (const p of await ctx.db.query("projects").order("desc").take(200)) {
-      const people = await portalPeople(ctx, p);
+    const recent = await ctx.db.query("projects").order("desc").take(200);
+    const peopleOf = recent[0]?.businessId ? await portalPeopleOf(ctx, recent[0].businessId) : async () => [];
+    for (const p of recent) {
+      const people = await peopleOf(p);
       if (!people.length) continue;
       projects.push({ _id: p._id, title: label(p), people: people.length });
     }

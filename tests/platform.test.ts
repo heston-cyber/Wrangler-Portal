@@ -69,8 +69,6 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     const admin = await adminOf(w);
     const mails: Sent[] = [];
     stub(mails);
-    await expect(admin.mutation(api.platform.invite, { business: "Northline Creative", email: "maya@harbor.example" })).rejects.toThrow(/already in use/); // a client's login
-    await expect(admin.mutation(api.platform.invite, { business: "Northline Creative", email: "heston@wranglerproductions.com" })).rejects.toThrow(/already in use/);
     await admin.mutation(api.platform.invite, { business: "Northline Creative", email: " Sam@Northline.example ", note: "Here's the portal I told you about." });
     await settle(w);
     const m = mails.find((x) => x.to === SAM)!;
@@ -99,7 +97,14 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     expect(row).toMatchObject({ kind: "business", status: "setting_up", owner: "Sam Ortiz", clients: 0, vendors: 0 });
     expect(Object.keys(row).sort()).toEqual(["_id", "clients", "email", "expiresAt", "kind", "lastActive", "name", "owner", "since", "status", "team", "vendors", "yours"]); // counts only (D110)
     expect(JSON.stringify(o)).not.toMatch(/harbor|Maya|Harbor Coffee/); // never a business's clients
-    await expect(admin.mutation(api.platform.invite, { business: "Northline Again", email: SAM })).rejects.toThrow(/already in use/);
+    // MT3 (D1): the same owner can be asked to own a second one; it's theirs only once they accept, beside the first.
+    await admin.mutation(api.platform.invite, { business: "Northline Again", email: SAM });
+    expect((await sam.query(api.switcher.mine, {})).places).toHaveLength(1);
+    const two = (await sam.query(api.switcher.mine, {})).invites;
+    expect(two).toMatchObject([{ kind: "business", name: "Northline Again", role: "Owner" }]);
+    await sam.mutation(api.switcher.accept, { invite: two[0].id });
+    expect((await sam.query(api.business.settings, {})).name).toBe("Northline Again");
+    expect((await sam.query(api.switcher.mine, {})).places.map((p: { name: string }) => p.name)).toEqual(["Northline Creative", "Northline Again"]);
   });
 
   test("T7.6 invites work 14 days; Resend gives 14 more; an invite sent before Nov 18 keeps working; a cancelled one stops", async () => {
@@ -149,7 +154,7 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     expect(await admin.query(api.platform.otherInvites, { email: SAM })).toEqual({ open: true, inUse: false });
     expect(await admin.query(api.platform.otherInvites, { email: "free@else.example" })).toEqual({ open: false, inUse: false });
     expect(await admin.query(api.platform.otherInvites, { email: "not an email" })).toEqual({ open: false, inUse: false });
-    expect(await admin.query(api.platform.otherInvites, { email: "maya@harbor.example" })).toMatchObject({ inUse: true }); // a client's login: Send invite would refuse
+    expect(await admin.query(api.platform.otherInvites, { email: "maya@harbor.example" })).toMatchObject({ inUse: false }); // MT3 (D1): a client's login can own a business too
     for (const who of [w.boss, w.maya, w.t]) await expect(who.query(api.platform.otherInvites, { email: SAM })).rejects.toThrow();
     // Your business invite goes out, and now it wins.
     await admin.mutation(api.platform.invite, { business: "Northline Creative", email: SAM });
@@ -171,7 +176,9 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     expect(after.memberships.map((m) => m.role)).toEqual(["owner"]);
     // Once used, the business invite is spent and doesn't come back; nothing more is added at a later sign-in.
     expect((await w.t.run((ctx) => inviteFor(ctx, SAM))).kind).toBe("owner"); // MT1: their owner membership, not the spent invite
-    expect(await admin.query(api.platform.otherInvites, { email: SAM })).toEqual({ open: true, inUse: true });
+    expect(await admin.query(api.platform.otherInvites, { email: SAM })).toEqual({ open: true, inUse: false });
+    // MT3: the others are still waiting; Sam answers them in the switcher, and keeps the business either way.
+    expect((await sam.query(api.switcher.mine, {})).invites.map((i: { kind: string }) => i.kind)).toEqual(["client", "vendor"]);
   });
 
   // Reviews (Phase 7b, M1): no path may leave the new owner holding client or vendor memberships of another business.
@@ -207,7 +214,7 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     expect(await roles(w, SAM)).toEqual(["owner"]);
   });
 
-  test("Q4 reviews R3: memberships a call-sheet guest login already carries are switched off when the business invite is accepted", async () => {
+  test("Q4 reviews R3: memberships a call-sheet guest login already carries stay beside the new business (MT3)", async () => {
     const w = await world();
     const admin = await adminOf(w);
     const mails: Sent[] = [];
@@ -220,10 +227,12 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     // A guest login still gets the other business's memberships (Phase 5b: it then gets no guest powers) ...
     expect(await roles(w, SAM)).toEqual(["client", "vendor"]);
     expect(guest).toBeTruthy();
-    // ... and the business invite wins at sign-up: they are switched off.
-    await signUp(w, mails, SAM, "Sam Ortiz");
-    expect(await roles(w, SAM)).toEqual(["owner"]);
-    expect((await w.t.run((ctx) => ctx.db.get(vendorId)))!.joinedAt).toBeUndefined();
+    // ... and the business invite wins at sign-up: that's where they start, with the others in their switcher.
+    const sam = await signUp(w, mails, SAM, "Sam Ortiz");
+    expect(await roles(w, SAM)).toEqual(["client", "owner", "vendor"]);
+    expect((await sam.query(api.users.me, {})).role).toBe("owner");
+    expect((await sam.query(api.switcher.mine, {})).places.filter((p: { here: boolean }) => p.here).map((p: { name: string }) => p.name)).toEqual(["Northline Creative"]);
+    expect(vendorId).toBeTruthy();
   });
 
   test("Q4 an expired business invite never beats a live client invite", async () => {

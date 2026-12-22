@@ -2,8 +2,7 @@
 // price in the business's own connected Stripe account. The portal keeps a copy for its screens. Editing a plan's
 // name or description updates the product; a new price or interval makes a new Stripe price (Stripe prices can't
 // change), and subscriptions already on the old price keep it until the owner changes them one by one.
-import { action } from "./_generated/server";
-import { internalMutation, internalQuery, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

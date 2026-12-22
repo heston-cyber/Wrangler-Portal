@@ -3,15 +3,15 @@
 // (its connected account), gives it the business's next number (D52) and finalizes it. Stripe holds the money from
 // then on; the Connect webhook keeps this copy in step. The client's page, Pay and the email: invoicePay.ts.
 import { dropLinksOf } from "./lib/links";
-import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { addressError, billingPostal, cleanAddress, cleanPhone } from "./lib/postal";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
+import { belonging, grouped, recalling } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { stripeCall, StripeError, type StripeResult } from "./lib/stripeApi";
@@ -112,12 +112,8 @@ export async function overviewData(ctx: QueryCtx, tzOffsetMin = 0) {
     const sum = { due: 0, dueN: 0, overdue: 0, overdueN: 0, way: 0, wayN: 0, month: 0, year: 0, last: 0 };
     const needs: Array<{ _id: string; kind: "draft" | "failed"; title: string; client: string | null; at: number; cents: number; detail: string }> = [];
     const activity: Array<{ invoiceId: string; kind: string; at: number; title: string; meta: string }> = [];
-    const clientName = new Map<string, string | null>();
-    const nameOf = async (i: Doc<"invoices">) => {
-      if (!i.clientId) return i.billTo.company ?? i.billTo.name ?? null;
-      if (!clientName.has(i.clientId)) clientName.set(i.clientId, (await ctx.db.get(i.clientId))?.name ?? null);
-      return clientName.get(i.clientId) ?? null;
-    };
+    const by = (await recalling(ctx, ["clients"], all.length)).db; // MT2: a long list reads the clients once
+    const nameOf = async (i: Doc<"invoices">) => (i.clientId ? (await by.get(i.clientId))?.name ?? null : i.billTo.company ?? i.billTo.name ?? null);
     const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     for (const i of all) {
       const st = displayStatus(i, now);
@@ -223,16 +219,17 @@ export const options = query({
     await requireAll(ctx, "payments");
     const biz = await ctx.db.get(ownBusiness(ctx));
     const clients = await ctx.db.query("clients").collect();
-    const projects = await ctx.db.query("projects").collect();
+    const projectsOf = grouped(await ctx.db.query("projects").collect(), (p) => p.clientId);
+    const peopleOf = await belonging(ctx, "clientPeople", "by_client", "clientId", clients.length); // MT2
     const out = [];
     for (const c of clients.sort((a, b) => a.name.localeCompare(b.name))) {
-      const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((p) => !p.removedAt);
+      const people = (await peopleOf(c._id)).filter((p) => !p.removedAt);
       out.push({
         _id: c._id, name: c.name,
         // Dec 9: the client's billing details, to start a draft's bill-to from (changeable per invoice).
         billing: { name: c.billing?.name ?? null, email: c.billing?.email ?? null, address: c.billing?.address ?? null, phone: c.billing?.phone ?? null },
         people: people.map((p) => ({ name: p.name ?? p.email, email: p.email, role: p.role })),
-        projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
+        projects: (projectsOf.get(c._id) ?? []).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
       });
     }
     return {

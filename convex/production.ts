@@ -10,6 +10,7 @@ import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
 import { roundsFor } from "./lib/rounds";
 import { addDays } from "./footage";
+import { belonging, recalling } from "./lib/together";
 
 type Shoot = Doc<"shoots">;
 
@@ -49,14 +50,18 @@ export const scheduled = async (ctx: QueryCtx) => (await ctx.db.query("shoots").
 /** Projects in Production or Polish: the latest round and what's next. */
 export async function liveEdits(ctx: QueryCtx, today: string) {
   const out = [];
-  for (const p of await ctx.db.query("projects").collect()) {
-    if (p.stage !== "production" && p.stage !== "polish") continue;
+  const live = (await ctx.db.query("projects").collect()).filter((p) => p.stage === "production" || p.stage === "polish");
+  // MT2: a long list reads each table once
+  const videosOf = await belonging(ctx, "videos", "by_project", "projectId", live.length);
+  const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", live.length);
+  const held = await recalling(ctx, ["clients"], live.length);
+  for (const p of live) {
     let round = 0;
-    for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) {
-      const last = (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).reduce((m, x) => Math.max(m, x.number), 0);
+    for (const vid of await videosOf(p._id)) {
+      const last = (await versionsOf(vid._id)).reduce((m, x) => Math.max(m, x.number), 0);
       round = Math.max(round, last);
     }
-    const r = await roundsFor(ctx, p);
+    const r = await roundsFor(held, p);
     const next = (p.keyDates ?? []).filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
     out.push({ _id: p._id, label: label(p), stage: p.stage, round: r.off || !round ? null : round, nextStep: p.nextStep ?? null, next, updatedAt: p.updatedAt ?? p.createdAt });
   }

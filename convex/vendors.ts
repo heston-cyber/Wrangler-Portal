@@ -7,7 +7,8 @@ import { inviteCap } from "./lib/rate";
 import { isPlatformAdmin } from "./lib/owners";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
-import { syncVendorMemberships } from "./lib/business";
+import { ensureMembership, syncVendorMemberships } from "./lib/business";
+import { hasLogin, joinsAtOnce, ownsHere } from "./lib/joining";
 import { mailBrandOf } from "./lib/mail";
 import { vendorEmailChangedMail, vendorInviteMail } from "./lib/mails";
 import { maskEmail } from "./lib/wsSigning";
@@ -48,10 +49,10 @@ const detailsV = {
 };
 type Details = { name: string; email: string; roles: string[]; rates: Array<{ role: string; unit: "day" | "hour"; cents: number }>; basedIn?: string; phone?: string; portfolio?: string; gear?: string[]; notes?: string };
 
-/** An email that runs a business here can't also be a vendor (its owner side always wins, so it would do nothing). */
-async function notOwner(ctx: MutationCtx, email: string) {
-  const owner = isPlatformAdmin(email) || (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt);
-  if (owner) throw new ConvexError("That email is a business owner's login here, so it can't be a vendor.");
+/** MT3: only this business's own owner is refused (and the platform admin). Someone who owns, works in or is a client of
+ *  another business can be this one's vendor; what else an address is used for on WranglerPortal is never said. */
+async function notOwner(ctx: MutationCtx, email: string, businessId: Id<"businesses">) {
+  if (isPlatformAdmin(email) || (await ownsHere(ctx, email, businessId))) throw new ConvexError("That's this business's owner, so it can't be a vendor.");
 }
 function clean(a: Details) {
   const email = a.email.trim().toLowerCase();
@@ -74,7 +75,7 @@ export function pricingCost(r: Rates | undefined, role: string): { cents: number
   const kind = r.kinds.find((k) => k.id === c.kindId);
   return { cents: c.cents, unit: kind?.unit ?? "hour", name: c.name };
 }
-const status = (x: Doc<"vendors">) => (x.joinedAt ? "in the portal" : x.invitedAt ? `invited ${new Date(x.invitedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "not invited");
+const status = (x: Doc<"vendors">) => (x.joinedAt ? "in the portal" : x.declinedAt ? "declined the invite" : x.invitedAt ? `invited ${new Date(x.invitedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "not invited");
 
 /** Step 4: from the vendor's invoices. Paid this year counts invoices paid since Jan 1 (Central), for 1099s. */
 async function totalsOf(ctx: QueryCtx, vendorId: Id<"vendors">) {
@@ -140,9 +141,9 @@ export const get = query({
 export const add = mutation({
   args: { ...detailsV, invite: v.boolean() },
   handler: async (ctx, a) => {
-    await ownerBiz(ctx);
+    const b = await ownerBiz(ctx);
     const d = clean(a);
-    await notOwner(ctx, d.email); // review (Nov 2): an owner's email can't be a vendor
+    await notOwner(ctx, d.email, b._id);
     const dup = (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", d.email)).collect()).find((x) => !x.archivedAt);
     if (dup) throw new ConvexError(`${dup.name} is already a vendor with that email.`);
     const now = Date.now();
@@ -156,7 +157,7 @@ export const add = mutation({
 export const update = mutation({
   args: { vendorId: v.id("vendors"), ...detailsV },
   handler: async (ctx, { vendorId, ...a }) => {
-    await ownerBiz(ctx);
+    const b = await ownerBiz(ctx);
     const x = await ctx.db.get(vendorId);
     if (!x) throw new ConvexError("That vendor isn't here.");
     const d = clean(a);
@@ -168,7 +169,7 @@ export const update = mutation({
       if (!seesVendorPay(me)) throw new ConvexError("Only the owner or someone with Vendor payments can change a vendor's email.");
       await audit(ctx, { kind: "settings", text: `changed ${x.name}'s vendor email from ${x.email} to ${d.email}`, where: "Vendors", link: `/vendors/${x._id}` });
     }
-    await notOwner(ctx, d.email); // review (Nov 2): an owner's email can't be a vendor
+    if (d.email !== x.email) await notOwner(ctx, d.email, b._id);
     if (d.email !== x.email && (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", d.email)).collect()).some((y) => y._id !== x._id && !y.archivedAt)) throw new ConvexError("Another vendor has that email.");
     // Review fix (step 6): a new email is a new login. The old address loses this business, and the new one needs a
     // fresh invite before it sees any of their bookings, invoices or W-9.
@@ -177,7 +178,7 @@ export const update = mutation({
     // new address sets up direct deposit from the start.
     // Phase 7 security review (L5): the previous person's payment note and onboarding go too, so the new address starts
     // fresh and isn't shown them (their W-9 stays on file for the business: Heston to decide).
-    await ctx.db.patch(vendorId, { ...d, ...(d.email !== x.email ? { invitedAt: undefined, joinedAt: undefined, payout: undefined, payMethod: undefined, onboard: undefined } : {}), updatedAt: Date.now() });
+    await ctx.db.patch(vendorId, { ...d, ...(d.email !== x.email ? { invitedAt: undefined, joinedAt: undefined, declinedAt: undefined, payout: undefined, payMethod: undefined, onboard: undefined } : {}), updatedAt: Date.now() });
     // Nov 18: the old address is told (a safety notice) when someone there had a login or direct deposit.
     if (d.email !== x.email && (x.joinedAt || x.payout)) await ctx.scheduler.runAfter(0, internal.vendors.mailEmailChanged, { vendorId, oldEmail: x.email, newEmail: d.email, at: Date.now() });
     return null;
@@ -200,24 +201,25 @@ export const w9Link = mutation({
 export const archive = mutation({
   args: { vendorId: v.id("vendors"), archived: v.boolean() },
   handler: async (ctx, { vendorId, archived }) => {
-    await ownerBiz(ctx);
+    const b = await ownerBiz(ctx);
     const x = await ctx.db.get(vendorId);
     if (!x) throw new ConvexError("That vendor isn't here.");
-    await ctx.db.patch(vendorId, { archivedAt: archived ? Date.now() : undefined, updatedAt: Date.now() });
+    const wasIn = !!x.joinedAt || (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id).eq("email", x.email)).collect()).some((m) => m.role === "vendor" && !m.revokedAt);
+    await ctx.db.patch(vendorId, { archivedAt: archived ? Date.now() : undefined, ...(archived && wasIn && !x.joinedAt ? { joinedAt: Date.now() } : {}), updatedAt: Date.now() });
     // Review fix (step 6): off the list ends their portal access to this business (and a booked editor's Review link);
-    // back on the list gives it back to an invited vendor.
+    // back on the list gives it back to a vendor who had joined (MT3: one who hadn't yet still answers their invite).
     if (archived && !x.archivedAt) await endAccess(ctx, x);
     if (!archived && x.archivedAt && x.invitedAt) {
       const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).first();
-      // Phase 7b reviews (M1): an owner gets nothing back (before, with no user id it still made a membership by email).
-      if (!user || user.role !== "owner") await syncVendorMemberships(ctx, x.email, user?._id);
+      if (x.joinedAt) await ensureMembership(ctx, b._id, x.email, "vendor", user?._id);
+      else if (await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user!._id);
     }
     return null;
   },
 });
 
 /** Their vendor login loses this business, and any Review link a booking gave them is switched off. */
-async function endAccess(ctx: MutationCtx, x: Doc<"vendors">) {
+export async function endAccess(ctx: MutationCtx, x: Doc<"vendors">) {
   const now = Date.now();
   const biz = x.businessId;
   if (biz) for (const m of await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz).eq("email", x.email)).collect())
@@ -231,15 +233,13 @@ async function endAccess(ctx: MutationCtx, x: Doc<"vendors">) {
 
 // ---------- the vendor portal invite (step 4) ----------
 
-/** Records the invite, gives someone who already has a vendor login (another business's vendor, D94) this business
- *  too, and emails them. */
+/** Records the invite and emails them. MT3 (D3): someone who already has a login accepts it first, in their switcher. */
 async function inviteNow(ctx: MutationCtx, vendorId: Id<"vendors">) {
   const x = (await ctx.db.get(vendorId))!;
   const now = Date.now();
-  await ctx.db.patch(vendorId, { invitedAt: now, ...(x.joinedAt ? {} : { inviteExpiresAt: now + INVITE_MS }), updatedAt: now }); // Phase 7 (D134): 14 days
+  await ctx.db.patch(vendorId, { invitedAt: now, ...(x.joinedAt ? {} : { inviteExpiresAt: now + INVITE_MS, declinedAt: undefined }), updatedAt: now }); // Phase 7 (D134): 14 days
   const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).unique();
-  // An existing login (a vendor elsewhere, or a client: one login can be both) gets this business on its vendor side.
-  if (user && user.role !== "owner") await syncVendorMemberships(ctx, x.email, user._id);
+  if (await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user!._id); // a login with nothing left: at once, as before
   await inviteCap(ctx, x.businessId ?? "default", x.email); // Phase 7 reviews (M4)
   await ctx.scheduler.runAfter(0, internal.vendors.mailInvite, { vendorId, at: now });
 }
@@ -261,12 +261,11 @@ export const inviteData = internalQuery({
   handler: async (ctx, { vendorId }) => {
     const x = await ctx.db.get(vendorId);
     if (!x || x.archivedAt || !x.invitedAt) return null;
-    const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).unique();
     // Phase 7 (email 37): the roles, and the date the link stops working (D134; none once they've joined).
     const until = !x.joinedAt && x.inviteExpiresAt ? new Date(x.inviteExpiresAt).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }) : null;
     // D94: already a vendor of another business here (their login and profile are done; only this business's W-9 and payment method).
     const vendorElsewhere = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", x.email)).collect()).some((m) => m.role === "vendor" && !m.revokedAt && m.businessId !== x.businessId);
-    return { name: x.name, email: x.email, hasAccount: !!user, vendorElsewhere, roles: x.roles, businessId: x.businessId ?? null, until, brand: await mailBrandOf(ctx, x.businessId ?? null) };
+    return { name: x.name, email: x.email, hasAccount: await hasLogin(ctx, x.email), vendorElsewhere, roles: x.roles, businessId: x.businessId ?? null, until, brand: await mailBrandOf(ctx, x.businessId ?? null) };
   },
 });
 

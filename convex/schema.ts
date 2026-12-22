@@ -54,6 +54,7 @@ export default defineSchema({
     // Dec 17 (Delete my account review): addresses this login used before an email change, and when each stopped being
     // theirs, so a deletion finds rows still under an old address (and only those made while it was theirs).
     pastEmails: v.optional(v.array(v.object({ email: v.string(), from: v.optional(v.number()), until: v.number() }))),
+    lastPlace: v.optional(v.id("memberships")), // MT3 (Dec 22): the business they last switched to: where a new device starts (lib/place.ts)
   }).index("email", ["email"]).index("phone", ["phone"]),
   // Emails allowed to make a client account. Made by the owner (the Share dialog in C2, or Settings › Clients).
   invites: defineTable({
@@ -64,8 +65,9 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     acceptedAt: v.optional(v.number()),
     userId: v.optional(v.id("users")),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     expiresAt: v.optional(v.number()), // Phase 7 (D134, Nov 18): an invite works 14 days, unless accepted; Resend gives 14 more. Older invites have none.
-  }).index("by_email", ["email"]),
+  }).index("by_email", ["email"]).index("by_business", ["businessId"]),
 
   // Shares (client side C2, Oct 23): a link that lets someone outside see a client, a project or one video.
   // "link" shares open for anyone with the address (optionally behind a passcode); "invited" shares open only for
@@ -94,7 +96,7 @@ export default defineSchema({
     notifyDownloads: v.optional(v.boolean()), // Dec 14: tell the owner when someone downloads through it (unset: on)
     passFails: v.optional(v.number()),       // wrong passcodes in a row (security review, Oct 23)
     passLockedUntil: v.optional(v.number()), // no more tries until then
-  }).index("by_token", ["token"]).index("by_video", ["videoId"]).index("by_project", ["projectId"]),
+  }).index("by_token", ["token"]).index("by_video", ["videoId"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   // The emails on an invited share.
   shareMembers: defineTable({
@@ -103,7 +105,7 @@ export default defineSchema({
     email: v.string(), // lower-case
     addedAt: v.number(),
     emailedAt: v.optional(v.number()),
-  }).index("by_share", ["shareId"]).index("by_email", ["email"]),
+  }).index("by_share", ["shareId"]).index("by_email", ["email"]).index("by_business", ["businessId"]),
 
   // What happened on a share: opened, a video viewed, a note left (C3). `who` is a name or email, or "guest".
   shareActivity: defineTable({
@@ -115,7 +117,7 @@ export default defineSchema({
     videoId: v.optional(v.id("videos")),
     noteId: v.optional(v.id("notes")),
     at: v.number(),
-  }).index("by_share", ["shareId", "at"]).index("by_at", ["at"]),
+  }).index("by_share", ["shareId", "at"]).index("by_at", ["at"]).index("by_business", ["businessId"]).index("by_business_at", ["businessId", "at"]),
 
   // Dec 14 (step 9): downloads. One row each time someone asks for a file to download: a cut through Review (a
   // review link, an invited client, the owner) or a final file from a project's delivery. The portal hands over a
@@ -138,7 +140,7 @@ export default defineSchema({
     whoKey: v.string(),                       // for telling people apart; never shown
     at: v.number(),
     notifiedAt: v.optional(v.number()),       // told to the owner (or counted as told: switch off, their own)
-  }).index("by_video", ["videoId", "counts", "at"]).index("by_share", ["shareId", "at"]).index("by_project", ["projectId", "what", "counts", "at"]),
+  }).index("by_video", ["videoId", "counts", "at"]).index("by_share", ["shareId", "at"]).index("by_project", ["projectId", "what", "counts", "at"]).index("by_business", ["businessId"]),
 
   // C9 (Oct 26): views. One row per sitting (a page load of a version by one person): how far they got and how much
   // they watched, from the player's heartbeat. The owner's own sittings are kept but never counted.
@@ -157,7 +159,7 @@ export default defineSchema({
     maxSec: v.number(),           // the furthest point reached
     lengthSec: v.number(),        // the version's length as the player saw it
     completed: v.boolean(),       // got within a few seconds of the end
-  }).index("by_video", ["videoId", "lastAt"]).index("by_version", ["versionId", "lastAt"]).index("by_share", ["shareId", "lastAt"]).index("by_session", ["versionId", "session"]),
+  }).index("by_video", ["videoId", "lastAt"]).index("by_version", ["versionId", "lastAt"]).index("by_share", ["shareId", "lastAt"]).index("by_session", ["versionId", "session"]).index("by_business", ["businessId"]),
 
   // Emails (client side C4, Oct 23). Each address's "stop these" choices, with the random key its unsubscribe
   // links carry; and a log so each email goes out once (key = what it was about + who got it).
@@ -170,7 +172,7 @@ export default defineSchema({
     notesOff: v.optional(v.boolean()), // Phase 1: notes from the business (missing = on unless both others are off)
     off: v.optional(v.array(v.string())), // Nov 2: every other switch this person turned off here (lib/notify.ts keys)
     updatedAt: v.number(),
-  }).index("by_email", ["email"]).index("by_key", ["key"]),
+  }).index("by_email", ["email"]).index("by_key", ["key"]).index("by_business", ["businessId"]),
   emailLog: defineTable({
     key: v.string(),
     kind: v.string(),
@@ -219,7 +221,7 @@ export default defineSchema({
     // D248 (Dec 8): finished ("Mark done"). A done project leaves the Clients menu and the Active list; nothing on it changes.
     doneAt: v.optional(v.number()), doneBy: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
-  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]),
+  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]).index("by_business", ["businessId"]).index("by_business_name", ["businessId", "name"]).index("by_business_dropbox_folder", ["businessId", "dropboxFolder"]),
 
   // Phase 2 Part A (Oct 29): the final files of a project. Locked until the project's delivery is unlocked; then each
   // opens as a link that expires. A file is either in Dropbox (by path) or a version on the site.
@@ -233,7 +235,7 @@ export default defineSchema({
     versionId: v.optional(v.id("versions")),
     note: v.optional(v.string()),          // "ProRes 422 HQ", "From the site"
     createdAt: v.number(),
-  }).index("by_project", ["projectId", "createdAt"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: stored paths follow a moved folder by range
+  }).index("by_project", ["projectId", "createdAt"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: stored paths follow a moved folder by range
 
   videos: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -255,16 +257,16 @@ export default defineSchema({
     dropboxMoveAsk: v.optional(v.object({ projectId: v.id("projects"), at: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_number", ["number"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
+  }).index("by_project", ["projectId"]).index("by_number", ["number"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]).index("by_business", ["businessId"]).index("by_business_number", ["businessId", "number"]).index("by_business_dropbox_folder", ["businessId", "dropboxFolder"]),
 
   // Settings that follow the account to every device (R2b: which details show in the library, Approve final on/off).
   userPrefs: defineTable({ userId: v.id("users"), key: v.string(), value: v.any(), updatedAt: v.number() }).index("by_user_key", ["userId", "key"]),
 
   // Counters that only go up (the next video number).
-  counters: defineTable({ businessId: v.optional(v.id("businesses")), key: v.string(), value: v.number() }).index("by_key", ["key"]),
+  counters: defineTable({ businessId: v.optional(v.id("businesses")), key: v.string(), value: v.number() }).index("by_key", ["key"]).index("by_business", ["businessId"]).index("by_business_key", ["businessId", "key"]),
 
   // Read-only keys for the Google Sheet copy of the register. Only the hash is kept.
-  sheetKeys: defineTable({ businessId: v.optional(v.id("businesses")), hash: v.string(), prefix: v.string(), createdAt: v.number(), lastUsedAt: v.optional(v.number()) }).index("by_hash", ["hash"]),
+  sheetKeys: defineTable({ businessId: v.optional(v.id("businesses")), hash: v.string(), prefix: v.string(), createdAt: v.number(), lastUsedAt: v.optional(v.number()) }).index("by_hash", ["hash"]).index("by_business", ["businessId"]),
 
   versions: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -324,11 +326,11 @@ export default defineSchema({
   })
     .index("by_video", ["videoId", "number"])
     .index("by_guid", ["bunnyGuid"])
-    .index("by_dropbox_path", ["dropboxPath"]), // Dec 14: the versions that came from Dropbox, without reading the rest
+    .index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: the versions that came from Dropbox, without reading the rest
 
   // Security review (Oct 27): recordings uploaded for voice notes. Only these storage ids can be attached to a note
   // or thrown away from the page, so a guest can't reach any other stored file (Sign PDFs, signatures).
-  voiceUploads: defineTable({ businessId: v.optional(v.id("businesses")), storageId: v.id("_storage"), versionId: v.optional(v.id("versions")), createdAt: v.number() }).index("by_storage", ["storageId"]),
+  voiceUploads: defineTable({ businessId: v.optional(v.id("businesses")), storageId: v.id("_storage"), versionId: v.optional(v.id("versions")), createdAt: v.number() }).index("by_storage", ["storageId"]).index("by_business", ["businessId"]),
   notes: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     versionId: v.id("versions"),
@@ -369,7 +371,7 @@ export default defineSchema({
     authorKind: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("guest"))), // set by the server, never the name
   })
     .index("by_version", ["versionId"])
-    .index("by_video", ["videoId"]),
+    .index("by_video", ["videoId"]).index("by_business", ["businessId"]),
 
   replies: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -382,7 +384,7 @@ export default defineSchema({
     hidden: v.optional(v.boolean()),
     guestKey: v.optional(v.string()),
     authorKind: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("guest"))),
-  }).index("by_note", ["noteId"]),
+  }).index("by_note", ["noteId"]).index("by_business", ["businessId"]),
 
   // When each person last opened each video (Home's "Last opened", the sidebar list).
   opens: defineTable({
@@ -392,7 +394,7 @@ export default defineSchema({
     openedAt: v.number(),
   })
     .index("by_user", ["userId", "openedAt"])
-    .index("by_user_video", ["userId", "videoId"]),
+    .index("by_user_video", ["userId", "videoId"]).index("by_business", ["businessId"]),
 
   // Keys for the Claude connector. Only a SHA-256 hash is stored; the key itself is shown once.
   // Phase 8a (Nov 18, D207): the one Wrangler Portal connector's keys (wp_…), made by the business owner only.
@@ -406,7 +408,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     expiresAt: v.optional(v.number()),   // 8d: when it stops working on its own (none: until revoked)
     madeBy: v.optional(v.id("users")),   // 8d (8b review L8): the owner who made it; it stops if they stop being the owner
-  }).index("by_hash", ["hash"]),
+  }).index("by_hash", ["hash"]).index("by_business", ["businessId"]),
 
   // Phase 8a (D208–D209): something Claude asked to send or delete through the connector. It does nothing until the
   // owner, signed in on the site, presses Confirm on its page (/confirm/<id>). Heston's words in chat are kept with it.
@@ -425,7 +427,7 @@ export default defineSchema({
     expiresAt: v.number(),
     doneAt: v.optional(v.number()),
     error: v.optional(v.string()),
-  }).index("by_status", ["status", "requestedAt"]),
+  }).index("by_status", ["status", "requestedAt"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "requestedAt"]),
 
   connectorKeys: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -437,7 +439,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     expiresAt: v.optional(v.number()),   // 8d: when it stops working on its own (none: until revoked)
     madeBy: v.optional(v.id("users")),   // 8d (8b review L8): the owner who made it; it stops if they stop being the owner
-  }).index("by_hash", ["hash"]),
+  }).index("by_hash", ["hash"]).index("by_business", ["businessId"]),
 
   // The connected Dropbox account (one row). Tokens never leave the backend.
   dropbox: defineTable({
@@ -463,7 +465,7 @@ export default defineSchema({
     // Dec 9: the owner's switch (Settings › Dropbox). Off (the start): the portal never makes, renames or moves a
     // folder in Dropbox. On: folders follow the portal, and the videos already here get their folders once.
     twoWay: v.optional(v.boolean()),
-  }),
+  }).index("by_business", ["businessId"]),
 
   // One-time "state" values for the Connect Dropbox sign-in.
   oauthStates: defineTable({
@@ -472,6 +474,7 @@ export default defineSchema({
     kind: v.optional(v.string()),              // Phase 4: "calendar" (Google); Dropbox's have none
     app: v.optional(v.string()),               // C-082 (Dec 21): started in the iPhone app; Google's answer goes back to it
     verifier: v.optional(v.string()),          // Dec 22: the Google sign-in's PKCE secret (never sent to a browser or the app)
+    startedFor: v.optional(v.id("businesses")), // MT3 (Dec 22): the business it was started in; it only ever connects to that one
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
@@ -512,7 +515,7 @@ export default defineSchema({
     .index("by_path", ["pathLower"])
     .index("by_dbx_id", ["dbxId"])
     .index("by_status", ["status"])
-    .index("by_version", ["versionId"]),
+    .index("by_version", ["versionId"]).index("by_business", ["businessId"]).index("by_business_path", ["businessId", "pathLower"]).index("by_business_status", ["businessId", "status"]),
 
   // What's said in each version, word by word, pinned to frames. The words themselves live in a JSON file in Convex storage.
   transcripts: defineTable({
@@ -527,7 +530,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     attempts: v.number(),
     updatedAt: v.number(),
-  }).index("by_version", ["versionId"]),
+  }).index("by_version", ["versionId"]).index("by_status", ["status", "updatedAt"]).index("by_business", ["businessId"]),
 
   // Each version's sound as waveform peaks (0–255, `rate` per second), for the timeline. Made from Bunny's smallest MP4.
   waveforms: defineTable({
@@ -540,7 +543,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     attempts: v.number(),
     updatedAt: v.number(),
-  }).index("by_version", ["versionId"]),
+  }).index("by_version", ["versionId"]).index("by_business", ["businessId"]),
 
   // Clients made with "New client" before they have any projects. A client with projects is named on its projects.
   clients: defineTable({
@@ -559,7 +562,7 @@ export default defineSchema({
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)
     billing: v.optional(v.object({ name: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()), phone: v.optional(v.string()) })), // Phase 7 step 3: from their onboarding (Your company). Dec 9: the owner edits them too (client page), the address keeps its lines, and a phone
-  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]),
+  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_dropbox_id", ["dropboxId"]).index("by_business", ["businessId"]).index("by_business_name", ["businessId", "name"]).index("by_business_dropbox_folder", ["businessId", "dropboxFolder"]),
 
   // Playback problems the browser reported (Oct 21), so they can be diagnosed on devices Claude can't reach.
   playerLogs: defineTable({
@@ -585,7 +588,7 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     storageId: v.id("_storage"),
     createdAt: v.number(),
-  }),
+  }).index("by_business", ["businessId"]),
 
   // ---------- Wrangler Sign (Phase S1, Oct 27) ----------
   // A document is a finished PDF Heston uploads to be signed. Every change after approval makes a new version; old
@@ -623,7 +626,7 @@ export default defineSchema({
     hiddenAt: v.optional(v.number()),   // removed from the Docs list (Oct 27); the record is kept
     buildId: v.optional(v.id("wsBuilds")), // B2: made in the builder
     look: v.optional(v.object({ backdrop: v.string(), backdropImageId: v.optional(v.id("_storage")) })), // the signing page's background
-  }).index("by_number", ["number"]).index("by_updated", ["updatedAt"]).index("by_final_sha", ["final.sha256"]),
+  }).index("by_number", ["number"]).index("by_updated", ["updatedAt"]).index("by_final_sha", ["final.sha256"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]).index("by_business_number", ["businessId", "number"]),
   // B2–B3 (Oct 27): the doc builder. A build is the editable source of a document made from blocks (the blocks, the
   // fill-in fields and the style); "Continue to signing" renders it to a PDF, which becomes the document's version.
   // Blocks, fields and style are JSON shaped by src/builder/model.ts and checked there and in convex/builder.ts.
@@ -640,7 +643,7 @@ export default defineSchema({
     renderedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_updated", ["updatedAt"]).index("by_document", ["documentId"]),
+  }).index("by_updated", ["updatedAt"]).index("by_document", ["documentId"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
   wsTemplates: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     name: v.string(),
@@ -653,7 +656,7 @@ export default defineSchema({
     style: v.any(),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_updated", ["updatedAt"]),
+  }).index("by_updated", ["updatedAt"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
   wsClauses: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     title: v.string(),
@@ -661,11 +664,11 @@ export default defineSchema({
     initials: v.boolean(),                  // ask the client to initial it
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_updated", ["updatedAt"]),
+  }).index("by_updated", ["updatedAt"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
   // Styles, like craft.do's: named looks (fonts, colours, background colour or image, logo, page layout), one marked
   // default for new docs; a doc or template keeps its own copy, so changing a style later doesn't change sent PDFs.
-  wsStyles: defineTable({ businessId: v.optional(v.id("businesses")), name: v.string(), style: v.any(), isDefault: v.boolean(), createdAt: v.number(), updatedAt: v.number() }).index("by_updated", ["updatedAt"]),
-  wsProfile: defineTable({ businessId: v.optional(v.id("businesses")), business: v.any(), updatedAt: v.number() }), // the business details documents start with
+  wsStyles: defineTable({ businessId: v.optional(v.id("businesses")), name: v.string(), style: v.any(), isDefault: v.boolean(), createdAt: v.number(), updatedAt: v.number() }).index("by_updated", ["updatedAt"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
+  wsProfile: defineTable({ businessId: v.optional(v.id("businesses")), business: v.any(), updatedAt: v.number() }).index("by_business", ["businessId"]), // the business details documents start with
   wsFonts: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     family: v.string(),
@@ -675,7 +678,7 @@ export default defineSchema({
     fileName: v.string(),
     source: v.union(v.literal("upload"), v.literal("local"), v.literal("google")),
     createdAt: v.number(),
-  }).index("by_family", ["family"]),
+  }).index("by_family", ["family"]).index("by_business", ["businessId"]).index("by_business_family", ["businessId", "family"]),
   // S4: keys for Wrangler Sign's own Claude connector (/ws-mcp), separate from Wrangler Review's. Hash only.
   wsConnectorKeys: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -687,7 +690,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     expiresAt: v.optional(v.number()),   // 8d: when it stops working on its own (none: until revoked)
     madeBy: v.optional(v.id("users")),   // 8d (8b review L8): the owner who made it; it stops if they stop being the owner
-  }).index("by_hash", ["hash"]),
+  }).index("by_hash", ["hash"]).index("by_business", ["businessId"]),
   // S3: the archive's own Dropbox app ("Wrangler Sign", App folder), separate from Wrangler Review's.
   wsDropbox: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -699,7 +702,7 @@ export default defineSchema({
     accessExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
     lastError: v.optional(v.string()),
-  }),
+  }).index("by_business", ["businessId"]),
   // S2: one row per client signer of a sent version. The link is sign.wranglerportal.com/<token>; the email code
   // proves the signer controls the address it was sent to; a session (hash only) lets the page act after that.
   wsSignings: defineTable({
@@ -741,7 +744,7 @@ export default defineSchema({
     signedDate: v.optional(v.string()),           // the date written into date boxes, Central time
     signIp: v.optional(v.string()),
     signUserAgent: v.optional(v.string()),
-  }).index("by_token", ["token"]).index("by_document", ["documentId", "versionNumber"]).index("by_email", ["email"]), // by_email: Phase 1, the client's Documents
+  }).index("by_token", ["token"]).index("by_document", ["documentId", "versionNumber"]).index("by_email", ["email"]).index("by_status", ["status"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status"]), // by_email: Phase 1, the client's Documents; by_status: MT2, what waits for a signature
   wsVersions: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     documentId: v.id("wsDocuments"),
@@ -775,7 +778,7 @@ export default defineSchema({
     ownerSignatureId: v.optional(v.id("wsOwnerSignatures")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_document", ["documentId", "number"]),
+  }).index("by_document", ["documentId", "number"]).index("by_business", ["businessId"]),
   // The audit trail: append-only, one chain per document. hash = SHA-256(prevHash + this event's canonical JSON).
   wsEvents: defineTable({
     documentId: v.id("wsDocuments"),
@@ -808,7 +811,7 @@ export default defineSchema({
     emailError: v.optional(v.string()),
     openedAt: v.optional(v.number()),
     opens: v.number(),
-  }).index("by_document", ["documentId", "versionNumber"]).index("by_token", ["token"]),
+  }).index("by_document", ["documentId", "versionNumber"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
 
   wsRequests: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -824,7 +827,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     createdAt: v.number(),
     decidedAt: v.optional(v.number()),
-  }).index("by_document", ["documentId", "status"]).index("by_status", ["status", "createdAt"]),
+  }).index("by_document", ["documentId", "status"]).index("by_status", ["status", "createdAt"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "createdAt"]),
   // Heston's adopted signature. A new adoption replaces the old one (replacedAt); old ones are kept for the record.
   wsOwnerSignatures: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
@@ -837,7 +840,7 @@ export default defineSchema({
     initialsSha256: v.string(),
     adoptedAt: v.number(),
     replacedAt: v.optional(v.number()),
-  }).index("by_adopted", ["adoptedAt"]),
+  }).index("by_adopted", ["adoptedAt"]).index("by_business", ["businessId"]).index("by_business_adopted", ["businessId", "adoptedAt"]),
 
   // Phase 0 only: results of the frame-accuracy test page (lab/frametest.html).
   phase0Runs: defineTable({
@@ -895,7 +898,7 @@ export default defineSchema({
     see: v.optional(v.union(v.literal("client"), v.literal("vendor"))), // "See what Maya sees ›"
     seeName: v.optional(v.string()),
     at: v.number(),
-  }).index("by_business_at", ["businessId", "at"]),
+  }).index("by_business_at", ["businessId", "at"]).index("by_business", ["businessId"]),
   businessInvites: defineTable({
     email: v.string(),                 // lower-case: the owner's
     business: v.string(),              // the business's name, as Heston typed it
@@ -904,6 +907,7 @@ export default defineSchema({
     sentAt: v.number(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
@@ -1014,7 +1018,7 @@ export default defineSchema({
     history: v.array(v.object({ kind: v.string(), at: v.number(), by: v.optional(v.string()), detail: v.optional(v.string()) })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_document", ["documentId"]).index("by_client", ["clientId"]),
+  }).index("by_project", ["projectId"]).index("by_document", ["documentId"]).index("by_client", ["clientId"]).index("by_business", ["businessId"]),
 
   estimates: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -1032,7 +1036,7 @@ export default defineSchema({
     contractClaimAt: v.optional(v.number()),    // a Make contract draft in progress (one at a time)
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_deal", ["dealId"]).index("by_project", ["projectId"]),
+  }).index("by_deal", ["dealId"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   followUps: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -1048,7 +1052,7 @@ export default defineSchema({
     draft: v.optional(v.boolean()),              // made by Claude: does nothing until confirmed (D67)
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_client", ["clientId"]).index("by_deal", ["dealId"]),
+  }).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_business", ["businessId"]),
 
   // Phase 3b (Oct 31): Quick quotes (Payments › Quotes). A quote has its own number (WRNGLR-Q-0001, D74), lines like an
   // invoice's, a deposit and a valid-until date. Sent, it gets a long random token: the client's page at /q/<token>
@@ -1085,7 +1089,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_token", ["token"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]),
+  }).index("by_token", ["token"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
 
   // Phase 3b · Proposals (D69): a written pitch made in the builder (its wsBuilds row, kind "proposal"), numbered
   // {prefix}-P-0001 (D85). Sending freezes the PDF, the contact and the totals; the client reads it at /p/<token> and
@@ -1128,7 +1132,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_token", ["token"]).index("by_build", ["buildId"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]).index("by_project", ["projectId"]),
+  }).index("by_token", ["token"]).index("by_build", ["buildId"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
   // D149 (Nov 4): each person a quote or proposal was emailed to, with their own link: opens, and their accept or
   // decline. One person accepting closes every other link ("Already accepted on {date}", never who).
   offerRecipients: defineTable({
@@ -1143,7 +1147,7 @@ export default defineSchema({
     opens: v.number(),
     stoppedAt: v.optional(v.number()),             // "Stop this person's link"
     response: v.optional(responseV),
-  }).index("by_quote", ["quoteId"]).index("by_proposal", ["proposalId"]).index("by_token", ["token"]),
+  }).index("by_quote", ["quoteId"]).index("by_proposal", ["proposalId"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
 
   // Phase 3c · Vendors (D91–D104): the subcontractors a business hires. One row per business per vendor (D94: the same
   // person working for two businesses has two rows, each seen only by its business). W-9 per business (D100); payment
@@ -1163,6 +1167,7 @@ export default defineSchema({
     about: v.optional(noteBlocksV),                      // Dec 17: the owner's description of them, like a project's notes (never shown to the vendor)
     invitedAt: v.optional(v.number()),                   // invited to the vendor portal
     inviteExpiresAt: v.optional(v.number()),             // Phase 7 (D134): the invite works 14 days, unless they joined; older invites have none
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     joinedAt: v.optional(v.number()),                    // signed in to it
     w9: v.optional(v.object({ fileId: v.id("_storage"), name: v.string(), uploadedAt: v.number() })),
     payMethod: v.optional(v.object({ method: v.string(), note: v.optional(v.string()) })),
@@ -1178,7 +1183,7 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_email", ["email"]),
+  }).index("by_email", ["email"]).index("by_business", ["businessId"]),
 
   // Phase 3c step 3 · briefings (D97, S5 · Phase 3c 730:4522, 731:3904): a shoot or edit brief made in the builder (its
   // wsBuilds row, kind "briefing"), sent to a vendor booked on the project (email 25). The vendor reads the PDF that was
@@ -1209,7 +1214,7 @@ export default defineSchema({
     history: v.array(v.object({ kind: v.string(), at: v.number(), by: v.optional(v.string()), detail: v.optional(v.string()) })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_build", ["buildId"]).index("by_project", ["projectId"]).index("by_booking", ["bookingId"]).index("by_link_token", ["linkToken"]),
+  }).index("by_build", ["buildId"]).index("by_project", ["projectId"]).index("by_booking", ["bookingId"]).index("by_link_token", ["linkToken"]).index("by_business", ["businessId"]),
   // D147 (Q91 d): each person a briefing was emailed to, with their own link (/b/<token>): who opened it and who read it.
   briefingRecipients: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -1222,7 +1227,7 @@ export default defineSchema({
     openedAt: v.optional(v.number()),
     opens: v.number(),
     readAt: v.optional(v.number()),
-  }).index("by_briefing", ["briefingId"]).index("by_token", ["token"]).index("by_vendor", ["vendorId"]),
+  }).index("by_briefing", ["briefingId"]).index("by_token", ["token"]).index("by_vendor", ["vendorId"]).index("by_business", ["businessId"]),
 
   // Phase 3c step 2 · bookings (S5 · Phase 3c 732:3051 Book a vendor, 730:2326 Crew card, 730:3942 Vendors › Bookings).
   // A vendor offered work on a project: role, dates, the agreed rate. Offered and accepted bookings show on the
@@ -1248,7 +1253,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_shoot", ["shootId"]),
+  }).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]),
 
   // Phase 3c step 4 · a vendor's invoice for a booking (S5 · Phase 3c 734:3527, 734:3958): hours × the agreed rate, or
   // line items. Sent to the owner (email 26 and a Home alert); approved and marked paid by the owner in step 5. Nothing
@@ -1287,7 +1292,7 @@ export default defineSchema({
     seenAt: v.optional(v.number()),                       // the owner opened it (the Home alert stays until approved)
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_vendor", ["vendorId"]).index("by_booking", ["bookingId"]).index("by_status", ["status"]),
+  }).index("by_vendor", ["vendorId"]).index("by_booking", ["bookingId"]).index("by_status", ["status"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status"]),
 
   // Phase 3b (review fix): the files uploaded for a proposal's questionnaire answers. Only these are served or copied.
   proposalFiles: defineTable({
@@ -1296,7 +1301,7 @@ export default defineSchema({
     storageId: v.id("_storage"),
     name: v.string(), size: v.number(), type: v.string(),
     createdAt: v.number(),
-  }).index("by_proposal", ["proposalId"]).index("by_storage", ["storageId"]),
+  }).index("by_proposal", ["proposalId"]).index("by_storage", ["storageId"]).index("by_business", ["businessId"]),
 
   // The job ledger (a project tab): hours and costs logged against the project, compared with its estimate.
   ledgerEntries: defineTable({
@@ -1314,7 +1319,7 @@ export default defineSchema({
     vendorInvoiceId: v.optional(v.id("vendorInvoices")), // Phase 3c step 5: added by approving a vendor's invoice
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_project", ["projectId"]),
+  }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   // Phase 2b (Oct 30): plans. A plan is a price the owner reuses for subscriptions; it lives as a product with a price
   // in the business's own Stripe account (direct charges). Changing the price makes a new Stripe price; subscriptions
@@ -1330,7 +1335,7 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_price", ["stripe.priceId"]),
+  }).index("by_price", ["stripe.priceId"]).index("by_business", ["businessId"]),
 
   // Nov 21 (Heston): Payments › Products, the Stripe product library. A one-time product and its price in the business's
   // own Stripe (made here or in Stripe's dashboard, brought in), picked as invoice and quote lines.
@@ -1343,7 +1348,7 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_account_product", ["stripe.accountId", "stripe.productId"]).index("by_price", ["stripe.priceId"]), // review L4, I3
+  }).index("by_account_product", ["stripe.accountId", "stripe.productId"]).index("by_price", ["stripe.priceId"]).index("by_business", ["businessId"]), // review L4, I3
 
   // Phase 2b: subscriptions, the portal's copy of each one in the business's Stripe (kept in step by Stripe's events).
   subscriptions: defineTable({
@@ -1390,7 +1395,7 @@ export default defineSchema({
     claimAt: v.optional(v.number()),    // review fix: one start in Stripe at a time (status "starting" while it's being made)
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_stripe_sub", ["stripe.subscriptionId"]).index("by_pay_token", ["payToken"]).index("by_client", ["clientId"]).index("by_bill_email", ["billTo.email"]),
+  }).index("by_stripe_sub", ["stripe.subscriptionId"]).index("by_pay_token", ["payToken"]).index("by_client", ["clientId"]).index("by_bill_email", ["billTo.email"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   // Phase 2 Part B, step 2: invoices. A draft lives only in the portal; Send (the owner's confirm) makes it in the
   // business's own Stripe account, gives it its number (D52) and finalizes it. From then on Stripe holds the money
@@ -1454,7 +1459,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     sentAt: v.optional(v.number()), viewedAt: v.optional(v.number()), paidAt: v.optional(v.number()), voidedAt: v.optional(v.number()),
     createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_client", ["clientId"]).index("by_stripe", ["stripe.invoiceId"]).index("by_updated", ["updatedAt"]).index("by_pay_token", ["payToken"]).index("by_bill_email", ["billTo.email"]),
+  }).index("by_project", ["projectId"]).index("by_client", ["clientId"]).index("by_stripe", ["stripe.invoiceId"]).index("by_account", ["stripe.accountId"]).index("by_updated", ["updatedAt"]).index("by_pay_token", ["payToken"]).index("by_bill_email", ["billTo.email"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
 
   // Dec 9 (Heston): an invoice the portal never made (an older Stripe account, a check before the portal), recorded so a
   // client's Billed and Paid are complete. A record only: never in Stripe, never sent, never shown to the client.
@@ -1468,7 +1473,7 @@ export default defineSchema({
     method: v.optional(v.union(v.literal("check"), v.literal("cash"), v.literal("bank"), v.literal("card"), v.literal("other"))),
     note: v.optional(v.string()),
     createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]),
+  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   // Phase 2 Part B: every Stripe webhook event, once (a repeat delivery changes nothing).
   // Phase 5c (Nov 3): Site watch. Global (the portal's own health, not a business's records): one row per problem,
@@ -1489,6 +1494,7 @@ export default defineSchema({
     doneAt: v.optional(v.number()),        // Heston marked it done; reopens only if it gets worse or fails again (L1)
     doneCount: v.optional(v.number()),
     note: v.optional(v.string()),
+    byItself: v.optional(v.boolean()),     // MT2: told by the job (lib/eachBusiness.ts), not found in Convex's list of failed jobs
     alertedAt: v.optional(v.number()),     // D151: when its urgent email went to the support address (once per opening)
     updatedAt: v.number(),
   }).index("by_key", ["key"]).index("by_status", ["status"]),
@@ -1521,7 +1527,7 @@ export default defineSchema({
     // Phase 7 step 3 (D107, D111, D114): their own onboarding: About you, and where they are.
     title: v.optional(v.string()), phone: v.optional(v.string()),
     onboard: v.optional(v.object({ step: v.number(), about: v.optional(v.number()), company: v.optional(v.number()), prefs: v.optional(v.number()), tour: v.optional(v.number()), tourSkipped: v.optional(v.boolean()) })),
-  }).index("by_client", ["clientId"]).index("by_email", ["email"]),
+  }).index("by_client", ["clientId"]).index("by_email", ["email"]).index("by_business", ["businessId"]),
   // Phase 7 step 3 (D112): someone a client asks to add from their company. Nothing reaches them until the owner approves
   // (email 39 tells the owner); approving adds them to the company and sends their portal invite.
   colleagueRequests: defineTable({
@@ -1534,7 +1540,7 @@ export default defineSchema({
     at: v.number(),
     status: v.union(v.literal("pending"), v.literal("approved"), v.literal("declined")),
     decidedAt: v.optional(v.number()),
-  }).index("by_client", ["clientId"]),
+  }).index("by_client", ["clientId"]).index("by_business", ["businessId"]),
 
   // Phase 1 (Oct 29): the Inbox. One row per person per event, so each person's read status is their own.
   // Every module posts through lib/inbox.ts; `key` makes each event post once per person, however often it runs.
@@ -1550,7 +1556,7 @@ export default defineSchema({
     email: v.string(),
     shareId: v.id("shares"),
     at: v.number(),
-  }).index("by_video", ["videoId", "at"]).index("by_version_user", ["versionId", "userId"]).index("by_at", ["at"]),
+  }).index("by_video", ["videoId", "at"]).index("by_version_user", ["versionId", "userId"]).index("by_at", ["at"]).index("by_business", ["businessId"]).index("by_business_at", ["businessId", "at"]),
   // Phase 4 (Nov 2): Settings › Calendar. One Google Calendar connection per business (D32); tokens stay here.
   calendars: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -1580,7 +1586,7 @@ export default defineSchema({
     pullingSince: v.optional(v.number()),
     pullRun: v.optional(v.string()),          // review fix M4: whose lock it is (only that pull releases it)
     disconnectedAt: v.optional(v.number()),
-  }),
+  }).index("by_business", ["businessId"]),
 
   // C-047 (Dec 19): the business's Zoom account (Settings › Calendar), for Zoom meetings on events. One row a business.
   // Zoom hands out a new refresh token with every refresh: refreshingUntil lets only one job refresh at a time.
@@ -1595,7 +1601,7 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     connectedAt: v.number(),
     disconnectedAt: v.optional(v.number()),
-  }),
+  }).index("by_business", ["businessId"]),
 
   // C-058 (Dec 19, Heston approved the calendars manager plan, "Apple on the server"): more calendar accounts beside the
   // main Google account (the `calendars` row, which keeps shoots, edit dates, Meet and Zoom). Each row is one account:
@@ -1689,7 +1695,7 @@ export default defineSchema({
     createdAt: v.number(),
   }) // review fix M7: every index starts with the business
     .index("by_biz_google", ["businessId", "calendarId", "googleId"]).index("by_biz_date", ["businessId", "date"])
-    .index("by_biz_kind", ["businessId", "kind", "projectId"]).index("by_biz_pending", ["businessId", "pending"]),
+    .index("by_biz_kind", ["businessId", "kind", "projectId"]).index("by_biz_pending", ["businessId", "pending"]).index("by_business", ["businessId"]),
 
   // Phase 4 (Nov 2): shoots on a project (frames S5 · Phase 4). The client confirms one in their portal; moving its date,
   // call time or place clears the confirmation and asks again (email 30). Times are the business's local wall clock.
@@ -1725,7 +1731,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), text: v.string() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId", "date"]).index("by_date", ["date"]),
+  }).index("by_project", ["projectId", "date"]).index("by_date", ["date"]).index("by_business", ["businessId"]).index("by_business_date", ["businessId", "date"]),
 
   // Shot lists (Nov 16, D179–D182; frames "5h / …", Handoff ready: Shot lists). One list per shoot day: made on the
   // project in pre-pro, linked to one of its shoots once that day is scheduled (one list per shoot). A list holds
@@ -1738,7 +1744,7 @@ export default defineSchema({
     resetAt: v.optional(v.number()),          // the last Reset: a tick made (on a phone, offline) before it doesn't come back
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_shoot", ["shootId"]),
+  }).index("by_project", ["projectId"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]),
   shotSetups: defineTable({
     businessId: v.optional(v.id("businesses")),
     listId: v.id("shotLists"),
@@ -1750,7 +1756,7 @@ export default defineSchema({
     title: v.string(),
     note: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_list", ["listId", "order"]),
+  }).index("by_list", ["listId", "order"]).index("by_business", ["businessId"]),
   shots: defineTable({
     businessId: v.optional(v.id("businesses")),
     listId: v.id("shotLists"),
@@ -1763,7 +1769,7 @@ export default defineSchema({
     tickAt: v.optional(v.number()),           // when the last tick or untick was made (on the phone); an older one loses (D182)
     releaseNeeded: v.optional(v.boolean()),   // 5i: true "Release needed", false "Doesn't need a release", missing: not marked
     createdAt: v.number(),
-  }).index("by_list", ["listId"]).index("by_setup", ["setupId", "order"]),
+  }).index("by_list", ["listId"]).index("by_setup", ["setupId", "order"]).index("by_business", ["businessId"]),
   // 5i (D193, D203): a release signed in person on set. The document itself is a Sign document (wsDocuments) made from
   // a release template; this row ties it to its shoot day (or project) and the shots it covers.
   releases: defineTable({
@@ -1779,7 +1785,7 @@ export default defineSchema({
     documentId: v.optional(v.id("wsDocuments")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_shoot", ["shootId"]).index("by_project", ["projectId"]).index("by_document", ["documentId"]),
+  }).index("by_shoot", ["shootId"]).index("by_project", ["projectId"]).index("by_document", ["documentId"]).index("by_business", ["businessId"]),
 
   // Phase 5d step 1 (Nov 4, D119/D144): booking calls. One settings row per business (Settings › Booking calls), with the
   // busy times last read from the calendar it checks (read again when a lead opens the page, at most once a minute).
@@ -1792,7 +1798,7 @@ export default defineSchema({
     busy: v.optional(v.object({ at: v.number(), s: v.number(), e: v.number(), spans: v.array(v.object({ s: v.number(), e: v.number() })), error: v.optional(v.string()) })),
     readingAt: v.optional(v.number()),           // a read of the calendar is on its way
     updatedAt: v.number(),
-  }),
+  }).index("by_business", ["businessId"]),
   // A booked call. "holding": just picked; the calendar is read again for that time before it's booked (or "taken").
   // The lead manages it from a private link (token) in email 43. notice: the owner's Dashboard row until Done.
   calls: defineTable({
@@ -1820,7 +1826,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), text: v.string() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_token", ["token"]).index("by_start", ["start"]).index("by_deal", ["dealId", "start"]).index("by_email", ["email", "start"]),
+  }).index("by_token", ["token"]).index("by_start", ["start"]).index("by_deal", ["dealId", "start"]).index("by_email", ["email", "start"]).index("by_business", ["businessId"]).index("by_business_start", ["businessId", "start"]),
 
   // Phase 5d step 2 (Nov 4, D121, D144/58): Messages. One thread per project (the business and the client's people who
   // can open the project) and one per lead (deal). A lead has no login: they read and reply from a private link (token).
@@ -1837,7 +1843,7 @@ export default defineSchema({
     outAt: v.optional(v.number()),               // and from the business (call lines are neither)
     linkOff: v.optional(v.boolean()),            // review M3: the owner turned the lead's link off
     createdAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_deal", ["dealId"]).index("by_token", ["token"]).index("by_last", ["lastAt"]),
+  }).index("by_project", ["projectId"]).index("by_deal", ["dealId"]).index("by_token", ["token"]).index("by_last", ["lastAt"]).index("by_business", ["businessId"]).index("by_business_last", ["businessId", "lastAt"]),
   messages: defineTable({
     businessId: v.optional(v.id("businesses")),
     threadId: v.id("msgThreads"),
@@ -1848,20 +1854,20 @@ export default defineSchema({
     files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string() })),
     call: v.optional(v.object({ callId: v.id("calls"), what: v.union(v.literal("booked"), v.literal("moved"), v.literal("cancelled")), start: v.number(), end: v.number(), meet: v.optional(v.boolean()) })),
     createdAt: v.number(),
-  }).index("by_thread", ["threadId", "createdAt"]),
+  }).index("by_thread", ["threadId", "createdAt"]).index("by_business", ["businessId"]),
   // Review H1: a file attached to a message is claimed here once: only a fresh upload nobody has claimed can be attached.
   msgUploads: defineTable({
     businessId: v.optional(v.id("businesses")),
     storageId: v.id("_storage"),
     by: v.string(),                              // "user:<id>" or "lead:<thread id>"
     at: v.number(),
-  }).index("by_storage", ["storageId"]),
+  }).index("by_storage", ["storageId"]).index("by_business", ["businessId"]),
   // Who read a thread up to when: "owner" for the business, or the client's / lead's email.
   msgReads: defineTable({
     businessId: v.optional(v.id("businesses")),
     threadId: v.id("msgThreads"),
     who: v.string(), name: v.string(), readAt: v.number(),
-  }).index("by_thread", ["threadId"]).index("by_who", ["who", "threadId"]),
+  }).index("by_thread", ["threadId"]).index("by_who", ["who", "threadId"]).index("by_business", ["businessId"]),
 
   // Phase 5d step 3 (Nov 4): gear (Q57). Owner-only. The full serial is stored; screens show the last 4.
   gear: defineTable({
@@ -1877,7 +1883,7 @@ export default defineSchema({
     status: v.union(v.literal("in_service"), v.literal("in_repair"), v.literal("retired")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_status", ["status", "name"]),
+  }).index("by_status", ["status", "name"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "name"]),
   gearMaintenance: defineTable({
     businessId: v.optional(v.id("businesses")),
     gearId: v.id("gear"),
@@ -1886,14 +1892,14 @@ export default defineSchema({
     costCents: v.optional(v.number()),
     nextDue: v.optional(v.string()),             // YYYY-MM-DD
     createdAt: v.number(),
-  }).index("by_gear", ["gearId", "date"]),
+  }).index("by_gear", ["gearId", "date"]).index("by_business", ["businessId"]),
   // Gear on a shoot. A same-day clash is named on the shoot page and never blocks.
   gearBookings: defineTable({
     businessId: v.optional(v.id("businesses")),
     gearId: v.id("gear"),
     shootId: v.id("shoots"),
     createdAt: v.number(),
-  }).index("by_shoot", ["shootId"]).index("by_gear", ["gearId"]),
+  }).index("by_shoot", ["shootId"]).index("by_gear", ["gearId"]).index("by_business", ["businessId"]),
 
   // 5l (D187–D191, Nov 17): Creative planning. A creative doc is a builder page (wsBuilds kind "creative": never signed)
   // with a home (D204: a client, project, shoot day or lead, or none). Shared as a view-only link (D191): the PDF made
@@ -1906,7 +1912,7 @@ export default defineSchema({
     share: v.optional(v.object({ token: v.string(), fileId: v.id("_storage"), on: v.boolean(), at: v.number() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_build", ["buildId"]).index("by_project", ["projectId"]).index("by_share", ["share.token"]),
+  }).index("by_build", ["buildId"]).index("by_project", ["projectId"]).index("by_share", ["share.token"]).index("by_business", ["businessId"]),
   // 5l (D183–D185): a canvas or mood board: a fixed-size board of items (notes, boxes, strokes, photos, files, links,
   // tables, frames, text), saved live as one list (no live cursors). Only the business sees it until it's shared with
   // people of its project (client people, crew) as Can view or Can edit, or by a view-only link.
@@ -1923,7 +1929,7 @@ export default defineSchema({
     editedBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_link", ["link.token"]),
+  }).index("by_project", ["projectId"]).index("by_link", ["link.token"]).index("by_business", ["businessId"]),
   // 5n Delivery (D195, D196): one per project; a Video folder and Photo albums (items) of files (assets) that are the
   // project's own (its Dropbox folder, or its cuts). Published by hand; kept until a day; client share links.
   deliveries: defineTable({
@@ -1941,7 +1947,7 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]),
+  }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
   deliveryItems: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
@@ -1952,7 +1958,7 @@ export default defineSchema({
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]),
+  }).index("by_delivery", ["deliveryId"]).index("by_business", ["businessId"]),
   deliveryAssets: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
@@ -1966,7 +1972,7 @@ export default defineSchema({
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]), // Dec 14: as deliveryFiles
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: as deliveryFiles
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
@@ -1976,7 +1982,7 @@ export default defineSchema({
     on: v.boolean(),
     by: v.string(),                              // the client who made it (lower-case email)
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_token", ["token"]),
+  }).index("by_delivery", ["deliveryId"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
   // 5m Work (D197–D200): tasks. On a client, project, shoot day or lead, or on nothing (D204). audience: who sees it
   // (the team; the client's people, in their portal with Done; or one vendor, in theirs). Subtasks have a parentId.
   tasks: defineTable({
@@ -2019,7 +2025,7 @@ export default defineSchema({
     noteId: v.optional(v.id("workNotes")),      // WP Notes: the note this was made from; shown only to someone who may open it
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_note", ["noteId"]).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]),
+  }).index("by_note", ["noteId"]).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]).index("by_business_due", ["businessId", "due"]).index("by_business_deadline", ["businessId", "deadline"]).index("by_business_order", ["businessId", "order"]).index("by_business_audience", ["businessId", "audience"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({
@@ -2029,7 +2035,7 @@ export default defineSchema({
     itemId: v.string(),
     by: v.string(),
     createdAt: v.number(),
-  }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]),
+  }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]).index("by_business", ["businessId"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
   // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
   // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the
@@ -2043,7 +2049,7 @@ export default defineSchema({
     subColumns: v.array(boardColumnV),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]),
+  }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
   // C-057: the board's Activity log (who changed what, newest first). by: the person's name; byEmail for the account map.
   boardEvents: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -2053,7 +2059,7 @@ export default defineSchema({
     byEmail: v.optional(v.string()),
     text: v.string(),
     at: v.number(),
-  }).index("by_project_at", ["projectId", "at"]).index("by_task", ["taskId", "at"]),
+  }).index("by_project_at", ["projectId", "at"]).index("by_task", ["taskId", "at"]).index("by_business", ["businessId"]),
   // D248 (Dec 8): comments on a task, the team's own (never shown to a client or vendor).
   taskComments: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -2061,7 +2067,7 @@ export default defineSchema({
     by: v.object({ email: v.string(), name: v.optional(v.string()) }),
     text: v.string(),
     createdAt: v.number(),
-  }).index("by_task", ["taskId"]),
+  }).index("by_task", ["taskId"]).index("by_business", ["businessId"]),
   // 5m round 2: To-do lists (no dates or owners; an item can turn into a task) and task templates (When counts from the
   // shoot day or the delivery day; Who is a role, picked when the template is used).
   // WP Notes (M1, Dec 22): the Notes page in Manager (workNotes.ts). `notes` is Review's table. A private note is its
@@ -2085,14 +2091,15 @@ export default defineSchema({
   }).index("by_team", ["businessId", "private", "updatedAt"]).index("by_author", ["businessId", "private", "authorId", "updatedAt"])
     // A client's or project's notes, last changed first: the team's, and one person's own.
     .index("by_client", ["clientId", "private", "updatedAt"]).index("by_client_author", ["clientId", "private", "authorId", "updatedAt"])
-    .index("by_project", ["projectId", "private", "updatedAt"]).index("by_project_author", ["projectId", "private", "authorId", "updatedAt"]),
+    .index("by_project", ["projectId", "private", "updatedAt"]).index("by_project_author", ["projectId", "private", "authorId", "updatedAt"])
+    .index("by_business", ["businessId"]),
   // Its words: the editor's JSON (cleaned, lib/noteBody.ts) and a plain copy (with the name) for search. authorId and
   // private are the note's own, kept here so the search itself can ask for only what the reader may see.
   workNoteBodies: defineTable({
     businessId: v.optional(v.id("businesses")),
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
-  }).index("by_note", ["noteId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
@@ -2116,7 +2123,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_task", ["taskId"]).index("by_completed", ["completedAt"]),
+  }).index("by_project", ["projectId"]).index("by_task", ["taskId"]).index("by_completed", ["completedAt"]).index("by_business", ["businessId"]),
   // C-052: list templates ("New List" › Templates; "Save as template" in a list's menu).
   listTemplates: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -2128,14 +2135,14 @@ export default defineSchema({
     items: v.array(v.object({ text: v.string(), note: v.optional(v.string()), section: v.optional(v.string()) })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }),
+  }).index("by_business", ["businessId"]),
   taskTemplates: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
     items: v.array(v.object({ id: v.string(), title: v.string(), from: v.union(v.literal("shoot"), v.literal("delivery")), days: v.number(), role: v.string(), audience: v.union(v.literal("team"), v.literal("client"), v.literal("vendor")), priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")) })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }),
+  }).index("by_business", ["businessId"]),
   // D183 (Q137 d): a canvas shared with one person, Can view or Can edit, each with their own link (the owner copies it;
   // nothing is emailed). Removing the row ends their access.
   canvasPeople: defineTable({
@@ -2147,7 +2154,7 @@ export default defineSchema({
     token: v.string(),
     openedAt: v.optional(v.number()),
     createdAt: v.number(),
-  }).index("by_canvas", ["canvasId"]).index("by_token", ["token"]).index("by_email", ["email"]),
+  }).index("by_canvas", ["canvasId"]).index("by_token", ["token"]).index("by_email", ["email"]).index("by_business", ["businessId"]),
   // 5l round 3 (D71, D90): brand kits as creative work: any number, on their own or attached to a client, lead or
   // project; `brandKit` has the same shape as a business's or company's kit (convex/brandKit.ts).
   brandKits: defineTable({
@@ -2159,7 +2166,7 @@ export default defineSchema({
     share: v.optional(v.object({ token: v.string(), on: v.boolean() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]).index("by_share", ["share.token"]),
+  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]).index("by_share", ["share.token"]).index("by_business", ["businessId"]),
 
   // 5j (D194, Nov 16): packing lists. A saved list (no shootId) is a kit you reuse; a shoot gets its own copy, which is
   // what's ticked at load-in and wrap. Lines from Gear keep the item (serial, clash with other shoots that day);
@@ -2171,7 +2178,7 @@ export default defineSchema({
     fromListId: v.optional(v.id("packLists")),  // the saved list a shoot's copy started from
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_shoot", ["shootId"]),
+  }).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]),
   packLines: defineTable({
     businessId: v.optional(v.id("businesses")),
     listId: v.id("packLists"),
@@ -2185,7 +2192,7 @@ export default defineSchema({
     backAt: v.optional(v.number()),              // 541ac10 review L9: the wrap pass's own last tick (tickAt is load-in's)
     flag: v.optional(v.union(v.literal("lost"), v.literal("repair"))), // at wrap: Mark as lost / In repair
     gearWas: v.optional(v.string()),             // review L8: the Gear item's status before the flag (put back when cleared)
-  }).index("by_list", ["listId", "order"]),
+  }).index("by_list", ["listId", "order"]).index("by_business", ["businessId"]),
 
   // 5k (D192, Nov 16): location scouting. A place in the bank, with its details, photos and where it is (for the map
   // and the sun). It can be attached to a client or project, and used for shoots (placeLinks).
@@ -2206,13 +2213,13 @@ export default defineSchema({
     projectId: v.optional(v.id("projects")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]),
+  }).index("by_client", ["clientId"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
   placeLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     placeId: v.id("places"),
     shootId: v.id("shoots"),
     createdAt: v.number(),
-  }).index("by_shoot", ["shootId"]).index("by_place", ["placeId"]),
+  }).index("by_shoot", ["shootId"]).index("by_place", ["placeId"]).index("by_business", ["businessId"]),
 
   // Phase 5b step 3 (Nov 3): call sheets (D126, S5 · Phase 5b 765:2852 …). One per shoot. The page is a builder document
   // (its wsBuilds row, kind "callsheet"); until the quick questionnaire is finished there's no build yet, only answers.
@@ -2255,7 +2262,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), kind: v.string(), by: v.optional(v.string()), detail: v.optional(v.string()) })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_shoot", ["shootId"]).index("by_project", ["projectId"]).index("by_build", ["buildId"]).index("by_status", ["status"]),
+  }).index("by_shoot", ["shootId"]).index("by_project", ["projectId"]).index("by_build", ["buildId"]).index("by_status", ["status"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status"]),
 
   // Phase 4 (Nov 2): file requests. The client uploads straight into the business's Dropbox, under
   // Apps/Wrangler Review/File requests/<Client>/<Project>/<Request> (Heston, Nov 2), which the render watcher ignores.
@@ -2277,7 +2284,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), text: v.string() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_status_due", ["status", "due"]).index("by_client", ["clientId"]),
+  }).index("by_project", ["projectId"]).index("by_status_due", ["status", "due"]).index("by_client", ["clientId"]).index("by_business", ["businessId"]).index("by_business_status_due", ["businessId", "status", "due"]),
 
   // One file on its way into a request's folder: straight to Dropbox (up to 150 MB, a one-time link) or in pieces
   // through the portal (/upload/chunk, with this row's random token). Rows are kept as the upload log.
@@ -2295,7 +2302,7 @@ export default defineSchema({
     status: v.union(v.literal("uploading"), v.literal("done"), v.literal("failed")),
     expiresAt: v.number(),
     createdAt: v.number(),
-  }).index("by_token", ["token"]).index("by_request", ["requestId"]),
+  }).index("by_token", ["token"]).index("by_request", ["requestId"]).index("by_business", ["businessId"]),
 
   // Phase 4 (Nov 2): the kickoff brief, one per project (option B). The questions are copied in when it's sent, so
   // editing Settings › Kickoff brief later doesn't change a brief already out. Every portal person on the project
@@ -2319,7 +2326,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), text: v.string() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_client", ["clientId"]),
+  }).index("by_project", ["projectId"]).index("by_client", ["clientId"]).index("by_business", ["businessId"]),
 
   // Phase 5 (Nov 3): raw footage after delivery (D33, D98, D140). One per project, made when its final files first open.
   // The portal never deletes files: it only keeps the offer, the invoices and the dates, and reminds the owner.
@@ -2362,7 +2369,7 @@ export default defineSchema({
     history: v.array(v.object({ at: v.number(), text: v.string() })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_status", ["status"]).index("by_invoice", ["invoiceId"]),
+  }).index("by_project", ["projectId"]).index("by_status", ["status"]).index("by_invoice", ["invoiceId"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status"]),
 
   // Phase 5 (Nov 3): a client's answers to "Ask for a testimonial" (D34, D139, D141). One per person per ask; saved as
   // a Markdown note in Dropbox (Apps/Wrangler Review/Testimonials/) for Heston's vault. Nothing is published.
@@ -2383,7 +2390,7 @@ export default defineSchema({
     saveError: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_note_email", ["noteId", "email"]).index("by_created", ["createdAt"]),
+  }).index("by_note_email", ["noteId", "email"]).index("by_created", ["createdAt"]).index("by_business", ["businessId"]).index("by_business_created", ["businessId", "createdAt"]),
 
   inboxItems: defineTable({
     businessId: v.optional(v.id("businesses")),
@@ -2400,7 +2407,7 @@ export default defineSchema({
     createdAt: v.number(),
     readAt: v.optional(v.number()),
     emailedAt: v.optional(v.number()),
-  }).index("by_email", ["email", "createdAt"]).index("by_key", ["key"]).index("by_client", ["clientId", "createdAt"]).index("by_note", ["noteId"]),
+  }).index("by_email", ["email", "createdAt"]).index("by_key", ["key"]).index("by_client", ["clientId", "createdAt"]).index("by_note", ["noteId"]).index("by_business", ["businessId"]),
 
   // Phase 1 (Oct 29): notes the owner posts to a client's Inbox. A draft (the owner's, or one Claude wrote through
   // the connector) does nothing until the owner sends it on the site. The Sent list reads this table.
@@ -2421,7 +2428,7 @@ export default defineSchema({
     updatedAt: v.number(),
     sentAt: v.optional(v.number()),
     recipients: v.optional(v.number()),
-  }).index("by_status", ["status", "createdAt"]).index("by_client", ["clientId", "createdAt"]),
+  }).index("by_status", ["status", "createdAt"]).index("by_client", ["clientId", "createdAt"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "createdAt"]),
 
   // Phase 5b step 4 (D127): a call-sheet guest's pass: one per guest per sheet. Global (like memberships), so a guest's
   // sheets can be found by email before any business is known; it holds ids and the link token only, never sheet content.
@@ -2461,7 +2468,18 @@ export default defineSchema({
     teamRole: v.optional(v.union(v.literal("producer"), v.literal("editor"), v.literal("bookkeeper"))),
     perms: v.optional(v.any()),
     invitedBy: v.optional(v.string()),
+    tools: v.optional(v.any()), // MT3: an owner's Settings › Tools for this business (users.tools counts until they change it here)
   }).index("by_email", ["email"]).index("by_business_email", ["businessId", "email"]).index("by_user", ["userId"]),
+
+  // MT3 (Heston, Dec 22): one login, many businesses. Which of their places (a membership) a signed-in device is in. Kept on
+  // the session, not in the browser, so every call from that device agrees; the app's pages follow the app (its session).
+  // Only people with more than one place ever have a row (lib/place.ts).
+  sessionPlaces: defineTable({
+    sessionId: v.id("authSessions"),
+    userId: v.id("users"),
+    membershipId: v.id("memberships"),
+    at: v.number(),
+  }).index("by_session", ["sessionId"]).index("by_user", ["userId"]),
 
   // Phase 5e (Nov 5): an invite to join a business's team (Settings › Team, email 46). The link carries a long random
   // token; only its hash is kept. Lasts 14 days (D146). Accepting makes a team membership (team.ts, auth.ts).
@@ -2476,6 +2494,7 @@ export default defineSchema({
     sentAt: v.number(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     acceptedAt: v.optional(v.number()),
     userId: v.optional(v.id("users")),
   }).index("by_email", ["email"]).index("by_token", ["tokenHash"]).index("by_business", ["businessId"]),
@@ -2494,7 +2513,7 @@ export default defineSchema({
     readyAt: v.optional(v.number()),
     expiresAt: v.optional(v.number()),
     error: v.optional(v.string()),
-  }).index("by_requested", ["requestedAt"]).index("by_expires", ["expiresAt"]),
+  }).index("by_requested", ["requestedAt"]).index("by_expires", ["expiresAt"]).index("by_business", ["businessId"]).index("by_business_requested", ["businessId", "requestedAt"]),
   // Delete the business (D116, D146): a 60-day wait, then everyone is signed out, links stop and the records are
   // deleted (Dropbox untouched). Global: it outlives the business. The final export is the platform owner's safety net
   // (rule 7), kept 30 days and shown only to the portal's admins.
@@ -2551,11 +2570,12 @@ export default defineSchema({
     key: v.string(),           // one item per event per person
     at: v.number(),
     readAt: v.optional(v.number()),
-  }).index("by_user_at", ["userId", "at"]).index("by_user_key", ["userId", "key"]).index("by_at", ["at"]),
+  }).index("by_user_at", ["userId", "at"]).index("by_user_key", ["userId", "key"]).index("by_at", ["at"]).index("by_business", ["businessId"]),
   // A person's bell and phone switches (Settings › Notifications): kinds off in the bell, and kinds on for the phone
   // (unset: lib/bell.ts PHONE_DEFAULT).
   alertPrefs: defineTable({
     userId: v.id("users"),
+    businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
   }).index("by_user", ["userId"]),
@@ -2585,7 +2605,7 @@ export default defineSchema({
     where: v.optional(v.string()), // "Harbor Coffee › Proposals"
     link: v.optional(v.string()),  // the page that opens it
     device: v.optional(v.string()), // "Mac · Chrome"
-  }).index("by_business_at", ["businessId", "at"]).index("by_at", ["at"]),
+  }).index("by_business_at", ["businessId", "at"]).index("by_at", ["at"]).index("by_business", ["businessId"]),
 
   // Phase 5e step 2 (Nov 5): Settings › Security. A signed-in browser (one per session): its label ("Mac · Chrome"), and a
   // random key the browser keeps, so a sign-in from a browser not seen before sends email 47 (owner and team).
@@ -2688,5 +2708,5 @@ export default defineSchema({
     projectId: v.id("projects"),
     userId: v.id("users"),
     createdAt: v.number(),
-  }).index("by_project", ["projectId"]).index("by_user", ["userId"]),
+  }).index("by_project", ["projectId"]).index("by_user", ["userId"]).index("by_business", ["businessId"]),
 });

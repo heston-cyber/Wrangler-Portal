@@ -93,6 +93,9 @@ export function businessInScope(ctx: unknown): Id<"businesses"> | null {
   return null;
 }
 
+/** MT3: a sign-in started in one business is finished in that one only (its owner may have switched meanwhile). */
+export const startedHere = (ctx: object, row: Pick<Doc<"oauthStates">, "startedFor">) => !row.startedFor || row.startedFor === businessInScope(ctx);
+
 /**
  * Step 6: a client account's memberships come from its invites: one client membership in each business that has a
  * live invite for this email (MT1: an invite that names no business adds none). Run when the
@@ -133,9 +136,9 @@ export async function liveTeamInvite(ctx: QueryCtx | MutationCtx, email: string)
   const e = email.trim().toLowerCase();
   const now = Date.now();
   const rows = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", e)).collect())
-    .filter((i) => !i.revokedAt && !i.acceptedAt && i.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
-  // Two businesses can each invite the same email (neither can see the other's invites); the first invite wins, and a
-  // team login only ever belongs to one business (syncTeamMembership).
+    .filter((i) => !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
+  // Two businesses can each invite the same email (neither can see the other's invites): a new team login joins the first;
+  // the other waits for their answer in the switcher (MT3, lib/joining.ts).
   return rows[0] ?? null;
 }
 
