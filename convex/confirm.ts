@@ -102,7 +102,7 @@ const labelOf = async (ctx: Ctx, d: Record<string, unknown> | null, table: strin
 };
 /** WP Notes (M1 review) and Meetings: never looked up from an id in some other text. No action takes one, and naming one here would
  *  show a private one's title to whoever holds its id. */
-const UNNAMED = new Set(["workNotes", "workNoteBodies", "meetings", "meetingBodies"]);
+const UNNAMED = new Set(["workNotes", "workNoteBodies", "meetings", "meetingBodies", ...BUSINESS_TABLES.filter((t) => t.startsWith("money"))]); // and nothing of Budget (D241): no action takes one either
 /** Never cut silently (re-review High-1): a long value says how much more there is. The whole of it is bound by the hash. */
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}… (and ${t.length - n} more characters; open it to see all)` : t);
 const shown = (x: unknown) => (typeof x === "string" ? cut(body(x, 100_000), 1500) : cut(clip(JSON.stringify(x), 100_000), 1500));
