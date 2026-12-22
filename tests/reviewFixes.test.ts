@@ -116,9 +116,11 @@ test("finding 2: a new client account joins the business that invited it, not Wr
 
 test("finding 3: another business's contract never uses Wrangler's Stripe", async () => {
   const w = await world();
-  expect(await w.t.query(internal.business.isDefault, { businessId: w.A })).toBe(true);
-  expect(await w.t.query(internal.business.isDefault, { businessId: w.B })).toBe(false);
-  expect(await w.t.query(internal.business.isDefault, { businessId: null })).toBe(true);
+  // MT1: the shared Stripe key is used only where the business's own record says so (Wrangler's legacy flag), never for
+  // another business and never for a record of no business.
+  expect((await w.t.query(internal.business.legacy, { businessId: w.A })).signStripe).toBe(true);
+  expect((await w.t.query(internal.business.legacy, { businessId: w.B })).signStripe).toBeFalsy();
+  expect((await w.t.query(internal.business.legacy, { businessId: null })).signStripe).toBeFalsy();
 });
 
 test("finding 4: another business's versions and notes never post to Wrangler's Slack", async () => {
@@ -232,23 +234,22 @@ test("second review 3: a signed-in client's stills and voice notes on another bu
   delete process.env.ELEVENLABS_API_KEY;
 });
 
-test("second review 4: re-running bootstrap never makes another business's client a Wrangler client", async () => {
+test("second review 4: another business's client never becomes a Wrangler client (MT1: there's no bootstrap to re-run)", async () => {
   const w = await world();
   okFetch();
   await w.t.withIdentity({ subject: w.bossSub }).mutation(api.clients.invite, { email: "puppet@evil.example" });
   await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: "puppet@evil.example", password: "longenoughpassword" } });
-  await w.t.mutation(internal.business.bootstrap, {});
   const ms = await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", "puppet@evil.example")).collect()).map((m) => m.businessId));
   expect(ms).toEqual([w.B]);
 });
 
-test("final check: an email opt-out is read from the right business's preferences, even with no business given", async () => {
+test("final check: an email opt-out is read from the right business's preferences; with no business given, nothing is read or sent (MT1)", async () => {
   const w = await world();
   await w.t.run(async (ctx) => {
     await ctx.db.insert("emailPrefs", { businessId: w.A, email: "both@acme.example", key: "kA", versionsOff: true, updatedAt: 0 });
     await ctx.db.insert("emailPrefs", { businessId: w.B, email: "both@acme.example", key: "kB", updatedAt: 0 });
   });
-  expect(await w.t.mutation(internal.emails.recipients, { emails: ["both@acme.example"], kind: "versions" })).toEqual([]);
+  await expect(w.t.mutation(internal.emails.recipients, { emails: ["both@acme.example"], kind: "versions" })).rejects.toThrow(/must belong to a business/);
   expect(await w.t.mutation(internal.emails.recipients, { emails: ["both@acme.example"], kind: "versions", asBusiness: w.A })).toEqual([]);
   expect(await w.t.mutation(internal.emails.recipients, { emails: ["both@acme.example"], kind: "versions", asBusiness: w.B })).toEqual([{ email: "both@acme.example", key: "kB" }]);
 });

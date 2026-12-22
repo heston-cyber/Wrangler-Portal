@@ -207,7 +207,7 @@ test("T9.4 the owner is told once per sitting: the email, the bell, the link's s
 });
 
 test("T9.4b the email reads well", () => {
-  const b = brandFrom(null, { ownerEmail: "h@x", logoUrl: null, isDefault: true });
+  const b = brandFrom(null, { ownerEmail: "h@x", logoUrl: null, noPoweredBy: true });
   const one = ownerDownloadMail(b, { lines: [{ who: "Pat (guest)", text: "UTT Promo v4 · 1080p" }], where: "UTT Promo", final: false, link: "https://x/v/1" });
   expect(one.subject).toBe("Pat (guest) downloaded UTT Promo v4 · 1080p");
   const many = ownerDownloadMail(b, { lines: [{ who: "Pat (guest)", text: "Spot v2 · Original" }, { who: "Maya Chen · maya@harbor.example", text: "Spot v1 · 1080p" }], where: "26201 Launch", final: false, link: "https://x/settings/shares" });

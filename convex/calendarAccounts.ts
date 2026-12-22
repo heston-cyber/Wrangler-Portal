@@ -24,10 +24,8 @@ import { requireAll, viewerOf, type Me } from "./lib/access";
 import { SCOPES, creds, emailOf, gcal, hasKeys, redirectUri, scoped, scopedAction, tokenRequest } from "./calendar";
 import { calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
 import { addDays, fromGoogle, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
-import { defaultBusiness } from "./lib/business";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
-import { allowedEmails } from "./lib/owners";
 import { canSeal, open, seal } from "./lib/secretBox";
 import { APPLE_START, AppleChanged, AppleForbidden, AppleRefused, AppleTokenGone, dav, deleteEvent, discover, getEvent, listCalendars, putEvent, readChanges, readWindow, syncTokenOf, type Dav } from "./lib/caldav";
 import { buildIcs, eventsOf, type IcsEvent } from "./lib/ics";
@@ -180,7 +178,7 @@ export const addApple = action({
   args: { appleId: v.string(), appPassword: v.string() },
   handler: async (ctx, a): Promise<{ id: Id<"calendarAccounts">; calendars: number }> => {
     const me: { userId: string; businessId: Biz | null } = await ctx.runQuery(internal.users.assertAllowed, { perm: [...PERMS] });
-    const biz = me.businessId ?? (await ctx.runQuery(internal.calendarAccounts.defaultBiz, {}));
+    const biz = me.businessId; // MT1: the caller's own business, never a default one
     if (!biz) throw new ConvexError("Which business this is for isn't clear.");
     const appleId = a.appleId.trim().toLowerCase();
     const pw = a.appPassword.trim();
@@ -210,7 +208,6 @@ export const addApple = action({
     return { id, calendars: found.cals.length };
   },
 });
-export const defaultBiz = internalQuery({ args: {}, handler: async (ctx) => (await defaultBusiness(ctx))?._id ?? null });
 /** At most 10 Apple sign-in tries an hour per person (each one asks Apple). */
 export const tryLimit = internalMutation({
   args: { userId: v.string() },
@@ -318,7 +315,7 @@ export const remove = action({
   handler: async (ctx, { accountId }) => {
     // Review M2: the person who added an account can always remove it, even after losing the calendar switches.
     const me: { userId: Id<"users">; owner: boolean; businessId: Biz | null } = await ctx.runQuery(internal.calendarAccounts.whoAmI, {});
-    const biz = me.businessId ?? (await ctx.runQuery(internal.calendarAccounts.defaultBiz, {}));
+    const biz = me.businessId;
     if (!biz) throw new ConvexError("Which business this is for isn't clear.");
     // Review L6: no Google revoke. It ends the whole grant for that Google account and this app, which would also cut the
     // same Google account connected elsewhere in the portal; the row (and its tokens) is deleted instead.
@@ -375,14 +372,13 @@ export const purge = internalMutation({
 
 /** Review M2: is the person who connected an account still the owner or on the team of this business? */
 async function stillHere(ctx: QueryCtx, userId: Id<"users">, biz: Biz) {
-  // Second review L-A: the same rules as viewerOf (lib/access.ts): owner by a live owner membership or ALLOWED_EMAILS
-  // (the default business); team by a live team membership with a role, for a "team" login that still has the switches.
+  // Second review L-A: the same rules as viewerOf (lib/access.ts): owner by a live owner membership (MT1: only);
+  // team by a live team membership with a role, for a "team" login that still has the switches.
   const u = await ctx.db.get(userId);
   const email = (u?.email ?? "").toLowerCase();
   if (!u || !email) return false;
   const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt && m.businessId === biz);
   if (ms.some((m) => m.role === "owner")) return true;
-  if (allowedEmails().includes(email) && biz === (await defaultBusiness(ctx))?._id) return true;
   const team = ms.find((m) => m.role === "team" && m.teamRole);
   return !!team && u.role === "team" && PERMS.some((p) => cleanPerms(team.teamRole!, team.perms)[p]);
 }
@@ -397,10 +393,9 @@ export async function dropAccountsOf(ctx: MutationCtx, userId: Id<"users">) {
 export const due = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const def = (await defaultBusiness(ctx))?._id ?? null;
     const out: Array<{ biz: Biz; accountId: Id<"calendarAccounts"> }> = [];
     for (const a of await ctx.db.query("calendarAccounts").collect()) {
-      const biz = a.businessId ?? def;
+      const biz = a.businessId;
       if (!biz || a.disconnectedAt) continue;
       if (a.provider === "apple" && !a.sealed) continue; // review L8: still being connected
       if (!(await stillHere(ctx, a.addedBy, biz))) continue; // review M2: they left the team

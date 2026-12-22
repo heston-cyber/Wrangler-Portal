@@ -4,7 +4,7 @@
 // portal and payments build on this in the next steps. Owner only.
 import { INVITE_MS } from "./lib/invites";
 import { inviteCap } from "./lib/rate";
-import { allowedEmails } from "./lib/owners";
+import { isPlatformAdmin } from "./lib/owners";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { syncVendorMemberships } from "./lib/business";
@@ -50,8 +50,8 @@ type Details = { name: string; email: string; roles: string[]; rates: Array<{ ro
 
 /** An email that runs a business here can't also be a vendor (its owner side always wins, so it would do nothing). */
 async function notOwner(ctx: MutationCtx, email: string) {
-  const owner = allowedEmails().includes(email) || (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt);
-  if (owner) throw new ConvexError("That email runs a business here, so it can't be a vendor.");
+  const owner = isPlatformAdmin(email) || (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt);
+  if (owner) throw new ConvexError("That email is a business owner's login here, so it can't be a vendor.");
 }
 function clean(a: Details) {
   const email = a.email.trim().toLowerCase();

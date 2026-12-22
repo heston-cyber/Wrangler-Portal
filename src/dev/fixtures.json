@@ -12169,7 +12169,7 @@
    }
   },
   "vendorPayouts.status": {
-   "isDefault": true,
+   "shared": true,
    "keySet": true,
    "mode": "test",
    "on": true
@@ -17012,7 +17012,7 @@
   "yourData.state": {
    "business": {
     "name": "Wrangler Productions",
-    "isDefault": true
+    "protected": true
    },
    "latest": {
     "_id": "kitexport1",

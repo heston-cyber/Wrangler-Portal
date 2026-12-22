@@ -4,7 +4,7 @@
 // invite and a business invite (Heston's, from the platform admin page).
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { allowedEmails } from "./owners";
+import { isPlatformAdmin } from "./owners";
 import { ensureMembership } from "./business";
 import { clientLive, vendorLive } from "./inviteLive";
 
@@ -12,6 +12,7 @@ export const INVITE_DAYS = 14;
 export const INVITE_MS = INVITE_DAYS * 86_400_000;
 
 type Live =
+  | { kind: "admin" }
   | { kind: "owner" }
   | { kind: "client"; invite: Doc<"invites"> }
   | { kind: "vendor"; vendor: Doc<"vendors"> }
@@ -20,14 +21,18 @@ type Live =
 export type InviteCheck = Live | { kind: null; expired: boolean };
 
 
-/** What this email was invited as: owner first, then Heston's business invite (Q4, Heston, Nov 18: "Go with your
+/** What this email was invited as: the platform admin (PLATFORM_ADMINS; MT1: no business, and nobody is an owner by a
+ *  list any more) first, then Heston's business invite (Q4, Heston, Nov 18: "Go with your
  *  suggestions": when the same email also has a client, vendor or team invite from another business, the business invite
  *  wins and the other stays unaccepted until it runs out), then the order the sign-up has always used (client, vendor,
  *  team). An expired business invite never beats a live one. With none that works, whether one existed and ran out (for
  *  "This invite has expired"). Reads with plain access: the sign-up runs before anyone has a business. */
 export async function inviteFor(ctx: QueryCtx | MutationCtx, rawEmail: string, now = Date.now()): Promise<InviteCheck> {
   const email = rawEmail.trim().toLowerCase();
-  if (allowedEmails().includes(email)) return { kind: "owner" };
+  if (isPlatformAdmin(email)) return { kind: "admin" };
+  // MT1: a business's owner is one by their live owner membership (no list any more); they may (re)make their login.
+  const owned = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => !m.revokedAt && m.role === "owner");
+  if (owned) return { kind: "owner" };
   const biz = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt);
   const b = biz.filter((i) => !i.acceptedAt && i.expiresAt > now).sort((x, y) => x.createdAt - y.createdAt)[0];
   if (b) return { kind: "business", invite: b };
@@ -47,7 +52,7 @@ export async function inviteFor(ctx: QueryCtx | MutationCtx, rawEmail: string, n
  *  Runs once (an accepted invite is never used again). Returns the business, or null when there's nothing to accept. */
 export async function acceptBusinessInvite(ctx: MutationCtx, rawEmail: string, userId: Doc<"users">["_id"], now = Date.now()) {
   const email = rawEmail.trim().toLowerCase();
-  if (allowedEmails().includes(email)) return null;
+  if (isPlatformAdmin(email)) return null;
   const check = await inviteFor(ctx, email, now);
   if (check.kind !== "business") return null;
   // An email that already owns a business (or works in one) never gets a second one this way.

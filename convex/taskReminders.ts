@@ -8,8 +8,6 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery } from "./lib/functions";
-import { allowedEmails } from "./lib/owners";
-import { defaultBusiness } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { taskReminderMail } from "./lib/mails";
 import { SITE } from "./lib/site";
@@ -32,7 +30,6 @@ export async function teamUser(ctx: Ctx, businessId: Id<"businesses">, email: st
     if (m.role === "owner") return await userOf(m.userId);
     if (m.role === "team" && m.userId && isTeamRole(m.teamRole)) return m.userId;
   }
-  if ((await defaultBusiness(ctx))?._id === businessId && allowedEmails().includes(e)) return await userOf();
   return null;
 }
 

@@ -1,40 +1,22 @@
 // Wrangler Portal, Phase 0.5d step 1 (Oct 28): businesses and memberships.
-// Wrangler Productions is the default business (slug "wrangler"). Owners still come from ALLOWED_EMAILS in this
-// step; their owner memberships mirror that list (made only here, never by a public function). Clients get a client
-// membership when their invited account is made. Later steps give every record a business and scope every query.
+// MT1 (Heston, Dec 21): every business is one tenant like any other. There is no default business: a person's business
+// is their membership's, a record's business is the one it names, and nothing falls back to Wrangler's. What Wrangler
+// still has of its own (its four special features, its starter contract, its email look, not being deletable) is in
+// flags on its own record (`legacy`, `protected`), set once by migrations:mt1Wrangler, until MT6 gives every business its own.
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { allowedEmails } from "./owners";
 import { rolePerms } from "./perms";
 import { clientLive, vendorLive } from "./inviteLive";
-import { isDemoDeployment } from "./demo";
+import { SUPPORT } from "./email";
 
-export const DEFAULT_SLUG = "wrangler";
-const LIVE_DEFAULT = { slug: DEFAULT_SLUG, name: "Wrangler Productions", legalName: "Wrangler Productions, a DBA of Hill Creative LLC" };
-// D218 review L9: the demo deployment's catch-all business carries no real name (nothing in a demo should name Heston's).
-const DEMO_DEFAULT = { slug: DEFAULT_SLUG, name: "WranglerPortal demo", legalName: "WranglerPortal demo" };
-const DEFAULT_OF = () => (isDemoDeployment() ? DEMO_DEFAULT : LIVE_DEFAULT);
-/** What stands in for a business's name when its record no longer exists: the portal's own name, never another business's. */
+/** What stands in for a business's name when there is no business record (gone, or never named): the portal's own name, never another business's. */
 export const NO_BUSINESS = "WranglerPortal";
 
-export async function defaultBusiness(ctx: QueryCtx | MutationCtx): Promise<Doc<"businesses"> | null> {
-  return await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG)).unique();
-}
-
-/** Makes the default business and the owners' memberships if they're missing. Safe to run any number of times. */
-export async function ensureDefaultBusiness(ctx: MutationCtx): Promise<{ businessId: Id<"businesses">; made: boolean; ownersAdded: number }> {
-  let biz = await defaultBusiness(ctx);
-  let made = false;
-  if (!biz) {
-    const id = await ctx.db.insert("businesses", { ...DEFAULT_OF(), createdAt: Date.now() });
-    biz = (await ctx.db.get(id))!;
-    made = true;
-  }
-  let ownersAdded = 0;
-  for (const email of allowedEmails()) {
-    if (await ensureMembership(ctx, biz._id, email, "owner")) ownersAdded++;
-  }
-  return { businessId: biz._id, made, ownersAdded };
+/** MT1: the features one business keeps for now because they run on one shared key or one channel (MT6 makes each per business). */
+export type Legacy = { slack?: boolean; leads?: boolean; signStripe?: boolean; payouts?: boolean; starter?: boolean; noPoweredBy?: boolean };
+export async function legacyOf(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses"> | null | undefined): Promise<Legacy> {
+  const b = businessId ? await ctx.db.get(businessId) : null;
+  return b?.legacy ?? {};
 }
 
 /** Adds an active membership for this email in this business with this role, unless one exists. True if it added one. */
@@ -51,44 +33,38 @@ export async function ensureMembership(ctx: MutationCtx, businessId: Id<"busines
   return true;
 }
 
-/** The business a person works in or is a client of: their active membership, else the default business. */
+/** The business a person works in or is a client of: their first active membership of that role (MT1: else none). */
 export async function businessFor(ctx: QueryCtx | MutationCtx, email: string, role: "owner" | "client"): Promise<Id<"businesses"> | null> {
   const rows = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
   const live = rows.filter((m) => !m.revokedAt && m.role === role).sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (live) return live.businessId;
-  return (await defaultBusiness(ctx))?._id ?? null;
+  return live?.businessId ?? null;
 }
 
 /**
  * A business's name and legal name, and whether its record is gone (6b review: the signing steps ask this on every
- * step, so it reads the one business row and nothing else). No business at all is one of Wrangler's older records.
+ * step, so it reads the one business row and nothing else). MT1: a record that names no business is treated as gone
+ * (it belongs to nobody, so it never borrows a business's name).
  */
 export async function businessNames(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ gone: boolean; name: string; legalName: string }> {
-  const biz = businessId ? await ctx.db.get(businessId) : await defaultBusiness(ctx);
-  const gone = !!businessId && !biz;
-  return { gone, name: biz?.name ?? (gone ? NO_BUSINESS : DEFAULT_OF().name), legalName: biz?.legalName ?? biz?.name ?? (gone ? NO_BUSINESS : DEFAULT_OF().legalName) };
+  const biz = businessId ? await ctx.db.get(businessId) : null;
+  return { gone: !biz, name: biz?.name ?? NO_BUSINESS, legalName: biz?.legalName ?? biz?.name ?? NO_BUSINESS };
 }
 
 /**
- * Who a business is, for documents and emails (Phase 0.5d step 4): its name, legal name and the owner's email.
- * Wrangler's values are what they always were (the legal name from its record, the owner from ALLOWED_EMAILS).
+ * Who a business is, for documents and emails (Phase 0.5d step 4): its name, legal name and the owner's email (its first
+ * owner's, MT1: from the owner memberships only). `gone` when there is no record (deleted, or none named): then the name
+ * is the portal's and the email is the portal's support address, never another business's.
  */
-export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ businessId: Id<"businesses"> | null; isDefault: boolean; gone: boolean; name: string; legalName: string; ownerEmail: string }> {
-  const def = await defaultBusiness(ctx);
-  const biz = businessId ? await ctx.db.get(businessId) : def;
-  // Phase 9 step 6b: a record whose business no longer exists never borrows Wrangler's name. (A record with no
-  // business at all is one of Wrangler's from before businesses existed, so that one still reads as the default.)
-  const gone = !!businessId && !biz;
-  const isDefault = !gone && (!biz || (def && biz._id === def._id));
+export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ businessId: Id<"businesses"> | null; gone: boolean; legacy: Legacy; name: string; legalName: string; ownerEmail: string }> {
+  const biz = businessId ? await ctx.db.get(businessId) : null;
   const owners = biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner").sort((a, b) => a.createdAt - b.createdAt) : [];
-  const ownerEmail = (isDefault ? allowedEmails()[0] : undefined) ?? owners[0]?.email ?? allowedEmails()[0] ?? (isDemoDeployment() ? "demo@wranglerportal.invalid" : "heston@wranglerproductions.com");
   return {
     businessId: biz?._id ?? null,
-    isDefault: !!isDefault,
-    gone,
-    name: biz?.name ?? (gone ? NO_BUSINESS : DEFAULT_OF().name),
-    legalName: biz?.legalName ?? biz?.name ?? (gone ? NO_BUSINESS : DEFAULT_OF().legalName),
-    ownerEmail,
+    gone: !biz,
+    legacy: biz?.legacy ?? {},
+    name: biz?.name ?? NO_BUSINESS,
+    legalName: biz?.legalName ?? biz?.name ?? NO_BUSINESS,
+    ownerEmail: owners[0]?.email ?? SUPPORT(),
   };
 }
 
@@ -98,13 +74,13 @@ export async function businessContact(ctx: QueryCtx | MutationCtx, businessId?: 
  */
 export type PublicLogo = { dark: string | null; light: string | null } | null;
 export async function publicBrand(ctx: QueryCtx | MutationCtx, businessId?: Id<"businesses"> | null): Promise<{ from: string; logo: PublicLogo }> {
-  const biz = businessId ? await ctx.db.get(businessId) : await defaultBusiness(ctx);
+  const biz = businessId ? await ctx.db.get(businessId) : null;
   const dark = biz?.logoFileId ? await ctx.storage.getUrl(biz.logoFileId) : null;
   const light = biz?.logoLightFileId ? await ctx.storage.getUrl(biz.logoLightFileId) : null;
-  return { from: biz?.name ?? (businessId ? NO_BUSINESS : DEFAULT_OF().name), logo: dark || light ? { dark, light } : null };
+  return { from: biz?.name ?? NO_BUSINESS, logo: dark || light ? { dark, light } : null };
 }
 
-/** The business a function is working for: the business it acts for, else the caller's, else the default. */
+/** The business a function is working for: the business it acts for, else the caller's (MT1: else none). */
 export function businessInScope(ctx: unknown): Id<"businesses"> | null {
   const c = ctx as { asBusiness?: Id<"businesses">; scope?: { owner: Id<"businesses"> | null; only?: Id<"businesses"> | null; pin: Id<"businesses"> | null; members: Set<string> } | null };
   if (c.asBusiness) return c.asBusiness;
@@ -119,7 +95,7 @@ export function businessInScope(ctx: unknown): Id<"businesses"> | null {
 
 /**
  * Step 6: a client account's memberships come from its invites: one client membership in each business that has a
- * live invite for this email (an untagged invite, only in tests, counts as the default business's). Run when the
+ * live invite for this email (MT1: an invite that names no business adds none). Run when the
  * account is made and at every sign-in, so an invite from a second business takes effect too.
  */
 export async function syncClientMemberships(ctx: MutationCtx, email: string, userId: Id<"users">): Promise<number> {
@@ -128,8 +104,8 @@ export async function syncClientMemberships(ctx: MutationCtx, email: string, use
   const invites = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", e)).collect()).filter((i) => clientLive(i));
   let made = 0;
   for (const i of invites) {
-    const biz = i.businessId ?? (await ensureDefaultBusiness(ctx)).businessId;
-    if (await ensureMembership(ctx, biz, e, "client", userId)) made++;
+    if (!i.businessId) continue;
+    if (await ensureMembership(ctx, i.businessId, e, "client", userId)) made++;
   }
   return made;
 }
@@ -145,8 +121,8 @@ export async function syncVendorMemberships(ctx: MutationCtx, email: string, use
   const rows = (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", e)).collect()).filter((x) => vendorLive(x));
   let made = 0;
   for (const x of rows) {
-    const biz = x.businessId ?? (await ensureDefaultBusiness(ctx)).businessId;
-    if (await ensureMembership(ctx, biz, e, "vendor", userId)) made++;
+    if (!x.businessId) continue; // MT1: a vendor record that names no business joins none
+    if (await ensureMembership(ctx, x.businessId, e, "vendor", userId)) made++;
     if (userId && !x.joinedAt) await ctx.db.patch(x._id, { joinedAt: Date.now() });
   }
   return made;
