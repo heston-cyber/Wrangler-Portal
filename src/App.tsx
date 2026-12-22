@@ -43,6 +43,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
 import { useDesktopBridge } from "./lib/desktop";
+import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -438,6 +439,10 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
   else if (/^\/budget\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetSoon /></Suspense>;
   else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+(\/[^/]+)?\/?$/.test(path) && marketingLive(path.split("/")[2])) { // a finished Marketing page, or one thing on it (modules/marketing/live.ts)
+    const [, , k, id] = path.split("/"); const Page = MARKETING_LIVE[k as keyof typeof MARKETING_LIVE]!;
+    page = <Suspense fallback={<Loading />}><Page key={k} id={id || null} params={params} /></Suspense>;
+  }
   else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16
