@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import { Button, Card, SectionHead } from "../../ui/wp";
 import { usePerms } from "../../lib/teamAccess";
 import { errLine } from "../../ui/hold";
+import { useStepUp } from "../../ui/StepUp";
 import { chunkSafe } from "../../lib/chunkReload";
 
 export const deviceName = () => {
@@ -17,7 +18,7 @@ export const canPasskey = () => typeof window !== "undefined" && "PublicKeyCrede
 
 /** Q2: before the first hand-over, a 4-digit PIN (always) and Face ID or the phone's passcode (where the phone has it). */
 export function UnlockSetup({ pin, passkeys }: { pin: boolean; passkeys: number }) {
-  const setPin = useMutation(api.handBack.setPin);
+  const setPin = useStepUp(useMutation(api.handBack.setPin));
   const regOptions = useAction(api.passkeys.registerOptions);
   const register = useAction(api.passkeys.register);
   const [a, setA] = useState(""), [b, setB] = useState("");
@@ -29,7 +30,7 @@ export function UnlockSetup({ pin, passkeys }: { pin: boolean; passkeys: number 
     try {
       const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
       const opts = await regOptions({ origin: location.origin });
-      const res = await startRegistration(opts);
+      const res = await startRegistration({ optionsJSON: opts });
       await register({ origin: location.origin, response: res, device: deviceName() });
       setMsg("Face ID or your passcode will hand it back.");
     } catch (e) { setMsg((e as Error).name === "NotAllowedError" ? "Cancelled." : errLine(e)); }

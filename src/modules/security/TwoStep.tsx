@@ -43,7 +43,7 @@ type Open = null | "on" | "app" | { codes: string[] };
 /** The rows, for anyone signed in. */
 function Rows({ show }: { show: (m: string) => void }) {
   const st = useQuery(api.twoStep.mine, {}), step = useSecondStep();
-  const newCodes = useMutation(api.twoStep.newCodes), removeApp = useStepUp(useMutation(api.twoStep.removeApp)), removeKey = useStepUp(useMutation(api.twoStep.removeKey)), turnOff = useStepUp(useMutation(api.twoStep.turnOff));
+  const stopMine = useMutation(api.twoStep.stopMine), newCodes = useMutation(api.twoStep.newCodes), removeApp = useStepUp(useMutation(api.twoStep.removeApp)), removeKey = useStepUp(useMutation(api.twoStep.removeKey)), turnOff = useStepUp(useMutation(api.twoStep.turnOff));
   const addKey = useAddPasskey();
   const [open, setOpen] = useState<Open>(null), [busy, setBusy] = useState(false);
   const [ask, confirmNode] = useConfirm();
@@ -59,6 +59,7 @@ function Rows({ show }: { show: (m: string) => void }) {
       <ListRow lead={{ icon: "lock" }} title="Two-step sign-in" chip={<StatusChip tone={st.on ? "success" : "neutral"}>{st.on ? "On" : "Off"}</StatusChip>}
         action={st.on ? (need ? undefined : <Button size="sm" disabled={busy} onClick={() => void sure("Turn off two-step sign-in?", "Your password alone will open your account again. Your recovery codes stop working.", "Turn off", () => turnOff({}), "Two-step sign-in is off.")}>Turn off</Button>)
           : ways ? <Button size="sm" variant="primary" loading={busy} onClick={() => void makeCodes()}>Save my codes</Button> : <Button size="sm" variant="primary" onClick={() => setOpen("on")}>Turn on</Button>} />
+      {st.resetDue && <ListRow lead={{ icon: "alert" }} title={`Resets ${dayTime(st.resetDue)}`} meta="Someone asked WP support for this." action={<Button size="sm" variant="primary" onClick={() => void run(() => stopMine({}), "Stopped. Now change your password.")}>This wasn't me</Button>} />}
       {ways > 0 && <>
         <ListRow lead={{ icon: "phone" }} title="Authenticator app" meta={st.app ? `Added ${day(st.app.at)}` : "Shows a new code every 30 seconds."}
           action={<Button size="sm" onClick={() => setOpen("app")}>{st.app ? "Change" : "Add"}</Button>} />
@@ -106,7 +107,7 @@ export function TwoStepRow({ show, rows }: { show: (m: string) => void; rows?: b
 
 /** Owner and team: before it's required, and when they have no recovery codes left. "Not now" hides it until tomorrow. */
 export function TwoStepNotice() {
-  const st = useQuery(api.twoStep.mine, {});
+  const st = useQuery(api.twoStep.mine, {}), stopMine = useMutation(api.twoStep.stopMine);
   const today = new Date().toDateString(), [hidden, setHidden] = useState(() => { try { return localStorage.getItem("wr.twostep.later") === today; } catch { return false; } });
   // Pages open when the day comes don't hear of it (nothing in the database changes): they open again, at the door.
   const from = st && !st.on && st.required && !st.required.now ? st.required.from : null;
@@ -116,6 +117,12 @@ export function TwoStepNotice() {
     const t = window.setTimeout(() => window.location.reload(), wait);
     return () => window.clearTimeout(t);
   }, [from]);
+  if (st?.resetDue) return (
+    <div className="wp-notice glass ts-notice" role="alert"><Icon name="alert" size={20} />
+      <span className="txt"><b>Your two-step sign-in is being reset on {dayTime(st.resetDue)}</b><br />Someone asked WP support for this. If it wasn't you, stop it, then change your password.</span>
+      <Button size="sm" variant="primary" onClick={() => void stopMine({}).catch(() => undefined)}>This wasn't me</Button>
+    </div>
+  );
   if (!st || hidden || /^\/settings\/security/.test(location.pathname)) return null;
   const soon = !!st.required && !st.on, out = st.on && st.codes?.left === 0, half = (st.on && !!st.codes && !st.codes.kept) || (!st.on && st.must && !st.codes); // half: left before the codes were made, or kept
   if (!soon && !out && !half) return null;

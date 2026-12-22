@@ -46,6 +46,10 @@ GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev`
    npx convex run --prod accountDeletion:replay '{"userIds": ["<userId>", "..."]}'
    ```
    Use the `userId` of every line whose `at` is after the copy was taken.
+6. **Old sign-ins and old two-step sign-in state come back with it too** (Dec 22): a replaced authenticator, used recovery
+   codes and signed-in devices. After a live restore, empty these tables in the Convex dashboard: `authSessions`,
+   `authRefreshTokens`, `stepDoors`, `secondSteps`. Everyone signs in again. Then anyone who changed or reset their
+   second step since the copy was taken makes new recovery codes (or is reset again).
 
 ## The restore drill (Hardening H2, Dec 15)
 Once a month (the 1st, early morning; from Dropbox in odd months and Bunny in even ones), and whenever it's run by hand

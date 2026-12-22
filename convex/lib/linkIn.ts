@@ -2,7 +2,7 @@
 // opens there: the link carries `?in=<business id>`, and the website moves this device to it before it shows the page
 // (switcher.go; it only ever moves someone to a business they're already in). Private link pages (a review link, an
 // invoice, a signing page) need none: they open for whoever holds them, whichever business they're in (lib/functions.ts visit).
-const LINK_PAGE = /^\/(?:s|i|sub|q|p|b|dl|cd|kit|cv|m|call|book|guest|team\/join|x|d|email|app-handoff|account-deleted)(?:\/|$)/;
+const LINK_PAGE = /^\/(?:s|i|sub|q|p|b|dl|cd|kit|cv|pk|m|call|book|guest|team\/join|x|d|email|app-handoff|account-deleted)(?:\/|$)/;
 
 /** A portal path with the business it's for. Link pages, and links that already say (or sign someone in), stay as they are. */
 export function pathIn(path: string, businessId: string, amp = "&"): string {

@@ -82,10 +82,10 @@ export async function freshStep(ctx: Ctx) {
 
 /** May this sign-in add or change a way to pass? With one that counts already, only by passing it (or a recovery code) a
  *  moment ago; for the very first, the emailed code will do. So neither a stolen password nor the inbox adds one later. */
-export async function mayChange(ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions"> }) {
+export async function mayChange(ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions">; here: Id<"authSessions"> }) {
   return !!passedAt(await stepRow(ctx, me), (await hasStrong(ctx, me.userId)) ? STRONG : PROOF);
 }
-export async function requireChange(ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions"> }) {
+export async function requireChange(ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions">; here: Id<"authSessions"> }) {
   if (!(await mayChange(ctx, me))) throw new ConvexError(STEP_NEEDED);
 }
 
@@ -96,7 +96,7 @@ export async function closeDoors(ctx: MutationCtx, userId: Id<"users">, except?:
 }
 
 /** Codes are kept as a hash keyed with the site's own secret, so a copy of the database alone can't be guessed through. */
-export const siteKey = () => { const s = siteKeys()[0]; if (!s) throw new ConvexError("Two-step sign-in isn't set up on this site yet."); return s; };
+export const siteKey = () => { const own = process.env.TWO_STEP_KEY, s = siteKeys()[0]; if (own && own.length < 32) throw new ConvexError("TWO_STEP_KEY is too short: it needs 32 characters or more. Two-step sign-in can't be set up until it is."); if (!s) throw new ConvexError("Two-step sign-in isn't set up on this site yet."); return s; };
 /** TWO_STEP_KEY is its own secret (Convex settings, 32 characters or more), so replacing the sign-in key can't take everyone's
  *  authenticator and codes with it. Until it's set the sign-in key does, and what was made with that goes on working after. */
 export const siteKeys = () => [process.env.TWO_STEP_KEY, process.env.JWT_PRIVATE_KEY].filter((s): s is string => !!s && s.length >= 32);

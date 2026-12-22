@@ -3,7 +3,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 
-export const LIMITS = { notes: 120, stills: 240, voice: 40, replies: 120, views: 60, downloads: 120, downloadsGroup: 600, wsSigner: 300, guestCode: 6, briefingLink: 300, briefingSend: 200, offerSend: 200, offerLink: 300, offerAnswer: 20, callBook: 5, callBookBiz: 20, callBookDay: 60, callRead: 240, callChange: 10, callChangeBiz: 40, callCode: 3, callVerify: 10, callPickBiz: 60, callPickDay: 200, callCodeDay: 10, callCodeAddr: 20, callWrongDay: 15, msgSend: 120, msgLead: 60, msgUpload: 100, teamInvite: 30, emailChange: 5, secondStep: 10, businessInvite: 200, inviteSend: 150, inviteTo: 3, w9Upload: 20, accountDelete: 10, appHandoff: 240, appDevice: 30, deliveryComment: 40, deliveryCommentLink: 200, deliveryUpload: 600, macDownload: 30, macDownloadPage: 120, macDownloadMail: 3, channelMake: 60 } as const;
+export const LIMITS = { notes: 120, stills: 240, voice: 40, replies: 120, views: 60, downloads: 120, downloadsGroup: 600, wsSigner: 300, guestCode: 6, briefingLink: 300, briefingSend: 200, offerSend: 200, offerLink: 300, offerAnswer: 20, callBook: 5, callBookBiz: 20, callBookDay: 60, callRead: 240, callChange: 10, callChangeBiz: 40, callCode: 3, callVerify: 10, callPickBiz: 60, callPickDay: 200, callCodeDay: 10, callCodeAddr: 20, callWrongDay: 15, msgSend: 120, msgLead: 60, msgUpload: 100, teamInvite: 30, emailChange: 5, secondStep: 10, businessInvite: 200, inviteSend: 150, inviteTo: 3, w9Upload: 20, accountDelete: 10, appHandoff: 240, appDevice: 30, deliveryComment: 40, deliveryCommentLink: 200, deliveryUpload: 600, macDownload: 30, macDownloadPage: 120, macDownloadMail: 3, channelMake: 60, blastTest: 20 } as const;
 
 export async function bump(ctx: MutationCtx, what: keyof typeof LIMITS, who: string, limit: number = LIMITS[what]) {
   const hour = Math.floor(Date.now() / 3_600_000);
@@ -22,6 +22,12 @@ export async function bumpDay(ctx: MutationCtx, what: keyof typeof LIMITS, who: 
   const n = (row?.count ?? 0) + 1;
   if (n > limit) throw new ConvexError("That's a lot for one day. Try again tomorrow.");
   if (row) await ctx.db.patch(row._id, { count: n }); else await ctx.db.insert("rateLimits", { key, count: 1, hour: day * 24 });
+}
+
+/** Today's count starts again. */
+export async function clearDay(ctx: MutationCtx, what: keyof typeof LIMITS, who: string) {
+  const row = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", `${what}:${who}:d${Math.floor(Date.now() / 86_400_000)}`)).unique();
+  if (row) await ctx.db.delete(row._id);
 }
 
 /** Phase 7 reviews (M4): now that other businesses' owners send invites from WranglerPortal's address, each business

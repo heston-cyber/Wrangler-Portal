@@ -51,7 +51,7 @@ function Pass({ step, onPassed, onCancel, cancel }: { step: Step; onPassed: () =
   const go = () => run(async () => {
     if (way === "passkey") {
       const { startAuthentication } = await chunkSafe(import("@simplewebauthn/browser"));
-      const r = await answer({ origin: location.origin, response: await startAuthentication(await options({ origin: location.origin })) });
+      const r = await answer({ origin: location.origin, response: await startAuthentication({ optionsJSON: await options({ origin: location.origin }) }) });
       if (!r.ok) throw new Error("That didn't check out. Try again.");
     } else {
       const r = await enter({ code });
@@ -114,7 +114,7 @@ export function useAddPasskey() {
   const options = useAction(api.passkeys.registerOptions), register = useAction(api.passkeys.register);
   return async () => {
     const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
-    await register({ origin: location.origin, response: await startRegistration(await options({ origin: location.origin, step: true })), device: deviceName() });
+    await register({ origin: location.origin, response: await startRegistration({ optionsJSON: await options({ origin: location.origin, step: true }) }), device: deviceName() });
   };
 }
 

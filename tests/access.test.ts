@@ -87,6 +87,7 @@ const OPEN: Record<string, string> = {
   "deliveryLinks.comment": "the same link: writes a comment on one of its files, while comments are on; rate-limited",
   "creative.sharedDoc":"a creative doc's link (/cd/<token>): answers only for a doc's own long random token while its link is on, with the title and the PDF made at Share (team notes left out)",
   "creative.sharedKit": "a brand kit's link (/kit/<token>): answers only for a kit's own long random token while its link is on, with the kit as it is now",
+  "mktPackets.shared": "a packet's link (/pk/<token>): answers only for a packet's own long random token while its link is on, with finished things only (tested in marketing.test.ts)",
   "canvas.shared": "a board's link (/cv/<token>): answers only for a shared person's own long random token, or the board's view-only link while it's on",
   "canvas.sharedSave": "the same link: only a person shared with Can edit may save; it can't add or reach files (only the board's own stay), and an older save is refused",
   "canvas.opened": "the same link: records when a shared person opened it; nothing for a view-only link or a missing token",
@@ -153,7 +154,7 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Dec 22: a second step on their own sign-in (secondStep.test.ts)
   "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
-  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
+  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.stopMine", "twoStep.newCodes","twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
   // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
   "accountDeletion.deleteMine",
   // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company of their business (their
@@ -178,7 +179,7 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   // Dec 22: a second step on their own sign-in (secondStep.test.ts)
   "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
-  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
+  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.stopMine", "twoStep.newCodes","twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
 
@@ -503,7 +504,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "shares.create": SHARES,
     "shares.update": SHARES,
     "shares.setOff": SHARES,
@@ -575,7 +576,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "users.setName": ACCOUNT,
   },
   bookkeeper: {
@@ -631,7 +632,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "subscriptions.start": PAYMENTS,
     "subscriptions.list": PAYMENTS,
     "subscriptions.get": PAYMENTS,
@@ -660,7 +661,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
   },
 };
 // Phase 5e step 4: every team role has its own bell.
-for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of BELL_FNS) TEAM[r][f] = BELL;
+for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of [...BELL_FNS, "bell.here"]) TEAM[r][f] = BELL; // here: this browser's own alerts, only when they're already theirs (twoStep.test.ts)
 // Channels, phase 3: the few emails that go to a team member by name (channelAlerts.test.ts CH3.10; one of the owner's is refused).
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["notifications.owner"] = "their own emails' switches only (channelAlerts.test.ts CH3.10)";
 // 5m Work: My tasks is everyone's own (tasks given to them); the rest of Work is Projects' (work.test.ts).

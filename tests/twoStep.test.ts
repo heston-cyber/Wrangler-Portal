@@ -317,6 +317,7 @@ describe("the app and its pages (MF-T6), and asking again (MF-T9)", () => {
       process.env.JWT_PRIVATE_KEY = "z".repeat(40);
       expect(await as(await again(w.tess)).mutation(api.twoStep.enter, { code: await next(now.key) })).toEqual({ ok: true });
       expect(await as(await again(w.tess)).mutation(api.twoStep.enter, { code: now.codes[0]! })).toEqual({ ok: true, left: 9 });
+      process.env.TWO_STEP_KEY = "q".repeat(40); // olive's authenticator had moved to the site's own secret when it was used
       const lost = await again(w.olive);
       for (let i = 0; i < 6; i++) expect(await as(lost).mutation(api.twoStep.enter, { code: i % 2 ? old.codes[1]! : "123456" })).toEqual({ ok: false, lost: true });
       expect((await as(lost).query(api.twoStep.mine, {})).waitUntil).toBeNull();
@@ -344,6 +345,60 @@ describe("the app and its pages (MF-T6), and asking again (MF-T9)", () => {
     const half = await as(w.tess).mutation(api.twoStep.startApp, {});
     await as(w.tess).mutation(api.twoStep.confirmApp, { code: await totpCode(half.key, counterAt(Date.now())) }); // and left before the codes
     expect(await as(w.olive).query(api.team.member, { membershipId: w.tess.m[0]! })).toMatchObject({ twoStep: true });
+    await settle(t);
+  });
+
+  test("security M1, L5: a reset someone talked support into shows on every device that's still in, and any of them stops it; one whose email never went clears itself", async () => {
+    const { t, w, as, again } = await world();
+    await turnOn(t, w.ada); await turnOn(t, w.olive);
+    const door = await again(w.olive);
+    await as(w.ada).mutation(api.twoStep.adminReset, { email: w.olive.email });
+    expect((await as(w.olive).query(api.twoStep.mine, {})).resetDue).toBeTruthy();
+    expect(await as(door).query(api.twoStep.mine, {})).toMatchObject({ resetDue: null, codes: null, app: null, passkeys: [] }); // L2: whoever only has the password isn't told
+    await expect(as(door).mutation(api.twoStep.stopMine, {})).rejects.toThrow(/Not allowed/);
+    await as(w.olive).mutation(api.twoStep.stopMine, {});
+    expect((await as(w.olive).query(api.twoStep.mine, {})).resetDue).toBeNull();
+    const due = Date.now() - 1000;
+    await t.run(async (ctx) => { const r = (await ctx.db.query("twoStep").withIndex("by_user", (q) => q.eq("userId", w.olive.u)).unique())!; await ctx.db.patch(r._id, { resetDue: due, resetHash: undefined }); });
+    await t.mutation(internal.twoStep.runReset, { userId: w.olive.u, due });
+    expect(await as(w.olive).query(api.twoStep.mine, {})).toMatchObject({ resetDue: null, on: true, app: { at: expect.any(Number) } });
+    await settle(t);
+  });
+
+  test("security M3, L7: another page of the same sign-in can't use the ten minutes, though the door is open to it; the hand-back PIN asks too", async () => {
+    const { t, w, as, again } = await world();
+    const { key } = await turnOn(t, w.olive), app = await again(w.olive);
+    await as(app).mutation(api.twoStep.enter, { code: await next(key) });
+    const { code } = await as(app).mutation(api.appHandoff.start, {}), r = await t.mutation(internal.appHandoff.redeem, { code }) as { sessionId: string }, page = { sub: `${w.olive.u}|${r.sessionId}` };
+    expect(await as(page).query(api.users.me, {})).toMatchObject({ role: "owner" });
+    expect(await as(page).query(api.secondStep.state, {})).toMatchObject({ passed: false, proved: false });
+    for (const [f, a] of [[api.twoStep.startApp, {}], [api.twoStep.newCodes, {}], [api.handBack.setPin, { pin: "1234" }]] as const) await expect(as(page).mutation(f as never, a as never)).rejects.toThrow(/Confirm it's you/);
+    expect(await as(app).mutation(api.twoStep.startApp, {})).toHaveProperty("key");
+  });
+
+  test("security M4, L4: a browser's alerts stop at the door and after a reset; an authenticator from before the site had its own secret moves to it", async () => {
+    const { t, w, as, again } = await world(), was = process.env.JWT_PRIVATE_KEY;
+    const { key } = await turnOn(t, w.olive), hears = async () => (await t.query(internal.bell.subsOf, { userId: w.olive.u })).length;
+    await as(w.olive).mutation(api.bell.subscribe, { endpoint: "https://push.example/aaaaaaaaaaaa", p256dh: "p", auth: "a", label: "Mac" });
+    expect(await hears()).toBe(1);
+    await t.run(async (ctx) => { for (const d of await ctx.db.query("stepDoors").collect()) await ctx.db.delete(d._id); });
+    expect(await hears()).toBe(0);
+    try {
+      process.env.TWO_STEP_KEY = "short";
+      const phone = await again(w.olive);
+      expect(await as(phone).mutation(api.twoStep.enter, { code: await next(key) })).toEqual({ ok: true });
+      await expect(as(phone).mutation(api.twoStep.newCodes, {})).rejects.toThrow(/too short/);
+      process.env.TWO_STEP_KEY = "k".repeat(40);
+      later(60_000);
+      expect(await as(phone).mutation(api.twoStep.enter, { code: await next(key, 0) })).toEqual({ ok: true });
+      process.env.JWT_PRIVATE_KEY = "z".repeat(40);
+      later(60_000);
+      expect(await as(await again(w.olive)).mutation(api.twoStep.enter, { code: await next(key, 0) })).toEqual({ ok: true });
+      await as(phone).mutation(api.bell.here, { endpoint: "https://push.example/aaaaaaaaaaaa" });
+      expect(await hears()).toBe(1);
+      await t.mutation(internal.twoStep.emergencyReset, { email: w.olive.email });
+      expect(await t.run(async (ctx) => (await ctx.db.query("pushSubs").collect()).length)).toBe(0);
+    } finally { process.env.JWT_PRIVATE_KEY = was; delete process.env.TWO_STEP_KEY; }
     await settle(t);
   });
 

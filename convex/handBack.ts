@@ -13,7 +13,7 @@ import { internal } from "./_generated/api";
 import { requireOwner, viewerOf } from "./lib/access";
 import { endSessionFamily, familyOf, lockOf } from "./lib/sessionLock";
 import { STEP_NEEDED, stepLogin, stepPassed } from "./lib/secondStep";
-import { hasStrong, mayChange } from "./lib/twoStep";
+import { freshStep, hasStrong, mayChange } from "./lib/twoStep";
 import { audit } from "./lib/audit";
 import { randomToken, sha256Hex } from "./lib/hash";
 
@@ -42,6 +42,7 @@ export const setPin = mutation({
   args: { pin: v.string() },
   handler: async (ctx, { pin }) => {
     const me = await requireOwner(ctx);
+    await freshStep(ctx); // whoever sets it can later take back a phone handed to them
     if (!/^\d{4}$/.test(pin)) throw new ConvexError("The PIN is 4 digits.");
     const salt = randomToken(16);
     const hash = await pinHash(salt, pin);

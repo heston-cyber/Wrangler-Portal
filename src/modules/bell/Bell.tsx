@@ -62,6 +62,12 @@ export function NotificationsPage() {
 
 const added = (t: number) => `added ${new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 
+/** This browser gets alerts: they belong to the sign-in that's open in it now. */
+export function useAlertsHere(on: boolean) {
+  const here = useMutation(api.bell.here);
+  useEffect(() => { if (on && !inApp() && !desktop()) void currentEndpoint().then((endpoint) => (endpoint ? here({ endpoint }) : null)).catch(() => undefined); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function BellSettings({ show, emails }: { show: (m: string) => void; emails?: React.ReactNode }) {
   const p = useQuery(api.bell.prefs);
   const setPref = useMutation(api.bell.setPref);

@@ -437,9 +437,11 @@ export const silentClaim = internalMutation({
     if (!r) return null;
     // At two-step sign-in's door the page can't say which device it is yet, and a first set-up takes longer than this: look
     // again for up to an hour. One that never gets past it is told then, since that's someone with the right password.
+    // Someone asked for a step they've had before is told on after ten minutes.
     if (!r.cleared && !r.told && Date.now() - r._creationTime < 3_600_000) {
       const s = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", r.userId).gte("_creationTime", r._creationTime)).first();
-      if (s && (await owedBy(ctx, r.userId, s._id))) { await ctx.scheduler.runAfter(10 * 60_000, internal.security.silentClaim, { rowId }); return null; }
+      const owed = s ? await owedBy(ctx, r.userId, s._id) : null;
+      if (owed === "setup" || (owed === "ask" && Date.now() - r._creationTime < 10 * 60_000)) { await ctx.scheduler.runAfter(10 * 60_000, internal.security.silentClaim, { rowId }); return null; }
     }
     if (!r.cleared && !r.told) await tellSilent(ctx, r);
     // Re-check L4/N4: a row lasts only until its own two-minute check.

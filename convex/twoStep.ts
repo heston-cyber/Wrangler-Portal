@@ -20,7 +20,7 @@ import { open, seal } from "./lib/secretBox";
 import { requireSecondStep, stepLogin, stepPassed } from "./lib/secondStep";
 import { SITE } from "./lib/site";
 import { RECOVERY_CODES, cleanRecovery, newRecoveryCode, newTotpKey, otpauth, totpMatch } from "./lib/totp";
-import { closeDoors, freshStep, hasStrong, isStaff, loginRow, mustStep, keyTag, recoveryHash, requireChange, requiredFrom, siteKey, siteKeys, stepOff, strongKeys } from "./lib/twoStep";
+import { closeDoors, freshStep, hasStrong, isStaff, loginRow, mustStep, keyTag, recoveryHash, owedStep, requireChange, requiredFrom, siteKey, siteKeys, stepOff, strongKeys } from "./lib/twoStep";
 import { TZ } from "./lib/gcal";
 
 const PENDING_MS = 15 * 60_000;      // to scan the square and type the first code
@@ -70,6 +70,8 @@ export const mine = rawQuery({
   args: {},
   handler: async (ctx) => {
     const me = await stepLogin(ctx), user = (await ctx.db.get(me.userId))!, r = await loginRow(ctx, me.userId), keys = await strongKeys(ctx, me.userId);
+    const owing = !!(await owedStep(ctx)); // only a password so far: no device names, and nothing about a reset someone may be waiting for
+    if (owing) return { email: me.email, on: !!r?.onAt, must: true, required: null, app: null, passkeys: [], codes: null, waitUntil: r?.waitUntil && r.waitUntil > Date.now() ? r.waitUntil : null, resetDue: null };
     const staff = await isStaff(ctx, user), from = stepOff() ? null : requiredFrom();
     return {
       email: me.email, on: !!r?.onAt, must: await mustStep(ctx, user, r),
@@ -208,12 +210,12 @@ export const enter = rawMutation({
       if (r.app && !key) return { ok: false, lost: true }; // the site's secret was replaced: not their mistake, so not counted
       const at = key ? await totpMatch(key, digits, now, r.app!.last) : null;
       if (at !== null) {
-        await ctx.db.patch(r._id, { ...clear, app: { ...r.app!, last: at } });
+        await ctx.db.patch(r._id, { ...clear, app: { at: r.app!.at, last: at, box: siteKeys().length > 1 ? await seal(key!, boxFor(me.userId), "step", siteKey()) : r.app!.box } }); // locked again with TWO_STEP_KEY, if it was from before the site had one
         await stepPassed(ctx, me, "app");
         return { ok: true };
       }
     } else {
-      const tags = await Promise.all(siteKeys().map((k) => keyTag(k))), at = tags.indexOf(r.codesKey ?? "");
+      const tags = await Promise.all(siteKeys().map((k) => keyTag(k))), at = r.codesKey ? tags.indexOf(r.codesKey) : tags.length - 1; // no tag: made before there were any, with the sign-in key
       if (r.codes?.length && at < 0) return { ok: false, lost: true };
       const h = await recoveryHash(me.userId, recovery!, siteKeys()[Math.max(0, at)]);
       if (r.codes?.includes(h)) {
@@ -241,6 +243,8 @@ async function clearLogin(ctx: MutationCtx, userId: Id<"users">) {
   const r = await loginRow(ctx, userId), now = Date.now();
   if (r) await ctx.db.patch(r._id, { app: undefined, pending: undefined, codes: undefined, codesAt: undefined, codesKey: undefined, codesKept: undefined, fails: 0, waitUntil: undefined, resetDue: undefined, resetHash: undefined, updatedAt: now });
   for (const h of await ctx.db.query("handBack").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.patch(h._id, { passkeys: h.passkeys.filter((k) => !k.proved), updatedAt: now });
+  // A browser's alerts have no door of their own, and it may be the lost phone: they're turned on again when it's back in.
+  for (const s of await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(s._id);
   await closeDoors(ctx, userId);
 }
 
@@ -311,6 +315,16 @@ export const adminStop = rawMutation({
     return null;
   },
 });
+/** "This wasn't me", on a device that's still in: someone with their inbox could have deleted the email about it. */
+export const stopMine = rawMutation({
+  args: {},
+  handler: async (ctx) => {
+    const me = await stepLogin(ctx), r = await loginRow(ctx, me.userId);
+    if (await owedStep(ctx)) throw new ConvexError("Not allowed.");
+    if (r?.resetDue) await stop(ctx, r);
+    return null;
+  },
+});
 /** The emailed link: "This wasn't me". No sign-in (they may be locked out); it can only ever stop a reset. */
 export const stopReset = rawMutation({
   args: { token: v.string() },
@@ -349,7 +363,8 @@ export const runReset = rawInternalMutation({
   args: { userId: v.id("users"), due: v.number() },
   handler: async (ctx, a) => {
     const r = await loginRow(ctx, a.userId);
-    if (!r || r.resetDue !== a.due || !r.resetHash || Date.now() < a.due) return null; // stopped, or its email never went
+    if (!r || r.resetDue !== a.due || Date.now() < a.due) return null; // stopped
+    if (!r.resetHash) { await ctx.db.patch(r._id, { resetDue: undefined, updatedAt: Date.now() }); return null; } // its email never went, so neither does it; the admin can ask again
     await clearLogin(ctx, a.userId);
     await tell(ctx, a.userId, "reset two-step sign-in", { by: { name: "WP support", role: "WP" } });
     return null;
