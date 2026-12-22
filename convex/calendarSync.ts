@@ -42,6 +42,7 @@ import { label } from "./lib/bookingRows";
 import { portalPeople, portalPeopleOf } from "./projects";
 import { tell } from "./shoots";
 import { clock } from "./lib/mails";
+import { calendarHasMeetings, eventDeleted, eventRenamed, followEvent } from "./lib/meetingLink";
 
 type Ctx = QueryCtx | MutationCtx;
 type Row = Doc<"calendarEvents">;
@@ -200,6 +201,8 @@ export const range = query({
     }
     return {
       today: todayCentral(), tasks, projects,
+      // Whether an event here can have a Zoom call. zoom.settings is the owner's alone; everyone who makes events needs only this.
+      zoomOn: await (async () => { const z = await ctx.db.query("zoomConnections").first(); return !!z && !z.disconnectedAt; })(),
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
         calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },
@@ -383,7 +386,10 @@ const baseFor = (r: Row) => (r.pending ? r.base : shapeOf(r));
 
 export const create = mutation({
   args: { ...eventArgs, calendarId: v.optional(v.string()) },
-  handler: async (ctx, a) => {
+  handler: async (ctx, a) => await createEvent(ctx, a),
+});
+/** Also for a meeting's "Add to calendar" (meetings.ts): the same event, by the same rules, for the same people. */
+export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { calendarId?: string }): Promise<Id<"calendarEvents">> {
     const me = await requireAll(ctx, ["shoots", "production"]);
     if (a.calendarId?.startsWith("acct:")) return await createExtra(ctx, me, a as typeof a & { calendarId: string });
     const c = await writable(ctx);
@@ -404,8 +410,7 @@ export const create = mutation({
     if (!cal.on) await ctx.db.patch(c._id, { list: calendarsOf(c).map((x) => (x.id === calendarId ? { ...x, on: true } : x)) }); // so it shows
     await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: id });
     return id;
-  },
-});
+}
 
 /** Edit. `notify`: whether Google emails the guests about the change. Review fix L6: honoured even when the guest list
  *  changed (the form says who's emailed and asks first). */
@@ -430,6 +435,7 @@ export const update = mutation({
       ...(guestsDirty ? { guests: e.guests.map((email) => ({ email, ...(r.guests.find((g) => g.email === email)?.name ? { name: r.guests.find((g) => g.email === email)!.name } : {}) })), guestsDirty: true } : {}),
       pending: r.pending === "create" ? "create" : "update", pendingAt: now, sendUpdates: a.notify ? "all" : "none", prev: undefined, pushError: undefined, base: baseFor(r),
     });
+    await followEvent(ctx, bizOf(ctx), { ...e, calendarId: r.calendarId, googleId: r.googleId });
     await queuePush(ctx, r);
     return null;
   },
@@ -449,6 +455,7 @@ export const move = mutation({
       date: s.date, endDate: s.endDate, start: s.start, end: s.end, pending: r.pending === "create" ? "create" : "update", pendingAt: now, pushError: undefined, base: baseFor(r),
       sendUpdates: a.notify ? "all" : "none", prev: { date: r.date, endDate: r.endDate, ...(r.start ? { start: r.start, end: r.end } : {}), at: now, notify: a.notify },
     });
+    await followEvent(ctx, bizOf(ctx), { ...s, calendarId: r.calendarId, googleId: r.googleId });
     await queuePush(ctx, r);
     return null;
   },
@@ -463,6 +470,7 @@ export const undoMove = mutation({
     if (!r.prev || Date.now() - r.prev.at > UNDO_MS) throw new ConvexError("It's too late to undo that move. Move it back instead.");
     const now = Date.now();
     await ctx.db.patch(r._id, { date: r.prev.date, endDate: r.prev.endDate, start: r.prev.start, end: r.prev.end, prev: undefined, pending: r.pending === "create" ? "create" : "update", pendingAt: now, pushError: undefined, sendUpdates: r.prev.notify ? "all" : "none", base: baseFor(r) });
+    await followEvent(ctx, bizOf(ctx), { date: r.prev.date, endDate: r.prev.endDate, start: r.prev.start, end: r.prev.end, calendarId: r.calendarId, googleId: r.googleId });
     await queuePush(ctx, r);
     return null;
   },
@@ -476,6 +484,7 @@ export const remove = mutation({
     await writableFor(ctx, me, r);
     // Guests get Google's cancellation (the confirm says so).
     await ctx.db.patch(r._id, { pending: "delete", pendingAt: Date.now(), pushError: undefined, sendUpdates: r.guests.length ? "all" : "none", base: baseFor(r) });
+    await eventDeleted(ctx, bizOf(ctx), r);
     await queuePush(ctx, r);
     return null;
   },
@@ -934,6 +943,7 @@ export const apply = internalMutation({
     const cal = calendarsOf(c).find((x) => x.id === calendarId);
     const writableCal = cal?.writable ?? true;
     const now = Date.now();
+    const meetings = await calendarHasMeetings(ctx, biz, calendarId); // WP Meetings (M2): they move with their events
     for (const it of items) {
       const up = updatedMs(it.updated) || (it.status === "cancelled" ? now : 0); // a deletion may come with only its id
       const row = await byGoogle(ctx, biz, calendarId, it.id);
@@ -945,6 +955,7 @@ export const apply = internalMutation({
         if (!row) continue;
         if (row.pending && row.pending !== "delete" && (row.pendingAt ?? 0) > up && up) continue; // edited here after: the write finds it gone
         if (row.zoom && !row.recurring && !row.readOnly) await ctx.scheduler.runAfter(0, internal.calendarSync.dropZoomMeeting, { meetingId: row.zoom.id }); // review M3
+        if (meetings) await eventDeleted(ctx, biz, row);
         await ctx.db.delete(row._id); // an edit date comes back with the next pushDates (portal → Google only)
         continue;
       }
@@ -987,6 +998,7 @@ export const apply = internalMutation({
               ...(theirs.includes("time") ? { date: g.date, endDate: g.endDate, start: g.start, end: g.end } : {}), ...(theirs.includes("guests") ? { guests } : {}),
             };
             await ctx.db.patch(row._id, { ...take, ...meta, base: defined({ ...shapeOf(g), ...partsOnly(ours, row.base) }) });
+            if (meetings && row.pending !== "delete" && theirs.includes("time")) await followEvent(ctx, biz, { ...span, calendarId, googleId: it.id });
             await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: row._id });
             continue;
           }
@@ -994,6 +1006,7 @@ export const apply = internalMutation({
       }
       if (row) await ctx.db.patch(row._id, { ...g, ...meta, ...(cal?.busyOnly ? { zoom: undefined, conf: undefined } : {}), pending: undefined, pendingAt: undefined, prev: undefined, guestsDirty: undefined, extrasDirty: undefined, confDirty: undefined, pushError: undefined, base: undefined });
       else await ctx.db.insert("calendarEvents", { kind: "google", calendarId, googleId: it.id, ...g, ...meta, createdAt: now });
+      if (meetings) await followEvent(ctx, biz, { ...span, calendarId, googleId: it.id });
     }
   },
 });
@@ -1219,10 +1232,12 @@ export const push = internalAction({
 export const renewId = internalMutation({
   args: { eventId: v.id("calendarEvents") },
   handler: async (ctx, { eventId }) => {
-    bizOf(ctx);
+    const biz = bizOf(ctx);
     const r = await ctx.db.get(eventId);
     if (!r || r.pending !== "create" || ID_OK.test(r.googleId)) return r;
-    await ctx.db.patch(r._id, { googleId: newEventId() });
+    const googleId = newEventId();
+    await ctx.db.patch(r._id, { googleId });
+    await eventRenamed(ctx, biz, r, googleId);
     return await ctx.db.get(eventId);
   },
 });
@@ -1252,7 +1267,17 @@ export const pushFailed = internalMutation({
     if (r && (r.pendingAt ?? 0) === a.pendingAt) await ctx.db.patch(r._id, { pushError: a.error });
   },
 });
-export const gone = internalMutation({ args: { eventId: v.id("calendarEvents") }, handler: async (ctx, { eventId }) => { bizOf(ctx); if (await ctx.db.get(eventId)) await ctx.db.delete(eventId); } });
+/** Google has just deleted it, or says it isn't there any more. */
+export const gone = internalMutation({
+  args: { eventId: v.id("calendarEvents") },
+  handler: async (ctx, { eventId }) => {
+    const biz = bizOf(ctx);
+    const r = await ctx.db.get(eventId);
+    if (!r) return;
+    if (r.kind === "google") await eventDeleted(ctx, biz, r);
+    await ctx.db.delete(eventId);
+  },
+});
 
 // ---------- edit dates → Google (all day, portal → Google only) ----------
 

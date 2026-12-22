@@ -124,6 +124,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   workNoteBodies: { action: "rename", why: "the words of the same notes: deleted with a private one; a team one loses the login id" },
   posts: { action: "keep", why: "Marketing posts: the business's own record of who made, approved and posted each one (names only, no login or email), like a board's Activity" },
   postBodies: { action: "keep", why: "the words and Activity of the same posts (names only)" },
+  meetings: { action: "rename", why: "WP Meetings: their private meetings are deleted with their files; the team's they wrote stay, with their name replaced, there and among the people who were at a meeting" },
+  meetingBodies: { action: "rename", why: "the words of the same meetings: deleted with a private one; a team one loses the login id" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
@@ -154,4 +156,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings"] as const;

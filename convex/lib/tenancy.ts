@@ -27,6 +27,7 @@ export const BUSINESS_TABLES = [
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
   "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
+  "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [
