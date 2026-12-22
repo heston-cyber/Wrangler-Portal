@@ -563,6 +563,7 @@ export default defineSchema({
     fromProjects: v.optional(v.boolean()),
     rounds: v.optional(v.number()),          // Phase 2: rounds per video for this client's projects (missing: the business's)
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
+    onDelivery: v.optional(v.number()),      // Dec 22 (Heston): added to Delivery's menu by hand, so it shows there before it has a project
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)
@@ -916,6 +917,22 @@ export default defineSchema({
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
+  // WP for Mac's download (Heston, Dec 22): one row, who may have it. No row means nobody.
+  macDownload: defineTable({ key: v.literal("mac"), mode: v.union(v.literal("closed"), v.literal("invited"), v.literal("accounts")), updatedAt: v.number() }).index("by_key", ["key"]),
+  // The people the platform admin invited to it. A platform list, not a business's: an email address, never whose client it is.
+  macDownloadPeople: defineTable({
+    email: v.string(),                 // lower-case
+    note: v.optional(v.string()),      // the note in the email
+    inviteId: v.optional(v.id("businessInvites")), // the business invite that came with it, for someone new to WP
+    inviteSentAt: v.optional(v.number()), // that invite's sentAt then: once it's sent again from Businesses, it's no longer this one's to renew or cancel
+    createdAt: v.number(),
+    sentAt: v.number(),
+    expiresAt: v.number(),             // the invite's 14 days; once they've downloaded, access stays until it's removed
+    linkHash: v.optional(v.string()),  // sha256 of the emailed link's token (the token is only in the email)
+    linkFor: v.optional(v.string()),   // the address it went to: after an email change, the old email's link says nothing of the new one
+    revokedAt: v.optional(v.number()),
+    firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
+  }).index("by_email", ["email"]).index("by_link", ["linkHash"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
@@ -1951,13 +1968,22 @@ export default defineSchema({
     renewalInvoiceId: v.optional(v.id("invoices")), // Q6: the drafted invoice another year waits on (paid: a year added)
     renewalsPaid: v.optional(v.array(v.id("invoices"))), // review M1: renewal invoices already credited (each adds a year once)
     endedAt: v.optional(v.number()),
+    // C-095 and C-097 (Dec 22): how its page looks (everyone who opens it sees the same). Changed at once, not by Publish.
+    look: v.optional(v.object({
+      title: v.optional(v.string()), description: v.optional(v.string()),
+      coverFileId: v.optional(v.id("_storage")), coverAssetId: v.optional(v.id("deliveryAssets")), noCover: v.optional(v.boolean()), logoFileId: v.optional(v.id("_storage")),
+      layout: v.optional(v.union(v.literal("fit"), v.literal("fill"))), display: v.optional(v.union(v.literal("grid"), v.literal("list"))), size: v.optional(v.union(v.literal("s"), v.literal("m"), v.literal("l"))),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): every item is a folder that holds any kind of file and other folders ("videos" and "album" are the
+  // two kinds from before; both work the same now).
   deliveryItems: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    kind: v.union(v.literal("videos"), v.literal("album")),
+    kind: v.union(v.literal("videos"), v.literal("album"), v.literal("folder")),
+    parentId: v.optional(v.id("deliveryItems")), // the folder it's in; none: the top of the page
     title: v.string(),
     shootId: v.optional(v.id("shoots")),         // an album's shoot-day tag
     coverId: v.optional(v.id("deliveryAssets")),
@@ -1971,24 +1997,56 @@ export default defineSchema({
     itemId: v.id("deliveryItems"),
     name: v.string(),
     size: v.optional(v.number()),
-    source: v.union(v.literal("dropbox"), v.literal("version")),
+    source: v.union(v.literal("dropbox"), v.literal("version"), v.literal("file")), // file: kept in the portal (no Dropbox connected)
+    fileId: v.optional(v.id("_storage")),
+    previewId: v.optional(v.id("_storage")), largeId: v.optional(v.id("_storage")), // a small and a screen-size picture of it
+    previewTried: v.optional(v.number()),        // looked at in Dropbox (its id kept; a picture made when it could be)
+    dbxId: v.optional(v.string()),               // Dropbox's own id: finds the file after it's moved or renamed there
     dropboxPath: v.optional(v.string()),
     versionId: v.optional(v.id("versions")),
     shootId: v.optional(v.id("shoots")),         // a video's shoot-day tag
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: as deliveryFiles
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]) // Dec 14: as deliveryFiles
+    .index("by_version", ["versionId"]), // Dec 22: is this cut in Delivery?
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    itemId: v.optional(v.id("deliveryItems")),   // one folder or album; none: everything
+    itemId: v.optional(v.id("deliveryItems")),   // one folder with everything inside it; none: everything
     token: v.string(),
     downloads: v.boolean(),
     on: v.boolean(),
-    by: v.string(),                              // the client who made it (lower-case email)
+    by: v.string(),                              // the client who made it (lower-case email); "business": the owner's side
+    // C-097 (Dec 22), on the business's own links: what people can do, when it ends, its password and its watermark.
+    name: v.optional(v.string()),
+    comments: v.optional(v.boolean()), details: v.optional(v.boolean()), versions: v.optional(v.boolean()),
+    expiresAt: v.optional(v.number()),
+    passcodeHash: v.optional(v.string()), passFails: v.optional(v.number()), passLockedUntil: v.optional(v.number()),
+    watermark: v.optional(v.object({ text: v.string(), position: v.union(v.literal("tile"), v.literal("center"), v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")), size: v.number() })),
+    opens: v.optional(v.number()), openedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_delivery", ["deliveryId"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): a file on its way into a delivery (as fileUploads, for the owner's side).
+  deliveryUploads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), itemId: v.id("deliveryItems"),
+    name: v.string(), size: v.number(),
+    path: v.string(),                            // in Dropbox; "" while it has none, and for a file kept in the portal
+    mode: v.union(v.literal("direct"), v.literal("chunks"), v.literal("portal")),
+    token: v.optional(v.string()), sessionId: v.optional(v.string()), offset: v.number(),
+    status: v.union(v.literal("uploading"), v.literal("done"), v.literal("failed")),
+    assetId: v.optional(v.id("deliveryAssets")),
+    email: v.optional(v.string()),               // who started it: a piece is taken only while they still run deliveries
+    expiresAt: v.number(), createdAt: v.number(),
+  }).index("by_token", ["token"]).index("by_delivery", ["deliveryId"]).index("by_business", ["businessId"]),
+  // C-097 (Dec 22): comments people with a link leave on a file, and the business's answers. Each link's are its own.
+  deliveryComments: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), linkId: v.id("deliveryLinks"), assetId: v.id("deliveryAssets"),
+    side: v.union(v.literal("business"), v.literal("guest")),
+    name: v.string(), text: v.string(), at: v.number(),
+  }).index("by_delivery", ["deliveryId"]).index("by_link_asset", ["linkId", "assetId"]).index("by_asset", ["assetId"]).index("by_business", ["businessId"]),
   // 5m Work (D197–D200): tasks. On a client, project, shoot day or lead, or on nothing (D204). audience: who sees it
   // (the team; the client's people, in their portal with Done; or one vendor, in theirs). Subtasks have a parentId.
   tasks: defineTable({
@@ -2697,6 +2755,7 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
+    channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({
@@ -2828,4 +2887,58 @@ export default defineSchema({
     userId: v.id("users"),
     createdAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_user", ["userId"]).index("by_business", ["businessId"]),
+
+  // Channels (Heston, Dec 20 and Dec 22; channels.ts). A person here is one membership (one business, one role), never a
+  // bare login or email: someone removed and invited back is a new member and starts with nothing.
+  //   project  the business, the client's people who can open the project, and booked crew who were added
+  //   team     the owners and the people added; never a client
+  //   direct   two people of the team or crew
+  //   client   one client person and the business
+  channels: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    kind: v.union(v.literal("project"), v.literal("team"), v.literal("direct"), v.literal("client")),
+    projectId: v.optional(v.id("projects")),
+    clientMemberId: v.optional(v.id("memberships")),        // client: whose it is
+    pair: v.optional(v.string()),                           // direct: the two members' ids, sorted, so there is only one
+    name: v.optional(v.string()),                           // team
+    makerId: v.optional(v.id("memberships")),               // team: who made it (and so may change it, as an owner may)
+    archivedAt: v.optional(v.number()),                     // team; a project's channel is archived while the project is done
+    clientFromSeq: v.optional(v.number()),                  // project: its client's people read on from here (set when it moves to another client)
+    seq: v.number(),                                        // its last message's number; what's unread is counted from it
+    lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()), lastBy: v.optional(v.id("memberships")), // who wrote it: the list says "You"
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_kind_last", ["businessId", "kind", "lastAt"]).index("by_business_pair", ["businessId", "pair"])
+    .index("by_project", ["projectId"]).index("by_client_member", ["clientMemberId"]),
+  // Who was added: a team channel's people, a direct message's two, a project channel's crew. The only rows that let
+  // anyone in; owners, the project's team and the client's people are worked out on every call instead.
+  channelMembers: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    fromSeq: v.number(),                                    // crew on a project channel read from here on, not what came before
+    addedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]).index("by_business_member", ["businessId", "memberId"]),
+  channelMessages: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    seq: v.number(),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")), // userId missing: they deleted their account
+    role: v.union(v.literal("owner"), v.literal("team"), v.literal("client"), v.literal("vendor")), // as they were when they wrote it
+    name: v.string(),
+    text: v.string(),
+    files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string() })),
+    link: v.optional(v.object({ label: v.string(), path: v.string() })), // a page of the portal; it opens only for who may open that page
+    mentions: v.optional(v.array(v.id("memberships"))),
+    shared: v.boolean(),                                    // carries a file or a link (the channel's Files list)
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "seq"]).index("by_channel_shared", ["channelId", "shared", "seq"]),
+  // One person's place in one channel: what they've read, their last mention, which alerts they want. Lets nobody in.
+  channelReads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    readSeq: v.number(), readAt: v.number(),
+    mentionSeq: v.optional(v.number()),
+    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: the usual (channelAlerts.ts hears)
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]),
 });

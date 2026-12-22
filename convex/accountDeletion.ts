@@ -226,6 +226,8 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     // Call-sheet passes in their businesses are locked (a deleted login would otherwise let an old link sign in as a guest).
     for (const r of await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", e)).collect())
       if (inScope(r.businessId) && r._creationTime <= x.until && !r.lockedAt) await ctx.db.patch(r._id, { lockedAt: now, codeHash: undefined, codeExpiresAt: undefined });
+    // Their place on the Mac download list (the platform's own).
+    for (const r of await ctx.db.query("macDownloadPeople").withIndex("by_email", (q) => q.eq("email", e)).collect()) if (r._creationTime <= x.until) await ctx.db.delete(r._id);
     // A platform invite to start a business, not yet used.
     for (const r of await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", e)).collect())
       if (!r.acceptedAt && !r.revokedAt && r._creationTime <= x.until) await ctx.db.patch(r._id, { revokedAt: now });
@@ -383,6 +385,14 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       // The business's own side reads as one; a team member's name on it is replaced.
       else if (row.who === "owner" && name && row.name === name && (row.readAt as number) <= at && inScopeRun(d, row.businessId) && ["team", "owner"].includes(kindInRun(d, row.businessId))) { await ctx.db.patch(id, { name: former(row) } as never); n++; }
     } else if (table === "opens") { if (row.userId === uid) { await ctx.db.delete(id); n++; } }
+    else if (table === "channelMembers" || table === "channelReads") { if (row.userId === uid) { await ctx.db.delete(id); n++; } }
+    else if (table === "channelMessages") {
+      if (row.userId === uid) {
+        await ctx.db.patch(id, { userId: undefined, name: former(row) } as never); n++;
+        const c = await ctx.db.get(row.channelId as Id<"channels">);
+        if (c && c.seq === row.seq) await ctx.db.patch(c._id, { lastName: former(row) });
+      }
+    }
     else if (table === "auditLog") {
       if (row.userId === uid) {
         // Team members and owners keep their name: the business's own record of who did what (Heston's call, Dec 17).

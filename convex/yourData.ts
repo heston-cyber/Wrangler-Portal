@@ -43,14 +43,14 @@ const PAGE_BYTES = 4 * 1024 * 1024; // and a page stops here: long rows (a note'
 const BATCH = 100; // rows per step of the day-60 run (each step is its own short transaction)
 
 /** Kept out of the export: keys and tokens, and records that are only the portal's own machinery. */
-export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports"]);
+export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports", "msgUploads"]); // msgUploads: a claim on each file sent; messages list their own files, and one sent in a direct message isn't the business's to see
 /** Fields never written into the export, wherever they appear: the secret part of links, sign-in codes and tokens, and
  *  Stripe's own pay-page and PDF links (anyone holding one can open the invoice). */
 export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcodeHash", "codeHash", "sessionHash", "tokenHash", "refreshToken", "accessToken", "accessExpiresAt", "syncToken", "codeSends", "codeAttempts", "codeExpiresAt", "failures", "failTotal", "hostedUrl", "pdfUrl"]);
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
 export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
   // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
-  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], moneyBanks: ["sealed", "cursor", "run", "itemId", "accounts.id", "waiting.id"], emailPrefs: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], moneyBanks: ["sealed", "cursor", "run", "itemId", "accounts.id", "waiting.id"], emailPrefs: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export
@@ -278,12 +278,24 @@ async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unkno
   return out;
 }
 
+/** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
+ *  channel is the business's. `known` keeps each channel's answer for the page. */
+const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads"]);
+async function directMessage(ctx: QueryCtx, table: string, d: { kind?: string; key?: string; channelId?: Id<"channels"> }, known: Map<string, boolean>) {
+  const told = table === "bellItems" && d.kind === "channels" ? /^ch:([^:]+):/.exec(d.key ?? "")?.[1] : undefined; // "Pat sent you a message"
+  if (!CHANNEL_TABLES.has(table) && !told) return false;
+  if (table === "channels") return d.kind === "direct";
+  const id = told ? (told as Id<"channels">) : d.channelId!;
+  if (!known.has(id)) known.set(id, ((await ctx.db.get(id))?.kind ?? "direct") === "direct");
+  return known.get(id)!;
+}
+
 export const exportPage = internalQuery({
   args: { table: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { table, cursor }) => {
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
-    const team = new Map<string, boolean>();
+    const team = new Map<string, boolean>(), direct = new Map<string, boolean>();
     const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
@@ -292,8 +304,10 @@ export const exportPage = internalQuery({
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
+      if (await directMessage(ctx, table, d as never, direct)) continue;
       docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
-      for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
+      // C-096 (Dec 22): a delivered file's small pictures are made from it, so they aren't put in the export.
+      for (const f of filesOf(table, d)) if (table !== "deliveryAssets" || f.field === "fileId") files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };
   },
@@ -400,7 +414,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: notes and meetings someone keeps private (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes and meetings someone keeps private and direct messages between two people of your team or crew (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));

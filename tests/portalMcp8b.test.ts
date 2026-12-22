@@ -83,6 +83,28 @@ describe("Phase 8b · the site through the connector", () => {
     expect((await x.a("site_actions", { action: "shoots.schedule" })).data).toMatchObject({ kind: "ask", note: expect.stringMatching(/client's people/) });
   });
 
+  test("T8b.D (Dec 22) a published delivery is only rearranged after the owner's Confirm; a draft straight away", async () => {
+    const x = await setup();
+    const deliveryId = await x.w.heston.mutation(api.delivery.ensure, { projectId: x.w.p }) as string;
+    const ids = await x.w.t.run(async (ctx) => {
+      await ctx.db.patch(x.w.p, { dropboxFolder: "/projects/x" });
+      const itemId = (await ctx.db.query("deliveryItems").first())!._id;
+      const file = (name: string) => ctx.db.insert("deliveryAssets", { businessId: x.w.A, deliveryId: deliveryId as never, itemId, name, source: "dropbox", dropboxPath: `/projects/x/${name}`, order: 0, published: true, createdAt: 0 } as never);
+      const gone = await file("gone.pdf"), film = await file("film.mp4");
+      await ctx.db.delete(gone);
+      return { itemId, gone, film };
+    });
+    const to = await x.w.heston.mutation(api.delivery.addAlbum, { deliveryId, title: "Hold" }) as string;
+    const tries = [["delivery.moveAssets", { assetIds: [ids.gone, ids.film], to }], ["delivery.setLook", { deliveryId, title: "New" }], ["delivery.editItem", { itemId: ids.itemId, title: "New" }], ["delivery.editAsset", { assetId: ids.film, before: null }]] as const;
+    await x.w.t.run((ctx) => ctx.db.patch(deliveryId as never, { state: "published" } as never));
+    for (const [action, args] of tries) expect((await x.a("site_change", { action, args })).text, action).toMatch(/published/);
+    expect(await x.w.t.run(async (ctx) => (await ctx.db.get(ids.film as never) as { itemId: string }).itemId)).toBe(ids.itemId);
+    await x.w.t.run((ctx) => ctx.db.patch(deliveryId as never, { state: "draft" } as never));
+    for (const [action, args] of tries) expect((await x.a("site_change", { action, args })).error, action).toBe(false);
+    // Adding a Dropbox file only makes its small picture: nothing is sent.
+    expect((await x.a("site_change", { action: "delivery.addFiles", args: { itemId: to, files: [{ kind: "dropbox", path: "/projects/x/new.jpg", name: "new.jpg" }] } })).error).toBe(false);
+  });
+
   test("T8b.2 reads are the owner's own view, of the key's business only", async () => {
     const x = await setup();
     const listId = await x.w.heston.mutation(api.shotLists.create, { projectId: x.w.p, title: "Day 1" }) as string;

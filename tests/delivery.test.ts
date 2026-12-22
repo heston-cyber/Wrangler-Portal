@@ -33,7 +33,6 @@ describe("delivery", () => {
     const { w, deliveryId, videos } = await setup();
     expect(await w.heston.mutation(api.delivery.ensure, { projectId: w.p })).toBe(deliveryId); // one per project
     await expect(w.heston.mutation(api.delivery.addFiles, { itemId: videos, files: [{ kind: "dropbox", path: "/Other client/secret.mp4", name: "secret.mp4" }] })).rejects.toThrow(/this project's Dropbox folder/);
-    await expect(w.heston.mutation(api.delivery.addFiles, { itemId: videos, files: [{ kind: "dropbox", path: "/projects/26127 launch/still.jpg", name: "still.jpg" }] })).rejects.toThrow(/isn't a video/);
     await w.heston.mutation(api.delivery.addFiles, { itemId: videos, files: [{ kind: "dropbox", path: "/Projects/26127 Launch/Hero.mp4", name: "Hero.mp4", size: 900 }, { kind: "dropbox", path: "/Projects/26127 Launch/Teaser.mp4", name: "Teaser.mp4" }] });
     const album = await w.heston.mutation(api.delivery.addAlbum, { deliveryId, title: "Day 1 stills" });
     await w.heston.mutation(api.delivery.addFiles, { itemId: album, files: [{ kind: "dropbox", path: "/projects/26127 launch/a.jpg", name: "a.jpg" }, { kind: "dropbox", path: "/projects/26127 launch/b.jpg", name: "b.jpg" }] });

@@ -25,12 +25,15 @@ export const BUSINESS_TABLES = [
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
   "downloads", // Dec 14 (step 9): who downloaded what
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
+  "deliveryUploads", "deliveryComments", // C-096, C-097 (Dec 22)
   "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyBanks", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
+  "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [
   "businessInvites", // Phase 7 (Nov 18): the platform's own invites
+  "macDownload", "macDownloadPeople", // Dec 22: who may download WP for Mac, set by the platform admin
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
   "sessionDevices", "emailChanges", // Phase 5e step 2: a login's own, not a business's

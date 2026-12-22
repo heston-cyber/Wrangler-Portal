@@ -179,6 +179,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
+  "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications
   "bell.unread": { pages: ["owner"], args: () => ({}) },
@@ -191,6 +193,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "team.projectPeople": { pages: ["owner"], args: () => "skip" },
   "team.joinPage": { pages: ["share", "signin"], args: () => ({ token: "x".repeat(32) }) }, // /team/join/<token>
   "messages.thread": { pages: ["owner"], args: () => "skip" }, // a conversation
+  // Channels (Dec 22): Messages for the team, a client and crew, and the side menu's count (crew's calls: channels.test.ts)
+  "channels.list": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.unread": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.people": { pages: ["owner", "clientHome"], args: () => ({}) },
+  "channels.get": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) }, "channels.info": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope" }) }, "channels.files": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) },
   "messages.startOptions": { pages: ["owner"], args: () => "skip" }, // New message
   "messages.mine": { pages: ["clientHome"], args: () => ({}) }, // the client's Messages
   "messages.clientThreadPage": { pages: ["clientHome"], args: () => "skip" }, // a client's conversation
@@ -244,6 +249,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // 5n Delivery
   "delivery.list": { pages: ["owner"], args: () => ({}) },
   "delivery.get": { pages: ["owner"], args: () => "skip" },
+  "delivery.cuts": { pages: ["owner"], args: () => "skip" }, // VideoPage skips it unless the owner's side is looking
+  "deliveryLinks.list": { pages: ["owner"], args: () => "skip" }, "deliveryLinks.allComments": { pages: ["owner"], args: () => "skip" },
+  "deliveryLinks.comments": { pages: ["owner"], args: () => "skip" }, // only on a link with comments on, for one open file (deliveryPage.test.ts)
   "delivery.settings": { pages: ["owner"], args: () => ({}) },
   "delivery.forClient": { pages: ["client"], args: () => ({}) },
   "delivery.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /dl/<token>

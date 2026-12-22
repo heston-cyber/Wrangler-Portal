@@ -17,6 +17,7 @@ export type Outbound = { what: string; to: string[] };
 /** Jobs that reach no one outside the business: the owner's own calendar copy (its invites are checked on the row),
  *  looking up a place's map position, a forecast, a link's own expiry clock, the owner's own bell. */
 const QUIET_JOBS = new Set(["calendarSync:push", "calendarSync:pushDates", "calendarSync:purge", "calendarSync:pull", "places:locate", "callSheets:weatherOne", "briefings:expiryTick", "bell:post",
+  "delivery:sweep", "deliveryMedia:settle", "deliveryMedia:large", // clearing up after files taken off a delivery; the small pictures of new ones
   "taskReminders:runDue", // the reminder job, a little early: only the team's own reminders, never a client's or vendor's
   "stills:cleanup", // a deleted video's stills and stream files: tidying, sends nothing
   "testimonials:saveToDropbox"]); // a copy for Heston's own vault
@@ -36,7 +37,7 @@ const JOB_NAMES: Record<string, string> = {
 /** Tables whose new rows reach someone: their Inbox, an invite, a link with access. */
 const REACHING_TABLES: Record<string, string> = {
   inboxItems: "Inbox post", shareMembers: "Review access", shares: "Review link", invites: "Portal invite", teamInvites: "Team invite",
-  businessInvites: "Business invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
+  businessInvites: "Business invite", macDownloadPeople: "Mac download invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
   briefingRecipients: "Briefing sent", guestPasses: "Call sheet guest login", messages: "Message", deliveryLinks: "Delivery link",
 };
 
