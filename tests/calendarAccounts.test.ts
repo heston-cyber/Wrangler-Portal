@@ -810,4 +810,57 @@ describe("RC remove one calendar", () => {
     expect((await list(w.boss)).removed).toEqual([]);
     expect((await list(w.heston)).removed.map((r: any) => r.id).sort()).toEqual([id, ICG].sort());
   });
+
+  test("RC4 (review) removed, or removed and put back, while it's being read: nothing is left behind, and nothing is missing after", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "reader";
+    const ev = (id: string, cal: string, summary: string) => ({ id, cal, status: "confirmed", summary, start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    f.google.main.set("i1", ev("i1", ICG, "Edit review"));
+    f.google.second.set("g1", ev("g1", SECOND, "Gym"));
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await secondGoogle(w);
+    const added = (await list(w.heston)).accounts[0].calendars.find((c: any) => c.on);
+    const accountId = (await list(w.heston)).accounts[0].id;
+    const set = (calendarId: string, removed: boolean) => w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId, removed });
+    const as = { asBusiness: w.A } as const;
+    const titles = async () => (await range(w.heston)).events.map((e: any) => e.title).sort();
+    const began = Date.now() - 1;
+    // A read that began before: its page and its token arrive after the calendar was removed.
+    await set(ICG, true); await set(added.id, true); await settle(w);
+    const late = async () => {
+      await w.t.mutation(anyApi.calendarSync.apply as any, { ...as, calendarId: ICG, items: [{ id: "i1", status: "confirmed", summary: "Edit review", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() }] });
+      await w.t.mutation(anyApi.calendarSync.saveToken as any, { ...as, calendarId: ICG, syncToken: "late", began });
+      await w.t.mutation(anyApi.calendarAccounts.saveToken as any, { ...as, accountId, calendarId: SECOND, syncToken: "late", began });
+    };
+    await late();
+    expect((await rows(w)).filter((r) => [ICG, added.id].includes(r.calendarId))).toEqual([]);
+    // Put back before that read ends: its token would mean "only changes from now on", with everything already deleted.
+    await set(ICG, false); await set(added.id, false);
+    await late();
+    await settle(w); await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); await pullAll(w);
+    expect(await titles()).toEqual(["Edit review", "Gym"]);
+  });
+
+  test("RC5 (review) not while a change is still on its way, nor the calendar Booking calls checks; a removed one is off Booking calls' list, and stays removed when Google leaves it out for a while", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "owner";
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await settle(w);
+    const id = await w.heston.mutation(api.calendarSync.create, { calendarId: MAIN, title: "x", date: day(3), endDate: day(3), guests: [] });
+    await w.t.run(async (ctx) => { await ctx.db.patch(id as never, { calendarId: ICG } as never); });
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/still being saved/);
+    await w.t.run(async (ctx) => { await ctx.db.delete(id as never); });
+    const prefs = { lengthMin: 30, bufferMin: 0, aheadDays: 14, noticeHours: 12, hours: Array.from({ length: 7 }, () => ({ on: true, start: "09:00", end: "17:00" })) };
+    await w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: ICG });
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/Booking calls checks/);
+    await w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: MAIN });
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    expect((await w.heston.query(api.calls.settings, {}) as any).calendar.list.map((c: any) => c.id)).toEqual([MAIN]);
+    await expect(w.heston.mutation(api.calls.saveSettings, { ...prefs, calendarId: ICG })).rejects.toThrow(/Pick one of your calendars/);
+    for (const icg of ["", "owner"]) { f.icg = icg as never; await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); expect((await list(w.heston)).removed.map((r: any) => r.id)).toEqual([ICG]); }
+  });
 });

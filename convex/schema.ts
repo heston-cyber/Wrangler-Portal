@@ -1571,6 +1571,7 @@ export default defineSchema({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(), primary: v.boolean(),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
       removed: v.optional(v.boolean()),       // Dec 22: taken off WP's lists (nothing changes in Google). Always hidden; can be put back
+      shownAt: v.optional(v.number()),        // Dec 22: when it was last shown or put back: a read begun before that doesn't count as up to date
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       // Review fix M6: a read cut short at the page cap carries on from here with the next pull (same query, same run).
       page: v.optional(v.object({ token: v.string(), run: v.number(), timeMin: v.optional(v.string()), timeMax: v.optional(v.string()) })),
@@ -1618,6 +1619,7 @@ export default defineSchema({
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
       removed: v.optional(v.boolean()),       // Dec 22: as the main account's
+      shownAt: v.optional(v.number()),        // Dec 22: as the main account's
     })),
     lastSyncedAt: v.optional(v.number()),
     pullingSince: v.optional(v.number()),
