@@ -14,9 +14,15 @@ import { requireMe } from "./lib/access";
 import { portalPeople } from "./projects";
 import { label } from "./lib/bookingRows";
 import { SITE } from "./lib/site";
+import { base64url, randomToken as randomSecret } from "./lib/hash";
 
 export const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"];
 const TZ = "America/Chicago"; // the businesses' wall clock (shoot times are local)
+/** C-082 (Dec 21): the iPhone app's own addresses (the live app, and the practice one). Only these can be sent Google's
+ *  answer. Another app on the phone could claim the same address and see the code, so each sign-in carries a secret that
+ *  never leaves the server (pkce): the code only works with the state it was asked for, by the person who started it. */
+export const APP_SCHEMES = ["wranglerportal", "wranglerportal-practice"] as const;
+export const APP_SCHEME = v.union(v.literal("wranglerportal"), v.literal("wranglerportal-practice"));
 export const creds = () => ({ id: process.env.GOOGLE_CLIENT_ID ?? "", secret: process.env.GOOGLE_CLIENT_SECRET ?? "" });
 export const hasKeys = () => !!(creds().id && creds().secret);
 export const redirectUri = () => `${(process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "")}/calendar/callback`;
@@ -48,15 +54,28 @@ export const settings = query({
   },
 });
 
+/** Google's sign-in page for a calendar. Spaces go as %20 (C-082): "+" is only safe where nothing rewrites the address. */
+export const googleSignIn = (extra: Record<string, string>) =>
+  `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: creds().id, redirect_uri: redirectUri(), response_type: "code", scope: SCOPES.join(" "), access_type: "offline", ...extra }).toString().replace(/\+/g, "%20")}`;
+
+/** The secret behind one sign-in (PKCE): Google gets its fingerprint with the question and the secret itself with the code. */
+export async function pkce() {
+  const verifier = randomSecret(32);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, ask: { code_challenge: base64url(new Uint8Array(hash)), code_challenge_method: "S256" } };
+}
+/** Trading Google's code: with the sign-in's secret (none: one started just before this went live). */
+export const codeParams = (code: string, verifier?: string) => ({ grant_type: "authorization_code", code, redirect_uri: redirectUri(), ...(verifier ? { code_verifier: verifier } : {}) });
+
 export const authUrl = action({
   args: {},
   handler: async (ctx): Promise<string> => {
     const me: { userId: string } = await ctx.runQuery(internal.users.assertAllowed, {});
     if (!hasKeys()) throw new ConvexError("Google Calendar isn't set up for the portal yet (the Google sign-in keys go in Convex).");
     const state = randomToken();
-    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendar" });
-    const q = new URLSearchParams({ client_id: creds().id, redirect_uri: redirectUri(), response_type: "code", scope: SCOPES.join(" "), access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
-    return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+    const { verifier, ask } = await pkce();
+    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendar", verifier });
+    return googleSignIn({ prompt: "consent", include_granted_scopes: "true", state, ...ask });
   },
 });
 
@@ -71,13 +90,15 @@ export const emailOf = (idToken?: string) => {
 };
 
 /** Google sends the browser back here; it goes on to Settings › Calendar, where the signed-in owner who started the
- *  connection finishes it (finish). Nothing is saved here, so a consent link sent to someone else connects nothing. */
-export const callback = httpAction(async (_ctx, req) => {
+ *  connection finishes it (finish). Nothing is saved here, so a consent link sent to someone else connects nothing.
+ *  C-082 (Dec 21): a sign-in started in the iPhone app goes back to the app instead, which finishes it itself. */
+export const callback = httpAction(async (ctx, req) => {
   const u = new URL(req.url);
   const q = new URLSearchParams();
   if (u.searchParams.get("error")) { q.set("calendar", "error"); q.set("reason", u.searchParams.get("error") || "declined"); }
   else { q.set("gcode", (u.searchParams.get("code") ?? "").slice(0, 600)); q.set("gstate", (u.searchParams.get("state") ?? "").slice(0, 80)); }
-  return new Response(null, { status: 302, headers: { location: `${SITE()}/settings/calendar?${q}` } });
+  const app: string | null = await ctx.runQuery(internal.calendarAccounts.stateApp, { state: (u.searchParams.get("state") ?? "").slice(0, 80) });
+  return new Response(null, { status: 302, headers: { location: app ? `${app}://calendar-added?${q}` : `${SITE()}/settings/calendar?${q}` } });
 });
 
 export const finish = action({
@@ -93,7 +114,7 @@ export const finish = action({
     const ok = await ctx.runMutation(internal.calendar.takeState, { state, userId: me.userId });
     if (!ok) throw new ConvexError("That sign-in expired or was started by someone else. Press Connect Google Calendar again.");
     try {
-      const tok = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri() });
+      const tok = await tokenRequest(codeParams(code, ok.verifier));
       if (!tok.refresh_token) throw new Error("Google didn't send a refresh token. Remove the portal from your Google account's third-party access, then connect again.");
       const email = emailOf(tok.id_token) || "your Google account";
       await ctx.runMutation(internal.calendar.saveConnection, { email, refreshToken: tok.refresh_token, accessToken: tok.access_token!, accessExpiresAt: Date.now() + (tok.expires_in ?? 3600) * 1000 });
@@ -109,7 +130,7 @@ export const takeState = internalMutation({
     const row = await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", state)).unique();
     if (!row) return false;
     await ctx.db.delete(row._id);
-    return row.kind === "calendar" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000;
+    return row.kind === "calendar" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000 ? { verifier: row.verifier } : false;
   },
 });
 
