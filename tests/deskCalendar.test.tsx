@@ -8,6 +8,7 @@
 //   DC5 month: 6 weeks, today, a bar over its days, "N more" opens the day, a dashed invite, a click adds
 //   DC6 week: day heads, the strip folds, the now-line, events placed by the hour, the second zone's hours
 //   DC7 left panel: calendars under their account, Default, hidden ones; WP's own layers stay
+//   DC9 year: twelve months, today marked once, a month and a day open; a phone shows Month instead
 //   DC8 phones keep their own calendar and never draw this one
 import { readFileSync } from "node:fs";
 import { act } from "react";
@@ -23,7 +24,7 @@ vi.mock("convex/react", () => ({
   useMutation: (ref: any) => async (args: any) => { calls.push({ name: getFunctionName(ref), args }); },
   useAction: () => async () => ({}),
 }));
-import { CalPanel, DeskMonth, DeskWeek } from "../src/modules/production/DeskCalendar";
+import { CalPanel, DeskMonth, DeskWeek, DeskYear } from "../src/modules/production/DeskCalendar";
 
 // Just enough to draw a part and press things in it.
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -208,5 +209,33 @@ describe("DC8 phones", () => {
     // and its styles name only the computer's own classes
     const css = readFileSync("src/modules/production/calendar.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const m of css.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)) for (const sel of m[1].split(/,(?![^(]*\))/)) if (!/^\s*(from|to)\s*$/.test(sel)) expect(sel).toMatch(/\.cd/);
+  });
+});
+
+describe("DC9 year (Heston, Dec 22: \"calendar still needs a year view\")", () => {
+  it("shows the year's twelve months, every day once, and marks today", () => {
+    const h = render(<DeskYear anchor="2026-05-14" today="2026-12-22" onMonth={() => {}} onDay={() => {}} />);
+    expect([...h.querySelectorAll("section")].map((m) => m.getAttribute("aria-label"))).toEqual(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m) => `${m} 2026`));
+    expect(h.querySelectorAll(".cdp-days button")).toHaveLength(365);
+    expect([...h.querySelectorAll("[aria-current]")].map((d) => d.getAttribute("aria-label"))).toEqual(["Tue Dec 22"]);
+    // January 1, 2026 is a Thursday: four empty places before it (Sunday first)
+    expect([...h.querySelector("section .cdp-days")!.children].slice(7, 12).map((x) => x.textContent)).toEqual(["", "", "", "", "1"]);
+  });
+  it("a leap year has its 29th, and another year marks no today", () => {
+    const h = render(<DeskYear anchor="2028-01-01" today="2026-12-22" onMonth={() => {}} onDay={() => {}} />);
+    expect(h.querySelectorAll(".cdp-days button")).toHaveLength(366);
+    expect(h.querySelectorAll("[aria-current], .now")).toHaveLength(0);
+  });
+  it("a month's name opens the month, a day opens the day", () => {
+    const opened: string[] = [];
+    render(<DeskYear anchor="2026-12-22" today="2026-12-22" onMonth={(m) => opened.push(`month ${m}`)} onDay={(d) => opened.push(`day ${d}`)} />);
+    click(button("March")); click(button("Fri Jul 10"));
+    expect(opened).toEqual(["month 2026-03-01", "day 2026-07-10"]);
+  });
+  it("is in the view menu, steps a year at a time, and a phone shows Month instead", () => {
+    const cal = readFileSync("src/modules/production/Calendar.tsx", "utf8");
+    expect(cal).toContain('["month", "Month"], ["year", "Year"], ["agenda", "Agenda"]');
+    expect(cal).toContain('view === "year" ? addMonths(anchor, 12 * n)');
+    expect(cal).toContain('const view = narrow && viewAs === "year" ? "month" : viewAs;');
   });
 });

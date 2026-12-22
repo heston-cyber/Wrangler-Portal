@@ -288,6 +288,26 @@ export function DeskWeek({ start, n, today, items, selected, folded, setFolded, 
   );
 }
 
+// ---------- year (Heston, Dec 22: "calendar still needs a year view") ----------
+
+/** The year's twelve months together, today marked, like the iPhone app's Year view (C-080): the months themselves, not
+ *  what's in them. A month's name opens it in Month view, a day opens that day. */
+export function DeskYear({ anchor, today, onMonth, onDay: openDay }: { anchor: string; today: string; onMonth: (first: string) => void; onDay: (day: string) => void }) {
+  return (
+    <div className="cdy">
+      {Array.from({ length: 12 }, (_, i) => `${anchor.slice(0, 4)}-${String(i + 1).padStart(2, "0")}-01`).map((first) => (
+        <section key={first} className={cls("cdy-m", monthOf(first) === monthOf(today) && "now")} aria-label={monthTitle(first)}>
+          <h2><button type="button" title={`Open ${monthTitle(first)}`} onClick={() => onMonth(first)}>{monthName(first)}</button></h2>
+          <div className="cdp-days">
+            {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => <span key={i} aria-hidden>{w}</span>)}
+            {monthGrid(first).map((day) => (monthOf(day) !== monthOf(first) ? <i key={day} /> : <button key={day} type="button" className={cls(day === today && "today")} aria-label={dayShort(day)} aria-current={day === today ? "date" : undefined} onClick={() => openDay(day)}><b>{dayNum(day)}</b></button>))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** C-124: the + at the top of the hours adds a second time zone; its name there changes it or takes it off. */
 function ZoneMenu({ zone, day, prefs }: { zone: string | null; day: string; prefs: Record<string, unknown> | undefined }) {
   const setPref = useMutation(api.prefs.set);
