@@ -651,7 +651,7 @@ export const settings = query({
     const { row, conn, open, checkId } = await openState(ctx);
     const mine = (ctx as { scope?: Scope | null }).scope?.owner ?? null;
     const slug = (mine ? await ctx.db.get(mine) : null)?.slug ?? "";
-    const list = (conn?.list ?? []).map((c) => ({ id: c.id, name: c.name, primary: c.primary }));
+    const list = (conn?.list ?? []).filter((c) => !c.removed).map((c) => ({ id: c.id, name: c.name, primary: c.primary }));
     return {
       prefs: prefsOf(row), saved: !!row, open, paused: !!row?.paused, link: `${SITE()}/book/${slug}`,
       calendar: conn && !conn.disconnectedAt && hasKeys() ? { email: conn.email, checkId, checkName: list.find((c) => c.id === checkId)?.name ?? conn.calendarName ?? checkId, writeName: conn.calendarName ?? null, list } : null,
@@ -669,7 +669,7 @@ export const saveSettings = mutation({
     try { p = checkPrefs(a); } catch (e) { throw new ConvexError((e as Error).message); }
     const conn = await connection(ctx);
     if (!conn || conn.disconnectedAt) throw new ConvexError("Connect Google Calendar first (Settings › Calendar).");
-    const ids = new Set([...(conn.list ?? []).map((c) => c.id), ...(conn.calendarId ? [conn.calendarId] : [])]);
+    const ids = new Set([...(conn.list ?? []).filter((c) => !c.removed).map((c) => c.id), ...(conn.calendarId ? [conn.calendarId] : [])]);
     if (a.calendarId && !ids.has(a.calendarId)) throw new ConvexError("Pick one of your calendars.");
     const row = await settingsRow(ctx);
     const now = Date.now();

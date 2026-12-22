@@ -272,6 +272,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "calendarAccounts.addGoogle": SHOOTS,
     "calendarAccounts.addApple": SHOOTS,
     "calendarAccounts.setCalendar": SHOOTS,
+    "calendarAccounts.setRemoved": SHOOTS, // Dec 22: the main account's: its owner; an added one's: its adder (calendarAccounts.test.ts RC)
     "calendarAccounts.setShare": SHOOTS,
     "calendarAccounts.remove": SHOOTS,
     "calendarSync.linkOptions": SHOOTS,

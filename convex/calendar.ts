@@ -240,7 +240,7 @@ export const save = mutation({
     if (!c) throw new ConvexError("Connect Google Calendar first.");
     const calendarId = a.calendarId.slice(0, 300);
     // Phase 5b step 5: the picked calendar is shown on Production › Calendar (and always pulled).
-    const list = (c.list ?? []).map((x) => (x.id === calendarId ? { ...x, on: true } : x));
+    const list = (c.list ?? []).map((x) => (x.id === calendarId ? { ...x, on: true, removed: undefined } : x));
     await ctx.db.patch(c._id, { calendarId, calendarName: a.calendarName.slice(0, 120), inviteVendors: a.inviteVendors, inviteClient: a.inviteClient, ...(c.list ? { list } : {}) });
     await ctx.scheduler.runAfter(0, internal.calendar.resync, {}); // shoots ticked before, or on another calendar
     if (c.calendarId !== calendarId) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {}); // and the edit dates move with it
