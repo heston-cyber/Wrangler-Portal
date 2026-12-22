@@ -31,20 +31,20 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const revoke = useMutation(api.platform.revoke);
   const [inviting, setInviting] = useState(false);
   const { signOut } = useAuthActions();
-  const { path } = useLocation();
-  // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). Remembered in the address (?tab=…).
-  // MT1: Site watch (its pages keep their /settings/sitewatch addresses) and Deleted businesses too.
+  const { path, search } = useLocation();
+  // D212 (Dec 4): Demos beside Businesses (Requests comes with Phase P). MT1: Site watch (its pages keep their
+  // /settings/sitewatch addresses) and Deleted businesses too. The address alone says which tab is open: kept beside it,
+  // the two came apart after Site watch, and the other tabs changed the address but not the page (Heston, Dec 22).
   type Tab = "businesses" | "demos" | "mac" | "sitewatch" | "deleted" | "security";
-  const fromUrl = (): Tab => { const t = new URLSearchParams(location.search).get("tab"); return /^\/settings\/sitewatch/.test(location.pathname) ? "sitewatch" : t === "demos" || t === "mac" || t === "sitewatch" || t === "deleted" || t === "security" ? t : "businesses"; };
-  const [tab, setTab] = useState<Tab>(fromUrl);
+  const t0 = new URLSearchParams(search).get("tab");
+  const shownTab: Tab = /^\/settings\/sitewatch/.test(path) || t0 === "sitewatch" ? "sitewatch" : t0 === "demos" || t0 === "mac" || t0 === "deleted" || t0 === "security" ? t0 : "businesses";
   const [making, setMaking] = useState(false), [asking, setAsking] = useState(false);
-  const pick = (k: Tab) => { setTab(k); if (k === "sitewatch") navigate("/settings/sitewatch"); else try { history.replaceState(null, "", k === "businesses" ? "/admin" : `/admin?tab=${k}`); } catch { /* ignore */ } };
+  const pick = (k: Tab) => navigate(k === "sitewatch" ? "/settings/sitewatch" : k === "businesses" ? "/admin" : `/admin?tab=${k}`);
   const [toast, show] = useToast();
   const out = <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>;
   if (admin && !admin.admin) return (
     <Frame inShell={false} bar={null}><EmptyState icon="lock" title="Not available." body="This page is for the platform's admin." actions={<Button onClick={() => navigate("/")}>Back to the portal</Button>} /></Frame>
   );
-  const shownTab: Tab = /^\/settings\/sitewatch/.test(path) ? "sitewatch" : tab === "sitewatch" ? "businesses" : tab;
   const TITLE: Record<Tab, string> = { businesses: "Businesses", demos: "Demos", mac: "Mac download", sitewatch: "Site watch", deleted: "Deleted businesses", security: "Security" };
   const t = o?.totals;
   return (

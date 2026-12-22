@@ -2,7 +2,7 @@
 // window.wranglerDesktop on the portal's own pages only. When it is there, the portal keeps the app's unread number up to
 // date, hands it new bell items to show as the computer's own alerts, and follows its navigation; the website's "install on
 // your phone" prompt hides. Without the app nothing here does anything.
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { navigate } from "./router";
@@ -15,6 +15,14 @@ export type DesktopBridge = {
   onNavigate(handler: (path: string) => void): void;
   /** 0.1.7 on: the app's own address, for a sign-in that happens in the browser. Missing or null: none. */
   returnScheme?: string | null;
+  // First-time setup (Heston, Dec 22). Each is optional, so an older copy of the app has none and is never asked.
+  /** Shows a welcome alert, which makes macOS ask about alerts the first time. Only after a real click. "unknown": no answer yet. */
+  askAlerts?(): Promise<"on" | "off" | "unknown">;
+  /** Opens System Settings at WP's notifications (or Notifications in general). */
+  openAlertSettings?(): void;
+  openAtLogin?(): Promise<boolean>;
+  /** Answers with what macOS really has afterwards. */
+  setOpenAtLogin?(on: boolean): Promise<boolean>;
   /** 0.1.8 on: the app's own downloads (C-088), and stopping one. Read by lib/downloads.ts. */
   onDownloads?(handler: (list: import("./downloads").DownloadRow[]) => void): void;
   cancelDownload?(id: string): void;
@@ -34,18 +42,33 @@ export function returnApp(): { app?: (typeof RETURNS)[number] } {
   return app ? { app } : {};
 }
 
-type Me = { role?: string | null; allowed?: boolean } | null | undefined;
+type Me = { id?: string; role?: string | null; allowed?: boolean } | null | undefined;
+/** Who the desktop app alerts: the owner and team from the bell, a client from their Inbox. Vendors get none yet. */
+const isBack = (me: Me) => !!me && (me.allowed === true || me.role === "owner" || me.role === "team");
+export const getsAlerts = (me: Me) => isBack(me) || me?.role === "client";
+
+/** Per login, since they were first seen here: what's newer than that alerts, once. Kept outside the page, because a client's
+ *  shared video, invoice or subscription page is another part of the site: moving between them must not lose an alert. */
+const since = new Map<string, { at: number; shown: Set<string> }>();
+function sinceFor(id: string) {
+  let s = since.get(id);
+  if (!s) since.set(id, s = { at: Date.now(), shown: new Set() });
+  return s;
+}
+
+/** Signed out: the app icon keeps no number for the next person at this computer (review, Dec 22). */
+export function clearUnread() { try { desktop()?.setUnread(0); } catch { /* the app went away */ } }
 
 /** Unread number, alerts and navigation for the desktop app. `me`: the signed-in login (null signed out). */
 export function useDesktopBridge(me: Me) {
   const d = desktop();
-  const back = !!d && !!me && (me.allowed === true || me.role === "owner" || me.role === "team");
+  const back = !!d && isBack(me);
   const client = !!d && !!me && !back && me.role === "client";
   const bellUnread = useQuery(api.bell.unread, back ? {} : "skip");
   const inboxUnread = useQuery(api.inbox.unreadCount, client ? {} : "skip");
   const feed = useQuery(api.bell.feed, back ? { limit: 20 } : "skip");
-  const loadedAt = useRef(Date.now());
-  const shown = useRef(new Set<string>());
+  const inbox = useQuery(api.inbox.mine, client ? { limit: 20 } : "skip");
+  const { at: loadedAt, shown } = sinceFor(me?.id ?? "");
 
   // Navigation from the app (a tapped alert, the menu): this site's own pages only.
   useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,9 +81,20 @@ export function useDesktopBridge(me: Me) {
   useEffect(() => {
     if (!d || !feed) return;
     for (const r of feed.rows) {
-      if (!r.unread || r.at <= loadedAt.current || shown.current.has(r._id)) continue;
-      shown.current.add(r._id);
+      if (!r.unread || r.at <= loadedAt || shown.has(r._id)) continue;
+      shown.add(r._id);
       try { d.alert({ id: r._id, title: r.title, ...(r.link ? { link: safeAppPath(r.link) } : {}) }); } catch { /* the app went away */ }
     }
-  }, [d, feed]);
+  }, [d, feed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The same for a client's new Inbox items (first-time setup, Dec 22). Like their iPhone alerts, one opens the item in
+  // the Inbox, never the item's own link: those can hold a signing, invoice or share link's token.
+  useEffect(() => {
+    if (!d || !inbox) return;
+    for (const i of inbox.items) {
+      if (i.read || i.createdAt <= loadedAt || shown.has(i._id)) continue;
+      shown.add(i._id);
+      try { d.alert({ id: i._id, title: i.title, link: `/inbox?item=${i._id}` }); } catch { /* the app went away */ }
+    }
+  }, [d, inbox]); // eslint-disable-line react-hooks/exhaustive-deps
 }

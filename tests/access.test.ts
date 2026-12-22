@@ -96,6 +96,7 @@ const OPEN: Record<string, string> = {
   "briefings.markRead": "the same link: records \"I've read it\" for that briefing only (named only on a person's own link); a missing token is refused; rate-limited",
   "clientOnboard.state": "Phase 7 step 3: a client's own onboarding progress (their own person row and company); null for anyone else, tested in clientOnboard.test.ts",
   "setup.state": "Phase 7 step 2: the owner's own business's setup progress; null for anyone else (and for Wrangler), tested in setup.test.ts",
+  "setup.next": "First-time setup (Dec 22): only which of the caller's own setup pages to open next (/setup or /welcome); null for anyone else, tested in setup, clientOnboard and vendorOnboard tests",
   "demo.welcome": "D212: a demo link's welcome (whose link, or ended); off the demo deployment always \"missing\" (demo.test.ts)",
   "demo.me": "D212: the demo bar's side and names for a demo login; null for anyone else (demo.test.ts)",
   "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",

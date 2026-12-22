@@ -264,6 +264,23 @@ describe("WP for Mac's download", () => {
     expect(await w.t.query(api.macDownload.invited, { token: tokenIn(last) })).toEqual({ state: "ok", email: SAM, have: false });
   });
 
+  test("D5b the oldest logins have no side written on them: one a business has is an account like any other, invited or not", async () => {
+    const w = await world(), admin = await adminOf(w);
+    stub();
+    await admin.mutation(api.macDownload.setMode, { mode: "invited" });
+    const older = w.hestonSub.split("|")[0] as never, email = (await w.t.run((ctx) => ctx.db.get(older)) as { email: string }).email;
+    await w.t.run((ctx) => ctx.db.patch(older, { role: undefined } as never));
+    expect((await w.heston.query(api.macDownload.state, {})).me).toMatchObject({ email, may: "notInvited" });
+    await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow(/isn't on the list/);
+    await admin.mutation(api.macDownload.invite, { email });
+    expect((await w.heston.query(api.macDownload.state, {})).me).toMatchObject({ email, may: "yes" });
+    expect(await opens((await w.heston.action(api.macDownload.start, {})).url)).toBe(`/desktop/live/${FILE}`);
+    // Every business has let them go: nobody's login again.
+    await w.t.run(async (ctx) => { for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()) await ctx.db.patch(m._id, { revokedAt: Date.now() }); });
+    expect((await w.heston.query(api.macDownload.state, {})).me).toBeNull();
+    await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow(/Sign in first/);
+  });
+
   test("D5 anyone with a WP account: every side may, signed out may not, a removed person still may not", async () => {
     const w = await world(), admin = await adminOf(w);
     stub();
