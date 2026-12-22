@@ -104,7 +104,20 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 const MIN = 60_000;
 /** The minute-by-minute job for this long, with everything it starts. */
 async function pass(w: W, minutes: number) {
-  for (let i = 0; i < minutes; i++) { await vi.advanceTimersByTimeAsync(MIN); await w.t.action(internal.publish.runDue, {}); for (let k = 0; k < 40; k++) await vi.advanceTimersByTimeAsync(0); await w.t.finishInProgressScheduledFunctions(); }
+  for (let i = 0; i < minutes; i++) { await vi.advanceTimersByTimeAsync(MIN); await w.t.action(internal.publish.runDue, {}); await settle(w); }
+}
+const realTimeout = globalThis.setTimeout; // the tests' own clock is a pretend one
+/** Waits until nothing that's due is left to run. Sealing a sign-in takes real time, so a fixed number of turns isn't
+ *  enough when the computer is busy (two of these tests failed that way in a full run). */
+async function settle(w: W) {
+  for (let k = 0; k < 500; k++) {
+    // A job set for "now" while the pretend clock is mid-tick is filed 1 ms ahead, so 0 alone would never reach it.
+    await vi.advanceTimersByTimeAsync(k % 20 === 19 ? 1 : 0); await w.t.finishInProgressScheduledFunctions();
+    const left = await w.t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).some((f) => (f.state.kind === "pending" || f.state.kind === "inProgress") && f.scheduledTime <= Date.now()));
+    if (!left) return;
+    await new Promise((r) => realTimeout(r, 5)); // turns alone go by faster than a busy computer seals
+  }
+  throw new Error("Something that was due never finished.");
 }
 async function connect(w: W, who = w.heston, biz = w.A) {
   for (const p of ["instagram", "youtube"] as const) {

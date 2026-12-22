@@ -232,7 +232,7 @@ describe("Manager: what a task holds (D248 step 2)", () => {
     await expect(pat.mutation(api.work.update, { taskId: given, priority: "high" })).rejects.toThrow(/Not allowed/);
     await expect(pat.mutation(api.work.update, { taskId: other, reminders: [{ id: "a", ...past }] })).rejects.toThrow(/Not allowed/);
     // Settings › Notifications shows them the Task reminders row (and nothing their switches don't cover).
-    expect((await pat.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "tasks"]);
+    expect((await pat.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "channels", "tasks"]);
     await pat.mutation(api.bell.setPref, { kind: "tasks", bell: false });
     expect(await w.t.action(internal.taskReminders.runDue, {})).toBe(1);
     expect(await bell(w)).toEqual([]);          // bell off: not in the bell

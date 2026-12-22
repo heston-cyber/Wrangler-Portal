@@ -209,12 +209,14 @@ export const createProject = mutation({
   args: { name: v.string(), jobNumber: v.optional(v.string()), client: v.optional(v.string()) },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
+    const client = clean(a.client ?? "", 120) || undefined;
+    if (client) await requireAll(ctx, "clients"); // Dec 22: as filing anything under a client (Move, rename, Delivery's New project)
     const name = clean(a.name, 120);
     if (!name) throw new ConvexError("Give the project a name.");
     const jobNumber = a.jobNumber ? clean(a.jobNumber, 40) : undefined;
     const bad = folderNameError(projectFolderName({ name, jobNumber }));
     if (bad && (await dropboxOn(ctx))) throw new ConvexError(bad);
-    const id = await ctx.db.insert("projects", { name, jobNumber, client: a.client ? clean(a.client, 120) : undefined, createdAt: Date.now() });
+    const id = await ctx.db.insert("projects", { name, jobNumber, client, createdAt: Date.now() });
     await pushFolder(ctx, "project", id); // Dec 9: a new project gets its folder in Dropbox
     return id;
   },
