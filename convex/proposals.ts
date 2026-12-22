@@ -150,6 +150,7 @@ export const create = mutation({
 });
 async function makeProposal(ctx: MutationCtx, me: { name?: string | null; email: string }, b: Doc<"businesses">, a: { templateId?: Id<"wsTemplates">; clientId?: Id<"clients">; dealId?: Id<"deals">; questionnaire?: boolean }) {
   {
+    if (a.clientId || a.dealId) await requireAll(ctx, "clients"); // Dec 22: for a client or a lead: the switch Move asks for (it reads their details too)
     const t = a.templateId ? await ctx.db.get(a.templateId) : null;
     if (a.templateId && (!t || t.kind !== "proposal")) throw new ConvexError("That proposal template isn't here.");
     const client = await clientFields(ctx, a.clientId, a.dealId);
@@ -246,6 +247,7 @@ export const markSent = internalMutation({
     let p = await ctx.db.get(a.proposalId);
     const build = p ? await ctx.db.get(p.buildId) : null;
     if (!p || !build) throw new ConvexError("That proposal isn't here.");
+    if (a.move) await requireAll(ctx, "clients"); // Dec 22: "Also move to Quoted" makes or moves a lead
     const now = Date.now();
     // Nov 18: sending more people a link that has already expired would hand them a dead link (review L2: refused before
     // Activity records a send). Once it's out, the expiry changes on its page, not here.
@@ -685,8 +687,9 @@ export const fileUrls = query({
 });
 
 /** The client the answers name: an existing company or lead, or a new one saved as the owner chose in step 1
- *  (a new lead card, or a new company with its person). */
-async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email: string }, c: ClientAnswer | undefined, title: string): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
+ *  (a new lead card, or a new company with its person). Dec 22: making one, or picking one the proposal isn't already for,
+ *  needs the Clients switch; with Docs alone a proposal can be for "No client yet". */
+async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email: string }, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
   if (!c) throw new ConvexError("Answer Client first: who it's for.");
   if (c.mode === "none") return { name: "", email: "", company: "" }; // D149: no client yet; who it goes to is picked in the Send dialog
   const email = (c.email ?? "").trim().toLowerCase();
@@ -698,8 +701,10 @@ async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email
     const dealId = c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
     if (clientId && !(await ctx.db.get(clientId))) throw new ConvexError("That company isn't here.");
     if (dealId && !(await ctx.db.get(dealId))) throw new ConvexError("That lead isn't here.");
+    if ((clientId && clientId !== p.clientId) || (dealId && dealId !== p.dealId)) await requireAll(ctx, "clients");
     return { ...out, ...(clientId ? { clientId } : {}), ...(dealId ? { dealId } : {}) };
   }
+  await requireAll(ctx, "clients");
   const now = Date.now();
   if (c.saveAs === "company") {
     if (!out.company) throw new ConvexError("Add the company name (step 1).");
@@ -759,11 +764,12 @@ export const finish = mutation({
     let cAns = bound(qn, ans, "client") as ClientAnswer | undefined;
     // Review fix: finishing again (Edit answers) reuses the lead or company the first finish made.
     if (cAns?.mode === "new" && (p.dealId || p.clientId)) cAns = { ...cAns, mode: "existing", ...(p.clientId ? { clientId: p.clientId } : {}), ...(p.dealId ? { dealId: p.dealId } : {}) };
-    const who = await resolveClient(ctx, me, cAns, title);
+    const who = await resolveClient(ctx, me, cAns, title, p);
     const clientQ = qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
     const clientId = who.clientId ?? p.clientId;
-    if (clientId) await fillKit(ctx, clientId, qn, ans, await ownFiles(ctx, p._id));
+    // Without the Clients switch the brand answers stay on the proposal, as they do for a lead.
+    if (clientId && (!me.team || me.team.perms.clients)) await fillKit(ctx, clientId, qn, ans, await ownFiles(ctx, p._id));
     const f = build.fields as Fields;
     const fields: Fields = { ...f, project: title || f.project, client: { ...f.client, name: who.name, email: who.email, company: who.company } };
     const fresh = !!p.filling || p.status === "waiting"; // never overwrite a page Claude or the owner already wrote

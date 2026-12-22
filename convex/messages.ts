@@ -37,7 +37,7 @@ const MAX_FILES = 10;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const NOTIFY_AFTER = 2 * 60_000;
 const OWNER = "owner";
-const tidy = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(/\s+$/g, "").replace(/^\s+/g, "").slice(0, MAX_TEXT);
+export const tidy = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(/\s+$/g, "").replace(/^\s+/g, "").slice(0, MAX_TEXT);
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
 const fileArg = v.array(v.object({ storageId: v.id("_storage"), name: v.string() }));
 
@@ -237,7 +237,7 @@ const FRESH_UPLOAD = 30 * 60_000;
 // Phase 6 review: any XML flavour (application/*+xml, XSL) renders and can run script too
 const ACTIVE_TYPE = /^(text\/html|application\/xhtml|image\/svg|text\/xml|application\/xml|text\/javascript|application\/(x-)?javascript|application\/ecmascript|text\/xsl|[a-z]+\/[^;]*\+xml)/i;
 const ACTIVE_NAME = /\.(html?|xhtml|svgz?|xml|xsl|xslt|js|mjs)$/i;
-async function checkFiles(ctx: MutationCtx, files: Array<{ storageId: Id<"_storage">; name: string }>, by: string, businessId: Id<"businesses"> | null) {
+export async function checkFiles(ctx: MutationCtx, files: Array<{ storageId: Id<"_storage">; name: string }>, by: string, businessId: Id<"businesses"> | null) {
   const no = (msg: string) => ({ error: msg, files: [] as Doc<"messages">["files"] });
   if (files.length > MAX_FILES) return no(`Up to ${MAX_FILES} files a message.`);
   if (new Set(files.map((f) => f.storageId)).size !== files.length) return no("The same file is attached twice.");

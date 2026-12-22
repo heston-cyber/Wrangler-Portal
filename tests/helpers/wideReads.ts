@@ -19,6 +19,8 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["dropbox.ts", 'query("dropbox").collect()).map((d) => d.businessId)', "one connection per business"],
   // One record's own key range.
   ["footage.ts", 'q.gte("key", `final:${projectId}:`)', "one project's notes, by a key that holds its id"],
+  ["channelAlerts.ts", 'q.gte("key", stretch).lt("key", upTo(stretch))', "one person's items about one channel, by a key that holds both ids"],
+  ["channelAlerts.ts", 'q.gte("key", all).lt("key", upTo(all))', "one person's items about one channel, by a key that holds both ids"],
   // Logins belong to people, not to a business.
   ["accountDeletion.ts", 'query("users").collect()).filter((u) => u._id !== userId)', "every login; to page past about 30,000"],
   ["accountDeletion.ts", 'query("projects").withIndex("by_remind", (q) => q.gt("remindAt", 0))', "one person's own reminders, in whichever business; only projects with one still to come"],

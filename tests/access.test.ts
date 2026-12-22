@@ -61,6 +61,7 @@ const OPEN: Record<string, string> = {
   "messages.leadSend": "the same link: writes in that conversation only; rate-limited",
   "messages.leadRead": "the same link: marks that conversation read; a missing token does nothing",
   "messages.leadUploadUrl": "the same link: an upload address for a file to attach there; rate-limited",
+  "channels.unread": "the caller's own count of channels with something new; 0 for anyone with no place in a business (channels.test.ts)",
   "messages.unread": "the caller's own unread count (owner or client); 0 for anyone else",
   // Phase 5d step 1: booking calls. The page answers by the business's slug (closed unless Google Calendar is connected
   // and the settings are saved); the private link (/call/<token>) only for that call's own long random token. Booking,
@@ -657,6 +658,8 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
 };
 // Phase 5e step 4: every team role has its own bell.
 for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of BELL_FNS) TEAM[r][f] = BELL;
+// Channels, phase 3: the few emails that go to a team member by name (channelAlerts.test.ts CH3.10; one of the owner's is refused).
+for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["notifications.owner"] = "their own emails' switches only (channelAlerts.test.ts CH3.10)";
 // 5m Work: My tasks is everyone's own (tasks given to them); the rest of Work is Projects' (work.test.ts).
 const WORK_OWN = "Work › My tasks: the tasks given to them (open, change the status, notes and checklist of their own; quick add for themselves), tested in work.test.ts";
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.mine"] = WORK_OWN;
@@ -691,6 +694,16 @@ for (const f of ["go", "accept", "decline", "leave"]) {
   SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
 }
+
+// Channels (Dec 22): anyone with a place in a business may call these, and each looks at the channel itself: one they can't
+// open is nothing (a page) or "isn't here any more" (a change), the same as one that doesn't exist (channels.test.ts).
+// Making a team channel, and changing one's name or people, is never a client's, crew's or an Editor's.
+const CHANNELS = "Channels: only the ones they can open (channels.test.ts)";
+for (const f of ["list", "get", "info", "files", "people", "openProject", "openDirect", "leave", "read", "setAlerts", "uploadUrl", "post"]) {
+  SIGNED_IN.add(`channels.${f}`); VENDOR.add(`channels.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+}
+for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (const r of ["producer", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
 
 // Dec 22: WP for Mac's download. Anyone with a login may ask for it, on any side; the answer is the platform admin's setting
 // and list, and it's no in this matrix (nothing is open). Tested in macDownload.test.ts.
