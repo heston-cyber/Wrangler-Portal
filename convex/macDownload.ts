@@ -18,6 +18,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requirePlatformAdmin } from "./lib/access";
 import { isPlatformAdmin } from "./lib/owners";
 import { INVITE_MS, inviteFor } from "./lib/invites";
+import { placesOf } from "./lib/place";
 import { sessionBlocked } from "./lib/sessionLock";
 import { sha256Hex } from "./lib/hash";
 import { macDownloadMail } from "./lib/mails";
@@ -60,7 +61,10 @@ async function callerOf(ctx: Ctx): Promise<{ email: string; name: string | null 
   const userId = await getAuthUserId(ctx);
   const user = userId ? await ctx.db.get(userId) : null;
   const email = (user?.email ?? "").toLowerCase();
-  if (!user || !email || !user.role || user.role === "guest" || (await sessionBlocked(ctx))) return null;
+  if (!user || !email || user.role === "guest" || (await sessionBlocked(ctx))) return null;
+  // The oldest logins have no side written on them (Heston's own; found in the test on Dec 22). A business having them
+  // makes it an account, as everywhere else in the portal; with none, it's nobody's.
+  if (!user.role && !(await placesOf(ctx, email)).length) return null;
   // Review, Dec 22: the product site's sign-in is a session of its own, so a phone handed over for a release is asked about
   // by person here, not only by session.
   if ((await ctx.db.query("sessionLocks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect()).some((l) => !l.signedOut)) return null;
