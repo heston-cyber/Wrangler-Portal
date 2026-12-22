@@ -44,7 +44,9 @@ import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
-import { useDesktopBridge } from "./lib/desktop";
+import { clearUnread, useDesktopBridge } from "./lib/desktop";
+import { keepsPage, useDeviceSetup } from "./lib/deviceSetup";
+import DeviceSetup from "./shell/DeviceSetup";
 import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
@@ -215,7 +217,7 @@ export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  useEffect(() => { if (!isLoading && !isAuthenticated) setSentryUser(null); }, [isLoading, isAuthenticated]); // cleared on sign-out
+  useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
   if (Kit && path.startsWith("/__kit")) return <Suspense fallback={<Loading />}><Kit /></Suspense>;
@@ -365,6 +367,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
   useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // App build N2: the Mac and Windows app's unread number, alerts and navigation
+  const setup = useDeviceSetup(me && !wait && !me.locked && me.role && me.role !== "guest" && me.role !== "admin" ? me : null); // first-time setup in the Mac app
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
   const signer = (isSignHost() ? /^\/(?:x\/)?([A-Za-z0-9_-]{16,64})\/?$/ : /^\/x\/([A-Za-z0-9_-]{16,64})\/?$/).exec(path);
@@ -388,6 +391,8 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   if (me && me.role === "admin") return <Suspense fallback={<Loading />}><PlatformAdmin me={me} /></Suspense>;
   // MT4: the business this device is in is paused by WranglerPortal, whatever address is opened.
   if (me?.paused) return <PausedHome paused={me.paused} onSignOut={() => void signOut()} />;
+  // First-time setup (Heston, Dec 22): the Mac app's own steps, once per person on each computer, before their pages.
+  if (setup && me && !keepsPage(path, search)) return <DeviceSetup key={`${me.id}:${setup.again}`} me={me} run={setup} />;
   // Phase 3c step 4: vendors get the vendor side (their bookings, briefings and invoices), nothing else.
   if (me && !me.allowed && me.role === "vendor") {
     // A client page's address (from a client email) on the vendor side: offer the switch.
@@ -585,6 +590,7 @@ function ShareForMember({ video, page }: { video: boolean; page: (inShell: boole
   // Signed in on a share link: this browser says which device it is too (security review, Dec 17: else the owner is told
   // of a sign-in that "didn't say which device").
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null);
+  useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // the Mac app's alerts and unread number go on while a client watches a cut or reads an invoice
   if (me === undefined) return <Loading />;
   if (me && !me.allowed && me.role === "client") return <ClientShell me={me} overlay={video}>{page(true)}</ClientShell>;
   return <>{page(false)}</>;

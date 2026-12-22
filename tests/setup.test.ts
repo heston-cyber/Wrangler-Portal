@@ -56,6 +56,12 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     expect(await nora.query(api.setup.state, {})).toMatchObject({ business: "Juniper & Ash Studio", first: "Nora", step: 0, finished: false, hidden: false,
       done: { business: false, email: false, pricing: false, connections: false, client: false }, connections: { stripe: false, dropbox: false, claude: false, calendar: false } });
     expect(await w.maya.query(api.setup.state, {})).toBeNull();
+    // First-time setup (Dec 22): the page the iPhone app opens next. Only a new owner who hasn't begun gets one here.
+    expect([await nora.query(api.setup.next, {}), await w.heston.query(api.setup.next, {}), await w.t.query(api.setup.next, {})]).toEqual(["/setup", null, null]);
+    await nora.mutation(api.setup.hide, { hidden: true });
+    expect(await nora.query(api.setup.next, {})).toBeNull();
+    await nora.mutation(api.setup.hide, { hidden: false });
+    expect(await nora.query(api.setup.next, {})).toBe("/setup");
     expect(await w.t.query(api.setup.state, {})).toBeNull();
     await expect(w.maya.mutation(api.setup.step, { done: "business", at: 1 })).rejects.toThrow();
     await w.heston.mutation(api.setup.step, { done: "business", at: 1 }); // Heston's own business: nothing happens
@@ -103,5 +109,21 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     // Hide the checklist.
     await nora.mutation(api.setup.hide, { hidden: true });
     expect((await nora.query(api.setup.state, {})).hidden).toBe(true);
+  });
+
+  test("first-time setup (Dec 22): a client who left the business gets no page to open, and can't reach that company's onboarding", async () => {
+    const w = await world();
+    stub([]);
+    const m = await w.t.run(async (ctx) => { // Maya as a new client who hasn't begun
+      const rows = (await ctx.db.query("memberships").collect()).filter((x) => x.role === "client" && !x.revokedAt && x.businessId === w.A);
+      const maya = rows.find((x) => /maya/i.test(x.email))!;
+      for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", maya.email)).collect()) await ctx.db.patch(i._id, { expiresAt: Date.now() + 86_400_000 });
+      return maya;
+    });
+    expect(await w.maya.query(api.setup.next, {})).toBe("/welcome");
+    await w.maya.mutation(api.switcher.leave, { from: m._id });
+    expect(await w.maya.query(api.setup.next, {})).toBeNull();
+    expect(await w.maya.query(api.clientOnboard.state, {})).toBeNull();
+    await expect(w.maya.mutation(api.clientOnboard.company, { billingEmail: "someone@else.example" })).rejects.toThrow(/Not allowed/);
   });
 });
