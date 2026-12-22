@@ -74,6 +74,7 @@ describe("Phase 7 step 4 · a new vendor's onboarding", () => {
     stub(mails);
     const { vendorId, riley } = await newVendor(w, mails);
     let st = await riley.query(api.vendorOnboard.state, { businessId: w.A });
+    expect(await riley.query(api.setup.next, {})).toBe("/welcome"); // first-time setup (Dec 22)
     expect(st).toMatchObject({ kind: "full", step: 0, started: false, business: "Wrangler Productions",
       done: { profile: false, w9: false, pay: false, tour: false },
       profile: { name: "Riley Chen", roles: ["Editor", "Colourist"], rate: { cents: 7_500, unit: "hour" } } });
@@ -82,6 +83,7 @@ describe("Phase 7 step 4 · a new vendor's onboarding", () => {
     await riley.mutation(api.vendorOnboard.profile, { businessId: w.A, name: "Riley Chen", businessName: "Chen Cuts", roles: ["Editor", "Colourist"], rateCents: 7_500, rateUnit: "hour", basedIn: "Remote", gear: "DaVinci Resolve Studio, calibrated monitor", portfolio: "chencuts.com" });
     await riley.mutation(api.vendorOnboard.step, { businessId: w.A, at: 1 }); // Finish later on the W-9
     st = await riley.query(api.vendorOnboard.state, { businessId: w.A });
+    expect(await riley.query(api.setup.next, {})).toBeNull();
     expect(st).toMatchObject({ step: 1, started: true, done: { profile: true, w9: false }, profile: { businessName: "Chen Cuts", basedIn: "Remote", gear: "DaVinci Resolve Studio, calibrated monitor", portfolio: "chencuts.com" } });
     // An unchanged rate leaves the business's rates as typed; the owner sees the profile on the vendor page.
     const rec = await w.t.run((ctx) => ctx.db.get(vendorId));

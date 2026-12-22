@@ -51,6 +51,7 @@ describe("Phase 7 step 3 · a new client's onboarding", () => {
     const w = await world();
     stub([]);
     const st = await w.maya.query(api.clientOnboard.state, {});
+    expect(await w.maya.query(api.setup.next, {})).toBeNull(); // here before: only the tour, never /welcome
     expect(st).toMatchObject({ existing: true, company: "Harbor Coffee", business: "Wrangler Productions", done: { tour: false } });
     await w.maya.mutation(api.clientOnboard.tour, { skipped: false });
     expect((await w.maya.query(api.clientOnboard.state, {})).done.tour).toBe(true);
@@ -65,12 +66,14 @@ describe("Phase 7 step 3 · a new client's onboarding", () => {
     stub(mails);
     const priya = await newClient(w, mails);
     let st = await priya.query(api.clientOnboard.state, {});
+    expect(await priya.query(api.setup.next, {})).toBe("/welcome"); // first-time setup (Dec 22)
     expect(st).toMatchObject({ existing: false, step: 0, company: "Harbor Coffee", done: { about: false, company: false, prefs: false, tour: false } });
     await expect(priya.mutation(api.clientOnboard.about, { name: "Priya Shah", phone: "call me" })).rejects.toThrow(/phone/);
     await expect(priya.mutation(api.clientOnboard.about, { name: "Heston Hill" })).rejects.toThrow(/That name is taken/); // reviews (M3)
     await priya.mutation(api.clientOnboard.about, { name: "Priya Shah", title: "Marketing Lead", phone: "(405) 555-0101" });
     await priya.mutation(api.clientOnboard.step, { at: 1 }); // Finish later on Your company
     st = await priya.query(api.clientOnboard.state, {});
+    expect(await priya.query(api.setup.next, {})).toBeNull(); // begun: it's theirs to come back to
     expect(st).toMatchObject({ step: 1, done: { about: true, company: false }, about: { name: "Priya Shah", title: "Marketing Lead", phone: "(405) 555-0101" } });
     await expect(priya.mutation(api.clientOnboard.company, { billingEmail: "not an email" })).rejects.toThrow(/billing email/);
     await priya.mutation(api.clientOnboard.company, { billingName: "Priya Shah", billingEmail: "Billing@Harbor.example", address: "1 Dock St, Tulsa, OK", colors: ["#3b2a2d", "#E8D8C4", "nope"] });

@@ -10,11 +10,13 @@ import { mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireMe } from "./lib/access";
+import { requireMe, viewerOf } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { ratesOf } from "./crm";
 import { EMPTY_RATES, ratesProblems, type Rates } from "./lib/estimate";
 import { ensureInvite } from "./clients";
+import { clientNotStarted } from "./clientOnboard";
+import { vendorNotStarted } from "./vendorOnboard";
 import { audit } from "./lib/audit";
 
 const STEPS = ["business", "email", "pricing", "connections", "client"] as const;
@@ -57,6 +59,27 @@ export const state = query({
       rates: { hourly: dollars(r.defaults?.hourlyCents), daily: dollars(r.defaults?.dailyCents), shooting: dollars(kind("shooting")?.clientCents), editing: dollars(kind("editing")?.clientCents) },
       connections,
     };
+  },
+});
+
+/**
+ * First-time setup (Heston, Dec 22): the page the iPhone app opens after its own steps. A new owner's setup or a new
+ * client's or vendor's welcome, only while they haven't begun it: the rule Home already opens them by on the website.
+ * null once begun, finished or hidden, and for a team member or anyone without a business.
+ */
+export const next = query({
+  args: {},
+  handler: async (ctx): Promise<"/setup" | "/welcome" | null> => {
+    const who = await viewerOf(ctx);
+    try {
+      if (who.kind === "owner") {
+        const { b, setUpElsewhere } = await mine(ctx), s = b.setup;
+        return setUpElsewhere || b.setupDoneAt || s?.hidden || s?.step || STEPS.some((k) => s?.[k]) ? null : "/setup";
+      }
+      if (who.kind === "client") return await clientNotStarted(ctx) ? "/welcome" : null;
+      if (who.kind === "vendor") return await vendorNotStarted(ctx) ? "/welcome" : null;
+    } catch (e) { if (!(e instanceof ConvexError)) throw e; } // no longer on that business's list: nothing to do
+    return null;
   },
 });
 
