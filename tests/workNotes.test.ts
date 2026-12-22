@@ -104,7 +104,7 @@ describe("WP Notes (M1)", () => {
     const w = await world();
     const id = await note(w.heston, "Secret plan title", "x", { team: true, projectId: w.p });
     const taskId = await w.heston.mutation(api.workNotes.makeTask, { noteId: id, text: " Rent  a dome " });
-    expect(await w.heston.query(api.work.get, { taskId })).toMatchObject({ title: "Rent a dome", audience: "team", note: { _id: id, title: "Secret plan title" } });
+    expect(await w.heston.query(api.work.get, { taskId })).toMatchObject({ title: "Rent a dome", audience: "team", fromNote: { _id: id, title: "Secret plan title" } });
     expect((await w.heston.query(api.workNotes.get, { noteId: id })).tasks).toEqual([{ _id: taskId, title: "Rent a dome", done: false }]);
     // Shown to the client on purpose, and to a vendor.
     await w.t.run(async (ctx) => {
