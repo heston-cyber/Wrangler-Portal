@@ -81,6 +81,7 @@ const OPEN: Record<string, string> = {
   "delivery.shared": "a client's Delivery link (/dl/<token>): answers only for that link's own long random token while it's on and the delivery is published, with only what was shared (published files)",
   "creative.sharedDoc":"a creative doc's link (/cd/<token>): answers only for a doc's own long random token while its link is on, with the title and the PDF made at Share (team notes left out)",
   "creative.sharedKit": "a brand kit's link (/kit/<token>): answers only for a kit's own long random token while its link is on, with the kit as it is now",
+  "mktPackets.shared": "a packet's link (/pk/<token>): answers only for a packet's own long random token while its link is on, with finished things only (tested in marketing.test.ts)",
   "canvas.shared": "a board's link (/cv/<token>): answers only for a shared person's own long random token, or the board's view-only link while it's on",
   "canvas.sharedSave": "the same link: only a person shared with Can edit may save; it can't add or reach files (only the board's own stay), and an older save is refused",
   "canvas.opened": "the same link: records when a shared person opened it; nothing for a view-only link or a missing token",

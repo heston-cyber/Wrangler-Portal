@@ -1,0 +1,56 @@
+// Marketing: pictures and files on an idea, a creative kit, an article or a packet. One place for all four, so the rules
+// (this business's own fresh upload, 25 MB, nothing that can run when it's opened) are written once.
+import { v } from "convex/values";
+import { mutation } from "./lib/functions";
+import { claimUpload, deleteFile } from "./lib/fileOwners";
+import { canRun, tidyName } from "./lib/noteBody";
+import { MAX_FILES, MAX_FILE_BYTES, find, isPicture, marketing, must } from "./lib/mkt";
+import type { Doc } from "./_generated/dataModel";
+
+const on = v.object({ table: v.union(v.literal("mktIdeas"), v.literal("mktKits"), v.literal("mktArticles"), v.literal("mktPackets")), id: v.string() });
+
+export const uploadUrl = mutation({
+  args: { on },
+  handler: async (ctx, a) => { await marketing(ctx); await must(ctx, a.on.table, a.on.id); return await ctx.storage.generateUploadUrl(); },
+});
+
+/** After the browser uploads a file. A refused one is deleted and the reason returned (throwing would undo the delete).
+ *  `inline`: a picture in an article's words. */
+export const attach = mutation({
+  args: { on, storageId: v.id("_storage"), name: v.string(), inline: v.optional(v.boolean()) },
+  handler: async (ctx, a): Promise<{ id: string; url: string | null } | { error: string }> => {
+    const { me, biz } = await marketing(ctx);
+    const d = await must(ctx, a.on.table, a.on.id);
+    const lost = { error: "The file didn't upload. Try again." };
+    const meta = await ctx.db.system.get(a.storageId);
+    if (!meta || !(await claimUpload(ctx, a.storageId, biz, "marketing", me.userId)).fresh) return lost;
+    const refuse = async (error: string) => { await deleteFile(ctx, a.storageId, biz); return { error }; };
+    const type = (meta.contentType ?? "application/octet-stream").slice(0, 100), files = d.files ?? [];
+    if (meta.size > MAX_FILE_BYTES) return await refuse("That file is over 25 MB. Add a link to it instead.");
+    if (files.length >= MAX_FILES) return await refuse(`Up to ${MAX_FILES} files here.`);
+    if (canRun(type, a.name)) return await refuse(`${tidyName(a.name, 80)} can't be added: web pages, scripts and SVG files aren't allowed. Zip it, or add a link.`);
+    if (a.inline && !isPicture(type)) return await refuse("That isn't a picture this page can show.");
+    const id = String(a.storageId), name = tidyName(a.name, 160).replace(/[\\/]/g, "-") || "File", now = Date.now();
+    const next = { files: [...files, { id, name, storageId: a.storageId, size: meta.size, type, at: now, ...(a.inline && a.on.table === "mktArticles" ? { inline: true } : {}) }], updatedAt: now };
+    await ctx.db.patch(d._id, next);
+    // A file added to a packet is an item of it, in the order it was added.
+    if (a.on.table === "mktPackets") await ctx.db.patch((d as Doc<"mktPackets">)._id, { items: [...(d as Doc<"mktPackets">).items, { id, kind: "file", ref: id }] });
+    return { id, url: await ctx.storage.getUrl(a.storageId) };
+  },
+});
+
+export const detach = mutation({
+  args: { on, fileId: v.string() },
+  handler: async (ctx, a) => {
+    const { biz } = await marketing(ctx);
+    const d = await find(ctx, a.on.table, a.on.id);
+    const f = d?.files?.find((x) => x.id === a.fileId && !x.inline); // a picture in the words goes with the words (mktJournal.save)
+    if (!d || !f) return null;
+    await deleteFile(ctx, f.storageId, biz);
+    const left = d.files!.filter((x) => x.id !== f.id);
+    await ctx.db.patch(d._id, { files: left.length ? left : undefined, updatedAt: Date.now() });
+    if (a.on.table === "mktPackets") await ctx.db.patch((d as Doc<"mktPackets">)._id, { items: (d as Doc<"mktPackets">).items.filter((i) => !(i.kind === "file" && i.ref === f.id)) });
+    if (a.on.table === "mktArticles" && (d as Doc<"mktArticles">).coverId === f.id) await ctx.db.patch((d as Doc<"mktArticles">)._id, { coverId: undefined });
+    return null;
+  },
+});

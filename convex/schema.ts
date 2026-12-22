@@ -29,6 +29,9 @@ const boardColumnV = v.object({
   unit: v.optional(v.string()), // number: a unit shown after it ("$", "hrs")
 });
 
+/** Marketing (D242): uploaded files (mktFiles.ts). inline: a picture in an article's words. goneAt: when it was taken out of them. */
+const mktFiles = v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) })));
+
 export default defineSchema({
   ...authTables,
   // Client side (C1, Oct 23): the auth users table with a role. MT1 (Dec 21): a business's owner is an owner by its owner
@@ -2100,6 +2103,43 @@ export default defineSchema({
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing (D242; Heston, Dec 22: "Go with your recommendations"): Ideas, Creative kit, Journal, Packets. Planner and
+  // Calendar keep their own. No row names a person: who uploaded a file is in fileOwners, as everywhere.
+  // An idea worth keeping: words, a link it came from, pictures. words: everything search reads, in one field.
+  mktIdeas: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), text: v.string(), link: v.optional(v.string()), tags: v.optional(v.array(v.string())), files: mktFiles, clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    pinned: v.optional(v.boolean()), archived: v.boolean(), words: v.string(), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_shown", ["businessId", "archived", "updatedAt"])
+    .searchIndex("words", { searchField: "words", filterFields: ["businessId"] }),
+  // A style direction built from reference media and saved ideas (Dec 5: not a Brand kit, which can sit under it).
+  mktKits: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), inUse: v.optional(v.boolean()), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    answers: v.object({ audience: v.optional(v.string()), feel: v.optional(v.string()), look: v.optional(v.string()), voice: v.optional(v.string()), always: v.optional(v.string()), never: v.optional(v.string()) }),
+    colors: v.array(v.object({ hex: v.string(), name: v.optional(v.string()) })), lines: v.array(v.string()), links: v.array(v.object({ url: v.string(), label: v.string() })), ideaIds: v.array(v.id("mktIdeas")),
+    // The brand it sits on: the business's own ("business"), a client's, or a kit from Creative planning.
+    brand: v.optional(v.object({ kind: v.union(v.literal("business"), v.literal("client"), v.literal("kit")), id: v.optional(v.string()) })),
+    files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktArticles: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), summary: v.string(), snippet: v.string(), status: v.union(v.literal("draft"), v.literal("ready"), v.literal("published")),
+    publishedUrl: v.optional(v.string()), publishedOn: v.optional(v.string()), // YYYY-MM-DD
+    coverId: v.optional(v.string()), tags: v.optional(v.array(v.string())), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]),
+  // Its words (the editor's JSON, cleaned by lib/noteBody.ts) and a plain copy for search, so a list never reads them.
+  mktArticleBodies: defineTable({
+    businessId: v.optional(v.id("businesses")), articleId: v.id("mktArticles"), body: v.string(), text: v.string(),
+  }).index("by_article", ["articleId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId"] }),
+  // Finished brand work for a client or project, in one place to reuse. An item points at the thing itself, so it's
+  // always the current one; only links, files and words live here.
+  mktPackets: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), about: v.string(), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    items: v.array(v.object({
+      id: v.string(), kind: v.union(v.literal("brandKit"), v.literal("video"), v.literal("delivery"), v.literal("doc"), v.literal("style"), v.literal("article"), v.literal("link"), v.literal("file"), v.literal("words")),
+      ref: v.optional(v.string()), title: v.optional(v.string()), text: v.optional(v.string()), url: v.optional(v.string()),
+      team: v.optional(v.boolean()), // only the team sees it: never on the client's link
+    })),
+    files: mktFiles, share: v.optional(v.object({ token: v.string(), on: v.boolean() })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_share", ["share.token"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

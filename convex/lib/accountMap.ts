@@ -128,6 +128,10 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   boardEvents: { action: "unlink", why: "a project board's Activity lines: the business's own record (names stay, like the audit log); their email goes" },
   taskTemplates: { action: "keep", why: "a template's name" },
   brandKits: { action: "keep", why: "a brand kit's name" },
+  mktIdeas: { action: "keep", why: "Marketing: an idea's pictures' file names" },
+  mktKits: { action: "keep", why: "Marketing: a creative kit's name, its colours' and files' names" },
+  mktArticles: { action: "keep", why: "Marketing: an article's pictures' file names" },
+  mktPackets: { action: "keep", why: "Marketing: a packet's name and its files' names" },
   packLists: { action: "keep", why: "a kit list's name" },
   places: { action: "keep", why: "a location's name and its photos' names" },
   // ---- an email field that isn't a person's login ----

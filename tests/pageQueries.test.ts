@@ -263,6 +263,20 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
+  "mktIdeas.list": { pages: ["owner"], args: () => ({}) },
+  "mktIdeas.search": { pages: ["owner"], args: () => "skip" },
+  "mktIdeas.get": { pages: ["owner"], args: () => "skip" },
+  "mktKits.list": { pages: ["owner"], args: () => ({}) },
+  "mktKits.get": { pages: ["owner"], args: () => "skip" },
+  "mktKits.choices": { pages: ["owner"], args: () => "skip" },
+  "mktJournal.list": { pages: ["owner"], args: () => ({}) },
+  "mktJournal.search": { pages: ["owner"], args: () => "skip" },
+  "mktJournal.get": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.list": { pages: ["owner"], args: () => ({}) },
+  "mktPackets.get": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.choices": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /pk/<token>
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business
