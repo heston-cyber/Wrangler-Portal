@@ -11,6 +11,7 @@ import { linkProps, navigate, useLocation } from "../../lib/router";
 import { canOpen, isNotAllowed, usePerms } from "../../lib/teamAccess";
 import { Sep, TopBar } from "../../shell/Shell";
 import { errText } from "../../lib/errText";
+import { DateInput } from "../../ui/pickers";
 import { TZ, iso, monthLabel, rangeText, usd } from "../payments/ReportsWidgets";
 
 export { TZ, iso, usd };
@@ -78,8 +79,8 @@ export function RangeBar({ r }: { r: ReturnType<typeof useRange> }) {
       </div>
       {r.preset === "custom" && (
         <div className="rp-custom">
-          <label className="wp-field"><span className="wp-field-label">From</span><input className="input" type="date" value={r.custom.from} max={r.custom.to} onChange={(e) => r.setCustom({ ...r.custom, from: e.target.value })} /></label>
-          <label className="wp-field"><span className="wp-field-label">To</span><input className="input" type="date" value={r.custom.to} min={r.custom.from} onChange={(e) => r.setCustom({ ...r.custom, to: e.target.value })} /></label>
+          <label className="wp-field"><span className="wp-field-label">From</span><DateInput value={r.custom.from} max={r.custom.to} onChange={(e) => r.setCustom({ ...r.custom, from: e.target.value })} /></label>
+          <label className="wp-field"><span className="wp-field-label">To</span><DateInput value={r.custom.to} min={r.custom.from} onChange={(e) => r.setCustom({ ...r.custom, to: e.target.value })} /></label>
         </div>
       )}
     </>

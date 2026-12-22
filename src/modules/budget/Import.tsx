@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/kit";
 import { navigate } from "../../lib/router";
 import { errText } from "../../lib/errText";
+import { DateInput } from "../../ui/pickers";
 import { Cancel, TZ, amountClass, day, plural, signed, type Setup } from "./common";
 
 export const KINDS = [["checking", "Checking"], ["savings", "Savings"], ["card", "Credit card"], ["cash", "Cash"], ["other", "Other"]] as const;
@@ -112,7 +113,7 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
         </div>
       )}
       <div className="crm-grid2">
-        <TextField label="Only from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><TextField label="Only to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        <label className="wp-field"><span className="wp-field-label">Only from</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className="wp-field"><span className="wp-field-label">Only to</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
       {tooMany && <p className="error" role="alert">WP brings in up to {MAX_IMPORT.toLocaleString("en-US")} at a time. Pick a shorter range above, then bring in the rest.</p>}
       {read && read.bad.length > 0 && <p className="wp-small bgt-warn"><Icon name="alert" size={14} /> {plural(read.bad.length, "line")} couldn't be read and will be left out: {read.bad.slice(0, 5).map((b) => `line ${b.line} has ${b.why}`).join(", ")}{read.bad.length > 5 ? ` and ${read.bad.length - 5} more` : ""}.</p>}

@@ -8,6 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { linkProps } from "../../lib/router";
 import { errText } from "../../lib/errText";
+import { DateInput } from "../../ui/pickers";
 import { accountantZip } from "../../lib/budgetCsv";
 import { Cancel, Frame, ProjectSelect, RangeBoundary, Stat, TZ, day, download, exact, plural, today, usd, type Show } from "./common";
 
@@ -123,7 +124,7 @@ function TripDialog({ trip, canProjects, rate, onClose, show }: { trip: Trip | n
       }}>
         <DialogHeader title={trip ? "Change this drive" : "Add a drive"} onClose={onClose} />
         <div className="crm-grid2">
-          <TextField label="Day" type="date" value={f.day} max={today()} onChange={(e) => setF({ ...f, day: e.target.value })} />
+          <label className="wp-field"><span className="wp-field-label">Day</span><DateInput value={f.day} max={today()} onChange={(e) => setF({ ...f, day: e.target.value })} /></label>
           <TextField label="Miles" inputMode="decimal" value={f.miles} placeholder="0" onChange={(e) => setF({ ...f, miles: e.target.value })} autoFocus={!trip} />
           <TextField label="From" value={f.from} maxLength={100} placeholder="Office" onChange={(e) => setF({ ...f, from: e.target.value })} /><TextField label="To" value={f.to} maxLength={100} placeholder="The shoot" onChange={(e) => setF({ ...f, to: e.target.value })} />
         </div>

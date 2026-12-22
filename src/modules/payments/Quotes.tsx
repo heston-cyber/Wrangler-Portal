@@ -18,6 +18,7 @@ import { MoneyInput, dateShort, money, newId } from "./common";
 import { LibraryPicker, type PickedItem } from "./ProductsPage";
 import { downloadPdf } from "./pdfDownload";
 import { QuotePaper, longIso, longMs, quotePdf, type QuoteDoc } from "./QuotePaper";
+import { DateInput } from "../../ui/pickers";
 
 type Status = "draft" | "sent" | "accepted" | "declined" | "expired" | "void";
 const CHIP: Record<Status, { tone: "neutral" | "accent" | "success" | "danger"; text: string }> = {
@@ -332,7 +333,7 @@ export function QuoteEditor({ quoteId, clientId, dealId }: { quoteId?: string | 
                     </span>
                   </div>
                   <label className="wp-field"><span className="wp-field-label">Valid until</span>
-                    <span className="q-valid"><input className="input" type="date" value={validUntil} min={isoIn(0)} onChange={(e) => setValidUntil(e.target.value)} /><span className="wp-small">{daysFromToday(validUntil)} days</span></span></label>
+                    <span className="q-valid"><DateInput className="input" value={validUntil} min={isoIn(0)} onChange={(e) => setValidUntil(e.target.value)} /><span className="wp-small">{daysFromToday(validUntil)} days</span></span></label>
                 </div>
                 <TextArea label="Notes and terms" rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="Includes one round of changes. Shoot date to be set once accepted." />
               </div>

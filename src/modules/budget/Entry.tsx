@@ -9,6 +9,7 @@ import { Modal, useConfirm } from "../../ui/kit";
 import { taxYearOf } from "../../../convex/lib/money";
 import { linkProps } from "../../lib/router";
 import { errText } from "../../lib/errText";
+import { DateInput } from "../../ui/pickers";
 import { MoneyInput } from "../payments/common";
 import { CatSelect, Cancel, ProjectSelect, TZ, day, exact, signed, today, type Setup, type Show } from "./common";
 
@@ -62,7 +63,7 @@ function Form({ e, setup, onClose, show }: { e: Full | null; setup: Setup; onClo
           <Segmented label="Which way" value={out ? "out" : "in"} onChange={(k) => setOut(k === "out")} items={[{ key: "out", label: "Money out" }, { key: "in", label: "Money in" }]} />
           <div className="crm-grid2">
             <div className="wp-field"><span className="wp-field-label">Amount</span><MoneyInput label="Amount" value={cents} onChange={setCents} /></div>
-            <TextField label="Day" type="date" value={on} onChange={(x) => setOn(x.target.value)} />
+            <label className="wp-field"><span className="wp-field-label">Day</span><DateInput value={on} onChange={(x) => setOn(x.target.value)} /></label>
           </div>
         </>
       )}

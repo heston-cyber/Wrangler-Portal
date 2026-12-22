@@ -8,7 +8,7 @@ import {
   PillTabs, SectionHead, Segmented, SkeletonRows, StatusChip, Tabs, TextArea, TextField, Toggle,
 } from "../ui/wp";
 import { useLocation } from "../lib/router";
-import wpLogo from "../assets/d1/wp-logo.png";
+import wpLogo from "../assets/d1/wp-logo.svg";
 
 const me = { name: "Heston Hill", email: "heston@wranglerproductions.com" };
 const client = { name: "Maya Brooks", email: "maya@harborcoffee.com" };
