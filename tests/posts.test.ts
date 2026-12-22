@@ -445,3 +445,83 @@ describe("Marketing: Planner (MK2)", () => {
     expect(Object.keys(await of(mate))).not.toContain("client");
   });
 });
+
+describe("Marketing: Calendar (MK3)", () => {
+  const plus = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const range = (who: any, from: string, to: string) => who.query(api.posts.range, { from, to }) as Promise<any>;
+  const ids = (rows: any[]) => rows.map((p) => p._id);
+
+  test("T3.1 a post moved to another day keeps its time and its status, and the calendar shows it there alone", async () => {
+    const w = await world();
+    const id = await reel(w, w.heston, { when: true }), { day, time } = soon(), next = plus(day, 2);
+    for (const status of ["drafting", "review", "approved", "scheduled"]) {
+      await go(w.heston, id, status);
+      await w.heston.mutation(api.posts.update, { postId: id, day: next });
+      expect(await get(w.heston, id)).toMatchObject({ status, day: next, time, at: momentFor(next, time) });
+      await w.heston.mutation(api.posts.update, { postId: id, day, time }); // Undo
+      expect(await get(w.heston, id)).toMatchObject({ status, day, time });
+    }
+    // A week: its new time too.
+    await w.heston.mutation(api.posts.update, { postId: id, day: next, time: "14:15" });
+    expect(await get(w.heston, id)).toMatchObject({ status: "scheduled", at: momentFor(next, "14:15") });
+    expect(ids((await range(w.heston, next, next)).posts)).toEqual([id]);
+    expect((await range(w.heston, day, plus(day, 1))).posts).toEqual([]);
+  });
+
+  test("T3.2 one dragged in from Unscheduled is scheduled in one save, or not touched at all", async () => {
+    const w = await world();
+    const id = await reel(w), { day, time } = soon();
+    const drop = (o: Record<string, unknown> = {}) => w.heston.mutation(api.posts.schedule, { postId: id, day, time, ...o });
+    expect((await range(w.heston, day, day)).waiting).toEqual([]);
+    for (const status of ["idea", "drafting", "review"]) { await go(w.heston, id, status); await expect(drop()).rejects.toThrow(/Approve it first/); }
+    await go(w.heston, id, "approved");
+    expect(ids((await range(w.heston, day, day)).waiting)).toEqual([id]);
+    await expect(drop({ day: "2020-01-01" })).rejects.toThrow(/has passed/);
+    await expect(drop({ time: "9" })).rejects.toThrow(/Pick a time/);
+    await expect(drop({ day: "Friday" })).rejects.toThrow(/Pick a day/);
+    expect(await get(w.heston, id)).toMatchObject({ status: "approved", day: null, time: null });
+    await drop();
+    const r = await range(w.heston, day, day);
+    expect([ids(r.posts), r.waiting]).toEqual([[id], []]);
+    expect(await get(w.heston, id)).toMatchObject({ status: "scheduled", at: momentFor(day, time) });
+    expect((await get(w.heston, id)).log.at(-1).text).toBe("scheduled it");
+    await expect(drop()).rejects.toThrow(/on the schedule already/);
+    // Undo: back in the tray, still approved.
+    await w.heston.mutation(api.posts.update, { postId: id, day: null, time: null });
+    expect(ids((await range(w.heston, day, day)).waiting)).toEqual([id]);
+    expect((await get(w.heston, id)).approvedAt).toBeGreaterThan(0);
+    // A cut deleted from Review since then stops it.
+    await w.t.run(async (ctx) => { await ctx.db.delete((await ctx.db.get(id as Id<"posts">))!.media[0]!.versionId!); });
+    await expect(drop()).rejects.toThrow(/was deleted from Review/);
+  });
+
+  test("a posted post is on the day it went up, Central time, and the days asked for are kept to two months", async () => {
+    const w = await world();
+    const id = await reel(w, w.heston, { when: true });
+    await go(w.heston, id, "approved");
+    await w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "instagram" }] });
+    await w.t.run(async (ctx) => { await ctx.db.patch(id as Id<"posts">, { postedAt: Date.parse("2026-12-05T05:30:00Z") }); }); // 11:30 PM on the 4th in Central
+    expect(ids((await range(w.heston, "2026-12-04", "2026-12-04")).posts)).toEqual([id]);
+    expect((await range(w.heston, "2026-12-05", "2026-12-05")).posts).toEqual([]);
+    expect((await range(w.heston, soon().day, soon().day)).posts).toEqual([]);
+    const far = await w.heston.mutation(api.posts.create, { title: "Far", day: "2027-06-01" });
+    expect(ids((await range(w.heston, "2027-04-02", "2027-12-31")).posts)).toEqual([far]);
+    expect((await range(w.heston, "2027-03-31", "2027-12-31")).posts).toEqual([]);
+    await expect(range(w.heston, "2027-02-01", "2027-01-01")).rejects.toThrow(/Pick the days/);
+    await expect(range(w.heston, "x", "2027-01-01")).rejects.toThrow(/Pick the days/);
+  });
+
+  test("another business, and a teammate without Marketing, get nothing from the calendar", async () => {
+    const w = await world();
+    const id = await reel(w), { day, time } = soon();
+    await go(w.heston, id, "approved");
+    expect(await range(w.boss, day, day)).toMatchObject({ posts: [], waiting: [] });
+    await expect(w.boss.mutation(api.posts.schedule, { postId: id, day, time })).rejects.toThrow(/isn't here any more/);
+    const crew = await teamUser(w, "crew@x.example", ["production", "shoots"]), mate = await teamUser(w, "mate@x.example", ["marketing"]);
+    await expect(range(crew, day, day)).rejects.toThrow(/Not allowed/);
+    await expect(crew.mutation(api.posts.schedule, { postId: id, day, time })).rejects.toThrow(/Not allowed/);
+    // With Marketing, someone on the team may put an approved post on the schedule, but it stays the owner's approval.
+    await mate.mutation(api.posts.schedule, { postId: id, day, time });
+    expect(await get(w.heston, id)).toMatchObject({ status: "scheduled" });
+  });
+});

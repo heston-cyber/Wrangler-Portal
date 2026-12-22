@@ -20,7 +20,7 @@ import { audit } from "./lib/audit";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { tidyName } from "./lib/noteBody";
-import { isDay, isTime } from "./lib/gcal";
+import { addDays, isDay, isTime } from "./lib/gcal";
 import {
   MAX_COVER_BYTES, MAX_LOG, MAX_MEDIA, MAX_PHOTO_BYTES, MAX_TITLE, MAX_VIDEO_BYTES, PLATFORM_NAMES, STATUS_NAMES,
   checklistOf, cleanWords, isFormat, kindOf, momentFor, postLink, problemsOf, whyNot, type Status, type Words,
@@ -107,6 +107,27 @@ export const list = query({
     }).order("desc").take(from === null ? POSTED_MAX : OPEN_MAX);
     const full = OPEN.some((s) => open.filter((p) => p.status === s).length === OPEN_MAX);
     return { posts: await rowsOf(ctx, [...open, ...posted], await can(ctx, "clients"), off), more: full || posted.length === (from === null ? POSTED_MAX : OPEN_MAX), ...rules };
+  },
+});
+
+/** Marketing › Calendar (MK3): the posts set for these days (a posted one on the day it went up), and the approved ones
+ *  with no day yet. Up to 62 days at a time: a month's grid is 42. */
+export const range = query({
+  args: { from: v.string(), to: v.string() },
+  handler: async (ctx, a) => {
+    const me = await requireAll(ctx, "marketing");
+    if (!isDay(a.from) || !isDay(a.to) || a.to < a.from) throw new ConvexError("Pick the days to show.");
+    const to = a.to > addDays(a.from, 61) ? addDays(a.from, 61) : a.to;
+    const biz = businessInScope(ctx), off = await approvalOff(ctx), rules = { owner: !me.team, approvalOff: off };
+    if (!biz) return { posts: [], waiting: [], more: false, ...rules };
+    const names = await can(ctx, "clients");
+    const set: Post[] = [];
+    let more = false;
+    const keep = (rows: Post[]) => { more ||= rows.length === OPEN_MAX; return rows; };
+    for (const s of OPEN) set.push(...keep(await ctx.db.query("posts").withIndex("by_business_day", (q) => q.eq("businessId", biz).eq("status", s).gte("day", a.from).lte("day", to)).take(OPEN_MAX)));
+    const posted = keep(await ctx.db.query("posts").withIndex("by_business_posted", (q) => q.eq("businessId", biz).eq("status", "posted").gte("postedAt", momentFor(a.from, "00:00")!).lt("postedAt", momentFor(addDays(to, 1), "00:00")!)).take(OPEN_MAX));
+    const waiting = await ctx.db.query("posts").withIndex("by_business_day", (q) => q.eq("businessId", biz).eq("status", "approved").eq("day", undefined)).order("desc").take(POSTED_MAX);
+    return { posts: await rowsOf(ctx, [...set, ...posted], names, off), waiting: await rowsOf(ctx, waiting, names, off), more, ...rules };
   },
 });
 
@@ -267,6 +288,14 @@ export const update = mutation({
   },
 });
 
+/** A cut deleted from Review can't be posted. */
+async function stillInReview(ctx: MutationCtx, p: Post) {
+  for (const m of p.media) {
+    const ver = m.versionId ? await ctx.db.get(m.versionId) : null;
+    if (m.source === "review" && !(ver && (await ctx.db.get(ver.videoId)))) throw new ConvexError(`${m.name} was deleted from Review. Take it off, or add it again.`);
+  }
+}
+
 /** Moves it along (a card dropped in another column, or the editor's button). The rules are lib/posts.ts `whyNot`.
  *  `seen` is the post's stamp on the page that asks: an approval is only of what that page showed. */
 export const setStatus = mutation({
@@ -280,14 +309,29 @@ export const setStatus = mutation({
     if (no) throw new ConvexError(no);
     const approves = (a.status === "approved" || a.status === "scheduled") && !p.approvedAt;
     if (approves && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then approve it.");
-    if (a.status === "review" || a.status === "approved" || a.status === "scheduled") for (const m of p.media) {
-      const ver = m.versionId ? await ctx.db.get(m.versionId) : null;
-      if (m.source === "review" && !(ver && (await ctx.db.get(ver.videoId)))) throw new ConvexError(`${m.name} was deleted from Review. Take it off, or add it again.`);
-    }
+    if (a.status === "review" || a.status === "approved" || a.status === "scheduled") await stillInReview(ctx, p);
     const patch: Partial<Post> = { status: a.status, ...(a.status === "review" ? { sentStamp: p.stamp ?? 0 } : {}), ...(approves ? { approvedAt: Date.now(), approvedBy: who(me), approvedByOwner: !me.team } : a.status === "approved" || a.status === "scheduled" ? {} : { approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }) };
     await settle(ctx, me, p, patch, { log: a.status === "approved" && approves ? "approved it" : a.status === "review" ? "said it's ready for review" : `moved it to ${STATUS_NAMES[a.status]}` });
     if (a.status === "approved" && approves) await audit(ctx, { kind: "settings", text: `approved the post ${p.title || "Untitled"}`, where: "Marketing › Planner", link: `/marketing/planner/${p._id}` });
     return { status: a.status };
+  },
+});
+
+/** An approved post dropped on a day (MK3): its day and time, and on the schedule, in one save. Nothing is kept unless it
+ *  can be scheduled. It never approves one: that stays a step of its own (setStatus). */
+export const schedule = mutation({
+  args: { postId: v.string(), day: v.string(), time: v.string() },
+  handler: async (ctx, a): Promise<{ status: Status }> => {
+    const me = await requireAll(ctx, "marketing");
+    const p = await editable(ctx, a.postId);
+    const off = await approvalOff(ctx);
+    if (p.status !== "approved" || (!p.approvedAt && !off)) throw new ConvexError(p.status === "scheduled" ? "It's on the schedule already." : "Approve it first, then schedule it.");
+    if (!isTime(a.time)) throw new ConvexError("Pick a time.");
+    const day = dayOf(a.day), at = momentFor(day, a.time) ?? undefined;
+    const no = whyNot({ status: p.status, at }, "scheduled", problemsOf(p, wordsOf(await bodyOf(ctx, p))), { owner: !me.team, approvalOff: off, now: Date.now() });
+    if (no) throw new ConvexError(no);
+    await stillInReview(ctx, p);
+    return { status: (await settle(ctx, me, p, { day, time: a.time, at, status: "scheduled" }, { log: "scheduled it" })).status };
   },
 });
 
