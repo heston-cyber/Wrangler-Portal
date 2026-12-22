@@ -620,9 +620,8 @@ describe("C-082 Google sign-in started in the app", () => {
   });
   test("AG-T6 the Mac app gets Google's answer at its own addresses, for an added account and for the main calendar", async () => {
     const w = await world();
-    fake();
+    const f = fake();
     await mainGoogle(w);
-    const pat = await withTeam(w);
     for (const app of ["wranglerportal-mac", "wranglerportal-mac-preview"]) {
       const add = await start(w, w.heston, { app });
       const to = new URL(await back(w, `code=c2&state=${add.searchParams.get("state")}`));
@@ -633,8 +632,11 @@ describe("C-082 Google sign-in started in the app", () => {
       expect(main.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{16,80}$/);
       expect(await back(w, `error=access_denied&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
       expect(await back(w, `code=c1&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
-      await expect(pat.action(api.calendar.finish, { code: "c1", state: main.searchParams.get("state")! })).rejects.toThrow();
+      f.challenge = main.searchParams.get("code_challenge")!; // Google ties the code to this sign-in's secret
+      const other = new URL(await w.heston.action(api.calendar.authUrl, { app })).searchParams.get("state")!;
+      await expect(w.boss.action(api.calendar.finish, { code: "c1", state: other })).rejects.toThrow(/someone else/); // another business's owner
       expect(await w.heston.action(api.calendar.finish, { code: "c1", state: main.searchParams.get("state")! })).toEqual({ email: "heston@wranglerproductions.com" });
+      f.challenge = undefined;
       await settle(w);
     }
     await expect(w.heston.action(api.calendar.authUrl, { app: "evil" })).rejects.toThrow();

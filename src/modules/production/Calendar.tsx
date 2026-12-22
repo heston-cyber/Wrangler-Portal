@@ -732,7 +732,7 @@ function useReconnect() {
   const authUrl = useAction(api.calendar.authUrl);
   const [busy, setBusy] = useState(false);
   const [toast, show] = useToast();
-  const go = async () => { setBusy(true); try { location.href = await authUrl(returnApp()); } catch (e) { show(errText(e)); setBusy(false); } };
+  const go = async () => { setBusy(true); try { const app = returnApp(); location.href = await authUrl(app); if (app.app) setBusy(false); } catch (e) { show(errText(e)); setBusy(false); } };
   return { go, busy, toast };
 }
 
