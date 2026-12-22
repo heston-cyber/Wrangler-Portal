@@ -20,6 +20,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   sessionDevices: { action: "delete", why: "the signed-in devices list" },
   silentSignins: { action: "delete", why: "when each recent sign-in happened, until its two-minute check (kept minutes)" },
   emailChanges: { action: "delete", why: "an email change waiting for its code" },
+  secondSteps: { action: "delete", why: "a second step passed or under way on one of their devices (kept a day)" },
   alertPrefs: { action: "delete", why: "bell and phone alert switches" },
   pushSubs: { action: "delete", why: "phone alerts on every device" },
   handBack: { action: "delete", why: "an owner's PIN and passkeys for handing a phone over" },

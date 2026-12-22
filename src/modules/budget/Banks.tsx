@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button, Card, DialogHeader, SectionHead, StatusChip } from "../../ui/wp";
+import { BANK_AGREE } from "../../../convex/lib/bankAgree";
+import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/kit";
+import { SecondStep, useSecondStep } from "../../ui/SecondStep";
 import { errText } from "../../lib/errText";
 import { useLocation } from "../../lib/router";
 import { Cancel, TZ, exact, plural, type Show } from "./common";
@@ -39,29 +42,40 @@ export function Banks({ show }: { show: Show }) {
           {d.owner && <Button size="sm" variant="ghost" onClick={() => setLeaving(b)}>Disconnect</Button>}
         </div>
       ))}</div> : <p className="wp-small secondary bgt-pad">Connect your business bank or card and its transactions come in by themselves, a few times a day.{d.owner ? "" : " Only the owner can connect one."}</p>}
-      {(adding || again) && <GoDialog bank={again} test={d.test} left={d.left} onClose={() => { setAdding(false); setAgain(null); }} />}
+      {(adding || again) && <GoDialog bank={again} test={d.test} left={d.left} agreed={d.agreed} onClose={() => { setAdding(false); setAgain(null); }} />}
       {picking && <MatchDialog b={picking} onClose={() => setPicking(null)} show={show} />}
       {leaving && <LeaveDialog b={leaving} onClose={() => setLeaving(null)} show={show} />}
     </Card>
   );
 }
-function GoDialog({ bank, test, left, onClose }: { bank: Bank | null; test: boolean; left: number; onClose: () => void }) {
-  const connect = useAction(api.budgetBank.connect), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  const go = async () => { setBusy(true); setError(null); try { window.location.assign((await connect({ tz: TZ, ...(bank ? { bankId: bank._id } : {}) })).url); } catch (e) { setError(errText(e)); setBusy(false); } };
+/** Before Plaid opens: what WP gets and keeps, agreed to, then a second step (lib/secondStep.ts), then Plaid's page. */
+function GoDialog({ bank, test, left, agreed, onClose }: { bank: Bank | null; test: boolean; left: number; agreed: boolean; onClose: () => void }) {
+  const connect = useAction(api.budgetBank.connect), step = useSecondStep(), ask = !bank || !agreed;
+  const [yes, setYes] = useState(false), [confirming, setConfirming] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const open = async () => { window.location.assign((await connect({ tz: TZ, ...(bank ? { bankId: bank._id } : {}), ...(ask ? { agree: BANK_AGREE.version } : {}) })).url); };
+  const go = async () => { if (!step?.passed) { setConfirming(true); return; } setBusy(true); setError(null); try { await open(); } catch (e) { setError(errText(e)); setBusy(false); } };
+  const title = bank ? `Sign in to ${bank.name} again` : "Connect a bank";
   return (
-    <Modal onClose={onClose} label={bank ? `Sign in to ${bank.name} again` : "Connect a bank"} width={520}>
+    <Modal onClose={onClose} label={confirming ? "Confirm it's you" : title} width={520}>
       <div className="crm-dialog">
-        <DialogHeader title={bank ? `Sign in to ${bank.name} again` : "Connect a bank"} body="You sign in on a page run by Plaid, the service that talks to your bank, and come back here." onClose={onClose} />
-        <ul className="bgt-points">
-          <li>WP never sees your bank password or full account number.</li>
-          <li>It can only read. It can't move money.</li>
-          <li>Pick only the accounts you use for the business.</li>
-          {!bank && <li>Up to two years of transactions come in. Ones already here from a bank file aren't added twice.</li>}
-          {!bank && !test && <li>{left === 1 ? "This is the last bank login your plan has." : `Your plan has ${left} bank logins left.`} Disconnecting a bank doesn't give one back.</li>}
-          {test && <li>This is a test: use one of Plaid's made-up banks, with the name user_good and the password pass_good.</li>}
-        </ul>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="dfoot"><Cancel onClick={onClose} /><Button variant="primary" loading={busy} onClick={() => void go()}>Go to Plaid</Button></div>
+        <DialogHeader title={confirming ? "Confirm it's you" : title} body={confirming ? "One more step before your bank, so nobody else can connect one for you." : "You sign in on a page run by Plaid, the service that talks to your bank, and come back here."} onClose={onClose} />
+        {confirming && step ? <SecondStep step={step} onPassed={open} onCancel={onClose} /> : <>
+          <ul className="bgt-points">
+            <li>WP never sees your bank password or full account number.</li>
+            <li>It can only read. It can't move money.</li>
+            <li>You, and anyone on your team with Budget turned on, can see what comes in.</li>
+            <li>Pick only the accounts you use for the business. Disconnect any time, and keep or remove what came in.</li>
+            {!bank && <li>Up to two years of transactions come in. Ones already here from a bank file aren't added twice.</li>}
+            {!bank && !test && <li>{left === 1 ? "This is the last bank login your plan has." : `Your plan has ${left} bank logins left.`} Disconnecting a bank doesn't give one back.</li>}
+            {test && <li>This is a test: use one of Plaid's made-up banks, with the name user_good and the password pass_good.</li>}
+          </ul>
+          {ask && <div className="bgt-agree">
+            <label className="check"><input type="checkbox" checked={yes} onChange={(x) => setYes(x.target.checked)} /><span className="box" aria-hidden>{yes && <Icon name="check" size={14} plain style={{ color: "var(--on-accent)" }} />}</span><span>{BANK_AGREE.text}</span></label>
+            <p className="wp-small secondary">Read <a className="wp-link" href={BANK_AGREE.privacy} target="_blank" rel="noreferrer">WP's privacy policy</a> and <a className="wp-link" href={BANK_AGREE.plaidPrivacy} target="_blank" rel="noreferrer">Plaid's privacy policy</a>.</p>
+          </div>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="dfoot"><Cancel onClick={onClose} /><Button variant="primary" loading={busy} disabled={!step || (ask && !yes)} onClick={() => void go()}>{step?.passed ? "Go to Plaid" : "Continue"}</Button></div>
+        </>}
       </div>
     </Modal>
   );

@@ -2249,6 +2249,7 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     setAsidePct: v.optional(v.number()), car: v.optional(v.union(v.literal("miles"), v.literal("actual"))),
     notBills: v.optional(v.array(v.string())),   // payees the owner said aren't recurring bills
+    bankAgreed: v.optional(v.array(v.object({ at: v.number(), by: v.string(), userId: v.id("users"), version: v.string() }))), // each yes to lib/bankAgree.ts, newest last
   }).index("by_business", ["businessId"]),
   // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
   // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
@@ -2824,10 +2825,18 @@ export default defineSchema({
     pinSalt: v.optional(v.string()),
     pinHash: v.optional(v.string()),
     pinKey: v.optional(v.string()),      // second review L2: which server secret the hash was made with (a short tag)
-    passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number() })),
+    passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number(), proved: v.optional(v.boolean()) })), // proved: added right after proving who they were, so it counts as a second step (lib/secondStep.ts)
     challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // adding a passkey, waiting for its answer
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
+  // Dec 22: a second step this sign-in passed, or is in the middle of (secondStep.ts). One row per sign-in, gone a day later.
+  secondSteps: defineTable({
+    userId: v.id("users"), sessionId: v.id("authSessions"), // the app's own session, when a page was opened by one
+    method: v.optional(v.union(v.literal("passkey"), v.literal("app"), v.literal("recovery"), v.literal("email"))), at: v.optional(v.number()), // the last one passed
+    codeHash: v.optional(v.string()), codeUntil: v.optional(v.number()), sentAt: v.optional(v.number()), tries: v.number(),
+    challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // a passkey waiting for its answer
+    updatedAt: v.number(),
+  }).index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_updated", ["updatedAt"]),
   // A change of sign-in email waiting for its 6-digit code (sent to the new address; 10 minutes; 5 tries).
   emailChanges: defineTable({
     userId: v.id("users"),

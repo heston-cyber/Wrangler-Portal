@@ -36,7 +36,7 @@ export const GLOBAL_TABLES = [
   "macDownload", "macDownloadPeople", // Dec 22: who may download WP for Mac, set by the platform admin
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
-  "sessionDevices", "emailChanges", // Phase 5e step 2: a login's own, not a business's
+  "sessionDevices", "emailChanges", "secondSteps", // Phase 5e step 2: a login's own, not a business's
   "silentSignins", // Dec 17: a login's own (Fable review M-C)
   "sessionPlaces", // MT3 (Dec 22): which business each signed-in device is in
   "sessionLocks", "handBack", // Q2 (Nov 17): handing a phone over for a release, and the owner's ways to unlock it

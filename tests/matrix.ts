@@ -180,6 +180,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "handBack.mine": {}, "handBack.setPin": { pin: "1234" }, "handBack.removePasskey": { id: "x" }, "handBack.unlockWithPin": { pin: "1234" }, "handBack.signOutHere": {},
     "passkeys.registerOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.register": { origin: "https://app.wranglerportal.com", response: {}, device: "iPhone" },
     "passkeys.unlockOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.unlock": { origin: "https://app.wranglerportal.com", response: {} },
+    // Dec 22: a second step, each login's own (secondStep.test.ts).
+    "secondStep.state": {}, "secondStep.sendCode": {}, "secondStep.checkCode": { code: "000000" }, "passkeys.stepOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.step": { origin: "https://app.wranglerportal.com", response: {} },
     "releases.markShot": { shotId: ids.shotId, needed: true }, "releases.remove": { releaseId: ids.releaseId },
     "packing.lists": {}, "packing.get": { listId: ids.packListId }, "packing.gearChoices": { listId: ids.packListId }, "packing.create": { name: "Kit 2" }, "packing.rename": { listId: ids.packListId, name: "Kit" },
     "packing.duplicate": { listId: ids.packListId }, "packing.remove": { listId: "nope" }, "packing.addGear": { listId: ids.packListId, gearIds: [ids.gearId] }, "packing.addLine": { listId: ids.packListId, text: "Tape" },
