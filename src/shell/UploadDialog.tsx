@@ -9,6 +9,7 @@ import { isVideoFile, startUpload } from "../lib/uploads";
 import { Modal } from "../ui/kit";
 import { projectLabel, sizeText } from "../lib/format";
 import { errText } from "../lib/errText";
+import { usePerms } from "../lib/teamAccess";
 
 type Init = { file?: File; projectId?: string; newProject?: boolean; client?: string };
 type Open = (o?: Init) => void;
@@ -36,6 +37,7 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
   const [projectId, setProjectId] = useState<string>(initial.newProject ? "__new" : initial.projectId ?? "");
   const [newName, setNewName] = useState("");
   const [jobNumber, setJobNumber] = useState("");
+  const mayFile = usePerms().perms.clients; // a project goes under a client only with the Clients switch
   const [client, setClient] = useState(initial.client ?? "");
   const clientNames = [...new Set([...(overview?.clients ?? []), ...(overview?.projects ?? []).map((p) => p.client?.trim() ?? "").filter(Boolean)])].sort((a, b) => a.localeCompare(b));
   const [file, setFile] = useState<File | null>(initial.file ?? null);
@@ -64,7 +66,7 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
     if (!projectOnly && !title.trim()) { setError("Give the video a title."); return; }
     setBusy(true);
     try {
-      const pid = isNew ? await createProject({ name: newName, jobNumber: jobNumber || undefined, client: client.trim() || undefined }) : (chosen as Id<"projects">);
+      const pid = isNew ? await createProject({ name: newName, jobNumber: jobNumber || undefined, client: (mayFile && client.trim()) || undefined }) : (chosen as Id<"projects">);
       if (projectOnly) { onClose(); navigate(`/projects/${pid}`); return; }
       const videoId = await createVideo({ projectId: pid, title });
       void startUpload(convex, videoId, file!);
@@ -119,7 +121,8 @@ function UploadDialog({ initial, onClose }: { initial: Init; onClose: () => void
             </label>
           </div>
         )}
-        {isNew && (
+        {isNew && !mayFile && initial.client && <p className="caption secondary">It starts on its own. Someone who works with clients can put it under {initial.client}.</p>}
+        {isNew && mayFile && (
           <label className="field">
             <span className="label">Client (optional)</span>
             <input className="input" value={client} onChange={(e) => setClient(e.target.value)} placeholder="Floor Trader" list="wr-clients" />
