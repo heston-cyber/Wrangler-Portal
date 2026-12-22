@@ -375,7 +375,7 @@ export const merge = mutation({
     await ctx.db.patch(keep._id, {
       pair, ...filed(category, keep.day, keep.taxYear ?? drop.taxYear), projectId: project, tagged: project ? "yes" : undefined, note: keep.note ?? drop.note, files: files.length ? files : undefined, updatedAt: now,
       twin: keep.twin === drop._id ? undefined : keep.twin, absorbed: absorbed.length ? absorbed : undefined, apart: keep.apart || drop.apart ? apartWith(keep, drop.apart ?? []) : undefined,
-      ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, bankDay: drop.bankDay ?? drop.day, importId: drop.importId, importKey: drop.importKey } : {}),
+      ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, bankDay: drop.bankDay ?? drop.day, importId: drop.importId, importKey: drop.importKey, bankKey: drop.bankKey } : {}),
     });
     return keep._id;
   },

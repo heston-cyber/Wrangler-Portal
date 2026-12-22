@@ -5,7 +5,7 @@ import { addDays, cleanPayee, daysBetween, isDay } from "./money";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT = 1500; // lines in one go: one step on the server, all of them or none
-export type FileRow = { day: string; cents: number; text: string; fit?: string };
+export type FileRow = { day: string; cents: number; text: string; fit?: string; key?: string }; // key: the bank connection's own (lib/plaid.ts)
 export type FileAccount = { kind: "checking" | "savings" | "card" | "other"; last4: string | null; rows: FileRow[]; bad: Array<{ line: number; why: string }> };
 export type CsvLayout = { header: string[] | null; rows: string[][]; firstLine: number; date: number; amount: number; debit: number; credit: number; text: number[]; type: number; status: number; dayFirst: boolean };
 export type Parsed = { ok: true; format: "ofx"; accounts: FileAccount[] } | { ok: true; format: "csv"; layout: CsvLayout } | { ok: false; error: string };
@@ -183,6 +183,7 @@ export const importKeys = (rows: readonly FileRow[]): string[] => {
   // the file counts them the same way, so neither comes in again.
   const n = new Map<string, number>();
   return rows.map((r) => {
+    if (r.key) return r.key;
     if (r.fit) return `fit:${r.fit}`;
     const k = `csv:${r.day}|${r.cents}|${r.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`, i = (n.get(k) ?? 0) + 1;
     n.set(k, i);
@@ -190,8 +191,8 @@ export const importKeys = (rows: readonly FileRow[]): string[] => {
   });
 };
 export type Have = { id: string; day: string; cents: number; key?: string; hand: boolean; text?: string };
-/** ask: lines that are new, but could be the same money as one already here. A person says which. */
-export type Plan = { add: number[]; dup: number[]; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
+/** had: the lines already here, and which each one is (dup is the same, without which). ask: lines that are new, but could be the same money as one already here. A person says which. */
+export type Plan = { add: number[]; dup: number[]; had: Array<{ row: number; id: string }>; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
 const kindOf = (key: string) => key.slice(0, 4);
 const FEW = new Set(["the", "and", "for", "from", "with", "payment", "paid", "card", "purchase", "check", "cash", "zelle", "venmo", "paypal", "debit", "credit", "online", "transfer", "deposit", "mobile", "bank", "ach", "wire", "inc", "llc", "company"]);
 const wordsOf = (s: string) => new Set(s.toLowerCase().normalize("NFKD").split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !FEW.has(w)));
@@ -216,17 +217,18 @@ export const typedOff = (typed: string, bank: string) => { const n = daysBetween
 export function planImport(rows: readonly FileRow[], have: readonly Have[]): Plan {
   const keys = importKeys(rows), free = new Map(have.map((h) => [h.id, h])), byKey = new Map<string, Have>(), byCents = new Map<number, Have[]>();
   for (const h of have) { if (h.key) byKey.set(h.key, h); (byCents.get(h.cents) ?? byCents.set(h.cents, []).get(h.cents)!).push(h); }
-  const plan: Plan = { add: [], dup: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
+  const plan: Plan = { add: [], dup: [], had: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
   let left: number[] = [];
-  keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); plan.dup.push(i); } else left.push(i); });
+  const isDup = (i: number, h: Have) => { plan.dup.push(i); plan.had.push({ row: i, id: h.id }); };
+  keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); isDup(i, h); } else left.push(i); });
   const off = (a: string, b: string) => Math.abs(daysBetween(a, b)), other = (h: Have, k: string) => !!h.key && kindOf(h.key) !== kindOf(k);
   const take = (ok: (h: Have, r: FileRow, key: string) => boolean, cost: (h: Have, r: FileRow) => number, then: (i: number, h: Have) => void) => {
     const fits = left.flatMap((i) => (byCents.get(rows[i].cents) ?? []).filter((h) => free.has(h.id) && ok(h, rows[i], keys[i])).map((h) => ({ i, h, off: cost(h, rows[i]) }))).sort((a, b) => a.off - b.off), used = new Set<number>();
     for (const { i, h } of fits) if (!used.has(i) && free.has(h.id)) { used.add(i); free.delete(h.id); then(i, h); }
     return used;
   };
-  const drop = (used: Set<number>) => { left = left.filter((i) => !used.has(i)); }, apart = (h: Have, r: FileRow) => off(h.day, r.day), isDup = (i: number) => { plan.dup.push(i); };
-  left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i); } return !h; });
+  const drop = (used: Set<number>) => { left = left.filter((i) => !used.has(i)); }, apart = (h: Have, r: FileRow) => off(h.day, r.day);
+  left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i, h); } return !h; });
   drop(take((h, r, k) => other(h, k) && h.day >= first && h.day <= last && off(h.day, r.day) <= 3, apart, isDup));
   drop(take((h, r) => h.hand && !h.key && off(h.day, r.day) <= 5 && shareWord(h.text ?? "", r.text), (h, r) => typedOff(h.day, r.day), (i, h) => { plan.fill.push({ row: i, id: h.id }); }));
   take((h, r, k) => (other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day)), (h, r) => (h.key ? off(h.day, r.day) : typedOff(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); });

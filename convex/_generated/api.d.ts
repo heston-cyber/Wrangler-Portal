@@ -184,6 +184,7 @@ import type * as lib_wsAudit from "../lib/wsAudit.js";
 import type * as lib_wsLayout from "../lib/wsLayout.js";
 import type * as lib_wsPdf from "../lib/wsPdf.js";
 import type * as budget from "../budget.js";
+import type * as budgetBank from "../budgetBank.js";
 import type * as budgetImport from "../budgetImport.js";
 import type * as budgetTax from "../budgetTax.js";
 import type * as business from "../business.js";
@@ -369,6 +370,7 @@ declare const fullApi: ApiFromModules<{
   switcher: typeof switcher;
   uploads: typeof uploads;
   budget: typeof budget;
+  budgetBank: typeof budgetBank;
   budgetImport: typeof budgetImport;
   budgetTax: typeof budgetTax;
   business: typeof business;

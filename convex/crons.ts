@@ -39,6 +39,7 @@ if (isDemoDeployment()) {
   crons.daily("site watch", { hourUTC: 14, minuteUTC: 7 }, internal.siteWatch.check, {});
   // Phase 5b step 5 (Nov 3, D143): Production › Calendar, two-way with Google Calendar (incremental pull; edit dates written).
   crons.interval("google calendar sync", { minutes: 5 }, internal.calendarSync.pullAll, {});
+  crons.interval("connected banks", { hours: 6 }, internal.budgetBank.pullAll, {}); // Budget B4
   crons.interval("added calendar accounts sync", { minutes: 5 }, internal.calendarAccounts.pullAll, {}); // C-058
   // D148 (Nov 4): call sheets' Weather blocks: the forecast fills within a week of the shoot and refreshes the day before
   // (about 5 PM Central; NWS and the Census geocoder, no key).

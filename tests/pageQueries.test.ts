@@ -270,6 +270,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
   "budget.entry": { pages: ["owner"], args: () => "skip" },
   "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetBank.banks": { pages: ["owner"], args: () => ({}) },
   "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
   "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
   "budgetImport.rules": { pages: ["owner"], args: () => ({}) },

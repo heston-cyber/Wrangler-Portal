@@ -62,14 +62,14 @@ describe("bank files", () => {
 
   test("the bank's words changed for the same day and amount: the same line. Two new ones the same day: both new", () => {
     const have = [{ id: "1", day: "2026-06-10", cents: -550, key: importKeys([{ day: "2026-06-10", cents: -550, text: "JOES" }])[0], hand: false }];
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toEqual({ add: [], dup: [0], fill: [], ask: [] });
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toEqual({ add: [1], dup: [0], fill: [], ask: [] });
-    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toEqual({ add: [0], dup: [], fill: [], ask: [] }); // the next day's coffee
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toMatchObject({ add: [], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toMatchObject({ add: [1], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toMatchObject({ add: [0], dup: [], fill: [], ask: [] }); // the next day's coffee
   });
   test("review M2, M3: another kind of file that doesn't cover the day can't say it's the same line; a typed one needs a word in common", () => {
     const csvLine = { id: "1", day: "2026-06-10", cents: -550, key: "csv:x#1", hand: false }, q = (day: string, fit: string) => ({ day, cents: -550, text: "Joe's", fit });
-    expect(planImport([q("2026-06-11", "1"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [0, 1], dup: [], fill: [], ask: [{ row: 0, id: "1" }] });
-    expect(planImport([q("2026-06-09", "0"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [1], dup: [0], fill: [], ask: [] }); // this file covers the 10th
+    expect(planImport([q("2026-06-11", "1"), q("2026-06-20", "2")], [csvLine])).toMatchObject({ add: [0, 1], dup: [], fill: [], ask: [{ row: 0, id: "1" }] });
+    expect(planImport([q("2026-06-09", "0"), q("2026-06-20", "2")], [csvLine])).toMatchObject({ add: [1], dup: [0], fill: [], ask: [] }); // this file covers the 10th
     const typed = (day: string, cents: number, text: string) => ({ id: "t", day, cents, text, hand: true });
     expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Cash tip")])).toMatchObject({ add: [0], fill: [], ask: [{ row: 0, id: "t" }] });
     expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Shell")])).toMatchObject({ add: [], fill: [{ row: 0, id: "t" }], ask: [] });
