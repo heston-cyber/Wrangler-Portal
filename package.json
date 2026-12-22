@@ -21,9 +21,8 @@
     "@react-pdf/renderer": "^4.9.0",
     "@sentry/react": "^11.27.0",
     "@sentry/vite-plugin": "^11.27.0",
-    "@simplewebauthn/browser": "^9.0.1",
-    "@simplewebauthn/server": "^9.0.3",
-    "@simplewebauthn/types": "^9.0.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@stripe/react-stripe-js": "6.12.0",
     "@stripe/stripe-js": "9.17.0",
     "@tiptap/extension-list": "^3.32.0",
@@ -56,5 +55,11 @@
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "@auth/core": {
+      "@simplewebauthn/browser": "$@simplewebauthn/browser",
+      "@simplewebauthn/server": "$@simplewebauthn/server"
+    }
   }
 }
