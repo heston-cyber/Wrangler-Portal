@@ -39,6 +39,7 @@ export const REMIND_DAYS = 7;
 export const KEEP_FINAL_DAYS = 30;
 const DAY = 86_400_000;
 const PAGE = 300;
+const PAGE_BYTES = 4 * 1024 * 1024; // and a page stops here: long rows (a note's words) would pass what one read may hold
 const BATCH = 100; // rows per step of the day-60 run (each step is its own short transaction)
 
 /** Kept out of the export: keys and tokens, and records that are only the portal's own machinery. */
@@ -258,20 +259,32 @@ async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; t
   return !team.get(d.accountId);
 }
 
+/** WP Notes (M1): a private note is its author's alone, so neither it, its words, its files nor a task's pointer to it
+ *  goes into the business's export (which the owner opens). The team's notes do. */
+const privateNote = (table: string, d: { private?: boolean }) => (table === "workNotes" || table === "workNoteBodies") && d.private !== false;
+async function hideNote(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
+  if (table !== "tasks" || !d.noteId) return d;
+  const n = await ctx.db.get(d.noteId as Id<"workNotes">);
+  if (n && !n.private) return d;
+  const { noteId, ...rest } = d; void noteId;
+  return rest;
+}
+
 export const exportPage = internalQuery({
   args: { table: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { table, cursor }) => {
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
     const team = new Map<string, boolean>();
-    const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE });
+    const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
     const secrets = new Set<string>();
     for (const d of r.page) {
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
-      docs.push(clean(table, d, secrets));
+      if (privateNote(table, d as never)) continue;
+      docs.push(clean(table, await hideNote(ctx, table, d), secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };
@@ -379,7 +392,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes someone keeps private (only they can open those), connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));
@@ -536,7 +549,7 @@ export const deleteStep = internalMutation({
     if (step === "tables") {
       const i = d.tableIndex ?? 0, table = ORDER[i];
       if (!table) return next((d.pass ?? 1) < 2 ? { pass: 2, tableIndex: 0, cursor: null } : { step: "finish", tableIndex: 0, cursor: null }); // a second pass: rows added while it ran
-      const r = await ctx.db.query(table as "projects").paginate({ cursor: d.cursor ?? null, numItems: BATCH });
+      const r = await ctx.db.query(table as "projects").paginate({ cursor: d.cursor ?? null, numItems: BATCH, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
       const guids = new Set<string>(), stills = new Set<string>();
       let n = 0;
       for (const row of r.page) {

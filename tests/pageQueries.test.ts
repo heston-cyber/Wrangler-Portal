@@ -256,6 +256,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "work.templates": { pages: ["owner"], args: () => ({}) },
   // M7 (Dec 19): the desktop To-do lists page's smart tiles and a tile's items.
   "lists.mine": { pages: ["owner"], args: () => ({}) },
+  // WP Notes (M1): the Notes page asks its list on load; one note, a search and a client's or project's notes need something open.
+  "workNotes.list": { pages: ["owner"], args: () => ({}) },
+  "workNotes.search": { pages: ["owner"], args: () => "skip" },
+  "workNotes.get": { pages: ["owner"], args: () => "skip" },
+  "workNotes.linked": { pages: ["owner"], args: () => "skip" },
+  "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

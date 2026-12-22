@@ -25,12 +25,13 @@ import { ShootsCard } from "./Shoots";
 import { RequestsCard } from "./Requests";
 import { FootageCard } from "./Footage";
 import { projectTabsFor, usePerms } from "../../lib/teamAccess";
+import { LinkedNotes } from "../work/NoteRows";
 import { MoveProjectDialog } from "./Homes";
 const ProjectTasks = lazy(() => import("../work/Work").then((m) => ({ default: m.ProjectTasks }))); // 5m (D197)
 import { stageName, type Stage, bytes, openFileLink } from "./common";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
-export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "delivery" | "ledger";
+export type ProjectTab = "overview" | "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "delivery" | "ledger";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- dialogs ----------
@@ -308,7 +309,7 @@ function Documents({ page }: { page: Page }) {
 // ---------- the page ----------
 // D248 step 6 (Dec 14): the project page is one page (ProjectHome.tsx, S9 1236:155501). Its full views are sub-pages
 // (?tab=…), each with the project's tab row and a way back.
-const SUB_LABEL: Partial<Record<ProjectTab, string>> = { shoots: "Shoots", forms: "Forms" };
+const SUB_LABEL: Partial<Record<ProjectTab, string>> = { shoots: "Shoots", forms: "Forms", notes: "Notes" };
 export default function ProjectPage({ projectId, tab }: { projectId: Id<"projects">; tab: ProjectTab }) {
   const page = useQuery(api.projects.page, { projectId });
   const setDone = useMutation(api.projects.setDone); // D248: Mark done / Open again
@@ -327,7 +328,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
     ...base.map((t) => ({ ...t, label: t.key === "overview" ? "Project" : t.label, ...(t.key === "cuts" ? { count: page.videos.length } : t.key === "documents" ? { count: page.documents.length } : {}) })),
   ];
   const at = tabs.findIndex((t) => t.key === "invoices" || t.key === "delivery");
-  const extra = [...(perms.shoots ? [{ key: "shoots" as const, label: "Shoots" }] : []), { key: "forms" as const, label: "Forms" }];
+  const extra = [...(perms.shoots ? [{ key: "shoots" as const, label: "Shoots" }] : []), { key: "forms" as const, label: "Forms" }, ...(perms.notes && perms.projects ? [{ key: "notes" as const, label: "Notes" }] : [])];
   tabs.splice(at < 0 ? tabs.length : at, 0, ...extra);
   const sub = tab !== "overview";
   const here = sub ? (tabs.find((t) => t.key === tab)?.label ?? SUB_LABEL[tab] ?? "") : null;
@@ -362,6 +363,7 @@ export default function ProjectPage({ projectId, tab }: { projectId: Id<"project
         {tab === "invoices" && payOn && <ProjectInvoices projectId={projectId} clientId={page.client?._id ?? null} />}
         {tab === "shoots" && perms.shoots && <div className="pjn-cards"><ShootsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} /><ShotListCard projectId={page._id} />{perms.production && <CrewCard projectId={page._id} />}</div>}
         {tab === "forms" && <div className="pjn-cards"><RequestsCard projectId={page._id} client={page.client?.name ?? null} label={page.label} /></div>}
+        {tab === "notes" && perms.notes && perms.projects && <LinkedNotes at={{ projectId }} where={page.label} show={show} />}
         {tab === "delivery" && <Delivery page={page} show={show} onAddFiles={() => setDialog("files")} />}
         {tab === "ledger" && perms.clients && perms.value && <LedgerTab projectId={projectId} show={show} />}
       </div>
