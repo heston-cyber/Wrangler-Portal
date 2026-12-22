@@ -134,3 +134,65 @@ test("QS-4 the pick follows the last person who may pick", async () => {
   expect(lead).toMatchObject({ client: null, deal: { stage: "lead" } });
   expect(await kit()).toEqual(before);
 });
+
+test("QS-5 the client question can't be swapped, and a finished proposal changes client only when it's finished again", async () => {
+  const w = await world();
+  const docs = await member(w, "pat", ["docs"]);
+  const other = await w.t.run((ctx) => ctx.db.insert("clients", { businessId: w.A, name: "Other Co", createdAt: 0 }));
+  const lead = await w.t.run((ctx) => ctx.db.insert("deals", { businessId: w.A, title: "Harbor job", clientId: w.harbor, stage: "lead", source: "hand", history: [], createdAt: 0, updatedAt: 0 }));
+  const rest = { title: "Film", type: "Brand film", scope: "One day.", days: 1, __lines: [] };
+  const harbor = { mode: "existing", clientId: w.harbor, company: "Harbor Coffee", name: "Maya Brooks", email: "maya@x.example" };
+  const otherCo = { mode: "existing", clientId: other, company: "Other Co", name: "Bo", email: "bo@x.example" };
+  const row = async (id: string) => (await w.t.run((ctx) => ctx.db.get(id as Id<"proposals">)))!;
+  const answers = async (id: string) => (await w.heston.query(api.proposals.get, { proposalId: id })).answers;
+  const save = (as: typeof docs, id: string, a: unknown) => as.mutation(api.proposals.saveAnswers, { proposalId: id, answers: a });
+
+  // A teammate renames the client question to a key they filled in earlier, or adds a second one: it's still "client".
+  const qn = (await w.heston.query(api.proposals.questionnaire, {})).questionnaire;
+  const renamed = JSON.parse(JSON.stringify(qn).replace('"id":"client","label"', '"id":"x1","label"'));
+  renamed.steps[1].questions.unshift({ id: "client", label: "Name", type: "short" }, { id: "x2", label: "Client", type: "client", bind: "client" });
+  const a = await w.heston.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
+  await save(docs, a, { ...rest, x1: harbor, x2: harbor, client: harbor });
+  expect((await answers(a)).client).toBeUndefined();
+  await docs.mutation(api.proposals.saveQuestionnaire, { questionnaire: renamed });
+  const qs = (await w.heston.query(api.proposals.questionnaire, {})).questionnaire.steps.flatMap((s: { questions: unknown[] }) => s.questions) as Array<{ id: string; type: string; bind?: string }>;
+  expect(qs.filter((x) => x.bind === "client" || x.type === "client" || x.id === "client")).toEqual([expect.objectContaining({ id: "client", type: "client", bind: "client" })]);
+  await save(w.heston, a, { ...(await answers(a)), days: 2 }); // the owner's page saving by itself
+  expect((await row(a)).clientId).toBeUndefined();
+  await expect(docs.mutation(api.proposals.finish, { proposalId: a, how: "self" })).rejects.toThrow();
+  await w.heston.mutation(api.proposals.resetQuestionnaire, {});
+
+  // Someone else at the same company: the lead it came from stays. A made-up client id next to a real lead isn't written.
+  const b = await w.heston.mutation(api.proposals.startQuestionnaire, { dealId: lead }) as Id<"proposals">;
+  await w.t.run((ctx) => ctx.db.patch(b, { clientId: w.harbor }));
+  await save(w.heston, b, { ...rest, client: { ...harbor, name: "Jo", email: "jo@x.example" } });
+  expect(await row(b)).toMatchObject({ clientId: w.harbor, dealId: lead });
+  const gone = await w.t.run(async (ctx) => { const id = await ctx.db.insert("clients", { businessId: w.A, name: "Gone", createdAt: 0 }); await ctx.db.delete(id); return id; });
+  await save(w.heston, b, { ...rest, client: { ...harbor, clientId: gone, dealId: lead } });
+  expect(await row(b)).toMatchObject({ dealId: lead });
+  expect((await row(b)).clientId).toBeUndefined();
+
+  // Finished for Harbor, then edited to Other Co: nothing moves until the owner finishes; a teammate can't finish that change.
+  const c = await w.heston.mutation(api.proposals.startQuestionnaire, { dealId: lead }) as Id<"proposals">;
+  await save(w.heston, c, { ...rest, client: harbor });
+  await w.heston.mutation(api.proposals.finish, { proposalId: c, how: "self" });
+  await save(w.heston, c, { ...rest, client: otherCo });
+  expect((await row(c)).clientId).toBe(w.harbor);
+  await expect(docs.mutation(api.proposals.finish, { proposalId: c, how: "self" })).rejects.toThrow(/Not allowed/);
+  await w.heston.mutation(api.proposals.finish, { proposalId: c, how: "self" });
+  expect((await row(c)).clientId).toBe(other);
+  expect((await row(c)).dealId).toBeUndefined();
+});
+
+test("QS-6 one client's brand answers don't show up in the next empty kit", async () => {
+  const w = await world();
+  const other = await w.t.run((ctx) => ctx.db.insert("clients", { businessId: w.A, name: "Other Co", createdAt: 0 }));
+  const go = async (clientId: string, company: string, extra: object) => {
+    const id = await w.heston.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
+    await w.heston.mutation(api.proposals.saveAnswers, { proposalId: id, answers: { title: "Film", type: "Brand film", scope: "One day.", days: 1, __lines: [], ...extra, client: { mode: "existing", clientId, company, name: "Ann", email: "ann@x.example" } } });
+    await w.heston.mutation(api.proposals.finish, { proposalId: id, how: "self" });
+    return w.t.run(async (ctx) => ((await ctx.db.get(clientId as Id<"clients">))!.brandKit as { colors: unknown[] }).colors);
+  };
+  expect(await go(w.harbor, "Harbor Coffee", { colors: ["#1F4E79"] })).toHaveLength(1);
+  expect(await go(other, "Other Co", {})).toEqual([]);
+});

@@ -632,6 +632,8 @@ function keepRates(lines: PLine[], was: PLine[] | undefined): PLine[] {
   const key = (l: PLine) => l.auto ?? l.id, old = new Map((was ?? []).map((l) => [key(l), l]));
   return lines.map((l) => { const o = old.get(key(l)); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
 }
+/** Someone else at the company it's already for: the lead it came from stays. */
+const sameLead = (p: Doc<"proposals">, clientId: Id<"clients"> | undefined) => (clientId && clientId === p.clientId ? p.dealId : undefined);
 const clientQuestion = (qn: Questionnaire) => qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
 const newIdLite = () => Math.random().toString(36).slice(2, 10);
 
@@ -647,15 +649,16 @@ export const saveAnswers = mutation({
     const was = (p.answers ?? {}) as Answers, lines = cleanLines((a.answers as Answers).__lines);
     const { __hand: hand, ...answers }: Answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, was.__lines) };
     // Dec 22: who it's for is picked with Clients and leads. Without it the answer stays as it was; an empty one can become
-    // "No client yet". A new pick goes on the proposal right away, so a teammate can finish it for them (only what the
-    // proposal is on counts there, never the answer, which a Move leaves behind).
+    // "No client yet". While it's first being filled in, a new pick goes on the proposal right away, so a teammate can finish
+    // it for them (only what the proposal is on counts there, never the answer, which a Move leaves behind). Once it's been
+    // finished, a new pick waits for the next finish, so the proposal and what it says never name two clients.
     const q = clientQuestion(questionnaireOf(b))?.id, c0 = (q ? was[q] : undefined) as ClientAnswer | undefined, c = (q ? answers[q] : undefined) as ClientAnswer | undefined;
     let on: { clientId?: Id<"clients">; dealId?: Id<"deals"> } | null = null;
     if (q && me.team && !me.team.perms.clients) { if (namesSomeone(c0) || c?.mode !== "none") { if (c0 === undefined) delete answers[q]; else answers[q] = c0; } }
-    else if (c && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
-      const clientId = c.mode === "existing" && c.clientId ? ctx.db.normalizeId("clients", c.clientId) : null, dealId = c.mode === "existing" && c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
-      const found = !!(clientId && (await ctx.db.get(clientId))) || !!(dealId && (await ctx.db.get(dealId)));
-      if (found || p.filling) on = { clientId: found && clientId ? clientId : undefined, dealId: found && dealId ? dealId : undefined };
+    else if (p.filling && c && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
+      const cid = c.mode === "existing" && c.clientId ? ctx.db.normalizeId("clients", c.clientId) : null, did = c.mode === "existing" && c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
+      const clientId = cid && (await ctx.db.get(cid)) ? cid : undefined, dealId = did && (await ctx.db.get(did)) ? did : undefined;
+      on = { clientId, dealId: dealId ?? sameLead(p, clientId) };
     }
     const byHand = seesRates(me) ? hand !== false && was.__hand : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? []);
     if (byHand && lines.length) answers.__hand = true;
@@ -754,7 +757,8 @@ async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefin
 async function fillKit(ctx: MutationCtx, clientId: Id<"clients">, qn: Questionnaire, a: Answers, own: Set<string>) {
   const c = await ctx.db.get(clientId);
   if (!c) return;
-  const kit: Kit = { ...EMPTY_KIT, ...((c.brandKit as Partial<Kit> | undefined) ?? {}) };
+  const had: Kit = { ...EMPTY_KIT, ...((c.brandKit as Partial<Kit> | undefined) ?? {}) };
+  const kit: Kit = { ...had, colors: [...had.colors], links: [...had.links], tone: [...had.tone], files: [...had.files] }; // its own lists: adding to EMPTY_KIT's would put them in every empty kit
   const colors = (bound(qn, a, "brand.colors") as string[] | undefined) ?? [];
   for (const hex of colors) if (/^#[0-9a-f]{6}$/i.test(hex) && !kit.colors.some((x) => x.hex.toLowerCase() === hex.toLowerCase())) kit.colors.push({ hex: hex.toUpperCase() });
   const font = (b: string) => { const f = bound(qn, a, b); return typeof f === "string" && f.trim() && f !== "Not sure" ? f.trim().slice(0, 80) : undefined; };
@@ -796,7 +800,9 @@ export const finish = mutation({
     const who = await resolveClient(ctx, me, cAns, title, p);
     const clientQ = clientQuestion(qn);
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
-    const clientId = who.clientId ?? p.clientId;
+    // A different client or lead replaces both; "No client yet" leaves what the proposal is on (a Move may have put it there).
+    const moved = !!(who.clientId || who.dealId);
+    const clientId = who.clientId ?? (!moved || who.dealId === p.dealId ? p.clientId : undefined), dealId = who.dealId ?? (moved ? sameLead(p, who.clientId) : p.dealId);
     // Without the Clients switch the brand answers stay on the proposal, as they do for a lead.
     if (clientId && (!me.team || me.team.perms.clients)) await fillKit(ctx, clientId, qn, ans, await ownFiles(ctx, p._id));
     const f = build.fields as Fields;
@@ -805,7 +811,7 @@ export const finish = mutation({
     await ctx.db.patch(build._id, { title: title || build.title, fields, ...(fresh ? { blocks: outlineFromAnswers(qn, ans) } : {}), updatedAt: Date.now() });
     const now = Date.now();
     await ctx.db.patch(p._id, {
-      filling: false, answers: newAnswers, status: a.how === "claude" ? "waiting" : p.status === "waiting" ? "draft" : p.status, ...(clientId ? { clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}), updatedAt: now,
+      filling: false, answers: newAnswers, status: a.how === "claude" ? "waiting" : p.status === "waiting" ? "draft" : p.status, clientId, dealId, updatedAt: now,
       history: [...p.history, { kind: a.how === "claude" ? "asked_claude" : "filled_in", at: now, by: by(me) }].slice(-60),
     });
     return null;
