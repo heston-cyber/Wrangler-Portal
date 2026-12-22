@@ -7,6 +7,7 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
+import { passwordKey, saysNo } from "./lib/passwordKey";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -121,9 +122,9 @@ export const changePassword = action({
     const me: { userId: Id<"users">; email: string; name: string | null; kind: string } = await ctx.runQuery(internal.security.who, {});
     if (next.length < 10) return { error: "short" };
     if (next === current) return { error: "same" };
-    try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
-    await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
+    try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: await passwordKey(ctx, me.email, current) } }); }
+    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
+    await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: await passwordKey(ctx, me.email, next, true) } });
     const sessionId = await getAuthSessionId(ctx);
     // Fable re-check L2: changed in a page the app opened, that page and the app stay signed in; every other device ends,
     // the app's other pages too (Fable M-B: a page opened by someone else must not survive the change; the app opens a
@@ -182,8 +183,8 @@ export const startEmailChange = action({
   args: { newEmail: v.string(), current: v.string() },
   handler: async (ctx, { newEmail, current }): Promise<{ ok: true; until: number } | { error: "wrong" | "locked" }> => {
     const me: { email: string } = await ctx.runQuery(internal.security.who, {});
-    try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
+    try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: await passwordKey(ctx, me.email, current) } }); }
+    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     return ctx.runMutation(internal.security.startEmailChangeCore, { newEmail });
   },
 });
