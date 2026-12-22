@@ -18721,8 +18721,33 @@
     "updatedAt": 0
    }
   ],
+  "homes.clientChoices": [
+   {
+    "_id": "c1",
+    "name": "Harbor Coffee"
+   },
+   {
+    "_id": "c2",
+    "name": "Northline Athletics"
+   },
+   {
+    "_id": "c9",
+    "name": "Prairie Fitness"
+   },
+   {
+    "_id": "c5",
+    "name": "Red Fern Bakery"
+   }
+  ],
   "delivery.list": {
    "today": "2026-11-17",
+   "canAddClients": true,
+   "clients": [
+    {
+     "_id": "c9",
+     "name": "Prairie Fitness"
+    }
+   ],
    "deliveries": [
     {
      "_id": "d1",
@@ -19983,6 +20008,40 @@
     "opens": 4,
     "openedAt": 1796913600000,
     "createdAt": 1796222400000
+   },
+   {
+    "_id": "dl2",
+    "itemId": "i2",
+    "token": "kitdeliverylink000002",
+    "name": "Maya, stills only",
+    "on": true,
+    "downloads": false,
+    "comments": false,
+    "details": true,
+    "versions": false,
+    "expiresAt": 1893456000000,
+    "password": false,
+    "watermark": null,
+    "opens": 0,
+    "openedAt": null,
+    "createdAt": 1796300000000
+   },
+   {
+    "_id": "dl3",
+    "itemId": null,
+    "token": "kitdeliverylink000003",
+    "name": "Agency review",
+    "on": false,
+    "downloads": true,
+    "comments": true,
+    "details": true,
+    "versions": true,
+    "expiresAt": null,
+    "password": false,
+    "watermark": null,
+    "opens": 12,
+    "openedAt": 1796900000000,
+    "createdAt": 1796100000000
    }
   ],
   "deliveryLinks.allComments": [

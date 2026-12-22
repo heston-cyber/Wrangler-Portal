@@ -603,6 +603,11 @@ export const ACTIONS: Record<string, Entry> = {
   "delivery.get": r("delivery", delivery.get, "One delivery: folders, files, how its page looks"),
   "delivery.cuts": r("delivery", delivery.cuts, "Which cuts of these videos are in Delivery (check before deleting a version or a video)"),
   "delivery.ensure": c("delivery", delivery.ensure, "Start a project's delivery"),
+  "delivery.addClient": c("delivery", delivery.addClient, "Show a client in Delivery's menu (clientId), or make a new client there (name)"),
+  "delivery.dropClient": c("delivery", delivery.dropClient, "Take a client with no deliveries off Delivery's menu (the client stays)"),
+  "delivery.addProject": c("delivery", delivery.addProject, "Make a new project with its delivery started (with no client: filing one under a client is an ask)", {
+    askWhen: (a) => (typeof a.clientId === "string" && a.clientId ? "Filing a new project under a client lets that client's people see its cuts." : null),
+  }),
   "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
   "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder", { outside: onDeliveryPage }),
   "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder (not published yet)"),

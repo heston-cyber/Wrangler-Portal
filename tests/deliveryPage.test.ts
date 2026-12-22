@@ -14,6 +14,8 @@
 //   T-DP.14 (review M4, L7) a big folder comes off in one go, and its pictures and comments with it; so does a deleted project's delivery
 //   T-DP.15 (review L6) a file moved in Dropbox is followed only when it's the same file, still in this client's folders
 //   T-DP.16 (review L10) an upload stops when whoever started it is off the team
+//   T-DP.17 clients and projects are added from Delivery's menu: real ones, nobody told, nothing half-made
+//   T-DP.18 a link that's off can be set up before it's turned on again, and keeps its address
 //   T-DP.11 Review knows which cuts are in Delivery; adding one leaves every other version and the Final mark alone
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -486,5 +488,59 @@ describe("delivery page", () => {
     expect(await w.t.query(internal.deliveryMedia.byToken, { token: "tok" })).not.toBeNull();
     await w.t.run((ctx) => ctx.db.patch(pro.membership, { revokedAt: 1 } as never));
     expect(await w.t.query(internal.deliveryMedia.byToken, { token: "tok" })).toBeNull();
+  });
+
+  test("T-DP.17 clients and projects are added from the menu", async () => {
+    const { w } = await setup();
+    const list = async (who = w.heston) => await who.query(api.delivery.list, {});
+    const count = () => w.t.run(async (ctx) => ({ clients: (await ctx.db.query("clients").collect()).length, projects: (await ctx.db.query("projects").collect()).length, inbox: (await ctx.db.query("inboxItems" as never).collect()).length }));
+    expect((await list()).clients).toEqual([]);
+    // A new client: a real one, in the menu before it has a project.
+    const c = await w.heston.mutation(api.delivery.addClient, { name: "  Prairie   Fitness " });
+    expect(await list()).toMatchObject({ clients: [{ _id: c, name: "Prairie Fitness" }], canAddClients: true });
+    expect(await w.heston.query(api.homes.clientChoices, {})).toContainEqual({ _id: c, name: "Prairie Fitness" });
+    const before = await count();
+    await expect(w.heston.mutation(api.delivery.addClient, { name: "prairie fitness" })).rejects.toThrow(/already a client/);
+    await expect(w.heston.mutation(api.delivery.addClient, {})).rejects.toThrow(/name/);
+    // One the business has is only shown, not made again.
+    expect(await w.heston.mutation(api.delivery.addClient, { clientId: c })).toBe(c);
+    expect(await count()).toEqual(before);
+    // A new project under it, with its delivery started; and one on its own.
+    const p = await w.heston.mutation(api.delivery.addProject, { name: "Spring launch", clientId: c });
+    const one = await w.heston.mutation(api.delivery.addProject, { name: "Lake drone" });
+    const rows = (await list()).deliveries as Array<{ projectId: string; client: unknown; state: string; folders: unknown[] }>;
+    expect(rows.find((r) => r.projectId === p)).toMatchObject({ client: { _id: c }, state: "draft", folders: [{ title: "Video" }] });
+    expect(rows.find((r) => r.projectId === one)).toMatchObject({ client: null });
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("clients").collect()).length)).toBe(before.clients);
+    // Refused: nothing half-made.
+    const made = await count();
+    await expect(w.heston.mutation(api.delivery.addProject, { name: "  ", clientId: c })).rejects.toThrow(/name/);
+    await expect(w.heston.mutation(api.delivery.addProject, { name: "Lost", clientId: "nope" })).rejects.toThrow(/client/);
+    expect(await count()).toEqual(made);
+    // Off the menu: the client stays, and one with a delivery still shows through it.
+    await w.heston.mutation(api.delivery.dropClient, { clientId: c });
+    expect((await list()).clients).toEqual([]);
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(c as Id<"clients">))?.name)).toBe("Prairie Fitness");
+    // Another business can't use this one's client, and someone on the team without the Clients switch can't add or see one.
+    for (const [f, a] of [["addClient", { clientId: c }], ["dropClient", { clientId: c }], ["addProject", { name: "X", clientId: c }]] as const) await expect(w.boss.mutation(api.delivery[f], a), f).rejects.toThrow();
+    await w.heston.mutation(api.delivery.addClient, { clientId: c });
+    expect((await list(w.boss)).clients).toEqual([]);
+    const pro = w.t.withIdentity({ subject: (await member(w, "pro@crew.example", "producer", { projects: true })).as });
+    expect(await list(pro as never)).toMatchObject({ clients: [], canAddClients: false });
+    await expect(pro.mutation(api.delivery.addClient, { name: "Mine" })).rejects.toThrow(/Not allowed/);
+    await expect(pro.mutation(api.delivery.addProject, { name: "Mine", clientId: c })).rejects.toThrow(/Not allowed/);
+    expect(await pro.mutation(api.delivery.addProject, { name: "Mine" })).toBeTruthy();
+    // Nobody was written to.
+    expect((await count()).inbox).toBe(before.inbox);
+  });
+
+  test("T-DP.18 a link that's off is set up again before it's turned on, at the same address", async () => {
+    const { w, link, films } = await setup();
+    const l = await link(films, { on: false });
+    expect(await w.t.query(api.delivery.shared, { token: l.token })).toBeNull();
+    await w.heston.mutation(api.deliveryLinks.update, { linkId: l.linkId, passcode: "quiet-river-9", downloads: false });
+    expect(await w.t.query(api.delivery.shared, { token: l.token })).toBeNull();
+    await w.heston.mutation(api.deliveryLinks.update, { linkId: l.linkId, on: true });
+    expect(await w.t.query(api.delivery.shared, { token: l.token })).toMatchObject({ state: "passcode", items: [] });
   });
 });

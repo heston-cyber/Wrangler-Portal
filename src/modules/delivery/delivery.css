@@ -43,6 +43,9 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-tree .mo { flex: none; width: 26px; height: 26px; margin-right: 2px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; opacity: 0; }
 .dv-tree .tr:hover .mo, .dv-tree .mo:focus-visible, .dv-tree .mo[aria-expanded="true"], .dv-tree .top .mo { opacity: 1; }
 .dv-tree .mo:hover { background: var(--border-hairline); color: var(--text-primary); }
+.dv-tree .addone { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0 0 4px 34px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font: 500 13px/18px var(--font-body); color: var(--text-secondary); cursor: pointer; } .dv-tree .addone:hover { color: var(--text-primary); }
+.dv-addproject { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border: 1px dashed var(--border-strong); border-radius: 12px; background: none; font: 500 14px/20px var(--font-body); color: var(--text-secondary); cursor: pointer; } .dv-addproject:hover { color: var(--text-primary); }
+.dv-have { display: grid; gap: 8px; min-width: 0; } .dv-have h3 { margin: 4px 0 0; font: 600 13px/18px var(--font-body); color: var(--text-secondary); } .dv-have .hm-list { max-height: min(36vh, 280px); }
 .dv-tree .none { margin: 2px 0 6px 28px; font-size: 12px; line-height: 18px; color: var(--text-faint); }
 
 /* ---------- the cover ---------- */
@@ -215,6 +218,14 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-panel .err, .dv-gate .err { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-danger); }
 .dv-panel .marks { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--border-hairline); }
 .dv-panel .pf { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-hairline); } .dv-panel .pf .btn { width: 100%; }
+.dv-panel .pf.one { grid-template-columns: 1fr; } .dv-panel .pf.one .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dv-panel .count { margin: 0; padding: 14px 16px 6px; font-size: 13px; line-height: 18px; color: var(--text-secondary); }
+.dv-links { list-style: none; margin: 0; padding: 0; }
+.dv-links li { padding: 10px 16px 8px; border-bottom: 1px solid var(--border-hairline); }
+.dv-links .row { min-height: 28px; } .dv-links .row .l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-links .off .row.strong .l { color: var(--text-secondary); }
+.dv-links .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .dv-links .tags > span { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 99px; background: var(--fill-chip-hover); font-size: 12px; line-height: 18px; color: var(--text-muted); } .dv-links .tags .bad { color: var(--text-danger); }
+.dv-links .acts { display: flex; align-items: center; margin-left: -10px; } .dv-links .acts .sp { flex: 1; } .dv-links .acts .btn { padding: 0 10px; }
 .dv-panel .big { font: 400 26px/32px var(--font-serif, serif); }
 .dv-panel .who { font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .dv-panel .pnote { margin: 16px 16px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-block); font-size: 13px; line-height: 18px; color: var(--text-muted); } .dv-panel .pnote p { margin: 0; }

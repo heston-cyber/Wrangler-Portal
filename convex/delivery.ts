@@ -27,7 +27,8 @@ import { randomToken } from "./lib/hash";
 import { postToInbox } from "./lib/inbox";
 import { businessOf } from "./lib/inbox";
 import { myProjects, portalPeople, portalPeopleOf } from "./projects";
-import { ATTACH_LINK_SECONDS, comesAsDownload, resolveDownload } from "./library";
+import { ATTACH_LINK_SECONDS, comesAsDownload, makeClient, resolveDownload } from "./library";
+import { folderNameProblem, pushFolder } from "./dropboxOut";
 import { fileLink } from "./lib/fileLinks";
 import { deleteFile } from "./lib/fileOwners";
 import { dropAssets, sweepUp } from "./lib/deliveryDrop";
@@ -110,7 +111,8 @@ async function listCover(ctx: Ctx, d: Doc<"deliveries">, p: Doc<"projects">, ass
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    await requireAll(ctx, "projects");
+    const me = await requireAll(ctx, "projects");
+    const seesClients = !me.team || me.team.perms.clients;
     const today = todayCentral();
     const out = [];
     for (const d of await ctx.db.query("deliveries").collect()) {
@@ -131,7 +133,9 @@ export const list = query({
         untagged: items.some((i) => i.kind === "album" && !i.shootId) || assets.some((x) => mediaOf(x.name) === "video" && !x.shootId), shoots: Object.entries(shoots).map(([id, s]) => ({ id, ...s })), updatedAt: d.updatedAt,
       });
     }
-    return { today, deliveries: out.sort((a, b) => b.updatedAt - a.updatedAt) };
+    // Dec 22 (Heston): clients added here by hand show before anything is delivered to them (to someone who may see Clients).
+    const clients = seesClients ? (await ctx.db.query("clients").collect()).filter((c) => c.onDelivery).map((c) => ({ _id: c._id, name: shownName(c.name) })) : [];
+    return { today, deliveries: out.sort((a, b) => b.updatedAt - a.updatedAt), clients, canAddClients: seesClients };
   },
 });
 
@@ -202,16 +206,62 @@ export const cuts = query({
   },
 });
 
+async function ensureFor(ctx: MutationCtx, projectId: Id<"projects">) {
+  const have = await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).first();
+  if (have) return have._id;
+  const now = Date.now();
+  const id = await ctx.db.insert("deliveries", { projectId, state: "draft", changed: false, createdAt: now, updatedAt: now });
+  await ctx.db.insert("deliveryItems", { deliveryId: id, kind: "videos", title: "Video", order: 0, published: false, createdAt: now });
+  return id;
+}
 export const ensure = mutation({
   args: { projectId: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
-    const p = await projectOf(ctx, a.projectId);
-    const have = await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
-    if (have) return have._id;
-    const now = Date.now();
-    const id = await ctx.db.insert("deliveries", { projectId: p._id, state: "draft", changed: false, createdAt: now, updatedAt: now });
-    await ctx.db.insert("deliveryItems", { deliveryId: id, kind: "videos", title: "Video", order: 0, published: false, createdAt: now });
+    return await ensureFor(ctx, (await projectOf(ctx, a.projectId))._id);
+  },
+});
+
+const clientOf = async (ctx: Ctx, raw: string) => {
+  const id = ctx.db.normalizeId("clients", raw), c = id ? await ctx.db.get(id) : null;
+  if (!c) throw new ConvexError("That client isn't here any more.");
+  return c;
+};
+/** Dec 22 (Heston: "I should be able to add clients under clients and add projects under projects"): a client in
+ *  Delivery's menu, one the business has or a new one (a real client, on the Clients page too). Nobody is told or invited. */
+export const addClient = mutation({
+  args: { clientId: v.optional(v.string()), name: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects"); await requireAll(ctx, "clients");
+    const id = a.clientId !== undefined ? (await clientOf(ctx, a.clientId))._id : (await makeClient(ctx, a.name ?? "")).id;
+    await ctx.db.patch(id, { onDelivery: Date.now() });
+    return id;
+  },
+});
+/** Takes a client that was added by hand off the menu. The client stays; one with a delivery still shows. */
+export const dropClient = mutation({
+  args: { clientId: v.string() },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects"); await requireAll(ctx, "clients");
+    await ctx.db.patch((await clientOf(ctx, a.clientId))._id, { onDelivery: undefined });
+  },
+});
+/** A new project (a real one, on the Projects page too), under a client or on its own, with its delivery started: all or
+ *  nothing, so a name that's refused leaves no half-made project. */
+export const addProject = mutation({
+  args: { name: v.string(), clientId: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "projects");
+    if (a.clientId !== undefined) await requireAll(ctx, "clients"); // as filing anything under a client
+    const c = a.clientId !== undefined ? await clientOf(ctx, a.clientId) : null;
+    const name = tidy(a.name, 120);
+    if (!name) throw new ConvexError("Give the project a name.");
+    const bad = await folderNameProblem(ctx, "project", { name, clientId: c?._id ?? null });
+    if (bad) throw new ConvexError(bad);
+    const id = await ctx.db.insert("projects", { name, ...(c ? { client: c.name, clientId: c._id } : {}), createdAt: Date.now() });
+    if (((await ctx.db.get(id))?.clientId ?? null) !== (c?._id ?? null)) throw new ConvexError("The project didn't take its client. Nothing was made.");
+    await pushFolder(ctx, "project", id); // its folder in Dropbox, as for any new project
+    await ensureFor(ctx, id);
     return id;
   },
 });
