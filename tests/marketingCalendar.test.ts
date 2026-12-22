@@ -1,7 +1,8 @@
 // Marketing › Calendar (MK3): T3.3 the switches and what they show, where a post sits, and what a drop means.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { FIRST, dayIn, daysOf, dropTime, firstOpen, isShown, itemPages, linesOf, onThisDay, others, planDrop, readShown, spot, stepFrom, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
+import { FIRST, dayIn, daysOf, dropTime, isShown, linesOf, onThisDay, others, pageFor, planDrop, readShown, spot, stepFrom, timeOn, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
 import { placeKey, setPlace } from "../src/lib/place";
+import type { Perms } from "../src/lib/teamAccess";
 
 const post = (o: Record<string, unknown> = {}) => ({ _id: "p", title: "Post", status: "approved", day: "2026-12-24", time: "10:00", at: null, postedAt: null, places: [{ platform: "instagram" }, { platform: "tiktok" }], ...o }) as any;
 afterEach(() => { setPlace(null, false); vi.useRealTimers(); });
@@ -30,6 +31,10 @@ describe("Marketing: dropping a post on the Calendar (MK3)", () => {
     expect(planDrop(post({ day: null, time: null }), true, { day: "2026-12-22", time: null }, { ...now, min: 23 * 60 + 50 })).toEqual({ no: "It's too late today. Pick another day." });
   });
 
+  test("T3.2 Pick a date starts at the time the post had, when that still fits the day", () => {
+    expect([timeOn({ time: "18:00" }, "2026-12-26", now), timeOn({ time: "18:00" }, "2026-12-22", now), timeOn({ time: "09:00" }, "2026-12-22", now), timeOn({ time: null }, "2026-12-26", now)]).toEqual(["18:00", "18:00", "15:30", "12:00"]);
+  });
+
   test("the week's No time row takes only a post without one", () => {
     expect(plan({}, false, { day: "2026-12-26", loose: true })).toEqual({ no: "It has a time. Drop it on an hour." });
     expect(plan({ time: null }, false, { day: "2026-12-26", loose: true })).toMatchObject({ save: { day: "2026-12-26", time: null } });
@@ -37,10 +42,13 @@ describe("Marketing: dropping a post on the Calendar (MK3)", () => {
 
   test("the phone's day is always in the month on screen, and nothing links to a page the person can't open", () => {
     expect([dayIn("2026-12-24", "2026-12-01", now.date), dayIn("2026-12-24", "2027-01-01", now.date), dayIn("2027-01-09", "2026-12-01", now.date)]).toEqual(["2026-12-24", "2027-01-01", "2026-12-22"]);
-    const shoot = { kind: "shoot", ref: { projectId: "p1" } }, event = { kind: "event", ref: { projectId: "p1" } };
-    expect(firstOpen(itemPages(shoot), () => true)).toBe("/projects/p1");
-    expect(firstOpen(itemPages(shoot), (x) => x.startsWith("/production"))).toBe("/production/calendar");
-    expect([firstOpen(itemPages(event), () => true), firstOpen(itemPages(event), () => false)]).toEqual(["/production/calendar", null]);
+    const shoot = { kind: "shoot", ref: { projectId: "p1" } }, task = { kind: "task", ref: { projectId: "p1" } }, event = { kind: "event", ref: { projectId: "p1" } };
+    const open = (x: typeof shoot, ...on: (keyof Perms)[]) => pageFor(x, Object.fromEntries(["marketing", ...on].map((k) => [k, true])) as Perms, true, "producer");
+    expect(open(shoot, "projects", "shoots")).toBe("/projects/p1");
+    // Review alone opens a project's videos, not its page.
+    expect([open(shoot, "review", "shoots"), open(shoot, "review", "production"), open(task, "review")]).toEqual(["/production/calendar", null, "/work"]);
+    expect([open(event, "projects", "shoots"), open(event, "projects")]).toEqual(["/production/calendar", null]);
+    expect(pageFor(shoot, {} as Perms, false)).toBe("/projects/p1"); // the owner
   });
 });
 

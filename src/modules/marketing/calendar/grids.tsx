@@ -132,7 +132,7 @@ export function PostLine({ p }: { p: Row }) {
   );
 }
 function ItemLine({ x, opens }: { x: Item; opens: Opens }) {
-  return <a {...to(opens(x))} className="mcal-row other" style={{ "--c": colorVar(x.color) } as React.CSSProperties}><i /><span className="txt"><b>{x.title}</b><small>{[x.start ? clock(x.start) : "All day", x.kind === "event" ? x.source : x.kind === "date" ? x.ref.label : null].filter(Boolean).join(" · ")}</small></span><Icon name="chevron-right" size={16} className="chev" /></a>;
+  return <a {...to(opens(x))} className="mcal-row other" style={{ "--c": colorVar(x.color) } as React.CSSProperties}><i /><span className="txt"><b>{x.title}</b><small>{[x.start ? clock(x.start) : "All day", x.kind === "event" ? x.source : x.kind === "date" ? x.ref.label : null].filter(Boolean).join(" · ")}</small></span>{opens(x) && <Icon name="chevron-right" size={16} className="chev" />}</a>;
 }
 
 /** Agenda: each day with something on it, in a list. */

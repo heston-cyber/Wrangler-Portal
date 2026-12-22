@@ -495,6 +495,20 @@ describe("Marketing: Calendar (MK3)", () => {
     await expect(drop()).rejects.toThrow(/was deleted from Review/);
   });
 
+  test("Unscheduled says so when there are more than it shows", async () => {
+    const w = await world();
+    const id = await reel(w), { day } = soon();
+    await go(w.heston, id, "approved");
+    const more = (n: number) => w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...one } = (await ctx.db.get(id as Id<"posts">))!;
+      for (let i = 0; i < n; i++) await ctx.db.insert("posts", one);
+    });
+    await more(98);
+    expect(await range(w.heston, day, day)).toMatchObject({ waiting: { length: 99 }, moreWaiting: false });
+    await more(2);
+    expect(await range(w.heston, day, day)).toMatchObject({ waiting: { length: 100 }, moreWaiting: true });
+  });
+
   test("a posted post is on the day it went up, Central time, and the days asked for are kept to two months", async () => {
     const w = await world();
     const id = await reel(w, w.heston, { when: true });

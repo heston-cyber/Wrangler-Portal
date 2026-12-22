@@ -3,6 +3,7 @@
 import { PLATFORMS, PLATFORM_NAMES, type Platform, type Status } from "../../../../convex/lib/posts";
 import { addDays, addMonths, firstOfMonth, monthGrid, monthOf, startOfWeek, toHHMM, toMin } from "../../production/calendarModel";
 import { local } from "../../../../convex/lib/gcal";
+import { canOpen, type Perms } from "../../../lib/teamAccess";
 
 export type View = "month" | "week" | "agenda";
 export const isView = (v: unknown): v is View => v === "month" || v === "week" || v === "agenda";
@@ -77,6 +78,10 @@ export function whyNotThere(p: Pick<PostLike, "status">, to: { day: string; time
   const timed = p.status === "scheduled" && to.time;
   return timed && to.day === now.date && toMin(to.time!) <= now.min ? "That time has passed. Pick a later one." : null;
 }
+/** The time to put an unscheduled post at on a day: the one it already had, when that still fits, or `dropTime`'s. */
+export function timeOn(p: { time: string | null }, day: string, now: { date: string; min: number }): string | null {
+  return p.time && !whyNotThere({ status: "scheduled" }, { day, time: p.time }, now) ? p.time : dropTime(day, now);
+}
 export type To = { day: string; time: string | null; /** Dropped on the week's "No time" row. */ loose?: boolean };
 type When = { day: string | null; time: string | null };
 export type Plan = { no: string } | { stay: true } | { save: { day: string; time: string | null }; /** Where Undo puts it back. Null: it can't go back, that time has passed. */ undo: When | null };
@@ -84,8 +89,7 @@ export type Plan = { no: string } | { stay: true } | { save: { day: string; time
  *  that still fits; otherwise it only moves, and its status stays. */
 export function planDrop(p: Pick<PostLike, "status" | "day" | "time">, tray: boolean, to: To, now: { date: string; min: number }): Plan {
   if (to.loose && !tray && p.time) return { no: "It has a time. Drop it on an hour." };
-  const fits = (time: string | null) => !!time && !whyNotThere({ status: "scheduled" }, { day: to.day, time }, now);
-  const time = to.time ?? (tray ? (fits(p.time) ? p.time : dropTime(to.day, now)) : p.time);
+  const time = to.time ?? (tray ? timeOn(p, to.day, now) : p.time);
   const no = whyNotThere(tray ? { status: "scheduled" } : p, { day: to.day, time }, now);
   if (no) return { no };
   if (tray) return time ? { save: { day: to.day, time }, undo: { day: p.day, time: p.time } } : { no: "It's too late today. Pick another day." };
@@ -95,8 +99,10 @@ export function planDrop(p: Pick<PostLike, "status" | "day" | "time">, tray: boo
 }
 /** The phone month's day: the one picked, or a day of the month on screen. */
 export const dayIn = (picked: string, anchor: string, today: string) => (inMonth(picked, anchor) ? picked : inMonth(today, anchor) ? today : firstOfMonth(anchor));
-/** The first of these a person may open. */
-export const firstOpen = (to: (string | null | undefined)[], may: (path: string) => boolean) => to.find((x): x is string => !!x && may(x)) ?? null;
 /** Where something that isn't a post opens, best first. */
 export const itemPages = (x: { kind: string; ref: { projectId?: string } }) => [x.ref.projectId && x.kind !== "event" ? `/projects/${x.ref.projectId}` : null, x.kind === "task" ? "/work" : "/production/calendar"];
+/** The first of those this person may open, or null. A project's page needs Projects: Review on its own only opens the
+ *  videos in it, though the address counts as open to both. */
+export const pageFor = (x: Parameters<typeof itemPages>[0], perms: Perms, team: boolean, role?: string | null): string | null =>
+  itemPages(x).find((p): p is string => !!p && canOpen(p, perms, team, role) && (!team || perms.projects || !p.startsWith("/projects/"))) ?? null;
 export const platformWord = (p: Platform) => (p === "tiktok" ? "TikTok reminders" : PLATFORM_NAMES[p]);
