@@ -28,7 +28,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: infra/cloudflare
         run: npx --yes wrangler@4 deploy
-      - name: Deploy the forwarding (review. → app., bare domain → app.)
+      - name: Deploy the forwarding (review. → app.)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
