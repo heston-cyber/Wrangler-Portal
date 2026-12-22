@@ -128,10 +128,10 @@ describe("WP Notes (M1)", () => {
     expect(forVee).not.toContain(id); expect(forVee).not.toContain("Secret plan"); expect(forVee).not.toMatch(/note(Id)?"/);
     // A teammate with Projects but not Notes, or facing someone's private note, isn't told there's a note at all.
     const noNotes = await teamUser(w, "pj@x.example", ["projects"]), both = await teamUser(w, "both@x.example", ["projects", "notes"]);
-    expect((await noNotes.query(api.work.get, { taskId })).note).toBeNull();
-    expect((await both.query(api.work.get, { taskId })).note).toEqual({ _id: id, title: "Secret plan title" });
+    expect((await noNotes.query(api.work.get, { taskId })).fromNote).toBeNull();
+    expect((await both.query(api.work.get, { taskId })).fromNote).toEqual({ _id: id, title: "Secret plan title" });
     await w.heston.mutation(api.workNotes.update, { noteId: id, private: true });
-    expect((await both.query(api.work.get, { taskId })).note).toBeNull();
+    expect((await both.query(api.work.get, { taskId })).fromNote).toBeNull();
     // No other team read of the task names it either (lists, the project's page, the board).
     for (const [fn, args] of [[api.work.all, {}], [api.work.forProject, { projectId: w.p }], [api.boards.get, { projectId: w.p }], [api.boards.item, { taskId }], [api.boards.exportRows, { projectId: w.p }], [api.projectItems.forProject, { projectId: w.p }]] as const)
       expect(JSON.stringify(await both.query(fn, args))).not.toContain(id);
@@ -162,7 +162,7 @@ describe("WP Notes (M1)", () => {
       expect((await who.query(api.workNotes.linked, { projectId: w.p })).map((n: any) => n._id)).toEqual([team]);
       expect(await who.query(api.workNotes.linked, { clientId: w.harbor })).toEqual([]);
       expect(await who.query(api.workNotes.get, { noteId: id })).toBeNull();
-      expect((await who.query(api.work.get, { taskId })).note).toBeNull();
+      expect((await who.query(api.work.get, { taskId })).fromNote).toBeNull();
       // The same answer as a note that never was, so asking doesn't even show it exists.
       for (const [fn, args] of [[api.workNotes.save, { rev: 2, title: "x", body: doc(p("x")) }], [api.workNotes.update, { private: false }], [api.workNotes.makeTask, { text: "x" }], [api.workNotes.attachUrl, {}], [api.workNotes.detach, { fileId: String(file) }]] as const)
         await expect(who.mutation(fn, { noteId: id, ...args })).rejects.toThrow(/isn't here any more/);
@@ -199,7 +199,7 @@ describe("WP Notes (M1)", () => {
     expect(Object.keys(ACTIONS).filter((k) => k.startsWith("workNotes."))).toEqual([]);
     const id = await note(w.heston, "Owner only", "x");
     const taskId = await w.heston.mutation(api.workNotes.makeTask, { noteId: id, text: "Do it" });
-    expect((await w.heston.query(api.work.get, { taskId })).note).toMatchObject({ _id: id });
+    expect((await w.heston.query(api.work.get, { taskId })).fromNote).toMatchObject({ _id: id });
     const said = JSON.stringify(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "work.get", args: { taskId } } as never));
     expect(said).toContain("Do it");
     expect(said).not.toContain("Owner only"); expect(said).not.toContain(id);

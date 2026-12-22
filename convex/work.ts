@@ -166,7 +166,7 @@ export const get = query({
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
       ...(await row(ctx, t, subs)), notes: t.notes ?? "", checklist: t.checklist ?? [], parentId: t.parentId ?? null, subs: await Promise.all(subs.sort((a, b) => a.order - b.order).map((s) => row(ctx, s, []))),
-      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments, note: await noteOf(ctx, t),
+      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments, fromNote: await noteOf(ctx, t),
     };
   },
 });
