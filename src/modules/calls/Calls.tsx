@@ -143,7 +143,6 @@ export function BookingPage({ slug }: { slug: string }) {
   if (p === undefined) return shell(<SkeletonRows n={4} />);
   if (p === null) return shell(<EmptyState icon="lock" title="This link doesn't work." body="It may have been mistyped. Open it again from the email or the website." />);
   const biz = p.business.name;
-  if (p.state === "otherOwner") return shell(<EmptyState icon="lock" title="You're signed in as another business." body={`You can't book with ${biz} while you're signed in to your own business. Open this page in a private window.`} />);
   if (p.state === "closed") return shell(<EmptyState icon="calendar" title="Booking isn't open right now." body={`${biz} isn't taking calls through this page at the moment. Reply to the email that brought you here.`} />);
   if (bot) return shell(<EmptyState icon="check-circle" title="Thanks." body="We'll be in touch." />);
   const eyebrow = <span className="wp-eyebrow">Book a call · {biz}</span>;

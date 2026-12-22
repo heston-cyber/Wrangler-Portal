@@ -100,7 +100,7 @@ describe("Phase 5e · team members", () => {
     const mails: Sent[] = [];
     stub(mails);
     expect(await w.heston.mutation(api.team.invite, { email: "heston@wranglerproductions.com", role: "producer" })).toEqual({ error: "owner" });
-    expect(await w.heston.mutation(api.team.invite, { email: "maya@harbor.example", role: "producer" })).toEqual({ error: "otherLogin" }); // a client login
+    expect(await w.heston.mutation(api.team.invite, { email: "maya@harbor.example", role: "producer" })).toMatchObject({ ok: true }); // MT3: a client's login can be asked too; it answers the same as any address
     await expect(w.heston.mutation(api.team.invite, { email: "not an email", role: "producer" })).rejects.toThrow(/valid email/);
     const first = await w.heston.mutation(api.team.invite, { email: RILEY, role: "producer" });
     expect(await w.heston.mutation(api.team.invite, { email: RILEY, role: "editor" })).toMatchObject({ error: "pending", inviteId: first.inviteId });
@@ -108,7 +108,9 @@ describe("Phase 5e · team members", () => {
     const theirs = await w.boss.mutation(api.team.invite, { email: RILEY, role: "producer" });
     expect(theirs).toMatchObject({ ok: true });
     expect((await w.boss.query(api.team.page, {})).invites.map((i: { inviteId: string }) => i.inviteId)).toEqual([theirs.inviteId]);
-    expect((await w.heston.query(api.team.page, {})).invites.map((i: { inviteId: string }) => i.inviteId)).toEqual([first.inviteId]);
+    const mine = (await w.heston.query(api.team.page, {})).invites.map((i: { inviteId: string }) => i.inviteId);
+    expect(mine).toContain(first.inviteId);
+    expect(mine).not.toContain(theirs.inviteId);
     await expect(w.boss.mutation(api.team.cancelInvite, { inviteId: first.inviteId })).rejects.toThrow();
     await expect(w.boss.mutation(api.team.resendInvite, { inviteId: first.inviteId })).rejects.toThrow();
     // She joins Heston's team (the first invite); Other Films' invite is never accepted while she's on a team.

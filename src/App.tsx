@@ -20,7 +20,7 @@ import { ClientShootPage } from "./modules/projects/Shoots";
 import { ClientRequestPage } from "./modules/projects/Requests";
 import { ClientBriefPage } from "./modules/projects/Brief";
 import { ClientTestimonialPage } from "./modules/clients/Testimonials";
-import { ClientSidePrompt, SideFromLink } from "./shell/SideSwitch";
+import { ClientSidePrompt, InviteCards, UnderCover, usePlaceGate } from "./shell/Places";
 import ClientSettings from "./modules/clients/ClientSettings";
 import Home from "./modules/review/Home";
 import OwnerHome from "./modules/home/OwnerHome";
@@ -341,7 +341,11 @@ function LockedOut({ onSignOut, ended }: { onSignOut: () => void; ended?: boolea
 }
 
 function SignedIn() {
-  const me = useQuery(api.users.me);
+  const gate = usePlaceGate(useQuery(api.users.me)); // MT3: the business this tab is showing
+  return <>{gate.cover}<UnderCover moved={gate.moved}><SignedInPages me={gate.me} wait={gate.wait} /></UnderCover></>;
+}
+
+function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api.users.me>>; wait: boolean }) {
   useEffect(() => { setSentryUser(me ? String(me.id) : null); }, [me?.id]); // H3: the error reports carry the account id only
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
@@ -360,6 +364,7 @@ function SignedIn() {
   // Review H1: after five wrong PINs the session was ended on the server; this browser signs out too.
   if (me?.locked?.signedOut) return <LockedOut onSignOut={() => void signOut()} />;
   if (me && "ended" in me && me.ended) return <LockedOut ended onSignOut={() => void signOut()} />; // second review L1
+  if (wait && !me?.locked) return <Loading />; // MT3: which business first, then its pages
   if (me?.locked) return <Suspense fallback={<Loading />}><ReleaseSigning key={me.locked.releaseId} releaseId={me.locked.releaseId} /></Suspense>;
   // Phase 5b step 4 (D127): a call-sheet guest sees their call sheets and nothing else, whatever address they open.
   if (me && me.role === "guest") return <Suspense fallback={<Loading />}><GuestApp token={null} /></Suspense>;
@@ -369,20 +374,19 @@ function SignedIn() {
   // Phase 3c step 4: vendors get the vendor side (their bookings, briefings and invoices), nothing else.
   if (me && !me.allowed && me.role === "vendor") {
     // A client page's address (from a client email) on the vendor side: offer the switch.
-    if ((me.sides ?? []).includes("client") && /^\/(projects|requests|shoots|call-sheets|briefs|words|inbox|docs|payments|sub)(\/|$)/.test(path) && !new URLSearchParams(search).get("side")) return <ClientSidePrompt />;
-    return <><SideFromLink /><Suspense fallback={<Loading />}><VendorApp me={me} /></Suspense></>;
+    if ((me.sides ?? []).includes("client") && /^\/(projects|requests|shoots|call-sheets|briefs|words|inbox|docs|payments|sub)(\/|$)/.test(path)) return <ClientSidePrompt />;
+    return <Suspense fallback={<Loading />}><VendorApp me={me} /></Suspense>;
   }
   // Clients (C1): their own page, nothing of the owner's side.
   if (me && !me.allowed && me.role === "client") {
-    return (
-      <><SideFromLink /><ClientShell me={me} /></>
-    );
+    return <ClientShell me={me} />;
   }
   // Phase 5e: a team member works in the back office, with what their role allows.
   const team = !!me && me.role === "team" && !!me.team;
   if (!me || (!me.allowed && !team)) {
     return (
-      <SystemPage icon="lock" eyebrow="WranglerPortal" title="Not allowed." body="This account isn't on the list for this portal.">
+      <SystemPage eyebrow="WranglerPortal" title="No business here yet." body={<>{me?.email ? <>You're signed in as {me.email}, but this login isn't in any business now.</> : <>This login isn't in any business now.</>} When a business invites you, its email opens it here.</>}>
+        <InviteCards inCard />
         <Button style={{ alignSelf: "flex-start" }} onClick={() => void signOut()}>Sign out</Button>
       </SystemPage>
     );
@@ -560,8 +564,6 @@ function ShareForMember({ video, page }: { video: boolean; page: (inShell: boole
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null);
   if (me === undefined) return <Loading />;
   if (me && !me.allowed && me.role === "client") return <ClientShell me={me} overlay={video}>{page(true)}</ClientShell>;
-  // On the vendor side with a client side too: offer the switch rather than a sign-in or "not allowed" (review, Nov 2).
-  if (me && !me.allowed && me.role === "vendor" && (me.sides ?? []).includes("client")) return <ClientSidePrompt />;
   return <>{page(false)}</>;
 }
 

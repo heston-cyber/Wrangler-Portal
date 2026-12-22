@@ -12,6 +12,7 @@ import { belonging, grouped, recalling } from "./lib/together";
 import { isPlatformAdmin } from "./lib/owners";
 import { prefsByEmail } from "./emails";
 import { businessInScope, ensureMembership } from "./lib/business";
+import { joinsAtOnce, ownsHere } from "./lib/joining";
 import { inviteCap } from "./lib/rate";
 import type { Doc, Id } from "./_generated/dataModel";
 import { signedThumbUrl, signStillUrl } from "./lib/media";
@@ -29,24 +30,27 @@ export async function ensureInvite(ctx: MutationCtx, rawEmail: string, rawName?:
   const email = cleanEmail(rawEmail);
   if (!valid(email)) throw new ConvexError("Enter a valid email.");
   if (isPlatformAdmin(email)) throw new ConvexError("That's the platform admin's email, so it can't be invited as a client.");
-  const ownsOne = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt);
-  if (ownsOne) throw new ConvexError("That email is a business owner's login here, so it can't be invited as a client.");
+  const biz = businessInScope(ctx);
+  // MT3: only this business's own owner is refused. What else an address is used for on WranglerPortal is never said.
+  if (await ownsHere(ctx, email, biz)) throw new ConvexError("That's this business's owner, so it can't be invited as a client.");
   const name = rawName?.trim().replace(/\s+/g, " ").slice(0, 60) || undefined;
   const existing = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt);
   if (existing) {
     // Phase 7 (D134): an invite not yet accepted works 14 days from when it's sent again (Resend, a new share).
-    await ctx.db.patch(existing._id, { ...(name && name !== existing.name ? { name } : {}), ...(existing.acceptedAt ? {} : { expiresAt: Date.now() + INVITE_MS }) });
+    await ctx.db.patch(existing._id, { ...(name && name !== existing.name ? { name } : {}), ...(existing.acceptedAt ? {} : { expiresAt: Date.now() + INVITE_MS, declinedAt: undefined }) });
+    if (!existing.acceptedAt) await joinIfFree(ctx, biz, email); // sent again to a login that has since left everywhere else
     return { inviteId: existing._id, email, name: existing.name ?? name, already: true };
   }
   const inviteId = await ctx.db.insert("invites", { email, name, createdAt: Date.now(), expiresAt: Date.now() + INVITE_MS });
-  // Step 6: someone who already has an account (a client of another business) becomes a client of this one too.
-  const biz = businessInScope(ctx);
-  const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).unique();
-  // Phase 7b reviews (M1): not an owner (including one whose business invite is still waiting for its code): their business
-  // invite wins (Q4, Nov 18). A call-sheet guest still gets it, as Phase 5b designed: from then on the guest login gets
-  // nothing; if a business invite is accepted instead, acceptBusinessInvite switches it off.
-  if (biz && user && user.role !== "owner") await ensureMembership(ctx, biz, email, "client", user._id);
+  await joinIfFree(ctx, biz, email);
   return { inviteId, email, name, already: false };
+}
+/** MT3 (D3): someone who already has a login is asked first (it waits in their switcher); a login with nothing left
+ *  becomes a client of this business at once, as before. A call-sheet guest gets it too, as Phase 5b designed: from then
+ *  on the guest login gets nothing. */
+async function joinIfFree(ctx: MutationCtx, biz: Id<"businesses"> | null | undefined, email: string) {
+  const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).unique();
+  if (biz && user && (await joinsAtOnce(ctx, user))) await ensureMembership(ctx, biz, email, "client", user._id);
 }
 
 export const invite = mutation({
@@ -125,7 +129,7 @@ export const account = query({
 // Each person has a role ("Signs documents" or "Contact"). Portal access comes from their invite: not invited,
 // invited on a date, or active once they've made an account.
 
-type Access = { state: "none" } | { state: "invited"; at: number } | { state: "active"; since: number; lastSignInAt: number | null };
+type Access = { state: "none" } | { state: "invited"; at: number; declined?: boolean } | { state: "active"; since: number; lastSignInAt: number | null };
 
 export async function accessOf(ctx: Pick<QueryCtx, "db">, email: string): Promise<Access> {
   return await accessBy(ctx, (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt));
@@ -135,7 +139,7 @@ async function accessBy(ctx: Pick<QueryCtx, "db">, inv: Doc<"invites"> | undefin
   // Review (Oct 29): only this invite's own account; never another business's user found by email.
   const user = inv.userId ? await ctx.db.get(inv.userId) : null;
   if (inv.acceptedAt || user) return { state: "active", since: inv.acceptedAt ?? inv.createdAt, lastSignInAt: (user?.lastSignInAt as number | undefined) ?? null };
-  return { state: "invited", at: inv.createdAt };
+  return { state: "invited", at: inv.createdAt, ...(inv.declinedAt ? { declined: true } : {}) };
 }
 
 const roleArg = v.union(v.literal("signer"), v.literal("contact"));

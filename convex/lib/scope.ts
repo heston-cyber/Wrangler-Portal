@@ -7,7 +7,11 @@ export type Scope = {
   pin: Id<"businesses"> | null;           // anyone else: the first business they reach
   only: Id<"businesses"> | null;          // step 6: set once a share or link is resolved; then only its business
   isOwner: boolean;
+  client?: boolean;                       // MT3: signed in as a client: `members` is the one business they're in
+  clientOf?: Set<string>;                 // MT3: every business this person is a client of (for private links only)
+  place?: string;                         // MT3: the membership this call is for
   isTeam?: boolean;                       // Phase 5e: a team member: exactly `owner`'s business, like the owner (not an owner)
+  visit?: boolean;                        // MT3: here by a private link (lib/functions.ts visit): `only`'s business, as anyone with that link
   none?: boolean;                         // MT1: a job that acts for no business: it reaches none, ever (it never pins)
 };
 

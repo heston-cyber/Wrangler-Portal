@@ -3,9 +3,8 @@
 // people (Phase 1), so nothing is copied. Decisions: D27 (ledger in the portal, Sheet export), D53–D60, D56 (a website
 // lead's company and contact are made at its first estimate), D67 (Claude drafts wait for Confirm), D68 (existing clients
 // get no cards; the board starts with new leads and estimates).
-import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { expectedForProject } from "./lib/bookingRows";
 import { internal } from "./_generated/api";

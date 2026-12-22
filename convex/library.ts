@@ -3,9 +3,8 @@ import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { dropBoardOf } from "./lib/board";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, forBusiness, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { audit } from "./lib/audit";
-import { action } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
@@ -16,7 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
 import { bestCopy, downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
-import { accessToVideo, accessToVersion, shareArg, versionShown } from "./lib/viewer";
+import { accessToVideo, accessToVersion, shareArg, through, versionShown, type ShareRef } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
 import { mayMoveProject, moveProjectByName } from "./homes";
 import { nameKey, tidyName } from "./lib/names";
@@ -377,6 +376,7 @@ export const moveVideo = mutation({
 export const video = query({
   args: { videoId: v.id("videos"), share: shareArg },
   handler: async (ctx, { videoId, share }) => {
+    await through(ctx, share);
     const vid = await ctx.db.get(videoId);
     if (!vid) { await requireMe(ctx, "review"); return null; }
     const access = await accessToVideo(ctx, videoId, share);
@@ -810,9 +810,9 @@ export const versionsForStorage = internalQuery({
 /** May the caller download this version? Runs behind the business guard: the owner of its business, or a share that
  *  shows this version and allows downloads. Gives what the file is, never where it lives. */
 const qualityArg = v.optional(v.union(v.literal("original"), v.literal("1080p")));
-export const downloadCheck = query({
-  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg },
-  handler: async (ctx, { versionId, share, quality }) => {
+const downloadArgs = { versionId: v.id("versions"), share: shareArg, quality: qualityArg };
+async function mayDownload(ctx: QueryCtx, { versionId, share, quality }: { versionId: Id<"versions">; share?: ShareRef; quality?: "original" | "1080p" }) {
+    await through(ctx, share);
     const x = await ctx.db.get(versionId);
     const vid = x ? await ctx.db.get(x.videoId) : null;
     if (!x || !vid) throw new ConvexError("That file isn't available.");
@@ -827,7 +827,12 @@ export const downloadCheck = query({
       return { from: "hd" as const, ext: "mp4", name: downloadName(x, "mp4", { owner, title: vid.title }).replace(/\.mp4$/, "_1080p.mp4") };
     }
     return { from: d.from, ext: d.ext, name: downloadName(x, d.ext, { owner, title: vid.title }) };
-  },
+}
+export const downloadCheck = query({ args: downloadArgs, handler: mayDownload });
+/** MT3: the same check for downloadLink, which then acts for the cut's own business (the caller may be in another). */
+export const downloadGate = internalQuery({
+  args: downloadArgs,
+  handler: async (ctx, a) => ({ ...(await mayDownload(ctx, a)), businessId: (await ctx.db.get(a.versionId))?.businessId ?? null }),
 });
 
 /** Trusted: the link to a version's 1080p copy (only after downloadCheck said yes). */
@@ -865,8 +870,9 @@ export const downloadSource = internalQuery({
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
   args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()), note: v.optional(v.union(v.literal("later"), v.literal("original"))) },
-  handler: async (ctx, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
-    const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
+  handler: async (raw, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
+    const c: { from: string; ext: string; name: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.library.downloadGate, a);
+    const ctx = forBusiness(raw, c.businessId);
     const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
     let r: { url: string; name: string; fallback: boolean };
     if (c.from === "hd") {

@@ -4,8 +4,7 @@
 // Owner functions use requireMe; the database guard (lib/functions) keeps them to the owner's business.
 // Clients see a project only when one of their live share invites covers it (the same rule as Review), and the
 // final files only once the owner (or, in Part B, a paid final invoice) unlocks them, until the links expire.
-import { internalQuery, mutation, query } from "./lib/functions";
-import { action } from "./_generated/server";
+import { action, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

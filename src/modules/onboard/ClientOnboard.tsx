@@ -11,6 +11,7 @@ import { Button, Card, ListRow, SectionHead, StatusChip, TextArea, TextField, To
 import { errLine } from "../../ui/hold";
 import { Icon } from "../../ui/Icon";
 import { navigate, linkProps } from "../../lib/router";
+import { placeKey } from "../../lib/place";
 import { Frame } from "../payments/ClientInvoice";
 import { useBrand, type Brand } from "../../lib/brand";
 import wpLogo from "../../assets/d1/wp-logo.svg";
@@ -148,7 +149,7 @@ export function GettingStarted() {
   useEffect(() => { // a new client's first visit opens their onboarding (once per browser session)
     if (!st || opened.current || st.existing || st.step > 0 || Object.values(st.done).some(Boolean)) return;
     opened.current = true;
-    try { if (sessionStorage.getItem("wp.welcomeOpened")) return; sessionStorage.setItem("wp.welcomeOpened", "1"); } catch { /* ignore */ }
+    try { const k = placeKey("wp.welcomeOpened"); if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* ignore */ }
     navigate("/welcome");
   }, [st]);
   useEffect(() => { // D114: a client who was here before sees only the tour, once

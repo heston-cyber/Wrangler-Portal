@@ -71,8 +71,8 @@ function TeamList({ show }: { show: (m: string) => void }) {
         {!!page.invites.length && (
           <Card label="Pending invites" head={<SectionHead label="Pending invites" count={page.invites.length} />}>
             {page.invites.map((i) => (
-              <ListRow key={i.inviteId} lead={{ icon: "mail" }} title={i.email} meta={`${ROLE_NAMES[i.role as TeamRole]} · Sent ${dateText(i.sentAt)} · ${i.expired ? "Expired" : `Expires ${dateText(i.expiresAt)}`}`}
-                chip={<StatusChip tone="warning">Pending</StatusChip>}
+              <ListRow key={i.inviteId} lead={{ icon: "mail" }} title={i.email} meta={`${ROLE_NAMES[i.role as TeamRole]} · Sent ${dateText(i.sentAt)} · ${i.declined ? "Declined" : i.expired ? "Expired" : `Expires ${dateText(i.expiresAt)}`}`}
+                chip={<StatusChip tone={i.declined ? "neutral" : "warning"}>{i.declined ? "Declined" : "Pending"}</StatusChip>}
                 action={<span className="team-acts"><Button size="sm" variant="ghost" onClick={() => void doCancel(i.inviteId, i.email)}>Cancel</Button><Button size="sm" loading={busy === i.inviteId} onClick={() => void doResend(i.inviteId)}>Resend</Button></span>} />
             ))}
           </Card>
@@ -101,8 +101,7 @@ function InviteDialog({ onClose, show }: { onClose: () => void; show: (m: string
       const r = await invite({ email, role });
       if ("ok" in r) { show(`Invite sent to ${email.trim().toLowerCase()}.`); onClose(); return; }
       if (r.error === "already") setErr("They're already on your team.");
-      else if (r.error === "owner") setErr("That's an owner's email.");
-      else if (r.error === "otherLogin") setErr("This email already has a client or vendor login, or is on another team. Use a different email for their team login.");
+      else if (r.error === "owner") setErr("That's this business's owner.");
       else if (r.error === "pending") { setErr("They already have an invite waiting. Send it again?"); setPending(r.inviteId); }
     } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };

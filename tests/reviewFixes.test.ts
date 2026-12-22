@@ -103,15 +103,18 @@ test("finding 2: a new client account joins the business that invited it, not Wr
   const ms = await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", "puppet@evil.example")).collect()));
   expect(ms.map((m) => [m.role, m.businessId])).toEqual([["client", w.B]]);
 
-  // Someone who already has an account (a client of A) invited by B becomes a client of B too.
-  await client(w.t, "both@acme.example", [w.A]);
+  // Someone who already has an account (a client of A) invited by B becomes a client of B too, once they accept (MT3 D3).
+  const c = w.t.withIdentity({ subject: await client(w.t, "both@acme.example", [w.A]) });
   await boss.mutation(api.clients.invite, { email: "both@acme.example" });
+  expect(await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", "both@acme.example")).collect()).length)).toBe(1);
+  await c.mutation(api.switcher.accept, { invite: (await c.query(api.switcher.mine, {}))!.invites[0].id });
   const both = await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", "both@acme.example")).collect()));
   expect(both.map((m) => m.businessId).sort()).toEqual([w.A, w.B].sort());
 
-  // Another business's owner can't be invited as a client.
-  await expect(boss.mutation(api.clients.invite, { email: "heston@wranglerproductions.com" })).rejects.toThrow();
-  await expect(w.t.withIdentity({ subject: w.hestonSub }).mutation(api.clients.invite, { email: "boss@other.example" })).rejects.toThrow();
+  // A business's own owner can't be its client. Another business's owner can (MT3), and the answer says nothing about it.
+  await expect(boss.mutation(api.clients.invite, { email: "boss@other.example" })).rejects.toThrow(/this business's owner/);
+  expect(await w.t.withIdentity({ subject: w.hestonSub }).mutation(api.clients.invite, { email: "boss@other.example" })).toMatchObject({ already: false });
+  expect((await boss.query(api.users.me, {}))!.role).toBe("owner"); // still themselves, until they accept
 });
 
 test("finding 3: another business's contract never uses Wrangler's Stripe", async () => {
@@ -204,7 +207,9 @@ test("second review 2: Shared with me lists only shares from businesses that sti
   await boss.mutation(api.shares.addMember, { shareId: bsh.shareId, email: "both@acme.example" });
   const ash = await heston.mutation(api.shares.create, share({ kind: "project", projectId: w.a.p }, "invited"));
   await heston.mutation(api.shares.addMember, { shareId: ash.shareId, email: "both@acme.example" });
-  expect(JSON.stringify(await c.query(api.shares.mine, {}))).toContain("B PRIVATE CUT");
+  // MT3 (D2): one business at a time; they started in A.
+  expect(JSON.stringify(await c.query(api.shares.mine, {}))).toContain("A SECRET CUT");
+  expect(JSON.stringify(await c.query(api.shares.mine, {}))).not.toContain("B PRIVATE CUT");
   const inv = await w.t.run(async (ctx) => (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "both@acme.example")).collect()).find((i) => i.businessId === w.B)!._id);
   await boss.mutation(api.clients.revokeInvite, { inviteId: inv });
   const mine = JSON.stringify(await c.query(api.shares.mine, {}));

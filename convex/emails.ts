@@ -4,13 +4,14 @@
 //   ownerAlert   clients or guests left notes → one email to Heston per sitting, 10 minutes after the last note
 // Every client email carries an unsubscribe link for that kind; each email is logged by key so it goes out once.
 // Bodies name the video and its project only, never other clients; links carry the share token, never a key.
-import { isClientLogin } from "./lib/roles";
+import { clientHere } from "./lib/roles";
 import { asBusinessArg, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { requireSignedIn } from "./lib/access";
 import { httpAction, internalMutation as rawInternalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
+import { hasLogin } from "./lib/joining";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { frameTc } from "./lib/frames";
 import { randomToken } from "./lib/hash";
@@ -183,11 +184,12 @@ export const replyData = internalQuery({
     const n = await ctx.db.get(r.noteId);
     if (!n || n.visibility !== "shared" || !n.authorId) return null; // guests have no email; private notes have no client
     const author = await ctx.db.get(n.authorId);
-    if (!author?.email || (author.role !== "client" && !(author.role === "vendor" && await isClientLogin(ctx, author.email)))) return null;
+    if (!author?.email) return null;
     if (r.authorId && r.authorId === n.authorId) return null; // their own reply
     const ver = await ctx.db.get(n.versionId);
     const vid = ver ? await ctx.db.get(ver.videoId) : null;
     if (!ver || !vid) return null;
+    if (!(await clientHere(ctx, author, vid.businessId))) return null;
     const project = await ctx.db.get(vid.projectId);
     const share = n.shareId ? await ctx.db.get(n.shareId) : null;
     const fps = { num: ver.fpsNum ?? 24000, den: ver.fpsDen ?? 1001 };
@@ -353,7 +355,7 @@ export const setMine = mutation({
   args: { on: v.boolean() },
   handler: async (ctx, { on }) => {
     const me = await requireSignedIn(ctx);
-    // Review (Oct 29): a client of several businesses has one prefs row per business; the switch sets all of them.
+    // MT3 (D2): one row per business; the switch is for the business they're in now.
     const now = Date.now();
     const have = await myPrefRows(ctx, me.email);
     for (const biz of await clientBusinesses(ctx, me.email)) {
@@ -365,13 +367,12 @@ export const setMine = mutation({
   },
 });
 
-/** The businesses this person is a client of (a live invite), as ids. */
+/** The business this client is in now (MT3, D2: a client sees and sets one business at a time), as a list of one or none. */
 async function clientBusinesses(ctx: QueryCtx | MutationCtx, email: string) {
-  const out = new Set<string>();
-  for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && i.businessId) out.add(String(i.businessId));
-  return [...out];
+  const here = businessInScope(ctx);
+  return here && (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((i) => !i.revokedAt && i.businessId === here) ? [String(here)] : [];
 }
-/** This person's prefs rows in those businesses (MT1: a row of no business is nobody's). */
+/** This person's prefs row there (MT1: a row of no business is nobody's). */
 async function myPrefRows(ctx: QueryCtx | MutationCtx, email: string) {
   const mine = new Set(await clientBusinesses(ctx, email));
   return (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", email)).collect())
@@ -418,7 +419,7 @@ export const portalInviteData = internalQuery({
     const inv = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt);
     if (!inv) return null;
     const person = (await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((p) => !p.removedAt);
-    return { name: person?.name ?? inv.name ?? null, hasAccount: !!inv.acceptedAt, brand: await mailBrandOf(ctx, inv.businessId ?? null) };
+    return { name: person?.name ?? inv.name ?? null, hasAccount: !!inv.acceptedAt || (await hasLogin(ctx, email)), brand: await mailBrandOf(ctx, inv.businessId ?? null) };
   },
 });
 

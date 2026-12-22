@@ -2,7 +2,7 @@
 // Q2 (Heston, Nov 17): Face ID or the phone's passcode hands the phone back (a passkey on the owner's device). Adding one
 // needs the owner signed in and not handed over; unlocking needs this sign-in's own lock (handBack.ts). The checks run
 // here (Node) with @simplewebauthn/server; every read and write goes through handBack.ts with the caller's sign-in.
-import { action } from "./_generated/server";
+import { action } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";

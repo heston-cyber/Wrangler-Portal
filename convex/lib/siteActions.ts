@@ -932,6 +932,10 @@ export const AREAS: Record<Area, string> = {
 const argsJson = new Map<string, unknown>();
 /** The function's argument validator, as Convex exports it. */
 export function argsOf(name: string) {
-  if (!argsJson.has(name)) argsJson.set(name, JSON.parse(ACTIONS[name].fn.exportArgs()));
+  if (!argsJson.has(name)) {
+    const a = JSON.parse(ACTIONS[name].fn.exportArgs()) as { value?: Record<string, unknown> };
+    delete a.value?.place; // MT3: the website's own (lib/functions.ts placeArg); the connector acts for one business anyway
+    argsJson.set(name, a);
+  }
   return argsJson.get(name) as Parameters<typeof import("./siteGuard").argsProblem>[0];
 }

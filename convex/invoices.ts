@@ -3,9 +3,8 @@
 // (its connected account), gives it the business's next number (D52) and finalizes it. Stripe holds the money from
 // then on; the Connect webhook keeps this copy in step. The client's page, Pay and the email: invoicePay.ts.
 import { dropLinksOf } from "./lib/links";
-import { action } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { addressError, billingPostal, cleanAddress, cleanPhone } from "./lib/postal";
 import { internal } from "./_generated/api";

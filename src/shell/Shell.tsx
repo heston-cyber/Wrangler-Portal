@@ -11,11 +11,12 @@ import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
 import { useSignOutAsk } from "./SignOut";
-import { sideWord, useSideSwitch } from "./SideSwitch";
+import { InviteCards, PlaceItems, PlaceSwitch, useMove } from "./Places";
 import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { noteRecent } from "../lib/recent";
+import { placeKey } from "../lib/place";
 import { useUploads } from "../lib/uploads";
 import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
 import { useBrand, type Brand } from "../lib/brand";
@@ -498,7 +499,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
         )}
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
-        <div className="main" ref={mainEl}>{children}</div>
+        <div className="main" ref={mainEl}>{path === "/" && <InviteCards />}{children}</div>
         <TabBar items={nav.tabs} create={side === "owner" && bell} />
       </div>
       {search && <SearchPalette onClose={() => setSearch(false)} />}
@@ -571,7 +572,7 @@ function LastOpened({ recent, path }: { recent: Recent[]; path: string }) {
 // Dec 5 (D237): Recent, the last three menu pages you opened. Kept in this browser (nothing is sent anywhere).
 type RecentPage = { to: string; label: string };
 function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
-  const read = (): RecentPage[] => { try { const v = JSON.parse(localStorage.getItem("wp.recent") ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.to === "string" && typeof x.label === "string").slice(0, 3) : []; } catch { return []; } };
+  const read = (): RecentPage[] => { try { const v = JSON.parse(localStorage.getItem(placeKey("wp.recent")) ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.to === "string" && typeof x.label === "string").slice(0, 3) : []; } catch { return []; } };
   const [list, setList] = useState<RecentPage[]>(read);
   useEffect(() => {
     if (!on || path === "/") return;
@@ -585,7 +586,7 @@ function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] 
     const h = hit;
     setList((cur) => {
       const next = [h, ...cur.filter((x) => x.to !== h.to)].slice(0, 3);
-      try { localStorage.setItem("wp.recent", JSON.stringify(next)); } catch { /* private window */ }
+      try { localStorage.setItem(placeKey("wp.recent"), JSON.stringify(next)); } catch { /* private window */ }
       return next;
     });
   }, [path, items, on]);
@@ -625,7 +626,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
     if (!c) return;
     setFolds((cur) => (cur[c._id] === true && (!viaTree || cur[projectHere!] === true) ? cur : { ...cur, [c._id]: true, ...(viaTree ? { [projectHere!]: true } : {}) }));
   }, [path, viaTree, !!tree]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sideSwitch = useSideSwitch();
+  const placeMove = useMove(); // MT3: the account menu's "Switch to …"
   const recentPages = useRecentPages(items, path, side === "owner");
   const acctPerms = usePerms();
   // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
@@ -684,7 +685,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
           {drawer && <IconButton icon="close" label="Close menu" onClick={onClose} />}
         </span>
       </div>
-      {top}
+      {top ?? <PlaceSwitch />}
       <div className="scroll" ref={scrollEl}>
         <span className="wp-hl" aria-hidden /><span className="wp-hl" aria-hidden /><span className="wp-hl" aria-hidden />
         {recentPages.length > 0 && (
@@ -789,11 +790,12 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
           <MenuItem icon={<Icon name="more" size={20} />} onSelect={() => navigate("/settings")}>More settings</MenuItem>
         </> : <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>}
         {side === "owner" && <PlatformItem />}
-        {sideSwitch.other && <MenuItem icon={<Icon name="users" size={20} />} onSelect={() => void sideSwitch.go()}>Switch to the {sideWord(sideSwitch.other)}</MenuItem>}
+        <PlaceItems move={placeMove} />
         <MenuSep />
         <MenuItem icon={<Icon name="sign-out" size={20} />} onSelect={signOut}>Sign out</MenuItem>
       </Menu>
       {signOutDialog}
+      {placeMove.node}
     </nav>
   );
 }
@@ -1005,7 +1007,6 @@ export function HoldTab({ it, path, entries, title, tap, tapLabel, create }: {
 /** The More page on phones: what doesn't fit in the tab bar. */
 export function MorePage({ me, side }: { me: Me; side: Side }) {
   const [signOut, signOutDialog] = useSignOutAsk();
-  const sideSwitch = useSideSwitch();
   // Phones: Payments lives here (the tab bar has five places).
   const pay = useQuery(api.payments.settings, side === "owner" ? {} : "skip");
   const billed = useQuery(api.invoicePay.mine, side === "client" ? {} : "skip");
@@ -1033,7 +1034,6 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
       ...payRow,
       { to: "/messages", icon: "mail" as IconName, title: "Messages", sub: "Conversations about your projects" },
       { to: "/settings", icon: "settings", title: "Settings", sub: `${me.name ?? ""}${me.name ? " · " : ""}${me.email}` },
-      ...(sideSwitch.other ? [{ icon: "users" as IconName, title: `Switch to the ${sideWord(sideSwitch.other)}`, sub: "Same login, your work as a vendor", onClick: () => void sideSwitch.go() }] : []),
       { icon: "sign-out", title: "Sign out", onClick: signOut },
     ];
   return (
@@ -1041,6 +1041,7 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
       {signOutDialog}
       <TopBar><span className="here">More</span></TopBar>
       <div className="wp-page">
+        <div className="vp-phoneswitch"><PlaceSwitch /></div>
         <div className="wp-morelist glass">
           {rows.map((r, i) => (
             <div key={r.title} style={{ display: "contents" }}>

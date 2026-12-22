@@ -9,8 +9,8 @@
 //   archive  the signed copy and the trail as JSON into Dropbox › Apps/Wrangler Sign/<year>/ (convex/wsArchive.ts)
 // Plus the public check: sign.wranglerportal.com/verify hashes a PDF in the browser and asks here whether that hash is
 // a completed Wrangler Sign document (the file itself never leaves the person's computer).
-import { action, httpAction, type ActionCtx } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
+import { httpAction, type ActionCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { recordFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";

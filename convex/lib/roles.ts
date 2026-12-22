@@ -23,7 +23,11 @@ export function sideOf(role: string | undefined, ms: Array<{ role: string; revok
   return live.has(other) ? other : role;
 }
 
-/** True when this login is a client of some business, whichever side it's on right now. */
-export async function isClientLogin(ctx: QueryCtx | MutationCtx, email: string): Promise<boolean> {
-  return (await sidesOf(ctx, email)).includes("client");
+/** Did a client of this business write this (so a reply goes to them as its client)? MT3: by what they are in this
+ *  business, not by the login: the same person can be on this business's team, or its owner, and a client elsewhere. A
+ *  login with nothing here any more keeps the answer it always had. */
+export async function clientHere(ctx: QueryCtx | MutationCtx, user: { email?: string; role?: string }, businessId: string | undefined): Promise<boolean> {
+  const e = (user.email ?? "").trim().toLowerCase();
+  const here = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).filter((m) => !m.revokedAt && m.businessId === businessId);
+  return here.length ? here.some((m) => m.role === "client") : user.role === "client";
 }

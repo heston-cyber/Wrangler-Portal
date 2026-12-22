@@ -2,13 +2,13 @@
 // account (Stripe Connect, direct charges, Stripe collects its fees from the business and covers losses, the business
 // keeps its full Stripe Dashboard). The portal keeps a mirror of the account's state, refreshed from Stripe on return
 // from onboarding, on "Check again" and by the Connect webhook (account.updated).
-import { action, httpAction } from "./_generated/server";
+import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { requireMe, requireAll } from "./lib/access";
+import { requireMe, requireAll, ownerStep } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { SITE, siteHost } from "./lib/site";
 import { invoicePrefix } from "./lib/invoiceNumber";
@@ -53,6 +53,7 @@ export const settings = query({
 export const accountOf = internalQuery({
   args: {},
   handler: async (ctx) => {
+    await ownerStep(ctx);
     const b = await ctx.db.get(ownBusiness(ctx));
     return b ? { businessId: b._id, name: b.name, accountId: b.stripe?.accountId ?? null, status: b.stripe?.status ?? null } : null;
   },
@@ -126,6 +127,7 @@ export const refreshFor = internalAction({
 export const saveAccount = internalMutation({
   args: { businessId: v.id("businesses"), account: v.any(), started: v.optional(v.boolean()) },
   handler: async (ctx, { businessId, account, started }) => {
+    await ownerStep(ctx);
     const b = await ctx.db.get(businessId);
     if (!b) return "missing";
     const a = account as StripeResult;
@@ -193,6 +195,7 @@ export const noteDomain = internalMutation({
 export const reconnect = internalMutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => {
+    await ownerStep(ctx);
     const b = await ctx.db.get(businessId);
     if (b?.stripe?.status === "disconnected") await ctx.db.patch(businessId, { stripe: { ...b.stripe, status: "pending", disconnectedAt: undefined } });
   },

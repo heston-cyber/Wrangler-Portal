@@ -4,7 +4,7 @@
 // The signers' own email says who is copied. A copy link (/c/<token>) only reads: it never reaches the signing steps,
 // which take wsSignings tokens only (rule 9: signing is unchanged).
 import { fileLink } from "./lib/fileLinks";
-import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -117,7 +117,7 @@ export const markEmailed = internalMutation({
 
 async function byToken(ctx: QueryCtx | MutationCtx, token: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-  return ctx.db.query("wsCopies").withIndex("by_token", (q) => q.eq("token", token)).unique();
+  return visit(ctx, (db) => db.query("wsCopies").withIndex("by_token", (q) => q.eq("token", token)).unique());
 }
 
 export const page = query({

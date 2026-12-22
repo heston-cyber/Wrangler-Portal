@@ -28,7 +28,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { PAY_METHODS, accountIn, looksLikeAccount, bookingState, daysIn, expectedCents, todayCentral, type BookingState } from "./lib/bookings";
 import { label, paidAmount, paidDay } from "./lib/bookingRows";
 import { prefRow, setSwitch, viewFor } from "./lib/notifyPrefs";
-import { sideOf } from "./lib/roles";
+import { placeOf } from "./lib/place";
 import { markOpened, readerView, sentToVendor } from "./callSheets";
 import { applyTick } from "./shotLists";
 import { shotBlocks } from "./lib/shotList";
@@ -44,15 +44,18 @@ async function myBusinesses(ctx: Ctx) {
   const user = await ctx.db.get(userId);
   const email = (user?.email ?? "").toLowerCase();
   if (!user || !email) throw new ConvexError("Not allowed.");
-  const all = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
-  if (all.some((m) => m.role === "owner" && !m.revokedAt) || sideOf(user.role, all) !== "vendor") throw new ConvexError("Not allowed."); // Nov 2: the side it's on
-  const ms = all.filter((m) => m.role === "vendor" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
-  return { user, email, ids: [...new Set(ms.map((m) => m.businessId))] };
+  if (user.role === "guest" || user.role === "admin") throw new ConvexError("Not allowed.");
+  const { places, place } = await placeOf(ctx, user);
+  // MT3: only while this device is in one of their vendor businesses (lib/place.ts). That one comes first and is the one a
+  // call works for unless it names another they also work for (the apps' "Working for" choice names it on every call).
+  if (place ? place.role !== "vendor" : user.role !== "vendor") throw new ConvexError("Not allowed.");
+  const ms = places.filter((m) => m.role === "vendor");
+  return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place ? [place] : []), ...ms].map((m) => m.businessId))] };
 }
 
 /** Phase 7 step 4: the businesses this vendor login works for, oldest first (their first business is where they made
  *  their login and profile; D94). Refuses anyone who isn't a vendor login, like every call here. */
-export async function vendorBusinessIds(ctx: Ctx) { return (await myBusinesses(ctx)).ids; }
+export async function vendorBusinessIds(ctx: Ctx) { return (await myBusinesses(ctx)).oldest; }
 
 /** Acts for one of the vendor's businesses: focuses the call on it and returns their vendor record there. */
 export async function asVendor(ctx: Ctx, businessId?: Id<"businesses"> | null) {
@@ -137,14 +140,15 @@ export const businesses = query({
 });
 
 /** The switcher's "{n} new": offers to answer and briefings to read, for one business. */
+/** What's waiting for a vendor in one business: bookings to answer and briefings to read. */
+export async function waitingForVendor(ctx: Ctx, vendorId: Id<"vendors">) {
+  const offered = (await myBookings(ctx, vendorId)).filter((x) => x.status === "offered").length;
+  const toRead = (await myBriefings(ctx, vendorId)).filter((b) => !b.readAt).length;
+  return { offered, toRead, total: offered + toRead };
+}
 export const counts = query({
   args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const { vendor } = await asVendor(ctx, businessId);
-    const offered = (await myBookings(ctx, vendor._id)).filter((x) => x.status === "offered").length;
-    const toRead = (await myBriefings(ctx, vendor._id)).filter((b) => !b.readAt).length;
-    return { offered, toRead, total: offered + toRead };
-  },
+  handler: async (ctx, { businessId }) => waitingForVendor(ctx, (await asVendor(ctx, businessId)).vendor._id),
 });
 
 // ---------- Home (733:3100) ----------

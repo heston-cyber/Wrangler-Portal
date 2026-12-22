@@ -2,6 +2,7 @@
 // opened lately in that section, to pick up where he left off. Like the iPhone's (apps mobile/src/lib/recent.ts), kept in
 // this browser only, never sent anywhere. The page's name is the top bar's last crumb.
 import { useEffect, useState } from "react";
+import { placeKey } from "./place";
 
 export type SectionKey = "projects" | "creative" | "prepro" | "shoots" | "review" | "delivery" | "clients" | "sales" | "finances" | "marketing";
 export type RecentItem = { path: string; label: string; at: number; section?: SectionKey };
@@ -47,7 +48,7 @@ const MAX = 40;
 const subs = new Set<(r: RecentItem[]) => void>();
 function read(): RecentItem[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(placeKey(KEY)) ?? "[]");
     return Array.isArray(v) ? v.filter((r) => r && typeof r.path === "string" && typeof r.label === "string" && typeof r.at === "number").slice(0, MAX) : [];
   } catch { return []; }
 }
@@ -63,13 +64,13 @@ export function noteRecent(path: string, label: string) {
   const cur = all();
   if (cur[0]?.path === path && cur[0].label === name) return;
   list = pushRecent(cur, { path, label: name, at: Date.now(), section }, MAX);
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* private window */ }
+  try { localStorage.setItem(placeKey(KEY), JSON.stringify(list)); } catch { /* private window */ }
   subs.forEach((f) => f(list!));
 }
 
 export function clearRecent() {
   list = [];
-  try { localStorage.removeItem(KEY); } catch { /* private window */ }
+  try { for (const k of Object.keys(localStorage)) if (k === KEY || k.startsWith(`${KEY}.`)) localStorage.removeItem(k); } catch { /* private window */ }
   subs.forEach((f) => f([]));
 }
 

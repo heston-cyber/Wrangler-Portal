@@ -76,7 +76,7 @@ test("Clients: how many documents each one's people have to sign, and who has an
   for (const r of rows) expect([r._id, r.toSign, r.active]).toEqual([r._id, toSign(r._id), active(r._id)]);
 });
 
-test("a client of two businesses has both businesses' tasks on their Tasks page", async () => {
+test("MT3 D2: a client of two businesses sees one business's tasks at a time on their Tasks page", async () => {
   const both = bigWorld(busySeed(), home, 3, () => 6, mixed, samePerson), two = both.db, userId = String(w.ids.clientSub).split("|")[0], email = two.docs.get(userId)!.email as string;
   two.put("memberships", { _id: "two;memberships", _creationTime: 2, businessId: both.ids[1], email, userId, role: "client", createdAt: 2 });
   both.ids.forEach((b, k) => {
@@ -89,7 +89,7 @@ test("a client of two businesses has both businesses' tasks on their Tasks page"
     put("shareMembers", { shareId: `forboth${k};shares`, email, addedAt: 0 });
   });
   const seen = ((await caller(two, w.ids.clientSub).run("work:forClient")) as Row[]).map((t) => t.title).filter((t) => t.startsWith("From "));
-  expect(seen).toEqual(["From 0", "From 1"]); // never the third business's
+  expect(seen).toEqual(["From 0"]); // the one they started with; never the other's, or the third business's
 });
 
 test("links signed with two keys at once each keep their own, and a key that failed is tried again", async () => {

@@ -40,9 +40,14 @@ describe("one login, client and vendor", () => {
     // The invite tells her to sign in with the login she has, and lands on the vendor side.
     const invite = mails.find((m) => m.to === MAYA)!;
     expect(invite.text).toContain(`?invited=${MAYA}&side=vendor`);
-    expect(invite.text).toContain(`Sign in with your WranglerPortal login (${MAYA}); your vendor side is added to it.`); // Phase 7 email 37
-    // Her existing login got Wrangler on its vendor side straight away.
-    expect(await w.maya.query(api.users.me, {})).toMatchObject({ role: "client", sides: ["client", "vendor"] });
+    expect(invite.text).toContain(`Sign in with your WranglerPortal login (${MAYA}) and press Accept; your vendor side is added to it.`); // Phase 7 email 37
+    // MT3 (D3): she has a login, so nothing is added until she accepts; then this device is on the vendor side.
+    expect(await w.maya.query(api.users.me, {})).toMatchObject({ role: "client", sides: ["client"] });
+    const waiting = (await w.maya.query(api.switcher.mine, {})).invites;
+    expect(waiting).toMatchObject([{ kind: "vendor", name: "Wrangler Productions", role: "Vendor" }]);
+    expect(await w.maya.mutation(api.switcher.accept, { invite: waiting[0].id })).toMatchObject({ kind: "vendor" });
+    expect(await w.maya.query(api.users.me, {})).toMatchObject({ role: "vendor", sides: ["client", "vendor"] });
+    await w.maya.mutation(api.users.switchSide, { side: "client" });
     const bookingId = await w.heston.mutation(api.bookings.create, { vendorId, projectId: w.p, role: "Shooter", start: "2030-11-06", end: "2030-11-06", cents: 50_000, unit: "day" }) as Id<"vendorBookings">;
 
     // On the client side: her projects; the vendor side is refused.
@@ -58,7 +63,7 @@ describe("one login, client and vendor", () => {
     await expect(w.maya.query(api.inbox.mine, {})).rejects.toThrow(/Not allowed/);
     // And back.
     await w.maya.mutation(api.users.switchSide, { side: "client" });
-    expect(await role(w, MAYA)).toBe("client");
+    expect((await w.maya.query(api.users.me, {})).role).toBe("client");
     await w.maya.query(api.inbox.mine, {});
     await expect(w.maya.query(api.vendorPortal.bookings, {})).rejects.toThrow(/Not allowed/);
   });
@@ -70,7 +75,7 @@ describe("one login, client and vendor", () => {
     await expect(w.heston.mutation(api.users.switchSide, { side: "client" })).rejects.toThrow(/Not allowed/);
     await expect(w.boss.mutation(api.users.switchSide, { side: "vendor" })).rejects.toThrow(/Not allowed/);
     const vendorId = await w.heston.mutation(api.vendors.add, { name: "Maya Brooks", email: MAYA, roles: ["Shooter"], rates: [], invite: true }) as Id<"vendors">;
-    await w.maya.mutation(api.users.switchSide, { side: "vendor" });
+    await w.maya.mutation(api.switcher.accept, { invite: vendorId });
     // On the vendor side when Heston takes her off his list: she isn't stranded there; she's back on her client side.
     expect(await w.maya.query(api.invoicePay.mine, {})).toEqual([]); // no client billing on the vendor side
     await w.heston.mutation(api.vendors.archive, { vendorId, archived: true });
