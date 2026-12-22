@@ -31,7 +31,13 @@ export function safeHref(x: unknown): string | null {
   return u.protocol === "https:" || u.protocol === "http:" || u.protocol === "mailto:" ? x : null;
 }
 
-const str = (x: unknown, n: number) => (typeof x === "string" ? x.slice(0, n) : "");
+/** The first n characters, never half an emoji: a string cut inside one isn't valid text, and the database refuses it. */
+export const whole = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+const str = (x: unknown, n: number) => (typeof x === "string" ? whole(x, n) : "");
+// Files that can run when they're opened from their link: web pages, scripts, SVG (as Messages refuses them, messages.ts).
+const ACTIVE_TYPE = /^(text\/html|application\/xhtml|image\/svg|text\/xml|application\/xml|text\/javascript|application\/(x-)?javascript|application\/ecmascript|text\/xsl|[a-z]+\/[^;]*\+xml)/i;
+const ACTIVE_NAME = /\.(html?|xhtml|svgz?|xml|xsl|xslt|js|mjs)$/i;
+export const canRun = (type: string, name: string) => ACTIVE_TYPE.test(type) || ACTIVE_NAME.test(name.trim());
 
 /** The body as it's kept, its plain words, and the pictures it shows. `files` are the note's own file ids: a picture of
  *  anything else is dropped. */
@@ -87,13 +93,16 @@ export function cleanBody(raw: string, files: Set<string>): { body: string; text
   if (!out) throw new ConvexError("That note can't be saved.");
   const body = JSON.stringify(out);
   if (new TextEncoder().encode(body).length > MAX_NOTE_BYTES) throw new ConvexError("That note is too long. Split it into two.");
-  return { body, text: words.join("").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim(), images };
+  return { body, text: plain(words.join("")), images };
 }
 
+/** One line for each line that has words. Line by line, so a long run of spaces costs no more than its length. */
+const plain = (t: string) => whole(t, t.length).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+
 /** The line under a note's name in the list. */
-export const snippetOf = (text: string) => text.replace(/\s+/g, " ").slice(0, 160);
+export const snippetOf = (text: string) => whole(text.slice(0, 1000).replace(/\s+/g, " "), 160);
 /** A folder's or tag's name, tidied (a tag loses its #). */
-export const tidyName = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
+export const tidyName = (s: string, n: number) => whole(s.replace(/\s+/g, " ").trim(), n);
 export function cleanTags(tags: string[]): string[] {
   const out: string[] = [];
   for (const t of tags) { const x = tidyName(t.replace(/^#+/, ""), 40); if (x && !out.some((y) => y.toLowerCase() === x.toLowerCase())) out.push(x); }

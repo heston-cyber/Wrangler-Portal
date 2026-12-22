@@ -306,7 +306,7 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
   const q = table === "emailLog"
     ? ctx.db.query("emailLog").withIndex("by_at", (x) => x.lte("at", at))
     : ctx.db.query(table as "notes");
-  const r = await (q as unknown as { paginate: (o: { cursor: string | null; numItems: number }) => Promise<{ page: unknown[]; continueCursor: string; isDone: boolean }> }).paginate({ cursor: d.cursor, numItems: PAGE });
+  const r = await (q as unknown as { paginate: (o: { cursor: string | null; numItems: number }) => Promise<{ page: unknown[]; continueCursor: string; isDone: boolean }> }).paginate({ cursor: d.cursor, numItems: table === "workNotes" ? 10 : PAGE }); // a private note goes with its words, which can be long
   let n = 0;
   const former = (row: Record<string, unknown>) => labelIn(d, row.businessId);
   for (const raw of r.page) {

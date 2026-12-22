@@ -9,7 +9,8 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, MenuItem, useMenuClose } from "../../ui/kit";
 import { linkProps } from "../../lib/router";
-import { linkFrom } from "../../lib/noteList";
+import { linkFrom, mayLink } from "../../lib/noteList";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 
 export type NoteTask = { _id: string; title: string; done: boolean };
 type Shared = {
@@ -26,7 +27,7 @@ function Picture({ node, selected }: NodeViewProps) {
   const url = pictures.get(String(node.attrs.fileId ?? ""));
   return (
     <NodeViewWrapper className={`nt-pic${selected ? " on" : ""}`} data-drag-handle>
-      {url ? <img src={url} alt={String(node.attrs.alt ?? "")} draggable={false} /> : <span className="gone"><Icon name="image" size={16} />{url === undefined ? "Loading the picture…" : "This picture isn't here any more."}</span>}
+      {url ? <img src={url} alt={String(node.attrs.alt ?? "")} draggable={false} /> : <span className="gone"><Icon name="image" size={16} />{url === undefined ? "This picture is in another note. Add it here from its file." : "This picture isn't here any more."}</span>}
     </NodeViewWrapper>
   );
 }
@@ -79,7 +80,7 @@ const NoteTaskItem = TaskItem.extend({
 const extensions = () => [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] }, code: false, codeBlock: false,
-    link: { openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: "https", protocols: ["mailto"], isAllowedUri: (url) => !!linkFrom(url ?? ""), HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } },
+    link: { openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: "https", protocols: ["mailto"], isAllowedUri: (url) => mayLink(url ?? ""), HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } },
   }),
   TaskList, NoteTaskItem, NoteImage,
 ];
@@ -106,7 +107,9 @@ export function NoteEditor({ body, onReady, onChange, onFiles, pictures, tasks, 
         take(f); return true;
       },
       // Ctrl or Command and a click opens a link; a plain click puts the cursor in it.
-      handleClick: (_v, _p, e) => { const a = (e.target as HTMLElement).closest?.("a[href]"); if (!a || !(e.metaKey || e.ctrlKey)) return false; window.open((a as HTMLAnchorElement).href, "_blank", "noopener,noreferrer"); return true; },
+      handleClick: (_v, _p, e) => { const a = (e.target as HTMLElement).closest?.("a[href]"); if (!a || !(e.metaKey || e.ctrlKey)) return false; const to = linkFrom(a.getAttribute("href") ?? ""); if (to) window.open(to, "_blank", "noopener,noreferrer"); return true; },
+      // A pasted link without its start ("www.…") is made whole; one that can't be a link leaves its words.
+      transformPastedHTML: (html) => { const d = new DOMParser().parseFromString(html, "text/html"); for (const a of d.querySelectorAll("a[href]")) { const to = linkFrom(a.getAttribute("href") ?? ""); if (to) a.setAttribute("href", to); else a.removeAttribute("href"); } return d.body.innerHTML; },
     },
     onUpdate: ({ editor: e }) => change.current(e),
   });
@@ -121,6 +124,13 @@ export function NoteEditor({ body, onReady, onChange, onFiles, pictures, tasks, 
       <EditorContent editor={editor} className="nt-body" />
     </NoteShared.Provider>
   );
+}
+/** Puts someone else's version of the words in the editor, keeping the cursor about where it was. It starts a new undo
+ *  history: undo must never bring back (and save) what was here before their change. */
+export function swapWords(e: Editor, body: string) {
+  const doc = e.schema.nodeFromJSON(JSON.parse(body)), at = Math.min(e.state.selection.from, doc.content.size);
+  e.view.updateState(EditorState.create({ doc, plugins: e.state.plugins, selection: TextSelection.near(doc.resolve(at)) }));
+  e.view.dispatch(e.state.tr.setMeta("addToHistory", false)); // the toolbar listens for these
 }
 /** The kinds a browser can show in the words (convex/workNotes.ts takes the same ones). Any other picture is a file. */
 const isPicture = (f: File) => /^image\/(png|jpeg|gif|webp|avif)$/.test(f.type);

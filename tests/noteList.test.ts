@@ -1,7 +1,7 @@
 // WP Notes (M1): the Notes page's list and links, and that the editor and the server agree on what a note may hold.
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
-import { changedAt, inView, linkFrom, sections, uniqueNames, type NoteRow } from "../src/lib/noteList";
+import { changedAt, inView, linkFrom, mayLink, sections, uniqueNames, type NoteRow } from "../src/lib/noteList";
 import { cleanBody, safeHref } from "../convex/lib/noteBody";
 import { pathNeeds } from "../src/lib/teamAccess";
 
@@ -38,7 +38,10 @@ describe("links", () => {
     expect(linkFrom("http://a.com")).toBe("http://a.com");
     expect(linkFrom("maya@harbor.example")).toBe("mailto:maya@harbor.example");
     expect(linkFrom("a.com:8080/x")).toBe("https://a.com:8080/x");
-    for (const bad of ["", "hello", "two words.com", "javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,x", "file:///etc/passwd", "vbscript:x"]) expect(linkFrom(bad), bad).toBeNull();
+    for (const bad of ["", "hello", "two words.com", "javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,x", "file:///etc/passwd", "vbscript:x", "https://you@evil.com"]) expect(linkFrom(bad), bad).toBeNull();
+    // The editor asks this of whatever is pasted: nothing gets by on looking like an address further in.
+    for (const bad of ['javascript:1,alert(1),"@a.b/"', "javascript:alert(1)//a.com", " javascript:x", "data:text/html,a.com", "hello"]) expect(mayLink(bad), bad).toBe(false);
+    for (const ok of ["www.foo.com/x", "a.com:8080", "https://a.com", "maya@harbor.example"]) expect(mayLink(ok), ok).toBe(true);
   });
   test("NL6 every link the page makes is one the server keeps", () => {
     for (const t of ["wranglerportal.com", "maya@harbor.example", "http://a.com"]) expect(safeHref(linkFrom(t))).toBe(linkFrom(t));

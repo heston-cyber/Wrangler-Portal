@@ -2079,7 +2079,9 @@ export default defineSchema({
     editedBy: v.optional(v.string()), editedById: v.optional(v.id("users")), // who last saved it, when that wasn't its author
     createdAt: v.number(), updatedAt: v.number(),
   }).index("by_team", ["businessId", "private", "updatedAt"]).index("by_author", ["businessId", "private", "authorId", "updatedAt"])
-    .index("by_client", ["clientId", "private", "authorId"]).index("by_project", ["projectId", "private", "authorId"]),
+    // A client's or project's notes, last changed first: the team's, and one person's own.
+    .index("by_client", ["clientId", "private", "updatedAt"]).index("by_client_author", ["clientId", "private", "authorId", "updatedAt"])
+    .index("by_project", ["projectId", "private", "updatedAt"]).index("by_project_author", ["projectId", "private", "authorId", "updatedAt"]),
   // Its words: the editor's JSON (cleaned, lib/noteBody.ts) and a plain copy (with the name) for search. authorId and
   // private are the note's own, kept here so the search itself can ask for only what the reader may see.
   workNoteBodies: defineTable({

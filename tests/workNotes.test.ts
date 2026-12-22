@@ -8,7 +8,7 @@ import { world as base } from "./payHarness";
 import { PERMS, SUGGESTED, LOCKED_OFF, type Perm } from "../convex/lib/perms";
 import { ACTIONS } from "../convex/lib/siteActions";
 import { asUser } from "../convex/lib/siteGuard";
-import { cleanBody, safeHref } from "../convex/lib/noteBody";
+import { cleanBody, cleanTags, safeHref, snippetOf, tidyName, whole } from "../convex/lib/noteBody";
 import { canOpen } from "../src/lib/teamAccess";
 
 const api = anyApi;
@@ -235,8 +235,8 @@ describe("WP Notes (M1)", () => {
     await w.t.run(async (ctx) => { await ctx.db.insert("fileOwners", { storageId: theirs, businessId: w.B, purpose: "note", at: 0 }); });
     await expect(w.heston.mutation(api.workNotes.attach, { noteId: id, storageId: theirs, name: "x.png", inline: true })).rejects.toThrow(/isn't one of yours/);
     expect(await alive(w, theirs)).toBe(true);
-    const html = await upload(w, "text/html"), svg = await upload(w, "image/svg+xml");
-    for (const f of [html, svg]) { expect(await w.heston.mutation(api.workNotes.attach, { noteId: id, storageId: f, name: "x", inline: true })).toMatchObject({ error: expect.stringMatching(/isn't a picture/) }); expect(await alive(w, f)).toBe(false); }
+    const pdf = await upload(w, "application/pdf"), heic = await upload(w, "image/heic");
+    for (const f of [pdf, heic]) { expect(await w.heston.mutation(api.workNotes.attach, { noteId: id, storageId: f, name: "x", inline: true })).toMatchObject({ error: expect.stringMatching(/isn't a picture/) }); expect(await alive(w, f)).toBe(false); }
   });
 
   test("M1-T1b a picture in the words keeps its file for a day after it's taken out, then it's deleted; files come off by hand", async () => {
@@ -286,5 +286,92 @@ describe("WP Notes (M1)", () => {
     expect(await alive(w, f)).toBe(false); expect(await alive(w, g)).toBe(true);
     // Nobody can lock it away: with its author gone, it stays the team's.
     await expect(w.heston.mutation(api.workNotes.update, { noteId: team, private: true })).rejects.toThrow(/Only the person who wrote it/);
+  });
+
+  // ---- what the independent review found (Dec 22) ----
+  test("M1-R1 a private note's id in some other text never brings out its name, on the Confirm page or in Activity", async () => {
+    const w = await world();
+    const pat = await teamUser(w, "pat@wranglerproductions.com", ["notes", "projects"]);
+    const id = await note(pat, "Raise talk: asking for 90k", "x");
+    const taskId = await w.heston.mutation(api.work.create, { title: "Plain task" });
+    const payload = JSON.stringify({ args: { taskId, title: id, audience: "client" }, outbound: [] });
+    const r = await w.t.mutation(internal.confirm.request, { asBusiness: w.A, kind: "site", targetId: "work.update|abc", said: "yes go ahead", payload } as never);
+    const kept = await w.t.run(async (ctx) => [await ctx.db.query("pendingActions").collect(), await ctx.db.query("auditLog").collect()]);
+    expect(JSON.stringify([r, kept])).toContain("Plain task");
+    expect(JSON.stringify([r, kept])).not.toContain("Raise talk");
+  });
+
+  test("M1-R2 nothing kept is ever cut inside an emoji", async () => {
+    const whole1 = (s: string) => (s as unknown as { isWellFormed(): boolean }).isWellFormed();
+    expect(snippetOf(`${"a".repeat(159)}🎬 more`)).toBe("a".repeat(159));
+    expect(whole("ab🎬", 4)).toBe("ab🎬"); expect(whole("ab🎬", 3)).toBe("ab"); expect(whole("a\uDC00b\uD83D", 9)).toBe("ab");
+    for (const n of [159, 160, 161]) expect(whole1(snippetOf(`${"a".repeat(n)}🎬🎬`))).toBe(true);
+    expect(whole1(tidyName(`${"a".repeat(199)}🎬`, 200))).toBe(true); expect(whole1(cleanTags([`${"a".repeat(39)}🎬`])[0]!)).toBe(true);
+    const w = await world(), id = await w.heston.mutation(api.workNotes.create, {});
+    await w.heston.mutation(api.workNotes.save, { noteId: id, rev: 1, title: `${"t".repeat(199)}🎬`, body: doc(p(`${"a".repeat(159)}🎬`)) });
+    const n = await w.heston.query(api.workNotes.get, { noteId: id });
+    expect(whole1(n.title) && whole1(n.snippet)).toBe(true); expect(n.body).toContain("🎬");
+  });
+
+  test("M1-R3 a copy is made with its words in one step; words that can't be kept leave no empty note", async () => {
+    const w = await world();
+    const id = await w.heston.mutation(api.workNotes.create, { title: "Mine (my version)", body: doc(p("kept words")) });
+    expect(await w.heston.query(api.workNotes.get, { noteId: id })).toMatchObject({ private: true, snippet: "kept words", rev: 1 });
+    expect((await w.heston.query(api.workNotes.search, { text: "kept" })).length).toBe(1);
+    await expect(w.heston.mutation(api.workNotes.create, { title: "Big", body: doc(p("x".repeat(450_000))) })).rejects.toThrow(/too long/);
+    expect(await titles(w.heston)).toEqual(["Mine (my version)"]);
+  });
+
+  test("M1-R4 a picture taken out goes a day later by itself; one put back stays; web pages and SVG aren't taken", async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    try {
+      const w = await world(), id = await w.heston.mutation(api.workNotes.create, {});
+      const f = await upload(w), pic = doc({ type: "noteImage", attrs: { fileId: String(f), alt: "" } });
+      await w.heston.mutation(api.workNotes.attach, { noteId: id, storageId: f, name: "a.png", inline: true });
+      await w.heston.mutation(api.workNotes.save, { noteId: id, rev: 1, title: "", body: pic });
+      await w.heston.mutation(api.workNotes.save, { noteId: id, rev: 2, title: "", body: doc(p("out")) });
+      const job = await w.t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => /dropGone/.test(j.name)));
+      expect(job.length).toBe(1);
+      const drop = () => w.t.mutation(internal.workNotes.dropGone, { asBusiness: w.A, noteId: id, fileId: String(f) } as never);
+      await drop(); expect(await alive(w, f)).toBe(true); // too soon
+      await w.heston.mutation(api.workNotes.save, { noteId: id, rev: 3, title: "", body: pic });
+      vi.setSystemTime(Date.now() + 2 * 86_400_000);
+      await drop(); expect(await alive(w, f)).toBe(true); // put back
+      await w.heston.mutation(api.workNotes.save, { noteId: id, rev: 4, title: "", body: doc(p("out")) });
+      vi.setSystemTime(Date.now() + 2 * 86_400_000);
+      await drop(); expect(await alive(w, f)).toBe(false);
+      expect((await w.heston.query(api.workNotes.get, { noteId: id })).fileList).toEqual([]);
+      for (const [type, name] of [["text/html", "a.txt"], ["image/svg+xml", "a.png"], ["application/octet-stream", "page.html"]] as const) {
+        const bad = await upload(w, type);
+        expect(await w.heston.mutation(api.workNotes.attach, { noteId: id, storageId: bad, name, inline: false }), name).toHaveProperty("error");
+        expect(await alive(w, bad)).toBe(false);
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("M1-R5 asking twice for one line's task gives the same task, until it's done", async () => {
+    const w = await world(), id = await note(w.heston, "N", "x");
+    const make = () => w.heston.mutation(api.workNotes.makeTask, { noteId: id, text: "Call  Maya" });
+    const a = await make(); expect(await make()).toBe(a);
+    await w.heston.mutation(api.work.done, { taskId: a, done: true });
+    expect(await make()).not.toBe(a);
+  });
+
+  test("M1-R6 past 200 notes on a project, the newest are the ones shown", async () => {
+    const w = await world();
+    const projectId = await w.t.run(async (ctx) => {
+      const pid = await ctx.db.insert("projects", { businessId: w.A, name: "Big one", createdAt: 1, updatedAt: 1 } as never);
+      const u = w.heston ? (await ctx.db.query("users").collect())[0]!._id : null;
+      for (let i = 0; i < 205; i++) await ctx.db.insert("workNotes", { businessId: w.A, authorId: u!, authorName: "H", title: `n${i}`, snippet: "", private: false, projectId: pid as never, rev: 1, createdAt: i, updatedAt: i });
+      return pid;
+    });
+    const got = await w.heston.query(api.workNotes.linked, { projectId });
+    expect(got.length).toBe(200); expect(got[0].title).toBe("n204");
+  });
+
+  test("M1-R7 a long run of odd spaces costs no more than its length", () => {
+    const at = Date.now();
+    expect(cleanBody(doc(p(`a${"\u00a0".repeat(120_000)}b`)), new Set()).text).toBe("a b");
+    expect(Date.now() - at).toBeLessThan(500);
   });
 });

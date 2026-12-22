@@ -39,6 +39,7 @@ export const REMIND_DAYS = 7;
 export const KEEP_FINAL_DAYS = 30;
 const DAY = 86_400_000;
 const PAGE = 300;
+const PAGE_BYTES = 4 * 1024 * 1024; // and a page stops here: long rows (a note's words) would pass what one read may hold
 const BATCH = 100; // rows per step of the day-60 run (each step is its own short transaction)
 
 /** Kept out of the export: keys and tokens, and records that are only the portal's own machinery. */
@@ -275,7 +276,7 @@ export const exportPage = internalQuery({
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
     const team = new Map<string, boolean>();
-    const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE });
+    const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
     const secrets = new Set<string>();
@@ -548,7 +549,7 @@ export const deleteStep = internalMutation({
     if (step === "tables") {
       const i = d.tableIndex ?? 0, table = ORDER[i];
       if (!table) return next((d.pass ?? 1) < 2 ? { pass: 2, tableIndex: 0, cursor: null } : { step: "finish", tableIndex: 0, cursor: null }); // a second pass: rows added while it ran
-      const r = await ctx.db.query(table as "projects").paginate({ cursor: d.cursor ?? null, numItems: BATCH });
+      const r = await ctx.db.query(table as "projects").paginate({ cursor: d.cursor ?? null, numItems: BATCH, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
       const guids = new Set<string>(), stills = new Set<string>();
       let n = 0;
       for (const row of r.page) {

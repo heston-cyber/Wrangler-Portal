@@ -9,7 +9,8 @@
 //
 // The words live in their own table (workNoteBodies), so a list of notes never reads them.
 import { v, ConvexError } from "convex/values";
-import { mutation, query } from "./lib/functions";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, type Me } from "./lib/access";
@@ -18,12 +19,12 @@ import { label } from "./lib/bookingRows";
 import { audit } from "./lib/audit";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { nextOrder } from "./work";
-import { EMPTY_BODY, MAX_NOTE_FILES, MAX_NOTE_FILE_BYTES, MAX_NOTE_SEARCH, MAX_NOTE_TITLE, cleanBody, cleanTags, snippetOf, tidyName } from "./lib/noteBody";
+import { EMPTY_BODY, MAX_NOTE_FILES, MAX_NOTE_FILE_BYTES, MAX_NOTE_SEARCH, MAX_NOTE_TITLE, canRun, cleanBody, cleanTags, snippetOf, tidyName, whole } from "./lib/noteBody";
 
 type Ctx = QueryCtx | MutationCtx;
 type Note = Doc<"workNotes">;
-export const LIST_MAX = 1000;
-const FOUND_MAX = 60;
+export const LIST_MAX = 500;
+const FOUND_MAX = 30; // of the team's and of your own; a search reads each one's words
 const DAY = 86_400_000;
 const GONE = "That note isn't here any more.";
 const who = (me: Me) => me.name?.trim() || me.email;
@@ -47,15 +48,18 @@ async function bodyOf(ctx: Ctx, n: Note) {
 }
 const has = async (ctx: Ctx, perm: "clients" | "projects") => { try { await requireAll(ctx, perm); return true; } catch { return false; } };
 
-/** A note's row in a list. The client's and project's names only for someone who may open those. */
-async function row(ctx: Ctx, me: Me, n: Note, can: { clients: boolean; projects: boolean }) {
-  const c = can.clients && n.clientId ? await ctx.db.get(n.clientId) : null;
-  const p = can.projects && n.projectId ? await ctx.db.get(n.projectId) : null;
-  return {
+/** The notes' rows in a list. The client's and project's names only for someone who may open those; each is read once. */
+async function rowsOf(ctx: Ctx, me: Me, notes: Note[], can: { clients: boolean; projects: boolean }) {
+  const clients = new Map<string, { _id: Id<"clients">; name: string } | null>(), projects = new Map<string, { _id: Id<"projects">; name: string } | null>();
+  for (const n of notes) {
+    if (can.clients && n.clientId && !clients.has(n.clientId)) { const c = await ctx.db.get(n.clientId); clients.set(n.clientId, c && { _id: c._id, name: c.name }); }
+    if (can.projects && n.projectId && !projects.has(n.projectId)) { const p = await ctx.db.get(n.projectId); projects.set(n.projectId, p && { _id: p._id, name: label(p) }); }
+  }
+  return notes.map((n) => ({
     _id: n._id, title: n.title, snippet: n.snippet, private: n.private, pinned: !!n.pinned, folder: n.folder ?? null, tags: n.tags ?? [],
     mine: n.authorId === me.userId, by: n.authorName, updatedAt: n.updatedAt, files: (n.files ?? []).filter((f) => !f.inline).length,
-    client: c ? { _id: c._id, name: c.name } : null, project: p ? { _id: p._id, name: label(p) } : null,
-  };
+    client: (n.clientId && clients.get(n.clientId)) || null, project: (n.projectId && projects.get(n.projectId)) || null,
+  }));
 }
 const cans = async (ctx: Ctx) => ({ clients: await has(ctx, "clients"), projects: await has(ctx, "projects") });
 const newest = (a: Note, b: Note) => b.updatedAt - a.updatedAt;
@@ -71,7 +75,7 @@ export const list = query({
     const own = await ctx.db.query("workNotes").withIndex("by_author", (q) => q.eq("businessId", biz).eq("private", true).eq("authorId", me.userId)).order("desc").take(LIST_MAX);
     const can = await cans(ctx);
     const all = [...team, ...own].sort(newest);
-    return { notes: await Promise.all(all.slice(0, LIST_MAX).map((n) => row(ctx, me, n, can))), more: all.length > LIST_MAX || team.length === LIST_MAX || own.length === LIST_MAX };
+    return { notes: await rowsOf(ctx, me, all.slice(0, LIST_MAX), can), more: all.length > LIST_MAX || team.length === LIST_MAX || own.length === LIST_MAX };
   },
 });
 
@@ -89,7 +93,7 @@ export const search = query({
     const can = await cans(ctx);
     const found: Note[] = [];
     for (const b of [...team, ...own]) { const n = await noteFor(ctx, me, b.noteId); if (n) found.push(n); }
-    return await Promise.all(found.sort(newest).slice(0, FOUND_MAX).map((n) => row(ctx, me, n, can)));
+    return await rowsOf(ctx, me, found.sort(newest), can);
   },
 });
 
@@ -104,11 +108,13 @@ export const linked = query({
     const cid = !a.projectId && a.clientId ? ctx.db.normalizeId("clients", a.clientId) : null;
     if (!pid && !cid) return [];
     // Whose notes is part of the index here as well, so nobody else's private notes are read, or crowd these out.
-    const from = async (priv: boolean) => pid
-      ? await ctx.db.query("workNotes").withIndex("by_project", (q) => (priv ? q.eq("projectId", pid).eq("private", true).eq("authorId", me.userId) : q.eq("projectId", pid).eq("private", false))).take(200)
-      : await ctx.db.query("workNotes").withIndex("by_client", (q) => (priv ? q.eq("clientId", cid!).eq("private", true).eq("authorId", me.userId) : q.eq("clientId", cid!).eq("private", false))).take(200);
+    const notes = ctx.db.query("workNotes");
+    const from = (priv: boolean) => (pid
+      ? priv ? notes.withIndex("by_project_author", (q) => q.eq("projectId", pid).eq("private", true).eq("authorId", me.userId)) : notes.withIndex("by_project", (q) => q.eq("projectId", pid).eq("private", false))
+      : priv ? notes.withIndex("by_client_author", (q) => q.eq("clientId", cid!).eq("private", true).eq("authorId", me.userId)) : notes.withIndex("by_client", (q) => q.eq("clientId", cid!).eq("private", false))
+    ).order("desc").take(200);
     const rows = [...(await from(false)), ...(await from(true))].filter((n) => mayOpenNote(me, n)).sort(newest);
-    return await Promise.all(rows.map((n) => row(ctx, me, n, can)));
+    return await rowsOf(ctx, me, rows, can);
   },
 });
 
@@ -124,8 +130,8 @@ export const get = query({
     for (const f of n.files ?? []) files.push({ id: f.id, name: f.name, size: f.size, type: f.type, inline: !!f.inline, by: f.by, at: f.at, url: await ctx.storage.getUrl(f.storageId) });
     const tasks = can.projects ? (await ctx.db.query("tasks").withIndex("by_note", (q) => q.eq("noteId", n._id)).take(200)).map((t) => ({ _id: t._id, title: t.title, done: t.status === "done" })) : [];
     return {
-      ...(await row(ctx, me, n, can)), body: (await bodyOf(ctx, n))?.body ?? EMPTY_BODY, rev: n.rev, fileList: files, tasks,
-      createdAt: n.createdAt, editedBy: n.editedBy ?? null, canMakeTask: can.projects,
+      ...(await rowsOf(ctx, me, [n], can))[0]!, body: (await bodyOf(ctx, n))?.body ?? EMPTY_BODY, rev: n.rev, fileList: files, tasks,
+      createdAt: n.createdAt, editedBy: n.editedBy ?? null, canMakeTask: can.projects, canClient: can.clients, canProject: can.projects,
       canDelete: n.authorId === me.userId || !me.team,
     };
   },
@@ -153,13 +159,15 @@ async function linksOf(ctx: MutationCtx, a: { clientId?: string | null; projectI
 
 /** New notes start private: sharing with the team is a choice. */
 export const create = mutation({
-  args: { title: v.optional(v.string()), clientId: v.optional(v.string()), projectId: v.optional(v.string()), folder: v.optional(v.string()) },
+  args: { title: v.optional(v.string()), clientId: v.optional(v.string()), projectId: v.optional(v.string()), folder: v.optional(v.string()), body: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "notes");
+    // Words to start with ("Keep mine as a new note"). In the same step, so words that can't be kept leave no empty note.
+    const c = a.body === undefined ? { body: EMPTY_BODY, text: "" } : cleanBody(a.body, new Set());
     const links = await linksOf(ctx, a);
     const now = Date.now(), title = tidyName(a.title ?? "", MAX_NOTE_TITLE), folder = tidyName(a.folder ?? "", 60);
-    const id = await ctx.db.insert("workNotes", { authorId: me.userId, authorName: who(me), title, snippet: "", private: true, ...links, ...(folder ? { folder } : {}), rev: 1, createdAt: now, updatedAt: now });
-    await ctx.db.insert("workNoteBodies", { noteId: id, authorId: me.userId, private: true, body: EMPTY_BODY, text: title });
+    const id = await ctx.db.insert("workNotes", { authorId: me.userId, authorName: who(me), title, snippet: snippetOf(c.text), private: true, ...links, ...(folder ? { folder } : {}), rev: 1, createdAt: now, updatedAt: now });
+    await ctx.db.insert("workNoteBodies", { noteId: id, authorId: me.userId, private: true, body: c.body, text: whole(`${title}\n${c.text}`, MAX_NOTE_SEARCH) });
     return id;
   },
 });
@@ -179,15 +187,32 @@ export const save = mutation({
     for (const f of n.files ?? []) {
       if (!f.inline || c.images.has(f.id)) { const { goneAt, ...rest } = f; void goneAt; files.push(rest); }
       else if (f.goneAt && f.goneAt < now - DAY) await deleteFile(ctx, f.storageId, n.businessId ?? null);
-      else files.push({ ...f, goneAt: f.goneAt ?? now });
+      else {
+        if (!f.goneAt) await ctx.scheduler.runAfter(DAY + 60_000, internal.workNotes.dropGone, { noteId: n._id, fileId: f.id });
+        files.push({ ...f, goneAt: f.goneAt ?? now });
+      }
     }
     const rev = n.rev + 1;
     await ctx.db.patch(n._id, { title, snippet: snippetOf(c.text), files: files.length ? files : undefined, rev, updatedAt: now, ...(n.authorId === me.userId ? { editedBy: undefined, editedById: undefined } : { editedBy: who(me), editedById: me.userId }) });
     const b = await bodyOf(ctx, n);
-    const text = `${title}\n${c.text}`.slice(0, MAX_NOTE_SEARCH);
+    const text = whole(`${title}\n${c.text}`, MAX_NOTE_SEARCH);
     if (b) await ctx.db.patch(b._id, { body: c.body, text });
     else await ctx.db.insert("workNoteBodies", { noteId: n._id, authorId: n.authorId, private: n.private, body: c.body, text });
     return { rev, conflict: false };
+  },
+});
+
+/** A day after a picture was taken out of the words: its file goes, unless undo put it back since. */
+export const dropGone = internalMutation({
+  args: { noteId: v.id("workNotes"), fileId: v.string() },
+  handler: async (ctx, a) => {
+    const n = await ctx.db.get(a.noteId);
+    const f = n?.files?.find((x) => x.id === a.fileId);
+    if (!n || !f?.goneAt || f.goneAt > Date.now() - DAY) return null;
+    await deleteFile(ctx, f.storageId, n.businessId ?? null);
+    const left = n.files!.filter((x) => x.id !== f.id);
+    await ctx.db.patch(n._id, { files: left.length ? left : undefined });
+    return null;
   },
 });
 
@@ -252,6 +277,9 @@ export const makeTask = mutation({
     const n = await mustOpen(ctx, me, a.noteId);
     const title = tidyName(a.text, 300);
     if (!title) throw new ConvexError("Write the line first, then make it a task.");
+    // Asked twice (the page closed before the line got its link): the same task, not a second one.
+    const same = (await ctx.db.query("tasks").withIndex("by_note", (q) => q.eq("noteId", n._id)).take(200)).find((t) => t.title === title && t.status !== "done");
+    if (same) return same._id;
     const project = n.projectId ? await ctx.db.get(n.projectId) : null;
     // The client's name on a task is for people who may open clients; without that switch the task goes on nothing.
     const client = !project && n.clientId && (await has(ctx, "clients")) ? await ctx.db.get(n.clientId) : null;
@@ -286,6 +314,7 @@ export const attach = mutation({
     const type = (meta.contentType ?? "application/octet-stream").slice(0, 100);
     if (meta.size > MAX_NOTE_FILE_BYTES) return await refuse("That file is over 25 MB.");
     if ((n.files ?? []).length >= MAX_NOTE_FILES) return await refuse(`A note holds up to ${MAX_NOTE_FILES} files.`);
+    if (canRun(type, a.name)) return await refuse(`${tidyName(a.name, 80)} can't be attached: web pages, scripts and SVG files aren't allowed. Zip it, or add a link.`);
     if (a.inline && !/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) return await refuse("That isn't a picture this page can show. Attach it as a file instead.");
     const name = tidyName(a.name, 160).replace(/[\\/]/g, "-") || "File";
     const id = String(a.storageId);

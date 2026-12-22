@@ -1598,7 +1598,8 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
 .nt-row .wp-icon { flex: none; color: var(--text-faint); }
 .nt-row .sub { display: flex; gap: 8px; font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
 .nt-row time { flex: none; }
-.nt-row .sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); }
+.nt-row .sub .bad { flex: none; color: var(--text-accent); }
+.nt-row .sub span:not(.bad) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); }
 .nt-none { margin: 0; padding: 8px 10px; font: 400 13px/18px var(--font-body); color: var(--text-faint); }
 .nt-rowend { display: inline-flex; align-items: center; gap: 4px; } .nt-rowend .wp-icon { color: var(--text-faint); }
 .nt-pick { display: grid; place-items: center; min-height: 240px; } .nt-pick p { margin: 0; font: 400 14px/20px var(--font-body); color: var(--text-faint); }

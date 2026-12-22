@@ -7,7 +7,7 @@ const picture = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://w
 const doc = (content: any[]) => JSON.stringify({ type: "doc", content });
 const clients = [{ _id: "c1", name: "Harbor Coffee" }, { _id: "c2", name: "Grace Church" }, { _id: "c3", name: "Northwind" }];
 const projects = [{ _id: "p1", name: "26201 Harbor Coffee Launch" }, { _id: "p2", name: "26118 Founders Story" }];
-const base = { private: true, pinned: false, folder: null as string | null, tags: [] as string[], mine: true, by: "Heston", files: 0, client: null as any, project: null as any, rev: 1, fileList: [] as any[], tasks: [] as any[], editedBy: null as string | null, canMakeTask: true, canDelete: true };
+const base = { private: true, pinned: false, folder: null as string | null, tags: [] as string[], mine: true, by: "Heston", files: 0, client: null as any, project: null as any, rev: 1, fileList: [] as any[], tasks: [] as any[], editedBy: null as string | null, canMakeTask: true, canClient: true, canProject: true, canDelete: true };
 const row = (id: string, title: string, snippet: string, ago: number, body: any[], more: Partial<typeof base> = {}) => ({ ...base, _id: id, title, snippet, updatedAt: Date.now() - ago, createdAt: Date.now() - ago - HOUR, body: doc(body), ...more });
 let notes = [
   row("wn1", "Harbor Coffee launch: ideas from the scout", "The back patio gets the best light until ten.", 0.4 * HOUR, [
@@ -27,7 +27,7 @@ let notes = [
   row("wn4", "", "", 50 * HOUR, [p("")], {}),
   row("wn5", "Gear to rent for the winter shoots and everything that needs a service first", "Two 600s, a haze machine and the long slider.", 400 * HOUR, [p("Two 600s, a haze machine and the long slider.")], { folder: "Gear" }),
 ];
-const strip = ({ body: _b, rev: _r, fileList: _f, tasks: _t, createdAt: _c, editedBy: _e, canMakeTask: _m, canDelete: _d, ...n }: any) => n;
+const strip = ({ body: _b, rev: _r, fileList: _f, tasks: _t, createdAt: _c, editedBy: _e, canMakeTask: _m, canClient: _x, canProject: _y, canDelete: _d, ...n }: any) => n;
 const words = (x: any): string => (x?.text ?? "") + (x?.content ?? []).map(words).join(" ");
 const none = () => new URLSearchParams(location.search).has("nonotes");
 export function notesQuery(name: string, args: any): any {
@@ -44,13 +44,15 @@ export function notesQuery(name: string, args: any): any {
 export function notesMutation(name: string, a: any): any {
   const put = (id: string, f: (n: any) => any) => { notes = notes.map((n) => (n._id === id ? { ...n, ...f(n) } : n)); };
   switch (name) {
-    case "workNotes:create": { const id = `wn${Date.now()}`; notes = [...notes, row(id, a.title ?? "", "", 0, [p("")], { folder: a.folder ?? null, client: clients.find((c) => c._id === a.clientId) ?? null, project: projects.find((c) => c._id === a.projectId) ?? null })]; return id; }
-    case "workNotes:save": { const n = notes.find((x) => x._id === a.noteId)!; if (n.rev !== a.rev) return { rev: n.rev, conflict: true }; put(a.noteId, () => ({ title: a.title, body: a.body, snippet: words(JSON.parse(a.body)).trim().slice(0, 140), rev: n.rev + 1, updatedAt: Date.now() })); return { rev: n.rev + 1, conflict: false }; }
+    case "workNotes:create": { const id = `wn${Date.now()}`; notes = [...notes, row(id, a.title ?? "", a.body ? words(JSON.parse(a.body)).trim() : "", 0, a.body ? JSON.parse(a.body).content : [p("")], { folder: a.folder ?? null, client: clients.find((c) => c._id === a.clientId) ?? null, project: projects.find((c) => c._id === a.projectId) ?? null })]; return id; }
+    case "workNotes:save": { if (/TOO LONG/.test(a.body)) throw new Error("That note is too long. Split it into two."); const n = notes.find((x) => x._id === a.noteId)!; if (n.rev !== a.rev) return { rev: n.rev, conflict: true }; put(a.noteId, () => ({ title: a.title, body: a.body, snippet: words(JSON.parse(a.body)).trim().slice(0, 140), rev: n.rev + 1, updatedAt: Date.now() })); return { rev: n.rev + 1, conflict: false }; }
     // Stands in for a teammate's save (the harness calls it by hand).
     case "workNotes:teammate": put(a.noteId, (n) => ({ body: doc([p("Dana's version.")]), rev: n.rev + 1, editedBy: "Dana Lee", updatedAt: Date.now() })); return null;
     case "workNotes:update": put(a.noteId, () => ({ ...(a.pinned === undefined ? {} : { pinned: a.pinned }), ...(a.private === undefined ? {} : { private: a.private }), ...(a.folder === undefined ? {} : { folder: a.folder }), ...(a.tags ? { tags: a.tags } : {}), ...(a.clientId === undefined ? {} : { client: clients.find((c) => c._id === a.clientId) ?? null }), ...(a.projectId === undefined ? {} : { project: projects.find((c) => c._id === a.projectId) ?? null }) })); return null;
     case "workNotes:remove": notes = notes.filter((n) => n._id !== a.noteId); return null;
     case "workNotes:makeTask": { const id = `tk${Date.now()}`; put(a.noteId, (n) => ({ tasks: [...n.tasks, { _id: id, title: a.text, done: false }] })); return id; }
+    case "workNotes:attachUrl": return "/mock/upload";
+    case "workNotes:attach": { const id = `up${Date.now()}`; put(a.noteId, (n) => ({ fileList: [...n.fileList, { id, name: a.name, size: 2048, type: "image/png", inline: a.inline, by: "Heston", at: Date.now(), url: picture }] })); return { id, url: picture }; }
     case "workNotes:detach": put(a.noteId, (n) => ({ fileList: n.fileList.filter((f: any) => f.id !== a.fileId) })); return null;
   }
   return null;

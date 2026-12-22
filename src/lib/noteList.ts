@@ -1,4 +1,6 @@
 // WP Notes (M1): how the Notes page sorts and groups its list. No React here, so the tests can read it.
+import { safeHref } from "../../convex/lib/noteBody";
+
 export type NoteRow = {
   _id: string; title: string; snippet: string; private: boolean; pinned: boolean; folder: string | null; tags: string[]; mine: boolean; by: string; updatedAt: number; files: number;
   client: { _id: string; name: string } | null; project: { _id: string; name: string } | null;
@@ -44,5 +46,9 @@ export function linkFrom(typed: string): string | null {
   if (!t || /\s/.test(t)) return null;
   const full = /^(https?:\/\/|mailto:)/i.test(t) ? t : /^[^@/:]+@[^@/:]+\.[^@/:]+$/.test(t) ? `mailto:${t}` : /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t) ? null : `https://${t}`;
   if (!full) return null;
-  try { const u = new URL(full); return u.protocol === "mailto:" || u.hostname.includes(".") || u.hostname === "localhost" ? full : null; } catch { return null; }
+  if (!safeHref(full)) return null; // the server's own rule: what it wouldn't keep is never offered
+  const u = new URL(full);
+  return u.protocol === "mailto:" || (!u.username && u.hostname.includes(".")) ? full : null;
 }
+/** May the editor make this a link? A whole web or email address, or one typed without its start ("wranglerportal.com"). */
+export const mayLink = (raw: string): boolean => !!safeHref(raw) || (/^([\w-]+(\.[\w-]+)+([:/?#]|$)|[^\s@/:]+@[^\s@/:]+$)/.test(raw) && !!linkFrom(raw));
