@@ -654,7 +654,7 @@ textarea.input { height: auto; }
 :root[data-theme="light"] .wsb-phonebar, :root[data-theme="light"] .wsb-pickactions, :root[data-theme="light"] .wsb-pickcount { background: var(--surface-float); }
 .topbar > *, .topbar .crumbs > * { white-space: nowrap; }
 .wsx-drop, .tl-wave { background: var(--surface-block); }
-.stage .stage-msg, .dl-stage .stage-msg { color: #cfcfcd; }
+.stage .stage-msg { color: #cfcfcd; }
 .wsb-page, .wsb-mini, .ws-sheet.wsx-sheet, .wsx-sheet { box-shadow: 0 0 0 1px var(--border-hairline); }
 .wsx-box .wsx-boxlabel, .wsx-box.mine .wsx-kind { color: #2a4a9e; } /* the signer's own boxes: a darker blue that reads; other people's keep their red as built */
 /* control rows the crawl found at two heights */
@@ -670,10 +670,6 @@ textarea.input { height: auto; }
 .team-matrix .team-mrow.head > span:first-child { justify-self: start; }
 @media (min-width: 821px) { .wp-page.help { max-width: none; } }
 /* Delivery: a photo's menu is no longer clipped by its tile; it opens toward the middle of the page */
-.dl-tile { overflow: visible; }
-.dl-tile > .dl-thumb, .dl-tile > img, .dl-tile > .dl-thumb img { border-radius: inherit; overflow: hidden; }
-.dl-menu.l { left: 6px; right: auto; }
-.dl-tile:has(.dl-menu) { z-index: 6; }
 /* the top bar when it is crowded: Search shows its icon only, and the trail keeps the page you are on */
 @media (min-width: 821px) {
   .topsearch { container-type: inline-size; }
@@ -728,10 +724,6 @@ textarea.input { height: auto; }
 @media (hover: none) { .sl-shot .grip { display: block; visibility: hidden; width: 0; overflow: hidden; } }
 @media (max-width: 820px) {
   .wp-page .acts { flex-wrap: wrap; }
-  /* Delivery rows: the shoot-day picker and the remove button drop to a second line so the file name keeps its width */
-  .dl-row { flex-wrap: wrap; row-gap: 8px; }
-  .dl-row > .t { flex: 1 1 0; min-width: 50%; }
-  .dl-row > select.input { margin-left: auto; }
 }
 @media (max-width: 820px) {
   .wp-page .acts { max-width: 100%; min-width: 0; }

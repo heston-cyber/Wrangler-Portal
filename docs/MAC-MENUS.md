@@ -7,7 +7,7 @@ Rows marked ▸ open to the side. A menu with seven rows or fewer isn't grouped.
 
 | Menu | Rows in the Mac app |
 |---|---|
-| A video's ⋯ (its page) | Share… · Copy link · Upload a new version · Download ▸ (Original, 1080p) · Approve final… · **Name and place** ▸ (Rename, Move to project ▸, Add to the register…) · **For the edit** ▸ (Copy next render name, Start timecode…, Reveal in Finder, Download Resolve markers) · Keyboard shortcuts · Delete video |
+| A video's ⋯ (its page) | Share… · Copy link · Upload a new version · Download ▸ (Original, 1080p) · Approve final… · Add to Delivery… · **Name and place** ▸ (Rename, Move to project ▸, Add to the register…) · **For the edit** ▸ (Copy next render name, Start timecode…, Reveal in Finder, Download Resolve markers) · Keyboard shortcuts · Delete video |
 | Player settings | Speed ▸ · Picture ▸ · Show note drawings · Keyboard shortcuts |
 | Filter and sort notes | Show ▸ · Type ▸ · Sort ▸ · Reset |
 | Review: view options | Grid / List · Show ▸ · Sort inside groups ▸ · Show details… · Approve final buttons |
