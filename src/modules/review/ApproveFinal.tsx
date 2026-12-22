@@ -8,6 +8,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
 import { sizeText } from "../../lib/format";
 import { errText } from "../../lib/errText";
+import { DeliveryWarning } from "../delivery/FromReview";
 
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
@@ -94,6 +95,7 @@ export function ApproveFinal({ videoId, title, onClose, onDone }: { videoId: Id<
           </div>
         )}
 
+        {others.length > 0 && keep !== null && <DeliveryWarning videoIds={[videoId]} versions={others.map((x) => x.number)} />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot">
           <button className="btn" onClick={onClose}>Cancel</button>

@@ -592,6 +592,7 @@ export const ACTIONS: Record<string, Entry> = {
   // ---- delivery ----
   "delivery.list": r("delivery", delivery.list, "Deliveries"),
   "delivery.get": r("delivery", delivery.get, "One delivery: folders, files, how its page looks"),
+  "delivery.cuts": r("delivery", delivery.cuts, "Which cuts of these videos are in Delivery (check before deleting a version or a video)"),
   "delivery.ensure": c("delivery", delivery.ensure, "Start a project's delivery"),
   "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
   "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder"),

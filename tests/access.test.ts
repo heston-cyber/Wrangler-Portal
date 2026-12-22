@@ -658,6 +658,8 @@ for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", 
 // C-095 to C-099 (Dec 22): the page's look, moving files, the business's links and the comments on them, uploads and pictures.
 for (const f of ["delivery.moveAssets", "delivery.setLook", "deliveryLinks.list", "deliveryLinks.create", "deliveryLinks.update", "deliveryLinks.remove", "deliveryLinks.allComments", "deliveryLinks.reply", "deliveryLinks.removeComment",
   "deliveryMedia.start", "deliveryMedia.finishDirect", "deliveryMedia.finishPortal", "deliveryMedia.pictureUrl", "deliveryMedia.setPicture"]) TEAM.producer[f] = PROJECTS;
+// Which cuts are in Delivery, for Review's own pages: an Editor only for the projects they're assigned to (deliveryPage.test.ts).
+for (const r of ["producer", "editor"] as const) TEAM[r]["delivery.cuts"] = REVIEW;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;

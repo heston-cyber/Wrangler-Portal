@@ -18,6 +18,7 @@ import { bytesText, copiesText, downloadZip, zipProblem } from "../../lib/downlo
 import { FILTERS, SORTS, passes, sorter as sortBy, useLibrarySettings, type FilterKey, type SortKey } from "../../lib/details";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
+import { DeliveryWarning } from "../delivery/FromReview";
 import { ShareDialog, type ShareTarget } from "./Share";
 import { Icon } from "../../ui/Icon";
 import { useHold, type ItemSpec } from "../../ui/hold";
@@ -299,6 +300,7 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
               <button className="icon-btn" onClick={() => setConfirmDelete(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>{picked.map((x) => x.title).join(", ")} — their {counts(picked)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
+            <DeliveryWarning videoIds={picked.map((x) => x._id)} />
             <div className="dfoot"><button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="btn primary" onClick={() => void deleteSelected()}><Icon name="trash" size={16} />Delete {plural(picked.length, "video")}</button></div>
           </div>
         </Modal>

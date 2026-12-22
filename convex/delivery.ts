@@ -10,10 +10,6 @@
 // C-095 to C-099 (Heston, Dec 22: "Straight to build"): a delivery is a tree of folders holding any kind of file, with a
 // page made to be looked at (its look), and the business makes its own links to it or to one folder (deliveryLinks.ts:
 // password, end date, what people may do). Uploads and pictures are deliveryMedia.ts. Still one file, no copies: what's
-// delivered points at the cut or the Dropbox file, and Download gives that very file.//
-// C-095 to C-099 (Heston, Dec 22: "Straight to build"): a delivery is a tree of folders holding any kind of file, with
-// a page made to be looked at (its look), and the business makes its own links to it or to one folder (deliveryLinks.ts:
-// password, end date, what people may do). Uploads and pictures are deliveryMedia.ts. Still one file, no copies: what's
 // delivered points at the cut or the Dropbox file, and Download gives that very file.
 import { shownName } from "./lib/names";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
@@ -22,7 +18,7 @@ import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
-import { requireAll, requireSignedIn, staffHere } from "./lib/access";
+import { projectsFor, requireAll, requireMe, requireSignedIn, staffHere } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
@@ -163,6 +159,39 @@ export const get = query({
         people: (await portalPeople(ctx, p)).map((x) => x.email),
       },
     };
+  },
+});
+
+/**
+ * Which cuts of these videos are in Delivery, for Review: a mark on the cut, and the warning before one is removed (a
+ * delivery points at the cut itself, so removing it takes it off the client's page). `live`: a client can see it now.
+ * `canAdd`: may put a cut in Delivery. A video that's gone, or isn't theirs to see, is left out rather than refused, so
+ * the page someone is on doesn't fail when it's deleted.
+ */
+export const cuts = query({
+  args: { videoIds: v.array(v.id("videos")) },
+  handler: async (ctx, { videoIds }) => {
+    const me = await requireMe(ctx, "review");
+    const only = await projectsFor(ctx, me);
+    const byProject = new Map<Id<"projects">, Set<string>>();
+    for (const id of new Set(videoIds.slice(0, 200))) {
+      const vid = await ctx.db.get(id);
+      if (!vid?.projectId || (only && !only.has(vid.projectId))) continue;
+      byProject.set(vid.projectId, (byProject.get(vid.projectId) ?? new Set()).add(id));
+    }
+    const shown: Array<{ videoId: Id<"videos">; versionId: Id<"versions">; number: number; folder: string; live: boolean }> = [];
+    for (const [projectId, vids] of byProject) {
+      const d = await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).first();
+      if (!d) continue;
+      const items = await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect();
+      const out = new Set(inside(items, null, (i) => i.published).map((i) => i._id as string));
+      for (const x of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
+        const ver = x.versionId ? await ctx.db.get(x.versionId) : null;
+        if (!ver || !vids.has(ver.videoId)) continue;
+        shown.push({ videoId: ver.videoId, versionId: ver._id, number: ver.number, folder: items.find((i) => i._id === x.itemId)?.title ?? "Delivery", live: x.published && out.has(x.itemId) && live(d) });
+      }
+    }
+    return { shown: shown.sort((a, b) => a.number - b.number), canAdd: !me.team || (me.team.perms.projects && !only) };
   },
 });
 

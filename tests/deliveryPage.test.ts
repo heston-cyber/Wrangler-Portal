@@ -9,6 +9,7 @@
 //   T-DP.8 uploads: into Dropbox (a new file only) or kept in the portal; a stranger's upload is refused
 //   T-DP.9 pictures and Dropbox's ids: read only, one time; a moved file is still found
 //   T-DP.10 the page's look: a cover or name from outside a shared folder isn't shown
+//   T-DP.11 Review knows which cuts are in Delivery; adding one leaves every other version and the Final mark alone
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
@@ -313,5 +314,43 @@ describe("delivery page", () => {
     await expect(w.boss.mutation(api.deliveryMedia.setPicture, { deliveryId, storageId: good, as: "cover" })).rejects.toThrow();
     expect((await w.heston.mutation(api.deliveryMedia.setPicture, { deliveryId, storageId: good, as: "cover" })).error).toBeNull();
     expect((await w.t.query(api.delivery.shared, { token: (await link(logos)).token })).page.cover).toContain(good);
+  });
+
+  test("T-DP.11 which cuts are in Delivery", async () => {
+    const { w, deliveryId, films, drafts } = await setup();
+    const { vid, vers, editor, session } = await w.t.run(async (ctx) => {
+      const vid = await ctx.db.insert("videos", { businessId: w.A, projectId: w.p, title: "Teaser", createdAt: 1, updatedAt: 1 } as never);
+      const vers = [];
+      for (const number of [1, 2, 3]) vers.push(await ctx.db.insert("versions", { businessId: w.A, videoId: vid, number, status: "ready", bunnyGuid: `g${number}`, fileName: "teaser.mp4", fileSize: 10, startTimecode: "01:00:00:00", createdAt: number } as never));
+      const editor = await ctx.db.insert("users", { email: "ed@crew.example", name: "Ed", role: "team" });
+      const session = await ctx.db.insert("authSessions", { userId: editor, expirationTime: Date.now() + 3_600_000 });
+      await ctx.db.insert("memberships", { businessId: w.A, userId: editor, role: "team", teamRole: "editor", perms: { review: true, projects: true }, email: "ed@crew.example", createdAt: 0 } as never);
+      return { vid: vid as Id<"videos">, vers: vers as Id<"versions">[], editor, session };
+    });
+    const cuts = async (who = w.heston) => await who.query(api.delivery.cuts, { videoIds: [vid] });
+    expect(await cuts()).toEqual({ shown: [], canAdd: true });
+    await w.heston.mutation(api.delivery.addFiles, { itemId: films, files: [{ kind: "version", versionId: vers[1] }] });
+    expect((await cuts()).shown).toEqual([{ videoId: vid, versionId: vers[1], number: 2, folder: "Films", live: false }]);
+    await w.heston.mutation(api.delivery.addFiles, { itemId: drafts, files: [{ kind: "version", versionId: vers[2] }] });
+    await w.heston.mutation(api.delivery.publish, { deliveryId, tell: false });
+    expect((await cuts()).shown.map((x: { number: number; live: boolean }) => [x.number, x.live])).toEqual([[2, true], [3, true]]);
+    // Nothing else moved: every version is still there and the video isn't marked final.
+    expect(await w.t.run(async (ctx) => [(await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid)).collect()).length, (await ctx.db.get(vid))!.final ?? null])).toEqual([3, null]);
+    // An Editor hears only about projects they're on, and can't add; a client, a stranger and another business hear nothing.
+    const ed = w.t.withIdentity({ subject: `${editor}|${session}` });
+    expect(await cuts(ed as never)).toEqual({ shown: [], canAdd: false });
+    await w.t.run((ctx) => ctx.db.insert("projectTeam", { businessId: w.A, projectId: w.p, userId: editor, createdAt: 0 } as never));
+    expect((await cuts(ed as never)).shown).toHaveLength(2);
+    await expect(cuts(w.maya)).rejects.toThrow(); await expect(cuts(w.t as never)).rejects.toThrow();
+    expect(await cuts(w.boss).catch(() => ({ shown: [] }))).toMatchObject({ shown: [] });
+    // Deleting a delivered version takes it off the client's page, and the answer follows; a deleted video is just empty.
+    const { token } = await w.heston.mutation(api.deliveryLinks.create, { deliveryId, itemId: films });
+    const names = async () => (await w.t.query(api.delivery.shared, { token })).items.flatMap((i: { assets: Array<{ name: string }> }) => i.assets.map((x) => x.name));
+    expect(await names()).toContain("Teaser v2.mp4");
+    await w.heston.mutation(api.library.deleteVersion, { versionId: vers[1] });
+    expect(await names()).not.toContain("Teaser v2.mp4");
+    expect((await cuts()).shown.map((x: { number: number }) => x.number)).toEqual([3]);
+    await w.heston.mutation(api.library.deleteVideo, { videoId: vid });
+    expect((await cuts()).shown).toEqual([]);
   });
 });

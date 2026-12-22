@@ -244,6 +244,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // 5n Delivery
   "delivery.list": { pages: ["owner"], args: () => ({}) },
   "delivery.get": { pages: ["owner"], args: () => "skip" },
+  "delivery.cuts": { pages: ["owner"], args: () => "skip" }, // VideoPage skips it unless the owner's side is looking
+  "deliveryLinks.list": { pages: ["owner"], args: () => "skip" }, "deliveryLinks.allComments": { pages: ["owner"], args: () => "skip" },
+  "deliveryLinks.comments": { pages: ["owner"], args: () => "skip" }, // only on a link with comments on, for one open file (deliveryPage.test.ts)
   "delivery.settings": { pages: ["owner"], args: () => ({}) },
   "delivery.forClient": { pages: ["client"], args: () => ({}) },
   "delivery.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /dl/<token>
