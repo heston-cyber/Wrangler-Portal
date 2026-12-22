@@ -15,6 +15,7 @@ import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, Modal, useConfirm, useIsNarrow, useToast, swallowNextClick } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate, useLocation } from "../../lib/router";
+import { returnApp } from "../../lib/desktop";
 import { errText } from "../docs/pages/common";
 import { ShootDialog } from "../projects/Shoots";
 import {
@@ -731,7 +732,7 @@ function useReconnect() {
   const authUrl = useAction(api.calendar.authUrl);
   const [busy, setBusy] = useState(false);
   const [toast, show] = useToast();
-  const go = async () => { setBusy(true); try { location.href = await authUrl({}); } catch (e) { show(errText(e)); setBusy(false); } };
+  const go = async () => { setBusy(true); try { location.href = await authUrl(returnApp()); } catch (e) { show(errText(e)); setBusy(false); } };
   return { go, busy, toast };
 }
 
