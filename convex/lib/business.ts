@@ -19,10 +19,15 @@ export async function legacyOf(ctx: QueryCtx | MutationCtx, businessId: Id<"busi
   return b?.legacy ?? {};
 }
 
+/** A business that's gone or being deleted takes nobody in any more: an invite still waiting, or an old one read again at
+ *  a sign-in, opens nothing (security check, Dec 22, L3). */
+export const closing = async (ctx: QueryCtx | MutationCtx, b: Id<"businesses">): Promise<boolean> => !(await ctx.db.get(b))
+  || (await ctx.db.query("businessDeletions").withIndex("by_business", (q) => q.eq("businessId", b)).collect()).some((d) => d.status === "running" || d.status === "failed");
+
 /** Adds an active membership for this email in this business with this role, unless one exists. True if it added one. */
 export async function ensureMembership(ctx: MutationCtx, businessId: Id<"businesses">, email: string, role: "owner" | "client" | "vendor", userId?: Id<"users">): Promise<boolean> {
   const e = email.trim().toLowerCase();
-  if (!e) return false;
+  if (!e || await closing(ctx, businessId)) return false;
   const rows = await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", businessId).eq("email", e)).collect();
   const live = rows.find((m) => !m.revokedAt && m.role === role);
   if (live) {
@@ -139,7 +144,8 @@ export async function liveTeamInvite(ctx: QueryCtx | MutationCtx, email: string)
     .filter((i) => !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
   // Two businesses can each invite the same email (neither can see the other's invites): a new team login joins the first;
   // the other waits for their answer in the switcher (MT3, lib/joining.ts).
-  return rows[0] ?? null;
+  for (const i of rows) if (i.businessId && !(await closing(ctx, i.businessId))) return i;
+  return null;
 }
 
 /**

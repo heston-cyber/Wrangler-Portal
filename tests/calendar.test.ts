@@ -1,6 +1,8 @@
 // Phase 4 · Settings › Calendar and shoots on it (D32). Google is faked: sign-in, the calendar list, events.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { anyApi } from "convex/server";
+import { codeParams, googleSignIn, redirectUri } from "../convex/calendar";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
 import { todayCentral } from "../convex/lib/bookings";
@@ -56,6 +58,19 @@ async function connect(w: W) {
   // The page finishes it as the signed-in owner who started it.
   expect(await w.heston.action(api.calendar.finish, { code: back.searchParams.get("gcode")!, state: back.searchParams.get("gstate")! })).toEqual({ email: "heston@wranglerproductions.com" });
 }
+
+describe("where Google sends its answer (Dec 22: Google verifies only addresses on our own domain)", () => {
+  test("the live backend uses app.wranglerportal.com, the same address the Worker listens on; every other backend its own", async () => {
+    const was = process.env.CONVEX_SITE_URL;
+    try {
+      process.env.CONVEX_SITE_URL = "https://handsome-hummingbird-11.convex.site"; expect(redirectUri()).toBe("https://app.wranglerportal.com/google/callback");
+      expect(new URL(googleSignIn({})).searchParams.get("redirect_uri")).toBe(redirectUri()); expect(codeParams("c").redirect_uri).toBe(redirectUri()); // Google wants the same one twice
+      for (const other of ["https://stoic-marlin-221.convex.site", "https://x.convex.site/"]) { process.env.CONVEX_SITE_URL = other; expect(redirectUri()).toBe(`${other.replace(/\/$/, "")}/calendar/callback`); }
+    } finally { process.env.CONVEX_SITE_URL = was; }
+    const worker = readFileSync("infra/cloudflare-app/app-worker.js", "utf8");
+    expect(worker).toContain('"/google/callback"'); expect(worker).toContain('BACKEND = "https://handsome-hummingbird-11.convex.site"');
+  });
+});
 
 describe("calendar", () => {
   test("connect → pick a calendar → shoots go on it, move with it, come off it; invites as set", async () => {

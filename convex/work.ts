@@ -8,7 +8,7 @@
 // D248 (Dec 8, Manager): priority None / Low / Medium / High (lib/tasks.ts), a Deadline separate from the Date, labels,
 // reminders (to the assignee only: taskReminders.ts), comments and files. All of these are the team's: the client's
 // and a vendor's views (forClient, forVendor) return none of them.
-import { action, internalMutation, mutation, query } from "./lib/functions";
+import { internalMutation, tokenAction, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -479,7 +479,7 @@ export const forClient = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireSignedIn(ctx);
-    if (me.kind !== "client") return [];
+    if (me.kind !== "client" || !ctx.scope.place) return []; // (a client whose access ended has a login but no business)
     const email = me.email.toLowerCase();
     const projects = await myProjects(ctx, email);
     const out = [];
@@ -684,7 +684,7 @@ async function td<T>(token: string, path: string): Promise<T> {
 }
 
 /** The token is used for this call only and never kept. */
-export const todoistProjects = action({
+export const todoistProjects = tokenAction({
   args: { token: v.string() },
   handler: async (ctx, a): Promise<TdProject[]> => {
     await ctx.runQuery(internal.users.assertAllowed, { perm: ["projects"] });
@@ -692,7 +692,7 @@ export const todoistProjects = action({
   },
 });
 
-export const todoistImport = action({
+export const todoistImport = tokenAction({
   args: { token: v.string(), picks: v.array(v.object({ id: v.string(), name: v.string(), home: homeArg })) },
   handler: async (ctx, a): Promise<{ added: number }> => {
     await ctx.runQuery(internal.users.assertAllowed, { perm: ["projects"] });
