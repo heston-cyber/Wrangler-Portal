@@ -17,6 +17,7 @@ import { fieldValues, newId, pageOf, type Fields } from "../../../convex/lib/wsB
 import { clockOf, sheetDay, type Answers } from "../../../convex/lib/callSheet";
 import { ShotsCtx } from "./shotBlock";
 import { PeoplePicker, RemindSheet, SendUpdate, SheetView, groupsOf, opened, reachable, type CallSheetInfo } from "./callSheetParts";
+import { TimeInput } from "../../ui/pickers";
 
 const Builder = lazy(() => import("../docs/builder/Builder"));
 type Row = NonNullable<ReturnType<typeof useQuery<typeof api.callSheets.list>>>["rows"][number];
@@ -184,7 +185,7 @@ export function CallSheetQuestions({ callSheetId }: { callSheetId: string }) {
     ["Shoot", step > 0 ? cs.title : ""], ["Date", step > 0 ? sheetDay(cs.shoot.date) : ""], ["Crew call", step === 2 ? clockOf(a.crewCall) : ""], ["Location", step === 2 ? a.locationName : ""],
     ["People", step > 2 ? `${onCount}${guests ? ` (${guests} ${guests === 1 ? "guest" : "guests"})` : ""}` : ""],
   ] as Array<[string, string]>).filter(([, v]) => v);
-  const time = (label: string, v: string, on: (v: string) => void) => <label className="wp-field"><span className="wp-field-label">{label}</span><input className="input" type="time" value={v} onChange={(e) => on(e.target.value)} /></label>;
+  const time = (label: string, v: string, on: (v: string) => void) => <label className="wp-field"><span className="wp-field-label">{label}</span><TimeInput className="input" value={v} onChange={(e) => on(e.target.value)} /></label>;
   const rows: Array<[string, string]> = [
     ["Shoot", `${cs.title} · ${sheetDay(cs.shoot.date)}`], ["Crew call · Talent call · Wrap", [a.crewCall, a.talentCall, a.wrap].map((x) => (x ? clockOf(x) : "–")).join(" · ")],
     ["Location", [a.locationName, a.address].filter(Boolean).join(", ") || "–"],
