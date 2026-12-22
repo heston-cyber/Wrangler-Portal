@@ -327,14 +327,15 @@ export const mutation = customMutation(rawMutation, {
 
 // (by name, not through _generated/api, whose types are made from every file that imports this one)
 const hereRef = makeFunctionReference<"query", { place?: string; vendorOf?: string }, Id<"businesses"> | typeof NOWHERE | null>("switcher:here");
-const named = (args: unknown, biz: Id<"businesses"> | typeof NOWHERE) => ((args as { asBusiness?: unknown } | undefined)?.asBusiness ? args : withBiz(args, biz));
+const named = (args: unknown, biz: Id<"businesses"> | typeof NOWHERE | typeof NO_BIZ) => ((args as { asBusiness?: unknown } | undefined)?.asBusiness ? args : withBiz(args, biz));
 /** What an action started from one business's page runs stays in that business, also if the person switches while it runs
  *  (lib/functions.ts moveTo then lets it reach nothing). A step that names its own business keeps it. */
 function staying(ctx: ActionCtx, biz: Id<"businesses"> | typeof NOWHERE): ActionCtx {
+  const later = biz === NOWHERE ? NO_BIZ : biz; // (a job runs with nobody signed in: started from no business, it acts for none)
   return new Proxy(ctx, {
     get(target, prop, receiver) {
       if (prop === "runQuery" || prop === "runMutation" || prop === "runAction") return (f: never, a?: unknown) => (target[prop] as (f: never, a: never) => unknown)(f, named(a, biz) as never);
-      if (prop === "scheduler" && biz !== NOWHERE) return { runAfter: (d: number, f: never, a?: unknown) => target.scheduler.runAfter(d, f, named(a, biz) as never), runAt: (d: number, f: never, a?: unknown) => target.scheduler.runAt(d, f, named(a, biz) as never), cancel: (id: never) => target.scheduler.cancel(id) };
+      if (prop === "scheduler") return { runAfter: (d: number, f: never, a?: unknown) => target.scheduler.runAfter(d, f, named(a, later) as never), runAt: (d: number, f: never, a?: unknown) => target.scheduler.runAt(d, f, named(a, later) as never), cancel: (id: never) => target.scheduler.cancel(id) };
       const x = Reflect.get(target, prop, receiver);
       return typeof x === "function" ? x.bind(target) : x;
     },
@@ -377,7 +378,7 @@ export const internalQuery = customQuery(rawInternalQuery, {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity && !asBusiness) return { ctx: { db: ctx.db, scope: null as Scope | null, asBusiness: undefined as Id<"businesses"> | undefined }, args: {} };
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
-    const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
+    const scope = identity && asBusiness !== NO_BIZ ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
     if (identity && biz && !moveTo(scope, biz, false)) throw new Error("Already acting for another business."); // someone signed in, acting through one business's link (MT3: whichever business they're in)
     return { ctx: { db: guardedReader(ctx, scope), scope, asBusiness: biz }, args: {} };
   },
@@ -390,7 +391,7 @@ export const internalMutation = customMutation(rawInternalMutation, {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity && !asBusiness) return { ctx: { db: stampingDb(ctx.db, async () => null), scheduler: ctx.scheduler, scope: null as Scope | null, asBusiness: undefined as Id<"businesses"> | undefined }, args: {} };
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
-    const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
+    const scope = identity && asBusiness !== NO_BIZ ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
     if (identity && biz && !moveTo(scope, biz, false)) throw new Error("Already acting for another business."); // someone signed in, acting through one business's link (MT3: whichever business they're in)
     const guarded = guardedWriter(ctx, scope);
     return { ctx: { db: stampingDb(guarded, stampOf(scope)), scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)), scope: scope as Scope | null, asBusiness: biz }, args: {} };

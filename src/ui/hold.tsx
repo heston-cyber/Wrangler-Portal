@@ -16,8 +16,8 @@ import { hapticHold } from "../lib/haptic";
 import { createPortal } from "react-dom";
 import { navigate } from "../lib/router";
 import { linkProps } from "../lib/router";
-import { ContextMenu, GlassMenu, MenuItem, MenuSep, Modal, useIsNarrow } from "./kit";
-import { holdMs, inIphoneApp } from "../lib/inApp";
+import { ContextMenu, GlassMenu, MenuItem, MenuSep, MenuSub, Modal, useIsNarrow } from "./kit";
+import { inDesktopApp, holdMs, inIphoneApp } from "../lib/inApp";
 import { errText } from "../lib/errText";
 
 export type ItemAction = {
@@ -26,6 +26,8 @@ export type ItemAction = {
   label: string;
   icon?: React.ReactNode;
   danger?: boolean;
+  /** C-094: in the Mac app's long right-click menus, rows with the same group sit behind one row with a side menu */
+  group?: string;
   /** asks first (single item); bulk asks with the count */
   confirm?: { title: string; body?: string; yes: string };
   run: (values?: Record<string, string>) => unknown;
@@ -326,7 +328,18 @@ export function ItemMenuHost() {
     // In the app (Apple's menu): the item's own actions in their group, then anything that deletes or removes, in red, last.
     const plain = app ? acts.filter((a) => !a.danger) : acts, red = app ? acts.filter((a) => a.danger) : [];
     if (plain.length && entries.length) entries.push(<MenuSep key="sep" />);
-    for (const a of plain) entries.push(<Entry key={a.key} icon={a.icon} danger={a.danger} onSelect={() => choose(a, spec)}>{a.label}</Entry>);
+    // C-094: a long right-click menu in the Mac app puts its sharing and its quick edits behind side menus.
+    const long = inDesktopApp() && !narrow && entries.length + acts.length > 8;
+    if (long) {
+      const shares = entries.filter((x) => { const k = String((x as React.ReactElement).key); return k === "share" || k === "copy" || k.startsWith("s-"); });
+      if (shares.length > 1) entries.splice(entries.indexOf(shares[0]), shares.length, <MenuSub key="sharing" icon={<Icon name="share" size={16} />} label="Share">{shares}</MenuSub>);
+    }
+    const grouped = new Set<string>();
+    for (const a of plain) if (long && a.group) {
+      if (grouped.has(a.group)) continue;
+      grouped.add(a.group);
+      entries.push(<MenuSub key={`g-${a.group}`} icon={<Icon name="edit" size={16} />} label={a.group}>{plain.filter((x) => x.group === a.group).map((x) => <Entry key={x.key} icon={x.icon} danger={x.danger} onSelect={() => choose(x, spec)}>{x.label}</Entry>)}</MenuSub>);
+    } else entries.push(<Entry key={a.key} icon={a.icon} danger={a.danger} onSelect={() => choose(a, spec)}>{a.label}</Entry>);
     if (red.length && entries.length) entries.push(<MenuSep key="sep-red" />);
     for (const a of red) entries.push(<Entry key={a.key} icon={a.icon} danger onSelect={() => choose(a, spec)}>{a.label}</Entry>);
     body = app ? (

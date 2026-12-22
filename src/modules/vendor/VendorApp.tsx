@@ -20,7 +20,7 @@ import { errText } from "../docs/pages/common";
 import { dateShort, money } from "../payments/common";
 import { DECLINE_REASONS, dateRange, shortRange, type BookingState } from "../../../convex/lib/bookings";
 import { PdfPages } from "../proposals/ClientProposal";
-import wpLogo from "../../assets/d1/wp-logo.png";
+import wpLogo from "../../assets/d1/wp-logo.svg";
 
 import { Ctx, type Biz } from "./ctx";
 import { HelpScreen } from "../help/Help";

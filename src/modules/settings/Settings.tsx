@@ -18,7 +18,7 @@ import { CallSettings } from "../calls/Calls";
 import { SectionMenu, sectionOf, SettingsFrame, SetHead, type SectionKey } from "./Frame";
 import { PortalConnectorPanel } from "./PortalConnector";
 import Register from "../review/Register";
-import wpLogo from "../../assets/d1/wp-logo.png";
+import wpLogo from "../../assets/d1/wp-logo.svg";
 import { ago } from "../../lib/format";
 import { DropboxSettings } from "./DropboxSettings";
 import { PaymentsSettings } from "./PaymentsSettings";

@@ -23,6 +23,9 @@ export type DesktopBridge = {
   openAtLogin?(): Promise<boolean>;
   /** Answers with what macOS really has afterwards. */
   setOpenAtLogin?(on: boolean): Promise<boolean>;
+  /** 0.1.8 on: the app's own downloads (C-088), and stopping one. Read by lib/downloads.ts. */
+  onDownloads?(handler: (list: import("./downloads").DownloadRow[]) => void): void;
+  cancelDownload?(id: string): void;
 };
 
 /** The desktop app's bridge, when this page is inside it (version 1 only). */

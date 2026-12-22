@@ -13,6 +13,7 @@ import { errText } from "../docs/pages/common";
 import { MoneyInput, dateShort, money } from "../payments/common";
 import { NewBriefing } from "./NewBriefing";
 import { dateRange, daysIn, expectedCents, isDate, openRole, shortRange, suggestRate, type BookingState, type Unit } from "../../../convex/lib/bookings";
+import { DateInput } from "../../ui/pickers";
 
 type Row = NonNullable<ReturnType<typeof useQuery<typeof api.bookings.list>>>[number];
 
@@ -110,9 +111,9 @@ export function BookDialog({ onClose, projectId, vendorId }: { onClose: () => vo
             </div>
             <div className="wp-field qz-q wide"><span className="wp-field-label">Dates</span>
               <span className="bk-dates">
-                <input className="input" type="date" aria-label="First day" min={today()} value={start} onChange={(e) => { setStart(e.target.value); if (!end || end < e.target.value) setEnd(e.target.value); }} />
+                <DateInput className="input" aria-label="First day" min={today()} value={start} onChange={(e) => { setStart(e.target.value); if (!end || end < e.target.value) setEnd(e.target.value); }} />
                 <span aria-hidden="true">–</span>
-                <input className="input" type="date" aria-label="Last day" min={start || today()} value={end} onChange={(e) => setEnd(e.target.value)} />
+                <DateInput className="input" aria-label="Last day" min={start || today()} value={end} onChange={(e) => setEnd(e.target.value)} />
               </span></div>
             <label className={`wp-field qz-q${unit === "hour" ? "" : " wide"}`}><span className="wp-field-label">Location</span><input className="input" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Where they’ll be" /></label>
             {unit === "hour" && <label className="wp-field qz-q"><span className="wp-field-label">Hours you expect</span><input className="input" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="e.g. 30" /></label>}

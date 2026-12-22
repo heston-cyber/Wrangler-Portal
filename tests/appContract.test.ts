@@ -177,6 +177,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "library:overview": { kind: "query", args: {} },
   // Dec 22 (Production tools thread): the iPhone's Light Meter offers the shoots and the lenses. Their fields: METER_FIELDS.
   "production:shoots": { kind: "query", args: {} },
+  "places:list": { kind: "query", args: {} }, // the iPhone Sun Tracker (Dec 22)
   "gear:list": { kind: "query", args: {} },
   "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
   "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },

@@ -16,6 +16,7 @@ import { CONVEX_SITE } from "../docs/lib/client";
 import { bytes } from "./common";
 import { shootDay } from "./Shoots";
 import { BriefRow, useBrief } from "./Brief";
+import { DateInput } from "../../ui/pickers";
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
 const monthDay = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -72,7 +73,7 @@ export function AskForFiles({ projectId, label, d, client, onClose, show }: { pr
         <div className="qz-grid">
           <label className="wp-field qz-q wide"><span className="wp-field-label">What you need</span><input className="input" value={title} placeholder="Upload your logo and brand guide" onChange={(e) => setTitle(e.target.value)} /></label>
           <label className="wp-field qz-q wide"><span className="wp-field-label">Details (optional)</span><textarea className="input" rows={3} value={details} placeholder="Your logo (SVG or PNG), the brand guide, and any photos of the new menu boards." onChange={(e) => setDetails(e.target.value)} /></label>
-          <label className="wp-field qz-q"><span className="wp-field-label">Due</span><input className="input" type="date" min={todayLocal()} value={due} onChange={(e) => setDue(e.target.value)} /></label>
+          <label className="wp-field qz-q"><span className="wp-field-label">Due</span><DateInput className="input" min={todayLocal()} value={due} onChange={(e) => setDue(e.target.value)} /></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Folder</span><span className="rq-folder"><Icon name="folder" size={16} /><input className="input" value={name} placeholder="Logo and brand guide" onChange={(e) => setFolder(e.target.value)} /></span></label>
           <p className="wp-small secondary qz-q wide rq-path">Dropbox › Apps › Wrangler Review{d.base.replace(/\//g, " › ")} › {name || "…"}</p>
           <div className="qz-q wide"><Checkbox checked={remind} onChange={setRemind} label={`Remind ${client ? "them" : "the client"} the day before if nothing's uploaded`} /></div>

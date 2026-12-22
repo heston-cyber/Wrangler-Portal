@@ -21,9 +21,10 @@ import "./newlook.css"; // Phase 9: the new look, loaded last
 import { applyTheme } from "./lib/theme";
 import { installChunkReload } from "./lib/chunkReload";
 import { carryPlace } from "./lib/place";
-import { markInApp } from "./lib/inApp";
+import { inDesktopApp, markInApp } from "./lib/inApp";
 
 applyTheme();
+if (inDesktopApp()) document.documentElement.dataset.desk = "1"; // C-093: the Mac app's glass (newlook.css)
 markInApp(); // App build N2: a page inside the iPhone or Mac app hides the portal's own bars
 installChunkReload(); // H4: a tab left open across a deploy reloads once instead of breaking
 

@@ -19,7 +19,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { asVendor, vendorBusinessIds } from "./vendorPortal";
 import { PAY_METHODS, accountIn, looksLikeAccount } from "./lib/bookings";
-import { ownerNames } from "./auth";
+import { reservedName } from "./auth";
 import { audit } from "./lib/audit";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -108,7 +108,7 @@ export const profile = mutation({
     const name = plain(a.name, 60);
     if (name.length < 2) throw new ConvexError("Add your name.");
     // Reviews (Phase 7, M3): the same guard as users.setName: nobody else may take the owner's name.
-    if (ownerNames().has(name.toLowerCase())) throw new ConvexError("That name is taken.");
+    if (reservedName(name)) throw new ConvexError("That name is taken.");
     const roles = [...new Set(a.roles.map((r) => plain(r, 40)).filter(Boolean))].slice(0, 12);
     // Reviews (Phase 7, M3): no account, routing, card or tax ID numbers in any of their text (D101's check).
     const bad = accountIn({ Name: name, "Business name": a.businessName, Roles: roles.join(", "), "Based in": a.basedIn, Gear: a.gear, Portfolio: a.portfolio });

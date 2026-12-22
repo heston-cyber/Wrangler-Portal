@@ -12,7 +12,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, DialogHeader, PageHeader, PillTabs, SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuItem, Modal, useConfirm, useIsNarrow, useToast, swallowNextClick } from "../../ui/kit";
+import { Menu, MenuItem, Modal, useConfirm, useIsNarrow, useToast, pickerOpen, swallowNextClick } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate, useLocation } from "../../lib/router";
 import { returnApp } from "../../lib/desktop";
@@ -23,6 +23,7 @@ import {
   addDays, addMonths, clock, dayHead, dayNum, dayShort, daysBetween, firstOfMonth, layoutDay, monthGrid, monthOf, monthTitle, moveNeedsAsk, nowLocal,
   barTitleOn, markOn, onDay, snap15, sortItems, startOfWeek, tiny, toHHMM, toMin, weekTitle, weekday, type Item,
 } from "./calendarModel";
+import { DateInput, TimeInput } from "../../ui/pickers";
 
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 // M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
@@ -826,7 +827,7 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
   const shoot = item.kind === "shoot" ? d?.shoots.find((s) => s._id === item.ref.shootId) : null;
   const picked = d?.conn.calendars.find((c) => c.picked)?.name ?? null;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !pickerOpen()) { e.stopPropagation(); onClose(); } };
     const click = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".dialog")) { swallowNextClick(); onClose(); } }; // Nov 17: the closing tap opens nothing
     window.addEventListener("keydown", k, true);
     const t = setTimeout(() => window.addEventListener("pointerdown", click), 0);
@@ -898,7 +899,7 @@ function EditShoot({ item, onClose }: { item: Item; onClose: () => void }) {
 
 type Init = Partial<Span> & { title?: string; where?: string; notes?: string; repeat?: string; conference?: string; busy?: boolean; visibility?: string; reminder?: number };
 const REPEATS = ["Does not repeat", "Every day", "Every weekday", "Every week", "Every month", "Every year"];
-const REMINDERS: Array<[number, string]> = [[-1, "None"], [0, "At the start"], [10, "10 minutes before"], [30, "30 minutes before"], [60, "1 hour before"], [1440, "1 day before"]];
+const REMINDERS: Array<[number, string]> = [[-1, "None"], [0, "At the start"], [10, "10 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"], [1440, "1 day before"]];
 const CONFERENCE: Array<[string, string]> = [["", "None"], ["meet", "Google Meet"], ["zoom", "Wrangler Zoom"]];
 /** The event's repeat as one of the form's choices; a rule the form doesn't offer shows as it is and is sent only if changed. */
 const repeatLabel = (r: string | null | undefined) => (!r ? REPEATS[0] : REPEATS.find((x) => x.toLowerCase() === r.toLowerCase()) ?? r);
@@ -975,12 +976,12 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Dat
     <>
       <label className="wp-field"><span className="wp-field-label">Title</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Location scout · Floor Trader" autoFocus maxLength={200} /></label>
       <div className="cal-frow">
-        <label className="wp-field grow"><span className="wp-field-label">Date</span><input className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (endDate < e.target.value || endDate === date) setEndDate(e.target.value); }} /></label>
+        <label className="wp-field grow"><span className="wp-field-label">Date</span><DateInput className="input" value={date} onChange={(e) => { setDate(e.target.value); if (endDate < e.target.value || endDate === date) setEndDate(e.target.value); }} /></label>
         {!allDay && <>
-          <label className="wp-field"><span className="wp-field-label">Start</span><input className="input" type="time" step={900} value={start} onChange={(e) => { const v = e.target.value; const dur = toMin(end) - toMin(start); setStart(v); if (v && dur > 0) setEnd(toHHMM(Math.min(24 * 60 - 1, toMin(v) + dur))); }} /></label>
-          <label className="wp-field"><span className="wp-field-label">End</span><input className="input" type="time" step={900} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+          <label className="wp-field"><span className="wp-field-label">Start</span><TimeInput className="input" step={900} value={start} onChange={(e) => { const v = e.target.value; const dur = toMin(end) - toMin(start); setStart(v); if (v && dur > 0) setEnd(toHHMM(Math.min(24 * 60 - 1, toMin(v) + dur))); }} /></label>
+          <label className="wp-field"><span className="wp-field-label">End</span><TimeInput className="input" step={900} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         </>}
-        {allDay && <label className="wp-field grow"><span className="wp-field-label">Last day</span><input className="input" type="date" min={date} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>}
+        {allDay && <label className="wp-field grow"><span className="wp-field-label">Last day</span><DateInput className="input" min={date} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>}
       </div>
       <div className="cal-allrow"><span>All day</span><Toggle checked={allDay} onChange={setAllDay} label="All day" /></div>
       <label className="wp-field"><span className="wp-field-label">Repeat</span>

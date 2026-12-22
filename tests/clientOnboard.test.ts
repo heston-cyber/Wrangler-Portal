@@ -137,5 +137,9 @@ describe("Phase 7 step 3 · a new client's onboarding", () => {
     expect(JSON.stringify(await w.t.run((ctx) => ctx.db.get(w.harbor)))).toBe(before);
     await w.heston.mutation(api.clients.invite, { email: PRIYA }); // invited again: it's theirs again
     expect(await priya.query(api.clientOnboard.state, {})).toMatchObject({ company: "Harbor Coffee" });
+    const here = await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", PRIYA)).collect()).find((x) => !x.revokedAt)!);
+    await priya.mutation(api.switcher.leave, { from: here._id }); // and the same when they leave by themselves
+    expect(await priya.query(api.clientOnboard.state, {})).toBeNull();
+    for (const [f, a] of tries) await expect(priya.mutation(api.clientOnboard[f], a), `left: ${f}`).rejects.toThrow(/Not allowed/);
   });
 });

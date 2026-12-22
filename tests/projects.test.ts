@@ -71,7 +71,7 @@ describe("project page and stage", () => {
     await w.heston.mutation(api.projects.setKeyDates, { projectId: w.p, dates: [{ label: "Final due", date: "2026-11-07" }, { label: "Shoot", date: "2026-10-14" }, { label: "", date: "" }] });
     const pg = await w.heston.query(api.projects.page, { projectId: w.p });
     expect(pg.nextStep).toBe("Notes on v2 by Nov 4");
-    expect(pg.keyDates).toEqual([{ label: "Shoot", date: "2026-10-14" }, { label: "Final due", date: "2026-11-07" }]);
+    expect(pg.keyDates).toEqual([{ id: null, label: "Shoot", date: "2026-10-14", time: null, before: [] }, { id: null, label: "Final due", date: "2026-11-07", time: null, before: [] }]);
     await expect(w.heston.mutation(api.projects.setKeyDates, { projectId: w.p, dates: [{ label: "Shoot", date: "soon" }] })).rejects.toThrow(/Pick a date/);
   });
 });

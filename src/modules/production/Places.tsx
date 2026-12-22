@@ -14,6 +14,7 @@ import { linkProps, navigate } from "../../lib/router";
 import { errLine } from "../../ui/hold";
 import { sunClock, sunTimes } from "../../lib/sun";
 import { uploadToStorage } from "../docs/pages/common";
+import { DateInput } from "../../ui/pickers";
 
 type Places = NonNullable<ReturnType<typeof useQuery<typeof api.places.list>>>;
 type View = "archive" | "map" | "shoot";
@@ -215,7 +216,7 @@ export function PlacePage({ placeId }: { placeId: string }) {
           <div className="sp-col">
             <Card className="sp-card" label="The light">
               <span className="wp-label">The light</span>
-              <label className="field"><span className="flabel">Date</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+              <label className="field"><span className="flabel">Date</span><DateInput className="input" value={date} onChange={(e) => setDate(e.target.value)} /></label>
               {!sun ? <p className="secondary">Sun times show once the place has a point (its address, or Use where I am).</p> : <>
                 <div className="sp-row"><span className="k">Sunrise</span><span className="v">{sunClock(sun.sunrise)}</span></div>
                 <div className="sp-row"><span className="k">Golden hour</span><span className="v">{sun.morningGolden ? `${sunClock(sun.morningGolden[0])}–${sunClock(sun.morningGolden[1])}` : "—"}</span></div>
