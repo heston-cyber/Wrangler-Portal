@@ -11,6 +11,9 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["lists.ts", 'q.gt("completedAt", 0).lt("completedAt", cut)', "archives finished lists, 200 at a time"],
   ["taskReminders.ts", 'q.gt("remindAt", 0).lte("remindAt", now)', "reminders due now, 200 at a time"],
   ["taskReminders.ts", 'q.gt("remindAt", now).lte("remindAt", now + LOOK_AHEAD)', "reminders in the next six minutes, 200 at a time"],
+  ["publish.ts", 'q.gt("sendAt", 0).lte("sendAt", now)', "posts whose time has come, 200 at a time"],
+  ["publish.ts", 'q.gt("remindAt", 0).lte("remindAt", now)', "post reminders due now, 200 at a time"],
+  ["publish.ts", 'q.lte("nextAt", now)', "posts being sent, 200 at a time"],
   ["yourData.ts", 'q.gt("expiresAt", 0).lt("expiresAt", now)', "clears expired downloads, 200 at a time"],
   ["transcripts.ts", 'q.eq("status", "running").lte("updatedAt", now - STUCK_AFTER_MS)', "stuck ones, 100 at a time"],
   // A row or a few per business: finding which businesses have the job to do.

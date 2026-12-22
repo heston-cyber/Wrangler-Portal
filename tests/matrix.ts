@@ -231,6 +231,9 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "posts.setApproval": { skip: false }, "posts.addMedia": { postId: ids.postId, items: [] }, "posts.attachUrl": { postId: ids.postId }, "posts.attach": { postId: ids.postId, storageId: ids.storageId, as: { kind: "media", name: "x.jpg" } },
     "posts.setCover": { postId: ids.postId, cover: null }, "posts.arrangeMedia": { postId: ids.postId, ids: ["m1"] }, "posts.useNewest": { postId: ids.postId, mediaId: "m1" }, "posts.sources": {}, "posts.reviewVideos": { projectId: ids.projectId },
     "posts.range": { from: "2026-12-01", to: "2026-12-31" }, "posts.schedule": { postId: ids.postId, day: "2099-01-05", time: "09:00" }, "posts.dropboxThumbs": { projectId: ids.projectId, paths: [] }, "posts.fileUrl": { postId: ids.postId, mediaId: "m1" },
+    // Marketing: connected accounts and posting (MK4, Dec 22)
+    "social.accounts": {}, "social.saveKeys": { platform: "instagram", appId: "123456789012345", secret: "0123456789abcdef0123456789abcdef" }, "social.authUrl": { platform: "youtube" }, "social.finish": { platform: "youtube", code: "c", state: "s" }, "social.disconnect": { platform: "youtube", keys: true },
+    "publish.tryAgain": { postId: ids.postId, platform: "instagram" }, "publish.remindLater": { postId: ids.postId },
     "canvas.shared": { token: "matrixcanvaslink01234567" },"canvas.sharedSave": { token: "matrixcanvaslink01234567", items: [], rev: 0 }, "canvas.opened": { token: "nope-nope-nope-nope-nope" }, // a real person's link only stamps when they opened it (creative.test.ts)
     "gear.forShoot": { shootId: "nope" }, "gear.addToShoot": { shootId: ids.shootId, gearId: ids.gearId }, "gear.removeFromShoot": { shootId: ids.shootId, gearId: ids.gearId },
     "shoots.forProject": { projectId: "nope" }, "shoots.schedule": { projectId: ids.projectId, ...{ date: "2030-01-02", call: "07:00", location: "X", prepare: [], withOwner: true, bookingIds: [], calendar: false } }, "shoots.update": { shootId: ids.shootId, ...{ date: "2030-01-02", call: "07:00", location: "X", prepare: [], withOwner: true, bookingIds: [], calendar: false } }, "shoots.cancel": { shootId: ids.shootId },
@@ -436,6 +439,8 @@ export async function setup() {
     // Marketing (MK2): a post for the client, with a cut from Review.
     const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", day: "2026-12-10", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("postBodies", { postId, caption: "Launch day", log: [] });
+    await ctx.db.insert("socialAccounts", { platform: "youtube", appId: "matrix.apps.googleusercontent.com", appSecret: "v1.sealed.box", keysAt: 1, accountId: "UCmatrix", accountName: "Launch channel", accessToken: "v1.sealed.access", refreshToken: "v1.sealed.refresh", accessExpiresAt: 4_000_000_000_000, connectedAt: 1, connectedBy: "Heston" });
+    await ctx.db.insert("postSends", { postId, platform: "youtube", format: "video", step: "upload", run: 0, nextAt: 4_000_000_000_000, tries: 0, startedAt: 1, accountId: "UCmatrix" });
     // Phase 5d step 1: booking calls: the settings and one booked call (its private link's token).
     await ctx.db.insert("callSettings", { lengthMin: 30, bufferMin: 10, aheadDays: 30, noticeHours: 4, hours: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ on: d < 5, start: "09:00", end: "17:00" })), updatedAt: 0 });
     const callToken = "matrixcalltoken0123456789";

@@ -2134,12 +2134,19 @@ export default defineSchema({
     approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
     stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
     sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
-    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string() }))),
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    remindAt: v.optional(v.number()), remindFor: v.optional(v.id("users")), // "Remind me in 1 hour"
     postedAt: v.optional(v.number()),
     from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
     rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
     createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]).index("by_remind", ["remindAt"]),
   postBodies: defineTable({
     businessId: v.optional(v.id("businesses")),
     postId: v.id("posts"),
@@ -2149,6 +2156,31 @@ export default defineSchema({
     youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
     log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
   }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
+  // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
+  // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
+  // no query gives them to a page.
+  socialAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    platform: v.union(v.literal("instagram"), v.literal("youtube")),
+    appId: v.string(), appSecret: v.optional(v.string()), keysAt: v.number(), // Meta's app ID / Google's client ID
+    accountId: v.optional(v.string()), scopedId: v.optional(v.string()), // scopedId: Instagram's id for the account inside this app
+    accountName: v.optional(v.string()), accountKind: v.optional(v.string()),
+    accessToken: v.optional(v.string()), accessExpiresAt: v.optional(v.number()), refreshToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()), connectedBy: v.optional(v.string()), refreshedAt: v.optional(v.number()),
+    trouble: v.optional(v.object({ at: v.number(), text: v.string() })), // it stopped working: "Needs attention"
+  }).index("by_business", ["businessId"]).index("by_business_platform", ["businessId", "platform"]),
+  // One post on its way to one platform (publish.ts). Deleted when it's done; the outcome is on the post.
+  postSends: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"), platform: v.union(v.literal("instagram"), v.literal("youtube")), format: v.string(),
+    step: v.string(),                            // where it's up to: files, make, wait, publish; start, upload, finish
+    run: v.number(), leaseUntil: v.optional(v.number()), // the run holding it: a late answer from an older one is dropped
+    nextAt: v.number(), tries: v.number(), startedAt: v.number(), accountId: v.string(), // accountId: the account it started with
+    files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
+    children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
+    session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
+    checks: v.optional(v.number()), redone: v.optional(v.number()),
+  }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

@@ -124,6 +124,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   workNoteBodies: { action: "rename", why: "the words of the same notes: deleted with a private one; a team one loses the login id" },
   posts: { action: "keep", why: "Marketing posts: the business's own record of who made, approved and posted each one (names only, no login or email), like a board's Activity" },
   postBodies: { action: "keep", why: "the words and Activity of the same posts (names only)" },
+  socialAccounts: { action: "keep", why: "the business's own Instagram and YouTube connections, with the name of who signed in" },
+  postSends: { action: "keep", why: "a post on its way to a platform: no person in it" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
