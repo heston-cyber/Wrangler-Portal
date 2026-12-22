@@ -21,6 +21,9 @@ import { crmProject } from "./crm";
 import { deliveredBefore, offerOnDelivery } from "./footage";
 import { cutStillThere, fileStillThere } from "./lib/audience";
 import { cleanBlocks } from "./lib/profiles";
+import { TIME } from "./lib/tasks";
+import { arm } from "./lib/taskTime";
+import { clientDates, myDates, saveDates } from "./lib/dateReminders";
 
 export const STAGES = ["discovery", "strategy", "production", "polish", "delivery"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -111,7 +114,7 @@ export const page = query({
     return {
       _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, label: label(p),
       client: client ? { _id: client._id, name: client.name, watermarkOff: !!client.watermarkOff } : null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, description: p.description ?? null, notes: p.notes ?? [], keyDates: p.keyDates ?? [], doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, description: p.description ?? null, notes: p.notes ?? [], keyDates: myDates(p, me.userId), doneAt: p.doneAt ?? null, doneBy: p.doneBy ?? null,
       rounds: { included: r.included, off: r.off, from: r.from, project: p.rounds ?? null, client: r.clientRounds, business: r.businessRounds, businessOff: r.businessOff },
       videos,
       documents: await clientDocs(ctx, new Set(people.map((x) => x.email)), p.businessId),
@@ -197,9 +200,13 @@ export const setNotes = mutation({
 });
 
 export const setKeyDates = mutation({
-  args: { projectId: v.string(), dates: v.array(v.object({ label: v.string(), date: v.string() })) },
+  args: { projectId: v.string(), dates: v.array(v.object({
+    label: v.string(), date: v.string(),
+    time: v.optional(v.union(v.string(), v.null())), // C-091: "14:00", Central; left out: as it was
+    before: v.optional(v.array(v.number())),         // the caller's own reminders: 15, 30 or 60 minutes before
+  })) },
   handler: async (ctx, a) => {
-    await requireAll(ctx, "projects"); // Phase 5e: not an Editor
+    const me = await requireAll(ctx, "projects"); // Phase 5e: not an Editor
     const p = await ownedProject(ctx, a.projectId);
     if (a.dates.length > 12) throw new ConvexError("Up to 12 key dates.");
     const dates = [];
@@ -208,10 +215,12 @@ export const setKeyDates = mutation({
       if (!l && !d.date) continue;
       if (!l) throw new ConvexError("Each date needs a name.");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || Number.isNaN(Date.parse(d.date))) throw new ConvexError(`Pick a date for "${l}".`);
-      dates.push({ label: l, date: d.date });
+      if (d.time && !TIME.test(d.time)) throw new ConvexError(`Pick a time for "${l}".`);
+      dates.push({ label: l, date: d.date, time: d.time, before: d.before });
     }
-    dates.sort((x, y) => x.date.localeCompare(y.date));
-    await ctx.db.patch(p._id, { keyDates: dates, updatedAt: Date.now() });
+    const saved = saveDates(p, me.userId, dates, () => Math.random().toString(36).slice(2, 12));
+    await ctx.db.patch(p._id, { ...saved, updatedAt: Date.now() });
+    await arm(ctx, saved.remindAt, p.remindAt);
     await ctx.scheduler.runAfter(0, internal.calendarSync.pushDates, {}); // Phase 5b step 5: edit dates go to Google (portal → Google only)
     return null;
   },
@@ -412,7 +421,7 @@ export const forClient = query({
     const biz = p.businessId ? await ctx.db.get(p.businessId) : null;
     return {
       _id: p._id, label: label(p), business: biz?.name ?? null,
-      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: p.keyDates ?? [],
+      stage: (p.stage ?? "discovery") as Stage, nextStep: p.nextStep ?? null, keyDates: clientDates(p),
       rounds: r.off ? null : r.included, videos,
       documents: await clientDocs(ctx, new Set([me.email]), p.businessId),
       delivery: { open: d.open, expiresAt: d.open ? d.expiresAt : null, expired: !!d.unlockedAt && !d.open, files: d.open ? await filesOf(ctx, p._id) : [], count: (await filesOf(ctx, p._id)).length },

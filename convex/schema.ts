@@ -211,7 +211,12 @@ export default defineSchema({
     // Phase 2 Part A (Oct 29): the project hub. Stage is the Wrangler Way (Discovery → Delivery); missing = Discovery.
     stage: v.optional(v.union(v.literal("discovery"), v.literal("strategy"), v.literal("production"), v.literal("polish"), v.literal("delivery"))),
     nextStep: v.optional(v.string()),
-    keyDates: v.optional(v.array(v.object({ label: v.string(), date: v.string() }))), // date: YYYY-MM-DD
+    keyDates: v.optional(v.array(v.object({ label: v.string(), date: v.string(), time: v.optional(v.string()) }))), // date: YYYY-MM-DD; C-091: time "14:00", Central
+    // C-091 (Dec 22): reminders before a key date's time, each to the team member who set it and nobody else, by bell
+    // and email, once (lib/dateReminders.ts). They follow their date when it moves. Never in what a client reads.
+    // `off`: its time had already passed, or its date lost its time. remindAt: the earliest one still to send.
+    dateReminders: v.optional(v.array(v.object({ id: v.string(), label: v.string(), date: v.string(), before: v.number(), at: v.number(), userId: v.id("users"), sentAt: v.optional(v.number()), off: v.optional(v.boolean()) }))),
+    remindAt: v.optional(v.number()),
     rounds: v.optional(v.number()),              // rounds per video on this project (missing: the client's, then the business's)
     deliveryUnlockedAt: v.optional(v.number()),  // final files open to the client from here (Part B: when the final invoice is paid)
     deliveryFirstOpenedAt: v.optional(v.number()), // Phase 5 (D142): set the first time the files open, never cleared (Lock again doesn't reset it)
@@ -219,7 +224,7 @@ export default defineSchema({
     // D248 (Dec 8): finished ("Mark done"). A done project leaves the Clients menu and the Active list; nothing on it changes.
     doneAt: v.optional(v.number()), doneBy: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
-  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]),
+  }).index("by_name", ["name"]).index("by_dropbox_folder", ["dropboxFolder"]).index("by_client", ["clientId"]).index("by_dropbox_id", ["dropboxId"]).index("by_remind", ["remindAt"]),
 
   // Phase 2 Part A (Oct 29): the final files of a project. Locked until the project's delivery is unlocked; then each
   // opens as a link that expires. A file is either in Dropbox (by path) or a version on the site.
@@ -1988,11 +1993,15 @@ export default defineSchema({
     // (lib/tasks.ts prioOf) and nothing stored was rewritten.
     priority: v.union(v.literal("high"), v.literal("medium"), v.literal("normal"), v.literal("low"), v.literal("none")),
     due: v.optional(v.string()),                 // YYYY-MM-DD: the Date (when it's worked on)
+    dueTime: v.optional(v.string()),             // C-091: "14:00", Central, only with a Date
     deadline: v.optional(v.string()),            // D248: YYYY-MM-DD, when it must be finished (separate from the Date)
     labels: v.optional(v.array(v.string())),     // D248
     // D248: reminders, each a Central day and time. They go to the assignee only, by bell and email, once (sentAt).
     // remindAt is the earliest one not sent yet, for the reminder job's index.
-    reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()) }))),
+    // C-091: `before`: so many minutes before the Date's time; day, time and at follow it when it moves. `off`: that
+    // moment had already passed, or the Date lost its time, so nothing is sent. `zone`: the time zone of whoever set it
+    // when it isn't Central, for the time in the email (day and time are Central either way).
+    reminders: v.optional(v.array(v.object({ id: v.string(), day: v.string(), time: v.string(), at: v.number(), sentAt: v.optional(v.number()), before: v.optional(v.number()), off: v.optional(v.boolean()), zone: v.optional(v.string()) }))),
     remindAt: v.optional(v.number()),
     // D248: files on the task (this business's own uploads, lib/fileOwners).
     attachments: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byEmail: v.optional(v.string()), at: v.number(),

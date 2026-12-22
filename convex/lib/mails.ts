@@ -687,19 +687,27 @@ export function fileRequestMail(b: MailBrand, d: { kind: "asked" | "tomorrow"; n
   ], signoff(b), `Due tomorrow · ${requestFor(d.title)}`);
 }
 // D248 (Dec 8): a task reminder, to the person the task is given to (the owner or a team member; never a client or vendor).
-export function taskReminderMail(b: MailBrand, d: { name: string | null; title: string; note: string | null; time: string; due: string | null; deadline: string | null; project: string | null; link: string }): Mail {
+export function taskReminderMail(b: MailBrand, d: { name: string | null; title: string; note: string | null; when: string; due: string | null; dueTime?: string | null; deadline: string | null; project: string | null; link: string }): Mail {
   const rows = [
-    ...(d.due ? [{ label: "Date", value: shootDay(d.due), big: true }] : []),
+    ...(d.due ? [{ label: "Date", value: `${shootDay(d.due)}${d.dueTime ? ` · ${clock(d.dueTime)}` : ""}`, big: true }] : []),
     ...(d.deadline ? [{ label: "Deadline", value: shootDay(d.deadline), ...(d.due ? {} : { big: true }) }] : []),
     ...(d.project ? [{ label: "Project", value: d.project }] : []),
   ];
   return mk(b, "updates", `Reminder: ${d.title}`, [
-    { t: "eyebrow", text: `Reminder · ${d.time}` },
+    { t: "eyebrow", text: `Reminder · ${d.when}` },
     { t: "title", text: d.title },
     ...(d.note ? [{ t: "p", text: d.note, tone: "muted" } as Block] : []),
     ...(rows.length ? [{ t: "sums", rows } as Block] : []),
     { t: "button", label: "Open the task", href: d.link },
-  ], ownerFoot("a reminder you set on a task comes"), d.project ? `${d.time} · ${d.project}` : d.time);
+  ], ownerFoot("a reminder you set on a task comes"), d.project ? `${d.when} · ${d.project}` : d.when);
+}
+export function dateReminderMail(b: MailBrand, d: { when: string; label: string; date: string; time: string | null; project: string; link: string }): Mail {
+  return mk(b, "updates", `Reminder: ${d.label} · ${d.project}`, [
+    { t: "eyebrow", text: `Reminder · ${d.when}` },
+    { t: "title", text: d.label },
+    { t: "sums", rows: [{ label: "Date", value: `${shootDay(d.date)}${d.time ? ` · ${clock(d.time)}` : ""}`, big: true }, { label: "Project", value: d.project }] },
+    { t: "button", label: "Open the project", href: d.link },
+  ], ownerFoot("a reminder you set on a project's key date comes"), `${d.when} · ${d.project}`);
 }
 export function ownerFilesMail(b: MailBrand, d: { who: string; count: number; title: string; project: string; folder: string; link: string }): Mail {
   return mk(b, "updates", `${d.who} uploaded ${d.count} ${d.count === 1 ? "file" : "files"}: ${requestFor(d.title)}`, [
