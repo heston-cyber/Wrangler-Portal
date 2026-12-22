@@ -127,8 +127,7 @@ const BrandKits = lazy(() => import("./modules/creative/Creative").then((m) => (
 const KitPage = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.KitPage })));
 const SharedCreativeDoc = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedCreativeDoc })));
 const SharedKit = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedKit })));
-const DeliveryList = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.DeliveryList }))); // 5n Delivery
-const DeliveryPage = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.DeliveryPage })));
+const OwnerDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.OwnerDelivery }))); // 5n Delivery
 const ClientDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.ClientDelivery })));
 const SharedDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.SharedDelivery })));
 const MyTasks = lazy(() => import("./modules/work/Work").then((m) => ({ default: m.MyTasks }))); // 5m Work
@@ -449,8 +448,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/production\/shoots\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3]; const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ShootPage key={id} shootId={id} tab={(["callsheet", "shotlist", "gear", "releases", "locations"].includes(t ?? "") ? t : "overview") as ShootTab} /></Suspense>; } // 5i (D203)
   else if (/^\/production\/gear\/packing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><PackingListsPage /></Suspense>; // 5j
   else if (/^\/production\/gear\/packing\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><PackingListEditor key={id} listId={id} /></Suspense>; }
-  else if (/^\/delivery\/?$/.test(path)) page = <Suspense fallback={<Loading />}><DeliveryList /></Suspense>; // 5n
-  else if (/^\/delivery\/[^/]+\/?$/.test(path)) { const id = path.split("/")[2]; page = <Suspense fallback={<Loading />}><DeliveryPage key={id} projectId={id} /></Suspense>; }
+  else if (/^\/delivery(\/[^/]+)?\/?$/.test(path)) page = <Suspense fallback={<Loading />}><OwnerDelivery projectId={path.split("/")[2] || null} /></Suspense>; // 5n; one component, so its folder menu stays put from page to page
   else if (/^\/work\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MyTasks key={search} /></Suspense>; // 5m (D248: /work?task=… opens that task)
   else if (/^\/work\/all\/?$/.test(path)) page = <Suspense fallback={<Loading />}><AllTasks key={search} /></Suspense>;
   else if (/^\/work\/lists\/?$/.test(path)) page = <Suspense fallback={<Loading />}><TodoLists key={search} /></Suspense>;
@@ -577,7 +575,7 @@ function ClientRoutes({ me }: { me: { name: string | null; email: string } }) {
   if (/^\/inbox\/?$/.test(path)) return <ClientInbox itemId={params.get("item")} />;
   if (/^\/(docs|documents)\/?$/.test(path)) { const t = params.get("tab"); return <ClientDocuments tab={(t === "signed" || t === "cancelled" ? t : "to_sign") as DocTab} />; }
   if (/^\/review\/?$/.test(path)) return <ClientReview me={me} />;
-  if (/^\/delivery\/?$/.test(path)) return <Suspense fallback={<Loading />}><ClientDelivery key={search} /></Suspense>; // 5n
+  if (/^\/delivery\/?$/.test(path)) return <Suspense fallback={<Loading />}><ClientDelivery /></Suspense>; // 5n
   if (/^\/payments(\/invoices)?\/?$/.test(path)) return <Suspense fallback={<Loading />}><ClientInvoices /></Suspense>;
   if (/^\/payments\/subscriptions\/?$/.test(path)) return <Suspense fallback={<Loading />}><ClientSubscriptions /></Suspense>;
   const shoot = /^\/shoots\/([^/]+)\/?$/.exec(path);

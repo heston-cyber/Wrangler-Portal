@@ -895,7 +895,7 @@ export const downloadLink = action({
 /** Does this link come back marked as a download (Content-Disposition: attachment)? Asked from here because a page
  *  can't read that header from another site. One byte is asked for, as the site itself (the CDN only answers the
  *  site's own address; review H1); any trouble counts as no. */
-async function comesAsDownload(url: string): Promise<boolean> {
+export async function comesAsDownload(url: string): Promise<boolean> {
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
   try {
@@ -910,7 +910,7 @@ async function comesAsDownload(url: string): Promise<boolean> {
 
 /** How long a link handed to a browser's own download manager lasts (review L2): it shows in the address bar and the
  *  downloads list, so it's kept short, but long enough for a big file on a slow connection to finish or pick up again. */
-const ATTACH_LINK_SECONDS = 6 * 3600;
+export const ATTACH_LINK_SECONDS = 6 * 3600;
 
 /** Dec 22: the 1080p copy stands in for a master only when Dropbox says the file isn't there any more, and its name says
  *  so. Any other trouble (not connected, Dropbox not answering) is an error, never a smaller file under the original's

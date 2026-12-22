@@ -178,8 +178,27 @@ export async function downloadOne(url: string | (() => Promise<string>), name: s
 /** Saves several files as one zip. Each entry is stored as it is (no compression). A link may bring its own name: a cut
  *  whose original is gone goes in under its copy's name ("…_1080p.mp4"), never the original's, and is counted in `copies`.
  *  Null: they closed the save box. */
-export async function downloadZip(files: Array<{ url: string | (() => Promise<string | { url: string; name: string; fallback?: boolean }>); name: string; bytes: number | null }>, zipName: string, onProgress: (p: Progress) => void): Promise<{ copies: number } | null> {
+export type ZipFile = {
+  url: string | (() => Promise<string | { url: string; name: string; fallback?: boolean }>); name: string; bytes: number | null;
+  /** the folders it goes in, inside the zip */
+  dir?: string[];
+  /** once all of it is in */
+  done?: () => void;
+};
+/** The most one zip can hold: its lists count in 32 bits, so past 4 GB it wouldn't open. */
+export const ZIP_LIMIT = 4e9;
+const folderPath = (dir: string[] | undefined) => (dir ?? []).map((d) => `${safeName(d).replace(/^\.+$/, "folder")}/`).join("");
+const openLink = async (f: ZipFile, skip: boolean) => {
+  if (typeof f.url === "string") return { url: f.url, name: f.name, fallback: false };
+  for (let tries = 0; ; tries++) {
+    try { const at = await f.url(); return typeof at === "string" ? { url: at, name: f.name, fallback: false } : { ...at, fallback: !!at.fallback }; }
+    catch (e) { if (tries < 1) { await new Promise((ok) => setTimeout(ok, 800)); continue; } if (skip) return null; throw e; }
+  }
+};
+/** `skip`: a file whose link can't be had is left out and named in `missed`, instead of losing the whole download. */
+export async function downloadZip(files: ZipFile[], zipName: string, onProgress: (p: Progress) => void, { skip = false } = {}): Promise<{ copies: number; missed: string[] } | null> {
   let sink: Sink, copies = 0;
+  const missed: string[] = [];
   try { sink = await openSink(safeName(zipName), "application/zip"); } catch (e) { if ((e as Error).name === "AbortError") return null; throw e; }
   const total = files.every((f) => f.bytes) ? files.reduce((a, f) => a + (f.bytes ?? 0), 0) : 0;
   let written = Promise.resolve();
@@ -193,24 +212,61 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     let before = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      const at = typeof f.url === "string" ? f.url : await f.url();
-      let name = safeName(typeof at === "string" ? f.name : at.name);
-      if (typeof at !== "string" && at.fallback) copies++;
+      const at = await openLink(f, skip);
+      if (!at) { missed.push(f.name); continue; }
+      let name = `${folderPath(f.dir)}${safeName(at.name)}`;
+      if (at.fallback) copies++;
       for (let n = 2; seen.has(name.toLowerCase()); n++) name = name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
       seen.add(name.toLowerCase());
       const entry = new ZipPassThrough(name);
       zip.add(entry);
-      const got = await pump(typeof at === "string" ? at : at.url, async (c) => { entry.push(c); await written; }, (n) => onProgress({ done: before + n, total, file: f.name, files: i + 1, ofFiles: files.length }));
+      const got = await pump(at.url, async (c) => { entry.push(c); await written; }, (n) => onProgress({ done: before + n, total, file: f.name, files: i + 1, ofFiles: files.length }));
       entry.push(new Uint8Array(0), true);
       before += got;
       if (failed) throw failed;
+      f.done?.();
     }
     zip.end();
     await written;
     if (failed) throw failed;
+    if (missed.length === files.length) throw new Error("None of the files could be reached.");
     await sink.close();
-    return { copies };
+    return { copies, missed };
   } catch (e) { await sink.abort().catch(() => {}); throw e; }
+}
+
+type Dir = { getDirectoryHandle: (n: string, o: { create: boolean }) => Promise<Dir>; getFileHandle: (n: string, o: { create: boolean }) => Promise<{ createWritable: () => Promise<{ write: (c: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }> }> };
+/** Dec 22 (C-099): a set too big for one zip, saved file by file into a new folder inside one the person picks (Chrome and
+ *  Edge on a computer). Nothing already there is written over. Null: they closed the box. */
+export async function saveToFolder(files: ZipFile[], name: string, onProgress: (p: Progress) => void): Promise<{ copies: number; missed: string[] } | null> {
+  let top: Dir, copies = 0;
+  const missed: string[] = [];
+  try { top = await (window as unknown as { showDirectoryPicker: (o: { mode: string }) => Promise<Dir> }).showDirectoryPicker({ mode: "readwrite" }); }
+  catch (e) { if ((e as Error).name === "AbortError") return null; throw e; }
+  let base: Dir | null = null;
+  for (let n = 1; !base; n++) { // a folder of its own: "Launch", or "Launch (2)" when that's taken
+    const at = n === 1 ? safeName(name) : `${safeName(name)} (${n})`;
+    try { await top.getDirectoryHandle(at, { create: false }); if (n > 99) throw new Error("Pick an empty folder."); }
+    catch (e) { if ((e as Error).name !== "NotFoundError" && (e as Error).name !== "TypeMismatchError") throw e; if ((e as Error).name === "NotFoundError") base = await top.getDirectoryHandle(at, { create: true }); }
+  }
+  const total = files.every((f) => f.bytes) ? files.reduce((a, f) => a + (f.bytes ?? 0), 0) : 0;
+  const seen = new Set<string>();
+  let before = 0;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i], at = await openLink(f, true);
+    if (!at) { missed.push(f.name); continue; }
+    let dir = base;
+    for (const d of folderPath(f.dir).split("/").filter(Boolean)) dir = await dir.getDirectoryHandle(d, { create: true });
+    let own = safeName(at.name);
+    for (let n = 2; seen.has(`${folderPath(f.dir)}${own}`.toLowerCase()); n++) own = safeName(at.name).replace(/(\.[^.]+)?$/, ` (${n})$1`);
+    seen.add(`${folderPath(f.dir)}${own}`.toLowerCase());
+    const ws = await (await dir.getFileHandle(own, { create: true })).createWritable();
+    try { before += await pump(at.url, (c) => ws.write(c), (n) => onProgress({ done: before + n, total, file: f.name, files: i + 1, ofFiles: files.length })); await ws.close(); }
+    catch (e) { await ws.abort().catch(() => {}); throw e; }
+    if (at.fallback) copies++;
+    f.done?.();
+  }
+  return { copies, missed };
 }
 
 /** The end of a zip's message when some originals were gone (nothing when they were all there). */

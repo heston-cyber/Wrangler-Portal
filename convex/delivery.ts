@@ -21,7 +21,7 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireSignedIn, staffHere } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
@@ -31,7 +31,7 @@ import { randomToken } from "./lib/hash";
 import { postToInbox } from "./lib/inbox";
 import { businessOf } from "./lib/inbox";
 import { myProjects, portalPeople, portalPeopleOf } from "./projects";
-import { resolveDownload } from "./library";
+import { ATTACH_LINK_SECONDS, comesAsDownload, resolveDownload } from "./library";
 import { clientPicture } from "./lib/profiles";
 import { fileLink } from "./lib/fileLinks";
 import { deleteFile } from "./lib/fileOwners";
@@ -600,32 +600,38 @@ export const downloaded = mutation({
 
 /** A short-lived address for one file. `use`: "view" to look at or play (a picture made of it, or the copy made for
  *  playing); "download" for the file itself, refused when downloads are off. Pages open from before Dec 22 send neither
- *  and get the file as before, unless downloads are off. */
+ *  and get the file as before, unless downloads are off. `attach`: for a browser with no save box (a phone), whether the
+ *  link really comes back as a download (as library.downloadLink). */
 export const assetUrl = action({
-  args: { ...askArgs, use: v.optional(v.union(v.literal("view"), v.literal("download"))) },
-  handler: async (ctx, { use, ...a }): Promise<{ url: string; name: string; download: boolean; fallback?: boolean; copy?: boolean }> => {
-    const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null } = await ctx.runQuery(internal.delivery.assetFor, a);
-    if (use === "download" && !f.download) throw new ConvexError("Downloads are off for this link.");
-    const looking = use === "view" || !f.download;
-    const as = forBusiness(ctx, f.businessId);
-    const out = (url: string) => ({ url, name: f.name, download: f.download });
-    if (looking && f.watch) return out(f.watch);
-    if (f.cut) {
-      const r = await resolveDownload(as, f.cut, f.name, Math.floor((Date.now() + 4 * 3_600_000) / 1000), false, use !== "download");
-      return { url: r.url, name: r.name, download: f.download, ...(r.fallback ? { fallback: true } : {}), ...(r.copy ? { copy: true } : {}) };
-    }
-    if (looking && f.media === "photo") {
-      const id: Id<"_storage"> | null = f.x.largeId ?? await as.runAction(internal.deliveryMedia.large, { assetId: f.x._id }) ?? f.x.previewId ?? null;
-      const url = await fileLink(id, "picture.jpg");
-      if (url) return out(url);
-    }
-    // Downloads off: a video or a sound plays from its own file (there's no other), but a picture, a logo or a document
-    // that no picture could be made of isn't handed out.
-    if (!f.download && f.media !== "video" && f.media !== "audio") throw new ConvexError("There's no preview of this file.");
-    if (f.x.source === "file") { const url = await fileLink(f.x.fileId, f.x.name); if (!url) throw new ConvexError(NOT_HERE); return out(url); }
-    return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, ...(f.x.dbxId ? { dbxId: f.x.dbxId } : {}) }));
+  args: { ...askArgs, use: v.optional(v.union(v.literal("view"), v.literal("download"))), attach: v.optional(v.boolean()) },
+  handler: async (ctx, { attach, ...rest }): Promise<FileLink> => {
+    const r = await linkTo(ctx, rest, attach === true && rest.use === "download");
+    return attach && rest.use === "download" ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
 });
+type FileLink = { url: string; name: string; download: boolean; fallback?: boolean; copy?: boolean; attachment?: boolean };
+async function linkTo(ctx: ActionCtx, { use, ...a }: { assetId: Id<"deliveryAssets">; token?: string; proof?: string; versionId?: Id<"versions">; use?: "view" | "download" }, attach: boolean): Promise<FileLink> {
+  const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null } = await ctx.runQuery(internal.delivery.assetFor, a);
+  if (use === "download" && !f.download) throw new ConvexError("Downloads are off for this link.");
+  const looking = use === "view" || !f.download;
+  const as = forBusiness(ctx, f.businessId);
+  const out = (url: string) => ({ url, name: f.name, download: f.download });
+  if (looking && f.watch) return out(f.watch);
+  if (f.cut) {
+    const r = await resolveDownload(as, f.cut, f.name, Math.floor(Date.now() / 1000) + (attach ? ATTACH_LINK_SECONDS : 4 * 3600), attach, use !== "download");
+    return { url: r.url, name: r.name, download: f.download, ...(r.fallback ? { fallback: true } : {}), ...(r.copy ? { copy: true } : {}) };
+  }
+  if (looking && f.media === "photo") {
+    const id: Id<"_storage"> | null = f.x.largeId ?? await as.runAction(internal.deliveryMedia.large, { assetId: f.x._id }) ?? f.x.previewId ?? null;
+    const url = await fileLink(id, "picture.jpg");
+    if (url) return out(url);
+  }
+  // Downloads off: a video or a sound plays from its own file (there's no other), but a picture, a logo or a document
+  // that no picture could be made of isn't handed out.
+  if (!f.download && f.media !== "video" && f.media !== "audio") throw new ConvexError("There's no preview of this file.");
+  if (f.x.source === "file") { const url = await fileLink(f.x.fileId, f.x.name); if (!url) throw new ConvexError(NOT_HERE); return out(url); }
+  return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, ...(f.x.dbxId ? { dbxId: f.x.dbxId } : {}) }));
+}
 
 // ---------- the client's side ----------
 
