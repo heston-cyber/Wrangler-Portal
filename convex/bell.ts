@@ -31,11 +31,11 @@ export async function prefsOf(ctx: Ctx, userId: Id<"users">, businessId: Id<"bus
   const row = rows.find((r) => r.businessId === businessId) ?? null;
   const from = row ?? rows.find((r) => !r.businessId);
   const bellOff = new Set(from?.bellOff ?? []), phoneOn = new Set(from?.phoneOn ?? PHONE_DEFAULT);
-  if (from && !from.channels) for (const on of [bellOff, phoneOn]) if (on.has("messages")) on.add("channels"); else on.delete("channels"); // newer than their lists: as Messages is
+  for (const k of ["channels", "posts"] as const) if (from && !from[k]) for (const on of [bellOff, phoneOn]) if (on.has("messages")) on.add(k); else on.delete(k); // newer than their lists: as Messages is
   return { row, bellOff, phoneOn };
 }
 async function savePrefs(ctx: MutationCtx, m: { userId: Id<"users">; businessId: Id<"businesses"> }, p: Awaited<ReturnType<typeof prefsOf>>) {
-  const set = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn], channels: true };
+  const set = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn], channels: true, posts: true };
   if (p.row) await ctx.db.patch(p.row._id, set); else await ctx.db.insert("alertPrefs", { userId: m.userId, businessId: m.businessId, ...set });
 }
 
