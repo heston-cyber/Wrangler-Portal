@@ -7,6 +7,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, Checkbox, DialogHeader, Divider, EmptyState, ListRow, SectionHead, SkeletonRows, StatusChip } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useConfirm, useToast } from "../../ui/kit";
+import { DateInput, TimeInput } from "../../ui/pickers";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { errText } from "../docs/pages/common";
@@ -15,7 +16,6 @@ import { GearOnShoot } from "../production/Gear";
 /** "07:30" → "7:30 AM". Dec 17 (app thread): a call saved without minutes ("6", "06") showed "6:NaN AM"; anything that
  *  isn't a time is shown as written. Dec 21: one helper for every page (shotTime). */
 import { clock } from "../production/shotTime";
-import { DateInput, TimeInput } from "../../ui/pickers";
 export { clock };
 export const shootDay = (ymd: string, long = false) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: long ? "long" : "short", month: "short", day: "numeric" });
 const at = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
