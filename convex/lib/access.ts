@@ -98,6 +98,10 @@ export async function requireMe(ctx: QueryCtx | MutationCtx, perm?: Perm | reado
 
 /** The owner only, whatever anyone's switches say (Settings › Team, Your data, Activity). */
 export const requireOwner = (ctx: QueryCtx | MutationCtx) => requireMe(ctx);
+/** For an action's own later steps on a business's settings and connected accounts: when someone signed in is behind it,
+ *  they're still the owner here, checked again in the step that writes (security check, Dec 22, H1). A webhook or a timed
+ *  job has nobody behind it. */
+export const ownerStep = async (ctx: QueryCtx | MutationCtx) => { if (await ctx.auth.getUserIdentity()) await requireMe(ctx); };
 
 /** True when this caller may see what a project is worth (Heston, Nov 3: the owner and the Bookkeeper). */
 export const seesValue = (me: Me) => !me.team || me.team.perms.value;

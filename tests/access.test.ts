@@ -711,6 +711,8 @@ describe("access matrix", () => {
           results[f.key] = allowed ? "answered (expected)" : "ANSWERED";
         } catch (e) {
           if (denied(e)) results[f.key] = allowed ? `DENIED: ${(e as Error).message}` : "denied";
+          // A login in no business reaches no record at all, so some functions say it isn't there before asking who's asking (Dec 22).
+          else if (who === "stranger" && !allowed && /^(That (file isn't available|note no longer exists|version no longer exists|task isn't here any more)\.)$/.test(String((e as { data?: unknown }).data ?? (e as Error).message))) results[f.key] = "denied (not there)";
           else results[f.key] = allowed ? "answered (expected, other error)" : `OTHER: ${String((e as Error).message).slice(0, 80)}`;
         }
       }

@@ -232,8 +232,9 @@ export async function google(ctx: Runner): Promise<Google> {
 /** The calendars to pick from (ones the account can add events to). */
 export const calendars = action({
   args: {},
-  handler: async (ctx): Promise<Array<{ id: string; name: string; primary: boolean }>> => {
-    await ctx.runQuery(internal.users.assertAllowed, {});
+  handler: async (raw): Promise<Array<{ id: string; name: string; primary: boolean }>> => {
+    const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
+    const ctx = forBusiness(raw, me.businessId); // the business of the check, for Google's own call too
     let token: string;
     try { token = await accessToken(ctx); } catch { throw new ConvexError("Google didn't let the portal in. Disconnect, then connect again."); }
     const r = await gcal(token, "GET", "/users/me/calendarList?minAccessRole=writer&maxResults=250");
