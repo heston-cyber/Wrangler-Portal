@@ -171,7 +171,7 @@ export function NewProject({ onClose, show, clientId }: { onClose: () => void; s
     setBusy(true);
     try {
       const id = await create({ name, ...(job.trim() ? { jobNumber: job } : {}) });
-      if (client) await move({ projectId: id, clientId: client });
+      if (mayFile && client) await move({ projectId: id, clientId: client });
       navigate(`/projects/${id}`);
     } catch (e) { show(errLine(e)); setBusy(false); }
   };
