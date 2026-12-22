@@ -25,6 +25,7 @@ vi.mock("../src/lib/place", async (real) => ({ ...(await real<typeof import("../
 import { api } from "../convex/_generated/api";
 import { carryPlace, onThisSite, placeKey, setPlace, withPlace } from "../src/lib/place";
 import { InviteCards, PlaceSwitch, UnderCover, usePlaceGate } from "../src/shell/Places";
+import { useRecentPages } from "../src/shell/Shell";
 
 const place = (id: string, name: string, kind: string, here = false, fresh = 0) => ({ id, businessId: `biz-${id}`, name, kind, role: kind, here, fresh, canLeave: kind !== "owner", logo: { dark: null, light: null } });
 const two = (here: "a" | "b") => ({ here, places: [place("a", "Alpha Films", "owner", here === "a", 2), place("b", "Beta Studio", "client", here === "b", 3)], invites: [] as unknown[] });
@@ -74,6 +75,16 @@ describe("S2 what the browser keeps", () => {
     expect(placeKey("wp.recent")).toBe("wp.recent");
     setPlace("a"); expect(placeKey("wp.recent")).toBe("wp.recent.a");
     setPlace("b"); expect(placeKey("wp.recent")).toBe("wp.recent.b");
+  });
+});
+
+describe("S2 on a link page", () => {
+  it("a client's menu never lists the pages the same person opened as an owner", async () => {
+    localStorage.setItem("wp.recent", JSON.stringify([{ to: "/finances", label: "Finances" }]));
+    const Recent = ({ on }: { on: boolean }) => <p>{useRecentPages([], "/s/x", on).map((r) => r.label).join(",")}</p>;
+    await draw(<Recent on={false} />); expect(host.textContent).toBe("");
+    await draw(<Recent on />); expect(host.textContent).toBe("Finances");
+    localStorage.clear();
   });
 });
 
