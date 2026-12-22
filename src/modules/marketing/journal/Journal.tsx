@@ -166,7 +166,7 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
             <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void take("html")}>Download HTML</MenuItem>
             <hr className="sep" />
             <MenuItem icon={<Icon name="mail" size={16} />} onSelect={() => void email()}>Start an email from it</MenuItem>
-            <MenuItem icon={<Icon name="globe" size={16} />} onSelect={() => setPublishing(true)}>It's published</MenuItem>
+            <MenuItem icon={<Icon name="globe" size={16} />} onSelect={() => setPublishing(true)}>{a.status === "published" ? "Where it's published" : "It's published"}</MenuItem>
           </Menu>
           <Menu label="Article options" align="end" trigger={(p) => <button {...p} type="button" className="nt-tool" aria-label="Article options"><Icon name="more" size={16} /></button>}>
             <MenuItem icon={<Icon name="image" size={16} />} onSelect={() => cover.current?.click()}>{coverFile ? "Change the cover" : "Add a cover"}</MenuItem>

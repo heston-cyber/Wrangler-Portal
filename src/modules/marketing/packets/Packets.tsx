@@ -168,7 +168,7 @@ function Pick({ p, kind, onClose, show }: { p: Packet; kind: Points; onClose: ()
   return (
     <Modal onClose={onClose} label={PICK[kind][0]} width={520}>
       <div className="mk-dlg">
-        <DialogHeader eyebrow={p.name} title={PICK[kind][0]} body={p.home && kind !== "brandKit" ? `${p.home.name}'s come first.` : undefined} onClose={onClose} />
+        <DialogHeader eyebrow={p.name} title={PICK[kind][0]} body={p.home && kind !== "brandKit" ? `The ones for ${p.home.name} come first.` : undefined} onClose={onClose} />
         <Find value={t} onChange={setT} label="Search" />
         <div className="mk-choices">{shown.map((c) => <button key={c.ref} type="button" className="mk-choice" disabled={!!busy} onClick={() => void pick(c.ref, c.name)}><span>{c.name}</span><span className="sb">{c.sub}</span><Icon name="plus" size={16} /></button>)}{kind === "doc" && got && got.length >= 100 && <p className="mk-none">The newest docs are listed. An older one shows once its project or client is this packet's.</p>}{!shown.length && <p className="mk-none">{!got ? "Loading…" : q ? "Nothing by that name." : p.items.some((i) => i.kind === kind) ? "They're all in the packet." : PICK[kind][1]}</p>}</div>
         <div className="dfoot"><Button variant="primary" onClick={onClose}>Done</Button></div>

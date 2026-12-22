@@ -292,6 +292,19 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
   "posts.sources": { pages: ["owner"], args: () => "skip" },
   "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
+  // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
+  "budget.setup": { pages: ["owner"], args: () => ({}) },
+  "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
+  "budget.overview": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }) },
+  "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
+  "budget.entry": { pages: ["owner"], args: () => "skip" },
+  "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
+  "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
+  "budgetImport.rules": { pages: ["owner"], args: () => ({}) },
+  "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
+  "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
+  "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
   // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
   "meetings.list": { pages: ["owner"], args: () => ({}) },
   "meetings.search": { pages: ["owner"], args: () => "skip" },

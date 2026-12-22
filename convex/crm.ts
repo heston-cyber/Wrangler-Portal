@@ -12,6 +12,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll, seesValue } from "./lib/access";
 import { belonging, grouped } from "./lib/together";
+import { catsOf, projectCosts } from "./lib/budgetRead";
 import { businessInScope } from "./lib/business";
 import { EMPTY_RATES, estimate, primaryKind, ratesProblems, type EstimateInput, type Rates } from "./lib/estimate";
 import { applyArgs } from "./wsMcp";
@@ -542,7 +543,9 @@ type EstResult = { priceCents: number; expenseCents: number; netCents: number; l
 /** What ledgerCalc looks up for a project; for many projects, read once for them all (MT2). */
 export async function ledgerLooks(ctx: QueryCtx, projects: number) {
   return { deals: await belonging(ctx, "deals", "by_project", "projectId", projects), estimates: await belonging(ctx, "estimates", "by_project", "projectId", projects),
-    entries: await belonging(ctx, "ledgerEntries", "by_project", "projectId", projects), invoices: await belonging(ctx, "invoices", "by_project", "projectId", projects) };
+    entries: await belonging(ctx, "ledgerEntries", "by_project", "projectId", projects), invoices: await belonging(ctx, "invoices", "by_project", "projectId", projects),
+    // Budget (D241, BG-D5): expenses put on the project there. For many projects, only the lines that are on one.
+    spent: await belonging(ctx, "moneyEntries", "by_project", "projectId", projects, { index: "by_tagged", field: "tagged", is: "yes" }), cats: (await catsOf(ctx)).map };
 }
 export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rates, looks?: Awaited<ReturnType<typeof ledgerLooks>>) {
   const by = looks ?? await ledgerLooks(ctx, 1);
@@ -573,7 +576,8 @@ export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rat
     return { id: k.id, name: k.name, unit: k.unit, estQty: line?.qty ?? 0, actQty: Math.round(mine.reduce((t, x) => t + (x.hours ?? 0), 0) * 100) / 100,
       estCents: line?.costCents ?? 0, actCents: mine.reduce((t, x) => t + entryCents(x), 0) };
   });
-  const otherCents = real.filter((x) => x.kind === "cost").reduce((t, x) => t + (x.cents ?? 0), 0);
+  const budgetCents = projectCosts(await by.spent(p._id), by.cats).reduce((t, x) => t + x.cents, 0);
+  const otherCents = real.filter((x) => x.kind === "cost").reduce((t, x) => t + (x.cents ?? 0), 0) + budgetCents;
   const invoices = (await by.invoices(p._id)).filter((i) => !["draft", "sending", "void"].includes(i.status));
   const billedCents = invoices.reduce((t, i) => t + i.totalCents - (i.refundedCents ?? 0), 0);
   const paidCents = invoices.reduce((t, i) => t + i.amountPaidCents - (i.refundedCents ?? 0), 0);
@@ -585,7 +589,7 @@ export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rat
   const reserve = Math.round((net * r.reservePct) / 100);
   const estReserve = e ? Math.round((e.netCents * r.reservePct) / 100) : 0;
   return {
-    r, current, est, entries, entryCents, unpriced, kinds, otherCents, billedCents, paidCents, finalSent,
+    r, current, est, entries, entryCents, unpriced, kinds, otherCents, budgetCents, billedCents, paidCents, finalSent,
     estimate: est && e ? { _id: est._id, title: est.title, priceCents: estPrice, expenseCents: e.expenseCents, netCents: e.netCents, reserveCents: estReserve, ownerCents: e.netCents - estReserve } : null,
     actual: { priceCents: price, billed: finalSent || !e, expenseCents: expense, netCents: net, reserveCents: reserve, ownerCents: net - reserve },
   };
@@ -606,7 +610,7 @@ export const ledger = query({
     return {
       expected, expectedCents: expected.reduce((t, x) => t + x.cents, 0),
       project: { _id: p._id, label: label(p), clientId: p.clientId ?? null }, exportedAt: p.ledgerExportedAt ?? null, exportedJobs: exported,
-      reservePct: L.r.reservePct, kinds: L.kinds, otherCents: L.otherCents, billedCents: L.billedCents, paidCents: L.paidCents, finalSent: L.finalSent,
+      reservePct: L.r.reservePct, kinds: L.kinds, otherCents: L.otherCents, budgetCents: L.budgetCents, billedCents: L.billedCents, paidCents: L.paidCents, finalSent: L.finalSent,
       estimate: L.estimate, actual: L.actual,
       logKinds: L.current.kinds.map((k) => ({ id: k.id, name: k.name, unit: k.unit })),
       costs: L.current.costs.map((c) => ({ id: c.id, name: c.name, kindId: c.kindId, cents: c.cents })),

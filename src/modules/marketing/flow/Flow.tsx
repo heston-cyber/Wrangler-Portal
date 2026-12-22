@@ -71,7 +71,7 @@ function NewFlow({ busy, onPick }: { busy: boolean; onPick: (s?: (typeof STARTER
 const Runs = ({ rows }: { rows: RunRow[] }) => (
   <div className="mk-rows">{rows.map((r) => (
     <a key={r._id} className="mk-row plain" {...linkProps(`${PAGE}/${r._id}`)}>
-      <span style={{ minWidth: 0 }}><b>{r.title}</b><p>{r.next ? `Next: ${r.next}` : r.post ? r.post.status === "posted" ? "Posted" : "Ready to finish in the Planner" : "Every step is done"}</p>
+      <span style={{ minWidth: 0 }}><b>{r.title}</b><p>{r.next ? `Next: ${r.next}` : r.post ? r.post.status === "posted" ? "Posted" : "Ready to finish in the Planner" : r.of ? "Every step is done" : "Its tasks were deleted"}</p>
         <span className="foot"><span>{r.flowName}</span><HomeTag home={r.home} />{r.post?.day && <span>Goes up {dayText(r.post.day)}</span>}</span></span>
       <span className="end"><Progress done={r.done} of={r.of} /></span>
     </a>
@@ -148,7 +148,7 @@ function OpenRun({ r, show }: { r: Run; show: Show }) {
           </Menu></header>
         <h1 className="mk-h1">{r.title}</h1>
         <div className="mk-line"><HomeTag home={r.home} />{r.idea && <a className="mk-tag" {...linkProps(`/marketing/ideas/${r.idea._id}`)}><Icon name="star" size={14} /><span>From the idea {r.idea.name}</span></a>}</div>
-        <Part title="Steps" note={r.steps.some((s) => s.taskId) ? "Each one is a task, in To-do too." : undefined}>
+        <Part title="Steps" note={r.steps.some((s) => s.taskId) ? "Each one is a task, in Tasks too." : undefined}>
           <ul className="mk-steps">{r.steps.map((s) => (
             <li key={s.id} className={s.done ? "done" : undefined}>
               {s.taskId ? <Checkbox checked={s.done} label={<span className="nm">{s.title}</span>} onChange={(on) => void done({ taskId: s.taskId!, done: on }).catch(say)} /> : <span className="nm"><Icon name={s.done ? "check" : "minus"} size={16} />{s.title}</span>}
