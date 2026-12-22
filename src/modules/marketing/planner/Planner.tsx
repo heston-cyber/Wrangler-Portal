@@ -106,7 +106,7 @@ function ApprovalMenu({ off, say }: { off: boolean; say: (t: ActToast) => void }
   const set = useMutation(api.posts.setApproval);
   return (
     <Menu label="Planner options" align="end" trigger={(p) => <IconButton icon="more" label="Planner options" {...p} />}>
-      <MenuItem checked={!off} onSelect={() => void set({ skip: !off }).then(() => say({ text: off ? "Posts need your approval again." : "Posts can be scheduled without your approval." }), (e) => say({ text: errLine(e) }))}>Posts need my approval</MenuItem>
+      <MenuItem checked={!off} onSelect={() => void set({ skip: !off }).then((r) => say({ text: off ? `Posts need your approval again.${r.waiting ? ` ${r.waiting === 1 ? "One you hadn't approved is" : `${r.waiting} you hadn't approved are`} back in Ready for review.` : ""}` : "Posts can be scheduled without your approval." }), (e) => say({ text: errLine(e) }))}>Posts need my approval</MenuItem>
     </Menu>
   );
 }
@@ -121,7 +121,7 @@ function usePostActions(board: Board | undefined, say: (t: ActToast) => void) {
     if (to === "posted" && (p.status === "approved" || p.status === "scheduled" || board?.approvalOff)) { setPosted(p); return; }
     const from = p.status;
     try {
-      await setStatus({ postId: id, status: to });
+      await setStatus({ postId: id, status: to, seen: p.stamp });
       say({ text: `Moved to ${STATUS_NAMES[to]}.`, ...(from === "idea" || from === "drafting" || from === "review" ? { acts: [{ label: "Undo", run: () => void setStatus({ postId: id, status: from }).catch((e) => say({ text: errLine(e) })) }] } : {}) });
     } catch (e) { say({ text: errLine(e) }); }
   };
@@ -266,7 +266,7 @@ function NewPost({ onClose }: { onClose: () => void }) {
       }}>
         <DialogHeader title="New post" body="It starts as an Idea. You add the video, caption and date next." onClose={onClose} />
         <TextField label="What it's about" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Behind the scenes at the harbor" maxLength={120} autoFocus />
-        <TextArea label="Notes (optional)" compact value={notes} onChange={(e) => setNotes(e.target.value)} hint="For your team. Never posted." />
+        <TextArea label="Notes (optional)" compact value={notes} onChange={(e) => setNotes(e.target.value)} hint="For your team. Never posted." maxLength={5000} />
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" loading={busy} disabled={!title.trim()}>Make it</Button></div>
       </form>

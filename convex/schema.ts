@@ -2109,7 +2109,8 @@ export default defineSchema({
     status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
     clientId: v.optional(v.id("clients")),       // who it's for
     // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
-    // thumbId: a small picture of it (made in the browser, or by Dropbox); a Review cut shows its own.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
     media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
       versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
       size: v.optional(v.number()), seconds: v.optional(v.number()) })),
@@ -2121,12 +2122,15 @@ export default defineSchema({
     problem: v.optional(v.string()),             // the first thing that stops it, for the card
     hasNotes: v.optional(v.boolean()),
     createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
     results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string() }))),
     postedAt: v.optional(v.number()),
     from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
     rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
     createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_from", ["from"]),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]),
   postBodies: defineTable({
     businessId: v.optional(v.id("businesses")),
     postId: v.id("posts"),

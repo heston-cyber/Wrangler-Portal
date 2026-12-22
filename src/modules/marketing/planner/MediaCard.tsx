@@ -41,6 +41,7 @@ export function MediaCard({ post, locked, tell }: { post: Post; locked: boolean;
   const list = post.mediaList, ids = list.map((m) => m.id), video = list.find((m) => m.kind === "video"), shown = list.find((m) => m.id === open?.id);
   const run = async (f: () => Promise<{ back: string | null } | null | unknown>) => { try { const r = await f() as { back?: string | null } | null; if (r?.back) tell(r.back); } catch (e) { tell(errLine(e)); } };
   const put = (next: string[]) => { if (next.join() !== ids.join()) void run(() => arrange({ postId: post._id, ids: next })); };
+  const takeOff = (id: string) => void run(() => arrange({ postId: post._id, remove: [id] }));
 
   useEffect(() => {
     if (locked) return;
@@ -83,7 +84,7 @@ export function MediaCard({ post, locked, tell }: { post: Post; locked: boolean;
         ...(m.newer && post.canReview ? [{ key: "newer", label: `Use version ${m.newer}`, icon: <Icon name="refresh" size={16} />, run: () => run(() => newest({ postId: post._id, mediaId: m.id })) }] : []),
         ...(i > 0 ? [{ key: "left", label: "Move earlier", icon: <Icon name="arrow-left" size={16} />, run: () => put(ids.map((x, k) => (k === i - 1 ? m.id : k === i ? ids[i - 1]! : x))) }] : []),
         ...(i < ids.length - 1 ? [{ key: "right", label: "Move later", icon: <Icon name="arrow-right" size={16} />, run: () => put(ids.map((x, k) => (k === i + 1 ? m.id : k === i ? ids[i + 1]! : x))) }] : []),
-        { key: "off", label: "Take it off", danger: true, icon: <Icon name="close" size={16} />, run: () => put(ids.filter((x) => x !== m.id)) },
+        { key: "off", label: "Take it off", danger: true, icon: <Icon name="close" size={16} />, run: () => takeOff(m.id) },
       ]),
     ],
   });

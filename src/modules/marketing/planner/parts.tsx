@@ -66,7 +66,7 @@ export const overdue = (p: Pick<Row, "status" | "at">, now = Date.now()) => p.st
 /** Why it's waiting on the person looking, in a few words. Null when it isn't. */
 export function needs(p: Row, owner: boolean): string | null {
   if (overdue(p)) return "Time to post";
-  if (p.status === "review" && owner) return "Waiting on your approval";
+  if (p.status === "review" && owner) return p.changed ? "Changed since it was sent. Look again" : "Waiting on your approval";
   return null;
 }
 

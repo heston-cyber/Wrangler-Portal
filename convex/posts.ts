@@ -73,37 +73,40 @@ async function thumbOf(ctx: Ctx, m: Media | undefined, cover?: Post["cover"]): P
   return ver ? (await signStillUrl(ver.posterUrl)) ?? (await signedThumbUrl(ver)) : null;
 }
 
-async function rowsOf(ctx: Ctx, posts: Post[], names: boolean) {
+async function rowsOf(ctx: Ctx, posts: Post[], names: boolean, off: boolean) {
   const clients = new Map<string, string | null>();
   if (names) for (const p of posts) if (p.clientId && !clients.has(p.clientId)) clients.set(p.clientId, (await ctx.db.get(p.clientId))?.name ?? null);
   return await Promise.all(posts.map(async (p) => ({
     _id: p._id, title: p.title, status: p.status, places: p.places, day: p.day ?? null, time: p.time ?? null, at: p.at ?? null,
-    checks: p.checks, problem: p.problem ?? null, by: p.createdBy, updatedAt: p.updatedAt, postedAt: p.postedAt ?? null, posted: (p.results ?? []).map((r) => r.platform),
+    checks: { done: p.checks.done + (!off && p.approvedAt ? 1 : 0), of: p.checks.of + (off ? 0 : 1) }, problem: p.problem ?? null, by: p.createdBy, stamp: p.stamp ?? 0, changed: p.status === "review" && (p.stamp ?? 0) > (p.sentStamp ?? 0), updatedAt: p.updatedAt, postedAt: p.postedAt ?? null, posted: (p.results ?? []).map((r) => r.platform),
     notes: !!p.hasNotes, media: p.media.length, kind: p.media[0]?.kind ?? null, seconds: p.media.length === 1 ? p.media[0]!.seconds ?? null : null,
     thumb: await thumbOf(ctx, p.media[0], p.cover), client: p.clientId && clients.get(p.clientId) ? { _id: p.clientId, name: clients.get(p.clientId)! } : null,
   })));
 }
 
-/** The Planner: every open post, and the latest posted ones (or, with `month` as YYYY-MM, all that month's). */
+/** The Planner: every open post, and the latest posted ones. With `month` (YYYY-MM): only what's set for that month, or
+ *  was posted in it. */
 export const list = query({
   args: { month: v.optional(v.string()) },
   handler: async (ctx, { month }) => {
     const me = await requireAll(ctx, "marketing");
     const biz = businessInScope(ctx);
-    const rules = { owner: !me.team, approvalOff: await approvalOff(ctx) };
+    const off = await approvalOff(ctx), rules = { owner: !me.team, approvalOff: off };
     if (!biz) return { posts: [], more: false, ...rules };
     const from = month ? momentFor(`${month}-01`, "00:00") : null;
     if (month && from === null) throw new ConvexError("Pick a month.");
     const [y, m] = (month ?? "2000-01").split("-").map(Number) as [number, number];
     const to = month ? momentFor(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`, "00:00")! : 0;
     const open: Post[] = [];
-    for (const s of OPEN) open.push(...await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", s)).order("desc").take(OPEN_MAX));
+    for (const s of OPEN) open.push(...await (month
+      ? ctx.db.query("posts").withIndex("by_business_day", (q) => q.eq("businessId", biz).eq("status", s).gte("day", `${month}-01`).lte("day", `${month}-31`))
+      : ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", s)).order("desc")).take(OPEN_MAX));
     const posted = await ctx.db.query("posts").withIndex("by_business_posted", (q) => {
       const x = q.eq("businessId", biz).eq("status", "posted");
       return from === null ? x : x.gte("postedAt", from).lt("postedAt", to);
     }).order("desc").take(from === null ? POSTED_MAX : OPEN_MAX);
     const full = OPEN.some((s) => open.filter((p) => p.status === s).length === OPEN_MAX);
-    return { posts: await rowsOf(ctx, [...open, ...posted], await can(ctx, "clients")), more: full || posted.length === (from === null ? POSTED_MAX : OPEN_MAX), ...rules };
+    return { posts: await rowsOf(ctx, [...open, ...posted], await can(ctx, "clients"), off), more: full || posted.length === (from === null ? POSTED_MAX : OPEN_MAX), ...rules };
   },
 });
 
@@ -130,7 +133,7 @@ export const get = query({
         url: m.source === "upload" && m.storageId ? await ctx.storage.getUrl(m.storageId) : links ? small.find((x) => x.h >= 720)?.url ?? links.quality?.q1080 ?? small.at(-1)?.url ?? links.file ?? links.scrub?.mp4 ?? null : null,
       });
     }
-    const [row] = await rowsOf(ctx, [p], names);
+    const [row] = await rowsOf(ctx, [p], names, off);
     return {
       ...row!, words: w, rev: p.rev, mediaList: media, cover: p.cover ? { mediaId: p.cover.mediaId, at: p.cover.at, url: p.cover.storageId ? await ctx.storage.getUrl(p.cover.storageId) : null } : null,
       approvedBy: p.approvedBy ?? null, approvedAt: p.approvedAt ?? null, results: p.results ?? [], log: b?.log ?? [], createdAt: p.createdAt,
@@ -150,16 +153,22 @@ async function settle(ctx: MutationCtx, me: Me, p: Post, patch: Partial<Post>, o
   const next = { ...p, ...patch };
   const problems = problemsOf(next, w);
   const lines = o.log ? [o.log] : [];
+  if (o.content) {
+    next.stamp = (p.stamp ?? 0) + 1;
+    if (!me.team && p.sentStamp === (p.stamp ?? 0)) next.sentStamp = next.stamp; // the owner's own change is no news to them
+  }
+  // While approval is off a team member's change stands, but not under the owner's name.
+  if (o.content && me.team && off && next.approvedAt) Object.assign(next, { approvedAt: now, approvedBy: who(me), approvedByOwner: false });
   let back: string | null = null;
   if (o.content && (next.status === "review" || next.status === "approved" || next.status === "scheduled")) {
     if (problems.length) back = `It's back in Drafting: ${problems[0]!.text.replace(/\.$/, "")}.`;
     else if (me.team && !off && next.status !== "review") back = "It's back in Drafting, because it changed after it was approved.";
   }
-  if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined }); lines.push("moved it back to Drafting"); }
+  if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); lines.push("moved it back to Drafting"); }
   else if (next.status === "scheduled" && !next.at) { next.status = "approved"; back = "It's off the schedule, because it has no day and time."; lines.push("took it off the schedule"); }
-  const checks = checklistOf(next, w, off);
+  const checks = checklistOf(next, w, true); // "Approved" is counted when it's read (rowsOf): the owner can turn it off
   await ctx.db.patch(p._id, {
-    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, at: next.at,
+    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at,
     checks: { done: checks.filter((c) => c.done).length, of: checks.length }, problem: problems[0]?.text, hasNotes: w.notes ? true : undefined, updatedAt: now,
   });
   const log = [...(b?.log ?? [])];
@@ -191,7 +200,7 @@ export const create = mutation({
     const clientId = a.clientId ? await clientFor(ctx, a.clientId) : undefined;
     const w = cleanWords({ caption: "", notes: a.notes }), now = Date.now();
     const base = { title: tidyName(a.title ?? "", MAX_TITLE), status: a.status ?? ("idea" as const), media: [], places: [], ...(clientId ? { clientId } : {}), ...(a.day ? { day: dayOf(a.day) } : {}) };
-    const checks = checklistOf(base, w, await approvalOff(ctx));
+    const checks = checklistOf(base, w, true);
     const id = await ctx.db.insert("posts", { ...base, checks: { done: 0, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
     await ctx.db.insert("postBodies", { postId: id, ...w, log: [{ at: now, by: who(me), text: "made this post" }] });
     return id;
@@ -206,24 +215,26 @@ const words = {
  *  written and the page is told, so nobody's words are lost quietly. */
 export const saveWords = mutation({
   args: { postId: v.string(), rev: v.number(), ...words },
-  handler: async (ctx, { postId, rev, ...a }): Promise<{ rev: number; conflict: boolean; back: string | null }> => {
+  handler: async (ctx, { postId, rev, ...a }): Promise<{ rev: number; stamp: number; conflict: boolean; back: string | null }> => {
     const me = await requireAll(ctx, "marketing");
     const p = await editable(ctx, postId);
-    if (p.rev !== rev) return { rev: p.rev, conflict: true, back: null };
+    if (p.rev !== rev) return { rev: p.rev, stamp: p.stamp ?? 0, conflict: true, back: null };
     const w = cleanWords(a), was = wordsOf(await bodyOf(ctx, p));
     const same = (x: Words, y: Words) => JSON.stringify(cleanWords(x)) === JSON.stringify(cleanWords(y));
-    if (same(w, was)) return { rev, conflict: false, back: null };
+    if (same(w, was)) return { rev, stamp: p.stamp ?? 0, conflict: false, back: null };
     // Notes are the team's and never posted, so changing them doesn't ask for another approval.
     const content = !same({ ...w, notes: undefined }, { ...was, notes: undefined });
     const r = await settle(ctx, me, p, { rev: rev + 1 }, { words: w, content, log: content ? "edited the words" : "edited the notes" });
-    return { rev: rev + 1, conflict: false, back: r.back };
+    return { rev: rev + 1, stamp: (p.stamp ?? 0) + (content ? 1 : 0), conflict: false, back: r.back };
   },
 });
 
 /** Its name, who it's for, where it goes, and when. */
 export const update = mutation({
   args: {
-    postId: v.string(), title: v.optional(v.string()), clientId: v.optional(v.union(v.string(), v.null())), places: v.optional(v.array(v.object({ platform, format: v.string() }))),
+    postId: v.string(), title: v.optional(v.string()), clientId: v.optional(v.union(v.string(), v.null())),
+    /** One platform: the format it goes as, or null to take it off. One at a time, so two quick changes both count. */
+    where: v.optional(v.object({ platform, format: v.union(v.string(), v.null()) })),
     day: v.optional(v.union(v.string(), v.null())), time: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, a): Promise<{ status: Status; back: string | null }> => {
@@ -235,11 +246,14 @@ export const update = mutation({
       if (a.clientId) patch.clientId = await clientFor(ctx, a.clientId);
       else { if (p.clientId) await requireAll(ctx, "clients"); patch.clientId = undefined; }
     }
-    if (a.places) {
-      if (new Set(a.places.map((x) => x.platform)).size !== a.places.length || !a.places.every(isFormat)) throw new ConvexError("Pick each platform once, with one of its formats.");
-      const gone = (p.results ?? []).find((r) => !a.places!.some((x) => x.platform === r.platform));
-      if (gone) throw new ConvexError(`It's already on ${PLATFORM_NAMES[gone.platform]}.`);
-      patch.places = a.places;
+    if (a.where) {
+      const { platform: on, format } = a.where, x = { platform: on, format: format ?? "" };
+      if (format !== null && !isFormat(x)) throw new ConvexError("Pick one of that platform's formats.");
+      if (format === null && p.results?.some((r) => r.platform === on)) throw new ConvexError(`It's already on ${PLATFORM_NAMES[on]}.`);
+      const there = p.places.some((y) => y.platform === on);
+      patch.places = format === null ? p.places.filter((y) => y.platform !== on) : there ? p.places.map((y) => (y.platform === on ? x : y)) : [...p.places, x];
+      // The one it was still waiting for came off: everywhere it goes is done.
+      if (p.results?.length && patch.places.every((y) => p.results!.some((r) => r.platform === y.platform))) Object.assign(patch, { status: "posted" as const, postedAt: Date.now() });
       said.push("changed where it goes");
     }
     if (a.day !== undefined || a.time !== undefined) {
@@ -249,13 +263,14 @@ export const update = mutation({
       if (p.status === "scheduled" && patch.at && patch.at <= Date.now()) throw new ConvexError("That time has passed. Pick a later one.");
       said.push("changed when it goes");
     }
-    return await settle(ctx, me, p, patch, { content: !!a.places, ...(said.length ? { log: said.join(" and ") } : {}) });
+    return await settle(ctx, me, p, patch, { content: !!a.where, ...(said.length ? { log: said.join(" and ") } : {}) });
   },
 });
 
-/** Moves it along (a card dropped in another column, or the editor's button). The rules are lib/posts.ts `whyNot`. */
+/** Moves it along (a card dropped in another column, or the editor's button). The rules are lib/posts.ts `whyNot`.
+ *  `seen` is the post's stamp on the page that asks: an approval is only of what that page showed. */
 export const setStatus = mutation({
-  args: { postId: v.string(), status },
+  args: { postId: v.string(), status, seen: v.optional(v.number()) },
   handler: async (ctx, a): Promise<{ status: Status }> => {
     const me = await requireAll(ctx, "marketing");
     const p = await mustHave(ctx, a.postId);
@@ -264,7 +279,12 @@ export const setStatus = mutation({
     const no = whyNot(p, a.status, problemsOf(p, w), { owner: !me.team, approvalOff: await approvalOff(ctx), now: Date.now() });
     if (no) throw new ConvexError(no);
     const approves = (a.status === "approved" || a.status === "scheduled") && !p.approvedAt;
-    const patch: Partial<Post> = { status: a.status, ...(approves ? { approvedAt: Date.now(), approvedBy: who(me) } : a.status === "approved" || a.status === "scheduled" ? {} : { approvedAt: undefined, approvedBy: undefined }) };
+    if (approves && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then approve it.");
+    if (a.status === "review" || a.status === "approved" || a.status === "scheduled") for (const m of p.media) {
+      const ver = m.versionId ? await ctx.db.get(m.versionId) : null;
+      if (m.source === "review" && !(ver && (await ctx.db.get(ver.videoId)))) throw new ConvexError(`${m.name} was deleted from Review. Take it off, or add it again.`);
+    }
+    const patch: Partial<Post> = { status: a.status, ...(a.status === "review" ? { sentStamp: p.stamp ?? 0 } : {}), ...(approves ? { approvedAt: Date.now(), approvedBy: who(me), approvedByOwner: !me.team } : a.status === "approved" || a.status === "scheduled" ? {} : { approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }) };
     await settle(ctx, me, p, patch, { log: a.status === "approved" && approves ? "approved it" : a.status === "review" ? "said it's ready for review" : `moved it to ${STATUS_NAMES[a.status]}` });
     if (a.status === "approved" && approves) await audit(ctx, { kind: "settings", text: `approved the post ${p.title || "Untitled"}`, where: "Marketing › Planner", link: `/marketing/planner/${p._id}` });
     return { status: a.status };
@@ -295,7 +315,7 @@ export const markPosted = mutation({
     }
     const all = p.places.every((x) => results.some((r) => r.platform === x.platform));
     const names = a.places.map((x) => PLATFORM_NAMES[x.platform]).join(" and ");
-    await settle(ctx, me, p, { results, ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me) }) } : {}) }, { log: `said it's on ${names}` });
+    await settle(ctx, me, p, { results, ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me), approvedByOwner: !me.team }) } : {}) }, { log: `said it's on ${names}` });
     return { status: all ? "posted" : p.status };
   },
 });
@@ -320,7 +340,7 @@ export const duplicate = mutation({
     const p = await mustHave(ctx, postId);
     const w = wordsOf(await bodyOf(ctx, p)), now = Date.now();
     const base = { title: tidyName(p.title ? `${p.title} (copy)` : "", MAX_TITLE), status: "drafting" as const, media: p.media, places: p.places, ...(p.cover ? { cover: p.cover } : {}), ...(p.clientId ? { clientId: p.clientId } : {}) };
-    const checks = checklistOf(base, w, await approvalOff(ctx));
+    const checks = checklistOf(base, w, true);
     const id = await ctx.db.insert("posts", { ...base, from: p.from ?? p._id, checks: { done: checks.filter((c) => c.done).length, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
     await ctx.db.insert("postBodies", { postId: id, ...w, log: [{ at: now, by: who(me), text: `copied it from ${p.title || "another post"}` }] });
     return id;
@@ -354,17 +374,24 @@ export const remove = mutation({
   },
 });
 
-/** The owner's choice for the whole business: whether a post needs their approval before it's scheduled. */
+/** The owner's choice for the whole business: whether a post needs their approval before it's scheduled. Turned back on,
+ *  what the team approved in the meantime waits for the owner again. Returns how many that was. */
 export const setApproval = mutation({
   args: { skip: v.boolean() },
-  handler: async (ctx, { skip }) => {
+  handler: async (ctx, { skip }): Promise<{ waiting: number }> => {
     await requireOwner(ctx);
     const biz = businessInScope(ctx);
     if (!biz) throw new ConvexError("Your business isn't set up yet.");
-    if ((await approvalOff(ctx)) === skip) return null;
+    if ((await approvalOff(ctx)) === skip) return { waiting: 0 };
     await ctx.db.patch(biz, { marketing: skip ? { skipApproval: true } : undefined });
     await audit(ctx, { kind: "settings", text: skip ? "turned off approval for posts" : "turned on approval for posts", where: "Marketing › Planner" });
-    return null;
+    let waiting = 0;
+    if (!skip) for (const s of ["approved", "scheduled"] as const) for (const p of await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", s)).collect()) {
+      if (p.approvedByOwner) continue;
+      await ctx.db.patch(p._id, { status: "review", sentStamp: p.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined, updatedAt: Date.now() });
+      waiting++;
+    }
+    return { waiting };
   },
 });
 
@@ -395,8 +422,9 @@ export const addMedia = mutation({
         if (!project || !inFolder(project.dropboxFolder, path) || path.length > 1000) throw new ConvexError("That file isn't in this project's Dropbox folder.");
         const name = path.split("/").pop()!, kind = kindOf(name);
         if (!kind) throw new ConvexError(`${name.slice(0, 80)} can't be posted. Use a JPG, PNG or WebP photo, or an MP4 or MOV video.`);
-        if ([...p.media, ...add].some((m) => m.path === path)) continue;
-        add.push({ id, source: "dropbox", kind, name: tidyName(name, 200), path, projectId: project._id, ...(x.size && x.size > 0 ? { size: x.size } : {}) });
+        const inside = path.slice(project.dropboxFolder!.replace(/\/$/, "").length); // "/shots/a.jpg": it still fits after the folder is renamed
+        if ([...p.media, ...add].some((m) => m.path === inside && m.projectId === project._id)) continue;
+        add.push({ id, source: "dropbox", kind, name: tidyName(name, 200), path: inside, projectId: project._id, ...(x.size && x.size > 0 ? { size: x.size } : {}) });
       }
     }
     if (!add.length) return { added: [], back: null };
@@ -418,12 +446,14 @@ export const attach = mutation({
   args: { postId: v.string(), storageId: v.id("_storage"), as: v.union(v.object({ kind: v.literal("media"), name: v.string(), seconds: v.optional(v.number()) }), v.object({ kind: v.literal("thumb"), mediaId: v.string(), seconds: v.optional(v.number()) }), v.object({ kind: v.literal("cover"), mediaId: v.string(), at: v.number() })) },
   handler: async (ctx, a): Promise<{ id: string; back: string | null } | { error: string }> => {
     const me = await requireAll(ctx, "marketing");
-    const p = await editable(ctx, a.postId);
+    const biz = businessInScope(ctx);
     const lost = { error: "The file didn't upload. Try again." };
     const meta = await ctx.db.system.get(a.storageId);
     // Only this business's own fresh upload, and only that may be deleted on a refusal (lib/fileOwners).
-    if (!meta || !(await claimUpload(ctx, a.storageId, p.businessId ?? null, "post", me.userId)).fresh) return lost;
-    const refuse = async (error: string) => { await deleteFile(ctx, a.storageId, p.businessId ?? null); return { error }; };
+    if (!meta || !(await claimUpload(ctx, a.storageId, biz, "post", me.userId)).fresh) return lost;
+    const refuse = async (error: string) => { await deleteFile(ctx, a.storageId, biz); return { error }; };
+    const p = await postOf(ctx, a.postId);
+    if (!p || p.status === "posted") return await refuse(p ? LOCKED : GONE); // deleted or posted while it uploaded
     const type = meta.contentType ?? "", secs = (n: number | undefined) => (n && Number.isFinite(n) && n > 0 && n < 86_400 ? n : undefined);
     const as = a.as;
     if (as.kind === "media") {
@@ -439,10 +469,10 @@ export const attach = mutation({
     if (!m) return await refuse("That photo or video isn't on this post any more.");
     if (!IMAGE.test(type) || meta.size > MAX_COVER_BYTES) return await refuse("That picture can't be used.");
     if (as.kind === "thumb") {
-      if (m.source === "review") return await refuse("A Review video shows its own picture.");
+      // Made once, and only for a file that has no picture of its own: it stands for the file on the board.
+      if (m.source === "review" || m.thumbId || (m.source === "upload" && m.kind === "photo")) return await refuse("It has its picture already.");
       const seconds = m.kind === "video" ? secs(as.seconds) : undefined;
       await ctx.db.patch(p._id, { media: p.media.map((x) => (x.id === m.id ? { ...x, thumbId: a.storageId, ...(seconds ? { seconds } : {}) } : x)) });
-      await dropFiles(ctx, { ...p }, [m.thumbId]);
       return { id: m.id, back: null };
     }
     if (m.kind !== "video") return await refuse("Only a video has a cover frame.");
@@ -466,14 +496,17 @@ export const setCover = mutation({
   },
 });
 
-/** The order photos and videos go in, and which stay: the ids that are left, in order. */
+/** The order photos and videos go in, and the ones to take off. Something `ids` doesn't name (added by someone else a
+ *  moment ago) stays, at the end: only what's named in `remove` comes off and has its file deleted. */
 export const arrangeMedia = mutation({
-  args: { postId: v.string(), ids: v.array(v.string()) },
+  args: { postId: v.string(), ids: v.optional(v.array(v.string())), remove: v.optional(v.array(v.string())) },
   handler: async (ctx, a): Promise<{ back: string | null }> => {
     const me = await requireAll(ctx, "marketing");
     const p = await editable(ctx, a.postId);
-    const media = [...new Set(a.ids)].flatMap((id) => p.media.filter((m) => m.id === id));
-    const gone = p.media.filter((m) => !media.includes(m)), noCover = p.cover && gone.some((m) => m.id === p.cover!.mediaId);
+    const gone = p.media.filter((m) => a.remove?.includes(m.id)), left = p.media.filter((m) => !gone.includes(m));
+    const first = [...new Set(a.ids ?? [])].flatMap((id) => left.filter((m) => m.id === id)), media = [...first, ...left.filter((m) => !first.includes(m))];
+    if (!gone.length && media.every((m, i) => m.id === p.media[i]!.id)) return { back: null };
+    const noCover = p.cover && gone.some((m) => m.id === p.cover!.mediaId);
     const r = await settle(ctx, me, p, { media, ...(noCover ? { cover: undefined } : {}) }, { content: true, log: gone.length ? `took ${gone.length === 1 ? gone[0]!.name : `${gone.length} files`} off` : "changed the order" });
     await dropFiles(ctx, p, [...gone.flatMap((m) => [m.storageId, m.thumbId]), noCover ? p.cover!.storageId : undefined]);
     return { back: r.back };
@@ -507,8 +540,8 @@ export const sources = query({
   args: {},
   handler: async (ctx) => {
     await requireAll(ctx, "marketing");
-    const review = await can(ctx, "review"), dropbox = await can(ctx, "projects");
-    const projects = review || dropbox ? (await ctx.db.query("projects").collect()).map((p) => ({ _id: p._id, name: label(p), client: p.client ?? null, clientId: p.clientId ?? null, dropbox: dropbox && !!p.dropboxFolder })).sort((a, b) => a.name.localeCompare(b.name)) : [];
+    const review = await can(ctx, "review"), dropbox = await can(ctx, "projects"), clients = await can(ctx, "clients");
+    const projects = review || dropbox ? (await ctx.db.query("projects").collect()).map((p) => ({ _id: p._id, name: label(p), clientId: clients ? p.clientId ?? null : null, dropbox: dropbox && !!p.dropboxFolder })).sort((a, b) => a.name.localeCompare(b.name)) : [];
     return { review, dropbox, projects: review ? projects : projects.filter((p) => p.dropbox) };
   },
 });
@@ -568,8 +601,8 @@ export const fileFor = internalQuery({
     const p = await postOf(ctx, a.postId), m = p?.media.find((x) => x.id === a.mediaId);
     if (!p || !m?.path || !m.projectId) throw new ConvexError("That file isn't on this post any more.");
     const project = await ctx.db.get(m.projectId);
-    if (!project || !inFolder(project.dropboxFolder, m.path)) throw new ConvexError("That file isn't in its project's Dropbox folder any more. Take it off and add it again.");
-    return { path: m.path, businessId: p.businessId ?? null };
+    if (!project?.dropboxFolder) throw new ConvexError("That file's project has no Dropbox folder any more. Take it off and add it again.");
+    return { path: project.dropboxFolder.toLowerCase().replace(/\/$/, "") + m.path, businessId: p.businessId ?? null };
   },
 });
 /** A link to play or show a post's Dropbox file (it lasts four hours). */

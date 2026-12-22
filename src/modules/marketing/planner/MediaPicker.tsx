@@ -78,9 +78,9 @@ function Review({ projectId, text, nth, toggle }: { projectId: string; text: str
 const SHOW = 60;
 function Dropbox({ projectId, text, nth, toggle }: { projectId: string; text: string; nth: (k: string) => number | null; toggle: (p: Pick) => void }) {
   const list = useAction(api.projects.dropboxFiles), thumbs = useAction(api.posts.dropboxThumbs);
-  const [files, setFiles] = useState<File_[] | null>(null), [error, setError] = useState<string | null>(null), [pics, setPics] = useState<Record<string, string>>({}), [n, setN] = useState(SHOW);
+  const [files, setFiles] = useState<File_[] | null>(null), [full, setFull] = useState(false), [error, setError] = useState<string | null>(null), [pics, setPics] = useState<Record<string, string>>({}), [n, setN] = useState(SHOW);
   const asked = useRef(new Set<string>());
-  useEffect(() => { let on = true; list({ projectId: projectId as Id<"projects"> }).then((f) => on && setFiles(f.filter((x) => kindOf(x.name))), (e) => on && setError(errLine(e))); return () => { on = false; }; }, [projectId, list]);
+  useEffect(() => { let on = true; list({ projectId: projectId as Id<"projects"> }).then((f) => on && (setFull(f.length >= 300), setFiles(f.filter((x) => kindOf(x.name)))), (e) => on && setError(errLine(e))); return () => { on = false; }; }, [projectId, list]);
   const find = text.trim().toLowerCase(), hits = (files ?? []).filter((f) => f.name.toLowerCase().includes(find)), shown = hits.slice(0, n);
   const want = shown.filter((f) => kindOf(f.name) === "photo").map((f) => f.path).join("\n");
   useEffect(() => {
@@ -90,9 +90,10 @@ function Dropbox({ projectId, text, nth, toggle }: { projectId: string; text: st
   }, [want, projectId, thumbs]);
   if (error) return <p className="error" role="alert">{error}</p>;
   if (!files) return <SkeletonRows n={3} label="Loading files" />;
-  if (!hits.length) return <p className="none">{find ? "No file has that name." : "No photos or videos in this project's folder. JPG, PNG, WebP, MP4 and MOV show here."}</p>;
+  if (!hits.length) return <p className="none">{find ? "No file has that name." : "No photos or videos in this project's folder. JPG, PNG, MP4 and MOV show here."}</p>;
   return <>
     <div className="grid">{shown.map((f) => <Item key={f.path} n={nth(f.path)} onPick={() => toggle({ key: f.path, item: { from: "dropbox", projectId, path: f.path, size: f.size } })} pic={<Pic src={pics[f.path.toLowerCase()] ?? null} kind={kindOf(f.name)} className="wide" />} name={f.name} line={size(f.size)} />)}</div>
+    {full && <p className="mkp-quiet">This folder is large, so only its first 300 files are listed. Upload the one you need if it isn't here.</p>}
     {hits.length > n && <Button size="sm" onClick={() => setN(n + SHOW)}>Show more ({hits.length - n})</Button>}
   </>;
 }

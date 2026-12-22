@@ -1,7 +1,7 @@
 // Marketing › Planner (MK2, Dec 22; plan "WP - Marketing Planner and Calendar"). T2.1 a carousel from Review, edited per
 // platform and taken from Idea to Approved. T2.2 nothing is scheduled before it's approved. T2.3 each platform's limits.
 // T2.4 another business sees none of it. Then who may approve, files, posted by hand, copies and Dropbox.
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world as base } from "./payHarness";
@@ -37,6 +37,10 @@ const upload = (w: W, type: string, bytes = "x") => w.t.run(async (ctx) => {
   return id;
 });
 const alive = (w: W, id: string) => w.t.run(async (ctx) => !!(await ctx.db.system.get(id as Id<"_storage">)));
+/** Where it goes, one platform at a time (as the page sends it). */
+const goes = async (w: W, postId: string, ...places: [string, string | null][]) => { for (const [platform, format] of places) await w.heston.mutation(api.posts.update, { postId, where: { platform, format } }); };
+/** Moves it along as someone looking at it as it is now. */
+const go = async (who: any, postId: string, status: string) => who.mutation(api.posts.setStatus, { postId, status, seen: (await get(who, postId)).stamp });
 const get = (who: any, postId: string) => who.query(api.posts.get, { postId }) as Promise<any>;
 const words = async (who: any, postId: string, a: Record<string, unknown>) => who.mutation(api.posts.saveWords, { postId, rev: (await get(who, postId)).rev, caption: "", ...a });
 /** A Reel that's good to go. */
@@ -44,7 +48,7 @@ async function reel(w: W, who: any = w.heston, o: { when?: boolean } = {}) {
   const [v] = await cut(w, `Teaser ${Math.random()}`);
   const id = await w.heston.mutation(api.posts.create, { title: "Teaser" });
   await w.heston.mutation(api.posts.addMedia, { postId: id, items: [{ from: "review", versionId: v }] });
-  await w.heston.mutation(api.posts.update, { postId: id, places: [{ platform: "instagram", format: "reel" }], ...(o.when ? soon() : {}) });
+  await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "instagram", format: "reel" }, ...(o.when ? soon() : {}) });
   await words(w.heston, id, { caption: "Out Friday." });
   void who;
   return id as string;
@@ -62,16 +66,16 @@ describe("Marketing: Planner (MK2)", () => {
     await w.heston.mutation(api.posts.addMedia, { postId: id, items: [a, b, c].map((versionId) => ({ from: "review", versionId })) });
     // The same cut twice is one.
     expect((await w.heston.mutation(api.posts.addMedia, { postId: id, items: [{ from: "review", versionId: a }] })).added).toEqual([]);
-    await w.heston.mutation(api.posts.update, { postId: id, places: [{ platform: "instagram", format: "carousel" }] });
+    await goes(w, id, ["instagram", "carousel"]);
     let p = await get(w.heston, id);
     expect(p.mediaList.map((m: any) => [m.name, m.version, m.seconds])).toEqual([["One", 1, 12], ["Two", 1, 12], ["Three", 1, 12]]);
-    await w.heston.mutation(api.posts.arrangeMedia, { postId: id, ids: [p.mediaList[2].id, p.mediaList[0].id] });
+    await w.heston.mutation(api.posts.arrangeMedia, { postId: id, ids: [p.mediaList[2].id, p.mediaList[0].id], remove: [p.mediaList[1].id] });
     p = await get(w.heston, id);
     expect(p.mediaList.map((m: any) => m.name)).toEqual(["Three", "One"]);
     await words(w.heston, id, { caption: "For everyone", split: true, captions: { instagram: "For Instagram #coffee" }, notes: "Tag the roaster" });
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "drafting" });
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "review" });
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved" });
+    await go(w.heston, id, "drafting");
+    await go(w.heston, id, "review");
+    await go(w.heston, id, "approved");
     p = await get(w.heston, id);
     expect(p).toMatchObject({ status: "approved", problem: null, words: { caption: "For everyone", split: true, captions: { instagram: "For Instagram #coffee" }, notes: "Tag the roaster" } });
     expect(p.approvedAt).toBeGreaterThan(0);
@@ -81,7 +85,7 @@ describe("Marketing: Planner (MK2)", () => {
   test("T2.2 a post can't be Scheduled before it's Approved, or without a day and time to come", async () => {
     const w = await world();
     const id = await reel(w, w.heston, { when: true });
-    const to = (status: string) => w.heston.mutation(api.posts.setStatus, { postId: id, status });
+    const to = (status: string) => go(w.heston, id, status);
     for (const from of ["idea", "drafting", "review"]) {
       await to(from);
       await expect(to("scheduled")).rejects.toThrow(/Approve it first/);
@@ -104,16 +108,16 @@ describe("Marketing: Planner (MK2)", () => {
   test("T2.3 a caption too long for one platform is kept, said, and stops the post there alone", async () => {
     const w = await world();
     const id = await reel(w);
-    await w.heston.mutation(api.posts.update, { postId: id, places: [{ platform: "instagram", format: "reel" }, { platform: "tiktok", format: "video" }, { platform: "youtube", format: "short" }] });
+    await goes(w, id, ["tiktok", "video"], ["youtube", "short"]);
     const long = "a".repeat(2341);
     await words(w.heston, id, { caption: long, youtube: { title: "Launch", kids: false } });
     let p = await get(w.heston, id);
     expect(p.words.caption).toBe(long);
     expect(problemsOf({ media: p.mediaList, places: p.places }, p.words)).toEqual([{ key: "caption", platform: "instagram", text: "Instagram caption is 141 characters too long", detail: "2,341 of 2,200." }]);
-    await expect(w.heston.mutation(api.posts.setStatus, { postId: id, status: "review" })).rejects.toThrow(/Instagram caption is 141 characters too long: 2,341 of 2,200/);
+    await expect(go(w.heston, id, "review")).rejects.toThrow(/Instagram caption is 141 characters too long: 2,341 of 2,200/);
     // Its own shorter words for Instagram, and it can go.
     await words(w.heston, id, { caption: long, split: true, captions: { instagram: "Short" }, youtube: { title: "Launch", kids: false } });
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "review" });
+    await go(w.heston, id, "review");
     // Too long again while it waits: back to Drafting, and the page is told why.
     expect((await words(w.heston, id, { caption: long, split: true, captions: { instagram: "b".repeat(2201) }, youtube: { title: "Launch", kids: false } })).back).toMatch(/back in Drafting: Instagram caption is 1 character too long/);
     p = await get(w.heston, id);
@@ -199,21 +203,21 @@ describe("Marketing: Planner (MK2)", () => {
     expect(await mate.query(api.posts.sources, {})).toEqual({ review: false, dropbox: false, projects: [] });
     await expect(mate.mutation(api.posts.setApproval, { skip: true })).rejects.toThrow(/Not allowed/);
     // They get it ready; the owner approves; they may then schedule it.
-    await mate.mutation(api.posts.setStatus, { postId: id, status: "review" });
-    await expect(mate.mutation(api.posts.setStatus, { postId: id, status: "approved" })).rejects.toThrow(/Only the owner/);
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved" });
-    await mate.mutation(api.posts.setStatus, { postId: id, status: "scheduled" });
+    await go(mate, id, "review");
+    await expect(go(mate, id, "approved")).rejects.toThrow(/Only the owner/);
+    await go(w.heston, id, "approved");
+    await go(mate, id, "scheduled");
     // Notes and dates leave the approval alone. New words from the team need it again; the owner's own don't.
     expect((await words(mate, id, { caption: "Out Friday.", notes: "call them" })).back).toBeNull();
     await words(w.heston, id, { caption: "Out Friday!", notes: "call them" });
     expect((await get(mate, id)).status).toBe("scheduled");
     expect((await words(mate, id, { caption: "Out now", notes: "call them" })).back).toMatch(/changed after it was approved/);
     expect(await get(mate, id)).toMatchObject({ status: "drafting", approvedAt: null, approvedBy: null });
-    await expect(mate.mutation(api.posts.setStatus, { postId: id, status: "scheduled" })).rejects.toThrow(/Approve it first/);
+    await expect(go(mate, id, "scheduled")).rejects.toThrow(/Approve it first/);
     // Approval off: the team may take it all the way, and it still has to be good to go.
     await w.heston.mutation(api.posts.setApproval, { skip: true });
     expect((await get(mate, id)).approvalOff).toBe(true);
-    await mate.mutation(api.posts.setStatus, { postId: id, status: "scheduled" });
+    await go(mate, id, "scheduled");
     expect(await get(mate, id)).toMatchObject({ status: "scheduled", approvedBy: "mate" });
     expect((await words(mate, id, { caption: "a".repeat(3000) })).back).toMatch(/too long/);
     expect((await w.boss.query(api.posts.list, {})).approvalOff).toBe(false); // this business's choice alone
@@ -251,7 +255,7 @@ describe("Marketing: Planner (MK2)", () => {
     expect(await get(w.heston, copy)).toMatchObject({ title: "Files (copy)", status: "drafting", approvedAt: null, day: null });
     await w.heston.mutation(api.posts.remove, { postId: id });
     expect(await alive(w, film)).toBe(true);
-    await w.heston.mutation(api.posts.arrangeMedia, { postId: copy, ids: [] });
+    await w.heston.mutation(api.posts.arrangeMedia, { postId: copy, remove: [m] });
     expect((await get(w.heston, copy)).cover).toBeNull();
     expect([await alive(w, film), await alive(w, small), await alive(w, cover2)]).toEqual([true, true, true]);
     await w.heston.mutation(api.posts.remove, { postId: third });
@@ -262,18 +266,18 @@ describe("Marketing: Planner (MK2)", () => {
   test("posted by hand: one platform at a time, real links only, then locked; taken back; a copy starts again", async () => {
     const w = await world();
     const id = await reel(w);
-    await w.heston.mutation(api.posts.update, { postId: id, places: [{ platform: "instagram", format: "reel" }, { platform: "tiktok", format: "video" }] });
+    await goes(w, id, ["tiktok", "video"]);
     const mark = (places: unknown[]) => w.heston.mutation(api.posts.markPosted, { postId: id, places });
     await expect(mark([{ platform: "instagram" }])).rejects.toThrow(/Approve it first/);
-    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved" });
+    await go(w.heston, id, "approved");
     await expect(mark([{ platform: "youtube" }])).rejects.toThrow(/doesn't go to YouTube/);
     await expect(mark([{ platform: "instagram", url: "javascript:alert(1)" }])).rejects.toThrow(/isn't a link to Instagram/);
     expect(await mark([{ platform: "instagram", url: "https://www.instagram.com/reel/abc/" }])).toEqual({ status: "approved" });
-    await expect(w.heston.mutation(api.posts.update, { postId: id, places: [{ platform: "tiktok", format: "video" }] })).rejects.toThrow(/already on Instagram/);
+    await expect(w.heston.mutation(api.posts.update, { postId: id, where: { platform: "instagram", format: null } })).rejects.toThrow(/already on Instagram/);
     expect(await mark([{ platform: "tiktok" }])).toEqual({ status: "posted" });
     expect(await get(w.heston, id)).toMatchObject({ status: "posted", results: [{ platform: "instagram", url: "https://www.instagram.com/reel/abc/" }, { platform: "tiktok" }] });
-    for (const go of [() => words(w.heston, id, { caption: "x" }), () => w.heston.mutation(api.posts.update, { postId: id, title: "x" }), () => w.heston.mutation(api.posts.setStatus, { postId: id, status: "idea" }), () => w.heston.mutation(api.posts.arrangeMedia, { postId: id, ids: [] })])
-      await expect(go()).rejects.toThrow(/locked/);
+    for (const f of [() => words(w.heston, id, { caption: "x" }), () => w.heston.mutation(api.posts.update, { postId: id, title: "x" }), () => go(w.heston, id, "idea"), () => w.heston.mutation(api.posts.arrangeMedia, { postId: id, ids: [] })])
+      await expect(f()).rejects.toThrow(/locked/);
     const month = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" }).slice(0, 7);
     expect((await w.heston.query(api.posts.list, { month })).posts).toHaveLength(1);
     expect((await w.heston.query(api.posts.list, { month: "2020-12" })).posts).toHaveLength(0);
@@ -310,10 +314,17 @@ describe("Marketing: Planner (MK2)", () => {
     await add("/Clients/Harbor/Spot/Stills/One.JPG");
     const m = (await get(w.heston, id)).mediaList[0];
     expect(m).toMatchObject({ source: "dropbox", kind: "photo", name: "one.jpg", url: null });
-    // The folder went to another client: the link stops.
-    await dropbox(w, "/Clients/Elsewhere");
-    await expect(w.heston.action(api.posts.fileUrl, { postId: id, mediaId: m.id })).rejects.toThrow(/isn't in its project's Dropbox folder any more/);
-    vi.restoreAllMocks();
+    // The project's folder is renamed or moved: the file is looked for in its new place.
+    const { internal } = await import("../convex/_generated/api");
+    const at = () => w.heston.query(internal.posts.fileFor as never, { postId: id, mediaId: m.id } as never) as Promise<{ path: string }>;
+    expect((await at()).path).toBe("/clients/harbor/spot/stills/one.jpg");
+    await dropbox(w, "/Clients/Harbor Coffee/Spot 2");
+    expect((await at()).path).toBe("/clients/harbor coffee/spot 2/stills/one.jpg");
+    // The same file, picked again after the move, is still one.
+    expect((await add("/clients/harbor coffee/spot 2/stills/one.jpg")).added).toEqual([]);
+    // The project has no folder any more: the link stops.
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.p, { dropboxFolder: undefined }); });
+    await expect(w.heston.action(api.posts.fileUrl, { postId: id, mediaId: m.id })).rejects.toThrow(/has no Dropbox folder any more/);
   });
 
   test("a post holds ten, its name and dates are checked, and deleting one leaves a line in Activity", async () => {
@@ -322,11 +333,115 @@ describe("Marketing: Planner (MK2)", () => {
     const vs = []; for (let i = 0; i < 11; i++) vs.push((await cut(w, `C${i}`))[0]);
     await w.heston.mutation(api.posts.addMedia, { postId: id, items: vs.slice(0, 10).map((versionId) => ({ from: "review", versionId })) });
     await expect(w.heston.mutation(api.posts.addMedia, { postId: id, items: [{ from: "review", versionId: vs[10] }] })).rejects.toThrow(/up to 10/);
-    for (const [a, why] of [[{ day: "2026-13-01" }, /Pick a day/], [{ time: "25:00" }, /Pick a time/], [{ places: [{ platform: "youtube", format: "reel" }] }, /one of its formats/], [{ places: [{ platform: "tiktok", format: "video" }, { platform: "tiktok", format: "video" }] }, /each platform once/]] as const)
+    for (const [a, why] of [[{ day: "2026-13-01" }, /Pick a day/], [{ time: "25:00" }, /Pick a time/], [{ where: { platform: "youtube", format: "reel" } }, /one of that platform's formats/]] as const)
       await expect(w.heston.mutation(api.posts.update, { postId: id, ...a })).rejects.toThrow(why);
     await w.heston.mutation(api.posts.remove, { postId: id });
     await w.heston.mutation(api.posts.remove, { postId: id }); // twice is fine
     expect((await w.heston.query(api.posts.list, {})).posts).toEqual([]);
     expect(await w.t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((l) => /the post Ten/.test(l.text)).map((l) => l.text))).toEqual(["deleted the post Ten"]);
+  });
+
+  // ---------- what the independent review found (Dec 22) ----------
+  test("two people at once: a new order or a platform never undoes what someone else just added", async () => {
+    const w = await world();
+    const id = await w.heston.mutation(api.posts.create, { title: "Both" });
+    const attach = async (name: string) => (await w.heston.mutation(api.posts.attach, { postId: id, storageId: await upload(w, "image/jpeg"), as: { kind: "media", name } })).id as string;
+    const a = await attach("a.jpg"), b = await attach("b.jpg");
+    const c = await attach("c.jpg"); // someone else's, after this page was drawn
+    await w.heston.mutation(api.posts.arrangeMedia, { postId: id, ids: [b, a] });
+    let p = await get(w.heston, id);
+    expect(p.mediaList.map((m: any) => m.name)).toEqual(["b.jpg", "a.jpg", "c.jpg"]);
+    await w.heston.mutation(api.posts.arrangeMedia, { postId: id, remove: [a] });
+    p = await get(w.heston, id);
+    expect(p.mediaList.map((m: any) => m.id)).toEqual([b, c]);
+    expect(p.mediaList.every((m: any) => !!m.url)).toBe(true); // their files are still there
+    await goes(w, id, ["instagram", "carousel"], ["tiktok", "video"], ["instagram", "reel"], ["tiktok", null], ["youtube", "short"]);
+    expect((await get(w.heston, id)).places).toEqual([{ platform: "instagram", format: "reel" }, { platform: "youtube", format: "short" }]);
+  });
+
+  test("an approval is only of what the owner's page showed, and a change since it was sent is said", async () => {
+    const w = await world();
+    const id = await reel(w), mate = await teamUser(w, "mate@x.example", ["marketing"]);
+    await go(mate, id, "review");
+    const seen = (await get(w.heston, id)).stamp, row = async () => (await w.heston.query(api.posts.list, {})).posts[0];
+    expect((await row()).changed).toBe(false);
+    await words(mate, id, { caption: "Something else entirely" });
+    expect(await row()).toMatchObject({ status: "review", changed: true });
+    for (const a of [{ seen }, {}]) await expect(w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved", ...a })).rejects.toThrow(/changed since you opened it/);
+    // Their notes are no change to what's posted. The owner's own words come back with the number they may approve.
+    const r = await w.heston.mutation(api.posts.saveWords, { postId: id, rev: (await get(w.heston, id)).rev, caption: "Mine" });
+    await words(mate, id, { caption: "Mine", notes: "call them" });
+    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved", seen: r.stamp });
+    // Sent, then changed by the owner alone: nothing to point out.
+    await go(w.heston, id, "review");
+    await words(w.heston, id, { caption: "Mine again" });
+    expect((await row()).changed).toBe(false);
+  });
+
+  test("approval turned back on: what the team approved in the meantime waits for the owner; the owner's own stands", async () => {
+    const w = await world();
+    const mate = await teamUser(w, "mate@x.example", ["marketing"]);
+    const mine = await reel(w, w.heston, { when: true }), theirs = await reel(w, w.heston, { when: true }), touched = await reel(w, w.heston, { when: true });
+    for (const id of [mine, touched]) await go(w.heston, id, "approved");
+    const other = await w.boss.mutation(api.posts.create, { title: "Not this business's" });
+    await w.t.run(async (ctx) => { await ctx.db.patch(other, { status: "approved", approvedAt: 1, approvedBy: "x" }); });
+    const checks = async (id: string) => (await get(w.heston, id)).checks;
+    expect(await checks(mine)).toEqual({ done: 3, of: 4 }); // all but the cover
+    await w.heston.mutation(api.posts.setApproval, { skip: true });
+    expect(await checks(mine)).toEqual({ done: 2, of: 3 }); // counted as the switch is now, not as it was at the last save
+    await go(mate, theirs, "scheduled");
+    await go(mate, touched, "scheduled");
+    await words(mate, touched, { caption: "Changed while nobody had to approve" });
+    expect(await get(mate, touched)).toMatchObject({ status: "scheduled", approvedBy: "mate" });
+    expect(await w.heston.mutation(api.posts.setApproval, { skip: false })).toEqual({ waiting: 2 });
+    expect(await get(w.heston, mine)).toMatchObject({ status: "approved" });
+    for (const id of [theirs, touched]) expect(await get(w.heston, id)).toMatchObject({ status: "review", approvedAt: null, changed: false });
+    expect((await get(w.boss, other)).status).toBe("approved");
+  });
+
+  test("a deleted cut can't be approved, a picture is made once, and a late upload leaves no file behind", async () => {
+    const w = await world();
+    const id = await reel(w), m = (await get(w.heston, id)).mediaList[0].id;
+    const attach = async (postId: string, storageId: string, as: Record<string, unknown>) => w.heston.mutation(api.posts.attach, { postId, storageId, as }) as Promise<any>;
+    await go(w.heston, id, "review");
+    await w.t.run(async (ctx) => { await ctx.db.delete((await ctx.db.get(id as Id<"posts">))!.media[0]!.versionId!); });
+    await expect(go(w.heston, id, "approved")).rejects.toThrow(/was deleted from Review/);
+    await go(w.heston, id, "drafting"); // it can still go back to be fixed
+    await w.heston.mutation(api.posts.arrangeMedia, { postId: id, remove: [m] });
+    const film = await upload(w, "video/mp4"), one = await upload(w, "image/jpeg"), two = await upload(w, "image/jpeg"), three = await upload(w, "image/jpeg"), shot = await upload(w, "image/jpeg");
+    const { id: v } = await attach(id, film, { kind: "media", name: "clip.mp4" }), { id: ph } = await attach(id, shot, { kind: "media", name: "a.jpg" });
+    await attach(id, one, { kind: "thumb", mediaId: v });
+    expect((await attach(id, two, { kind: "thumb", mediaId: v })).error).toMatch(/already/);
+    expect((await attach(id, three, { kind: "thumb", mediaId: ph })).error).toMatch(/already/);
+    expect([await alive(w, one), await alive(w, two), await alive(w, three)]).toEqual([true, false, false]);
+    await w.heston.mutation(api.posts.remove, { postId: id });
+    const late = await upload(w, "image/jpeg");
+    expect((await attach(id, late, { kind: "media", name: "late.jpg" })).error).toMatch(/isn't here any more/);
+    expect(await alive(w, late)).toBe(false);
+  });
+
+  test("the last place it was waiting for comes off: it's posted. A month finds its posts however many are open", async () => {
+    const w = await world();
+    const id = await reel(w);
+    await goes(w, id, ["tiktok", "video"]);
+    await go(w.heston, id, "approved");
+    await w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "instagram" }] });
+    expect(await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "tiktok", format: null } })).toMatchObject({ status: "posted" });
+    expect((await get(w.heston, id)).postedAt).toBeGreaterThan(0);
+    const old = await w.heston.mutation(api.posts.create, { title: "Far ahead", day: "2027-05-20" });
+    await w.t.run(async (ctx) => { for (let i = 0; i < 305; i++) await ctx.db.insert("posts", { businessId: w.A, title: `n${i}`, status: "idea", media: [], places: [], checks: { done: 0, of: 1 }, createdBy: "x", rev: 1, createdAt: 1, updatedAt: Date.now() + 1000 + i }); });
+    const all = await w.heston.query(api.posts.list, {});
+    expect([all.more, all.posts.some((p: any) => p._id === old)]).toEqual([true, false]);
+    expect((await w.heston.query(api.posts.list, { month: "2027-05" })).posts.map((p: any) => p.title)).toEqual(["Far ahead"]);
+  });
+
+  test("someone without Clients isn't told which client a project is for", async () => {
+    const w = await world();
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.p, { clientId: w.harbor }); });
+    const mate = await teamUser(w, "mate@x.example", ["marketing", "review", "projects"]);
+    const of = async (who: any) => (await who.query(api.posts.sources, {})).projects.find((p: any) => p._id === w.p);
+    expect((await of(w.heston)).clientId).toBe(w.harbor);
+    expect(await of(mate)).toMatchObject({ clientId: null });
+    expect(Object.keys(await of(mate))).not.toContain("client");
   });
 });

@@ -20,7 +20,7 @@ import { Mark, StatusTag, formatsOf, nameOf, overdue, placeName, postHref, today
 import { MediaCard } from "./MediaCard";
 import { PostedDialog } from "./PostedDialog";
 import { Preview } from "./Preview";
-import { useWords } from "./words";
+import { heldWords, letGo, useSettled, useWords } from "./words";
 
 type Say = (t: ActToast) => void;
 const ORDER = (a: { platform: Platform }, b: { platform: Platform }) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform);
@@ -28,12 +28,16 @@ const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).jo
 
 export function PostPage({ id, say }: { id: string; say: Say }) {
   const post = useQuery(api.posts.get, { postId: id });
-  if (post) return <Editor post={post} say={say} />;
+  const settled = useSettled(id, !!post), [, again] = useState(0);
+  if (post && settled) return <Editor post={post} say={say} />;
+  const left = post === null && settled ? heldWords(id) : null; // typed here, and the post was deleted before they were saved
+  const leftText = left ? [...new Set([left.caption, ...Object.values(left.captions ?? {}), left.notes, left.youtube?.title])].filter(Boolean).join("\n\n") : "";
   return (
     <>
       <TopBar><a {...linkProps("/marketing")}>Marketing</a><Sep /><a {...linkProps("/marketing/planner")}>Planner</a></TopBar>
       <div className="wp-page mkp">
-        {post === undefined ? <SkeletonRows n={4} label="Loading the post" />
+        {post !== null || !settled ? <SkeletonRows n={4} label="Loading the post" />
+          : left ? <Notice tone="red" title="That post was deleted before your last words were saved" body={leftText || "Only its settings had changed."} acts={<Button size="sm" onClick={() => { letGo(id); again((n) => n + 1); }}>Discard them</Button>} />
           : <EmptyState icon="note" title="That post isn't here" body="It was deleted, or the link is wrong." actions={<Button onClick={() => navigate("/marketing/planner")} icon="arrow-left">Back to the Planner</Button>} />}
       </div>
     </>
@@ -66,14 +70,18 @@ function Editor({ post, say }: { post: Post; say: Say }) {
     setBusy(true);
     try {
       if (!(await w.flush())) { tell("Your last words aren't saved yet. Try again when they are."); return; }
-      await setStatus({ postId: post._id, status: to });
+      await setStatus({ postId: post._id, status: to, seen: w.seen() });
       tell(to === "review" ? (post.owner ? "It's ready for review. Approve it when you've looked it over." : "It's ready for review. The owner sees it under Needs you.") : to === "scheduled" ? "It's on the schedule. You post it yourself for now." : `Moved to ${STATUS_NAMES[to]}.`);
     } catch (e) { tell(errLine(e)); } finally { setBusy(false); }
   };
-  const copy = async () => { try { await w.flush(); navigate(postHref(await duplicate({ postId: post._id }))); tell("This is the copy."); } catch (e) { tell(errLine(e)); } };
+  const NOT_YET = "Your last words aren't saved yet. Try again when they are.";
+  /** Marking it posted locks it, so the last words go in first. */
+  const markIt = async () => { if (locked || (await w.flush())) setDialog("posted"); else tell(NOT_YET); };
+  const copy = async () => { try { if (!locked && !(await w.flush())) { tell(NOT_YET); return; } navigate(postHref(await duplicate({ postId: post._id }))); tell("This is the copy."); } catch (e) { tell(errLine(e)); } };
   const drop = async () => {
     if (!(await ask({ title: `Delete “${nameOf(post)}”?`, body: post.results.length ? "It leaves the Planner. What's already online stays online." : "It leaves the Planner. Anything from Review or Dropbox stays where it is." }))) return;
-    try { w.drop(); await remove({ postId: post._id }); navigate("/marketing/planner"); tell("Deleted."); } catch (e) { tell(errLine(e)); }
+    const undo = w.drop();
+    try { await remove({ postId: post._id }); letGo(post._id); navigate("/marketing/planner"); tell("Deleted."); } catch (e) { undo(); tell(errLine(e)); }
   };
   const canMark = !locked && places.length > 0 && (post.status === "approved" || post.status === "scheduled" || (post.approvalOff && !problems.length));
 
@@ -86,13 +94,13 @@ function Editor({ post, say }: { post: Post; say: Say }) {
   const nextWhy = next && next.to !== "posted" ? no(next.to) : null;
   const size = narrow ? "md" : "sm";
   const main = locked ? <Button variant="primary" size={size} icon="duplicate" onClick={() => void copy()}>Duplicate</Button>
-    : next ? <Button variant="primary" size={size} icon={next.icon} loading={busy} title={nextWhy ?? undefined} onClick={() => (next.to === "posted" ? setDialog("posted") : nextWhy ? tell(nextWhy) : void move(next.to))}>{next.text}</Button>
+    : next ? <Button variant="primary" size={size} icon={next.icon} loading={busy} title={nextWhy ?? undefined} onClick={() => (next.to === "posted" ? void markIt() : nextWhy ? tell(nextWhy) : void move(next.to))}>{next.text}</Button>
     : <span className="mkp-waiting"><Icon name="clock" size={16} />Waiting on approval</span>;
   const preview = <Button size={size} icon="eye" onClick={() => setDialog("preview")}>Preview</Button>;
   const more = (
     <Menu label="Post options" align="end" trigger={(p) => <IconButton icon="more" label="Post options" {...p} />}>
       {STATUSES.filter((s) => s !== "posted" && s !== post.status && !locked && !no(s)).map((s) => <MenuItem key={s} icon={<Icon name="arrow-right" size={16} />} onSelect={() => void move(s)}>{s === "approved" && post.status !== "scheduled" ? "Approve" : `Move to ${STATUS_NAMES[s]}`}</MenuItem>)}
-      {canMark && next?.to !== "posted" && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("posted")}>Mark as posted</MenuItem>}
+      {canMark && next?.to !== "posted" && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => void markIt()}>Mark as posted</MenuItem>}
       {post.results.length > 0 && <MenuItem icon={<Icon name="undo" size={16} />} onSelect={() => void unmark({ postId: post._id }).then(() => tell("It isn't marked as posted any more."), (e) => tell(errLine(e)))}>It isn't posted after all</MenuItem>}
       <MenuSep />
       {!locked && <MenuItem icon={<Icon name="duplicate" size={16} />} onSelect={() => void copy()}>Duplicate</MenuItem>}
@@ -120,9 +128,10 @@ function Editor({ post, say }: { post: Post; say: Say }) {
         </header>
 
         {w.state === "conflict" && <Notice tone="red" title="Someone else changed these words while you were typing" body="Yours are still here and not saved yet." acts={<><Button size="sm" onClick={w.useTheirs}>Use theirs</Button><Button size="sm" variant="primary" onClick={w.keepMine}>Keep mine</Button></>} />}
-        {w.state === "error" && <Notice tone="red" title="Your last words aren't saved" body={w.why || "They were kept from last time."} acts={<Button size="sm" onClick={() => void w.flush()}>Try again</Button>} />}
-        {late && <Notice tone="red" title="It's time to post this" body="Post it on each platform, then mark it posted here. Or pick a later time." acts={<Button size="sm" onClick={() => setDialog("posted")}>Mark as posted</Button>} />}
-        {locked ? <Notice title="Posted posts are locked" body="Duplicate it to change it and post it again." />
+        {w.state === "error" && <Notice tone="red" title="Your last words aren't saved" body={w.why || "They were kept from last time."} acts={<><Button size="sm" onClick={w.useTheirs}>Use what's saved</Button><Button size="sm" variant="primary" onClick={() => void w.flush()}>Try again</Button></>} />}
+        {post.changed && post.owner && <Notice title="It changed since it was sent for review" body="Look it over again before you approve it." />}
+        {late && <Notice tone="red" title="It's time to post this" body="Post it on each platform, then mark it posted here. Or pick a later time." acts={<Button size="sm" onClick={() => void markIt()}>Mark as posted</Button>} />}
+        {locked ? <Notice icon="lock" title="Posted posts are locked" body="Duplicate it to change it and post it again." />
           : first && <Notice tone="red" title={first.text.replace(/\.$/, "")} body={[first.detail, "It can be sent for review once that's fixed."].filter(Boolean).join(" ")} acts={first.platform && first.key !== "format" && words.split && tab !== first.platform ? <Button size="sm" onClick={() => openTab(first.platform!)}>Open {PLATFORM_NAMES[first.platform]} tab</Button> : undefined} />}
 
         <div className="mkp-cols">
@@ -135,7 +144,7 @@ function Editor({ post, say }: { post: Post; say: Say }) {
             </section>
           </div>
           <div>
-            <Where post={post} places={places} locked={locked} onChange={(p) => change({ places: p })} />
+            <Where post={post} places={places} locked={locked} onChange={(where) => change({ where })} />
             <When post={post} locked={locked} late={late} onChange={change} />
             <section className="mkp-box" aria-label="Checklist">
               <h2>Checklist<span className="hint r">{checks.filter((c) => c.done).length} of {checks.length}</span></h2>
@@ -156,18 +165,22 @@ function Editor({ post, say }: { post: Post; say: Say }) {
 
 const SaveLine = ({ w }: { w: ReturnType<typeof useWords> }) => <span className="mkp-save" role="status">{w.state === "saved" ? "Saved" : w.state === "typing" || w.state === "saving" ? "Saving…" : "Not saved"}</span>;
 
-function Notice({ title, body, acts, tone }: { title: string; body: string; acts?: React.ReactNode; tone?: "red" }) {
-  return <div className={`mkp-notice ${tone ?? ""}`} role="status"><Icon name={tone ? "alert" : "lock"} size={16} /><div><b>{title}</b><span>{body}</span></div>{acts && <div className="acts">{acts}</div>}</div>;
+function Notice({ title, body, acts, tone, icon = "info" }: { title: string; body: string; acts?: React.ReactNode; tone?: "red"; icon?: "info" | "lock" }) {
+  return <div className={`mkp-notice ${tone ?? ""}`} role="status"><Icon name={tone ? "alert" : icon} size={16} /><div><b>{title}</b><span>{body}</span></div>{acts && <div className="acts">{acts}</div>}</div>;
 }
 
 function TitleBox({ post, locked, onSave }: { post: Post; locked: boolean; onSave: (t: string) => void }) {
   const [text, setText] = useState(post.title), typing = useRef(false), box = useRef<HTMLTextAreaElement>(null);
+  // Saved a moment after the last key, on leaving the box, and on leaving the page.
+  const wait = useRef<{ timer: number; text: string } | null>(null), save = useRef(onSave); save.current = onSave;
+  const now = () => { const w = wait.current; if (!w) return; window.clearTimeout(w.timer); wait.current = null; save.current(w.text); };
+  useEffect(() => () => now(), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!typing.current) setText(post.title); }, [post.title]);
   useEffect(() => { const b = box.current; if (b) { b.style.height = "0"; b.style.height = `${b.scrollHeight}px`; } }, [text]);
   return <textarea ref={box} rows={1} className="mkp-title" aria-label="Title" value={text} disabled={locked} placeholder="Untitled post" maxLength={120}
-    onFocus={() => { typing.current = true; }} onChange={(e) => setText(e.target.value.replace(/\n/g, " "))}
+    onFocus={() => { typing.current = true; }} onChange={(e) => { const t = e.target.value.replace(/\n/g, " "); setText(t); window.clearTimeout(wait.current?.timer); wait.current = { text: t, timer: window.setTimeout(now, 900) }; }}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
-    onBlur={() => { typing.current = false; if (text.trim() !== post.title) onSave(text); }} />;
+    onBlur={() => { typing.current = false; now(); }} />;
 }
 
 /** A box that's as tall as its words. */
@@ -252,14 +265,14 @@ function YouTubeDetails({ words, locked, open, wrong, onChange }: { words: Words
 }
 
 // ---------- where, when, what happened ----------
-function Where({ post, places, locked, onChange }: { post: Post; places: Place[]; locked: boolean; onChange: (p: Place[]) => void }) {
+function Where({ post, places, locked, onChange }: { post: Post; places: Place[]; locked: boolean; onChange: (p: { platform: Platform; format: string | null }) => void }) {
   return (
     <section className="mkp-box" aria-label={locked ? "Where it went" : "Where it goes"}>
       <h2>{locked ? "Where it went" : "Where it goes"}</h2>
       <ul className="mkp-where">
         {PLATFORMS.filter((p) => !locked || places.some((x) => x.platform === p)).map((p) => {
           const on = places.find((x) => x.platform === p), result = post.results.find((r) => r.platform === p), url = result?.url ? postLink(p, result.url) : null;
-          const pickFormat = (format: string) => { const x = { platform: p, format }; if (isFormat(x)) onChange(places.map((y) => (y.platform === p ? x : y))); };
+          const pickFormat = (format: string) => { const x = { platform: p, format }; if (isFormat(x)) onChange(x); };
           return (
             <li key={p} className={on ? "on" : ""}>
               <Mark platform={p} size={20} />
@@ -272,7 +285,7 @@ function Where({ post, places, locked, onChange }: { post: Post; places: Place[]
                 {result && <span className="hint">Posted {whenOf(result.at)}{result.by ? ` · ${result.by}` : ""}</span>}
               </span>
               {result ? (url ? <a className="btn sm" href={url} target="_blank" rel="noreferrer noopener"><Icon name="external" size={16} />View</a> : <Icon name="check-circle" size={16} className="ok" label="Posted" />)
-                : <Toggle label={PLATFORM_NAMES[p]} checked={!!on} disabled={locked} onChange={(yes) => onChange(yes ? [...places, { platform: p, format: suggestFormat(p, post.mediaList) } as Place].sort(ORDER) : places.filter((x) => x.platform !== p))} />}
+                : <Toggle label={PLATFORM_NAMES[p]} checked={!!on} disabled={locked} onChange={(yes) => onChange({ platform: p, format: yes ? suggestFormat(p, post.mediaList) : null })} />}
             </li>
           );
         })}
