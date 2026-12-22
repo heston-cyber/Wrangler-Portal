@@ -44,10 +44,14 @@ async function previewData(m) {
 
 /** Google's answer to "Connect Google Calendar" (Dec 22): Google verifies only return addresses on our own domain, so it
  *  comes here and the backend's own callback says where to go next (Settings › Calendar, or back to the iPhone or Mac
- *  app). Its one-time code is never kept or passed on in a referrer. */
+ *  app; for the Mac app, with a small page that opens it). Its one-time code is never kept or passed on in a referrer. */
 async function googleCallback(url) {
   const r = await fetch(`${BACKEND}/calendar/callback${url.search}`, { redirect: "manual" });
-  const to = r.headers.get("location");
+  const to = r.headers.get("location"), rules = r.headers.get("content-security-policy");
+  // The Mac app's page: only one that came with its own rules (the backend's plain answers have none).
+  if (r.status === 200 && rules && (r.headers.get("content-type") || "").startsWith("text/html")) {
+    return new Response(r.body, { status: 200, headers: { ...SECURITY, "content-type": "text/html; charset=utf-8", "content-security-policy": rules, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  }
   if (r.status !== 302 || !to) return fallbackPage();
   return new Response(null, { status: 302, headers: { location: to, ...SECURITY, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
