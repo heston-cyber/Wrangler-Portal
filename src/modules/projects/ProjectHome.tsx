@@ -21,6 +21,8 @@ import { STAGE_TONE } from "./Homes";
 import { LinkPicker, openLink } from "./Links";
 import { useNewNote } from "../work/NoteRows";
 import { Grow, NotesEditor } from "../../ui/NotesEditor";
+import { DateInput } from "../../ui/pickers";
+import { studioClock } from "../../lib/myTime";
 
 export type ProjectPageData = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
 export type SubPage = "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "delivery" | "ledger";
@@ -146,7 +148,7 @@ function HeaderTable({ page, editable, onMove, onDialog, onHome, goTab }: {
         </span>
       </div>
       <Row name="Key dates" onClick={editable ? () => onDialog("dates") : undefined} title="Change the key dates">
-        {page.keyDates.length ? <span className="pjn-dates">{page.keyDates.map((d, i) => <span key={d.label + d.date}>{i > 0 && <i>·</i>}{d.label} {dateText(d.date)}</span>)}</span> : <span className="pjn-faint">Add key dates</span>}
+        {page.keyDates.length ? <span className="pjn-dates">{page.keyDates.map((d, i) => <span key={d.label + d.date}>{i > 0 && <i>·</i>}{d.label} {dateText(d.date)}{d.time ? `, ${studioClock(d.time)}` : ""}</span>)}</span> : <span className="pjn-faint">Add key dates</span>}
       </Row>
       <Row name="People">
         {page.people.length ? <span className="pjn-people">{page.people.map((p) => <span key={p._id} className="who" title={p.email}><i>{initials(p.name ?? p.email)}</i>{p.name ?? p.email}</span>)}</span>
@@ -212,7 +214,7 @@ function DraftInvoice({ id, page, onClose, show }: { id: Id<"invoices">; page: P
           {simple ? <span className="money"><i>$</i><input className="input" inputMode="decimal" value={shownAmount} autoFocus onChange={(e) => setAmount(e.target.value)} onBlur={() => void saveAmount()} onKeyDown={(e) => { if (e.key === "Enter") void saveAmount(); }} /></span>
             : <span className="input ro" title="This draft has more than one line, a discount or tax. Change it on the invoice.">{shownAmount}</span>}
         </label>
-        <label><span>Due</span><input className="input" type="date" value={full.dueDate} onChange={(e) => e.target.value && void write({ dueDate: e.target.value })} /></label>
+        <label><span>Due</span><DateInput className="input" value={full.dueDate} onChange={(e) => e.target.value && void write({ dueDate: e.target.value })} /></label>
         <label><span>Send to</span>
           <select className="input" value={full.billTo.email} onChange={(e) => void write({ email: e.target.value })} disabled={people.length < 2}>
             {people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}

@@ -10,7 +10,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { MAX_NOTE_FILE_BYTES, MAX_NOTE_TAGS, MAX_NOTE_TITLE, whole } from "../../../convex/lib/noteBody";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
-import { Menu, MenuItem, useConfirm, useMenuClose, useToast } from "../../ui/kit";
+import { Menu, MenuGroup, MenuItem, useConfirm, useMenuClose, useToast } from "../../ui/kit";
 import { Button, Card, EmptyState, PageHeader, SkeletonRows } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
@@ -74,9 +74,13 @@ export function NotesPage({ noteId }: { noteId: string | null }) {
                 <MenuItem icon={<Icon name="lock" size={16} />} checked={view.by === "private"} onSelect={() => setView({ by: "private" })}>Only me</MenuItem>
                 <MenuItem icon={<Icon name="users" size={16} />} checked={view.by === "team"} onSelect={() => setView({ by: "team" })}>Team</MenuItem>
                 {folders.length > 0 && <hr className="sep" />}
-                {folders.map((f) => <MenuItem key={f} icon={<Icon name="folder" size={16} />} checked={view.by === "folder" && view.name === f} onSelect={() => setView({ by: "folder", name: f })}>{f}</MenuItem>)}
+                {folders.length > 0 && <MenuGroup icon={<Icon name="folder" size={16} />} label="Folders" value={view.by === "folder" ? view.name : undefined}>
+                  {folders.map((f) => <MenuItem key={f} icon={<Icon name="folder" size={16} />} checked={view.by === "folder" && view.name === f} onSelect={() => setView({ by: "folder", name: f })}>{f}</MenuItem>)}
+                </MenuGroup>}
                 {tags.length > 0 && <hr className="sep" />}
-                {tags.map((t) => <MenuItem key={t} checked={view.by === "tag" && view.name === t} onSelect={() => setView({ by: "tag", name: t })}>#{t}</MenuItem>)}
+                {tags.length > 0 && <MenuGroup label="Tags" value={view.by === "tag" ? `#${view.name}` : undefined}>
+                  {tags.map((t) => <MenuItem key={t} checked={view.by === "tag" && view.name === t} onSelect={() => setView({ by: "tag", name: t })}>#{t}</MenuItem>)}
+                </MenuGroup>}
               </Menu>
               {groups.map((g) => <div key={g.label ?? "all"} className="nt-group">{g.label && <span className="td-cap">{g.label}</span>}{g.notes.map(line)}</div>)}
               {!groups.length && <p className="nt-none">{searching ? (found === undefined ? "Searching…" : `Nothing found for “${asked}”.`) : "No notes here."}</p>}

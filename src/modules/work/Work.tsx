@@ -18,7 +18,8 @@ import { AttachDialog } from "../projects/Homes";
 import { HomeSelect, homeLink } from "../creative/parts";
 
 import type { Priority } from "../../../convex/lib/tasks";
-import { AddRow, TaskLine, TaskPanel, TaskTabs, Tick as RoundTick, dayLabel, useTaskMenu } from "./Tasks";
+import { AddRow, MenuMonth, TaskLine, TaskPanel, TaskTabs, Tick as RoundTick, dayLabel, useTaskMenu } from "./Tasks";
+import { DateInput } from "../../ui/pickers";
 export { AllTasks, MyTasks, TaskPanel } from "./Tasks";
 
 type Prio = Priority;
@@ -107,8 +108,9 @@ export function TodoLists() {
           <MenuItem onSelect={() => patch(i.id, { due: today })}>Today</MenuItem>
           <MenuItem onSelect={() => patch(i.id, { due: plusDays(today, 1) })}>Tomorrow</MenuItem>
           <MenuItem onSelect={() => patch(i.id, { due: plusDays(today, 7) })}>In a week</MenuItem>
-          <div className="mg-menufield"><input type="date" className="input sm" value={i.due ?? ""} onChange={(e) => patch(i.id, { due: e.target.value || undefined })} aria-label="Pick a day" /></div>
           {i.due && <MenuItem onSelect={() => patch(i.id, { due: undefined })}>No date</MenuItem>}
+          <hr className="sep" />
+          <MenuMonth value={i.due ?? null} onPick={(d) => patch(i.id, { due: d })} />
         </MenuSub>
         <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => { const at = open!.items.findIndex((x: Item) => x.id === i.id); setItems([...open!.items.slice(0, at + 1), { ...i, id: uid(), done: false }, ...open!.items.slice(at + 1)]); }}>Duplicate</MenuItem>
         <hr className="sep" />
@@ -310,7 +312,7 @@ function UseTemplate({ tpl, onClose, show, projectId: fixed }: { tpl: { _id: str
       <div className="crm-dialog">
         <DialogHeader eyebrow={tpl.name} title="Use this template on a project" onClose={onClose} />
         {!fixed && <label className="wp-field"><span className="wp-field-label">Project</span><select className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">Pick a project</option>{(board?.projects ?? []).map((x) => <option key={x._id} value={x._id}>{x.label}{x.client ? ` · ${x.client}` : ""}</option>)}</select></label>}
-        <div className="cv-two"><label className="wp-field"><span className="wp-field-label">Shoot day</span><input className="input" type="date" value={shootDay} onChange={(e) => setShootDay(e.target.value)} /></label><label className="wp-field"><span className="wp-field-label">Delivery day</span><input className="input" type="date" value={deliveryDay} onChange={(e) => setDeliveryDay(e.target.value)} /></label></div>
+        <div className="cv-two"><label className="wp-field"><span className="wp-field-label">Shoot day</span><DateInput className="input" value={shootDay} onChange={(e) => setShootDay(e.target.value)} /></label><label className="wp-field"><span className="wp-field-label">Delivery day</span><DateInput className="input" value={deliveryDay} onChange={(e) => setDeliveryDay(e.target.value)} /></label></div>
         {roles.map((role) => (
           <label key={role} className="wp-field"><span className="wp-field-label">{role}</span>
             <select className="input" value={pick[role] ?? ""} onChange={(e) => setPick({ ...pick, [role]: e.target.value })}>

@@ -10,6 +10,7 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["bell.ts", 'q.lt("at", Date.now() - KEEP_DAYS', "clears old entries, 500 at a time"],
   ["lists.ts", 'q.gt("completedAt", 0).lt("completedAt", cut)', "archives finished lists, 200 at a time"],
   ["taskReminders.ts", 'q.gt("remindAt", 0).lte("remindAt", now)', "reminders due now, 200 at a time"],
+  ["taskReminders.ts", 'q.gt("remindAt", now).lte("remindAt", now + LOOK_AHEAD)', "reminders in the next six minutes, 200 at a time"],
   ["yourData.ts", 'q.gt("expiresAt", 0).lt("expiresAt", now)', "clears expired downloads, 200 at a time"],
   ["transcripts.ts", 'q.eq("status", "running").lte("updatedAt", now - STUCK_AFTER_MS)', "stuck ones, 100 at a time"],
   // A row or a few per business: finding which businesses have the job to do.
@@ -20,6 +21,7 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["footage.ts", 'q.gte("key", `final:${projectId}:`)', "one project's notes, by a key that holds its id"],
   // Logins belong to people, not to a business.
   ["accountDeletion.ts", 'query("users").collect()).filter((u) => u._id !== userId)', "every login; to page past about 30,000"],
+  ["accountDeletion.ts", 'query("projects").withIndex("by_remind", (q) => q.gt("remindAt", 0))', "one person's own reminders, in whichever business; only projects with one still to come"],
   // Checks and one-off moves, run by hand.
   ["business.ts", 'query("memberships").collect()', "selfTest"],
   ["business.ts", 'for await (const u of ctx.db.query("users"))', "selfTest"],

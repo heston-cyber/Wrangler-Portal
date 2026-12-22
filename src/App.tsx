@@ -8,7 +8,7 @@ import { canOpen, type Perms } from "./lib/teamAccess";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../convex/_generated/api";
-import { useLocation } from "./lib/router";
+import { useLocation, Moved } from "./lib/router";
 import SignIn, { SystemPage } from "./shell/SignIn";
 import { Button } from "./ui/wp";
 import ClientHome from "./modules/clients/ClientHome";
@@ -107,7 +107,6 @@ const MarketingSoon = lazy(() => import("./modules/landing/Landing").then((m) =>
 const BudgetSoon = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.BudgetSoon })));
 const ProductionOverview = lazy(() => import("./modules/production/Production"));
 const ProductionStage = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionStage })));
-const ProductionDelivery = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionDelivery }))); // D150
 const ProductionShoots = lazy(() => import("./modules/production/Production").then((m) => ({ default: m.ProductionShoots })));
 // Phase 5b step 3: call sheets (the owner's pages), and the readers' page on the client side.
 const CallSheetsPage = lazy(() => import("./modules/production/CallSheets"));
@@ -450,7 +449,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/production\/shoots\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionShoots key={search} /></Suspense>;
   else if (/^\/messages\/?$/.test(path)) page = <Suspense fallback={<Loading />}><OwnerMessages /></Suspense>;
   else if (/^\/production\/(pre-pro|prin-pro|post-pro)\/?$/.test(path)) { const k = path.split("/")[2] as "pre-pro" | "prin-pro" | "post-pro"; page = <Suspense fallback={<Loading />}><ProductionStage key={k} stage={k} /></Suspense>; }
-  else if (/^\/production\/delivery\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionDelivery /></Suspense>;
+  else if (/^\/production\/delivery\/?$/.test(path)) page = <Moved to="/delivery" />; // the old "Coming soon" page (D150): old links and bookmarks open Delivery (5n)
   else if (/^\/production\/shoots\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3]; const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ShootPage key={id} shootId={id} tab={(["callsheet", "shotlist", "gear", "releases", "locations"].includes(t ?? "") ? t : "overview") as ShootTab} /></Suspense>; } // 5i (D203)
   else if (/^\/production\/gear\/packing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><PackingListsPage /></Suspense>; // 5j
   else if (/^\/production\/gear\/packing\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><PackingListEditor key={id} listId={id} /></Suspense>; }
