@@ -30,6 +30,7 @@ export const BUSINESS_TABLES = [
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
   "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
+  "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [
@@ -78,6 +79,7 @@ export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
   gear: { by_status: "by_business_status" },
   inboxNotes: { by_status: "by_business_status" },
   invoices: { by_updated: "by_business_updated" },
+  moneyEntries: { by_tagged: "by_business_tagged" },
   msgThreads: { by_last: "by_business_last" },
   pendingActions: { by_status: "by_business_status" },
   projects: { by_name: "by_business_name", by_dropbox_folder: "by_business_dropbox_folder" },

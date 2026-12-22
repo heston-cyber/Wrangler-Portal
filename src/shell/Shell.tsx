@@ -222,7 +222,7 @@ const financesLayer = (payments: boolean): Sub[] => [
   ] : []),
   { to: "/vendors/payments", label: "Vendor payments", match: (p) => starts(p, "/vendors/payments") },
   ...(payments ? [{ to: "/payments/reports", label: "Reports", match: (p: string) => starts(p, "/payments/reports") }] : []),
-  { to: "/budget", label: "Budget", match: (p) => starts(p, "/budget"), soon: true },
+  { to: "/budget", label: "Budget", match: (p) => starts(p, "/budget") },
 ];
 const inFinances = (p: string) => starts(p, "/finances", "/budget", "/vendors/payments") || (starts(p, "/payments") && !starts(p, "/payments/quotes"));
 // Dec 5 (D242): Marketing's eight pages, for the owner and whoever has the Marketing switch. The ones not finished yet say "Coming soon" (modules/marketing/live.ts).
