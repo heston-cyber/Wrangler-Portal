@@ -27,6 +27,7 @@ const day = (n: number) => { const d = new Date(`${todayCentral()}T12:00:00Z`); 
 const ymd = (s: string) => s.replace(/-/g, "");
 const MAIN = "wrangler@group.calendar.google.com";
 const SECOND = "second@gmail.example";
+const ICG = "hestonh@icg.example";
 const HOME = "https://p07-caldav.icloud.com/123/calendars/";
 const APPLE_CAL = `${HOME}home/`;
 const icsOf = (uid: string, title: string, d: string, extra = "") => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20261201T000000Z\r\nSUMMARY:${title}\r\nDTSTART;TZID=America/Chicago:${ymd(d)}T090000\r\nDTEND;TZID=America/Chicago:${ymd(d)}T100000\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`;
@@ -38,6 +39,7 @@ function fake() {
     google: { main: new Map<string, any>(), second: new Map<string, any>() } as Record<"main" | "second", Map<string, any>>,
     apple: new Map<string, { ics: string; etag: string; v: number }>(), appleRemoved: new Map<string, number>(), v: 1, n: 0,
     applePassword: PW as string | null, forbidPut: false,
+    icg: null as null | string, // C-083: how a work calendar is shared with both Google accounts (Google's accessRole), or not at all
   };
   const xml = (body: string, status = 207) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">${body}</d:multistatus>`, { status });
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -60,7 +62,7 @@ function fake() {
     if (url.includes("googleapis.com/calendar")) {
       const who = /Bearer g2/.test(headers.authorization ?? "") ? "second" : "main";
       const store = f.google[who];
-      if (url.includes("/users/me/calendarList")) return ok({ items: who === "main" ? [{ id: MAIN, summary: "Wrangler", primary: true, accessRole: "owner" }] : [{ id: SECOND, summary: "Personal", primary: true, accessRole: "owner" }, { id: "holidays@x", summary: "Holidays", accessRole: "reader" }] });
+      if (url.includes("/users/me/calendarList")) return ok({ items: [...(f.icg ? [{ id: ICG, summary: "ICG", accessRole: f.icg }] : []), ...(who === "main" ? [{ id: MAIN, summary: "Wrangler", primary: true, accessRole: "owner" }] : [{ id: SECOND, summary: "Personal", primary: true, accessRole: "owner" }, { id: "holidays@x", summary: "Holidays", accessRole: "reader" }])] });
       const m = /calendars\/([^/?]+)\/events(?:\/([^?]+))?(?:\?(.*))?$/.exec(url);
       if (m) {
         const id = m[2] ? decodeURIComponent(m[2]) : null;
@@ -533,5 +535,107 @@ describe("C-058 calendars manager", () => {
     const out = buildIcs({ uid: "u1", title: "T", location: "Office\rATTENDEE;RSVP=TRUE:mailto:someone@example.com", span: { date: "2027-01-05", endDate: "2027-01-05", start: "09:00", end: "10:00" } } as any);
     expect(out.split("\r\n").some((l) => l.startsWith("ATTENDEE"))).toBe(false);
     expect(out.replace(/\r\n/g, "")).not.toMatch(/\r/);
+  });
+});
+
+// C-082 (Dec 21): "Add Google account" in the iPhone app comes back to the app, not to a browser that may not be signed in.
+describe("C-082 Google sign-in started in the app", () => {
+  const start = async (w: W, who: any, args: any = {}) => {
+    process.env.GOOGLE_CLIENT_ID = "gid"; process.env.GOOGLE_CLIENT_SECRET = "gsecret";
+    return new URL(await who.action(api.calendarAccounts.addGoogle, args));
+  };
+  const back = async (w: W, q: string) => (await w.t.fetch(`/calendar/callback?${q}`, { method: "GET" })).headers.get("location")!;
+
+  test("AG-T1 the app gets Google's answer at its own address and finishes it; the website's way is unchanged", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    for (const app of ["wranglerportal", "wranglerportal-practice"]) {
+      const url = await start(w, w.heston, { app });
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: "gid", response_type: "code", redirect_uri: "https://stoic-marlin-221.convex.site/calendar/callback", prompt: "consent select_account", access_type: "offline" });
+      expect(url.searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events");
+      expect(url.search).not.toContain("+"); // spaces go as %20
+      const to = new URL(await back(w, `code=c2&state=${url.searchParams.get("state")}`));
+      expect(to.protocol).toBe(`${app}:`);
+      expect(to.host).toBe("calendar-added");
+      expect(await w.heston.action(api.calendar.finish, { code: to.searchParams.get("gcode")!, state: to.searchParams.get("gstate")! })).toEqual({ email: SECOND });
+      await settle(w);
+    }
+    expect((await list(w.heston)).accounts).toHaveLength(1);
+    const web = await start(w, w.heston);
+    expect(await back(w, `code=c2&state=${web.searchParams.get("state")}`)).toMatch(/^https:\/\/app\.wranglerportal\.com\/settings\/calendar\?gcode=c2&gstate=/);
+  });
+
+  test("AG-T2 cancelling at Google goes back to the app too; only the app's own addresses are taken; a made-up state goes to the website", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    const url = await start(w, w.heston, { app: "wranglerportal" });
+    expect(await back(w, `error=access_denied&state=${url.searchParams.get("state")}`)).toBe("wranglerportal://calendar-added?calendar=error&reason=access_denied");
+    await expect(start(w, w.heston, { app: "evil" })).rejects.toThrow();
+    expect(await back(w, "code=c2&state=made-up")).toMatch(/^https:\/\/app\.wranglerportal\.com\/settings\/calendar/);
+    await w.t.run(async (ctx) => { await ctx.db.insert("oauthStates", { state: "odd", userId: "x", kind: "calendarAdd", app: "evil", createdAt: Date.now() }); });
+    expect(await back(w, "code=c2&state=odd")).toMatch(/^https:\/\/app\.wranglerportal\.com\//);
+  });
+
+  test("AG-T3 only the person who started it can finish it, and only once", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    const pat = await withTeam(w);
+    const s1 = (await start(w, w.heston, { app: "wranglerportal" })).searchParams.get("state")!;
+    await expect(pat.action(api.calendar.finish, { code: "c2", state: s1 })).rejects.toThrow(/started by someone else/);
+    const s2 = (await start(w, pat, { app: "wranglerportal" })).searchParams.get("state")!;
+    expect(await pat.action(api.calendar.finish, { code: "c2", state: s2 })).toEqual({ email: SECOND });
+    await expect(pat.action(api.calendar.finish, { code: "c2", state: s2 })).rejects.toThrow();
+    await settle(w);
+    expect((await list(w.heston)).accounts).toHaveLength(0); // Pat's own
+  });
+});
+
+// C-083 (Dec 21): a calendar shared as busy times only. Google sends no titles or details.
+describe("C-083 busy-only calendars", () => {
+  const busy = (id: string, h: string, x: any = {}) => ({ id, cal: ICG, status: "confirmed", updated: "2026-12-01T00:00:00Z", visibility: "private", start: { dateTime: `${day(1)}T${h}:00:00-06:00` }, end: { dateTime: `${day(1)}T${h}:30:00-06:00` }, ...x });
+  const seen = async (w: W) => (await range(w.heston)).events.filter((e: any) => e.date === day(1)).map((e: any) => [e.title, e.detailsHidden, e.readOnly, e.location]);
+
+  test("BO-T1 on the main account: events say Busy, the calendar says so; once details are shared the real titles come in", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "freeBusyReader";
+    f.google.main.set("b1", busy("b1", "14"));
+    f.google.main.set("m1", { ...busy("m1", "09"), cal: MAIN, visibility: undefined }); // his own untitled event isn't "Busy"
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await settle(w);
+    expect((await seen(w)).sort()).toEqual([["(No title)", false, false, null], ["Busy", true, true, null]]);
+    const cals = async () => Object.fromEntries((await list(w.heston)).main.calendars.map((c: any) => [c.name, c.busyOnly]));
+    expect(await cals()).toEqual({ ICG: true, Wrangler: false });
+    expect((await range(w.heston)).conn.calendars.find((c: any) => c.id === ICG)).toMatchObject({ busyOnly: true, writable: false });
+    // ICG shares everything: nothing about the event itself changed in Google, and its title still arrives.
+    f.icg = "reader";
+    f.google.main.set("b1", busy("b1", "14", { summary: "Edit review", location: "Room 2", visibility: undefined }));
+    await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w);
+    expect(await cals()).toEqual({ ICG: false, Wrangler: false });
+    expect(await seen(w)).toContainEqual(["Edit review", false, true, "Room 2"]);
+  });
+
+  test("BO-T2 the same on an added account; someone else's private event on a full calendar is Busy too", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    f.icg = "freeBusyReader";
+    f.google.second.set("b1", busy("b1", "14"));
+    await secondGoogle(w);
+    const icg = async () => (await list(w.heston)).accounts[0].calendars.find((c: any) => c.name === "ICG");
+    expect(await icg()).toMatchObject({ busyOnly: true, on: false });
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: (await icg()).id, on: true });
+    await settle(w);
+    expect(await seen(w)).toEqual([["Busy", true, true, null]]);
+    f.icg = "reader";
+    f.google.second.set("b1", busy("b1", "14", { summary: "Edit review", visibility: undefined }));
+    f.google.second.set("b2", busy("b2", "16"));
+    await pullAll(w);
+    expect(await icg()).toMatchObject({ busyOnly: false });
+    expect((await seen(w)).sort()).toEqual([["Busy", true, true, null], ["Edit review", false, true, null]]);
   });
 });

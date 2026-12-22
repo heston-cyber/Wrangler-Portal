@@ -469,6 +469,7 @@ export default defineSchema({
     state: v.string(),
     userId: v.string(),
     kind: v.optional(v.string()),              // Phase 4: "calendar" (Google); Dropbox's have none
+    app: v.optional(v.string()),               // C-082 (Dec 21): started in the iPhone app; Google's answer goes back to it
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
@@ -1559,6 +1560,7 @@ export default defineSchema({
     // edit dates live there). disconnectedAt: Google stopped letting the portal in (Reconnect Google).
     list: v.optional(v.array(v.object({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(), primary: v.boolean(),
+      busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       // Review fix M6: a read cut short at the page cap carries on from here with the next pull (same query, same run).
       page: v.optional(v.object({ token: v.string(), run: v.number(), timeMin: v.optional(v.string()), timeMax: v.optional(v.string()) })),
@@ -1604,6 +1606,7 @@ export default defineSchema({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(),   // color: 0-7, as the main account's
       ownName: v.optional(v.string()),        // the name the person gave it here (shown instead of Apple's or Google's)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
+      busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
     })),
     lastSyncedAt: v.optional(v.number()),
     pullingSince: v.optional(v.number()),

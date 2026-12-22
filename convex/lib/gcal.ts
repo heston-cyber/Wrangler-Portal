@@ -99,3 +99,18 @@ export function newEventId(prefix = "pev") {
 export function dateEventId(projectId: string, key: string) {
   return `pdt${Array.from(new TextEncoder().encode(`${projectId}|${key}`), (b) => b.toString(16).padStart(2, "0")).join("")}`.slice(0, 1000);
 }
+
+// C-083 (Dec 21): a calendar can be shared with an account as busy times only (Google's "See only free/busy"). Google
+// then leaves out every event's title, place and details, so there's nothing to show but the time.
+export const NO_TITLE = "(No title)";
+/** One row of Google's calendar list, as both calendar syncs keep it. */
+export function listItem(x: any) {
+  return {
+    id: String(x.id), name: String(x.summaryOverride ?? x.summary ?? x.id).slice(0, 120), primary: !!x.primary,
+    writable: x.accessRole === "owner" || x.accessRole === "writer", busyOnly: x.accessRole === "freeBusyReader",
+  };
+}
+/** Did Google hold this event's details back? Either the whole calendar shares only busy times, or it's someone else's
+ *  private event on a calendar this account can only read. */
+export const heldBack = (r: { title: string; readOnly?: boolean; visibility?: string }, busyOnly: boolean) =>
+  r.title === NO_TITLE && (busyOnly || (!!r.readOnly && r.visibility === "private"));
