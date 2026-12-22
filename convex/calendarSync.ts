@@ -53,9 +53,22 @@ const FULL_BACK_DAYS = 90;
 const FULL_AHEAD_DAYS = 395;     // review fix M6: about 13 months ahead
 const PAGES = 40;                // pages per calendar per pull; a longer read carries on next time
 const BATCH = 100;               // rows per scheduled delete batch (review fix M7)
-/** Events written in one step. Convex stops a step after a second of work, and 250 at once (one page of Google's) ran out
- *  of time on the live site on Dec 22. The sync token is only saved after the last one, so a failure is read again. */
-export const APPLY = 40;
+/** Events written in one step. Convex stops a step after a second of work: 250 at once (one page of Google's) ran out of
+ *  time on the live site on Dec 22, and so did 40 on an added account read in full (about 25 ms an event). The sync token
+ *  is only saved after the last one, so a failure is read again. */
+export const APPLY = 10;
+/** Writes a page of events a step at a time. A step that runs out of time wrote nothing: it's tried again in halves, so a
+ *  few very long events can't stop a calendar for good. */
+export async function inSteps<T>(items: T[], write: (some: T[]) => Promise<unknown>, size = APPLY): Promise<void> {
+  for (let i = 0; i < items.length; i += size) {
+    const some = items.slice(i, i + size);
+    try { await write(some); }
+    catch (e) {
+      if (some.length < 2 || !/execution timed out/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      await inSteps(some, write, Math.ceil(some.length / 2));
+    }
+  }
+}
 const UNDO_MS = 60_000;          // an event's Undo: the toast offers it for about 8 seconds; the server allows a minute
 const SHOOT_MAIL_DELAY = 12_000; // a dragged shoot's email 30 waits out the Undo
 const SHOOT_UNDO_MS = 10_000;    // review fix L1: a shoot's Undo only while its email 30 is still held
@@ -751,7 +764,7 @@ async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull
       if (r.status === 404) { await ctx.runMutation(internal.calendarSync.calendarGone, { calendarId: cal.id }); return "gone"; }
       if (r.status !== 200) throw new Error(`events ${r.status}: ${r.json?.error?.message ?? ""}`);
       const items: Slim[] = (r.json?.items ?? []).map(slim);
-      for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: items.slice(i, i + APPLY), run: full ? run : undefined });
+      await inSteps(items, (some) => ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: some, run: full ? run : undefined }));
       page = r.json?.nextPageToken;
       if (page) continue;
       if (full) await ctx.runMutation(internal.calendarSync.sweep, { calendarId: cal.id, run });
