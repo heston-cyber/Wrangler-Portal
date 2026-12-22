@@ -19,6 +19,7 @@ import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { internal } from "./_generated/api";
 import { NEEDS_SOMEONE, nextOrder, setStatus } from "./work";
+import { moveDue, openReminders } from "./lib/taskTime";
 import {
   HEX, MAX_COLUMNS, MAX_GROUPS, MAX_ITEMS, MAX_SUBS, COLORS, boardOf, cleanCell, cleanLabels, newColumn, newId, shownCell,
   startingBoard, statusLabelOf, tidy, type Board, type Column, type Person, type Timeline,
@@ -120,7 +121,7 @@ function cellsOut(cols: Column[], t: Task): Record<string, unknown> {
   for (const c of cols) {
     if (c.bind === "assignee") out[c.id] = t.assignee ? [{ email: t.assignee.email, name: t.assignee.name ?? t.assignee.email }] : [];
     else if (c.bind === "status") out[c.id] = statusLabelOf(c, t.status, cells[c.id]);
-    else if (c.bind === "due") { const kept = cells[c.id]; out[c.id] = t.due ? (typeof kept === "string" && kept.startsWith(`${t.due} `) ? kept : t.due) : null; }
+    else if (c.bind === "due") { const kept = cells[c.id]; out[c.id] = t.due ? (t.dueTime ? `${t.due} ${t.dueTime}` : typeof kept === "string" && kept.startsWith(`${t.due} `) ? kept : t.due) : null; }
     else if (c.bind === "files") out[c.id] = files((col) => !col || !fileCols.has(col));
     else if (c.kind === "files") out[c.id] = files((col) => col === c.id);
     else out[c.id] = shownCell(c, cells[c.id]);
@@ -526,7 +527,7 @@ export const setCell = mutation({
     const before = text(c, cellsOut(cols, t)[c.id]);
     if (c.bind === "assignee") {
       const person = (val as Person[] | undefined)?.[0];
-      if (!person && (t.reminders ?? []).some((r) => !r.sentAt)) throw new ConvexError(NEEDS_SOMEONE);
+      if (!person && openReminders(t).length) throw new ConvexError(NEEDS_SOMEONE);
       await ctx.db.patch(t._id, { assignee: person ? { email: person.email, ...(person.name ? { name: person.name } : {}) } : undefined, assigneeEmail: person?.email, updatedAt: now });
     } else if (c.bind === "status") {
       const means = val ? c.labels?.find((l) => l.id === val)?.means ?? "doing" : "todo";
@@ -535,8 +536,10 @@ export const setCell = mutation({
       if (means !== t.status) await setStatus(ctx, (await ctx.db.get(t._id))!, means, who(me));
     } else if (c.bind === "due") {
       const s = val as string | undefined;
-      setOwn(s && s.includes(" ") ? s : undefined);
-      await ctx.db.patch(t._id, { due: s ? s.slice(0, 10) : undefined, cells: Object.keys(cells).length ? cells : undefined, updatedAt: now });
+      // C-091: the time is the task's own now (it was kept in the cell before), so its reminders follow it.
+      setOwn(undefined);
+      await ctx.db.patch(t._id, { cells: Object.keys(cells).length ? cells : undefined });
+      await moveDue(ctx, t, { due: s ? s.slice(0, 10) : null, dueTime: s?.split(" ")[1] ?? null });
     } else {
       setOwn(val);
       await ctx.db.patch(t._id, { cells: Object.keys(cells).length ? cells : undefined, updatedAt: now });
