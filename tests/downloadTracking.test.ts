@@ -266,7 +266,7 @@ test("T9.5 final files: the project's files and the delivery page, a client and 
   await w.heston.mutation(api.delivery.addFiles, { itemId: g!.delivery!.items[0]._id, files: [{ kind: "dropbox", path: "/projects/26127 launch/final.mp4", name: "Final.mp4" }] });
   await w.heston.mutation(api.delivery.addFiles, { itemId: album, files: [{ kind: "dropbox", path: "/projects/26127 launch/a.jpg", name: "a.jpg" }] });
   const g2 = await w.heston.query(api.delivery.get, { projectId: w.p });
-  const final = g2!.delivery!.items[0].assets[0]._id as Id<"deliveryAssets">, still = g2!.delivery!.items.find((i) => i.kind === "album")!.assets[0]._id as Id<"deliveryAssets">;
+  const final = g2!.delivery!.items[0].assets[0]._id as Id<"deliveryAssets">, still = g2!.delivery!.items.find((i) => i.kind === "folder")!.assets[0]._id as Id<"deliveryAssets">;
   await expect(w.maya.mutation(api.delivery.downloaded, { assetId: final })).rejects.toThrow(/isn't available/); // not published yet
   await w.heston.mutation(api.delivery.publish, { deliveryId, tell: false });
   const n0 = (await rows()).length;
