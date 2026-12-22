@@ -11,7 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { useConfirm, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
-import { COPY_ASK, downloadZip } from "../../lib/download";
+import { copiesText, copyAsk, downloadZip } from "../../lib/download";
 import { errText } from "../docs/pages/common";
 import { useSignedCopy } from "../clients/ClientInbox";
 import { StageBar, stageName, dateText, bytes, STAGES, openFileLink, canZip } from "./common";
@@ -62,14 +62,14 @@ function FinalFiles({ d, show, wide }: { d: Data; show: (m: string) => void; wid
   const [confirmCopy, confirmCopyNode] = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const business = d.business ?? "the studio";
-  const one = (f: Data["delivery"]["files"][number]) => void openFileLink(() => link({ fileId: f._id as Id<"deliveryFiles"> }), (e) => show(errText(e)), () => confirmCopy(COPY_ASK));
+  const one = (f: Data["delivery"]["files"][number]) => void openFileLink(() => link({ fileId: f._id as Id<"deliveryFiles"> }), (e) => show(errText(e)), (name) => confirmCopy(copyAsk(name)));
   const all = async () => {
     setBusy("all");
     try {
       // Each link is fetched just before its file, after the save box, so the click still counts and no link goes stale.
       const files = d.delivery.files.map((f) => ({ url: async () => await link({ fileId: f._id as Id<"deliveryFiles"> }), name: f.name, bytes: f.size ?? null }));
       const ok = await downloadZip(files, `${d.label} final files.zip`, () => {});
-      if (ok) show("Downloaded.");
+      if (ok) show(ok.copies ? `Downloaded${copiesText(ok.copies)}` : "Downloaded.");
     } catch (e) { show(`${errText(e)} Try the files one at a time.`); }
     setBusy(null);
   };

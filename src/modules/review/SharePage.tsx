@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, COPY_ASK, downloadZip, saveCut, zipProblem, type Progress } from "../../lib/download";
+import { bytesText, copiesText, downloadZip, saveCut, savedText, zipProblem, type GetHow, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -48,13 +48,14 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const pct = (p: Progress) => (p.total ? `${Math.round((100 * p.done) / p.total)}%` : bytesText(p.done));
   // D152 fix (H1): the link is made per click, after the save box, by a check of this share (never sent with the page).
   const downloadLink = useAction(api.library.downloadLink);
-  const linkFor = (versionId: string, attach?: boolean) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...(attach ? { attach: true } : {}) });
+  const linkFor = (versionId: string, how: GetHow = {}) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...how });
   const [confirmCopy, confirmCopyNode] = useConfirm();
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
+    setBusy({ done: 0, total: f.bytes ?? 0, file: f.name, files: 1, ofFiles: 1 }); // at once: a second click isn't a second download
     try {
-      const r = await saveCut({ get: (attach) => linkFor(f.versionId, attach)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: () => confirmCopy(COPY_ASK) });
-      if (r) show(r.how === "browser" ? `Your browser is downloading ${r.copy ? "the 1080p copy" : "it"}. Look in its downloads.` : r.how === "saved" ? `Downloaded${r.copy ? " the 1080p copy" : ""}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
+      const r = await saveCut({ get: (how) => linkFor(f.versionId, how)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: confirmCopy });
+      if (r) show(savedText(r));
     }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
@@ -63,7 +64,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
     if (busy || !files.length) return;
     const no = zipProblem(files); // Dec 9: a phone can't hold a set of cuts in memory to zip them
     if (no) { show(no); return; }
-    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show("Downloaded"); }
+    try { const ok = await downloadZip(files.map((f) => ({ url: linkFor(f.versionId), name: f.name, bytes: f.bytes })), zipName, setBusy); if (ok) show(`Downloaded${copiesText(ok.copies)}`); }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
   }

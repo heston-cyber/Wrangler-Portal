@@ -37,7 +37,7 @@ import { ApproveFinal } from "./ApproveFinal";
 import { useLibrarySettings } from "../../lib/details";
 import { ShareDialog } from "./Share";
 import { useShareArgs, useViewer } from "../../lib/viewer";
-import { canStreamToDisk, COPY_ASK, saveCut } from "../../lib/download";
+import { canStreamToDisk, saveCut, savedText } from "../../lib/download";
 import { makePoster } from "./player/poster";
 import { useWatchBeat } from "./player/useWatchBeat";
 import { ViewsChip, ViewsDialog } from "./Views";
@@ -49,8 +49,10 @@ import { usePerms } from "../../lib/teamAccess";
 import { QUALITY_PREF_KEY, defaultQuality, noticeKey, noticeText, qualityOptions, switchTo, type QualityId } from "./player/quality";
 import { errText } from "../../lib/errText";
 
-/** "Original (1.2 GB)": the first choice in a download menu (Dec 9). */
-function originalLabel(d: { bytes: number | null }) {
+/** "Original (1.2 GB)": the first choice in a download menu (Dec 9). A cut uploaded in the browser has no original here,
+ *  only the biggest copy made of it, and says so ("2160p copy"). */
+function originalLabel(d: { bytes: number | null; copy: number | null }) {
+  if (d.copy) return `${d.copy}p copy`;
   const b = d.bytes ?? 0;
   return b > 0 ? `Original (${b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`})` : "Original";
 }
@@ -682,17 +684,16 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
     setDl({ pct: 0 });
     try {
       const r = await saveCut({
-        get: async (attach) => { const l = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick, ...(attach ? { attach: true } : {}) }); got = l.fallback ? null : l; return l; },
-        name, bytes, onProgress: progress, ask: () => confirmDel(COPY_ASK),
+        get: async (how) => { const l = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick, ...how }); got = l.fallback ? null : l; return l; },
+        name, bytes, onProgress: progress, ask: confirmDel,
       });
       if (!r) return;
-      const copy = r.copy ? " the 1080p copy" : "";
-      showToast(r.how === "browser" ? `Your browser is downloading ${r.copy ? "the 1080p copy" : "it"}. Look in its downloads.` : r.how === "saved" ? `Downloaded${copy}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
+      showToast(savedText(r));
     } catch (e) {
       const g = got as { url: string } | null;
       // (With no save box the tab was already tried, and a tab opened this long after the tap would be blocked.)
       if (g?.url && canStreamToDisk()) { window.open(g.url, "_blank", "noopener"); showToast("Opened the file in a new tab; save it from there."); }
-      else showToast(errText(e, "Download didn't work."));
+      else showToast(`${errText(e, "Download didn't work.")}${!hd && v.download!.hd && !g ? " The 1080p copy is in the same menu." : ""}`);
     } finally {
       setDl(null);
     }
