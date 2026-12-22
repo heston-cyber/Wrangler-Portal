@@ -9,8 +9,13 @@ import schema from "../../convex/schema";
 import { BUSINESS_TABLES } from "../../convex/lib/tenancy";
 import { watchDb } from "./readWatch";
 
-export const LIMITS = { documentsRead: 32_000, bytesRead: 16 * 1024 * 1024, ranges: 4_096, documentsWritten: 16_000 };
-export type Reads = { documentsRead: number; bytesRead: number; ranges: number; documentsWritten: number };
+// Convex also stops a page or change after one second of our own code, and handing it records is most of that. Timed on
+// the practice deployment (Dec 22): 16,000 records of about 20 fields took 946 ms to read, which is about 2.85 µs a
+// field, and an answer costs about 5.3 µs a field. So `valuesRead` stops at 0.9 s of reading, and `engineMs` adds the answer.
+export const LIMITS = { documentsRead: 32_000, bytesRead: 16 * 1024 * 1024, ranges: 4_096, documentsWritten: 16_000, valuesRead: 315_000 };
+export type Reads = { [K in keyof typeof LIMITS]: number };
+export const values = (x: unknown): number => (x && typeof x === "object" ? Object.values(x).reduce<number>((n, y) => n + values(y), 1) : 1);
+export const engineMs = (r: Reads, answer: unknown) => Math.round((r.valuesRead * 2.85 + values(answer) * 5.3) / 1000);
 export const over = (r: Reads) => (Object.keys(LIMITS) as Array<keyof Reads>).filter((k) => r[k] > LIMITS[k]).map((k) => `${k} ${r[k].toLocaleString("en-US")} of ${LIMITS[k].toLocaleString("en-US")}`);
 
 export type Row = Record<string, any> & { _id: string; _creationTime: number };
@@ -23,7 +28,7 @@ const cmp = (fields: string[]) => (a: Row, b: Row) => {
 };
 type Step = [op: string, field: string, value: unknown];
 type Plan = { index: string | null; steps: Step[]; order: "asc" | "desc"; filters: Array<(q: unknown) => unknown> };
-const zero = (): Reads => ({ documentsRead: 0, bytesRead: 0, ranges: 0, documentsWritten: 0 });
+const zero = (): Reads => ({ documentsRead: 0, bytesRead: 0, ranges: 0, documentsWritten: 0, valuesRead: 0 });
 
 export class BigDb {
   docs = new Map<string, Row>();
@@ -31,7 +36,7 @@ export class BigDb {
   private tables = new Map<string, Map<string, Row>>();
   private buckets = new Map<string, Map<unknown, Row[]>>(); // "table.index" -> first field's value -> its records, in order
   private whole = new Map<string, Row[]>();
-  private sizes = new WeakMap<Row, number>();
+  private sizes = new WeakMap<Row, [bytes: number, values: number]>();
   private clock = 0;
   private made = 0;
   reads: Reads = zero();
@@ -80,8 +85,9 @@ export class BigDb {
   private touch(d: Row) {
     this.reads.documentsRead++;
     let n = this.sizes.get(d);
-    if (n === undefined) this.sizes.set(d, (n = JSON.stringify(d).length));
-    this.reads.bytesRead += n;
+    if (n === undefined) this.sizes.set(d, (n = [JSON.stringify(d).length, values(d)]));
+    this.reads.bytesRead += n[0];
+    this.reads.valuesRead += n[1];
     return d;
   }
   /** The records an index range covers, in the index's order. */

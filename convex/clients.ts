@@ -8,7 +8,7 @@ import { clampRounds } from "./lib/rounds";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
-import { belonging, recalling } from "./lib/together";
+import { belonging, grouped, recalling } from "./lib/together";
 import { isPlatformAdmin } from "./lib/owners";
 import { prefsByEmail } from "./emails";
 import { businessInScope, ensureMembership } from "./lib/business";
@@ -371,7 +371,7 @@ async function waitingFor(ctx: Pick<QueryCtx, "db">, rows: { people: number; pro
       if (!live.client.has(clientId) && !live.project.has(vid.projectId) && !live.video.has(vid._id)) continue;
       const latest = (await versionsOf(vid._id)).filter((x) => x.status === "ready").sort((a, b) => b.number - a.number)[0];
       if (!latest) continue;
-      if (!(await ctx.db.query("views").withIndex("by_version", (q) => q.eq("versionId", latest._id)).collect()).some((x) => x.kind !== "owner")) toReview++;
+      if (!(await ctx.db.query("views").withIndex("by_version", (q) => q.eq("versionId", latest._id)).filter((q) => q.neq(q.field("kind"), "owner")).first())) toReview++;
     }
     return { toSign: seenDocs.size, toReview };
   };
@@ -388,10 +388,10 @@ export const menu = query({
     const me = await requireAll(ctx, "clients"); // refuses an Editor, so a team member here sees every project their Projects switch opens
     // D248: a project marked done leaves the menu (it's still under Done in Manager › Projects).
     const seeProjects = !me.team || me.team.perms.projects;
-    const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
+    const open = grouped((seeProjects ? await ctx.db.query("projects").collect() : []).filter((p) => !p.doneAt), (p) => p.clientId);
     return (await Promise.all((await ctx.db.query("clients").collect()).map(async (c) => ({
       _id: c._id, name: c.name, picture: await clientPicture(ctx, c), // Dec 17: their logo in place of the initials
-      projects: projects.filter((p) => p.clientId === c._id && !p.doneAt).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
+      projects: (open.get(c._id) ?? []).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
     })))).sort((a, b) => a.name.localeCompare(b.name));
   },
 });
@@ -414,7 +414,10 @@ export const directory = query({
     for (const c of clients) {
       const mine = peopleOf.get(c._id) ?? [], theirs = projectsOf.get(c._id) ?? [];
       let active = 0;
-      for (const e of mine) if ((await accessBy(ctx, (await invitesOf(e)).find((i) => !i.revokedAt))).state === "active") active++;
+      for (const e of mine) {
+        const inv = (await invitesOf(e)).find((i) => !i.revokedAt);
+        if (inv?.acceptedAt || (await accessBy(ctx, inv)).state === "active") active++; // MT2: accepted says it already, without reading the login
+      }
       const w = await waiting(c._id, mine, theirs);
       out.push({ _id: c._id, name: c.name, picture: await clientPicture(ctx, c), people: mine.length, active, projects: theirs.length, fromProjects: !!c.fromProjects, toSign: w.toSign, toReview: w.toReview });
     }

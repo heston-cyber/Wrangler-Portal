@@ -22,6 +22,7 @@ import { requireAll, seesValue } from "./lib/access";
 import { recalling } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
+import { dayOf } from "./lib/days";
 import { displayStatus, outsidePayment } from "./invoices";
 import { STAGES, ledgerCalc, ledgerLooks, ratesOf } from "./crm";
 
@@ -42,8 +43,7 @@ export const REPORT_NAMES: Record<ReportKey, { label: string; sub: string }> = {
 
 /** "YYYY-MM-DD" for a moment, in a time zone (an unknown zone reads as Central, Wrangler's). */
 export function dayIn(ms: number, tz: string): string {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
-  catch { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
+  try { return dayOf(ms, tz); } catch { return dayOf(ms, "America/Chicago"); }
 }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 function monthsOf(from: string, to: string) {

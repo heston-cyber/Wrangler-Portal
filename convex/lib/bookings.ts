@@ -1,5 +1,6 @@
 // Phase 3c step 2 · bookings, the pure parts (shared by the server and the Book a vendor dialog): how long a booking
 // is, what it is expected to cost, the rate Pricing suggests for a role, and the state it shows.
+import { dayOf } from "./days";
 import type { Rates } from "./estimate";
 
 export type Unit = "day" | "hour";
@@ -24,7 +25,7 @@ export function expectedCents(b: { start: string; end: string; rate: { cents: nu
 export function bookingState(b: { status: BookingStatus; end: string }, today: string): BookingState {
   return b.status === "accepted" && b.end < today ? "done" : b.status;
 }
-export const todayCentral = (now = Date.now()) => new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+export const todayCentral = (now = Date.now()) => dayOf(now, "America/Chicago");
 
 export type Suggestion = { cents: number; unit: Unit; source: "pricing" | "vendor"; name: string; baseCents: number; baseUnit: Unit; hoursPerDay: number };
 

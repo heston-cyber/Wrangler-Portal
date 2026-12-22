@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { argsFor, call } from "./matrix";
 import { BUSINESS_TABLES } from "../convex/lib/tenancy";
-import { bigWorld, caller, over } from "./helpers/bigWorld";
+import { bigWorld, caller, engineMs, over } from "./helpers/bigWorld";
 import { apart, big, busySeed, functions, home, logins, makeSeed, mixed, plain, realArgs, said, seed, w } from "./helpers/busyWorld";
 
 beforeAll(makeSeed);
@@ -46,9 +46,12 @@ describe("50 businesses, 2,000 records each", () => {
       if (kind !== "query") continue;
       for (const [who, sub] of Object.entries(logins())) {
         const c = caller(db, sub), only = caller(alone, sub), a = args[name.replace(":", ".")] ?? {};
-        const answer = await c.run(name, a).then(plain, said);
+        let value: unknown = null;
+        const answer = await c.run(name, a).then((v) => plain((value = v)), said);
         if (/undefined|not a function/.test(answer) && answer.startsWith("threw")) broke.push(`${name} as ${who}: ${answer}`);
         for (const n of c.notes) if (over(n.reads).length) tooMuch.push(`${name} as ${who}: ${over(n.reads).join(", ")}`);
+        const ms = c.notes[0] ? engineMs(c.notes[0].reads, value) : 0;
+        if (ms > 950) tooMuch.push(`${name} as ${who}: about ${ms} ms of Convex's one second`);
         const before = await only.run(name, a).then(plain, said);
         if (JSON.stringify(c.notes.map((n) => n.reads)) !== JSON.stringify(only.notes.map((n) => n.reads))) grew.push(`${name} as ${who}: ${JSON.stringify(only.notes[0]?.reads)} alone, ${JSON.stringify(c.notes[0]?.reads)} beside 49`);
         if (answer !== before) grew.push(`${name} as ${who} says something else: ${apart(before, answer)}`);

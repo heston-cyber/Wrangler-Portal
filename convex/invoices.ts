@@ -12,7 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
-import { belonging, recalling } from "./lib/together";
+import { belonging, grouped, recalling } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { stripeCall, StripeError, type StripeResult } from "./lib/stripeApi";
@@ -220,7 +220,7 @@ export const options = query({
     await requireAll(ctx, "payments");
     const biz = await ctx.db.get(ownBusiness(ctx));
     const clients = await ctx.db.query("clients").collect();
-    const projects = await ctx.db.query("projects").collect();
+    const projectsOf = grouped(await ctx.db.query("projects").collect(), (p) => p.clientId);
     const peopleOf = await belonging(ctx, "clientPeople", "by_client", "clientId", clients.length); // MT2
     const out = [];
     for (const c of clients.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -230,7 +230,7 @@ export const options = query({
         // Dec 9: the client's billing details, to start a draft's bill-to from (changeable per invoice).
         billing: { name: c.billing?.name ?? null, email: c.billing?.email ?? null, address: c.billing?.address ?? null, phone: c.billing?.phone ?? null },
         people: people.map((p) => ({ name: p.name ?? p.email, email: p.email, role: p.role })),
-        projects: projects.filter((p) => p.clientId === c._id).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
+        projects: (projectsOf.get(c._id) ?? []).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: label(p) })),
       });
     }
     return {

@@ -17,6 +17,14 @@ type Table = keyof DataModel & string;
 type Ctx = Pick<QueryCtx, "db">;
 type AnyQuery = { withIndex: (i: string, r: (q: { eq: (f: string, v: unknown) => unknown }) => unknown) => AnyQuery; collect: () => Promise<Array<Record<string, unknown>>> };
 
+/** A list's rows by what they belong to, in the order they come: for giving each of 2,000 clients its projects without
+ *  going through every project 2,000 times. */
+export function grouped<K, R>(rows: Iterable<R>, key: (r: R) => K): Map<K, R[]> {
+  const by = new Map<K, R[]>();
+  for (const r of rows) { const k = key(r), l = by.get(k); if (l) l.push(r); else by.set(k, [r]); }
+  return by;
+}
+
 /**
  * The records of `table` that belong to a row: `index` starts with `field`, the row's id (or email). In the order they
  * were made. `rows` is how many rows the page will ask for. `only`: a long list's read of just the part of the table the
@@ -26,11 +34,8 @@ export async function belonging<T extends Table>(ctx: Ctx, table: T, index: stri
   const q = () => ctx.db.query(table as never) as unknown as AnyQuery;
   const inOrder = (l: Doc<T>[]) => l.sort((a, b) => a._creationTime - b._creationTime);
   if (rows <= MANY || !BUSINESS_TABLES.includes(table as never)) return async (key) => inOrder(await q().withIndex(index, (r) => r.eq(field, key)).collect() as unknown as Doc<T>[]);
-  const by = new Map<unknown, Doc<T>[]>();
-  for (const d of await (only ? q().withIndex(only.index, (r) => r.eq(only.field, only.is)) : q()).collect() as unknown as Doc<T>[]) {
-    const k = (d as Record<string, unknown>)[field], l = by.get(k);
-    if (l) l.push(d); else by.set(k, [d]);
-  }
+  const all = await (only ? q().withIndex(only.index, (r) => r.eq(only.field, only.is)) : q()).collect() as unknown as Doc<T>[];
+  const by = grouped(all, (d) => (d as Record<string, unknown>)[field]);
   return async (key) => [...(by.get(key) ?? [])];
 }
 

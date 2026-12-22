@@ -5,6 +5,7 @@
 // same way signing records a signer). Nothing converts or moves on its own (D84): the owner is asked to move the card
 // to Quoted, and, once accepted, whether to draft a contract, an invoice (deposit or full total, D87), both or neither.
 import { dropLinksOf } from "./lib/links";
+import { grouped } from "./lib/together";
 import { keepItem, itemV } from "./lib/libraryItems";
 import { action, httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
@@ -116,13 +117,13 @@ export const options = query({
   args: {},
   handler: async (ctx) => {
     const { b } = await ownerBiz(ctx);
-    const people = (await ctx.db.query("clientPeople").collect()).filter((p) => !p.removedAt);
+    const peopleOf = grouped((await ctx.db.query("clientPeople").collect()).filter((p) => !p.removedAt), (p) => p.clientId);
     const clients = (await ctx.db.query("clients").collect()).sort((a, c) => a.name.localeCompare(c.name));
     const leads = (await ctx.db.query("deals").collect()).filter((d) => !d.closedAt && !d.clientId && d.lead).map((d) => ({ dealId: d._id, name: d.lead!.name, email: d.lead!.email, company: d.lead!.company ?? null }));
     return {
       next: `${invoicePrefix(b.name)}-Q-${String((b.quoteSeq ?? 0) + 1).padStart(4, "0")}`,
       who: [
-        ...clients.flatMap((c) => people.filter((p) => p.clientId === c._id).sort((x, y) => (x.role === "signer" ? -1 : 1) - (y.role === "signer" ? -1 : 1)).map((p) => ({ key: `p:${p._id}`, clientId: c._id, dealId: null, name: p.name ?? p.email, email: p.email, company: shownName(c.name) }))),
+        ...clients.flatMap((c) => (peopleOf.get(c._id) ?? []).sort((x, y) => (x.role === "signer" ? -1 : 1) - (y.role === "signer" ? -1 : 1)).map((p) => ({ key: `p:${p._id}`, clientId: c._id, dealId: null, name: p.name ?? p.email, email: p.email, company: shownName(c.name) }))),
         ...leads.map((l) => ({ key: `d:${l.dealId}`, clientId: null, dealId: l.dealId, name: l.name, email: l.email, company: l.company, lead: true })),
       ],
     };

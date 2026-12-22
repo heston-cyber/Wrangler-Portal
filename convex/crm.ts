@@ -12,7 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll, seesValue } from "./lib/access";
-import { belonging } from "./lib/together";
+import { belonging, grouped } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { EMPTY_RATES, estimate, primaryKind, ratesProblems, type EstimateInput, type Rates } from "./lib/estimate";
 import { applyArgs } from "./wsMcp";
@@ -117,11 +117,12 @@ export const board = query({
     await ownerBiz(ctx);
     const deals = (await ctx.db.query("deals").collect()).filter((d) => !d.closedAt && !d.quiet); // D149: quiet leads stay off the board
     const fus = (await ctx.db.query("followUps").collect()).filter((f) => !f.doneAt && !f.draft);
+    const dueOf = grouped(fus, (f) => f.dealId);
     const names = new Map<string, string>();
     const out: Array<{ _id: Id<"deals">; title: string; stage: Stage; company: string | null; project: string | null; valueCents: number | null; website: boolean; unconfirmed: boolean; followUp: string | null; updatedAt: number }> = [];
     for (const d of deals.sort((a, b) => b.updatedAt - a.updatedAt)) {
       if (d.clientId && !names.has(d.clientId)) names.set(d.clientId, (await ctx.db.get(d.clientId))?.name ?? "");
-      const next = fus.filter((f) => f.dealId === d._id).sort((a, b) => a.due.localeCompare(b.due))[0];
+      const next = (dueOf.get(d._id) ?? []).sort((a, b) => a.due.localeCompare(b.due))[0];
       const p = d.projectId ? await ctx.db.get(d.projectId) : null;
       out.push({ _id: d._id, title: d.title, stage: d.stage, company: d.clientId ? names.get(d.clientId) ?? null : d.lead?.company ?? d.lead?.name ?? null,
         project: p ? label(p) : null, valueCents: d.valueCents ?? null, website: d.source === "website", unconfirmed: !!d.lead?.unconfirmed, followUp: next?.due ?? null, updatedAt: d.updatedAt });
@@ -220,7 +221,7 @@ export const companies = query({
   handler: async (ctx) => {
     await ownerBiz(ctx);
     const clients = await ctx.db.query("clients").collect();
-    const deals = (await ctx.db.query("deals").collect()).filter((d) => !d.closedAt);
+    const dealsOf = grouped((await ctx.db.query("deals").collect()).filter((d) => !d.closedAt), (d) => d.clientId);
     // MT2: a long list reads each table once
     const peopleOf = await belonging(ctx, "clientPeople", "by_client", "clientId", clients.length);
     const invoicesOf = await belonging(ctx, "invoices", "by_client", "clientId", clients.length);
@@ -229,7 +230,7 @@ export const companies = query({
     for (const c of clients.sort((a, b) => a.name.localeCompare(b.name))) {
       const people = (await peopleOf(c._id)).filter((p) => !p.removedAt).length;
       const m = await moneyFor(ctx, await invoicesOf(c._id), c._id, await pastOf(c._id));
-      out.push({ _id: c._id, name: c.name, people, deals: deals.filter((d) => d.clientId === c._id).length, ...m });
+      out.push({ _id: c._id, name: c.name, people, deals: dealsOf.get(c._id)?.length ?? 0, ...m });
     }
     return out;
   },

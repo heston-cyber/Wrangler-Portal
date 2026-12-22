@@ -5,7 +5,7 @@
 import { query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireAll } from "./lib/access";
-import { belonging } from "./lib/together";
+import { belonging, grouped } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { todayCentral, bookingState } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -90,6 +90,7 @@ export const review = query({
     const projects = await ctx.db.query("projects").collect();
     const videos = await ctx.db.query("videos").collect();
     const projectOf = new Map(projects.map((p) => [String(p._id), p]));
+    const videoOf = new Map(videos.map((v) => [v._id, v])), videosIn = grouped(videos, (v) => v.projectId);
     const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", videos.length); // MT2
     const latest = async (videoId: Id<"videos">) => (await versionsOf(videoId)).filter((x) => x.status === "ready").reduce<Doc<"versions"> | null>((m, x) => (!m || x.number > m.number ? x : m), null);
     const titleOf = (v: Doc<"videos">) => (v.number ? `${String(v.number).padStart(5, "0")} ${v.title}` : projectOf.get(String(v.projectId))?.jobNumber ? `${projectOf.get(String(v.projectId))!.jobNumber} ${v.title}` : v.title);
@@ -101,7 +102,7 @@ export const review = query({
       const k = `${n.authorName}|${n.versionId}`;
       const g = groups.get(k);
       if (g) { g.count++; continue; }
-      const vid = videos.find((v) => v._id === n.videoId);
+      const vid = videoOf.get(n.videoId);
       const ver = await ctx.db.get(n.versionId);
       if (!vid || !ver) continue;
       groups.set(k, { who: n.authorName, count: 1, videoId: vid._id, video: titleOf(vid), version: ver.number, at: n.createdAt });
@@ -113,7 +114,8 @@ export const review = query({
     const seen = new Set<string>();
     for (const s of await ctx.db.query("shares").collect()) {
       if (s.offAt || (s.expiresAt && s.expiresAt < now) || (s.kind !== "video" && s.kind !== "project")) continue;
-      const vids = s.kind === "video" ? videos.filter((v) => v._id === s.videoId) : videos.filter((v) => v.projectId === s.projectId);
+      const one = s.videoId && videoOf.get(s.videoId);
+      const vids = s.kind === "video" ? (one ? [one] : []) : (s.projectId && videosIn.get(s.projectId)) || [];
       for (const v of vids) {
         if (v.final || seen.has(v._id)) continue;
         const ver = await latest(v._id);
@@ -131,7 +133,7 @@ export const review = query({
     const lastOpened: Array<{ videoId: Id<"videos">; title: string; at: number }> = [];
     for (const o of await ctx.db.query("opens").withIndex("by_user", (q) => q.eq("userId", me.userId)).order("desc").take(40)) {
       if (lastOpened.length >= 3 || lastOpened.some((x) => x.videoId === o.videoId)) continue;
-      const v = videos.find((x) => x._id === o.videoId);
+      const v = videoOf.get(o.videoId);
       if (v) lastOpened.push({ videoId: v._id, title: v.title, at: o.openedAt });
     }
     return {

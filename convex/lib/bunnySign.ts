@@ -23,8 +23,12 @@ export type SignOptions = {
 
 const enc = new TextEncoder();
 
+// MT2: a page with 2,000 thumbnails signs 2,000 links with the same key, so it is made ready once.
+let ready: { key: string; k: Promise<CryptoKey> } | null = null;
+const keyFor = (key: string) => (ready?.key === key ? ready : (ready = { key, k: crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) })).k;
+
 async function hmacBase64Url(key: string, message: string): Promise<string> {
-  const k = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await keyFor(key);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(message)));
   let bin = "";
   for (const b of sig) bin += String.fromCharCode(b);

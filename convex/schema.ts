@@ -2015,7 +2015,7 @@ export default defineSchema({
     fromTemplate: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]).index("by_business_order", ["businessId", "order"]).index("by_business_audience", ["businessId", "audience"]),
+  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]).index("by_business_due", ["businessId", "due"]).index("by_business_deadline", ["businessId", "deadline"]).index("by_business_order", ["businessId", "order"]).index("by_business_audience", ["businessId", "audience"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({

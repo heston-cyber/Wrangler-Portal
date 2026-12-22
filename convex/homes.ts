@@ -521,10 +521,11 @@ export const places = query({
     const projects = await ctx.db.query("projects").collect();
     if (await ok("project")) for (const p of projects) out.push({ type: "project", id: p._id, name: label(p), sub: p.client ?? "On its own" });
     if (await ok("shoot")) {
+      const projectOf = new Map(projects.map((p) => [p._id, p]));
       const taken = new Set((await ctx.db.query("shotLists").collect()).map((l) => String(l.shootId ?? "")));
       for (const s of await ctx.db.query("shoots").collect()) {
         if (s.status !== "scheduled") continue;
-        const p = projects.find((x) => x._id === s.projectId);
+        const p = s.projectId && projectOf.get(s.projectId);
         out.push({ type: "shoot", id: s._id, name: `${p ? label(p) : "Shoot"} · ${s.date}`, sub: s.location, ...(kind === "shotList" ? { taken: taken.has(s._id) } : {}) });
       }
     }
