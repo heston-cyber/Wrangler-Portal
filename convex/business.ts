@@ -186,7 +186,7 @@ export const setLogo = mutation({
   args: { storageId: v.union(v.id("_storage"), v.null()), which: v.optional(v.union(v.literal("dark"), v.literal("light"))) },
   handler: async (ctx, { storageId, which }) => {
     await requireAll(ctx, "settings");
-    await audit(ctx, { kind: "settings", text: `changed the ${which === "light" ? "light " : ""}logo`, where: "Settings › Business", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: `changed the ${which === "light" ? "light " : ""}logo`, where: "Settings › Business", link: "/settings/business" });
     const id = ownBusiness(ctx);
     const b = await ctx.db.get(id);
     if (!b) throw new ConvexError("Not allowed.");
