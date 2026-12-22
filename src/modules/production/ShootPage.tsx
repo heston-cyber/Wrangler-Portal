@@ -394,7 +394,7 @@ function HandBack({ name, onDone }: { name: string | null; onDone: () => void })
     try {
       const { startAuthentication } = await chunkSafe(import("@simplewebauthn/browser"));
       const opts = await options({ origin: location.origin });
-      const res = await startAuthentication(opts);
+      const res = await startAuthentication({ optionsJSON: opts });
       const out = await unlock({ origin: location.origin, response: res });
       if (out.ok) onDone(); else setMsg("That didn't unlock it. Use your PIN.");
     } catch (e) { setMsg((e as Error).name === "NotAllowedError" ? "Cancelled. Use your PIN." : errLine(e)); }

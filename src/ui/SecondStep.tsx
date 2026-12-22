@@ -34,13 +34,13 @@ export function SecondStep({ step, onPassed, onCancel }: { step: Step; onPassed:
   };
   const use = () => run(async () => {
     const { startAuthentication } = await chunkSafe(import("@simplewebauthn/browser"));
-    const r = await answer({ origin: location.origin, response: await startAuthentication(await options({ origin: location.origin })) });
+    const r = await answer({ origin: location.origin, response: await startAuthentication({ optionsJSON: await options({ origin: location.origin }) }) });
     if (!r.ok) throw new Error("That didn't check out. Try again.");
     await onPassed();
   });
   const add = () => run(async () => {
     const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
-    await register({ origin: location.origin, response: await startRegistration(await regOptions({ origin: location.origin })), device: deviceName() });
+    await register({ origin: location.origin, response: await startRegistration({ optionsJSON: await regOptions({ origin: location.origin }) }), device: deviceName() });
     await onPassed();
   });
   const mail = () => run(async () => { await send({}); setSent(true); setCode(""); setNote(`We sent a code to ${step.email}.`); });

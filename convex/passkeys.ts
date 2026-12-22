@@ -6,8 +6,7 @@ import { action } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
-import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import type { AuthenticatorTransportFuture } from "@simplewebauthn/types";
+import { isoBase64URL, isoUint8Array } from "@simplewebauthn/server/helpers";
 import { SITE } from "./lib/site";
 
 /** Where the portal runs (SITE_URL: the live site, or the preview's own) and local development only. The passkey
@@ -27,12 +26,14 @@ async function checked(keys: Key[], response: any, challenge: string, at: { orig
   try {
     const out = await verifyAuthenticationResponse({
       response, expectedChallenge: challenge, expectedOrigin: at.origin, expectedRPID: at.rpID, requireUserVerification: true,
-      authenticator: { credentialID: isoBase64URL.toBuffer(key.id), credentialPublicKey: isoBase64URL.toBuffer(key.publicKey), counter: key.counter, transports: transports(key.transports) },
+      credential: { id: key.id, publicKey: isoBase64URL.toBuffer(key.publicKey), counter: key.counter, transports: key.transports },
     });
     return out.verified ? { id: key.id, counter: out.authenticationInfo.newCounter } : null;
   } catch { return null; }
 }
-const transports = (t?: string[]) => t as AuthenticatorTransportFuture[] | undefined;
+/** The kinds of key a new passkey may use (EdDSA, ES256, RS256), as they were before version 14: its own default also
+ *  offers post-quantum keys wherever the server can check them, and a later server that can't would refuse them. */
+const ALGORITHMS = [-8, -7, -257];
 
 export const registerOptions = action({
   args: { origin: v.string() },
@@ -40,9 +41,9 @@ export const registerOptions = action({
     const me = await ctx.runQuery(internal.handBack.forRegister, {}); // who's asking first, then where from
     const { rpID } = site(a.origin);
     const opts = await generateRegistrationOptions({
-      rpName: "Wrangler Portal", rpID, userID: me.userId, userName: me.email, userDisplayName: me.name,
-      attestationType: "none",
-      excludeCredentials: me.have.map((k) => ({ id: isoBase64URL.toBuffer(k.id), type: "public-key" as const, transports: transports(k.transports) })),
+      rpName: "Wrangler Portal", rpID, userID: isoUint8Array.fromUTF8String(me.userId), userName: me.email, userDisplayName: me.name,
+      attestationType: "none", supportedAlgorithmIDs: ALGORITHMS,
+      excludeCredentials: me.have.map((k) => ({ id: k.id, transports: k.transports })),
       authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
     });
     await ctx.runMutation(internal.handBack.saveChallenge, { value: opts.challenge });
@@ -57,12 +58,12 @@ export const register = action({
     const { origin, rpID } = site(a.origin);
     if (!challenge) throw new ConvexError("That took too long. Try again.");
     let out;
-    try { out = await verifyRegistrationResponse({ response: a.response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true }); }
+    try { out = await verifyRegistrationResponse({ response: a.response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true, supportedAlgorithmIDs: ALGORITHMS }); }
     catch { throw new ConvexError("That passkey didn't check out. Try again."); }
     if (!out.verified || !out.registrationInfo) throw new ConvexError("That passkey didn't check out. Try again.");
-    const info = out.registrationInfo;
+    const { credential } = out.registrationInfo;
     await ctx.runMutation(internal.handBack.addPasskey, {
-      id: isoBase64URL.fromBuffer(info.credentialID), publicKey: isoBase64URL.fromBuffer(info.credentialPublicKey), counter: info.counter,
+      id: credential.id, publicKey: isoBase64URL.fromBuffer(credential.publicKey), counter: credential.counter,
       ...(Array.isArray(a.response?.response?.transports) ? { transports: (a.response.response.transports as unknown[]).filter((x): x is string => typeof x === "string") } : {}),
       device: String(a.device ?? "This device"),
     });
@@ -76,7 +77,7 @@ export const unlockOptions = action({
     const keys = await ctx.runQuery(internal.handBack.lockKeys, {});
     const { rpID } = site(a.origin);
     if (!keys.length) throw new ConvexError("No passkey yet: use your PIN.");
-    const opts = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: keys.map((k) => ({ id: isoBase64URL.toBuffer(k.id), type: "public-key" as const, transports: transports(k.transports) })) });
+    const opts = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: keys.map((k) => ({ id: k.id, transports: k.transports })) });
     await ctx.runMutation(internal.handBack.lockChallenge, { value: opts.challenge });
     return opts;
   },
@@ -89,7 +90,7 @@ export const stepOptions = action({
     const keys = await ctx.runQuery(internal.secondStep.keys, {});
     const { rpID } = site(a.origin);
     if (!keys.length) throw new ConvexError("Face ID isn't set up for this yet.");
-    const opts = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: keys.map((k) => ({ id: isoBase64URL.toBuffer(k.id), type: "public-key" as const, transports: transports(k.transports) })) });
+    const opts = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: keys.map((k) => ({ id: k.id, transports: k.transports })) });
     await ctx.runMutation(internal.secondStep.saveChallenge, { value: opts.challenge });
     return opts;
   },

@@ -29,7 +29,7 @@ export function UnlockSetup({ pin, passkeys }: { pin: boolean; passkeys: number 
     try {
       const { startRegistration } = await chunkSafe(import("@simplewebauthn/browser"));
       const opts = await regOptions({ origin: location.origin });
-      const res = await startRegistration(opts);
+      const res = await startRegistration({ optionsJSON: opts });
       await register({ origin: location.origin, response: res, device: deviceName() });
       setMsg("Face ID or your passcode will hand it back.");
     } catch (e) { setMsg((e as Error).name === "NotAllowedError" ? "Cancelled." : errLine(e)); }
