@@ -29,6 +29,9 @@ const boardColumnV = v.object({
   unit: v.optional(v.string()), // number: a unit shown after it ("$", "hrs")
 });
 
+/** Marketing (D242): uploaded files (mktFiles.ts). inline: a picture in an article's words. goneAt: when it was taken out of them. */
+const mktFiles = v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) })));
+
 export default defineSchema({
   ...authTables,
   // Client side (C1, Oct 23): the auth users table with a role. MT1 (Dec 21): a business's owner is an owner by its owner
@@ -2169,6 +2172,79 @@ export default defineSchema({
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing (D242; Heston, Dec 22: "Go with your recommendations"): Ideas, Creative kit, Journal, Packets. Planner and
+  // Calendar keep their own. No row names a person: who uploaded a file is in fileOwners, as everywhere.
+  // An idea worth keeping: words, a link it came from, pictures. words: everything search reads, in one field.
+  mktIdeas: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), text: v.string(), link: v.optional(v.string()), tags: v.optional(v.array(v.string())), files: mktFiles, clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    pinned: v.optional(v.boolean()), archived: v.boolean(), words: v.string(), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_shown", ["businessId", "archived", "updatedAt"])
+    .searchIndex("words", { searchField: "words", filterFields: ["businessId"] }),
+  // A style direction built from reference media and saved ideas (Dec 5: not a Brand kit, which can sit under it).
+  mktKits: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), inUse: v.optional(v.boolean()), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    answers: v.object({ audience: v.optional(v.string()), feel: v.optional(v.string()), look: v.optional(v.string()), voice: v.optional(v.string()), always: v.optional(v.string()), never: v.optional(v.string()) }),
+    colors: v.array(v.object({ hex: v.string(), name: v.optional(v.string()) })), lines: v.array(v.string()), links: v.array(v.object({ url: v.string(), label: v.string() })), ideaIds: v.array(v.id("mktIdeas")),
+    // The brand it sits on: the business's own ("business"), a client's, or a kit from Creative planning.
+    brand: v.optional(v.object({ kind: v.union(v.literal("business"), v.literal("client"), v.literal("kit")), id: v.optional(v.string()) })),
+    files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktArticles: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), summary: v.string(), snippet: v.string(), status: v.union(v.literal("draft"), v.literal("ready"), v.literal("published")),
+    publishedUrl: v.optional(v.string()), publishedOn: v.optional(v.string()), // YYYY-MM-DD
+    coverId: v.optional(v.string()), tags: v.optional(v.array(v.string())), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]),
+  // Its words (the editor's JSON, cleaned by lib/noteBody.ts) and a plain copy for search, so a list never reads them.
+  mktArticleBodies: defineTable({
+    businessId: v.optional(v.id("businesses")), articleId: v.id("mktArticles"), body: v.string(), text: v.string(),
+  }).index("by_article", ["articleId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId"] }),
+  // Finished brand work for a client or project, in one place to reuse. An item points at the thing itself, so it's
+  // always the current one; only links, files and words live here.
+  mktPackets: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), about: v.string(), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    items: v.array(v.object({
+      id: v.string(), kind: v.union(v.literal("brandKit"), v.literal("video"), v.literal("delivery"), v.literal("doc"), v.literal("style"), v.literal("article"), v.literal("link"), v.literal("file"), v.literal("words")),
+      ref: v.optional(v.string()), title: v.optional(v.string()), text: v.optional(v.string()), url: v.optional(v.string()),
+      team: v.optional(v.boolean()), // only the team sees it: never on the client's link
+    })),
+    files: mktFiles, share: v.optional(v.object({ token: v.string(), on: v.boolean() })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_share", ["share.token"]),
+  // Threads (email blasts). Only people who asked to hear from the business are here. status: only they can go from off
+  // back to on. A removed person keeps their row (without name or tags), so an old unsubscribe link still works and
+  // adding them again can't undo their choice. key: the secret in their unsubscribe link.
+  mktContacts: defineTable({
+    businessId: v.optional(v.id("businesses")), email: v.string(), name: v.optional(v.string()), tags: v.optional(v.array(v.string())),
+    status: v.union(v.literal("on"), v.literal("off"), v.literal("bounced"), v.literal("complained")),
+    how: v.string(), consentAt: v.number(), key: v.string(), offAt: v.optional(v.number()), removedAt: v.optional(v.number()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_email", ["businessId", "email"]).index("by_key", ["key"]),
+  mktBlasts: defineTable({
+    businessId: v.optional(v.id("businesses")), subject: v.string(), preview: v.string(), body: v.string(), snippet: v.string(), button: v.optional(v.object({ label: v.string(), url: v.string() })),
+    tags: v.optional(v.array(v.string())), // who it's for: everyone, or people with any of these
+    status: v.union(v.literal("draft"), v.literal("sending"), v.literal("stopped"), v.literal("sent")),
+    note: v.optional(v.string()), halted: v.optional(v.boolean()), // why it stopped; halted: too many bounces, so it can't carry on
+    counts: v.object({ total: v.number(), sent: v.number(), failed: v.number(), bounced: v.number(), complained: v.number(), off: v.number() }),
+    // The group of 100 on its way: its number, when it was first tried, how often, and whether it goes one by one.
+    // open: a try that hasn't been answered; lost: an earlier one never was, so some of it may have gone.
+    batch: v.number(), beat: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
+    // Set at Send: how many groups, its own part of the service's keys, how the business looked, the day it counted
+    // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one, or (everyone) doesn't.
+    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))), everyone: v.optional(v.boolean()),
+    files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
+  // Flow: a list of steps to use again and again (days: how long before the post's day a step is due), and each time
+  // one was started: the tasks it made and the Planner post it ends in. The tasks and the post live on their own.
+  mktFlows: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), steps: v.array(v.object({ id: v.string(), title: v.string(), note: v.optional(v.string()), days: v.optional(v.number()) })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktRuns: defineTable({
+    businessId: v.optional(v.id("businesses")), flowId: v.id("mktFlows"), flowName: v.string(), title: v.string(), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    steps: v.array(v.object({ id: v.string(), title: v.string(), taskId: v.id("tasks") })), postId: v.id("posts"), day: v.optional(v.string()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_idea", ["ideaId"]),
+  // One row per person a blast goes to.
+  mktBlastSends: defineTable({
+    businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
+    state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
+  }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
   // Budget (D241; plan approved Dec 22). Money is whole cents: more than zero came in, less than zero went out. Invoice
   // and vendor payments are never copied here: they're read from their own records (lib/budgetRead.ts).
   moneyAccounts: defineTable({
