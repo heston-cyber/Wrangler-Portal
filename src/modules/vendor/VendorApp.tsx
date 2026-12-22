@@ -25,6 +25,7 @@ import wpLogo from "../../assets/d1/wp-logo.svg";
 import { Ctx, type Biz } from "./ctx";
 import { HelpScreen } from "../help/Help";
 import { VendorCallSheetPage } from "../production/CallSheetRead";
+import { ChannelsPage } from "../messages/Channels";
 import { VendorTasksCard } from "../work/portalTasks";
 import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
@@ -58,6 +59,7 @@ export default function VendorApp({ me }: { me: { name: string | null; email: st
   const { path } = useLocation();
   const counts = useQuery(api.vendorPortal.counts, biz ? { businessId: biz } : "skip");
   const reviews = useQuery(api.vendorPortal.reviews, biz ? { businessId: biz } : "skip");
+  const inChannels = useQuery(api.channels.unread, biz ? { businessId: biz } : "skip")?.channels ?? 0;
   const starts = (p: string, ...pre: string[]) => pre.some((x) => p === x || p.startsWith(x + "/"));
   const nav = useMemo(() => {
     const home: Item = { to: "/", label: "Home", icon: "home", match: (p) => p === "/" };
@@ -68,9 +70,10 @@ export default function VendorApp({ me }: { me: { name: string | null; email: st
     const rv = reviews?.rows ?? [];
     const review: Item | null = rv.length ? { to: "/vendor/review", label: "Review", icon: "review", match: (p) => p === "/vendor/review", tab: (p) => starts(p, "/vendor/review"),
       layer: rv.map((r) => ({ to: `/s/${r.token}`, label: r.project, match: () => false })), layerHas: (p) => starts(p, "/vendor/review") } : null;
+    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: inChannels }; // Channels (under More on a phone)
     const more: Item = { to: "/more", label: "More", icon: "menu", match: (p) => starts(p, "/more", "/settings") };
-    return { main: [home, bookings, briefings, invoices, ...(review ? [review] : [])], tabs: [home, bookings, briefings, invoices, more] };
-  }, [counts?.offered, counts?.toRead, reviews?.rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { main: [home, messages, bookings, briefings, invoices, ...(review ? [review] : [])], tabs: [home, bookings, briefings, invoices, more] };
+  }, [counts?.offered, counts?.toRead, reviews?.rows.length, inChannels]); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({ biz, setBiz, list }), [biz, list]); // eslint-disable-line react-hooks/exhaustive-deps
   if (mine === undefined) return <Loading />;
   if (!list.length) return <EmptyFrame />;
@@ -103,6 +106,7 @@ function Routes({ path, me }: { path: string; me: { name: string | null; email: 
   if (/^\/vendor\/review\/?$/.test(path)) return <VendorReview />;
   const help = /^\/vendor\/help(?:\/([a-z0-9-]+))?\/?$/.exec(path);
   if (help) return <HelpScreen key={help[1] ?? ""} base="/vendor/help" slug={help[1]} biz={biz} />;
+  if (/^\/messages\/?$/.test(path)) return <VendorMessages key={biz} />;
   if (/^\/more\/?$/.test(path)) return <VendorMore me={me} />;
   if (/^\/settings\/delete-account\/?$/.test(path)) return <DeleteAccountPage />; // Dec 16: Delete my account
   if (path.startsWith("/settings")) return <VendorSettings />;
@@ -357,6 +361,11 @@ function VendorBriefing({ briefingId }: { briefingId: string }) {
 
 // ---------- More (phones) ----------
 
+function VendorMessages() {
+  const { biz, list } = useContext(Ctx);
+  return <ChannelsPage side="vendor" businessId={biz ?? undefined} business={list.find((b) => b.businessId === biz)?.name} />;
+}
+
 function VendorMore({ me }: { me: { name: string | null; email: string } }) {
   const [signOut, dialog] = useSignOutAsk();
   return (
@@ -364,6 +373,8 @@ function VendorMore({ me }: { me: { name: string | null; email: string } }) {
       <PageHeader title={me.name ?? me.email} sub={me.email} />
       <div className="vp-phoneswitch"><Switcher /></div>
       <Card label="More">
+        <ListRow className="ilead" lead={{ icon: "mail" }} to="/messages" title="Messages" meta="Channels and direct messages" chevron />
+        <Divider />
         <ListRow className="ilead" lead={{ icon: "settings" }} to="/settings" title="Settings" meta="Your account" chevron />
         <Divider />
         <ListRow className="ilead" lead={{ icon: "sign-out" }} onClick={signOut} title="Sign out" />

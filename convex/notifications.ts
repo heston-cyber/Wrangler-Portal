@@ -6,11 +6,16 @@ import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireMe, requireSignedIn } from "./lib/access";
+import { requireMe, requireSignedIn, viewerOf } from "./lib/access";
 import { businessContact, businessInScope } from "./lib/business";
+import { NOTICES } from "./lib/notify";
 import { prefRow, setSwitch, viewFor } from "./lib/notifyPrefs";
 
+/** A team member's own few (Channels, phase 3): the emails that go to them by name, switched for themself only. */
+const TEAM_KEYS = new Set(NOTICES.filter((n) => n.team).map((n) => n.key));
 async function ownerScope(ctx: QueryCtx | MutationCtx) {
+  const v0 = await viewerOf(ctx);
+  if (v0.kind === "team" && v0.businessId) return { me: { email: v0.email }, biz: v0.businessId, to: [v0.email.trim().toLowerCase()], team: true };
   const me = await requireMe(ctx);
   const biz = businessInScope(ctx);
   if (!biz) throw new ConvexError("Not allowed.");
@@ -18,22 +23,23 @@ async function ownerScope(ctx: QueryCtx | MutationCtx) {
   // goes. D151 (Nov 4): no extra alert address for the first business.
   const c = await businessContact(ctx, biz);
   const to = [...new Set([me.email, c.ownerEmail].map((e) => e.trim().toLowerCase()).filter(Boolean))];
-  return { me, biz, to };
+  return { me, biz, to, team: false };
 }
 
 export const owner = query({
   args: {},
   handler: async (ctx) => {
-    const { me, biz, to } = await ownerScope(ctx);
+    const { me, biz, to, team } = await ownerScope(ctx);
     const row = await prefRow(ctx, me.email, biz);
-    return { to, items: viewFor("owner", row) };
+    return { to, items: viewFor("owner", row).filter((i) => !team || TEAM_KEYS.has(i.key)) };
   },
 });
 
 export const setOwner = mutation({
   args: { key: v.string(), on: v.boolean() },
   handler: async (ctx, { key, on }) => {
-    const { biz, to } = await ownerScope(ctx);
+    const { biz, to, team } = await ownerScope(ctx);
+    if (team && !TEAM_KEYS.has(key)) throw new ConvexError("Not allowed.");
     try { for (const e of to) await setSwitch(ctx, e, biz, "owner", key, on); } catch (e) { throw new ConvexError((e as Error).message); }
     return null;
   },
