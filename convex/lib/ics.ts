@@ -8,7 +8,7 @@ import { TZ, addDays, isDay, local, zonedMs, type Span } from "./gcal";
 
 export type IcsEvent = {
   uid: string; key: string; title: string; location?: string; description?: string; span: Span;
-  recurring: boolean; invited?: boolean; free?: boolean; visibility?: "public" | "private"; reminders?: number[]; guests: Array<{ email: string; name?: string }>;
+  recurring: boolean; invited?: boolean; waiting?: string[]; free?: boolean; visibility?: "public" | "private"; reminders?: number[]; guests: Array<{ email: string; name?: string }>;
   updated: number; cancelled?: boolean; zoomUrl?: string;
 };
 type Prop = { name: string; params: Record<string, string>; value: string };
@@ -194,6 +194,8 @@ function eventOf(c: Comp, start: When, end: When | null, durMs: number | null, k
     guests: props(c, "ATTENDEE").map((a) => ({ email: a.value.replace(/^mailto:/i, "").trim().toLowerCase(), ...(a.params.CN ? { name: a.params.CN.slice(0, 80) } : {}) })).filter((g) => g.email.length <= 200 && /^[^\s@]+@[^\s@]+$/.test(g.email)).slice(0, 60),
     updated: stamp && "ms" in stamp ? stamp.ms : 0,
     ...(prop(c, "ORGANIZER") || prop(c, "ATTENDEE") ? { invited: true } : {}),
+    // C-123: who hasn't answered the invite yet (only whether this account is one of them is kept)
+    waiting: props(c, "ATTENDEE").filter((a) => a.params.PARTSTAT?.toUpperCase() === "NEEDS-ACTION").map((a) => a.value.replace(/^mailto:/i, "").trim().toLowerCase()),
     ...(prop(c, "STATUS")?.value.toUpperCase() === "CANCELLED" ? { cancelled: true } : {}),
     ...(url && /^https:\/\/([\w-]+\.)*zoom\.us\/\S+$/.test(url) && url.length <= 300 ? { zoomUrl: url } : {}),
   };
