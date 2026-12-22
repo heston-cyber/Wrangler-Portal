@@ -53,6 +53,8 @@ export function mentionName(p: Person, people: Person[]) {
   return people.some((x) => x.id !== p.id && firstName(x.name).toLowerCase() === first.toLowerCase()) ? p.name : first;
 }
 const LETTER = /[\p{L}\p{N}_]/u;
+/** Web addresses in a message. Their "@" is part of the address ("youtube.com/@name"), never a mention. */
+export const URL_IN = /(https?:\/\/[^\s<>"]+[^\s<>"'.,;:!?)\]])/g;
 export type Piece = { text: string; id?: string };
 /** The message cut into plain words and mentions: "@" at the start of a word, then a name of someone here (the longest
  *  that fits). A name two people share means neither of them. */
@@ -63,9 +65,11 @@ export function mentionPieces(text: string, people: Person[]): Piece[] {
   for (const p of people) { const n = p.name.trim().toLowerCase(); if (people.filter((x) => x.name.trim().toLowerCase() === n).length === 1) names.set(n, p.id); }
   const byLength = [...names.keys()].sort((a, b) => b.length - a.length);
   const low = text.toLowerCase(), out: Piece[] = [];
+  const links = [...text.matchAll(URL_IN)].map((m) => [m.index, m.index + m[0].length]);
   let from = 0;
   for (let i = text.indexOf("@"); i >= 0; i = text.indexOf("@", i + 1)) {
-    if (i > 0 && LETTER.test(text[i - 1])) continue; // an email address
+    if (i > 0 && (LETTER.test(text[i - 1]) || text[i - 1] === "/")) continue; // an email or web address
+    if (links.some(([a, b]) => i > a && i < b)) continue;
     const n = byLength.find((x) => low.startsWith(x, i + 1) && !LETTER.test(text[i + 1 + x.length] ?? ""));
     const id = n && names.get(n);
     if (!n || !id) continue;
@@ -80,9 +84,11 @@ export function mentionPieces(text: string, people: Person[]): Piece[] {
 export const mentionedIn = (text: string, people: Person[]) => [...new Set(mentionPieces(text, people).flatMap((p) => (p.id ? [p.id] : [])))];
 /** The "@…" being typed at the cursor, or null: where it starts and what's typed so far. */
 export function mentionTyped(text: string, cursor: number): { from: number; typed: string } | null {
-  const m = /(?:^|[^\p{L}\p{N}_])@([\p{L}\p{N}_'’-]*(?: [\p{L}\p{N}_'’-]*)?)$/u.exec(text.slice(0, cursor));
+  const m = /(?:^|[^\p{L}\p{N}_/])@([\p{L}\p{N}_'’-]*(?: [\p{L}\p{N}_'’-]*)?)$/u.exec(text.slice(0, cursor));
   return m ? { from: cursor - m[1].length - 1, typed: m[1].toLowerCase() } : null;
 }
+/** Whether what's typed after "@" is already someone's name and a space: they're picked, and the picker is done. */
+export const mentionDone = (typed: string, people: Person[]) => typed.endsWith(" ") && people.some((p) => typed.trim() === mentionName(p, people).toLowerCase());
 export const mentionMatches = (typed: string, people: Person[]) => people.filter((p) => { const n = p.name.toLowerCase(); return n.startsWith(typed) || n.split(/\s+/).some((w) => w.startsWith(typed)); }).slice(0, 6);
 
 // ---------- links to the portal's own pages ----------

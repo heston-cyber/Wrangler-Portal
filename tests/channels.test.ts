@@ -235,7 +235,11 @@ test("CH1.7: someone removed, and invited back, gets nothing back", async () => 
   const mine = await client.as.mutation(api.channels.openDirect, {});
   await say(boss, team, "One"); await say(boss, dm, "Two"); await say(client, mine, "Three");
   await t.run(async (ctx) => { await ctx.db.patch(producer.id, { revokedAt: 5 }); await ctx.db.patch(client.id, { revokedAt: 5 }); });
-  for (const p of [producer, client]) await expect(p.as.query(api.channels.list, {})).rejects.toThrow(/Not allowed/);
+  await expect(producer.as.query(api.channels.list, {})).rejects.toThrow(/Not allowed/);
+  // A client in no business keeps their menu, so Messages opens for them, with nothing in it (phase 2 review M1).
+  expect(await client.as.query(api.channels.list, {})).toEqual({ me: null, channels: [], canMake: false });
+  expect(await client.as.query(api.channels.people, {})).toEqual({ people: [], projects: [], business: false });
+  for (const q of [api.channels.get, api.channels.info, api.channels.files]) expect(await client.as.query(q as typeof api.channels.info, { channelId: dm })).toBeNull();
   expect((await see(boss, dm))).toMatchObject({ title: "Someone who left", canWrite: false, shut: "left" });
   await expect(say(boss, dm, "Still there?")).rejects.toThrow(/aren't here any more/);
   await expect(say(boss, mine, "Still there?")).rejects.toThrow(/aren't here any more/);
@@ -308,6 +312,7 @@ test("CH1.10: files and links", async () => {
   expect((await say(producer, team, "Mine now", { files: [{ storageId: pdf, name: "Brief.pdf" }] })).error).toBeTruthy();
   expect((await say(client, c, "x", { files: [{ storageId: await store("text/html"), name: "a.html" }] })).error).toBeTruthy();
   for (const path of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "projects"]) await expect(say(boss, c, "x", { link: { label: "L", path } })).rejects.toThrow(/page of the portal/);
+  await expect(say(client, c, "x", { link: { label: "Your invoice", path: "/settings" } })).rejects.toThrow(/Not allowed/); // only the business sends one
   await say(boss, c, "", { link: { label: "Cut 2", path: "/v/abc?at=10" } });
   expect((await client.as.query(api.channels.files, { channelId: c }))?.map((m) => m.link?.label ?? m.files[0].name)).toEqual(["Cut 2", "Brief.pdf"]);
   expect((await client.as.query(api.channels.info, { channelId: c }))?.files).toBe(2);

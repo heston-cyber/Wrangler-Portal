@@ -41,7 +41,7 @@ export const useShell = () => useContext(Ctx);
 // D151 (Nov 4, 21:40): Docs (Proposals · Contracts) and People (Clients · Vendors) are grouped the same way.
 // `only`: a group with no pages under it yet (Delivery): it names the group, and isn't listed itself.
 type Sub = { to: string; label: string; match: (p: string) => boolean; group?: string; only?: boolean; soon?: boolean };
-export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean };
+export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean; /** Nothing to pick on holding its tab. */ plain?: boolean };
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
 export type ClientTree = { _id: string; name: string; picture?: string | null; projects: { _id: string; label: string }[] }[];
@@ -271,7 +271,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
   const home: Item = { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/" };
   if (role === "editor") {
     const review: Item = { to: "/review", label: "Review", icon: "review", match: (p) => starts(p, "/review", "/v") };
-    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: msgs }; // Channels: everyone on the team is in some
+    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: msgs, plain: true }; // Channels: everyone on the team is in some
     return { main: [home, messages, review], tabs: [home, messages, review] };
   }
   const own = ownerItems(payments, saved, msgs);
@@ -281,7 +281,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
     const layer = it.layer?.filter((x) => can(x.to));
     if (it.layer && !layer?.length) continue;
     if (!it.layer && !can(it.to)) continue;
-    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}) });
+    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}), ...(it.to === "/messages" && !can("/sent") ? { plain: true } : {}) });
   }
   const tabbed = TAB_ORDER.map((to) => main.find((x) => x.to === to || (x.layer ?? []).some((s) => s.to === to && x.to === s.to))).filter((x): x is Item => !!x);
   for (const it of main) if (tabbed.length < TAB_MAX && !tabbed.includes(it)) tabbed.push(it); // a team member without some of them: the next items
@@ -882,7 +882,7 @@ export function holdEntries(it: Item, path: string): HoldEntry[] {
     ...CAL_ENTRIES.map(([k, label, icon]) => ({ key: k, label, icon: <Icon name={icon} size={20} />, to: `/production/calendar?view=${k}` })),
     { key: "new", label: "New event", icon: <Icon name="calendar-plus" size={20} />, to: "/production/calendar?new=1" },
   ];
-  if (it.to === "/messages") return [
+  if (it.to === "/messages") return it.plain ? [] : [
     { key: "inbox", label: "Inbox", icon: <Icon name="inbox" size={20} />, to: "/messages", current: starts(path, "/messages") },
     { key: "sent", label: "Sent", icon: <Icon name="send" size={20} />, to: "/sent", current: starts(path, "/sent") },
   ];

@@ -17,23 +17,23 @@ import { channelTitle, dayWord, firstName, hm, mb, openPath, roleWord, type Side
 type Info = NonNullable<FunctionReturnType<typeof api.channels.info>>;
 type Member = Info["people"][number];
 
-export function ChannelInfo({ info, side, businessId, files }: { info: Info | undefined; side: Side; businessId?: Id<"businesses">; files: boolean }) {
+export function ChannelInfo({ info, side, businessId, files, at }: { info: Info | undefined; side: Side; businessId?: Id<"businesses">; files: boolean; at: number | null }) {
   if (!info) return <aside className="ch-info" aria-label="Channel info"><Back>Messages</Back><SkeletonRows n={4} /></aside>;
-  const title = channelTitle(info, side === "owner");
+  const title = channelTitle(info, side === "owner"), here = at ? `&at=${at}` : ""; // back to the same place in it
   return (
     <aside className="ch-info" aria-label={files ? "Files in this channel" : "Channel info"}>
-      <Back to={channelAt(info._id, files ? "&panel=info" : "")}>{files ? "Channel info" : title}</Back>
+      <Back to={channelAt(info._id, here + (files ? "&panel=info" : ""))}>{files ? "Channel info" : title}</Back>
       <header className="ch-top">
         <ChannelIcon kind={info.kind} name={title} />
         <span className="txt"><h2>{files ? "Files" : title}</h2><small>{files ? title : channelLine(info, info.archived, info.people.length)}</small></span>
-        <a className="icon-btn touch bare ch-close" aria-label="Close" title="Close" {...linkProps(channelAt(info._id, files ? "&panel=info" : ""))}><Icon name={files ? "arrow-left" : "close"} size={20} /></a>
+        <a className="icon-btn touch bare ch-close" aria-label="Close" title="Close" {...linkProps(channelAt(info._id, here + (files ? "&panel=info" : "")))}><Icon name={files ? "arrow-left" : "close"} size={20} /></a>
       </header>
-      {files ? <Files channelId={info._id} side={side} projectId={info.projectId} /> : <Main info={info} side={side} businessId={businessId} />}
+      {files ? <Files channelId={info._id} side={side} projectId={info.projectId} /> : <Main info={info} side={side} businessId={businessId} here={here} />}
     </aside>
   );
 }
 
-function Main({ info, side, businessId }: { info: Info; side: Side; businessId?: Id<"businesses"> }) {
+function Main({ info, side, businessId, here }: { info: Info; side: Side; businessId?: Id<"businesses">; here: string }) {
   const setAlerts = useMutation(api.channels.setAlerts), update = useMutation(api.channels.update), leave = useMutation(api.channels.leave);
   const removePerson = useMutation(api.channels.removePerson), openDirect = useMutation(api.channels.openDirect);
   const reach = useQuery(api.channels.people, side === "client" ? "skip" : businessId ? { businessId } : {});
@@ -48,7 +48,7 @@ function Main({ info, side, businessId }: { info: Info; side: Side; businessId?:
   return <>
     <div className="ch-opts">
       <label className="ch-opt"><Icon name="volume-off" size={20} /><span>Mute channel</span><Toggle label="Mute channel" checked={info.alerts === "none"} onChange={(on) => void run(() => setAlerts({ channelId, alerts: on ? "none" : "mentions" }))} /></label>
-      {option("folder", "Files", () => navigate(channelAt(channelId, "&panel=files")), <small>{info.files}</small>)}
+      {option("folder", "Files", () => navigate(channelAt(channelId, `${here}&panel=files`)), <small>{info.files}</small>)}
       {info.canAdd && !info.archived && option("user-plus", "Add people", () => setOpen("add"), <Icon name="chevron-right" size={16} />)}
       {projectId && side !== "vendor" && <a className="ch-opt" {...linkProps(`/projects/${projectId}`)}><Icon name="arrow-up-right" size={20} /><span>Open project</span></a>}
       {info.canEdit && option("edit", "Rename channel", () => setOpen("rename"))}

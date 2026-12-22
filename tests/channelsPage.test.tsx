@@ -7,6 +7,8 @@
 //   CP4  the list: its sections and what each side can start; earlier conversations only for whoever sees clients
 //   CP5  opening a channel reads it, only while the tab is in front and on its newest messages
 //   CP6  writing: Enter sends once with its mentions, Shift+Enter doesn't, a refusal keeps the words, a draft stays
+//   CP10 sending with files: what's added meanwhile stays, another channel in between neither loses nor repeats it, and a
+//        reply from an older page goes to the newest
 //   CP7  an archived channel, one they can't open, and an earlier conversation's old link
 //   CP8  info: only who was added can be taken out, after asking
 //   CP9  everyone on the team opens Messages; crew's calls name the business
@@ -31,7 +33,7 @@ vi.mock("convex/react", () => ({
 
 import { ChannelsPage } from "../src/modules/messages/Channels";
 import { ClientMessages, OwnerMessages } from "../src/modules/messages/Messages";
-import { addFiles, listTime, mentionPieces, mentionTyped, mentionedIn, mentionName, nameList, openPath, type Person } from "../src/modules/messages/lib";
+import { addFiles, listTime, mentionDone, mentionPieces, mentionTyped, mentionedIn, mentionName, nameList, openPath, type Person } from "../src/modules/messages/lib";
 import { canOpen } from "../src/lib/teamAccess";
 import { PERMS, SUGGESTED, type Perms } from "../convex/lib/perms";
 
@@ -42,17 +44,20 @@ const msg = (seq: number, by: Person, text: string, o: object = {}) => ({ _id: `
 const channel = (o: object = {}) => ({ _id: "c1", kind: "project", title: "Spring spot", sub: "Harbor Coffee", projectId: "p1", me: "h", canWrite: true, shut: null, alerts: "mentions", readSeq: 0, seq: 2, messages: [msg(1, maya, "Hello"), msg(2, alex, "@Heston it's up", { mentions: ["h"], mentionsMe: true })], more: false, newer: false, seenBy: [], seenAt: null, ...o });
 const info = (o: object = {}) => ({ _id: "c1", kind: "project", title: "Spring spot", sub: "Harbor Coffee", projectId: "p1", archived: false, alerts: "mentions", files: 0, people: [{ ...boss, me: true }, { ...alex, me: false }, { ...maya, me: false }, { ...sam, me: false }], canEdit: false, canAdd: true, canLeave: false, ...o });
 
-let host: HTMLElement, root: Root, seen = "visible";
+let host: HTMLElement, root: Root, seen = "visible", size = { view: 500, all: 500 };
+// jsdom lays nothing out: the messages are this tall, in a window this tall (0: hidden).
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { get() { return size.view; }, configurable: true });
+Object.defineProperty(HTMLElement.prototype, "scrollHeight", { get() { return size.all; }, configurable: true });
 Object.defineProperty(document, "visibilityState", { get: () => seen, configurable: true });
 beforeEach(() => {
-  seen = "visible"; host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+  seen = "visible"; size = { view: 500, all: 500 }; host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   Object.assign(S, { asked: [], calls: [], saves: {}, answers: { "users.me": { role: "owner" }, "channels.list": { me: boss, channels: [row({})], canMake: true }, "channels.get": channel(), "channels.info": info(), "channels.people": { people: [alex, sam], projects: [], business: false }, "messages.threads": [], "messages.mine": { threads: [], projects: [] } } });
   window.history.replaceState(null, "", "/messages"); window.scrollTo = () => {};
 });
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
 const draw = (el: React.ReactNode) => act(async () => { root.render(el); });
 const go = (to: string) => act(async () => { window.history.replaceState(null, "", to); window.dispatchEvent(new Event("wr:navigate")); });
-const heads = () => [...host.querySelectorAll(".ch-side .ch-label")].map((x) => x.textContent);
+const heads = () => [...host.querySelectorAll(".ch-side .ch-label")].map((x) => x.textContent?.trim());
 const saves = (n: string) => S.calls.filter(([x]) => x === n).map(([, a]) => a);
 const box = () => host.querySelector("textarea")!;
 const type = (text: string) => act(async () => { const b = box(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(b, text); b.setSelectionRange(text.length, text.length); b.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -66,6 +71,8 @@ describe("names, links, times and files", () => {
     expect(mentionedIn("@Maya ready?", people)).toEqual([]); // two Mayas: neither
     expect(mentionedIn("@Maya Stone ready?", people)).toEqual(["m2"]);
     expect(mentionedIn("@Alexander", people)).toEqual([]);
+    expect(mentionedIn("https://www.youtube.com/@heston and tiktok.com/@alex/video/1 and https://x.example/?u=@sam", people)).toEqual([]); // addresses
+    expect(mentionDone("alex ", people)).toBe(true); expect(mentionDone("al", people)).toBe(false); expect(mentionDone("maya ", people)).toBe(false);
     expect(mentionName(maya, people)).toBe("Maya Brooks"); expect(mentionName(alex, people)).toBe("Alex");
     expect(mentionPieces("Hi @Alex!", people)).toEqual([{ text: "Hi " }, { text: "@Alex", id: "a" }, { text: "!" }]);
     expect(mentionTyped("Hi @al", 6)).toEqual({ from: 3, typed: "al" }); expect(mentionTyped("me@al", 5)).toBeNull();
@@ -114,6 +121,14 @@ describe("the list", () => {
     await press("New message");
     expect(saves("channels.openDirect")).toEqual([{}]); expect(location.search).toBe("?channel=c9");
   });
+  it("CP4 search: channels by name, earlier conversations by their messages too", async () => {
+    S.answers["channels.list"] = { me: boss, channels: Array.from({ length: 9 }, (_, i) => row({ _id: `c${i}`, title: `Job ${i}` })), canMake: true };
+    S.answers["messages.threads"] = (a: { q?: string }) => (a.q ? [old[0]] : old);
+    await draw(<OwnerMessages />);
+    const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(find, "job 4"); find.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...host.querySelectorAll(".ch-row b")].map((x) => x.textContent)).toEqual(["Harbor Coffee · Job 4", "Tom Silva"]);
+  });
   it("CP4 muted: no count, a mark instead", async () => {
     S.answers["channels.list"] = { me: boss, channels: [row({ unread: 5, alerts: "none" })], canMake: true };
     await draw(<OwnerMessages />);
@@ -129,6 +144,19 @@ describe("a conversation", () => {
     seen = "visible"; await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(saves("channels.read")).toEqual([{ channelId: "c1", seq: 2 }]);
     expect(host.querySelector(".ch-at")?.textContent).toBe("@Heston");
+  });
+  it("CP5 not while it's scrolled up, nor hidden under the info; then there's a way down", async () => {
+    window.history.replaceState(null, "", "/messages?channel=c1"); size = { view: 0, all: 0 };
+    await draw(<OwnerMessages />);
+    expect(saves("channels.read")).toEqual([]);
+    size = { view: 500, all: 2000 };
+    const scroll = (to: number) => act(async () => { const b = host.querySelector(".ch-scroll")!; b.scrollTop = to; b.dispatchEvent(new Event("scroll")); });
+    await scroll(100); expect(saves("channels.read")).toEqual([]);
+    await press("New messages"); expect(saves("channels.read")).toEqual([{ channelId: "c1", seq: 2 }]);
+  });
+  it("CP5 the info opens at the same place in an older page", async () => {
+    window.history.replaceState(null, "", "/messages?channel=c1&at=1&panel=info"); await draw(<OwnerMessages />);
+    for (const n of ["Channel info", "Close"]) expect(host.querySelector(`[aria-label="${n}"][href]`)?.getAttribute("href")).toBe("/messages?channel=c1&at=1");
   });
   it("CP5 an older page isn't the newest: nothing is read, and there's a way to the latest", async () => {
     S.answers["channels.get"] = channel({ newer: true, seq: 90 }); window.history.replaceState(null, "", "/messages?channel=c1&at=1");
@@ -153,6 +181,33 @@ describe("a conversation", () => {
     await go("/messages?channel=c2"); expect(box().value).toBe("");
     await go("/messages?channel=c1"); expect(box().value).toBe("Half a thought");
     await type("");
+  });
+  it("CP10 files: what's added while one goes up stays, and coming back shows it's still going", async () => {
+    S.answers["channels.get"] = (a: { channelId: string }) => channel({ _id: a.channelId }); S.saves["channels.uploadUrl"] = "https://up.example"; S.saves["channels.post"] = { error: null, seq: 3 };
+    let done!: (ok: boolean) => void; const fetched = vi.fn(() => new Promise((r) => { done = (ok) => r({ ok, json: async () => ({ storageId: "f1" }) }); })); vi.stubGlobal("fetch", fetched);
+    const file = (name: string) => new File(["x"], name, { type: "image/png" });
+    const attach = (f: File) => act(async () => { const i = host.querySelector<HTMLInputElement>('input[type="file"]')!; Object.defineProperty(i, "files", { value: [f], configurable: true }); i.dispatchEvent(new Event("change", { bubbles: true })); });
+    const waiting = () => [...host.querySelectorAll(".ch-pending .ch-file")].map((x) => x.textContent?.trim());
+    try {
+      window.history.replaceState(null, "", "/messages?channel=c1"); await draw(<OwnerMessages />);
+      await type("Here is the still"); await attach(file("one.png")); await key("Enter"); await attach(file("two.png")); await type("Here is the still, and");
+      await go("/messages?channel=c2"); expect(box().value).toBe(""); await go("/messages?channel=c1");
+      await key("Enter"); expect(fetched).toHaveBeenCalledTimes(1); // it's still going up: nothing is sent twice
+      await go("/messages?channel=c2"); await act(async () => { done(true); await new Promise((r) => setTimeout(r)); });
+      expect(saves("channels.post")).toEqual([{ channelId: "c1", text: "Here is the still", files: [{ storageId: "f1", name: "one.png" }] }]);
+      expect(location.search).toBe("?channel=c2"); // finishing doesn't pull them back
+      await go("/messages?channel=c1"); expect(waiting()).toEqual(["two.png · 1 KB"]); expect(box().value).toBe(", and");
+      await key("Enter"); await go("/messages?channel=c2"); await act(async () => { done(false); await new Promise((r) => setTimeout(r)); });
+      await go("/messages?channel=c1"); expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/didn't upload/); expect(waiting()).toEqual(["two.png · 1 KB"]);
+      await type(""); await press("Remove two.png");
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("CP10 a reply from an older page goes to the newest; a mention waits until it's known who is here", async () => {
+    S.answers["channels.get"] = channel({ newer: true, seq: 90 }); S.answers["channels.info"] = undefined; S.saves["channels.post"] = { error: null, seq: 91 };
+    window.history.replaceState(null, "", "/messages?channel=c1&at=1"); await draw(<OwnerMessages />);
+    await type("Yes @Alex "); await key("Enter"); expect(saves("channels.post")).toEqual([]);
+    S.answers["channels.info"] = info(); await draw(<OwnerMessages key="again" />);
+    await key("Enter"); expect(saves("channels.post")).toEqual([{ channelId: "c1", text: "Yes @Alex ", mentions: ["a"] }]); expect(location.search).toBe("?channel=c1");
   });
   it("CP7 archived: read only; not theirs: says so; an old link still opens", async () => {
     S.answers["channels.get"] = channel({ canWrite: false, shut: "archived" }); window.history.replaceState(null, "", "/messages?channel=c1");

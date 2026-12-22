@@ -55,6 +55,9 @@ async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> 
   if (!m) throw new ConvexError("Not allowed.");
   return await person(ctx, m);
 }
+/** A client's login that is in no business now (taken out of their only one, or an invite they haven't accepted): their
+ *  menu still offers Messages, so what it asks is answered with nothing instead of refused. */
+const nowhere = async (ctx: Ctx) => { const me = await viewerOf(ctx); return me.kind === "client" && !me.businessId; };
 /** Someone else, by their member id: only a live member of the caller's own business. */
 async function memberIn(ctx: Ctx, me: Person, id: string): Promise<Person | null> {
   const mid = ctx.db.normalizeId("memberships", id);
@@ -244,6 +247,7 @@ async function openTo(ctx: Ctx, me: Person): Promise<Array<{ c: Channel; from: n
 export const list = query({
   args: { businessId: biz },
   handler: async (ctx, { businessId }) => {
+    if (await nowhere(ctx)) return { me: null, channels: [], canMake: false };
     const me = await caller(ctx, businessId);
     const out = [];
     for (const { c, from } of await openTo(ctx, me)) {
@@ -286,6 +290,7 @@ const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({ name: 
 export const get = query({
   args: { channelId: v.string(), before: v.optional(v.number()), at: v.optional(v.number()), fresh: v.optional(v.number()) },
   handler: async (ctx, a) => {
+    if (await nowhere(ctx)) return null;
     const { me, c, from } = await mine(ctx, a.channelId);
     if (!c) return null;
     const top = Math.min(c.seq + 1, from + (a.at !== undefined ? a.at + PAGE / 2 : a.before ?? Infinity));
@@ -318,6 +323,7 @@ export const get = query({
 export const info = query({
   args: { channelId: v.string() },
   handler: async (ctx, { channelId }) => {
+    if (await nowhere(ctx)) return null;
     const { me, c, from } = await mine(ctx, channelId);
     if (!c) return null;
     const r = await readOf(ctx, c, me);
@@ -335,6 +341,7 @@ export const info = query({
 export const files = query({
   args: { channelId: v.string(), fresh: v.optional(v.number()) },
   handler: async (ctx, { channelId }) => {
+    if (await nowhere(ctx)) return null;
     const { c, from } = await mine(ctx, channelId);
     if (!c) return null;
     const out = [];
@@ -367,6 +374,7 @@ export const people = query({
   args: { channelId: v.optional(v.string()), businessId: biz },
   handler: async (ctx, { channelId, businessId }) => {
     const none = { people: [] as ReturnType<typeof shown>[], projects: [] as Array<{ _id: Id<"projects">; name: string }>, business: false };
+    if (await nowhere(ctx)) return none;
     if (channelId !== undefined) {
       const { me, c } = await mine(ctx, channelId);
       if (!c || !(runs(me, c) || crewsIt(me, c))) return none;
@@ -580,6 +588,7 @@ export const post = mutation({
     if (why) throw new ConvexError(why === "archived" ? "This channel is archived, so nobody can write in it." : "They aren't here any more, so nobody can write in this one.");
     const text = tidy(a.text);
     if (!text && !a.files?.length && !a.link) throw new ConvexError("Write a message.");
+    if (a.link && !isStaff(me)) throw new ConvexError("Not allowed."); // a card that opens a page of the portal is the business's to send
     if (a.link && !PATH.test(a.link.path)) throw new ConvexError("Only a page of the portal can be linked here. Paste other links in the message.");
     if ((a.mentions?.length ?? 0) > 20) throw new ConvexError("Up to 20 people can be mentioned in one message.");
     const f = await checkFiles(ctx, a.files ?? [], `user:${me.userId}`, me.m.businessId);

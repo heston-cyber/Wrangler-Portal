@@ -14,14 +14,14 @@ import { linkProps, navigate, useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { ChannelIcon, Conversation, channelAt } from "./Conversation";
 import { ChannelInfo } from "./ChannelInfo";
-import { NewDirect, NewProjectChannel, NewTeam } from "./StartChannel";
+import { Find, NewDirect, NewProjectChannel, NewTeam } from "./StartChannel";
 import { channelTitle, firstName, listTime, type Side } from "./lib";
 import "./channels.css";
 
 type Row = FunctionReturnType<typeof api.channels.list>["channels"][number];
 export type OldRow = { _id: string; title: string; sub: string; lastText: string; lastAt: number; unread: boolean; picture?: string | null };
 /** Conversations that aren't channels: the sections they're listed in, and the one that's open. */
-export type Old = { sections: Array<{ label: string; rows: OldRow[]; add?: () => void; addLabel?: string }>; pane: (threadId: string) => React.ReactNode };
+export type Old = { sections: Array<{ label: string; rows: OldRow[]; add?: () => void; addLabel?: string }>; pane: (threadId: string) => React.ReactNode; /** Told what's searched for: its rows then come back already found by their messages too. */ onFind?: (q: string) => void };
 
 function ChannelRow({ c, side, on }: { c: Row; side: Side; on: boolean }) {
   const title = channelTitle(c, side === "owner"), group = c.kind === "project" || c.kind === "team", muted = c.alerts === "none";
@@ -66,6 +66,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
   const openDirect = useMutation(api.channels.openDirect);
   const [making, setMaking] = useState<"team" | "project" | "direct" | null>(null);
   const [toast, show] = useToast();
+  const [find, setFind] = useState("");
   const page = useRef<HTMLDivElement>(null);
   const isOpen = !!sel || !!thread, infoOpen = !!sel && (panel === "info" || panel === "files");
   useScreenHeight(isOpen, page);
@@ -78,9 +79,11 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
   const addProject = side === "owner" || (side === "client" && mine?.projects.some((p) => !have.includes(p._id))) ? () => setMaking("project") : undefined;
   const addDirect = side === "client" ? (mine?.business && !direct.length ? () => void writeToBusiness() : undefined) : () => setMaking("direct");
   const addTeam = d?.canMake ? () => setMaking("team") : undefined;
-  const list = (cs: Row[]) => cs.map((c) => <ChannelRow key={c._id} c={c} side={side} on={c._id === sel} />);
-  const oldRows = old?.sections.filter((s) => s.rows.length || s.add) ?? [];
-  const nothing = !!d && !rows.length && !oldRows.some((s) => s.rows.length);
+  const words = find.trim().toLowerCase(), hit = (...x: Array<string | null>) => !words || x.join(" ").toLowerCase().includes(words);
+  const list = (cs: Row[]) => cs.filter((c) => hit(c.sub, c.title, c.lastText)).map((c) => <ChannelRow key={c._id} c={c} side={side} on={c._id === sel} />);
+  const oldRows = (old?.sections ?? []).map((s) => (old?.onFind ? s : { ...s, rows: s.rows.filter((r) => hit(r.title, r.sub, r.lastText)) })).filter((s) => s.rows.length || s.add);
+  const count = rows.length + (old?.sections.reduce((n, s) => n + s.rows.length, 0) ?? 0);
+  const nothing = !!d && !count && !words;
   const sub = side === "owner" ? "Projects, team channels and direct messages." : `Channels and messages with ${business ?? "the business"}.`;
   const first = addTeam ? <Button variant="primary" onClick={addTeam}>Create channel</Button> : addDirect ? <Button variant="primary" onClick={addDirect}>{side === "client" ? `Message ${business ?? "the business"}` : "New message"}</Button> : undefined;
 
@@ -90,6 +93,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
       <div ref={page} className={`ch-page${isOpen ? " open" : ""}${infoOpen ? " with-info" : ""}`}>
         <nav className="ch-side" aria-label="Conversations">
           <header className="ch-head"><h1>Messages</h1><p>{sub}</p></header>
+          {(count > 8 || find) && <Find q={find} setQ={(x) => { setFind(x); old?.onFind?.(x.trim()); }} what="messages" />}
           {d === undefined ? <SkeletonRows n={6} label="Loading conversations" /> : <>
             {(projects.length > 0 || addProject) && <Section label="Projects" add={addProject} addLabel="Open a project's channel">{list(projects)}</Section>}
             {(team.length > 0 || addTeam) && <Section label="Team channels" add={addTeam} addLabel="New channel">{list(team)}</Section>}
@@ -97,14 +101,14 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
             {oldRows.map((s) => <Section key={s.label} label={s.label} add={s.add} addLabel={s.addLabel}>{s.rows.map((r) => (
               <a key={r._id} className={`ch-row${r._id === thread ? " on" : ""}${r.unread ? " new" : ""}`} aria-current={r._id === thread ? "page" : undefined} {...linkProps(`/messages?thread=${r._id}`)}>
                 <span className="ch-av person"><Avatar name={r.title} size={40} two src={r.picture} /></span>
-                <span className="txt"><b>{r.title}</b><small>{r.lastText || r.sub}</small></span>
+                <span className="txt"><b>{r.title}</b><small>{[r.sub !== r.title && r.sub, r.lastText].filter(Boolean).join(" · ") || "No messages yet"}</small></span>
                 <span className="meta"><time>{listTime(r.lastAt)}</time>{r.unread && <UnreadDot />}</span>
               </a>))}</Section>)}
           </>}
         </nav>
         {sel ? <>
           <Conversation key={sel} channelId={sel} side={side} at={at} info={info} infoOpen={infoOpen} />
-          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} files={panel === "files"} />}
+          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} files={panel === "files"} at={at} />}
         </> : thread && old ? <div className="ch-talk ch-old">{old.pane(thread)}</div>
           : <section className="ch-talk ch-pick" aria-label="Conversation">{nothing
             ? <EmptyState icon="mail" title="No messages yet" body={side === "owner" ? addTeam ? "Each project can have its own channel. You can also start a team channel or message someone directly." : "You can message someone on the team directly." : `Write to ${business ?? "the business"}, or wait for them to write to you.`} actions={first} />

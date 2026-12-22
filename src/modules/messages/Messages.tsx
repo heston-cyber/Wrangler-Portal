@@ -17,6 +17,7 @@ import { errText } from "../docs/pages/common";
 import { Frame } from "../payments/ClientInvoice";
 import { whenLabel } from "../calls/Calls";
 import { ChannelsPage } from "./Channels";
+import { useKept } from "./Conversation";
 import { NewLead } from "./StartChannel";
 import { MAX_BYTES, MAX_FILES, dayOf, dayWord, hm, mb } from "./lib";
 
@@ -190,7 +191,8 @@ function ThreadHead({ title, sub, action, back }: { title: string; sub?: string;
  *  project conversations from before channels, both for whoever looks after clients. */
 export function OwnerMessages() {
   const { perms } = usePerms();
-  const rows = useQuery(api.messages.threads, perms.clients ? {} : "skip");
+  const [q, setQ] = useState("");
+  const rows = useKept(useQuery(api.messages.threads, perms.clients ? (q ? { q } : {}) : "skip"), "threads"); // the last ones, while it looks
   const [starting, setStarting] = useState(false);
   return <>
     <ChannelsPage side="owner" old={perms.clients ? {
@@ -198,7 +200,7 @@ export function OwnerMessages() {
         { label: "Leads", rows: rows?.filter((r) => r.kind === "lead") ?? [], add: () => setStarting(true), addLabel: "Write to a lead" },
         { label: "Earlier conversations", rows: rows?.filter((r) => r.kind !== "lead") ?? [] },
       ],
-      pane: (id) => <OwnerThread key={id} id={id} />,
+      pane: (id) => <OwnerThread key={id} id={id} />, onFind: setQ,
     } : undefined} />
     {starting && <NewLead onClose={() => setStarting(false)} />}
   </>;

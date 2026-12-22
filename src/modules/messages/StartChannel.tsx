@@ -17,7 +17,7 @@ function useSave() {
   const run = async (f: () => Promise<unknown>) => { if (busy) return; setBusy(true); setErr(null); try { await f(); } catch (e) { setErr(errText(e)); setBusy(false); } };
   return { busy, err, run };
 }
-const Find = ({ q, setQ, what }: { q: string; setQ: (q: string) => void; what: string }) => <label className="ch-find"><Icon name="search" size={16} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${what}`} aria-label={`Search ${what}`} /></label>;
+export const Find = ({ q, setQ, what }: { q: string; setQ: (q: string) => void; what: string }) => <label className="ch-find"><Icon name="search" size={16} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${what}`} aria-label={`Search ${what}`} /></label>;
 const has = (q: string, ...words: string[]) => words.join(" ").toLowerCase().includes(q.trim().toLowerCase());
 
 function People({ list, picked, onPick }: { list: Person[]; picked: string[]; onPick: (ids: string[]) => void }) {
