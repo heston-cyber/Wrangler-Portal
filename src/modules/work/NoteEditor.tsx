@@ -85,9 +85,9 @@ const extensions = () => [
   TaskList, NoteTaskItem, NoteImage,
 ];
 
-export function NoteEditor({ body, onReady, onChange, onFiles, pictures, tasks, makeTask }: {
+export function NoteEditor({ label = "Note", body, onReady, onChange, onFiles, pictures, tasks, makeTask }: {
   /** The note's body (Tiptap JSON). Read once: a change from somewhere else is put in with the editor (onReady). */
-  body: string; onReady: (e: Editor) => void; onChange: (e: Editor) => void;
+  label?: string; body: string; onReady: (e: Editor) => void; onChange: (e: Editor) => void;
   /** Files picked, dropped or pasted. `inline`: pictures that go in the words, at the cursor. */
   onFiles: (files: File[], inline: boolean) => void;
 } & Shared) {
@@ -97,7 +97,7 @@ export function NoteEditor({ body, onReady, onChange, onFiles, pictures, tasks, 
   const editor = useEditor({
     extensions: extensions(), content: first,
     editorProps: {
-      attributes: { class: "nt-words", role: "textbox", "aria-multiline": "true", "aria-label": "Note" },
+      attributes: { class: "nt-words", role: "textbox", "aria-multiline": "true", "aria-label": label },
       handlePaste: (_v, e) => { const f = [...(e.clipboardData?.files ?? [])]; if (!f.length || e.clipboardData?.getData("text/plain")) return false; take(f); return true; },
       handleDrop: (v, e, _s, moved) => {
         const f = [...(e.dataTransfer?.files ?? [])];

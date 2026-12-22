@@ -2032,9 +2032,10 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     fromTemplate: v.optional(v.string()),
     noteId: v.optional(v.id("workNotes")),      // WP Notes: the note this was made from; shown only to someone who may open it
+    meetingId: v.optional(v.id("meetings")),    // WP Meetings: the same, for a meeting
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_note", ["noteId"]).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]).index("by_business_due", ["businessId", "due"]).index("by_business_deadline", ["businessId", "deadline"]).index("by_business_order", ["businessId", "order"]).index("by_business_audience", ["businessId", "audience"]),
+  }).index("by_note", ["noteId"]).index("by_meeting", ["meetingId"]).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]).index("by_business", ["businessId"]).index("by_business_due", ["businessId", "due"]).index("by_business_deadline", ["businessId", "deadline"]).index("by_business_order", ["businessId", "order"]).index("by_business_audience", ["businessId", "audience"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({
@@ -2172,6 +2173,33 @@ export default defineSchema({
     setAsidePct: v.optional(v.number()), car: v.optional(v.union(v.literal("miles"), v.literal("actual"))),
     notBills: v.optional(v.array(v.string())),   // payees the owner said aren't recurring bills
   }).index("by_business", ["businessId"]),
+  // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
+  // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
+  // and go (lib/meetingLink.ts). Private is as in workNotes: its author's alone.
+  meetings: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    authorId: v.optional(v.id("users")),         // missing: the author deleted their account (their private meetings went with it)
+    authorName: v.string(),
+    title: v.string(),
+    snippet: v.string(),
+    private: v.boolean(),
+    date: v.string(), endDate: v.string(), start: v.optional(v.string()), end: v.optional(v.string()), // as a calendar event's (Central)
+    people: v.array(v.object({ name: v.string(), email: v.optional(v.string()) })),
+    clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    event: v.optional(v.object({ calendarId: v.string(), googleId: v.string(), removedAt: v.optional(v.number()) })), // removedAt: it was really deleted
+    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byId: v.optional(v.id("users")), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) }))),
+    rev: v.number(),
+    editedBy: v.optional(v.string()), editedById: v.optional(v.id("users")),
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_event", ["businessId", "event.calendarId", "event.googleId"])
+    .index("by_team", ["businessId", "private", "date"]).index("by_author", ["businessId", "private", "authorId", "date"])
+    .index("by_client", ["clientId", "private", "date"]).index("by_client_author", ["clientId", "private", "authorId", "date"])
+    .index("by_project", ["projectId", "private", "date"]).index("by_project_author", ["projectId", "private", "authorId", "date"]),
+  meetingBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
+    body: v.string(), text: v.string(),
+  }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

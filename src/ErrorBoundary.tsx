@@ -43,3 +43,38 @@ export class NotAllowedBoundary extends Component<{ children: ReactNode; fallbac
   }
   render() { return this.state.denied ? this.props.fallback : this.props.children; }
 }
+
+/** A page's question the server didn't answer (it ran out of its one second, or something slipped on its side), not a refusal:
+ *  those carry the server's own words. On live every one of these reads "[CONVEX Q(…)] … Server Error". */
+export const unanswered = (e: unknown): boolean => {
+  const { data, message } = (e ?? {}) as { data?: unknown; message?: unknown };
+  return data === undefined && typeof message === "string" && message.startsWith("[CONVEX Q(") && !/Not allowed|ConvexError/.test(message);
+};
+
+const TRIES = 3, WITHIN = 60_000, WAIT = 1_000;
+let asked: number[] = []; // when a page last asked again, across the whole site, so a question that never works ends on the error page
+export const forgetAsked = () => { asked = []; };
+
+/**
+ * Dec 22: one slow answer took the whole page down ("Something broke on this page", and a reload fixed it). Asking is safe to
+ * repeat, so the page waits a second and asks again, up to three times a minute, before the error page shows.
+ */
+export class AskAgain extends Component<{ children: ReactNode; waiting: ReactNode }, { error: Error | null; waiting: boolean }> {
+  state = { error: null as Error | null, waiting: false };
+  timer: ReturnType<typeof setTimeout> | undefined;
+  static getDerivedStateFromError(error: Error) {
+    return { error, waiting: unanswered(error) && asked.filter((t) => Date.now() - t < WITHIN).length < TRIES };
+  }
+  componentDidCatch(error: Error) {
+    asked = [...asked.filter((t) => Date.now() - t < WITHIN), Date.now()];
+    console.warn("The page asks again:", error.message.split("\n")[0]);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ error: null, waiting: false }), WAIT);
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  render() {
+    if (this.state.waiting) return this.props.waiting;
+    if (this.state.error) throw this.state.error; // on to the no-access page or the error page
+    return this.props.children;
+  }
+}

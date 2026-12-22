@@ -26,6 +26,7 @@ export const BUSINESS_TABLES = [
   "downloads", // Dec 14 (step 9): who downloaded what
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
   "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
+  "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

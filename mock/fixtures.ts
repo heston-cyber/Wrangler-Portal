@@ -1,6 +1,6 @@
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
-import { homesQuery, notesMutation, notesQuery } from "./notesFixtures";
+import { homesQuery, meetingsMutation, meetingsQuery, notesMutation, notesQuery } from "./notesFixtures";
 import { mediaUrl } from "../src/config";
 import { builderMutation, builderQuery } from "./builderFixtures";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -271,6 +271,7 @@ export const store = {
   query(name: string, args: any): any {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
+    if (name.startsWith("meetings:")) return meetingsQuery(name, args);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
       case "users:me": return new URLSearchParams(location.search).has("asclient")
@@ -375,6 +376,7 @@ export const store = {
   async mutation(name: string, args: any): Promise<any> {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
+    if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
     if (name === "notes:create" && args.share) {
       const sh = demoShare(args.share.token)!;
       const id = "n" + Date.now();
