@@ -76,7 +76,7 @@ export async function place(ctx: MutationCtx, a: { account: Doc<"moneyAccounts">
   const pairs = surePairs([...add.map((i) => ({ ...rows[i], id: String(i), plain: !twins.has(i) && !copy(rows[i]) && plainlyPaid(rows[i], account.kind, ruled.get(i)?.category ?? null) })), ...others], find);
 
   // Nor is it sure when a bank line that's here already, on any account, fits the payment and names the same person.
-  const waiting = near.filter((e) => e.importKey && !e.gone && !e.pair && amounts.has(e.cents)), fits = (e: Entry, key: string) => find({ day: e.bankDay ?? e.day, cents: e.cents, text: "" }).some((m) => m.exact && m.keys[0] === key);
+  const waiting = near.filter((e) => e.importKey && !e.gone && !e.pair && amounts.has(e.cents)), fits = (e: Entry, key: string) => find({ day: e.bankDay ?? e.day, cents: e.cents, text: "" }, new Set(e.apart)).some((m) => m.exact && m.keys[0] === key);
   for (const [i, key] of pairs) { const name = await nameOn(ctx, live.get(key)!); if (!shareWord(name, rows[+i].text) || waiting.some((e) => fits(e, key) && shareWord(name, e.bankText ?? e.payee))) pairs.delete(i); }
 
   let sorted = 0;
@@ -105,8 +105,7 @@ export const bringIn = mutation({
     const w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS)), ours = new Set(going ? near.filter((e) => e.importId === going._id).map((e) => e._id as string) : []);
     // A typed line an earlier step already asked about isn't asked about again.
     const asked = new Set(near.filter((e) => ours.has(e._id)).map((e) => e.twin as string | undefined));
-    const plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to), account._id));
-    plan.ask = plan.ask.filter((x) => !asked.has(x.id));
+    const plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to), account._id).map((h) => ({ ...h, asked: asked.has(h.id) })));
     const days = rows.map((r) => r.day).sort(), by = me.name?.trim() || me.email, skipped = plan.had.filter((h) => !ours.has(h.id)).length;
     if (!plan.add.length && !plan.fill.length) {
       if (going && skipped) await ctx.db.patch(going._id, { skipped: going.skipped + skipped });
