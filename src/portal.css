@@ -1877,7 +1877,7 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .inv-legal { margin: 0; color: var(--text-secondary); font-size: var(--fs-text-small); line-height: 1.5; }
 .inv-test { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-warning); font-size: var(--fs-text-small); }
 /* the invoice link opened without a portal account: the business's logo, then the page */
-.inv-public { position: relative; min-height: 100vh; background: var(--surface-page, #030104); }
+.inv-public { position: relative; min-height: 100vh; background: var(--surface-base); }
 .inv-public > .wp-page, .inv-public-top { position: relative; z-index: 1; }
 .inv-public-top { display: flex; align-items: center; padding: 28px max(16px, calc((100vw - 1180px) / 2)) 0; }
 .inv-public-top img { height: 30px; width: auto; display: block; }
@@ -4753,4 +4753,4 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .wp-invitetext { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
 .wp-inviteacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .wp-placeask { display: grid; gap: 14px; }
-.wp-moved { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface-page, #030104); }
+.wp-moved { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface-base); }

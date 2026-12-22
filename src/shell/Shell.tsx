@@ -571,7 +571,7 @@ function LastOpened({ recent, path }: { recent: Recent[]; path: string }) {
 
 // Dec 5 (D237): Recent, the last three menu pages you opened. Kept in this browser (nothing is sent anywhere).
 type RecentPage = { to: string; label: string };
-function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
+export function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
   const read = (): RecentPage[] => { try { const v = JSON.parse(localStorage.getItem(placeKey("wp.recent")) ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.to === "string" && typeof x.label === "string").slice(0, 3) : []; } catch { return []; } };
   const [list, setList] = useState<RecentPage[]>(read);
   useEffect(() => {
@@ -590,7 +590,7 @@ function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] 
       return next;
     });
   }, [path, items, on]);
-  return list;
+  return on ? list : []; // MT3: a client's or vendor's menu has no Recent, so another business's never shows there (a link page is one)
 }
 
 function Logo({ src, name }: { src: string; name: string }) {
