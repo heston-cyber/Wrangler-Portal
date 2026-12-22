@@ -17,6 +17,7 @@ import { RenameVideo } from "./RenameVideo";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
 import { errText } from "../../lib/errText";
+import { usePerms } from "../../lib/teamAccess";
 
 export async function copyText(text: string, show: (m: string) => void, what = "Copied") {
   try { await navigator.clipboard.writeText(text); show(what); }
@@ -237,6 +238,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
   const [projectId, setProjectId] = useState<string>(initialProject ?? "");
   const [newName, setNewName] = useState("");
   const [job, setJob] = useState("");
+  const mayFile = usePerms().perms.clients; // a project goes under a client only with the Clients switch
   const [client, setClient] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -256,7 +258,7 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
     try {
       const st = REGISTER_ON ? { shortTitle } : {}; // paused: the backend makes one quietly from the title
       const r = await create(isNew
-        ? { title, ...st, projectName: newName, jobNumber: job || undefined, client: client.trim() || undefined }
+        ? { title, ...st, projectName: newName, jobNumber: job || undefined, client: (mayFile && client.trim()) || undefined }
         : { title, ...st, projectId: chosen as Id<"projects"> });
       setMade({ videoId: r.videoId, numberText: r.numberText, fileName: r.fileName, project: r.projectFolder || r.project, client: r.client, title: title.trim(), renderInto: r.renderInto.replace(/^Dropbox › /, ""), foldersMade: r.foldersMade });
     } catch (err) {
@@ -344,11 +346,11 @@ export function NewVideo({ onClose, show, projectId: initialProject }: { onClose
               <label className="field"><span className="label">Project name</span><input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Floor Trader Backrooms" /></label>
               <label className="field"><span className="label">Job number</span><input className="input" value={job} onChange={(e) => setJob(e.target.value)} placeholder="26127" /></label>
             </div>
-            <label className="field">
+            {mayFile && <label className="field">
               <span className="label">Client (optional)</span>
               <input className="input" value={client} onChange={(e) => setClient(e.target.value)} placeholder="Floor Trader" list="wr-reg-clients" />
               <datalist id="wr-reg-clients">{clientNames.map((c) => <option key={c} value={c} />)}</datalist>
-            </label>
+            </label>}
           </>
         )}
         {error && <p className="error" role="alert">{error}</p>}
