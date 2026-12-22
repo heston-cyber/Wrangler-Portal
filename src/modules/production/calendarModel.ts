@@ -61,7 +61,7 @@ export const nowLocal = () => {
 export type Layer = "shoots" | "dates";
 export type Item = {
   key: string;
-  kind: "shoot" | "date" | "event" | "task" | "project"; // task: D248 step 8 (opens the task; never on Google). project: R2 (a bar, opens the project)
+  kind: "shoot" | "date" | "event" | "task" | "project" | "post"; // post: a social post (MK3; opens in Marketing › Planner). task: D248 step 8 (opens the task; never on Google). project: R2 (a bar, opens the project)
   title: string;
   date: string; endDate: string;
   start: string | null; end: string | null;   // null: all day
@@ -75,7 +75,7 @@ export type Item = {
   unanswered?: boolean;                       // C-123: an invite not answered yet (a dashed outline)
   hasEnd?: boolean;                           // a shoot with a wrap time (without one, its end is call + 2 hours)
   marks?: Array<{ label: string; date: string }>; // a project bar's key dates
-  ref: { eventId?: string; shootId?: string; projectId?: string; label?: string; taskId?: string };
+  ref: { eventId?: string; shootId?: string; projectId?: string; label?: string; taskId?: string; postId?: string };
 };
 
 /** Does dropping it somewhere else ask first? Only when it has guests Google could email. */

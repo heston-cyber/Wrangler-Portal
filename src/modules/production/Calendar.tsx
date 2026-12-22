@@ -21,6 +21,10 @@ import { navigate, useLocation } from "../../lib/router";
 import { returnApp } from "../../lib/desktop";
 import { googleInApp } from "../../lib/inApp";
 import { errText } from "../docs/pages/common";
+import { usePerms } from "../../lib/teamAccess";
+import { PLATFORM_NAMES } from "../../../convex/lib/posts";
+import { spot, toneOf } from "../marketing/calendar/model";
+import type { Row as PostRow } from "../marketing/planner/parts";
 import { ShootDialog } from "../projects/Shoots";
 import { CalPanel, DeskMonth, DeskWeek } from "./DeskCalendar";
 import {
@@ -29,7 +33,6 @@ import {
 } from "./calendarModel";
 export { colorVar } from "./calendarModel"; // Marketing's calendar takes it from here
 import { DateInput, TimeInput } from "../../ui/pickers";
-import { usePerms } from "../../lib/teamAccess";
 
 export type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 // M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
@@ -39,7 +42,7 @@ const SPAN: Partial<Record<View, number>> = { week: 7, "3day": 3, "2day": 2, "1d
 const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];
 const isView = (v: unknown): v is View => VIEWS.includes(v as View);
 export type Span = { date: string; endDate: string; start?: string; end?: string };
-export type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean };
+export type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean; social?: boolean }; // social: Marketing's posts (MK3), off until turned on
 // R2: a project's bar takes its stage's colour (the same tones as the stage chips on Projects).
 const STAGE_TONE: Record<string, string> = { discovery: "gray", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
 const STAGE_NAME = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -61,7 +64,7 @@ function ago(t: number | null | undefined) {
 const at = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const spanText = (s: { date: string; endDate: string; start?: string | null; end?: string | null }) =>
   `${dayShort(s.date)}${s.endDate !== s.date ? ` – ${dayShort(s.endDate)}` : ""}${s.start ? ` · ${clock(s.start)}${s.end ? ` – ${clock(s.end)}` : ""}` : ""}`;
-const timeText = (x: Item) => (x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
+const timeText = (x: Item) => (x.kind === "post" ? (x.start ? clock(x.start) : "No time yet") : x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
 
 /** Everything on the calendar, as one list. */
 export function toItems(d: Data, layers: Layers): Item[] {
@@ -91,6 +94,13 @@ export function toItems(d: Data, layers: Layers): Item[] {
       source: cal?.name ?? "Google", guests: e.guests, canDrag: !e.readOnly, unanswered: e.unanswered, ref: { eventId: e._id, projectId: e.projectId ?? undefined } });
   }
   return out.sort(sortItems);
+}
+
+/** MK3: a social post on this calendar, in its status's colour. Marketing › Calendar is where it's moved. */
+function postItem(p: PostRow): Item {
+  const { day, time } = spot(p);
+  return { key: `m:${p._id}`, kind: "post", title: p.title || "Untitled post", date: day!, endDate: day!, start: time, end: time ? toHHMM(toMin(time) + 45) : null, color: `p-${toneOf(p)}`,
+    where: p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", ") || null, source: "Marketing", guests: [], canDrag: false, ref: { postId: p._id } };
 }
 
 // ---------- the page ----------
@@ -127,7 +137,9 @@ export default function CalendarPage() {
   const kept = useRef<Data | undefined>(undefined);
   if (live) kept.current = live;
   const d = live ?? (narrow ? undefined : kept.current);
-  const items = useMemo(() => (d ? toItems(d, layers) : []), [d, layers]);
+  const { perms } = usePerms();
+  const social = useQuery(api.posts.range, perms.marketing && layers.social ? { from, to } : "skip"); // MK3: Marketing's posts, for people who may see them
+  const items = useMemo(() => (d ? [...toItems(d, layers), ...(social && layers.social ? social.posts.map(postItem) : [])].sort(sortItems) : []), [d, layers, social]);
   const [open, setOpen] = useState<{ item: Item } | null>(null); // phones: an event opened
   const [form, setForm] = useState<{ edit?: Item; init?: Init; n?: number } | null>(null); // phones: the form page
   const [side, setSide] = useState<Side>(null);
@@ -183,6 +195,7 @@ export default function CalendarPage() {
   const [manage, setManage] = useState(false);
   const openItem = (item: Item) => {
     if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; }
+    if (item.kind === "post") { navigate(`/marketing/planner/${item.ref.postId}`); return; }
     if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; }
     if (narrow) setOpen({ item }); else void goSide({ kind: "event", item });
   };
@@ -241,7 +254,7 @@ export default function CalendarPage() {
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className={`wp-page cdk${panelOn ? " p-on" : ""}${side ? " s-on" : ""}${small ? " small" : ""}`}>
         {small && (panelOn || side) && <div className="cdk-shade" onClick={() => { setOver(false); if (side) void goSide(null); }} aria-hidden />}
-        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={view === "month" ? null : { from, to }} layers={layers} setLayers={setLayers} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && <SyncLine d={d} />} />}
+        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={view === "month" ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && <SyncLine d={d} />} />}
         <section className="cdk-main" aria-label="Calendar">
           <header className="cdk-bar">
             {!panelOn && <IconButton icon="panel-right" label="Show the calendar panel" className="sm flip" onClick={() => setPanel(true)} />}
@@ -411,9 +424,9 @@ function AgendaRows({ items, onOpen, empty }: { items: Item[]; onOpen: (x: Item,
   if (!items.length) return <p className="secondary cal-empty">{empty ?? "Nothing on."}</p>;
   return <>{items.map((x) => (
     <button key={x.key} type="button" {...holdAttrs(x)} className="cal-arow" onClick={(e) => onOpen(x, e.currentTarget)}>
-      <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : x.kind === "project" ? "folder" : "calendar"} size={20} />
+      <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : x.kind === "project" ? "folder" : x.kind === "post" ? "send" : "calendar"} size={20} />
       <span className="t"><b>{x.title}</b>
-        <small>{x.kind === "project" ? [x.where, `${dayShort(x.date)} – ${dayShort(x.endDate)}`, (x.marks ?? []).map((m) => m.label).join(", ")].filter(Boolean).join(" · ") : [x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : "Portal"].filter(Boolean).join(" · ")}</small></span>
+        <small>{x.kind === "project" ? [x.where, `${dayShort(x.date)} – ${dayShort(x.endDate)}`, (x.marks ?? []).map((m) => m.label).join(", ")].filter(Boolean).join(" · ") : [x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : x.kind === "post" ? "Marketing" : "Portal"].filter(Boolean).join(" · ")}</small></span>
       <Icon name="chevron-right" size={16} />
     </button>
   ))}</>;

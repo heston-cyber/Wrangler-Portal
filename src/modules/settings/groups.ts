@@ -4,7 +4,7 @@
 import type { IconName } from "../../ui/Icon";
 import { REGISTER_ON } from "../../../convex/lib/register";
 
-export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
+export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "social" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
 export type GroupKey = "you" | "connections" | "business" | "how" | "records";
 export type Section = { key: SectionKey; label: string; icon: IconName; group: GroupKey; /** reached from this page instead of the menu */ under?: SectionKey };
 
@@ -27,6 +27,7 @@ export const SECTIONS: Section[] = [
   { key: "payments", label: "Payments", icon: "invoice", group: "connections", under: "integrations" },
   { key: "calendar", label: "Calendar", icon: "calendar", group: "connections", under: "integrations" }, // Phase 4 (741:1953); Zoom is here too
   { key: "dropbox", label: "Dropbox drop folder", icon: "folder", group: "connections", under: "integrations" },
+  { key: "social", label: "Social posting", icon: "send", group: "connections", under: "integrations" }, // MK4 (Dec 22): Instagram, YouTube and TikTok
   { key: "sheet", label: "Google Sheet copy", icon: "document", group: "connections", under: "integrations" },
   { key: "connectors", label: "Claude connectors", icon: "globe", group: "connections" },
 

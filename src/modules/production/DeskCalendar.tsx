@@ -305,8 +305,8 @@ function ZoneMenu({ zone, day, prefs }: { zone: string | null; day: string; pref
 
 // ---------- the panel on the left (C-121) ----------
 
-export function CalPanel({ d, anchor, shown, today, layers, setLayers, onPick, onFold, foot }: {
-  d: Data | undefined; anchor: string; shown: { from: string; to: string } | null; today: string; layers: Layers; setLayers: (l: Layers) => void; onPick: (day: string) => void; onFold: () => void; foot?: React.ReactNode;
+export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, onPick, onFold, foot }: {
+  d: Data | undefined; anchor: string; shown: { from: string; to: string } | null; today: string; layers: Layers; setLayers: (l: Layers) => void; social?: boolean; onPick: (day: string) => void; onFold: () => void; foot?: React.ReactNode;
 }) {
   const setShown = useMutation(api.calendarSync.setShown);
   const setExtra = useMutation(api.calendarAccounts.setCalendar);
@@ -318,13 +318,13 @@ export function CalPanel({ d, anchor, shown, today, layers, setLayers, onPick, o
   const all = d ? [...d.conn.calendars, ...d.extra.flatMap((a) => a.calendars)] : [];
   const def = typeof cal.calendar === "string" && all.some((c) => c.id === cal.calendar) ? cal.calendar : d?.conn.picked ?? null;
   const off = d?.conn.state !== "ok";
-  const layer = (k: keyof Layers, name: string, color: string) => <CalRow key={k} name={name} color={color} ring={k === "tasks"} on={layers[k]} onChange={(on) => setLayers({ ...layers, [k]: on })} />;
+  const layer = (k: keyof Layers, name: string, color: string) => <CalRow key={k} name={name} color={color} ring={k === "tasks"} on={!!layers[k]} onChange={(on) => setLayers({ ...layers, [k]: on })} />;
   return (
     <aside className="cdk-panel" aria-label="Calendars">
       <PanelMonth anchor={anchor} shown={shown} today={today} onPick={onPick} onFold={onFold} />
       {canOpen("/settings/calls", perms, team, role) && <a className="cdp-link" {...linkProps("/settings/calls")}><Icon name="link" size={16} /><span>Scheduling</span></a>}
       <div className="cdp-group"><h3>WP</h3>
-        {layer("shoots", "Shoots", "var(--cal-shoot)")}{layer("dates", "Edit dates", "var(--cal-date)")}{layer("projects", "Projects", "var(--tag-orange-fg)")}{layer("tasks", "Tasks", "var(--border-heavy)")}
+        {layer("shoots", "Shoots", "var(--cal-shoot)")}{layer("dates", "Edit dates", "var(--cal-date)")}{layer("projects", "Projects", "var(--tag-orange-fg)")}{layer("tasks", "Tasks", "var(--border-heavy)")}{social && layer("social", "Social posts", "var(--tag-blue-fg)")}
       </div>
       {!!d?.conn.calendars.length && <div className="cdp-group"><h3 title={d.conn.email ?? undefined}>{d.conn.email ?? "Google Calendar"}</h3>
         {d.conn.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={off} onChange={(on) => void run(() => setShown({ calendarId: c.id, on }))} />)}
