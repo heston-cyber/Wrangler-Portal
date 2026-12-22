@@ -179,6 +179,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
+  "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications
   "bell.unread": { pages: ["owner"], args: () => ({}) },
@@ -247,6 +249,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // 5n Delivery
   "delivery.list": { pages: ["owner"], args: () => ({}) },
   "delivery.get": { pages: ["owner"], args: () => "skip" },
+  "delivery.cuts": { pages: ["owner"], args: () => "skip" }, // VideoPage skips it unless the owner's side is looking
+  "deliveryLinks.list": { pages: ["owner"], args: () => "skip" }, "deliveryLinks.allComments": { pages: ["owner"], args: () => "skip" },
+  "deliveryLinks.comments": { pages: ["owner"], args: () => "skip" }, // only on a link with comments on, for one open file (deliveryPage.test.ts)
   "delivery.settings": { pages: ["owner"], args: () => ({}) },
   "delivery.forClient": { pages: ["client"], args: () => ({}) },
   "delivery.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /dl/<token>
@@ -266,6 +271,19 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
+  "budget.setup": { pages: ["owner"], args: () => ({}) },
+  "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
+  "budget.overview": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }) },
+  "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
+  "budget.entry": { pages: ["owner"], args: () => "skip" },
+  "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
+  "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
+  "budgetImport.rules": { pages: ["owner"], args: () => ({}) },
+  "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
+  "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
+  "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
   // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
   "meetings.list": { pages: ["owner"], args: () => ({}) },
   "meetings.search": { pages: ["owner"], args: () => "skip" },

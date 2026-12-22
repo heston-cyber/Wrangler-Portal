@@ -2,7 +2,7 @@
 // The wording is today's, with "Wrangler Review" now "WranglerPortal" and the business's own name where it was
 // Wrangler's. Senders: review@ for Review and sign-in, contracts@ for Sign, updates@ for notes (Heston, Oct 29).
 import { type Block, type MailBrand, clientFooter, fromLine, renderMail } from "./mail";
-import { SITE, SITE_HOST } from "./site";
+import { PRODUCT_SITE, SITE, SITE_HOST } from "./site";
 import { dateRange } from "./bookings";
 
 /** `link` is the mail's own button (its first one): where it sends the reader. The owner's bell opens there too
@@ -1006,6 +1006,22 @@ export function businessInviteMail(b: MailBrand, d: { business: string; note: st
     { t: "p", text: `The first time, you'll create your account: a password, then a six-digit code we send once to confirm your email. The link works until ${d.until}.` },
     { t: "button", label: "Set up my business", href: d.link }, { t: "link", href: d.link },
   ], [{ t: "small", text: "— Heston Hill, WranglerPortal" }, { t: "small", text: `WranglerPortal, run by Hill Creative LLC${b.privacyUrl ? ` · Privacy policy: ${b.privacyUrl}` : ""}` }], `Free while WranglerPortal is in beta. The link works until ${d.until}.`);
+}
+
+// ---------- WP for Mac (Dec 22, Figma DL1 "Email · Your WP for Mac invite"), from WranglerPortal ----------
+/** `kind`: "invite" is the platform admin's (`business` when it also sets up a new business); "link" is what someone who
+ *  opened the page on a phone sends to themselves. */
+export function macDownloadMail(b: MailBrand, d: { kind: "invite" | "link"; name: string | null; have: boolean; business: string | null; note: string | null; link: string; until: string | null }): Mail {
+  const invite = d.kind === "invite";
+  return mk(b, "review", invite ? "Heston Hill invited you to WP for Mac" : "Your link to WP for Mac", [
+    hello(d.name),
+    { t: "p", text: invite ? "Heston Hill invited you to use WP on your Mac. Your projects get their own window, with alerts and downloads saved straight to your computer." : "Here's the link to download WP for Mac. Open it on the Mac you'll use WP on." },
+    ...(d.note ? [{ t: "p" as const, text: `“${d.note}”` }] : []),
+    ...(d.business ? [{ t: "p" as const, text: `The invite also sets up WP for ${d.business}. Free while in beta. Before paid plans start, you choose a plan or export your data.` }] : []),
+    ...(invite ? [{ t: "p" as const, text: d.have ? "Sign in with the account you already have, then download it." : "The first time, you'll create your account: a password, then a six-digit code we send once to confirm your email." }] : []),
+    { t: "button", label: "Get WP for Mac", href: d.link }, { t: "link", href: d.link },
+    { t: "p", text: `Open this on your Mac.${invite ? ` The link is for this email address only${d.until ? ` and works until ${d.until}` : ""}.` : ""}`, tone: "muted" },
+  ], [{ t: "small", text: `WranglerPortal, run by Hill Creative LLC · Privacy policy: ${PRODUCT_SITE()}/privacy/` }], invite ? "Your projects in their own window on your Mac." : "Open it on your Mac.");
 }
 
 // ---------- 46: team invite (Phase 5e, frame 816:12391) ----------

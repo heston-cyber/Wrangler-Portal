@@ -208,6 +208,16 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "delivery.downloaded": { assetId: ids.deliveryAssetId }, "downloads.forVideo": { videoId: ids.videoId }, "downloads.forProject": { projectId: ids.projectId },
     "delivery.assetUrl": { assetId: ids.deliveryAssetId }, "delivery.forClient": {}, "delivery.clientAnswer": { deliveryId: ids.deliveryId, keep: false }, "delivery.makeLink": { deliveryId: ids.deliveryId, downloads: true },
     "delivery.setLink": { linkId: ids.deliveryLinkId, on: true }, "delivery.shared": { token: "nope-nope-nope-nope" },
+    // C-095 to C-099 (Dec 22): moving files, the page's look, the business's own links, comments through them, uploads and pictures
+    "delivery.cuts": { videoIds: [ids.videoId] },
+    "delivery.addClient": { clientId: ids.clientRecId }, "delivery.dropClient": { clientId: ids.clientRecId }, "delivery.addProject": { name: "X", clientId: ids.clientRecId },
+    "delivery.moveAssets": { assetIds: [ids.deliveryAssetId], to: ids.deliveryItemId }, "delivery.setLook": { deliveryId: ids.deliveryId, title: "Launch" },
+    "deliveryLinks.list": { deliveryId: ids.deliveryId }, "deliveryLinks.create": { deliveryId: ids.deliveryId }, "deliveryLinks.update": { linkId: ids.deliveryPageLinkId, downloads: false }, "deliveryLinks.remove": { linkId: ids.deliveryPageLinkId },
+    "deliveryLinks.allComments": { deliveryId: ids.deliveryId }, "deliveryLinks.reply": { linkId: ids.deliveryPageLinkId, assetId: ids.deliveryAssetId, text: "Thanks" }, "deliveryLinks.removeComment": { commentId: ids.deliveryCommentId },
+    "deliveryLinks.unlock": { token: "nope-nope-nope-nope", passcode: "x" }, "deliveryLinks.opened": { token: "nope-nope-nope-nope" }, "deliveryLinks.comments": { token: "nope-nope-nope-nope", assetId: ids.deliveryAssetId },
+    "deliveryLinks.comment": { token: "nope-nope-nope-nope", assetId: ids.deliveryAssetId, name: "N", text: "x" },
+    "deliveryMedia.start": { itemId: ids.deliveryItemId, name: "a.jpg", size: 10 }, "deliveryMedia.finishDirect": { uploadId: ids.deliveryUploadId }, "deliveryMedia.finishPortal": { uploadId: ids.deliveryUploadId, storageId: ids.storageId },
+    "deliveryMedia.pictureUrl": { deliveryId: ids.deliveryId }, "deliveryMedia.setPicture": { deliveryId: ids.deliveryId, storageId: ids.storageId, as: "cover" },
     // 5m Work
     "work.mine": {}, "work.all": {}, "work.forProject": { projectId: ids.projectId }, "work.get": { taskId: ids.taskId }, "work.people": { taskId: ids.taskId },
     "work.create": { title: "T" }, "work.update": { taskId: ids.taskId, title: "Call the venue" }, "work.done": { taskId: ids.taskId, done: false }, "work.place": { taskId: ids.taskId, status: "doing" },
@@ -225,6 +235,15 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "workNotes.create": { title: "N" }, "workNotes.save": { noteId: ids.workNoteId, rev: 1, title: "Lighting", body: "{\"type\":\"doc\",\"content\":[]}" }, "workNotes.update": { noteId: ids.workNoteId, pinned: true },
     "workNotes.makeTask": { noteId: ids.workNoteId, text: "Rent a dome" }, "workNotes.attachUrl": { noteId: ids.workNoteId }, "workNotes.attach": { noteId: ids.workNoteId, storageId: ids.storageId, name: "x.txt", inline: false },
     "workNotes.detach": { noteId: ids.workNoteId, fileId: "nope" }, "workNotes.remove": { noteId: "nope" },
+    // Budget (D241, Dec 22): a line on the project, its account, a rule, an import and a drive.
+    "budget.setup": {}, "budget.projectChoices": {}, "budget.overview": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.transactions": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.entry": { id: ids.moneyEntryId, tz: "America/Chicago" },
+    "budget.budgets": { month: "2026-03", tz: "America/Chicago" }, "budget.save": { id: ids.moneyEntryId, day: "2026-06-10", cents: -5999, payee: "Adobe" }, "budget.sort": { items: [{ id: ids.moneyEntryId, category: "software" }] }, "budget.remove": { id: "nope" },
+    "budget.pair": { id: ids.moneyEntryId, keys: ["inv:nope:x"], tz: "America/Chicago" }, "budget.unpair": { id: ids.moneyEntryId }, "budget.notSame": { id: ids.moneyEntryId, what: "payments", tz: "America/Chicago" }, "budget.merge": { id: ids.moneyEntryId }, "budget.attachUrl": { id: ids.moneyEntryId }, "budget.attach": { id: ids.moneyEntryId, storageId: ids.storageId, name: "r.pdf" }, "budget.detach": { id: ids.moneyEntryId, fileId: "nope" },
+    "budget.saveAccount": { id: ids.moneyAccountId, name: "Checking", kind: "checking" }, "budget.saveCategory": { key: "software", name: "Software" }, "budget.saveSettings": { setAsidePct: 25 }, "budget.saveBudget": { category: "software", month: "2026-06", cents: 10000 },
+    "budgetImport.preview": { accountId: ids.moneyAccountId, rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }] }, "budgetImport.bringIn": { accountId: ids.moneyAccountId, fileName: "june.csv", rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }], tz: "America/Chicago" },
+    "budgetImport.imports": {}, "budgetImport.undo": { id: "nope" }, "budgetImport.rules": {}, "budgetImport.saveRule": { id: ids.moneyRuleId, match: "adobe", category: "software", tz: "America/Chicago" }, "budgetImport.removeRule": { id: "nope" },
+    "budgetTax.taxes": { year: 2026, tz: "America/Chicago" }, "budgetTax.saveTrip": { id: ids.moneyTripId, day: "2026-06-12", miles: 12, purpose: "Scout" }, "budgetTax.removeTrip": { id: "nope" }, "budgetTax.forAccountant": { year: 2026, tz: "America/Chicago" }, "budgetTax.logExport": { year: 2026 },
+    "budgetTax.recurring": { tz: "America/Chicago" }, "budgetTax.setBill": { key: "nobody", bill: true },
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
     "meetings.forEvent": { eventId: ids.calendarEventId }, "meetings.startFrom": { eventId: ids.calendarEventId }, "meetings.addEvent": { meetingId: ids.meetingId, calendar: { invite: false } },
@@ -275,6 +294,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
     "platform.resend": { inviteId: "nope" }, "platform.revoke": { inviteId: "nope" }, "platform.otherInvites": { email: "sam@northline.example" }, // Q4 (Nov 18): admin only
+    // WP for Mac's download (Dec 22): the person's own answer, and the list, which is the platform admin's only (macDownload.test.ts)
+    "macDownload.state": {}, "macDownload.invited": { token: "0".repeat(64) }, "macDownload.newest": {}, "macDownload.start": {}, "macDownload.emailMe": {},
+    "macDownload.people": {}, "macDownload.lookup": { email: "sam@northline.example" }, "macDownload.setMode": { mode: "accounts" }, "macDownload.resend": { id: "nope" }, "macDownload.remove": { id: "nope" },
+    "macDownload.invite": { email: "sam@northline.example", business: "Northline Creative" },
     "siteWatch.report": {}, "siteWatch.run": { id: "nope" }, "siteWatch.summary": {}, "siteWatch.markDone": { id: "nope" },
     "siteWatch.finding": { id: "nope" }, "siteWatch.setPaused": { paused: true }, // Phase 5c screens (Nov 4)
     "testimonials.list": {}, "testimonials.markRead": { testimonialId: ids.testimonialId }, "testimonials.saveAgain": { testimonialId: ids.testimonialId },
@@ -431,6 +454,10 @@ export async function setup() {
     const deliveryItemId = await ctx.db.insert("deliveryItems", { deliveryId, kind: "videos", title: "Video", order: 0, published: false, createdAt: 0 });
     const deliveryAssetId = await ctx.db.insert("deliveryAssets", { deliveryId, itemId: deliveryItemId, name: "Final.mp4", source: "dropbox", dropboxPath: "/x/final.mp4", order: 1, published: false, createdAt: 0 });
     const deliveryLinkId = await ctx.db.insert("deliveryLinks", { deliveryId, token: "matrixdeliverylink012345", downloads: true, on: true, by: "client@example.com", createdAt: 0 });
+    // C-097 (Dec 22): the business's own link with a comment, and an upload on its way.
+    const deliveryPageLinkId = await ctx.db.insert("deliveryLinks", { deliveryId, token: "matrixdeliverypage012345", downloads: true, comments: true, on: true, by: "business", createdAt: 0 });
+    const deliveryCommentId = await ctx.db.insert("deliveryComments", { deliveryId, linkId: deliveryPageLinkId, assetId: deliveryAssetId, side: "guest", name: "Pat", text: "Nice", at: 0 });
+    const deliveryUploadId = await ctx.db.insert("deliveryUploads", { deliveryId, itemId: deliveryItemId, name: "b.jpg", size: 1, path: "", mode: "portal", offset: 0, status: "uploading", expiresAt: Date.now() + 86_400_000, createdAt: 0 });
     const taskId = await ctx.db.insert("tasks", { title: "Call the venue", status: "todo", priority: "normal", projectId, audience: "team", order: 1, createdAt: 0, updatedAt: 0 });
     const taskCommentId = await ctx.db.insert("taskComments", { taskId, by: { email: "crew@studio.example" }, text: "Booked.", createdAt: 0 });
     const todoListId = await ctx.db.insert("todoLists", { name: "Packing", items: [{ id: "i1", text: "Tape", done: false }], projectId, createdAt: 0, updatedAt: 0 });
@@ -438,6 +465,15 @@ export async function setup() {
     // WP Notes (M1): a team note on the project, by the owner.
     const workNoteId = await ctx.db.insert("workNotes", { authorId: owner, authorName: "Heston", title: "Lighting", snippet: "Lighting plan", private: false, projectId, clientId: clientRecId, rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("workNoteBodies", { noteId: workNoteId, authorId: owner, private: false, body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", text: "Lighting plan" });
+    // Budget (D241): one of each of its records.
+    const moneyAccountId = await ctx.db.insert("moneyAccounts", { name: "Checking", kind: "checking", last4: "4321", createdAt: 0 });
+    const moneyImportId = await ctx.db.insert("moneyImports", { accountId: moneyAccountId, fileName: "may.csv", from: "2026-05-01", to: "2026-05-31", added: 1, filled: 0, skipped: 0, createdBy: "Heston", createdAt: 0 });
+    const moneyEntryId = await ctx.db.insert("moneyEntries", { accountId: moneyAccountId, day: "2026-06-10", cents: -5999, payee: "Adobe", category: "software", projectId, tagged: "yes", source: "hand", createdBy: "Heston", createdAt: 0, updatedAt: 0 });
+    const moneyRuleId = await ctx.db.insert("moneyRules", { match: "adobe", category: "software", createdAt: 0 });
+    const moneyTripId = await ctx.db.insert("moneyTrips", { day: "2026-06-12", miles10: 120, purpose: "Scout", projectId, createdBy: "Heston", createdAt: 0 });
+    await ctx.db.insert("moneyCategories", { key: "meals", name: "Meals" });
+    await ctx.db.insert("moneyBudgets", { category: "meals", from: "2026-01", cents: 20000 });
+    await ctx.db.insert("moneySettings", { setAsidePct: 25 });
     // WP Meetings (M2): a team meeting on the project, by the owner.
     const meetingId = await ctx.db.insert("meetings", { authorId: owner, authorName: "Heston", title: "Kickoff", snippet: "Kickoff plan", private: false, date: "2030-01-02", endDate: "2030-01-02", start: "09:00", end: "10:00", people: [{ name: "Gail", email: "g@x.example" }], projectId, clientId: clientRecId, rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("meetingBodies", { meetingId, authorId: owner, private: false, body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", text: "Kickoff plan" });
@@ -512,7 +548,7 @@ export async function setup() {
     // Phase 5e step 6: an export ready to download, and a finished deletion whose safety-net export the admins keep
     const dataExportId = await ctx.db.insert("dataExports", { businessId: teamBiz, status: "ready", requestedAt: 0, requestedBy: owner, fileId: storageId, bytes: 1, readyAt: 0, expiresAt: Date.now() + 86_400_000 });
     const deletionId = await ctx.db.insert("businessDeletions", { businessId: teamBiz, name: "Gone Films", ownerEmail: "gone@x.example", requestedBy: "Gone", requestedAt: 0, deleteAt: 0, status: "done", finalExportId: storageId, finalBytes: 1, purgeAt: Date.now() + 86_400_000 });
-    return { channelId, vendorMemberId, workNoteId, meetingId, shotListId,shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
+    return { channelId, vendorMemberId, moneyAccountId, moneyImportId, moneyEntryId, moneyRuleId, moneyTripId, workNoteId, meetingId, shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, deliveryPageLinkId, deliveryCommentId, deliveryUploadId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
   });
   return { t, ids };
 }
