@@ -59,8 +59,8 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     expect((await t.run((ctx) => ctx.db.get(p as Id<"projects">)))!.businessId).toBe(b.biz);
   });
 
-  test("T3.2 in two businesses at once: from one of them, no function gives or changes anything of the other", async () => {
-    for (const inA of ["owner", "client", "vendor"] as const) for (const inB of ["owner", "client"] as const) {
+  test.each(["owner", "team", "client", "vendor"] as const)("T3.2 in two businesses at once, %s of the other one: from this one, no function gives or changes anything of it", async (inA) => {
+    for (const inB of ["owner", "team", "client", "vendor"] as const) {
       const { t, ids } = await setup();
       stubMail();
       const a = ids.businessId;
@@ -82,7 +82,9 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
         if (/^(switcher|accountDeletion|yourData)\./.test(f.key)) continue; // the switcher lists their businesses; deleting has its own tests
         let out: unknown;
         try { out = await call(me, f.ref, table[f.key], ""); } catch { continue; }
-        const json = JSON.stringify(out ?? null), hit = aIds.find((id) => json.includes(id));
+        // A vendor of both: the vendor side lists the businesses they work for, by name (the "Working for" list, since Phase 6).
+        const named = inA === "vendor" && inB === "vendor" && ["vendorPortal.businesses", "vendorOnboard.state"].includes(f.key);
+        const json = JSON.stringify(out ?? null), hit = aIds.find((id) => json.includes(id) && !(named && id === a));
         if (hit) leaks.push(`${inA} of A, on B as its ${inB}: ${f.key} returned A's ${hit}`);
         if (f.key === "users.switchSide") await me.mutation(api.switcher.go, { to: places[1] });
       }
