@@ -3,10 +3,10 @@
 // change (security.ts): inside the email's job, so only its hash is ever stored. 10 minutes, 5 tries, 10 codes a day.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
+import { mutation as rawMutation } from "./_generated/server";
 import { deliverOnce } from "./invoiceReminders";
 import { sixDigits } from "./lib/email";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, mutation, placeArg, query } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { secondStepMail } from "./lib/mails";
 import { bumpDay } from "./lib/rate";
@@ -26,9 +26,10 @@ export const state = query({
   },
 });
 
-/** Email the code. (rawMutation: it's about their login, so its email belongs to no business's log.) */
+/** Email the code. (rawMutation: it's about their login, so its email belongs to no business's log. The page sends its place
+ *  with every save; here it changes nothing.) */
 export const sendCode = rawMutation({
-  args: {},
+  args: placeArg,
   handler: async (ctx) => {
     const me = await stepLogin(ctx), r = await stepRow(ctx, me), now = Date.now();
     if (r?.sentAt && now - r.sentAt < GAP_MS) throw new ConvexError("A code is on its way. Give it half a minute, then ask again.");
@@ -41,7 +42,7 @@ export const sendCode = rawMutation({
   },
 });
 /** The email's job: stores the hash, if this is still the code that was asked for, and says where to send it. */
-export const setCode = rawInternalMutation({
+export const setCode = internalMutation({
   args: { rowId: v.id("secondSteps"), at: v.number(), codeHash: v.string() },
   handler: async (ctx, a) => {
     const r = await ctx.db.get(a.rowId);

@@ -2249,7 +2249,7 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     setAsidePct: v.optional(v.number()), car: v.optional(v.union(v.literal("miles"), v.literal("actual"))),
     notBills: v.optional(v.array(v.string())),   // payees the owner said aren't recurring bills
-    bankAgreed: v.optional(v.array(v.object({ at: v.number(), by: v.string(), userId: v.id("users"), version: v.string() }))), // each yes to lib/bankAgree.ts, newest last
+    bankAgreed: v.optional(v.array(v.object({ at: v.number(), by: v.string(), version: v.string() }))), // each yes to lib/bankAgree.ts, newest last
   }).index("by_business", ["businessId"]),
   // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
   // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
