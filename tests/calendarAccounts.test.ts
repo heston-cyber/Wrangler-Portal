@@ -922,3 +922,38 @@ describe("RC remove one calendar", () => {
     for (const icg of ["", "owner"]) { f.icg = icg as never; await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); expect((await list(w.heston)).removed.map((r: any) => r.id)).toEqual([ICG]); }
   });
 });
+
+describe("C-123 invites not answered yet, in added accounts", () => {
+  const ask = (who: string, stat: string) => `ORGANIZER:mailto:boss@other.example\r\nATTENDEE;PARTSTAT=${stat}:mailto:${who}\r\n`;
+  test("Apple: marked when this Apple ID hasn't answered, not when someone else hasn't", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    f.appleSet("e1", icsOf("e1", "School play", day(2), ask(APPLE_ID, "NEEDS-ACTION")));
+    f.appleSet("e2", icsOf("e2", "Dentist", day(3), ask("sam@rivera.example", "NEEDS-ACTION")));
+    await apple(w);
+    const marks = async () => Object.fromEntries((await range(w.heston)).events.map((e: any) => [e.title, e.unanswered]));
+    expect(await marks()).toEqual({ "School play": true, Dentist: false });
+    f.appleSet("e1", icsOf("e1", "School play", day(2), ask(APPLE_ID, "ACCEPTED")));
+    await pullAll(w);
+    expect(await marks()).toEqual({ "School play": false, Dentist: false });
+  });
+  test("a second Google account: marked, and an account read before this is read again once", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    f.google.second.set("s1", { id: "s1", cal: SECOND, summary: "Table read", status: "confirmed", updated: new Date().toISOString(), start: { dateTime: `${day(2)}T09:00:00-06:00` }, end: { dateTime: `${day(2)}T10:00:00-06:00` }, attendees: [{ email: SECOND, self: true, responseStatus: "needsAction" }] });
+    await secondGoogle(w);
+    const mark = async () => (await range(w.heston)).events.find((e: any) => e.title === "Table read").unanswered;
+    expect(await mark()).toBe(true);
+    await w.t.run(async (ctx) => {
+      for (const e of await ctx.db.query("calendarEvents").collect()) await ctx.db.patch(e._id, { unanswered: undefined });
+      for (const a of await ctx.db.query("calendarAccounts").collect()) await ctx.db.patch(a._id, { list: a.list.map(({ answers: _, ...x }: any) => x) });
+    });
+    const n = f.calls.length;
+    await pullAll(w);
+    const reads = f.calls.slice(n).filter((c) => c.url.includes(`/calendars/${encodeURIComponent(SECOND)}/events`));
+    expect(reads.map((c) => c.url.includes("syncToken="))).toEqual([false]);
+    expect(await mark()).toBe(true);
+  });
+});

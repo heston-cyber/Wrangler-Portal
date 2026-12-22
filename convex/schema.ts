@@ -1629,6 +1629,7 @@ export default defineSchema({
     list: v.optional(v.array(v.object({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(), primary: v.boolean(),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
+      answers: v.optional(v.boolean()),       // C-123 (Dec 22): read since the portal began noting unanswered invites (until then: read once more in full)
       removed: v.optional(v.boolean()),       // Dec 22: taken off WP's lists (nothing changes in Google). Always hidden; can be put back
       shownAt: v.optional(v.number()),        // Dec 22: when it was last shown or put back: a read begun before that doesn't count as up to date
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
@@ -1677,6 +1678,7 @@ export default defineSchema({
       ownName: v.optional(v.string()),        // the name the person gave it here (shown instead of Apple's or Google's)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
+      answers: v.optional(v.boolean()),       // C-123 (Dec 22): as the main account's
       removed: v.optional(v.boolean()),       // Dec 22: as the main account's
       shownAt: v.optional(v.number()),        // Dec 22: as the main account's
     })),
@@ -1706,6 +1708,7 @@ export default defineSchema({
     guests: v.array(v.object({ email: v.string(), name: v.optional(v.string()) })),
     recurring: v.optional(v.boolean()),       // one occurrence of a repeating event (edited as that occurrence only)
     readOnly: v.optional(v.boolean()),        // someone else's invite, or a calendar the account can only read
+    unanswered: v.optional(v.boolean()),      // C-123 (Dec 22): an invite this account hasn't answered yet (a dashed outline on the calendar)
     htmlLink: v.optional(v.string()),
     gUpdated: v.number(),                     // Google's `updated` for the version this row matches (echo check)
     pending: v.optional(v.union(v.literal("create"), v.literal("update"), v.literal("delete"))),
