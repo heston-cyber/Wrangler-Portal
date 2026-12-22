@@ -1000,6 +1000,7 @@ export default defineSchema({
     // Slack alerts and website leads on the platform's own keys, Stripe draft invoices from signed contracts, vendor
     // payouts, the starter contract and document details, and no "Powered by" line on its emails.
     protected: v.optional(v.boolean()),
+    bankLogins: v.optional(v.object({ limit: v.number(), used: v.number() })), // B4: real bank logins it may connect (none: 0). A login is used up for good, even when removed
     legacy: v.optional(v.object({ slack: v.optional(v.boolean()), leads: v.optional(v.boolean()), signStripe: v.optional(v.boolean()), payouts: v.optional(v.boolean()),
       starter: v.optional(v.boolean()), noPoweredBy: v.optional(v.boolean()) })),
     brandKit: v.optional(v.any()),           // Phase 3b (D71): Settings › Brand kit (convex/brandKit.ts)
@@ -2337,13 +2338,15 @@ export default defineSchema({
     apart: v.optional(v.array(v.string())),      // what a person said this line isn't: payments, other lines, "ledger"
     twin: v.optional(v.id("moneyEntries")),      // may be the same money as this other line: WP asks
     absorbed: v.optional(v.array(v.id("moneyEntries"))), // lines a person said were this one, kept out of sight; back if this one's import is undone
+    bankKey: v.optional(v.string()),             // the bank connection's own name for this line: "bnk:<moneyBanks id>:<Plaid's id>"
+    bankGone: v.optional(v.boolean()),           // gone because the bank took it back, not because a person did: back if the bank sends it again
     bankDay: v.optional(v.string()),             // a typed line the bank's filled in: the bank's day, which the next import knows it by
     wasLoose: v.optional(v.boolean()),           // a typed line on no account until the bank's filled it in (undoing the import puts that back)
     taxYear: v.optional(v.number()),             // an income tax payment: the year it's for
     gone: v.optional(v.boolean()),               // an imported line taken out: kept so the next import doesn't bring it back
     createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_business_day", ["businessId", "day"]).index("by_account", ["accountId", "day"]).index("by_import", ["importId"])
-    .index("by_project", ["projectId"]).index("by_tagged", ["tagged"]).index("by_business_tagged", ["businessId", "tagged"]).index("by_business_tax", ["businessId", "taxYear"]),
+    .index("by_project", ["projectId"]).index("by_tagged", ["tagged"]).index("by_business_tagged", ["businessId", "tagged"]).index("by_business_tax", ["businessId", "taxYear"]).index("by_business_bank", ["businessId", "bankKey"]),
   moneyCategories: defineTable({                 // a business's changes to the list: a built-in one's name, line or hiding, and its own
     businessId: v.optional(v.id("businesses")),
     key: v.string(), name: v.optional(v.string()), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))),
@@ -2362,7 +2365,23 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     accountId: v.id("moneyAccounts"), fileName: v.string(), from: v.string(), to: v.string(),
     added: v.number(), filled: v.number(), skipped: v.number(),
+    bankId: v.optional(v.id("moneyBanks")),      // everything a connected bank sent for this account, while it's connected
     createdBy: v.string(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  moneyBanks: defineTable({                      // B4: a bank connected through Plaid (budgetBank.ts)
+    businessId: v.optional(v.id("businesses")),
+    env: v.union(v.literal("sandbox"), v.literal("production")), // sandbox: Plaid's made-up banks
+    status: v.union(v.literal("linking"), v.literal("ok"), v.literal("login"), v.literal("gone")), // linking: the person is on Plaid's page
+    name: v.string(), institution: v.optional(v.string()),
+    linkToken: v.optional(v.string()), linkAt: v.optional(v.number()), claimedAt: v.optional(v.number()), // while on Plaid's page
+    itemId: v.optional(v.string()), sealed: v.optional(v.string()), // Plaid's access key, locked to this row (lib/secretBox.ts). No function returns it to a page
+    cursor: v.optional(v.string()),              // how far WP has read
+    accounts: v.array(v.object({ id: v.string(), name: v.string(), last4: v.optional(v.string()), accountId: v.id("moneyAccounts"), importId: v.id("moneyImports"), cents: v.optional(v.number()) })), // cents: the balance (a card's: what's owed)
+    waiting: v.optional(v.array(v.object({ id: v.string(), name: v.string(), kind: v.union(v.literal("checking"), v.literal("savings"), v.literal("card"), v.literal("other")), last4: v.optional(v.string()), cents: v.optional(v.number()) }))), // could be an account WP has: nothing is read until the owner says
+    foreign: v.optional(v.number()),             // lines left out because they aren't US dollars
+    history: v.optional(v.boolean()),            // the older transactions are all in
+    tz: v.string(), run: v.optional(v.string()), runAt: v.optional(v.number()), runFrom: v.optional(v.number()), lastSyncedAt: v.optional(v.number()), lastError: v.optional(v.string()),
+    createdBy: v.string(), createdAt: v.number(), connectedAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
   moneyTrips: defineTable({                      // business miles, in tenths of a mile
     businessId: v.optional(v.id("businesses")),

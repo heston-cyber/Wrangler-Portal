@@ -30,7 +30,7 @@ export const BUSINESS_TABLES = [
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
   "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
-  "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
+  "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyBanks", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [
