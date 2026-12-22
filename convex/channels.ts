@@ -1,6 +1,6 @@
 // Channels (Heston, Dec 20: "a simple messenger like slack with channels", for everyone, clients too; Figma page
 // "CH · Channels (Messages)" 1360:20522). Phase 1 (Dec 22): the records, who may open what, and the functions the pages
-// and the apps will use. Nothing here emails or alerts anyone yet, no page shows it yet, and today's Messages
+// and the apps use. Who hears about a message is in channelAlerts.ts (phase 3). Today's Messages
 // (messages.ts) works as before until Heston moves its conversations over. Leads keep their private-link chat there.
 //
 // Who may open a channel is worked out on every call by `opens`, and nowhere else:
@@ -29,10 +29,12 @@ import { coversProject, shareState } from "./lib/shareAccess";
 import { checkFiles, tidy } from "./messages";
 import { myProjects, portalPeople } from "./projects";
 import { asVendor } from "./vendorPortal";
+import { internal } from "./_generated/api";
+import { MAIL_AFTER, RING_AFTER, quiet } from "./channelAlerts";
 
 type Ctx = QueryCtx | MutationCtx;
-type Channel = Doc<"channels">;
-type Person = { m: Place; userId: Id<"users"> | null; name: string };
+export type Channel = Doc<"channels">;
+export type Person = { m: Place; userId: Id<"users"> | null; name: string };
 const PAGE = 40;
 const LISTED = 150; // of each kind in the list: the ones written in last
 const MAX_PEOPLE = 100;
@@ -65,12 +67,12 @@ async function memberIn(ctx: Ctx, me: Person, id: string): Promise<Person | null
   return m && live(m) && m.businessId === me.m.businessId ? await person(ctx, m) : null;
 }
 const live = (m: Place) => !m.revokedAt && (m.role !== "team" || isTeamRole(m.teamRole));
-const isStaff = (p: Person) => p.m.role === "owner" || p.m.role === "team";
+export const isStaff = (p: Person) => p.m.role === "owner" || p.m.role === "team";
 const permsOf = (p: Person) => (p.m.role === "team" && isTeamRole(p.m.teamRole) ? cleanPerms(p.m.teamRole, p.m.perms) : null);
 const can = (p: Person, perm: Perm) => p.m.role === "owner" || !!permsOf(p)?.[perm];
 /** The owner, or a team member who isn't held to assigned projects (not an Editor). */
 const seesAll = (p: Person) => p.m.role === "owner" || (p.m.role === "team" && isTeamRole(p.m.teamRole) && !assignedOnly(p.m.teamRole));
-const servesClients = (p: Person) => seesAll(p) && can(p, "clients");
+export const servesClients = (p: Person) => seesAll(p) && can(p, "clients");
 const roleName = (m: Place) => (m.role === "team" && isTeamRole(m.teamRole) ? ROLE_NAMES[m.teamRole] : m.role === "owner" ? "Owner" : m.role === "client" ? "Client" : "Crew");
 const shown = (p: Person) => ({ id: p.m._id, name: p.name, role: roleName(p.m) });
 /** The projects a team member may open: null for all of them, none without the Projects switch. */
@@ -109,14 +111,14 @@ async function clientOpens(ctx: Ctx, p: Person, project: Doc<"projects">) {
 // ---------- who may open a channel ----------
 
 const rowOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channelMembers").withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", p.m._id)).first();
-const readOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", p.m._id)).first();
+export const readOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", p.m._id)).first();
 
 /** What a caller asking about many channels, or many people, has already read: the projects this one person may open
  *  (null: all), or who is on this one channel's project. */
 type Known = { projects?: Set<string> | null; crew?: Map<string, number>; clients?: Set<string> };
 
 /** The one rule: whether this person may open this channel, and the message number they read from (0: all of it). */
-async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}): Promise<{ from: number } | null> {
+export async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}): Promise<{ from: number } | null> {
   if (c.businessId !== p.m.businessId || !live(p.m)) return null;
   const all = { from: 0 };
   if (c.kind === "project") {
@@ -173,7 +175,7 @@ async function shut(ctx: Ctx, c: Channel, me: Person): Promise<"archived" | "lef
 }
 
 /** Everyone who can open it now. */
-async function peopleOf(ctx: Ctx, c: Channel): Promise<Person[]> {
+export async function peopleOf(ctx: Ctx, c: Channel): Promise<Person[]> {
   const team = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", c.businessId!)).collect()).filter(live);
   const project = c.kind === "project" && c.projectId ? await ctx.db.get(c.projectId) : null;
   const known: Known = project ? { clients: new Set((await portalPeople(ctx, project)).map((x) => x.email.toLowerCase())), crew: await crewOn(ctx, project._id) } : {};
@@ -187,7 +189,7 @@ async function peopleOf(ctx: Ctx, c: Channel): Promise<Person[]> {
 
 // ---------- reading ----------
 
-async function headOf(ctx: Ctx, c: Channel, me: Person): Promise<{ title: string; sub: string }> {
+export async function headOf(ctx: Ctx, c: Channel, me: Person): Promise<{ title: string; sub: string }> {
   const business = async () => (await ctx.db.get(me.m.businessId))?.name ?? "";
   if (c.kind === "team") return { title: c.name ?? "Channel", sub: "" };
   if (c.kind === "project") {
@@ -554,14 +556,15 @@ export const read = mutation({
     const { me, c, from } = await must(ctx, a.channelId);
     const to = Math.min(from + Math.floor(a.seq ?? Infinity), c.seq), r = await readOf(ctx, c, me);
     if (to > (r?.readSeq ?? 0) || (r && !r.readAt && to === r.readSeq)) await mark(ctx, c, me, { readSeq: to, readAt: Date.now() });
+    if (to === c.seq) await quiet(ctx, c, me);
   },
 });
 
 export const setAlerts = mutation({
-  args: { channelId: v.id("channels"), alerts: v.union(v.literal("all"), v.literal("mentions"), v.literal("none")) },
+  args: { channelId: v.id("channels"), alerts: v.union(v.literal("all"), v.literal("mentions"), v.literal("none"), v.literal("usual")) },
   handler: async (ctx, a) => {
     const { me, c } = await must(ctx, a.channelId);
-    await mark(ctx, c, me, { alerts: a.alerts });
+    await mark(ctx, c, me, { alerts: a.alerts === "usual" ? undefined : a.alerts }); // usual: what channelAlerts.ts tells everyone
   },
 });
 
@@ -599,7 +602,7 @@ export const post = mutation({
     for (const id of new Set(a.mentions ?? [])) { const p = id === me.m._id ? null : await memberIn(ctx, me, id); if (p && (await opens(ctx, p, c))) named.push(p); }
     const seq = c.seq + 1, now = Date.now();
     const link = a.link ? { label: tidy(a.link.label).replace(/\s+/g, " ").slice(0, 120) || "Link", path: a.link.path } : undefined;
-    await ctx.db.insert("channelMessages", {
+    const id = await ctx.db.insert("channelMessages", {
       channelId: c._id, seq, memberId: me.m._id, ...(me.userId ? { userId: me.userId } : {}), role: me.m.role, name: me.name, text, files: f.files,
       ...(link ? { link } : {}), ...(named.length ? { mentions: named.map((p) => p.m._id) } : {}), shared: !!link || f.files.length > 0, createdAt: now,
     });
@@ -607,6 +610,9 @@ export const post = mutation({
     await ctx.db.patch(c._id, { seq, lastAt: now, lastName: me.name, lastBy: me.m._id, lastText: text ? text.replace(/\s+/g, " ").slice(0, 140) : n ? `${n} ${n === 1 ? "file" : "files"}` : link!.label });
     await mark(ctx, c, me, { readSeq: seq, readAt: now }); // writing reads it
     for (const p of named) await mark(ctx, c, p, { mentionSeq: seq });
+    await quiet(ctx, c, me);
+    await ctx.scheduler.runAfter(RING_AFTER, internal.channelAlerts.ring, { messageId: id });
+    await ctx.scheduler.runAfter(MAIL_AFTER, internal.channelAlerts.mail, { messageId: id });
     return { error: null, seq: seq - from };
   },
 });

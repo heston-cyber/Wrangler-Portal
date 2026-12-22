@@ -2578,6 +2578,7 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
+    channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({

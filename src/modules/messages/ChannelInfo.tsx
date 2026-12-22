@@ -47,7 +47,7 @@ function Main({ info, side, businessId, here }: { info: Info; side: Side; busine
   const option = (icon: IconName, label: string, onClick: () => void, end?: React.ReactNode) => <button type="button" className="ch-opt" onClick={onClick}><Icon name={icon} size={20} /><span>{label}</span>{end}</button>;
   return <>
     <div className="ch-opts">
-      <label className="ch-opt"><Icon name="volume-off" size={20} /><span>Mute channel</span><Toggle label="Mute channel" checked={info.alerts === "none"} onChange={(on) => void run(() => setAlerts({ channelId, alerts: on ? "none" : "mentions" }))} /></label>
+      <label className="ch-opt"><Icon name="volume-off" size={20} /><span>Mute channel</span><Toggle label="Mute channel" checked={info.alerts === "none"} onChange={(on) => void run(() => setAlerts({ channelId, alerts: on ? "none" : "usual" }))} /></label>
       {option("folder", "Files", () => navigate(channelAt(channelId, `${here}&panel=files`)), <small>{info.files}</small>)}
       {info.canAdd && !info.archived && option("user-plus", "Add people", () => setOpen("add"), <Icon name="chevron-right" size={16} />)}
       {projectId && side !== "vendor" && <a className="ch-opt" {...linkProps(`/projects/${projectId}`)}><Icon name="arrow-up-right" size={20} /><span>Open project</span></a>}
