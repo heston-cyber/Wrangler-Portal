@@ -69,9 +69,9 @@ async function setup() {
     // v3: uploaded in the browser (no Dropbox master): the 1080p copy.
     const v3 = await ctx.db.insert("versions", { businessId: a, videoId: video, number: 3, status: "ready", bunnyGuid: "guid-3", fileName: "upload.mov", fileSize: 9_000_000_000, startTimecode: "01:00:00:00", createdAt: now + 2, frameCount: 100, mp4Heights: [360, 1080] } as never);
     const sess = async (userId: Id<"users">) => `${userId}|${await ctx.db.insert("authSessions", { userId, expirationTime: Date.now() + 3_600_000 })}`;
-    return { video, v1, v2, v3, heston: await sess(owner), boss: await sess(boss) };
+    return { a, video, v1, v2, v3, heston: await sess(owner), boss: await sess(boss) };
   });
-  await t.mutation(internal.dropbox.saveConnection, { accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
+  await t.mutation(internal.dropbox.saveConnection, { asBusiness: ids.a, accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
   const me = t.withIdentity({ subject: ids.heston });
   const boss = t.withIdentity({ subject: ids.boss });
   const share = async (downloads: boolean, allVersions = true) => (await me.mutation(api.shares.create, { target: { kind: "video", videoId: ids.video }, access: "comment", who: "link", allVersions, downloads, emailNewVersions: false })).token;

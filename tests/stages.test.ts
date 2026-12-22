@@ -13,10 +13,11 @@ afterEach(() => vi.unstubAllGlobals());
 describe("converting stages", () => {
   test("logs only changes, checks MP4s only once listed, and reports seconds from the first check", async () => {
     const t = convexTest(schema, modules);
-    const versionId = await t.run(async (ctx) => {
-      const projectId = await ctx.db.insert("projects", { name: "Tests", createdAt: Date.now() });
-      const videoId = await ctx.db.insert("videos", { projectId, title: "Stage test", createdAt: Date.now(), updatedAt: Date.now() });
-      return await ctx.db.insert("versions", { videoId, number: 1, status: "processing", bunnyGuid: "g1", fileName: "a.mp4", startTimecode: "01:00:00:00", pollCount: 0, createdAt: Date.now() });
+    const { versionId, businessId } = await t.run(async (ctx) => {
+      const businessId = await ctx.db.insert("businesses", { slug: "b", name: "B", createdAt: 0 }); // MT1: every record names its business
+      const projectId = await ctx.db.insert("projects", { businessId, name: "Tests", createdAt: Date.now() });
+      const videoId = await ctx.db.insert("videos", { businessId, projectId, title: "Stage test", createdAt: Date.now(), updatedAt: Date.now() });
+      return { businessId, versionId: await ctx.db.insert("versions", { businessId, videoId, number: 1, status: "processing", bunnyGuid: "g1", fileName: "a.mp4", startTimecode: "01:00:00:00", pollCount: 0, createdAt: Date.now() }) };
     });
     let bunny = { status: 2, encodeProgress: 40, availableResolutions: "360p" };
     const live = new Set<number>();
@@ -33,7 +34,7 @@ describe("converting stages", () => {
       }
       return new Response("", { status: 404 });
     });
-    const poll = () => t.action(internal.uploads.poll, { versionId });
+    const poll = () => t.action(internal.uploads.poll, { versionId, asBusiness: businessId });
 
     await poll();                                            // 360p listed, its MP4 not there yet
     await poll();                                            // nothing changed: no new entry
@@ -53,7 +54,7 @@ describe("converting stages", () => {
     expect(heads.filter((h) => h === "play_360p.mp4").length).toBe(3);
     expect(heads.filter((h) => h === "play_1080p.mp4").length).toBe(1);
 
-    const rows = await t.query(internal.uploads.stageTimes, {});
+    const rows = await t.query(internal.uploads.stageTimes, { asBusiness: businessId });
     expect(rows[0].stages.length).toBe(3);
     expect(rows[0].stages[0][0]).toBe(0);
     expect(rows[0].stages[2].slice(1)).toEqual([3, 100, "360p,1080p", "360/1080"]);

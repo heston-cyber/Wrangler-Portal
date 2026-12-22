@@ -23,7 +23,7 @@ import { sameAudience } from "./lib/audience";
 import { audit } from "./lib/audit";
 import { carriesText, moveVideoCore, videoCarries } from "./library";
 import { SITE, SITE_SLASH } from "./lib/site";
-import { businessFor, defaultBusiness } from "./lib/business";
+import { businessFor } from "./lib/business";
 
 const API = "https://api.dropboxapi.com/2";
 const SETTLE_MS = 60_000; // a file must sit unchanged this long before we look at it
@@ -247,7 +247,7 @@ export const takeState = internalMutation({
     // Phase 0.5d step 4: the connection belongs to the business of the owner who started it.
     const user = await ctx.db.get(row.userId as Id<"users">);
     const email = (user?.email ?? "").toLowerCase();
-    return { businessId: email ? await businessFor(ctx, email, "owner") : (await defaultBusiness(ctx))?._id ?? null };
+    return { businessId: email ? await businessFor(ctx, email, "owner") : null };
   },
 });
 
@@ -834,8 +834,7 @@ export const repathMore = internalMutation({
 export const connectedBusinesses = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const def = (await defaultBusiness(ctx))?._id ?? null;
-    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId ?? def).filter((b): b is Id<"businesses"> => !!b))];
+    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b))];
   },
 });
 

@@ -4,7 +4,6 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { liveBusinesses } from "./inbox";
-import { defaultBusiness } from "./business";
 import { familyLock } from "./sessionLock";
 import { sha256Hex } from "./hash";
 
@@ -42,9 +41,8 @@ export async function bellBadge(ctx: QueryCtx | MutationCtx, userId: Id<"users">
 /** The app icon's number for a client: their unread Inbox (a message to them is an Inbox item too). */
 export async function inboxBadge(ctx: QueryCtx | MutationCtx, email: string) {
   const live = await liveBusinesses(ctx, email);
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   return (await ctx.db.query("inboxItems").withIndex("by_email", (q) => q.eq("email", email)).order("desc").take(300))
-    .filter((i) => !i.readAt && live.has(String(i.businessId ?? def))).length;
+    .filter((i) => !i.readAt && !!i.businessId && live.has(String(i.businessId))).length;
 }
 
 /** A client's own Inbox item (a note, a document, a message to them) as an alert on their iPhone app. The alert opens the

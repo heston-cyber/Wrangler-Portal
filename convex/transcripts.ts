@@ -67,7 +67,8 @@ export const sweepStuck = internalMutation({
       if (row.updatedAt > now - STUCK_AFTER_MS) continue;
       if (row.attempts < 3) {
         await ctx.db.patch(row._id, { status: "pending", error: "Trying again: the last try stopped before it finished.", updatedAt: now });
-        await ctx.scheduler.runAfter(0, internal.transcribe.run, { versionId: row.versionId, attempt: 0 });
+        // MT1: the run acts for the row's own business (this sweep runs for none).
+        await ctx.scheduler.runAfter(0, internal.transcribe.run, { versionId: row.versionId, attempt: 0, ...(row.businessId ? { asBusiness: row.businessId } : {}) });
         retried++;
       } else {
         await ctx.db.patch(row._id, { status: "failed", error: "Transcribing stopped before it finished (three tries).", updatedAt: now });
@@ -87,7 +88,7 @@ export const backfill = internalMutation({
       if (ver.status !== "ready") continue;
       const t = await ctx.db.query("transcripts").withIndex("by_version", (q) => q.eq("versionId", ver._id)).first();
       if (t && t.status !== "failed") continue;
-      await ctx.scheduler.runAfter(n * 20_000, internal.transcribe.run, { versionId: ver._id, attempt: 0 });
+      await ctx.scheduler.runAfter(n * 20_000, internal.transcribe.run, { versionId: ver._id, attempt: 0, ...(ver.businessId ? { asBusiness: ver.businessId } : {}) });
       n++;
     }
     return { scheduled: n };

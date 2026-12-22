@@ -141,7 +141,7 @@ describe("Phase 5e · Notification centre", () => {
     const { ownerMessageMail, ownerFilesMail } = await import("../convex/lib/mails");
     const { brandFrom } = await import("../convex/lib/mail");
     const { deliverOnce } = await import("../convex/invoiceReminders");
-    const b = brandFrom(null, { ownerEmail: "h@x", logoUrl: null, isDefault: true });
+    const b = brandFrom(null, { ownerEmail: "h@x", logoUrl: null, noPoweredBy: true });
     stub();
     const posted: Array<{ link?: string }> = [];
     // A stand-in for the action's ctx: the bell post is caught, the email's claim is granted.
