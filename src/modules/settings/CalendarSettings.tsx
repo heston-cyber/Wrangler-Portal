@@ -62,7 +62,7 @@ function GoogleCalendar({ show }: { show: (m: string) => void }) {
   const head = <SetHead title="Shoots on your calendar." sub="Each business picks its own calendar. Shoots you schedule go on it, and move when you move them." />;
   if (s === undefined) return <>{head}<div className="panel"><SkeletonRows n={3} /></div></>;
   if (s === null) return null;
-  const connect = async () => { setBusy("connect"); setErr(null); try { window.location.assign(await authUrl(returnApp())); } catch (e) { setErr(errText(e)); setBusy(null); } };
+  const connect = async () => { setBusy("connect"); setErr(null); try { const app = returnApp(); window.location.assign(await authUrl(app)); if (app.app) setBusy(null); } catch (e) { setErr(errText(e)); setBusy(null); } }; // the Mac app keeps this page open: the button can be pressed again
   if (!conn) return (
     <>
       {head}
