@@ -113,7 +113,7 @@ export async function extraCalendars(ctx: Ctx, me: Pick<Me, "userId">) {
 
 // ---------- adding a Google account ----------
 
-/** `app` (C-082, Dec 21): started in the iPhone app. Google's answer then goes back to the app, which finishes it signed in
+/** `app` (C-082, Dec 21): started in the iPhone app, or the Mac app (Dec 22). Google's answer then goes back to the app, which finishes it signed in
  *  as the person who started it; without it (the website, older builds) it goes to Settings › Calendar as before. */
 export const addGoogle = action({
   args: { app: v.optional(APP_SCHEME) },
@@ -126,7 +126,7 @@ export const addGoogle = action({
     return googleSignIn({ prompt: "consent select_account", state, ...ask });
   },
 });
-/** calendar.callback asks: did the iPhone app start this sign-in? Its address to go back to, or null (the website). */
+/** calendar.callback asks: did one of the apps start this sign-in? Its address to go back to, or null (the website). */
 export const stateApp = internalQuery({
   args: { state: v.string() },
   handler: async (ctx, { state }) => {

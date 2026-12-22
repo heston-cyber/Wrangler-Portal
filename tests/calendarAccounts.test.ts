@@ -618,6 +618,30 @@ describe("C-082 Google sign-in started in the app", () => {
     expect(await w.heston.action(api.calendar.finish, { code: "c2", state: his.searchParams.get("state")! })).toEqual({ email: SECOND });
     await settle(w);
   });
+  test("AG-T6 the Mac app gets Google's answer at its own addresses, for an added account and for the main calendar", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    const pat = await withTeam(w);
+    for (const app of ["wranglerportal-mac", "wranglerportal-mac-preview"]) {
+      const add = await start(w, w.heston, { app });
+      const to = new URL(await back(w, `code=c2&state=${add.searchParams.get("state")}`));
+      expect(to.href).toBe(`${app}://calendar-added?gcode=c2&gstate=${add.searchParams.get("state")}`);
+      expect(await w.heston.action(api.calendar.finish, { code: "c2", state: to.searchParams.get("gstate")! })).toEqual({ email: SECOND });
+      const main = new URL(await w.heston.action(api.calendar.authUrl, { app }));
+      expect(main.origin + main.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth"); // how the Mac app knows it
+      expect(main.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{16,80}$/);
+      expect(await back(w, `error=access_denied&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
+      expect(await back(w, `code=c1&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
+      await expect(pat.action(api.calendar.finish, { code: "c1", state: main.searchParams.get("state")! })).rejects.toThrow();
+      expect(await w.heston.action(api.calendar.finish, { code: "c1", state: main.searchParams.get("state")! })).toEqual({ email: "heston@wranglerproductions.com" });
+      await settle(w);
+    }
+    await expect(w.heston.action(api.calendar.authUrl, { app: "evil" })).rejects.toThrow();
+    const web = new URL(await w.heston.action(api.calendar.authUrl, {}));
+    expect(await back(w, `code=c1&state=${web.searchParams.get("state")}`)).toMatch(/^https:\/\/app\.wranglerportal\.com\/settings\/calendar\?gcode=c1&gstate=/);
+  });
+
   test("AG-T5 the main calendar's sign-in carries the secret too", async () => {
     const w = await world();
     const f = fake();

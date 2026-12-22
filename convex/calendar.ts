@@ -18,11 +18,11 @@ import { base64url, randomToken as randomSecret } from "./lib/hash";
 
 export const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"];
 const TZ = "America/Chicago"; // the businesses' wall clock (shoot times are local)
-/** C-082 (Dec 21): the iPhone app's own addresses (the live app, and the practice one). Only these can be sent Google's
- *  answer. Another app on the phone could claim the same address and see the code, so each sign-in carries a secret that
+/** C-082 (Dec 21): the iPhone app's own addresses (the live app, and the practice one), and the Mac app's (Dec 22: live, and
+ *  WP Preview). Only these can be sent Google's answer. Another app on the phone or computer could claim the same address and see the code, so each sign-in carries a secret that
  *  never leaves the server (pkce): the code only works with the state it was asked for, by the person who started it. */
-export const APP_SCHEMES = ["wranglerportal", "wranglerportal-practice"] as const;
-export const APP_SCHEME = v.union(v.literal("wranglerportal"), v.literal("wranglerportal-practice"));
+export const APP_SCHEMES = ["wranglerportal", "wranglerportal-practice", "wranglerportal-mac", "wranglerportal-mac-preview"] as const;
+export const APP_SCHEME = v.union(v.literal("wranglerportal"), v.literal("wranglerportal-practice"), v.literal("wranglerportal-mac"), v.literal("wranglerportal-mac-preview"));
 export const creds = () => ({ id: process.env.GOOGLE_CLIENT_ID ?? "", secret: process.env.GOOGLE_CLIENT_SECRET ?? "" });
 export const hasKeys = () => !!(creds().id && creds().secret);
 export const redirectUri = () => `${(process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "")}/calendar/callback`;
@@ -67,14 +67,15 @@ export async function pkce() {
 /** Trading Google's code: with the sign-in's secret (none: one started just before this went live). */
 export const codeParams = (code: string, verifier?: string) => ({ grant_type: "authorization_code", code, redirect_uri: redirectUri(), ...(verifier ? { code_verifier: verifier } : {}) });
 
+/** `app` (Dec 22): started in the Mac app, as calendarAccounts.addGoogle. */
 export const authUrl = action({
-  args: {},
-  handler: async (ctx): Promise<string> => {
+  args: { app: v.optional(APP_SCHEME) },
+  handler: async (ctx, { app }): Promise<string> => {
     const me: { userId: string } = await ctx.runQuery(internal.users.assertAllowed, {});
     if (!hasKeys()) throw new ConvexError("Google Calendar isn't set up for the portal yet (the Google sign-in keys go in Convex).");
     const state = randomToken();
     const { verifier, ask } = await pkce();
-    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendar", verifier });
+    await ctx.runMutation(internal.dropbox.insertState, { state, userId: me.userId, kind: "calendar", verifier, ...(app ? { app } : {}) });
     return googleSignIn({ prompt: "consent", include_granted_scopes: "true", state, ...ask });
   },
 });
@@ -91,7 +92,8 @@ export const emailOf = (idToken?: string) => {
 
 /** Google sends the browser back here; it goes on to Settings › Calendar, where the signed-in owner who started the
  *  connection finishes it (finish). Nothing is saved here, so a consent link sent to someone else connects nothing.
- *  C-082 (Dec 21): a sign-in started in the iPhone app goes back to the app instead, which finishes it itself. */
+ *  C-082 (Dec 21): a sign-in started in the iPhone app goes back to the app instead, which finishes it itself; one started
+ *  in the Mac app (Dec 22) goes back there, and the app opens Settings › Calendar in its own window to finish it. */
 export const callback = httpAction(async (ctx, req) => {
   const u = new URL(req.url);
   const q = new URLSearchParams();
