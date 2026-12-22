@@ -32,6 +32,9 @@ if (isDemoDeployment()) {
   // D248 (Dec 8): task reminders, to the person the task is given to (bell and email), when their time comes.
   // In the live branch only (D218): the demo deployment emails nobody.
   crons.interval("task reminders", { minutes: 5 }, internal.taskReminders.runDue, {});
+  // MK4 (Dec 22): Marketing posts whose time has come, and any run that was cut off. Live branch only: the demo posts nothing.
+  crons.interval("marketing posts", { minutes: 1 }, internal.publish.runDue, {});
+  crons.daily("instagram and youtube sign-ins", { hourUTC: 13, minuteUTC: 37 }, internal.social.keepUp, {});
   // C-051: completed to-do lists are deleted for good 30 days after they were checked off.
   crons.daily("archived to-do lists", { hourUTC: 9, minuteUTC: 20 }, internal.lists.sweepArchived, {});
   // Dec 16 (site watch): a transcript job that was killed (out of memory or time) is tried again, then marked failed.

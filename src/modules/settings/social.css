@@ -1,0 +1,22 @@
+/* Settings › Social posting (MK4; Figma D12, D13, P5) */
+.soc { display: grid; gap: 12px; max-width: 880px; }
+.soc-card { display: grid; grid-template-columns: 40px 1fr auto; gap: 4px 14px; align-items: start; padding: 18px 20px; border: 1px solid var(--border-hairline); border-radius: 8px; background: var(--surface-card); }
+.soc-card.bad { border-color: var(--text-danger); }
+.soc-card .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: var(--surface-inset); }
+.soc-card .txt { min-width: 0; display: grid; gap: 4px; } .soc-card h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font: 600 16px/24px var(--font-body); }
+.soc-card p { margin: 0; font: 400 14px/20px var(--font-body); color: var(--text-secondary); overflow-wrap: anywhere; } .soc-card p.red, .soc-card p.error { color: var(--text-danger); }
+.soc-card .meta { font: 400 12px/16px var(--font-body); color: var(--text-muted); overflow-wrap: anywhere; } .soc-card .acts { display: flex; gap: 8px; align-self: center; }
+.soc-why { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-radius: 8px; background: var(--surface-inset); } .soc-why h2 { margin: 0 0 4px; font: 600 14px/20px var(--font-body); } .soc-why p { margin: 0; font: 400 13px/19px var(--font-body); color: var(--text-secondary); } .soc-why .btn { flex: none; }
+.soc-back { display: grid; justify-items: start; gap: 16px; } p.soc-back { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); } .soc-back .error { margin: 0; }
+.soc-list { display: grid; gap: 10px; margin: 0; padding-left: 20px; font: 400 14px/20px var(--font-body); }
+.soc-note { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--surface-inset); font: 400 13px/19px var(--font-body); color: var(--text-secondary); } .soc-note .wp-icon { flex: none; margin-top: 2px; }
+.soc-link { justify-self: start; padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-body); color: var(--text-danger); text-decoration: underline; cursor: pointer; }
+.soc-addr { display: grid; gap: 6px; min-width: 0; } .soc-addr > div { display: flex; gap: 8px; } .soc-addr .input { flex: 1; min-width: 0; text-overflow: ellipsis; } .soc-addr .btn { flex: none; } .soc-addr .hint { font: 400 12px/16px var(--font-body); color: var(--text-secondary); }
+.soc-guide > p { margin: 0; font: 400 14px/20px var(--font-body); } .soc-guide > .btn { width: max-content; }
+.soc-guide ol { list-style: none; display: grid; gap: 18px; margin: 0; padding: 0; } .soc-guide li { display: flex; gap: 12px; } .soc-guide li > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.soc-guide .no { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-inset); font: 600 13px/1 var(--font-body); }
+.soc-guide h3 { margin: 0; font: 600 14px/24px var(--font-body); } .soc-guide li p { margin: 0; font: 400 14px/20px var(--font-body); color: var(--text-secondary); }
+@media (max-width: 760px) {
+  .soc-card { grid-template-columns: 40px 1fr; padding: 16px; } .soc-card .acts { grid-column: 1 / -1; margin-top: 10px; } .soc-card .acts .btn { flex: 1; min-height: 44px; }
+  .soc-why { flex-direction: column; align-items: stretch; } .soc-addr .input { font-size: 16px; }
+}
