@@ -221,17 +221,18 @@ function dayOf(day: string) { if (!isDay(day)) throw new ConvexError("Pick a day
 /** A new post. With only a title it's an Idea. (Ideas' "Make this a post" calls this too: title and notes stay.) */
 export const create = mutation({
   args: { title: v.optional(v.string()), notes: v.optional(v.string()), clientId: v.optional(v.string()), day: v.optional(v.string()), time: v.optional(v.string()), status: v.optional(v.union(v.literal("idea"), v.literal("drafting"))) },
-  handler: async (ctx, a): Promise<Id<"posts">> => {
-    const me = await requireAll(ctx, "marketing");
-    const clientId = a.clientId ? await clientFor(ctx, a.clientId) : undefined;
-    const w = cleanWords({ caption: "", notes: a.notes }), now = Date.now();
-    const base = { title: tidyName(a.title ?? "", MAX_TITLE), status: a.status ?? ("idea" as const), media: [], places: [], ...(clientId ? { clientId } : {}), ...(a.day ? { day: dayOf(a.day) } : {}), ...(a.time ? { time: timeOf(a.time) } : {}) };
-    const checks = checklistOf(base, w, true), at = momentFor(base.day, base.time);
-    const id = await ctx.db.insert("posts", { ...base, ...(at ? { at } : {}), checks: { done: 0, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
-    await ctx.db.insert("postBodies", { postId: id, ...w, log: [{ at: now, by: who(me), text: "made this post" }] });
-    return id;
-  },
+  handler: async (ctx, a): Promise<Id<"posts">> => await newPost(ctx, await requireAll(ctx, "marketing"), a),
 });
+/** Makes a post: the Planner's New post, and the one a flow ends in (mktFlow.ts). The caller has checked Marketing. */
+export async function newPost(ctx: MutationCtx, me: Me, a: { title?: string; notes?: string; clientId?: string; day?: string; time?: string; status?: "idea" | "drafting" }): Promise<Id<"posts">> {
+  const clientId = a.clientId ? await clientFor(ctx, a.clientId) : undefined;
+  const w = cleanWords({ caption: "", notes: a.notes }), now = Date.now();
+  const base = { title: tidyName(a.title ?? "", MAX_TITLE), status: a.status ?? ("idea" as const), media: [], places: [], ...(clientId ? { clientId } : {}), ...(a.day ? { day: dayOf(a.day) } : {}), ...(a.time ? { time: timeOf(a.time) } : {}) };
+  const checks = checklistOf(base, w, true), at = momentFor(base.day, base.time);
+  const id = await ctx.db.insert("posts", { ...base, ...(at ? { at } : {}), checks: { done: 0, of: checks.length }, problem: problemsOf(base, w)[0]?.text, ...(w.notes ? { hasNotes: true } : {}), createdBy: who(me), rev: 1, createdAt: now, updatedAt: now });
+  await ctx.db.insert("postBodies", { postId: id, ...w, log: [{ at: now, by: who(me), text: "made this post" }] });
+  return id;
+}
 
 const words = {
   caption: v.string(), split: v.optional(v.boolean()), captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })), notes: v.optional(v.string()),
