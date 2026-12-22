@@ -3,7 +3,7 @@
 // business is refused; T3.5 invites wait for a yes (and can be declined, sent again, left); T3.7 "new" counts, and each
 // device keeps its own place. The website's own switching is checked in the browser.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { anyApi } from "convex/server";
+import { anyApi, makeFunctionReference } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { argsFor, call, modules, publicFunctions, setup } from "./matrix";
 import { business, person, type Biz, type Role } from "./helpers/places";
@@ -112,6 +112,30 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     expect(await t.run(async (ctx) => (await ctx.db.query("portalKeys").collect()).filter((k) => k.businessId === b.biz).length)).toBe(1);
   });
 
+  test("T3.3 an action works the same with the page's place as without it: what it runs takes the business it's given", async () => {
+    const { t, ids } = await setup();
+    stubMail();
+    await t.run(async (ctx) => { for (const table of BUSINESS_TABLES) for (const r of await ctx.db.query(table as never).collect() as Array<{ _id: never; businessId?: Biz }>) if (!r.businessId) await ctx.db.patch(r._id, { businessId: ids.businessId } as never); });
+    const b = await business(t, "Beta Films");
+    const { ids: places, subs } = await person(t, "robin@reyes.example", [[ids.businessId, "owner"], [b.biz, "owner"]]);
+    const me = t.withIdentity({ subject: subs[0] });
+    const table = argsFor(ids), wrong: string[] = [];
+    let ran = 0;
+    for (const [path, load] of Object.entries(modules)) {
+      const file = path.replace("../convex/", "").replace(/\.ts$/, "");
+      if (file.includes("_generated") || file === "auth") continue;
+      for (const [name, f] of Object.entries((await load()) as Record<string, { isPublic?: boolean; isAction?: boolean }>)) {
+        const key = `${file.replace(/\//g, ".")}.${name}`;
+        if (!f?.isPublic || !f.isAction || NO_PLACE.has(key)) continue;
+        ran++;
+        try { await me.action(makeFunctionReference<"action">(`${file}:${name}`), { ...(table[key] ?? {}), place: places[0] } as never); }
+        catch (e) { if (/asBusiness|Validator error|Unexpected field|Already acting/.test(String(e))) wrong.push(`${key}: ${String(e).slice(0, 160)}`); }
+      }
+    }
+    expect(ran).toBeGreaterThan(30);
+    expect(wrong).toEqual([]);
+  });
+
   test("T3.3 every public save and action takes the page's place; the few that don't are about the person, not a business", async () => {
     const without: string[] = [];
     for (const [path, load] of Object.entries(modules)) {
@@ -206,5 +230,20 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     // Nobody signed out has a switcher.
     expect(await t.query(api.switcher.mine, {})).toBeNull();
     await expect(t.mutation(api.switcher.go, { to: ids[0] })).rejects.toThrow(/Sign in first/);
+  });
+
+  test("a login left with no business: an invite that was waiting still can be answered, and sending it again opens it at once", async () => {
+    const { t } = await setup();
+    stubMail();
+    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
+    const { ids, subs } = await person(t, "robin@reyes.example", [[a.biz, "team"]]);
+    const me = t.withIdentity({ subject: subs[0] }), boss = t.withIdentity({ subject: b.bossSub });
+    await boss.mutation(api.clients.invite, { email: "robin@reyes.example" });
+    await t.run(async (ctx) => { await ctx.db.patch(ids[0], { revokedAt: 1 }); }); // Alpha takes them off its team
+    expect(await me.query(api.users.me, {})).toMatchObject({ role: null });
+    expect((await me.query(api.switcher.mine, {})).invites).toMatchObject([{ kind: "client", name: "Beta Films" }]);
+    await boss.mutation(api.clients.invite, { email: "robin@reyes.example" });
+    expect(await me.query(api.users.me, {})).toMatchObject({ role: "client" });
+    expect((await me.query(api.switcher.mine, {})).places).toMatchObject([{ name: "Beta Films", here: true }]);
   });
 });

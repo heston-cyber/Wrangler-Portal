@@ -10,15 +10,16 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "accountDeletion.deleteMine", "appDevices.registerDevice", "appDevices.unregisterDevice", "appHandoff.endPages", "appHandoff.start", // their login, their phone
   "demo.askInvite", "demo.pretendPaid", "demo.startOver", "demoAdmin.create", "demoAdmin.end", "demoAdmin.extend", "demoAdmin.list", // the demo copy; the platform's admin
   "guests.sendCode", // a call-sheet guest's link
-  "security.confirmEmailChange", "security.startEmailChange", // their login's email
+  "security.changePassword", "security.confirmEmailChange", "security.startEmailChange", // their login
   "switcher.accept", "switcher.decline", "switcher.go", "switcher.leave",
 ]);
 
-/** This tab's place, once known; null for someone with only one (nothing is added, and nothing is kept per business). */
-let current: string | null = null;
-export const setPlace = (id: string | null) => { current = id; };
+/** This tab's place, once known. `several`: they're in more than one business, so what the browser keeps is kept per
+ *  business too, and actions name theirs (someone in one keeps the names and calls they always had). */
+let current: string | null = null, many = false;
+export const setPlace = (id: string | null, several = true) => { current = id; many = several; };
 /** A browser-storage key for something that belongs to one business (recent pages, "opened once" marks). */
-export const placeKey = (key: string) => (current ? `${key}.${current}` : key);
+export const placeKey = (key: string) => (current && many ? `${key}.${current}` : key);
 
 const nameOf = (fn: unknown) => (typeof fn === "string" ? fn : getFunctionName(fn as FunctionReference<"mutation">)).replace(/\//g, ".").replace(":", ".");
 /** The arguments with this tab's place, for a save or action that belongs to a business. */
@@ -27,11 +28,12 @@ export function withPlace(fn: unknown, args: unknown): unknown {
   const name = nameOf(fn);
   return NO_PLACE.has(name) || name.startsWith("auth.") ? args : { ...(args as object | undefined), place: current };
 }
-/** Every save and action the website sends goes through this client, so one change here covers them all. */
+/** Every save and action the website sends goes through this client, so one change here covers them all. A save names its
+ *  business for someone in one, too: they may join another in a second tab while it's still on its way. */
 export function carryPlace(client: ConvexReactClient) {
   const mutation = client.mutation.bind(client), action = client.action.bind(client);
   client.mutation = ((fn: never, args: never, options: never) => mutation(fn, withPlace(fn, args) as never, options)) as typeof client.mutation;
-  client.action = ((fn: never, args: never) => action(fn, withPlace(fn, args) as never)) as typeof client.action;
+  client.action = ((fn: never, args: never) => action(fn, (many ? withPlace(fn, args) : args) as never)) as typeof client.action;
 }
 
 // ---------- moving this device ----------

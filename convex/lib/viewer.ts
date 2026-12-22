@@ -18,7 +18,7 @@ export type ShareRef = { token: string; passcode?: string; guestKey?: string; gu
 
 export type Access =
   | { kind: "owner"; userId: Id<"users">; name: string; email: string; can: "owner"; share: null }
-  | { kind: "client"; userId: Id<"users">; name: string; email: string; can: "view" | "comment"; share: Share }
+  | { kind: "client"; userId: Id<"users">; name: string; email: string; can: "view" | "comment"; share: Share; known: boolean } // known: this business's own client, or someone it shared this with by name
   | { kind: "guest"; name: string; guestKey: string | null; can: "view" | "comment"; share: Share };
 
 /** MT3: a call made through a share acts for the share's business from its first read, whichever of their own businesses
@@ -44,7 +44,7 @@ export async function accessToVideo(ctx: QueryCtx | MutationCtx, videoId: Id<"vi
   if (!g.ok) throw new ConvexError(g.reason === "signin" && !signedIn ? "Sign in first." : "Not allowed.");
   if (!(await coversVideo(ctx, g.share, videoId))) throw new ConvexError("Not allowed.");
   if (need === "comment" && g.share.access !== "comment") throw new ConvexError("This link is view only.");
-  if (viewer.kind === "client") return { kind: "client", userId: viewer.userId, name: viewer.name, email: viewer.email, can: g.share.access, share: g.share };
+  if (viewer.kind === "client") return { kind: "client", userId: viewer.userId, name: viewer.name, email: viewer.email, can: g.share.access, share: g.share, known: viewer.businessId !== null || g.share.who === "invited" };
   const name = cleanName(share.guestName);
   if (need === "comment" && !name) throw new ConvexError("Add your name first.");
   return { kind: "guest", name: name || "Someone", guestKey: share.guestKey?.slice(0, 80) || null, can: g.share.access, share: g.share };
@@ -73,6 +73,15 @@ export const limitKey = (a: Access) => (a.kind === "owner" ? "owner" : a.kind ==
 
 /** The name that goes on a note or reply. */
 export const authorOf = (a: Access) => (a.kind === "guest" ? `${a.name} (guest)` : a.name);
+
+/** Who watched or downloaded, as the business sees it. MT3 (T3.6): someone signed in for another business who only opened a
+ *  link is a guest, as they'd be signed out: opening it doesn't give their name and email away. What they write there
+ *  still carries their name (authorOf). */
+export const seenAs = (a: Exclude<Access, { kind: "owner" }>): { kind: "client" | "guest"; who: string; whoFull: string; whoKey: string } => {
+  if (a.kind === "client" && a.known) return { kind: "client", who: a.name, whoFull: `${a.name} · ${a.email}`, whoKey: `u:${a.userId}` };
+  const who = a.kind === "guest" ? authorOf(a) : "Someone (guest)";
+  return { kind: "guest", who, whoFull: who, whoKey: limitKey(a) };
+};
 
 /** Which notes this viewer may see: the owner sees all; others see shared notes only. */
 export const noteVisible = (a: Access, n: Pick<Doc<"notes">, "visibility">) => a.kind === "owner" || n.visibility === "shared";
