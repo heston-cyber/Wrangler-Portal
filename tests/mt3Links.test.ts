@@ -7,6 +7,7 @@ import { anyApi } from "convex/server";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Id } from "../convex/_generated/dataModel";
+import { internal } from "../convex/_generated/api";
 import { sha256Hex } from "../convex/lib/hash";
 import { setup } from "./matrix";
 
@@ -99,5 +100,34 @@ describe("MT3: private links", { timeout: 30_000 }, () => {
     }
     expect(dead).toEqual([]); // each fixture is a link that works
     expect(different).toEqual([]);
+  });
+
+  test("T3.6: opening another business's plain link never gives a signed-in person's name or email away; its own client is named", async () => {
+    const { t, ids } = await setup();
+    const { subs } = await t.run(async (ctx) => {
+      for (const table of ["shares", "videos", "versions", "projects"] as const) for (const r of await ctx.db.query(table).collect()) await ctx.db.patch(r._id as Id<"shares">, { businessId: ids.businessId });
+      const s = (await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", "tok")).unique())!;
+      await ctx.db.patch(s._id, { downloads: true, who: "link" });
+      const b = await ctx.db.insert("businesses", { slug: "beta", name: "Beta Films", createdAt: 1 });
+      const person = async (name: string, businessId: Id<"businesses">, role: "owner" | "client") => {
+        const email = `${name.toLowerCase()}@beta.example`, u = await ctx.db.insert("users", { email, name, role, emailVerificationTime: 1 });
+        await ctx.db.insert("memberships", { businessId, email, userId: u, role, createdAt: 1 });
+        return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+      };
+      return { subs: { Robin: await person("Robin", b, "owner"), Cleo: await person("Cleo", ids.businessId, "client") } };
+    });
+    const share = { token: "tok" };
+    for (const [name, sub] of Object.entries(subs)) {
+      const me = t.withIdentity({ subject: sub });
+      await me.mutation(api.shares.touch, { token: "tok", kind: "opened" });
+      await me.mutation(api.views.beat, { versionId: ids.versionId, session: `session${name}`, watchedSec: 5, posSec: 5, lengthSec: 60, share });
+      const dl = await t.run(async (ctx) => (await ctx.db.query("downloads").collect()).length);
+      await me.mutation(internal.downloads.record, { versionId: ids.versionId, share, quality: "original", name: "cut.mp4" });
+      expect(await t.run(async (ctx) => (await ctx.db.query("downloads").collect()).length)).toBe(dl + 1);
+    }
+    const kept = await t.run(async (ctx) => JSON.stringify([(await ctx.db.query("shareActivity").collect()), (await ctx.db.query("views").collect()), (await ctx.db.query("downloads").collect())].map((l) => (l as Array<{ who: string }>).map((r) => r.who))));
+    expect(kept).not.toContain("Robin"); expect(kept).not.toContain("robin@");
+    expect(kept.match(/Someone \(guest\)/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(kept.match(/Cleo/g)?.length).toBeGreaterThanOrEqual(3);
   });
 });

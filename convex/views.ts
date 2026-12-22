@@ -7,7 +7,7 @@ import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireFor, requireMe } from "./lib/access";
-import { accessToVersion, authorOf, limitKey, shareArg } from "./lib/viewer";
+import { accessToVersion, authorOf, limitKey, seenAs, shareArg } from "./lib/viewer";
 import { bump } from "./lib/rate";
 
 const END_SLACK = 3; // within this many seconds of the end counts as watched to the end
@@ -30,8 +30,7 @@ export const beat = mutation({
     // A new sitting: at most 60 an hour per person, so a runaway page can't fill the table (quietly dropped past that).
     try { await bump(ctx, "views", limitKey(access)); } catch { return; }
     await ctx.db.insert("views", {
-      videoId: version.videoId, versionId: a.versionId, shareId: access.share?._id, session: a.session, kind: access.kind,
-      who: authorOf(access), whoKey: limitKey(access), startedAt: now, lastAt: now, watchedSec: watched, maxSec: pos, lengthSec: length,
+      videoId: version.videoId, versionId: a.versionId, shareId: access.share?._id, session: a.session, ...(access.kind === "owner" ? { kind: "owner" as const, who: authorOf(access) } : { kind: seenAs(access).kind, who: seenAs(access).who }), whoKey: limitKey(access), startedAt: now, lastAt: now, watchedSec: watched, maxSec: pos, lengthSec: length,
       completed: length > 0 && pos >= length - END_SLACK,
     });
   },

@@ -436,11 +436,11 @@ export const forClient = query({
 /** A download link for one final file: the owner any time; a client only while the files are unlocked. */
 export const deliveryLink = action({
   args: { fileId: v.id("deliveryFiles") },
-  handler: async (ctx, { fileId }): Promise<{ url: string; name: string }> => {
+  handler: async (ctx, { fileId }): Promise<{ url: string; name: string; fallback?: boolean }> => {
     const f: { kind: "dropbox" | "version"; path: string | null; versionId: Id<"versions"> | null; name: string; until: number; businessId: Id<"businesses"> | null; projectId: Id<"projects">; by: { viewer: "owner" | "client"; who: string; whoKey: string } } = await ctx.runQuery(internal.projects.canDownload, { fileId });
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
-    const noted = async () => {
-      try { await ctx.runMutation(internal.downloads.recordFinal, { projectId: f.projectId, fileKey: fileId, name: f.name, ...(f.versionId ? { versionId: f.versionId } : {}), ...f.by }); }
+    const noted = async (name = f.name) => {
+      try { await ctx.runMutation(internal.downloads.recordFinal, { projectId: f.projectId, fileKey: fileId, name, ...(f.versionId ? { versionId: f.versionId } : {}), ...f.by }); }
       catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     };
     if (f.kind === "dropbox") {
@@ -453,8 +453,8 @@ export const deliveryLink = action({
     const ext: string | null = await ctx.runQuery(internal.projects.versionExt, { versionId: f.versionId! });
     if (!ext) throw new ConvexError("That file isn't available.");
     const r = await resolveDownload(ctx, f.versionId!, f.name.replace(/\.[^.]+$/, "") + `.${ext}`, Math.floor(f.until / 1000));
-    await noted();
-    return { url: r.url, name: r.name };
+    await noted(r.fallback ? r.name : f.name);
+    return { url: r.url, name: r.name, ...(r.fallback ? { fallback: true } : {}) };
   },
 });
 export const canDownload = internalQuery({

@@ -81,13 +81,13 @@ export function PlaceItems({ move }: { move: ReturnType<typeof useMove> }) {
   return <><MenuSep />{others.map((p) => <MenuItem key={p.id} icon={<Icon name="building" size={20} />} onSelect={() => void move.to(p)}>Switch to {p.name}{others.some((o) => o !== p && o.name === p.name) ? ` (${p.role})` : ""}</MenuItem>)}</>;
 }
 
-/** Home: each invite waiting for this person's answer. */
-export function InviteCards() {
+/** Home: each invite waiting for this person's answer. `inCard`: on the page of a login with no business left. */
+export function InviteCards({ inCard }: { inCard?: boolean }) {
   const mine = usePlaces();
   const move = useMove();
   if (!mine?.invites.length) return null;
   return (
-    <div className="wp-page wp-invites">
+    <div className={inCard ? "wp-invites" : "wp-page wp-invites"}>
       {mine.invites.map((i) => (
         <Card key={i.id} label={`Invite from ${i.name}`}>
           <div className="wp-invite">
@@ -130,7 +130,7 @@ export function usePlaceGate<M>(me: M): { me: M; wait: boolean; moved: boolean; 
   if (mine !== undefined) {
     const now = { id: here?.id ?? null, name: here?.name ?? "" };
     if (!shown.current || !shown.current.id || !now.id || isQuiet(now.id)) shown.current = now;
-    setPlace(mine && mine.places.length > 1 ? shown.current.id : null);
+    setPlace(mine ? shown.current.id : null, !!mine && mine.places.length > 1);
   }
   const moved = !!mine && !!here && !!shown.current?.id && shown.current.id !== here.id;
   if (!moved && !moving) kept.current = me;

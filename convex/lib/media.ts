@@ -145,7 +145,7 @@ export async function versionMedia(v: Doc<"versions">): Promise<VersionMedia> {
 
 export type DownloadFrom = "file" | "dropbox" | "copy";
 const extOf = (s: string | null | undefined) => /\.([A-Za-z0-9]{2,5})$/.exec(s ?? "")?.[1]?.toLowerCase() ?? null;
-const bestCopy = (x: Pick<Doc<"versions">, "mp4Heights">) => Math.max(0, ...(x.mp4Heights ?? []).filter((n) => n <= 2160));
+export const bestCopy = (x: Pick<Doc<"versions">, "mp4Heights">) => Math.max(0, ...(x.mp4Heights ?? []).filter((n) => n <= 2160));
 
 /** What Download gives for a version (no link: links are made per click). Null when nothing can be downloaded yet. */
 export function downloadInfo(x: Doc<"versions">): { from: DownloadFrom; ext: string; bytes: number | null } | null {
