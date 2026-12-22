@@ -95,7 +95,7 @@ describe("Phase 7 step 1 · invites and the platform admin page", () => {
     o = await admin.query(api.platform.overview, {});
     const row = o.rows.find((r: { name: string }) => r.name === "Northline Creative");
     expect(row).toMatchObject({ kind: "business", status: "setting_up", owner: "Sam Ortiz", clients: 0, vendors: 0 });
-    expect(Object.keys(row).sort()).toEqual(["_id", "clients", "email", "expiresAt", "kind", "lastActive", "limits", "name", "owner", "paused", "since", "status", "team", "vendors", "yours"]); // counts only (D110)
+    expect(Object.keys(row).sort()).toEqual(["_id", "clients", "deleting", "email", "expiresAt", "kind", "lastActive", "limits", "name", "owner", "paused", "since", "status", "team", "vendors", "yours"]); // counts only (D110)
     expect(JSON.stringify(o)).not.toMatch(/harbor|Maya|Harbor Coffee/); // never a business's clients
     // MT3 (D1): the same owner can be asked to own a second one; it's theirs only once they accept, beside the first.
     await admin.mutation(api.platform.invite, { business: "Northline Again", email: SAM });
