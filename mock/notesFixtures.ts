@@ -94,7 +94,7 @@ export function meetingsMutation(name: string, a: any): any {
     case "meetings:addEvent": put(a.meetingId, () => onCal); return null;
     case "meetings:save": { const n = meetings.find((x) => x._id === a.meetingId)!; if (n.rev !== a.rev) return { rev: n.rev, conflict: true }; put(a.meetingId, () => ({ title: a.title, body: a.body, rev: n.rev + 1, updatedAt: Date.now() })); return { rev: n.rev + 1, conflict: false }; }
     case "meetings:teammate": put(a.meetingId, (n) => ({ body: doc([p("Dana's version.")]), rev: n.rev + 1, editedBy: "Dana Lee", updatedAt: Date.now() })); return null;
-    case "meetings:update": put(a.meetingId, () => ({ ...(a.when ? { date: a.when.date, endDate: a.when.endDate, start: a.when.start ?? null, end: a.when.end ?? null } : {}), ...(a.people ? { people: a.people } : {}), ...(a.private === undefined ? {} : { private: a.private }), ...link(a) })); return null;
+    case "meetings:update": put(a.meetingId, (n) => ({ ...(a.when ? { date: a.when.date, endDate: a.when.endDate, start: a.when.start ?? null, end: a.when.end ?? null } : {}), ...(a.addPeople || a.dropPerson ? { people: [...n.people.filter((x: any) => x.name !== a.dropPerson?.name), ...(a.addPeople ?? [])] } : {}), ...(a.offCalendar ? { onCalendar: false, timeFromEvent: false, event: null } : {}), ...(a.private === undefined ? {} : { private: a.private }), ...link(a) })); return null;
     case "meetings:remove": meetings = meetings.filter((n) => n._id !== a.meetingId); return null;
     case "meetings:makeTask": { const id = `tk${Date.now()}`; put(a.meetingId, (n) => ({ tasks: [...n.tasks, { _id: id, title: a.text, done: false }] })); return id; }
     case "meetings:attachUrl": return "/mock/upload";
