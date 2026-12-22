@@ -2140,6 +2140,30 @@ export default defineSchema({
     })),
     files: mktFiles, share: v.optional(v.object({ token: v.string(), on: v.boolean() })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_share", ["share.token"]),
+  // Threads (email blasts). Only people who asked to hear from the business are here. status: only they can go from off
+  // back to on. A removed person keeps their row (without name or tags), so an old unsubscribe link still works and
+  // adding them again can't undo their choice. key: the secret in their unsubscribe link.
+  mktContacts: defineTable({
+    businessId: v.optional(v.id("businesses")), email: v.string(), name: v.optional(v.string()), tags: v.optional(v.array(v.string())),
+    status: v.union(v.literal("on"), v.literal("off"), v.literal("bounced"), v.literal("complained")),
+    how: v.string(), consentAt: v.number(), key: v.string(), offAt: v.optional(v.number()), removedAt: v.optional(v.number()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_email", ["businessId", "email"]).index("by_key", ["key"]),
+  mktBlasts: defineTable({
+    businessId: v.optional(v.id("businesses")), subject: v.string(), preview: v.string(), body: v.string(), snippet: v.string(), button: v.optional(v.object({ label: v.string(), url: v.string() })),
+    tags: v.optional(v.array(v.string())), // who it's for: everyone, or people with any of these
+    status: v.union(v.literal("draft"), v.literal("sending"), v.literal("stopped"), v.literal("sent")),
+    note: v.optional(v.string()), halted: v.optional(v.boolean()), // why it stopped; halted: too many bounces, so it can't carry on
+    counts: v.object({ total: v.number(), sent: v.number(), failed: v.number(), bounced: v.number(), complained: v.number(), off: v.number() }),
+    // The group of 100 on its way: its number, when it was first tried, how often, and whether it goes one by one.
+    // open: a try that hasn't been answered; lost: an earlier one never was, so some of it may have gone.
+    batch: v.number(), cursor: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
+    files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
+  // One row per person a blast goes to.
+  mktBlastSends: defineTable({
+    businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
+    state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
+  }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

@@ -3,20 +3,18 @@
 // For now an article is copied or downloaded and marked published with its address (Heston, Dec 22: publishing straight
 // to Webflow is the second step).
 import { v, ConvexError } from "convex/values";
-import { internal } from "./_generated/api";
-import { internalMutation, mutation, query } from "./lib/functions";
+import { mutation, query } from "./lib/functions";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { deleteFile } from "./lib/fileOwners";
 import { EMPTY_BODY, MAX_NOTE_SEARCH, cleanBody, cleanTags, snippetOf, whole } from "./lib/noteBody";
-import { FOUND_MAX, LIST_MAX, dropFiles, filesOut, find, homeFor, homesOf, lines, marketing, must, oneLine, webLink, type Ctx, type MktFile } from "./lib/mkt";
+import { FOUND_MAX, LIST_MAX, dropFiles, filesOut, find, homeFor, homesOf, keepPictures, lines, marketing, must, oneLine, webLink, type Ctx } from "./lib/mkt";
 import { ideaName } from "./mktIdeas";
 
 type Article = Doc<"mktArticles">;
 const homeArg = v.union(v.null(), v.object({ type: v.union(v.literal("client"), v.literal("project")), id: v.string() }));
 export const MAX_ARTICLE_TITLE = 200, MAX_SUMMARY = 500;
-const DAY = 86_400_000;
 const bodyOf = (ctx: Ctx, a: Article) => ctx.db.query("mktArticleBodies").withIndex("by_article", (q) => q.eq("articleId", a._id)).unique();
 const searched = (title: string, summary: string, text: string) => whole([title, summary, text].filter(Boolean).join("\n"), MAX_NOTE_SEARCH);
 
@@ -87,34 +85,12 @@ export const save = mutation({
     if (x.rev !== a.rev) return { rev: x.rev, conflict: true };
     const now = Date.now(), title = oneLine(a.title, MAX_ARTICLE_TITLE), summary = lines(a.summary, MAX_SUMMARY);
     const c = cleanBody(a.body, new Set((x.files ?? []).filter((f) => f.inline).map((f) => f.id)));
-    // A picture taken out of the words keeps its file for a day (undo brings it back), then it's deleted.
-    const files: MktFile[] = [];
-    for (const f of x.files ?? []) {
-      if (!f.inline || c.images.has(f.id)) { const { goneAt, ...rest } = f; void goneAt; files.push(rest); }
-      else if (f.goneAt && f.goneAt < now - DAY) await deleteFile(ctx, f.storageId, biz);
-      else {
-        if (!f.goneAt) await ctx.scheduler.runAfter(DAY + 60_000, internal.mktJournal.dropGone, { articleId: x._id, fileId: f.id });
-        files.push({ ...f, goneAt: f.goneAt ?? now });
-      }
-    }
+    const files = await keepPictures(ctx, { table: "mktArticles", id: x._id }, x.files, c.images, biz);
     const text = searched(title, summary, c.text), b = await bodyOf(ctx, x);
-    await ctx.db.patch(x._id, { title, summary, snippet: snippetOf(c.text), files: files.length ? files : undefined, rev: x.rev + 1, updatedAt: now });
+    await ctx.db.patch(x._id, { title, summary, snippet: snippetOf(c.text), files, rev: x.rev + 1, updatedAt: now });
     if (b) await ctx.db.patch(b._id, { body: c.body, text });
     else await ctx.db.insert("mktArticleBodies", { articleId: x._id, body: c.body, text });
     return { rev: x.rev + 1, conflict: false };
-  },
-});
-
-/** A day after a picture was taken out of the words: its file goes, unless undo put it back since. */
-export const dropGone = internalMutation({
-  args: { articleId: v.id("mktArticles"), fileId: v.string() },
-  handler: async (ctx, a) => {
-    const x = await ctx.db.get(a.articleId), f = x?.files?.find((y) => y.id === a.fileId);
-    if (!x || !f?.goneAt || f.goneAt > Date.now() - DAY) return null;
-    await deleteFile(ctx, f.storageId, x.businessId ?? null);
-    const left = x.files!.filter((y) => y.id !== f.id);
-    await ctx.db.patch(x._id, { files: left.length ? left : undefined });
-    return null;
   },
 });
 

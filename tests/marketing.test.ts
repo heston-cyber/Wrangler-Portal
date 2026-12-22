@@ -295,7 +295,7 @@ describe("Marketing", () => {
     const a = await w.heston.mutation(api.mktJournal.create, { title: "A" }), used = await attach(w, "mktArticles", a, { inline: true }), stray = await attach(w, "mktArticles", a, { inline: true });
     await w.heston.mutation(api.mktJournal.save, { articleId: a, rev: 1, title: "A", summary: "", body: doc(p("Hi"), { type: "noteImage", attrs: { fileId: used.id, alt: "" } }) });
     await w.t.run(async (ctx) => { const x = (await ctx.db.get(a as Id<"mktArticles">))!; await ctx.db.patch(x._id, { files: x.files!.map((f) => (f.goneAt ? { ...f, goneAt: f.goneAt - 86_500_000 } : f)) }); });
-    for (const f of [used, stray]) await w.t.mutation(internal.mktJournal.dropGone, { articleId: a, fileId: f.id });
+    for (const f of [used, stray]) await w.t.mutation(internal.mktFiles.dropGone, { on: { table: "mktArticles", id: a }, fileId: f.id });
     expect([await alive(w, used.storageId), await alive(w, stray.storageId)]).toEqual([true, false]);
   });
 });

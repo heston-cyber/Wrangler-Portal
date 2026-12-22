@@ -132,6 +132,9 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   mktKits: { action: "keep", why: "Marketing: a creative kit's name, its colours' and files' names" },
   mktArticles: { action: "keep", why: "Marketing: an article's pictures' file names" },
   mktPackets: { action: "keep", why: "Marketing: a packet's name and its files' names" },
+  mktContacts: { action: "keep", why: "Marketing: people who asked for the business's emails, and their opt-outs (deleting one would forget they said stop)" },
+  mktBlasts: { action: "keep", why: "Marketing: an email's button and its pictures' file names" },
+  mktBlastSends: { action: "keep", why: "Marketing: who an email went to (the business's record of what it sent)" },
   packLists: { action: "keep", why: "a kit list's name" },
   places: { action: "keep", why: "a location's name and its photos' names" },
   // ---- an email field that isn't a person's login ----

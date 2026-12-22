@@ -2,6 +2,7 @@
 // the owner, or a team member whose Marketing switch is on (off for every role to start). Clients, vendors and guests
 // never pass it; the one thing they can open is a packet's own view-only link (mktPackets.shared).
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireAll, type Me } from "./access";
@@ -12,7 +13,7 @@ import { safeHref, tidyName, whole } from "./noteBody";
 import type { Perm } from "./perms";
 
 export type Ctx = QueryCtx | MutationCtx;
-export type MktTable = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets";
+export type MktTable = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets" | "mktBlasts";
 export type MktFile = NonNullable<Doc<"mktIdeas">["files"]>[number];
 
 export const LIST_MAX = 300;
@@ -29,7 +30,7 @@ export async function marketing(ctx: Ctx): Promise<{ me: Me; biz: Id<"businesses
 /** Does this caller also have another switch? (A client's name, a cut or a brand kit shows only to who may open it.) */
 export async function has(ctx: Ctx, perm: Perm): Promise<boolean> { try { await requireAll(ctx, perm); return true; } catch { return false; } }
 
-const GONE: Record<MktTable, string> = { mktIdeas: "That idea isn't here any more.", mktKits: "That creative kit isn't here any more.", mktArticles: "That article isn't here any more.", mktPackets: "That packet isn't here any more." };
+const GONE: Record<MktTable, string> = { mktIdeas: "That idea isn't here any more.", mktKits: "That creative kit isn't here any more.", mktArticles: "That article isn't here any more.", mktPackets: "That packet isn't here any more.", mktBlasts: "That email isn't here any more." };
 /** One record of this business, or null (gone and another business's answer the same: the guard hides it). */
 export async function find<T extends MktTable>(ctx: Ctx, table: T, raw: string): Promise<Doc<T> | null> {
   const id = ctx.db.normalizeId(table, raw);
@@ -95,6 +96,21 @@ export async function picturesOf(ctx: Ctx, files: MktFile[] | undefined, n: numb
     if (u) out.push(u);
   }
   return out;
+}
+const DAY = 86_400_000;
+/** The files after the words were saved. A picture taken out of them keeps its file for a day (undo brings it back),
+ *  then it's deleted (mktFiles.dropGone). `used`: the pictures the words show now. */
+export async function keepPictures(ctx: MutationCtx, on: { table: "mktArticles" | "mktBlasts"; id: string }, had: MktFile[] | undefined, used: Set<string>, biz: Id<"businesses">): Promise<MktFile[] | undefined> {
+  const now = Date.now(), files: MktFile[] = [];
+  for (const f of had ?? []) {
+    if (!f.inline || used.has(f.id)) { const { goneAt, ...rest } = f; void goneAt; files.push(rest); }
+    else if (f.goneAt && f.goneAt < now - DAY) await deleteFile(ctx, f.storageId, biz);
+    else {
+      if (!f.goneAt) await ctx.scheduler.runAfter(DAY + 60_000, internal.mktFiles.dropGone, { on, fileId: f.id });
+      files.push({ ...f, goneAt: f.goneAt ?? now });
+    }
+  }
+  return files.length ? files : undefined;
 }
 export async function dropFiles(ctx: MutationCtx, d: { files?: MktFile[]; businessId?: Id<"businesses"> }) {
   for (const f of d.files ?? []) await deleteFile(ctx, f.storageId, d.businessId ?? null);
