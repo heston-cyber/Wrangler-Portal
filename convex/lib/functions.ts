@@ -47,7 +47,9 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   // before; a client's is the only one their call can reach. A vendor's is where their call starts; it may name another
   // they work for (the apps' "Working for" choice), and then acts for that one only (vendorPortal.ts).
   const { places, place } = await placeOf(ctx, user!);
-  if (!place) return scope;
+  // Signed in, but in no business (their access was taken back, or they left): they reach none, and don't settle on the first
+  // one a record of theirs turns up in, as a signed-out visitor with a link does (Dec 22). A link still opens (`visit`).
+  if (!place) { scope.none = true; return scope; }
   scope.place = place._id;
   scope.clientOf = new Set(places.filter((m) => m.role === "client").map((m) => m.businessId as string));
   if (place.role === "owner") { scope.owner = place.businessId; scope.isOwner = true; return scope; }

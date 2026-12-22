@@ -327,4 +327,34 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     await t.withIdentity({ subject: kim.subs[0] }).mutation(api.accountDeletion.deleteMine, { typed: "DELETE" });
     expect(await live()).toBe("");
   });
+
+  test("someone whose last business took them off reaches nothing of one whose invite they declined or let run out", async () => {
+    for (const how of ["declined", "ran out"]) {
+      const { t } = await setup();
+      stubMail();
+      const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
+      const maya = await person(t, "maya@harbor.example", []);
+      const me = t.withIdentity({ subject: maya.subs[0] });
+      await t.run(async (ctx) => {
+        await ctx.db.insert("invites", { businessId: b.biz, email: "maya@harbor.example", createdAt: 0, ...(how === "declined" ? { declinedAt: 1 } : { expiresAt: 1 }) });
+        await ctx.db.insert("clientPeople", { businessId: b.biz, clientId: b.client, email: "maya@harbor.example", role: "contact", createdAt: 0 });
+        await ctx.db.insert("inboxItems", { businessId: b.biz, clientId: b.client, email: "maya@harbor.example", kind: "note", title: "Beta note", text: "x", source: { module: "inbox", id: "n" }, key: "n", createdAt: 0 });
+        await ctx.db.patch(maya.user, { role: "client" });
+        await ctx.db.insert("memberships", { businessId: a.biz, email: "maya@harbor.example", userId: maya.user, role: "client", createdAt: 5, revokedAt: 6 });
+        await ctx.db.insert("invites", { businessId: a.biz, email: "maya@harbor.example", createdAt: 5, acceptedAt: 5, revokedAt: 6, userId: maya.user });
+      });
+      const rows = async () => JSON.stringify(await t.run(async (ctx) => { const out: unknown[] = []; for (const table of BUSINESS_TABLES) for (const r of await ctx.db.query(table as never).collect() as Array<{ businessId?: Biz }>) if (r.businessId === b.biz || r.businessId === a.biz) out.push(r); return out; }));
+      const before = await rows(), leaks: string[] = [];
+      const table = argsFor({ ...(await setup()).ids, businessId: b.biz, project: b.project, projectId: b.project, clientId: b.client } as never);
+      for (const f of publicFunctions()) {
+        if (/^(switcher|accountDeletion|yourData)\./.test(f.key)) continue;
+        let out: unknown;
+        try { out = await call(me, f.ref, table[f.key], ""); } catch { continue; }
+        const json = JSON.stringify(out ?? null);
+        if ([b.biz, b.project, b.client, a.biz, a.project, a.client, "Beta"].some((x) => json.includes(x))) leaks.push(`${how}: ${f.key}`);
+      }
+      expect(leaks).toEqual([]);
+      expect(await rows()).toBe(before);
+    }
+  });
 });
