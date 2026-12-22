@@ -184,8 +184,8 @@ describe("T6.1 the master job", () => {
     expect((await inbox(w)).find((i) => i.kind === "stage")).toBeTruthy();
     const videoId = await w.heston.mutation(api.library.createVideo, { projectId: w.p, title: "Spring menu 60s" }) as Id<"videos">;
     const render = async (n: number) => {
-      const versionId = await w.t.run((ctx) => ctx.db.insert("versions", { videoId, number: n, status: "ready", bunnyGuid: `guid-${n}`, fileName: `spring_v${n}.mp4`, startTimecode: "01:00:00:00", createdAt: Date.now(), frameCount: 1440, mp4Heights: [360, 1080] } as never)) as Id<"versions">;
-      await w.t.mutation(internal.inbox.onVersionReady, { versionId });
+      const versionId = await w.t.run((ctx) => ctx.db.insert("versions", { businessId: w.A, videoId, number: n, status: "ready", bunnyGuid: `guid-${n}`, fileName: `spring_v${n}.mp4`, startTimecode: "01:00:00:00", createdAt: Date.now(), frameCount: 1440, mp4Heights: [360, 1080] } as never)) as Id<"versions">;
+      await w.t.mutation(internal.inbox.onVersionReady, { versionId, asBusiness: w.A });
       return versionId;
     };
     const v1 = await render(1);

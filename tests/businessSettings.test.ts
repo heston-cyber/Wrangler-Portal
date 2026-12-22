@@ -83,8 +83,8 @@ describe("per business", () => {
   test("a business's documents and emails come from its own name and owner", async () => {
     const { t, a, b } = await setup();
     const got = await t.run(async (ctx) => ({ a: await businessContact(ctx, a), b: await businessContact(ctx, b) }));
-    expect(got.a).toMatchObject({ isDefault: true, legalName: "Wrangler Productions, a DBA of Hill Creative LLC", ownerEmail: "heston@wranglerproductions.com" });
-    expect(got.b).toMatchObject({ isDefault: false, legalName: "Other Films LLC", ownerEmail: "boss@otherfilms.example" });
+    expect(got.a).toMatchObject({ gone: false, legacy: expect.objectContaining({ noPoweredBy: true }), legalName: "Wrangler Productions, a DBA of Hill Creative LLC", ownerEmail: "heston@wranglerproductions.com" });
+    expect(got.b).toMatchObject({ gone: false, legacy: {}, legalName: "Other Films LLC", ownerEmail: "boss@otherfilms.example" });
     // From an action acting for a business.
     expect(await t.query(internal.business.contact, { asBusiness: b })).toMatchObject({ legalName: "Other Films LLC" });
   });

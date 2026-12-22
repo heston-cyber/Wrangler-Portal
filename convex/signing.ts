@@ -32,15 +32,12 @@ import {
   FAILS_LIFETIME, SIGNER_ACTIONS_PER_HOUR, cleanLine, hasLink,
 } from "./lib/wsSigning";
 import { pngProblem } from "./lib/pngCheck";
-import { allowedEmails } from "./auth";
 import { bump } from "./lib/rate";
 import { ownedOrNull, recordFile } from "./lib/fileOwners";
-import { businessContact, businessInScope, businessNames, defaultBusiness, publicBrand } from "./lib/business";
+import { businessContact, businessInScope, businessNames, publicBrand } from "./lib/business";
 import { crmDocument } from "./crm";
 
 export const SIGN_STATEMENT = "By clicking Sign, I agree that my electronic signature and initials on this document are the legal equivalent of my handwritten signature and initials, and that I intend to sign it.";
-/** Wrangler's contact, for code that has no business to ask (kept for the old call sites; Phase 0.5d step 4 reads the business instead). */
-export const contact = () => allowedEmails()[0] ?? "heston@wranglerproductions.com";
 const MAX_PNG = 400 * 1024;
 // Phase 9 step 6b: every message names the business that sent the document (never a fixed name).
 const lockedForGood = (from: string) => `This link is locked after too many wrong codes. Ask ${from} to send it again.`;
@@ -173,7 +170,7 @@ export const businessOfToken = internalQuery({
   handler: async (ctx, { token }) => {
     const s = await ctx.db.query("wsSignings").withIndex("by_token", (q) => q.eq("token", token)).unique();
     if (!s) return null;
-    return s.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    return s.businessId ?? null;
   },
 });
 

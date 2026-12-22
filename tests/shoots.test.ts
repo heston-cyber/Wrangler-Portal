@@ -48,8 +48,8 @@ describe("shoots", () => {
     const { shootId, told } = await w.heston.mutation(api.shoots.schedule, { projectId: w.p, ...base(booking) }) as { shootId: Id<"shoots">; told: number };
     expect(told).toBe(1);
     const card = await w.heston.query(api.shoots.forProject, { projectId: w.p });
-    expect(card.shoots).toEqual([expect.objectContaining({ date: day(4), call: "07:00", wrap: "17:00", prepare: ["Shop open and lights on by 7:00", "Two baristas on shift for B-roll"], confirmed: null,
-      crew: [{ name: "Heston", role: "Director", owner: true, bookingId: null }, { name: "Jordan Ellis", role: "Shooter", owner: false, bookingId: booking }] })]);
+    expect(card.shoots).toEqual([expect.objectContaining({ date: day(4), call: "07:00", wrap: "17:00", prepare: ["Shop open and lights on by 7:00", "Two baristas on shift for B-roll"], confirmed: null, // MT1: the business's own owner name (mt1Wrangler saved "Heston Hill" in its record)
+      crew: [{ name: "Heston Hill", role: "Director", owner: true, bookingId: null }, { name: "Jordan Ellis", role: "Shooter", owner: false, bookingId: booking }] })]);
     expect(card.crew).toEqual([expect.objectContaining({ bookingId: booking, name: "Jordan Ellis", role: "Shooter" })]);
 
     // Maya's Inbox and email 29; Jo (no share) gets nothing.

@@ -8,7 +8,7 @@ import { clampRounds } from "./lib/rounds";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
-import { allowedEmails } from "./auth";
+import { isPlatformAdmin } from "./lib/owners";
 import { prefsByEmail } from "./emails";
 import { businessInScope, ensureMembership } from "./lib/business";
 import { inviteCap } from "./lib/rate";
@@ -27,9 +27,9 @@ const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <=
 export async function ensureInvite(ctx: MutationCtx, rawEmail: string, rawName?: string) {
   const email = cleanEmail(rawEmail);
   if (!valid(email)) throw new ConvexError("Enter a valid email.");
-  if (allowedEmails().includes(email)) throw new ConvexError("That's an owner's email; it already has full access.");
+  if (isPlatformAdmin(email)) throw new ConvexError("That's the platform admin's email, so it can't be invited as a client.");
   const ownsOne = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt);
-  if (ownsOne) throw new ConvexError("That email runs a business here, so it can't be invited as a client.");
+  if (ownsOne) throw new ConvexError("That email is a business owner's login here, so it can't be invited as a client.");
   const name = rawName?.trim().replace(/\s+/g, " ").slice(0, 60) || undefined;
   const existing = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt);
   if (existing) {
@@ -104,7 +104,8 @@ export const canSignUp = rawQuery({
     // Phase 7 (D134): the same check the sign-up makes (client, vendor, team and business invites, 14 days each), so a
     // vendor or an invited business owner isn't told they weren't invited, and a lapsed invite says so.
     const c = await inviteFor(ctx, e);
-    if (c.kind === "owner") return { ok: true, reason: "owner" as const };
+    // MT1 review: one answer for every login that may be made (the admin's, an owner's, an invite), so a stranger can't
+    // learn from it who owns a business here.
     if (c.kind) return { ok: true, reason: "invited" as const };
     return { ok: false, reason: c.expired ? "expired" as const : "notInvited" as const };
   },
@@ -155,7 +156,7 @@ export const addPerson = mutation({
     if (!(await ctx.db.get(a.clientId))) throw new ConvexError("That client isn't here.");
     const email = cleanEmail(a.email);
     if (!valid(email)) throw new ConvexError("Enter a valid email.");
-    if (allowedEmails().includes(email)) throw new ConvexError("That's an owner's email.");
+    if (isPlatformAdmin(email)) throw new ConvexError("That's the platform admin's email.");
     const name = a.name?.trim().replace(/\s+/g, " ").slice(0, 60) || undefined;
     const same = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", a.clientId)).collect()).find((p) => p.email === email);
     if (same && !same.removedAt) throw new ConvexError("That person is already on this client.");

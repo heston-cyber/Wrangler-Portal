@@ -7,7 +7,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx, ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { allowedEmails } from "./owners";
+import { isPlatformAdmin } from "./owners";
 import { businessFor } from "./business";
 import { sideOf } from "./roles";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm, type Perms, type TeamRole } from "./perms";
@@ -35,16 +35,17 @@ export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   // Phase 5b step 4 (D127): a call-sheet guest's login is never an owner, client or vendor, whatever memberships or
   // allow-list entries its email has (or gets later): it only passes the guest functions' own check (lib/guests.ts).
   if (user.role === "guest") return { kind: "nobody" };
+  // MT1 (Dec 21): the platform admin's login belongs to no business: it opens only the admin pages (requirePlatformAdmin).
+  if (user.role === "admin") return { kind: "nobody" };
   // Q2 (Nov 17): a phone handed over for a release answers nothing of anyone's until it's handed back (handBack.ts);
   // review H1: nor does a sign-in whose session was ended on the server.
   if (await sessionBlocked(ctx)) return { kind: "nobody" };
   const name = (user.name as string | undefined) || fallbackName(email);
-  // Owner (Phase 0.5d step 3): an active owner membership in a business, or, for Wrangler, the ALLOWED_EMAILS list
-  // (kept as the bootstrap and backup). Owner memberships are only ever made by internal code.
+  // Owner (Phase 0.5d step 3): an active owner membership in a business (MT1: nothing else; the old owner list's pass is
+  // gone). Owner memberships are only ever made by internal code.
   const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
   const ownerM = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((a, b) => a.createdAt - b.createdAt)[0];
   if (ownerM) return { kind: "owner", userId, name, email, businessId: ownerM.businessId };
-  if (allowedEmails().includes(email)) return { kind: "owner", userId, name, email, businessId: await businessFor(ctx, email, "owner") };
   // Phase 5e: a team member (a live team membership, made only when their invite was accepted). Never also a client or
   // vendor: the invite is refused for an email that already has either.
   const teamM = ms.filter((m) => !m.revokedAt && m.role === "team" && isTeamRole(m.teamRole)).sort((a, b) => a.createdAt - b.createdAt)[0];
@@ -58,6 +59,26 @@ export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   if (side === "client") return { kind: "client", userId, name, email, businessId: await businessFor(ctx, email, "client") };
   if (side === "vendor") return { kind: "vendor", userId, name, email, businessId: null };
   return { kind: "nobody" };
+}
+
+/**
+ * MT1 (Heston, Dec 21; MT1-D1): the platform's admin. Its own login (users.role "admin", made only at sign-in for an
+ * email in PLATFORM_ADMINS), not a business's owner or anyone's team member, with a live session. It reaches the
+ * platform's own pages (businesses, demos, Site watch, deleted businesses' final exports) and no business's records.
+ */
+export async function platformAdminOf(ctx: QueryCtx | MutationCtx): Promise<{ userId: Id<"users">; email: string } | null> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) return null;
+  const user = await ctx.db.get(userId);
+  const email = (user?.email ?? "").toLowerCase();
+  if (!user || user.role !== "admin" || !isPlatformAdmin(email)) return null;
+  if (await sessionBlocked(ctx)) return null;
+  return { userId, email };
+}
+export async function requirePlatformAdmin(ctx: QueryCtx | MutationCtx): Promise<{ userId: Id<"users">; email: string }> {
+  const a = await platformAdminOf(ctx);
+  if (!a) throw new ConvexError(await getAuthUserId(ctx) ? "Not allowed." : "Sign in first.");
+  return a;
 }
 
 /**

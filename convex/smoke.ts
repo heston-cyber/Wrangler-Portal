@@ -5,11 +5,10 @@
 //
 // The tokens are links to a test clip, nothing else; the workflow masks them in its log all the same.
 // Run by hand: npx convex run smoke:ensure   (CI: .github/workflows/smoke.yml)
-import { internalAction, internalMutation, internalQuery } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, stampingDb } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { allowedEmails } from "./auth";
 import { passcodeHash } from "./lib/shareAccess";
 import { randomToken } from "./lib/hash";
 import { signUrl } from "./lib/media";
@@ -35,17 +34,22 @@ function kindOf(s: Doc<"shares">): Kind | null {
 export const ensure = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const owner = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", allowedEmails()[0])).first();
+    // MT1 (Dec 21): the fixtures are the platform's own business's (the protected one, Wrangler), made as its first owner.
+    const biz = (await ctx.db.query("businesses").collect()).find((b) => b.protected);
+    if (!biz) throw new Error("No protected business yet.");
+    const m = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((x) => x.role === "owner" && !x.revokedAt).sort((x, y) => x.createdAt - y.createdAt)[0];
+    const owner = m ? (m.userId ? await ctx.db.get(m.userId) : await ctx.db.query("users").withIndex("email", (q) => q.eq("email", m.email)).first()) : null;
     if (!owner) throw new Error("No owner account yet.");
+    const db = stampingDb(ctx.db, async () => biz._id); // every record made here is that business's
     const now = Date.now();
-    const p = await ctx.db.query("projects").withIndex("by_name", (q) => q.eq("name", "Tests")).first();
-    const projectId = p?._id ?? (await ctx.db.insert("projects", { name: "Tests", createdAt: now }));
+    const p = (await ctx.db.query("projects").withIndex("by_name", (q) => q.eq("name", "Tests")).collect()).find((x) => x.businessId === biz._id);
+    const projectId = p?._id ?? (await db.insert("projects", { name: "Tests", createdAt: now }));
     let video = (await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()).find((x) => x.title === TITLE) ?? null;
     let madeVideo = false;
     if (!video) {
-      const videoId = await ctx.db.insert("videos", { projectId, title: TITLE, createdAt: now, updatedAt: now });
+      const videoId = await db.insert("videos", { projectId, title: TITLE, createdAt: now, updatedAt: now });
       const fileUrl = `https://${process.env.BUNNY_REVIEW_CDN || process.env.BUNNY_STILLS_CDN}/${PATH}`;
-      await ctx.db.insert("versions", {
+      await db.insert("versions", {
         videoId, number: 1, status: "ready", bunnyGuid: "", source: "file", storagePath: PATH, fileUrl, fileName: "frametest_23976_h264.mp4", startTimecode: "01:00:00:00",
         fpsNum: 24000, fpsDen: 1001, frameCount: 480, frameCountFrom: "file", width: 1920, height: 1080, createdAt: now, readyAt: now, description: "The smoke test's clip.",
       });
@@ -74,7 +78,7 @@ export const ensure = internalMutation({
         k === "off" ? { ...base, access: "comment" as const, offAt: now } :
         k === "expired" ? { ...base, access: "comment" as const, expiresAt: now + DAY } :
         { ...base, access: "comment" as const };
-      const id = await ctx.db.insert("shares", row);
+      const id = await db.insert("shares", row);
       if (k === "expired") await ctx.db.patch(id, { expiresAt: now - DAY }); // the dashboard refuses a past date; the smoke test needs one
       have.set(k, (await ctx.db.get(id))!);
       made.push(k);

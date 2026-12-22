@@ -3,7 +3,7 @@
 // T7.9: the new business's emails carry its own name. A team member and another business can't change it.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
-import { world } from "./payHarness";
+import { adminOf, world } from "./payHarness";
 
 const api = anyApi;
 beforeAll(async () => {
@@ -32,10 +32,10 @@ const NORA = "nora@juniperash.example";
 const codeIn = (m: Sent) => /\b(\d{6})\b/.exec(m.text)![1];
 
 async function newBusiness(w: W, mails: Sent[]) {
-  await w.heston.mutation(api.platform.invite, { business: "Juniper & Ash Studio", email: NORA });
+  await (await adminOf(w)).mutation(api.platform.invite, { business: "Juniper & Ash Studio", email: NORA }); // MT1: the platform admin invites
   await settle(w);
   await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: NORA, password: PW, name: "Nora Ash" } });
-  const code = codeIn(mails.filter((m) => m.to === NORA).pop()!);
+  const code = codeIn(mails.filter((m) => m.to === NORA && /is your WranglerPortal code/.test(m.subject)).pop()!);
   await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email: NORA, code } });
   const sub = await w.t.run(async (ctx) => {
     const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", NORA)).unique())!;
@@ -99,7 +99,7 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     expect(JSON.stringify(await w.heston.query(api.clients.directory, {}))).not.toContain("Fern & Field"); // only Nora's
     st = await nora.query(api.setup.state, {});
     expect(st).toMatchObject({ finished: true, done: { business: true, email: true, pricing: true, connections: true, client: true } });
-    expect((await w.heston.query(api.platform.overview, {})).rows.find((x: { name: string }) => x.name === "Juniper & Ash Studio")).toMatchObject({ status: "active", clients: 0 });
+    expect((await (await adminOf(w)).query(api.platform.overview, {})).rows.find((x: { name: string }) => x.name === "Juniper & Ash Studio")).toMatchObject({ status: "active", clients: 0 });
     // Hide the checklist.
     await nora.mutation(api.setup.hide, { hidden: true });
     expect((await nora.query(api.setup.state, {})).hidden).toBe(true);

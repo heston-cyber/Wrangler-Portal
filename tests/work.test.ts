@@ -82,7 +82,7 @@ describe("work", () => {
     await expect(w.heston.mutation(api.work.create, { title: "Loose", audience: "client" })).rejects.toThrow(/Attach it/);
     const mine = await w.maya.query(api.work.forClient, {});
     expect(mine.map((t: { title: string }) => t.title)).toEqual(["Send your logo"]);
-    expect(mine[0]).toMatchObject({ project: "26127 Launch", from: "Wrangler Productions" });
+    expect(mine[0]).toMatchObject({ project: "26127 Launch", from: "Heston Hill" }); // MT1: the owner's name on the record, as for every business (mt1Wrangler saved Wrangler's)
     // Someone who can't open the project sees none of it and can't finish it.
     expect(await w.sam.query(api.work.forClient, {})).toEqual([]);
     await expect(w.sam.mutation(api.work.clientDone, { taskId: forClient, done: true })).rejects.toThrow(/isn't one of yours/);
