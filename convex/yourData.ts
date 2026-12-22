@@ -259,17 +259,23 @@ async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; t
   return !team.get(d.accountId);
 }
 
-/** WP Notes (M1): a private note is its author's alone, so neither it, its words, its files nor a task's pointer to it
+/** WP Notes (M1) and Meetings (M2): a private note or meeting is its author's alone, so neither it, its words, its files nor a task's pointer to it
  *  goes into the business's export (which the owner opens). The team's notes do. */
-const privateNote = (table: string, d: { private?: boolean }) => (table === "workNotes" || table === "workNoteBodies") && d.private !== false;
-async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
+const privateNote = (table: string, d: { private?: boolean }) => ["workNotes", "workNoteBodies", "meetings", "meetingBodies"].includes(table) && d.private !== false;
+async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unknown>, team: Map<string, boolean>) {
+  // A team meeting on a calendar only its person sees: which calendar that is (often their address) is theirs.
+  const on = table === "meetings" ? /^acct:([^:]+):/.exec((d.event as { calendarId: string } | undefined)?.calendarId ?? "")?.[1] : undefined;
+  if (on) {
+    const id = ctx.db.normalizeId("calendarAccounts", on);
+    if (!team.has(on)) team.set(on, !!(id && (await ctx.db.get(id))?.team));
+    if (!team.get(on)) { const { event, ...rest } = d; void event; return rest; }
+  }
   // C-091: a person's own reminders before a project's key dates are nobody else's to see.
   if (table === "projects") { const { dateReminders, remindAt, ...rest } = d; void dateReminders; void remindAt; return rest; }
-  if (table !== "tasks" || !d.noteId) return d;
-  const n = await ctx.db.get(d.noteId as Id<"workNotes">);
-  if (n && !n.private) return d;
-  const { noteId, ...rest } = d; void noteId;
-  return rest;
+  if (table !== "tasks") return d;
+  const out = { ...d };
+  for (const k of ["noteId", "meetingId"] as const) if (d[k]) { const n = await ctx.db.get(d[k] as Id<"workNotes"> | Id<"meetings">); if (!n || n.private) delete out[k]; }
+  return out;
 }
 
 /** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
@@ -299,7 +305,7 @@ export const exportPage = internalQuery({
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
       if (await directMessage(ctx, table, d as never, direct)) continue;
-      docs.push(clean(table, await hidePrivate(ctx, table, d), secrets));
+      docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };
@@ -407,7 +413,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: notes someone keeps private and direct messages between two people of your team or crew (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes and meetings someone keeps private and direct messages between two people of your team or crew (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));

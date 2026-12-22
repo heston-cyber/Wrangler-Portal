@@ -100,9 +100,9 @@ const labelOf = async (ctx: Ctx, d: Record<string, unknown> | null, table: strin
   const t = [d.name, d.title, d.heading, d.label, d.description, d.date && `${TABLE_NAMES[table] ?? "the one"} on ${d.date}`].find((x) => typeof x === "string" && x.trim());
   return clip(String(t ?? TABLE_NAMES[table] ?? "(untitled)"), 120);
 };
-/** WP Notes (M1 review): never looked up from an id in some other text. No action takes a note, and naming one here would
- *  show a private note's title to whoever holds its id. */
-const UNNAMED = new Set(["workNotes", "workNoteBodies", "channels", "channelMembers", "channelMessages", "channelReads"]); // channels: a direct message is its two people's alone
+/** WP Notes (M1 review), Meetings and Channels: never looked up from an id in some other text. No action takes one, and naming one here would
+ *  show a private one's title (or that two people write to each other) to whoever holds its id. */
+const UNNAMED = new Set(["workNotes", "workNoteBodies", "meetings", "meetingBodies", "channels", "channelMembers", "channelMessages", "channelReads"]);
 /** Never cut silently (re-review High-1): a long value says how much more there is. The whole of it is bound by the hash. */
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}… (and ${t.length - n} more characters; open it to see all)` : t);
 const shown = (x: unknown) => (typeof x === "string" ? cut(body(x, 100_000), 1500) : cut(clip(JSON.stringify(x), 100_000), 1500));
