@@ -77,12 +77,21 @@ async function projectSet(ctx: Ctx, p: Person): Promise<Set<string> | null> {
   if (!perms?.projects || !p.userId || !isTeamRole(p.m.teamRole)) return new Set();
   return await projectsFor(ctx, { userId: p.userId, name: p.name, email: p.m.email, team: { businessId: p.m.businessId, role: p.m.teamRole, perms, membershipId: p.m._id } });
 }
-/** The crew with an accepted booking on this project, by email, and since when. */
+/** The crew with an accepted booking on this project, by email, and since when without a gap: a booking is changed by
+ *  making a new one and cancelling the old, so one accepted before the last one ended carries on from it. */
 async function crewOn(ctx: Ctx, projectId: Id<"projects">) {
-  const since = new Map<Id<"vendors">, number>(), out = new Map<string, number>();
-  for (const k of await ctx.db.query("vendorBookings").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect())
-    if (k.status === "accepted") since.set(k.vendorId, Math.min(since.get(k.vendorId) ?? Infinity, k.answeredAt ?? k.createdAt));
-  for (const [id, at] of since) { const x = await ctx.db.get(id); if (x?.email && !x.archivedAt) out.set(x.email.trim().toLowerCase(), at); }
+  const spans = new Map<Id<"vendors">, Array<[from: number, to: number]>>(), out = new Map<string, number>();
+  for (const k of await ctx.db.query("vendorBookings").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
+    const to = k.status === "accepted" ? Infinity : k.status === "cancelled" && k.answeredAt ? k.cancelledAt ?? 0 : 0;
+    if (to) spans.set(k.vendorId, [...(spans.get(k.vendorId) ?? []), [k.answeredAt ?? k.createdAt, to]]);
+  }
+  for (const [id, all] of spans) {
+    let at = 0, end = -1;
+    for (const [from, to] of all.sort((a, b) => a[0] - b[0])) { if (from > end) at = from; end = Math.max(end, to); }
+    if (end !== Infinity) continue; // not booked now
+    const x = await ctx.db.get(id);
+    if (x?.email && !x.archivedAt) out.set(x.email.trim().toLowerCase(), at);
+  }
   return out;
 }
 /** Whether a client's person can open this project in the portal: myProjects' rule, asked about one project. */
@@ -290,9 +299,9 @@ export const get = query({
     const seenBy: string[] = [];
     const known: Known = last && c.kind === "project" && c.projectId ? { crew: await crewOn(ctx, c.projectId) } : {};
     if (last && last.seq === c.seq) for (const r of await ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id)).collect()) {
-      if (r.readSeq < last.seq || r.memberId === me.m._id || r.memberId === last.memberId) continue;
+      if (r.readSeq < last.seq || !r.readAt || r.memberId === me.m._id || r.memberId === last.memberId) continue;
       const p = await memberIn(ctx, me, r.memberId);
-      if (p && (await opens(ctx, p, c, known))) seenBy.push(p.name);
+      if (p && ((await opens(ctx, p, c, known))?.from ?? Infinity) < last.seq) seenBy.push(p.name);
     }
     const r = await readOf(ctx, c, me), why = await shut(ctx, c, me);
     return {
@@ -398,7 +407,7 @@ async function add(ctx: MutationCtx, c: Channel, p: Person, fromSeq: number, kno
   }
   const who = { channelId: c._id, memberId: p.m._id, ...(p.userId ? { userId: p.userId } : {}) };
   await ctx.db.insert("channelMembers", { ...who, fromSeq, addedAt: Date.now() });
-  if (!(await readOf(ctx, c, p))) await ctx.db.insert("channelReads", { ...who, readSeq: c.seq, readAt: Date.now() }); // what came before isn't "new" to them
+  if (!(await readOf(ctx, c, p))) await ctx.db.insert("channelReads", { ...who, readSeq: c.seq, readAt: 0 }); // what came before isn't "new" to them, nor "seen" by them
 }
 
 /** A project's channel: opened by anyone who can open the project, made the first time. */
@@ -532,8 +541,8 @@ export const read = mutation({
   args: { channelId: v.id("channels"), seq: v.optional(v.number()) },
   handler: async (ctx, a) => {
     const { me, c, from } = await must(ctx, a.channelId);
-    const to = Math.min(from + (a.seq ?? Infinity), c.seq), r = await readOf(ctx, c, me);
-    if (to > (r?.readSeq ?? 0)) await mark(ctx, c, me, { readSeq: to, readAt: Date.now() });
+    const to = Math.min(from + Math.floor(a.seq ?? Infinity), c.seq), r = await readOf(ctx, c, me);
+    if (to > (r?.readSeq ?? 0) || (r && !r.readAt && to === r.readSeq)) await mark(ctx, c, me, { readSeq: to, readAt: Date.now() });
   },
 });
 

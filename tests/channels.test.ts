@@ -364,6 +364,51 @@ describe("CH1.14 (review)", () => {
     expect(await texts(crew, c)).toEqual(["Welcome back"]);
   });
 
+  test("a booking replaced by another keeps crew in; a gap doesn't", async () => {
+    const c = await open(boss, north.project), at = Date.now();
+    const set = (id: Id<"vendorBookings">, d: object) => t.run(async (ctx) => { await ctx.db.patch(id, d); });
+    const first = await book(north.biz, north.project, crew.email);
+    await set(first, { answeredAt: at - 1000 });
+    await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [crew.id] });
+    await say(boss, c, "New dates coming");
+    const second = await book(north.biz, north.project, crew.email);
+    await set(second, { answeredAt: at + 5000 });
+    await set(first, { status: "cancelled", cancelledAt: at + 6000 });
+    expect(await texts(crew, c)).toEqual(["New dates coming"]);
+    await set(first, { cancelledAt: at + 4000 }); // off for a second before the new one
+    await shutOut(crew, c);
+    await set(second, { status: "cancelled", cancelledAt: at + 7000 });
+    await set(first, { cancelledAt: at + 9000 });
+    await shutOut(crew, c); // both off
+  });
+
+  test("a project filed under its first client: the client already on it keeps the conversation; anyone else starts afresh", async () => {
+    const c = await open(boss, north.project), cassCo = north.client;
+    await say(client, c, "Hi from Cass");
+    const move = (clientId: Id<"clients"> | null) => boss.as.mutation(api.homes.moveProject, { projectId: north.project, clientId });
+    const loose = () => t.run(async (ctx) => { await ctx.db.patch(north.project, { clientId: undefined, client: undefined }); await ctx.db.patch(c, { clientFromSeq: undefined }); });
+    await loose();
+    await move(cassCo);
+    expect(await texts(client, c)).toEqual(["Hi from Cass"]);
+    await loose();
+    const danaCo = await t.run(async (ctx) => (await ctx.db.query("clientPeople").collect()).find((x) => x.email === client2.email)!.clientId);
+    await move(danaCo);
+    expect(await t.run(async (ctx) => (await ctx.db.get(c))?.clientFromSeq)).toBe(1);
+  });
+
+  test("being added isn't having seen it, and a part of a message can't be read", async () => {
+    const c = await boss.as.mutation(api.channels.createTeam, { name: "Core", people: [editor.id] });
+    await say(editor, c, "One");
+    await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [producer.id] });
+    expect((await see(editor, c))?.seenBy).toEqual([]);
+    expect((await listed(producer))[0]).toMatchObject({ unread: 0 });
+    await producer.as.mutation(api.channels.read, { channelId: c });
+    expect((await see(editor, c))?.seenBy).toEqual(["pat"]);
+    await say(editor, c, "Two");
+    for (const seq of [1.5, NaN, -3]) await producer.as.mutation(api.channels.read, { channelId: c, seq });
+    expect((await listed(producer))[0]).toMatchObject({ unread: 1 });
+  });
+
   test("only someone who was added can be taken out, and nobody else loses their marks", async () => {
     const c = await open(boss, north.project);
     await say(boss, c, "One");

@@ -20,6 +20,7 @@ import type { Perm } from "./lib/perms";
 import { queueCalendar } from "./calendar";
 import { linkClient } from "./lib/functions";
 import { clientPeople } from "./lib/placed";
+import { portalPeople } from "./projects";
 
 type Ctx = QueryCtx | MutationCtx;
 export type HomeType = "client" | "project" | "shoot" | "lead";
@@ -333,6 +334,10 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
     throw new ConvexError(`${p.client ?? "The client"} is keeping this project's footage: it stays with them.`);
   const { sentStay } = await projectContents(ctx, p);
   const stay = new Set(sentStay.map((x) => x.id));
+  // A project with no client yet, already shared with the new client's own people and nobody else: its channel is theirs.
+  const reading = p.clientId || !to ? [] : (await portalPeople(ctx, p)).map((x) => x.email.toLowerCase());
+  const own = new Set(reading.length ? (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", to!._id)).collect()).map((x) => x.email.toLowerCase()) : []);
+  const sameReaders = reading.length > 0 && reading.every((e) => own.has(e));
   for (const k of MONEY) {
     const t = KINDS[k].table as "quotes";
     for (const r of await ctx.db.query(t).withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) {
@@ -349,7 +354,7 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
   if (((await ctx.db.get(p._id))?.clientId ?? null) !== (to?._id ?? null)) throw new ConvexError("The project didn't take its new client. Nothing was moved.");
   await takeBackFromOthers(ctx, p, to?._id); // third review T-L1
   // Channels: what was said before was said to the old client (or to nobody's client): the new one's people start here.
-  for (const ch of await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) await ctx.db.patch(ch._id, { clientFromSeq: ch.seq });
+  if (!sameReaders) for (const ch of await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) await ctx.db.patch(ch._id, { clientFromSeq: ch.seq });
   // Dec 9 (Heston): its Dropbox folder moves with it (under the new client's folder, or to Projects/). A move that
   // came from Dropbox finds the folder already there and does nothing.
   if (p.dropboxMoveAsk) await ctx.db.patch(p._id, { dropboxMoveAsk: undefined });
