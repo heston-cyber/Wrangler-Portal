@@ -148,6 +148,20 @@
 
 .cd-zmenu .mitem > span:first-child { flex: 1; } .cd-zmenu .mitem .tick { order: -1; }
 
+/* ---------- year: twelve small months, as many across as fit ---------- */
+.cdy { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: 14px clamp(20px, 3.5cqi, 48px); padding: 8px 20px 20px; border-top: 1px solid var(--border-hairline); scrollbar-width: none; }
+.cdy::-webkit-scrollbar { display: none; }
+@container (max-width: 860px) { .cdy { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 600px) { .cdy { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cdy-m { display: flex; flex-direction: column; min-width: 0; }
+.cdy-m h2 { flex: none; margin: 0 0 2px; font: inherit; letter-spacing: 0; text-transform: none; }
+.cdy-m h2 button { margin-left: -2px; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--text-primary); font: 600 14px/22px var(--font-body); cursor: pointer; }
+.cdy-m h2 button:hover { background: var(--surface-block-hover); }
+.cdy-m.now h2 button { color: var(--text-accent); }
+.cdy-m .cdp-days { flex: 1; grid-template-rows: auto repeat(6, minmax(26px, 1fr)); max-height: 264px; row-gap: 0; }
+.cdy-m .cdp-days button { height: auto; }
+.cdy-m .cdp-days > span { padding: 2px 0 4px; }
+
 /* ---------- week, 3 days, 2 days, day (C-122) and the second time zone (C-124) ---------- */
 .cdw { --gut: 64px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .cdw.two { --gut: 112px; }

@@ -43,7 +43,7 @@ describe("TB1 what each tab holds", () => {
   it("Calendar opens a view or a new event from its address, then tidies the address", () => {
     const cal = readFileSync("src/modules/production/Calendar.tsx", "utf8");
     expect(cal).toContain("if (isView(v)) setView(v);");
-    expect(cal).toContain('const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];');
+    expect(cal).toContain('const VIEWS: View[] = ["year", "month", "week", "3day", "2day", "1day", "agenda"];');
     expect(cal).toMatch(/q\.get\("new"\) === "1" && canAdd\) startForm\(\{ init: \{\} \}\)/);
     expect(cal).toContain('history.replaceState(null, "", location.pathname)');
   });
