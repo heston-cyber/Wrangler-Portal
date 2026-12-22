@@ -40,6 +40,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   vendors: { action: "unlink", why: "the business's vendor record (W-9, rates, history) stays; its portal invite and joined date go" },
   vendorBookings: { action: "unlink", why: "bookings stay; a booked editor's Review link is switched off (as archiving the vendor does); who booked is the team's name" },
   guestPasses: { action: "unlink", why: "call-sheet passes for their email in their businesses are locked (AD-D6: guest logins later)" },
+  macDownloadPeople: { action: "delete", why: "their place on the list of people who may download WP for Mac" },
   businessInvites: { action: "unlink", why: "an unused invite to start a business is revoked; used ones are the platform's record" },
   deliveryLinks: { action: "unlink", why: "download links they made: switched off and their email taken off" },
   // ---- what they wrote: kept, with the name replaced (AD-D2) ----

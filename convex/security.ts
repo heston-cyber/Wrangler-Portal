@@ -300,7 +300,7 @@ export const cancelEmailChange = mutation({
  * failed, or a second change made before it ran, left the rows under an address the person no longer had.
  */
 async function moveContacts(ctx: MutationCtx, old: string, next: string) {
-  for (const t of ["clientPeople", "vendors", "shareMembers", "invites", "teamInvites", "emailPrefs", "businessInvites"] as const)
+  for (const t of ["clientPeople", "vendors", "shareMembers", "invites", "teamInvites", "emailPrefs", "businessInvites", "macDownloadPeople"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(r._id, { email: next });
 }
 
