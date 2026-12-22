@@ -8,9 +8,10 @@
 // sends; paid, it adds the year: nothing is charged automatically). The client can share a view-only link (one token per link, off any time).
 import { shownName } from "./lib/names";
 import { action } from "./_generated/server";
-import { internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireSignedIn, viewerOf } from "./lib/access";
@@ -21,7 +22,7 @@ import { addDays } from "./lib/gcal";
 import { randomToken } from "./lib/hash";
 import { postToInbox } from "./lib/inbox";
 import { businessOf } from "./lib/inbox";
-import { myProjects, portalPeople } from "./projects";
+import { myProjects, portalPeople, portalPeopleOf } from "./projects";
 import { resolveDownload } from "./library";
 import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
 import { audit } from "./lib/audit";
@@ -605,11 +606,17 @@ export const shared = query({
 
 // ---------- the daily job: reminders 30 and 7 days before; ended deliveries leave Delivery ----------
 
-export const runDue = internalMutation({
+export const runDue = internalAction({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<number> => (await eachBusiness(ctx, "delivery.runDue", ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.delivery.runOne, { asBusiness }))).reduce((a, b) => a + b, 0),
+});
+/** One business's day. */
+export const runOne = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
     const today = todayCentral();
     let n = 0;
+    let peopleOf: Awaited<ReturnType<typeof portalPeopleOf>> | null = null; // MT2: this runs for one business, so its shares are read once
     for (const d of await ctx.db.query("deliveries").collect()) {
       if (d.state !== "published" || !d.keptUntil) continue;
       const p = await ctx.db.get(d.projectId);
@@ -629,7 +636,7 @@ export const runDue = internalMutation({
       if (!due || (d.reminded ?? []).includes(due) || d.renewal?.status === "free" || d.renewal?.status === "renewed" || d.renewal?.status === "kept") continue;
       const offering = offerShown(d, s, today);
       const biz = await businessOf(ctx, p);
-      if (biz) for (const person of await portalPeople(ctx, p))
+      if (biz) for (const person of await (peopleOf ??= await portalPeopleOf(ctx, biz))(p))
         await postToInbox(ctx, { businessId: biz, clientId: p.clientId, email: person.email, kind: "final_files", title: due === 7 ? "Your Delivery files leave in 7 days" : "Your Delivery files: 30 days left", text: `${label(p)} · kept until ${longDay(d.keptUntil)}. Download anything you want to keep${offering && d.renewal?.status !== "declined" ? ", or keep it all for another year" : ""}.`, link: `/delivery?project=${p._id}`, linkLabel: "Open Delivery", source: { module: "projects", id: d._id }, key: `delivery:${d._id}:remind:${due}:${d.keptUntil}` });
       await ctx.db.patch(d._id, { reminded: [...(d.reminded ?? []), ...[30, 7].filter((x) => x >= due)] });
       n++;

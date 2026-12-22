@@ -59,11 +59,18 @@ export function shareCovers(share: Share, vid: Doc<"videos">, project: Doc<"proj
   return share.clientId && project.clientId ? project.clientId === share.clientId : clientKey(project.client) === clientKey(share.client);
 }
 
+/** Does this project or client share cover this project? The rule of coveredProjects, for one already in hand. */
+export function coversProject(share: Share, p: Doc<"projects">): boolean {
+  if (!sameBusiness(share, p)) return false;
+  if (share.kind === "project") return share.projectId === p._id;
+  return share.kind === "client" && (share.clientId && p.clientId ? p.clientId === share.clientId : clientKey(p.client) === clientKey(share.client));
+}
+
 /** The projects a share covers (all of a client's, the one project, or the video's project), in the share's business only. */
 export async function coveredProjects(ctx: QueryCtx | MutationCtx, share: Share): Promise<Doc<"projects">[]> {
   if (share.kind === "client") {
     const all = await ctx.db.query("projects").collect();
-    return all.filter((p) => sameBusiness(share, p) && (share.clientId && p.clientId ? p.clientId === share.clientId : clientKey(p.client) === clientKey(share.client)));
+    return all.filter((p) => coversProject(share, p));
   }
   const projectId = share.kind === "project" ? share.projectId : (share.videoId && (await ctx.db.get(share.videoId))?.projectId);
   const p = projectId ? await ctx.db.get(projectId) : null;

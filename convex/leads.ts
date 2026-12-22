@@ -57,13 +57,13 @@ export const fromWebsite = internalMutation({
     // each business its own form). With none, the lead is dropped (noted in the log), never given to anyone else.
     const biz = (await ctx.db.query("businesses").collect()).find((b) => b.legacy?.leads) ?? null;
     if (!biz) { console.warn("leads: no business takes website leads; not saved"); return "noBusiness" as const; }
-    const all = (await ctx.db.query("deals").collect()).filter((x) => x.businessId === biz._id);
+    const all = await ctx.db.query("deals").withIndex("by_business", (q) => q.eq("businessId", biz._id)).collect();
     if (submissionId && all.some((x) => x.history.some((h) => h.kind === "website" && h.detail === submissionId))) return null;
     const recent = all.find((x) => x.lead?.email === email && (x.lead?.message ?? "") === message && now - x.createdAt < 10 * 60_000);
     if (recent) return recent._id;
     // Nov 19 (Heston): nothing checks the email a website form sends. If it's already one of a client's people, the lead
     // is marked Unconfirmed, so its phone number and message aren't taken as that client's.
-    const unconfirmed = (await ctx.db.query("clientPeople").collect()).some((p) => !p.removedAt && p.businessId === biz._id && p.email.trim().toLowerCase() === email);
+    const unconfirmed = (await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", biz._id)).collect()).some((p) => !p.removedAt && p.email.trim().toLowerCase() === email);
     const known = new Set(["name", "fullname", "yourname", "email", "emailaddress", "company", "business", "companyname", "organization", "phone", "phonenumber", "message", "details", "project"]);
     return await ctx.db.insert("deals", {
       businessId: biz._id, title: (company || name).slice(0, 160), stage: "lead", source: "website", contactEmail: email,

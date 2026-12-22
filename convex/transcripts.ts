@@ -62,9 +62,7 @@ export const sweepStuck = internalMutation({
   handler: async (ctx): Promise<{ retried: number; failed: number }> => {
     const now = Date.now();
     let retried = 0, failed = 0;
-    // (A small table, one row per version, and `running` is rare: a scan is fine.)
-    for (const row of await ctx.db.query("transcripts").filter((q) => q.eq(q.field("status"), "running")).take(100)) {
-      if (row.updatedAt > now - STUCK_AFTER_MS) continue;
+    for (const row of await ctx.db.query("transcripts").withIndex("by_status", (q) => q.eq("status", "running").lte("updatedAt", now - STUCK_AFTER_MS)).take(100)) {
       if (row.attempts < 3) {
         await ctx.db.patch(row._id, { status: "pending", error: "Trying again: the last try stopped before it finished.", updatedAt: now });
         // MT1: the run acts for the row's own business (this sweep runs for none).

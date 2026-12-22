@@ -69,8 +69,8 @@ describe("delivery", () => {
     await w.heston.mutation(api.delivery.addFiles, { itemId: videos, files: [{ kind: "dropbox", path: "/projects/26127 launch/hero.mp4", name: "Hero.mp4" }] });
     await w.heston.mutation(api.delivery.publish, { deliveryId, tell: false });
     await w.heston.mutation(api.delivery.setTerm, { deliveryId, keptUntil: plus(today(), 20) });
-    await w.t.mutation(anyApi.delivery.runDue, {});
-    await w.t.mutation(anyApi.delivery.runDue, {});
+    await w.t.action(anyApi.delivery.runDue, {});
+    await w.t.action(anyApi.delivery.runDue, {});
     expect((await inbox(w)).filter((i) => i.email === "maya@harbor.example").map((i) => i.title)).toEqual(["Your Delivery files: 30 days left"]); // once
     // 30 days left: the client is offered a renewal (on in Settings by default) and answers.
     const offer = (await w.maya.query(api.delivery.forClient, {}))[0].offer;
@@ -106,7 +106,7 @@ describe("delivery", () => {
     expect((await w.heston.query(api.delivery.get, { projectId: w.p })).delivery.keptUntil).toBe(nextYear);
     // Past the date: it ends; the client sees nothing; the files are still listed for the owner.
     await w.heston.mutation(api.delivery.setTerm, { deliveryId, keptUntil: plus(today(), -1) });
-    await w.t.mutation(anyApi.delivery.runDue, {});
+    await w.t.action(anyApi.delivery.runDue, {});
     expect(await w.maya.query(api.delivery.forClient, {})).toEqual([]);
     const ended = await w.heston.query(api.delivery.get, { projectId: w.p });
     expect(ended.delivery.state).toBe("ended");
@@ -114,7 +114,7 @@ describe("delivery", () => {
     // Review M1: 5 days left gets the 7-day note, not the 30-day one; Review M3: no answer outside the question.
     await w.heston.mutation(api.delivery.setTerm, { deliveryId, keptUntil: plus(today(), 5) });
     await w.t.run(async (ctx) => { for (const i of await ctx.db.query("inboxItems").collect()) await ctx.db.delete(i._id); });
-    await w.t.mutation(anyApi.delivery.runDue, {});
+    await w.t.action(anyApi.delivery.runDue, {});
     expect((await inbox(w)).filter((i) => i.email === "maya@harbor.example").map((i) => i.title)).toEqual(["Your Delivery files leave in 7 days"]);
     await w.heston.mutation(api.delivery.setTerm, { deliveryId, keptUntil: plus(today(), 300) });
     await expect(w.maya.mutation(api.delivery.clientAnswer, { deliveryId, keep: false })).rejects.toThrow(/nothing to answer/);

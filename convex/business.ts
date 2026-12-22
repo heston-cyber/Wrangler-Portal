@@ -12,6 +12,12 @@ import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { textOn } from "./lib/color";
 import { mailBrandOf } from "./lib/mail";
 
+/** MT2: every business, for the jobs that run once per business (lib/eachBusiness.ts). */
+export const everyId = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<Array<Id<"businesses">>> => (await ctx.db.query("businesses").collect()).map((b) => b._id),
+});
+
 /** Counts only: businesses, memberships by role, and owner or client accounts without a membership (MT1: an owner is an
  *  owner only by membership, so an owner login with none is counted). */
 export const selfTest = internalQuery({
