@@ -566,6 +566,7 @@ export default defineSchema({
     fromProjects: v.optional(v.boolean()),
     rounds: v.optional(v.number()),          // Phase 2: rounds per video for this client's projects (missing: the business's)
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
+    onDelivery: v.optional(v.number()),      // Dec 22 (Heston): added to Delivery's menu by hand, so it shows there before it has a project
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)
@@ -919,6 +920,22 @@ export default defineSchema({
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
+  // WP for Mac's download (Heston, Dec 22): one row, who may have it. No row means nobody.
+  macDownload: defineTable({ key: v.literal("mac"), mode: v.union(v.literal("closed"), v.literal("invited"), v.literal("accounts")), updatedAt: v.number() }).index("by_key", ["key"]),
+  // The people the platform admin invited to it. A platform list, not a business's: an email address, never whose client it is.
+  macDownloadPeople: defineTable({
+    email: v.string(),                 // lower-case
+    note: v.optional(v.string()),      // the note in the email
+    inviteId: v.optional(v.id("businessInvites")), // the business invite that came with it, for someone new to WP
+    inviteSentAt: v.optional(v.number()), // that invite's sentAt then: once it's sent again from Businesses, it's no longer this one's to renew or cancel
+    createdAt: v.number(),
+    sentAt: v.number(),
+    expiresAt: v.number(),             // the invite's 14 days; once they've downloaded, access stays until it's removed
+    linkHash: v.optional(v.string()),  // sha256 of the emailed link's token (the token is only in the email)
+    linkFor: v.optional(v.string()),   // the address it went to: after an email change, the old email's link says nothing of the new one
+    revokedAt: v.optional(v.number()),
+    firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
+  }).index("by_email", ["email"]).index("by_link", ["linkHash"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
@@ -1954,13 +1971,22 @@ export default defineSchema({
     renewalInvoiceId: v.optional(v.id("invoices")), // Q6: the drafted invoice another year waits on (paid: a year added)
     renewalsPaid: v.optional(v.array(v.id("invoices"))), // review M1: renewal invoices already credited (each adds a year once)
     endedAt: v.optional(v.number()),
+    // C-095 and C-097 (Dec 22): how its page looks (everyone who opens it sees the same). Changed at once, not by Publish.
+    look: v.optional(v.object({
+      title: v.optional(v.string()), description: v.optional(v.string()),
+      coverFileId: v.optional(v.id("_storage")), coverAssetId: v.optional(v.id("deliveryAssets")), noCover: v.optional(v.boolean()), logoFileId: v.optional(v.id("_storage")),
+      layout: v.optional(v.union(v.literal("fit"), v.literal("fill"))), display: v.optional(v.union(v.literal("grid"), v.literal("list"))), size: v.optional(v.union(v.literal("s"), v.literal("m"), v.literal("l"))),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): every item is a folder that holds any kind of file and other folders ("videos" and "album" are the
+  // two kinds from before; both work the same now).
   deliveryItems: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    kind: v.union(v.literal("videos"), v.literal("album")),
+    kind: v.union(v.literal("videos"), v.literal("album"), v.literal("folder")),
+    parentId: v.optional(v.id("deliveryItems")), // the folder it's in; none: the top of the page
     title: v.string(),
     shootId: v.optional(v.id("shoots")),         // an album's shoot-day tag
     coverId: v.optional(v.id("deliveryAssets")),
@@ -1974,24 +2000,56 @@ export default defineSchema({
     itemId: v.id("deliveryItems"),
     name: v.string(),
     size: v.optional(v.number()),
-    source: v.union(v.literal("dropbox"), v.literal("version")),
+    source: v.union(v.literal("dropbox"), v.literal("version"), v.literal("file")), // file: kept in the portal (no Dropbox connected)
+    fileId: v.optional(v.id("_storage")),
+    previewId: v.optional(v.id("_storage")), largeId: v.optional(v.id("_storage")), // a small and a screen-size picture of it
+    previewTried: v.optional(v.number()),        // looked at in Dropbox (its id kept; a picture made when it could be)
+    dbxId: v.optional(v.string()),               // Dropbox's own id: finds the file after it's moved or renamed there
     dropboxPath: v.optional(v.string()),
     versionId: v.optional(v.id("versions")),
     shootId: v.optional(v.id("shoots")),         // a video's shoot-day tag
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: as deliveryFiles
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]) // Dec 14: as deliveryFiles
+    .index("by_version", ["versionId"]), // Dec 22: is this cut in Delivery?
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    itemId: v.optional(v.id("deliveryItems")),   // one folder or album; none: everything
+    itemId: v.optional(v.id("deliveryItems")),   // one folder with everything inside it; none: everything
     token: v.string(),
     downloads: v.boolean(),
     on: v.boolean(),
-    by: v.string(),                              // the client who made it (lower-case email)
+    by: v.string(),                              // the client who made it (lower-case email); "business": the owner's side
+    // C-097 (Dec 22), on the business's own links: what people can do, when it ends, its password and its watermark.
+    name: v.optional(v.string()),
+    comments: v.optional(v.boolean()), details: v.optional(v.boolean()), versions: v.optional(v.boolean()),
+    expiresAt: v.optional(v.number()),
+    passcodeHash: v.optional(v.string()), passFails: v.optional(v.number()), passLockedUntil: v.optional(v.number()),
+    watermark: v.optional(v.object({ text: v.string(), position: v.union(v.literal("tile"), v.literal("center"), v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")), size: v.number() })),
+    opens: v.optional(v.number()), openedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_delivery", ["deliveryId"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): a file on its way into a delivery (as fileUploads, for the owner's side).
+  deliveryUploads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), itemId: v.id("deliveryItems"),
+    name: v.string(), size: v.number(),
+    path: v.string(),                            // in Dropbox; "" while it has none, and for a file kept in the portal
+    mode: v.union(v.literal("direct"), v.literal("chunks"), v.literal("portal")),
+    token: v.optional(v.string()), sessionId: v.optional(v.string()), offset: v.number(),
+    status: v.union(v.literal("uploading"), v.literal("done"), v.literal("failed")),
+    assetId: v.optional(v.id("deliveryAssets")),
+    email: v.optional(v.string()),               // who started it: a piece is taken only while they still run deliveries
+    expiresAt: v.number(), createdAt: v.number(),
+  }).index("by_token", ["token"]).index("by_delivery", ["deliveryId"]).index("by_business", ["businessId"]),
+  // C-097 (Dec 22): comments people with a link leave on a file, and the business's answers. Each link's are its own.
+  deliveryComments: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), linkId: v.id("deliveryLinks"), assetId: v.id("deliveryAssets"),
+    side: v.union(v.literal("business"), v.literal("guest")),
+    name: v.string(), text: v.string(), at: v.number(),
+  }).index("by_delivery", ["deliveryId"]).index("by_link_asset", ["linkId", "assetId"]).index("by_asset", ["assetId"]).index("by_business", ["businessId"]),
   // 5m Work (D197–D200): tasks. On a client, project, shoot day or lead, or on nothing (D204). audience: who sees it
   // (the team; the client's people, in their portal with Done; or one vendor, in theirs). Subtasks have a parentId.
   tasks: defineTable({
@@ -2187,45 +2245,6 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
     state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
   }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
-  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
-  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
-  posts: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    title: v.string(),                           // the business's own name for it; never posted
-    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
-    clientId: v.optional(v.id("clients")),       // who it's for
-    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
-    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
-    // folder, so it still fits after the folder is renamed or moved.
-    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
-      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
-      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
-    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
-    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
-    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
-    at: v.optional(v.number()),                  // the same as a moment, when both are set
-    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
-    problem: v.optional(v.string()),             // the first thing that stops it, for the card
-    hasNotes: v.optional(v.boolean()),
-    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
-    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
-    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
-    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
-    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string() }))),
-    postedAt: v.optional(v.number()),
-    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
-    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
-    createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]),
-  postBodies: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    postId: v.id("posts"),
-    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
-    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
-    notes: v.optional(v.string()),               // for the team; never posted
-    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
-    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
-  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
   // Budget (D241; plan approved Dec 22). Money is whole cents: more than zero came in, less than zero went out. Invoice
   // and vendor payments are never copied here: they're read from their own records (lib/budgetRead.ts).
   moneyAccounts: defineTable({
@@ -2316,6 +2335,79 @@ export default defineSchema({
     meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
+  // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
+  // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
+  // no query gives them to a page.
+  socialAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    platform: v.union(v.literal("instagram"), v.literal("youtube")),
+    appId: v.string(), appSecret: v.optional(v.string()), keysAt: v.number(), // Meta's app ID / Google's client ID
+    accountId: v.optional(v.string()), scopedId: v.optional(v.string()), // scopedId: Instagram's id for the account inside this app
+    accountName: v.optional(v.string()), accountKind: v.optional(v.string()),
+    accessToken: v.optional(v.string()), accessExpiresAt: v.optional(v.number()), refreshToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()), connectedBy: v.optional(v.string()), refreshedAt: v.optional(v.number()),
+    trouble: v.optional(v.object({ at: v.number(), text: v.string() })), // it stopped working: "Needs attention"
+  }).index("by_business", ["businessId"]).index("by_business_platform", ["businessId", "platform"]),
+  // One post on its way to one platform (publish.ts). Deleted when it's done; the outcome is on the post.
+  postSends: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"), platform: v.union(v.literal("instagram"), v.literal("youtube")), format: v.string(),
+    step: v.string(),                            // where it's up to: files, make, wait, publish; start, upload, finish
+    run: v.number(), leaseUntil: v.optional(v.number()), // the run holding it: a late answer from an older one is dropped
+    nextAt: v.number(), tries: v.number(), startedAt: v.number(), accountId: v.string(), // accountId: the account it started with
+    files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
+    children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
+    session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
+    checks: v.optional(v.number()), redone: v.optional(v.number()), cuts: v.optional(v.number()), // cuts: runs in a row that never said how they ended
+  }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

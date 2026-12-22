@@ -43,17 +43,18 @@ const PAGE_BYTES = 4 * 1024 * 1024; // and a page stops here: long rows (a note'
 const BATCH = 100; // rows per step of the day-60 run (each step is its own short transaction)
 
 /** Kept out of the export: keys and tokens, and records that are only the portal's own machinery. */
-export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports"]);
+export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports", "postSends"]); // postSends: a post on its way (an upload's sealed address)
 /** Fields never written into the export, wherever they appear: the secret part of links, sign-in codes and tokens, and
  *  Stripe's own pay-page and PDF links (anyone holding one can open the invoice). */
 export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcodeHash", "codeHash", "sessionHash", "tokenHash", "refreshToken", "accessToken", "accessExpiresAt", "syncToken", "codeSends", "codeAttempts", "codeExpiresAt", "failures", "failTotal", "hostedUrl", "pdfUrl"]);
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
 export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
   // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
-  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], mktContacts: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], mktContacts: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export
+  socialAccounts: ["appSecret"], // MK4: the sealed secret of a business's own Meta or Google app
   vendorInvoices: ["payout.receiptUrl", "payout.request.recipient", "payout.request.payoutMethod", "payout.request.financialAccount", "payout.request.key"] };
 /** Deleted last: what other records point at (the business's own records go first, then these). */
 const LAST = ["wsDocuments", "projects", "clients", "vendors"];
@@ -293,7 +294,8 @@ export const exportPage = internalQuery({
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
       docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
-      for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
+      // C-096 (Dec 22): a delivered file's small pictures are made from it, so they aren't put in the export.
+      for (const f of filesOf(table, d)) if (table !== "deliveryAssets" || f.field === "fileId") files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };
   },

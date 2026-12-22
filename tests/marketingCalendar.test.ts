@@ -1,6 +1,6 @@
 // Marketing › Calendar (MK3): T3.3 the switches and what they show, where a post sits, and what a drop means.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { FIRST, dayIn, daysOf, dropTime, isShown, linesOf, onThisDay, others, pageFor, planDrop, readShown, spot, stepFrom, timeOn, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
+import { FIRST, dayIn, daysOf, dropTime, isShown, linesOf, onOne, onThisDay, others, pageFor, planDrop, readShown, spot, stepFrom, timeOn, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
 import { placeKey, setPlace } from "../src/lib/place";
 import type { Perms } from "../src/lib/teamAccess";
 
@@ -80,7 +80,11 @@ describe("Marketing: Calendar's switches (MK3)", () => {
     expect(spot(up)).toEqual({ day: "2026-12-24", time: "21:15" });
     expect(onThisDay([up, post({ _id: "a" }), post({ _id: "n", time: null }), post({ _id: "x", day: "2026-12-25" })], "2026-12-24").map((p) => p._id)).toEqual(["n", "a", "u"]);
     const now = Date.now();
-    expect([toneOf(post({ status: "scheduled", at: now + 1000 }), now), toneOf(post({ status: "scheduled", at: now - 1000 }), now), toneOf(post({ status: "review", at: now - 1000 }), now)]).toEqual(["blue", "red", "orange"]);
+    expect([toneOf(post({ status: "scheduled", at: now + 1000 }), now), toneOf(post({ status: "scheduled", at: now - 1000 }), now), toneOf(post({ status: "scheduled", at: now - 6 * 60_000 }), now), toneOf(post({ status: "review", at: now - 1000 }), now)]).toEqual(["blue", "blue", "red", "orange"]); // MK4: at its minute WP is on it
+    expect((["failed", "reminder", "sending"] as const).map((state) => toneOf(post({ status: "scheduled", at: now - 1000, sends: [{ state }] }), now))).toEqual(["red", "red", "blue"]);
+    // A line for one platform is about that one: up on YouTube, failed on Instagram.
+    const both = { ...post({ status: "scheduled", at: now - 1000 }), posted: ["youtube"] as const, sends: [{ platform: "instagram" as const, state: "failed" as const }] };
+    expect((["youtube", "instagram"] as const).map((x) => toneOf(onOne(both, x), now))).toEqual(["gray", "red"]);
   });
 
   test("the days on screen: whole weeks of a month, a week, the rest of a month", () => {

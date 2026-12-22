@@ -1,6 +1,6 @@
 // Marketing › Calendar's pure parts (MK3): which posts and other things show, where each one sits, what a drop means, and
 // the switches this browser remembers. The dates are the portal's clock (Central), as on Production › Calendar.
-import { PLATFORMS, PLATFORM_NAMES, type Platform, type Status } from "../../../../convex/lib/posts";
+import { PLATFORMS, PLATFORM_NAMES, nowOf, type Platform, type Status } from "../../../../convex/lib/posts";
 import { addDays, addMonths, firstOfMonth, monthGrid, monthOf, startOfWeek, toHHMM, toMin } from "../../production/calendarModel";
 import { local } from "../../../../convex/lib/gcal";
 import { canOpen, type Perms } from "../../../lib/teamAccess";
@@ -42,10 +42,14 @@ export function onThisDay<P extends PostLike>(posts: readonly P[], day: string):
 /** The month view's lines for a post: one for each platform it goes to. */
 export const linesOf = (p: Pick<PostLike, "places">, s: Shown): (Platform | null)[] => { const on = shownPlaces(p, s); return on.length ? on : [null]; };
 
+/** A post as its line for one platform stands (MK4): up there already, or waiting there, whatever the others do. */
+export const onOne = <P extends { status: Status; posted?: readonly Platform[]; sends?: readonly { platform: Platform; state: "sending" | "failed" | "reminder" }[] }>(p: P, on: Platform | null): P =>
+  on && p.status === "scheduled" ? { ...p, ...(p.posted?.includes(on) ? { status: "posted" as const } : {}), sends: p.sends?.filter((s) => s.platform === on) } : p;
+
 export type Tone = "gray" | "orange" | "green" | "blue" | "red";
 const TONE: Record<Status, Tone> = { idea: "gray", drafting: "gray", review: "orange", approved: "green", scheduled: "blue", posted: "gray" };
-/** Its colour. Red: it was set for a time that has passed and nobody has said it's posted. */
-export const toneOf = (p: Pick<PostLike, "status" | "at">, now = Date.now()): Tone => (p.status === "scheduled" && p.at && p.at <= now ? "red" : TONE[p.status]);
+/** Its colour. Red: its time has come and it's waiting for a person, to post it or to look at what went wrong. */
+export const toneOf = (p: Parameters<typeof nowOf>[0], now = Date.now()): Tone => { const n = nowOf(p, now); return n === "due" || n === "failed" ? "red" : TONE[p.status]; };
 
 // ---------- the days on screen ----------
 export function daysOf(view: View, anchor: string): { from: string; to: string } {

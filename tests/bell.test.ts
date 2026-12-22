@@ -93,7 +93,7 @@ describe("Phase 5e · Notification centre", () => {
   test("N4 phone alerts: D146 defaults, per-kind switches, Turn all off, and every phone a person turns on", async () => {
     const w = await world();
     const p = await w.heston.query(api.bell.prefs, {});
-    expect(p.kinds.filter((k: { phone: boolean }) => k.phone).map((k: { kind: string }) => k.kind)).toEqual(["quotes", "contracts", "payments", "messages"]);
+    expect(p.kinds.filter((k: { phone: boolean }) => k.phone).map((k: { kind: string }) => k.kind)).toEqual(["quotes", "contracts", "payments", "messages", "posts"]);
     expect(p.kinds.every((k: { bell: boolean }) => k.bell)).toBe(true);
     await w.heston.mutation(api.bell.subscribe, { endpoint: "https://push.example/aaaaaaaaaaaa", p256dh: "p", auth: "a", label: "iPhone · Safari" });
     await w.heston.mutation(api.bell.subscribe, { endpoint: "https://push.example/bbbbbbbbbbbb", p256dh: "p", auth: "a", label: "Mac · Chrome" });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import { addDays, local } from "../../../../convex/lib/gcal";
-import { FORMATS, PLATFORM_NAMES, STATUS_NAMES, formatName, type Place, type Platform, type Status } from "../../../../convex/lib/posts";
+import { FORMATS, PLATFORM_NAMES, STATUS_NAMES, formatName, nowOf, type Now, type Place, type Platform, type Status } from "../../../../convex/lib/posts";
 import { Icon } from "../../../ui/Icon";
 import { clockText } from "../../../lib/format";
 
@@ -12,6 +12,8 @@ export type Row = Board["posts"][number];
 export type Post = NonNullable<FunctionReturnType<typeof api.posts.get>>;
 export type MediaItem = Post["mediaList"][number];
 
+export { nowOf } from "../../../../convex/lib/posts";
+export const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 export const postHref = (id: string) => `/marketing/planner/${id}`;
 export const nameOf = (p: { title: string }) => p.title || "Untitled post";
 
@@ -38,7 +40,9 @@ export const placeName = (p: Place) => `${PLATFORM_NAMES[p.platform]} ${p.platfo
 export const formatsOf = (p: Platform) => FORMATS[p] as readonly { key: string; name: string }[];
 
 const TONE: Record<Status, string> = { idea: "gray", drafting: "gray", review: "orange", approved: "green", scheduled: "blue", posted: "gray" };
-export const StatusTag = ({ status }: { status: Status }) => <span className={`mkp-tag t-${TONE[status]}`}>{STATUS_NAMES[status]}</span>;
+export const StatusTag = ({ status, now }: { status: Status; now?: Now }) => (
+  now === "failed" ? <span className="mkp-tag t-red">Failed</span> : now === "due" ? <span className="mkp-tag t-orange">Time to post</span> : now === "sending" ? <span className="mkp-tag t-blue">Posting now</span>
+    : <span className={`mkp-tag t-${TONE[status]}`}>{STATUS_NAMES[status]}</span>);
 
 // ---------- when (everything here is the portal's clock, Central) ----------
 export const today = () => local(Date.now()).date;
@@ -61,11 +65,13 @@ export function weekEnds(): { thisWeek: string; nextWeek: string } {
   const t = today(), left = 6 - asDate(t).getUTCDay();
   return { thisWeek: addDays(t, left), nextWeek: addDays(t, left + 7) };
 }
-/** It was set for a time that has passed, and nobody has said it's posted. */
-export const overdue = (p: Pick<Row, "status" | "at">, now = Date.now()) => p.status === "scheduled" && !!p.at && p.at <= now;
+/** Its time has passed and it's waiting for a person: to post it, or to look at what went wrong. */
+export const overdue = (p: Pick<Row, "status" | "at" | "sends">, now = Date.now()) => { const n = nowOf(p, now); return n === "due" || n === "failed"; };
 /** Why it's waiting on the person looking, in a few words. Null when it isn't. */
 export function needs(p: Row, owner: boolean): string | null {
-  if (overdue(p)) return "Time to post";
+  const n = nowOf(p);
+  if (n === "failed") return `${listOf(p.sends.filter((s) => s.state === "failed").map((s) => PLATFORM_NAMES[s.platform]))} didn't take it`;
+  if (n === "due") { const on = p.sends.filter((s) => s.state === "reminder").map((s) => PLATFORM_NAMES[s.platform]); return on.length ? `Time to post on ${listOf(on)}` : "Time to post"; }
   if (p.status === "review" && owner) return p.changed ? "Changed since it was sent. Look again" : "Waiting on your approval";
   return null;
 }
