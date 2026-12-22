@@ -1,6 +1,8 @@
 // MT4-D5 (Heston, Dec 22): the starting limits of a new business (lib/newLimits.ts), as its staff see them and as the
 // upload and transcript jobs ask about them. The platform admin lifts them (platform.ts trust).
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { internalMutation, internalQuery, query } from "./lib/functions";
 import { viewerOf } from "./lib/access";
 import { EMAILS_A_DAY, TRANSCRIPT_SECONDS, VIDEO_BYTES, noRoomFor, onNewLimits, usedOf } from "./lib/newLimits";
@@ -39,14 +41,23 @@ export const takeHours = internalMutation({
     const want = Math.max(1, Math.ceil(a.seconds ?? ver?.lengthSeconds ?? UNKNOWN_LENGTH)), had = b.sentSeconds ?? 0;
     if (!a.after && had + want > TRANSCRIPT_SECONDS) return false;
     await ctx.db.patch(b._id, { sentSeconds: had + want });
+    const row = ver ? await ctx.db.query("transcripts").withIndex("by_version", (q) => q.eq("versionId", ver._id)).first() : null;
+    // On its row until this try ends (tryEnded). The first try has no row yet (transcripts.begin counts the try).
+    if (row) await ctx.db.patch(row._id, { taken: [...(row.taken ?? []), want] });
+    else if (ver) await ctx.db.insert("transcripts", { versionId: ver._id, status: "pending", attempts: 0, taken: [want], updatedAt: Date.now() });
     return true;
   },
 });
-/** It didn't work: the time goes back. */
+/** One try at a transcript ended. If it didn't work, the time counted for it goes back; a try that never got as far as
+ *  being sent counted none. */
+export async function tryEnded(ctx: MutationCtx, row: Doc<"transcripts"> | null, worked: boolean) {
+  const n = row?.taken?.[row.taken.length - 1];
+  if (!row || !n) return;
+  await ctx.db.patch(row._id, { taken: row.taken!.length > 1 ? row.taken!.slice(0, -1) : undefined });
+  const ver = worked ? null : await ctx.db.get(row.versionId), b = ver?.businessId ? await ctx.db.get(ver.businessId) : null;
+  if (b?.newLimits) await ctx.db.patch(b._id, { sentSeconds: Math.max(0, (b.sentSeconds ?? 0) - n) });
+}
 export const giveHours = internalMutation({
   args: { versionId: v.id("versions") },
-  handler: async (ctx, { versionId }) => {
-    const ver = await ctx.db.get(versionId), b = ver?.businessId ? await ctx.db.get(ver.businessId) : null;
-    if (b?.newLimits) await ctx.db.patch(b._id, { sentSeconds: Math.max(0, (b.sentSeconds ?? 0) - Math.max(1, Math.ceil(ver!.lengthSeconds ?? UNKNOWN_LENGTH))) });
-  },
+  handler: async (ctx, { versionId }) => await tryEnded(ctx, await ctx.db.query("transcripts").withIndex("by_version", (q) => q.eq("versionId", versionId)).first(), false),
 });

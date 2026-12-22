@@ -10,7 +10,7 @@ type Ctx = QueryCtx | MutationCtx;
 export const EMAILS_A_DAY = 50, VIDEO_BYTES = 20e9, TRANSCRIPT_SECONDS = 3 * 3600;
 /** Ceilings nobody working normally meets (security review, M5): codes, signed copies and receipts of one new business in a
  *  day; every email of every new business in a day (so many small ones can't use up the site's own); uploads at once. */
-export const ALWAYS_A_DAY = 200, ALL_NEW_A_DAY = 1000, UPLOADS_AT_ONCE = 10;
+export const ALWAYS_A_DAY = 200, ALL_NEW_A_DAY = 1000, ALL_MUST_A_DAY = 3000, ALL_BLASTS_A_DAY = 1000, UPLOADS_AT_ONCE = 10;
 /** The kinds that always go out (lib/email.ts tags): codes, the signed copy, receipts. */
 export const ALWAYS_SENT: ReadonlySet<string> = new Set(["guest-code", "call_code", "ws-code", "ws-copy", "ws-copy-owner", "receipt"]);
 /** Emails about a person's own login, or from the portal to a business's owner about deleting it. They go out whatever the
@@ -23,7 +23,7 @@ export const OVER_TRANSCRIPTS = "This business has used its 3 hours of transcrip
 
 export const onNewLimits = async (ctx: Ctx, businessId: Id<"businesses">) => !!(await ctx.db.get(businessId))?.newLimits;
 const today = (now = Date.now()) => `d${Math.floor(now / 86_400_000)}`;
-export const alwaysKey = (businessId: Id<"businesses">) => `newMust:${businessId}:${today()}`, allNewKey = () => `newMail:all:${today()}`;
+export const alwaysKey = (businessId: Id<"businesses">) => `newMust:${businessId}:${today()}`, allNewKey = () => `newMail:all:${today()}`, allMustKey = () => `newMust:all:${today()}`, allBlastsKey = (day: number) => `newBlast:all:d${day}`;
 /** Today's count of a business's emails (a UTC day, like the other daily limits). */
 export const emailKey = (businessId: Id<"businesses">, now = Date.now()) => `newMail:${businessId}:d${Math.floor(now / 86_400_000)}`;
 
@@ -32,7 +32,7 @@ export const emailKey = (businessId: Id<"businesses">, now = Date.now()) => `new
 export async function usedOf(ctx: Ctx, businessId: Id<"businesses">) {
   let bytes = 0;
   for (const x of await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect())
-    if (x.error !== OVER_VIDEO) bytes += x.storageBytes ?? x.fileSize ?? 0; // (one taken out again for its size isn't there)
+    if (!x.takenOut) bytes += x.storageBytes ?? x.fileSize ?? 0; // (one taken out again for its size isn't there)
   return { emails: await countOf(ctx, emailKey(businessId)), bytes, seconds: (await ctx.db.get(businessId))?.sentSeconds ?? 0 };
 }
 export const countOf = async (ctx: Ctx, key: string) => (await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique())?.count ?? 0;
@@ -52,4 +52,4 @@ export async function refuseOverEmails(ctx: Ctx, businessId: Id<"businesses"> | 
   if ((await emailsLeft(ctx, businessId)) <= 0) throw new ConvexError(OVER_EMAILS);
 }
 export const emailsLeft = async (ctx: Ctx, businessId: Id<"businesses"> | null | undefined) =>
-  businessId && (await onNewLimits(ctx, businessId)) ? EMAILS_A_DAY - (await countOf(ctx, emailKey(businessId))) : Infinity;
+  businessId && (await onNewLimits(ctx, businessId)) ? Math.min(EMAILS_A_DAY - (await countOf(ctx, emailKey(businessId))), ALL_NEW_A_DAY - (await countOf(ctx, allNewKey()))) : Infinity;

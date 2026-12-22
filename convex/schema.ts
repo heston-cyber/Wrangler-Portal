@@ -312,6 +312,7 @@ export default defineSchema({
     posterUrl: v.optional(v.string()),
     posterAt: v.optional(v.number()),
     // Oct 22 (R2b): space this version uses on Bunny (Bunny's storageSize: the original plus its copies).
+    takenOut: v.optional(v.boolean()), // MT4: taken out of the video service again: over a new business's 20 GB (uploads.ts poll)
     storageBytes: v.optional(v.number()),
     storageCheckedAt: v.optional(v.number()),
     // Render-to-review (R3, Oct 22): a review export is stored and played as it is ("file"); anything else is converted
@@ -537,6 +538,7 @@ export default defineSchema({
     model: v.optional(v.string()),
     error: v.optional(v.string()),
     attempts: v.number(),
+    taken: v.optional(v.array(v.number())), // MT4: seconds counted for tries still going (limits.ts takeHours)
     updatedAt: v.number(),
   }).index("by_version", ["versionId"]).index("by_status", ["status", "updatedAt"]).index("by_business", ["businessId"]),
 

@@ -24,7 +24,7 @@ import { signupOpen } from "./lib/signupOpen";
 import { bump, bumpDay } from "./lib/rate";
 import { sessionBlocked } from "./lib/sessionLock";
 import { PRODUCT_SITE, SITE } from "./lib/site";
-import { TAKEN, TAKEN_PERSON, takenName } from "./lib/taken";
+import { TAKEN, TAKEN_PERSON, reservedName, takenName } from "./lib/taken";
 import { TERMS } from "./lib/terms";
 import { NOT_A_PERSON, isPerson, turnstileKeys } from "./lib/turnstile";
 
@@ -113,7 +113,7 @@ export const start = rawAction({
   },
 });
 
-const badName = (raw: string) => { const n = clean(raw, 60); return n.length < 2 ? "Type your name." : takenName(n) ? TAKEN_PERSON : null; };
+const badName = (raw: string) => { const n = clean(raw, 60); return n.length < 2 ? "Type your name." : reservedName(n) ? TAKEN_PERSON : null; };
 export const begin = rawInternalMutation({
   args: { email: v.string(), codeHash: v.string() },
   handler: async (ctx, a): Promise<{ has: boolean } | { error: string }> => {
@@ -121,7 +121,7 @@ export const begin = rawInternalMutation({
     // The ceilings count every try, for a new email or not, so what they say gives nothing away. Signing in and resetting a
     // password don't come through here: someone with a login is never held up by a rush of new ones. One address first, so
     // asking for the same one over and over can't use up everyone's.
-    if (!(await take(ctx, a.email)) || !(await tryBump(() => bumpDay(ctx, "signupTo", a.email)))) return { error: TOO_MANY_CODES };
+    if (!(await tryBump(() => bump(ctx, "codesNew", a.email))) || !(await tryBump(() => bumpDay(ctx, "signupTo", a.email)))) return { error: TOO_MANY_CODES };
     if (!(await tryBump(() => bump(ctx, "signupAll", "site"))) || !(await tryBump(() => bumpDay(ctx, "signupAllDay", "site")))) return { error: BUSY };
     const users = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", a.email)).collect();
     const has = isPlatformAdmin(a.email) || users.some((u) => u.role !== "guest"); // a call-sheet guest's login has no password: it becomes the account
@@ -156,7 +156,7 @@ export const redeem = rawInternalMutation({
     }
     const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", a.email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt && !i.declinedAt && i.expiresAt > now);
     if (open) await ctx.db.patch(open._id, terms); // Heston invited them too: that one is taken up, with its name
-    else await ctx.db.insert("businessInvites", { email: a.email, business: takenName(`${name.split(" ")[0]}'s business`) || takenName(name.split(" ")[0]) ? "My business" : `${name.split(" ")[0]}'s business`, self: true, createdAt: now, sentAt: now, expiresAt: now + CODE_MINUTES * 60_000, ...terms });
+    else await ctx.db.insert("businessInvites", { email: a.email, business: takenName(`${name.split(" ")[0]}'s business`) || reservedName(name.split(" ")[0]) ? "My business" : `${name.split(" ")[0]}'s business`, self: true, createdAt: now, sentAt: now, expiresAt: now + CODE_MINUTES * 60_000, ...terms });
     return { name };
   },
 });
@@ -195,20 +195,11 @@ export const startMine = rawMutation({
 // ---------- how many codes, how many new people ----------
 
 const tryBump = async (f: () => Promise<void>) => { try { await f(); return true; } catch { return false; } };
-/** MT4 step 2: 5 emailed codes an hour to one address, whichever page asks: signing in, resetting, creating an account.
- *  Takes one before the code is made (a new code ends the last one, so a refused ask must leave that one working), in one
- *  step, so many asks at once can't get past it. */
-const take = (ctx: MutationCtx, email: string) => tryBump(() => bump(ctx, "codes", email));
-export const takeCode = rawInternalMutation({ args: { email: v.string() }, handler: async (ctx, { email }) => await take(ctx, email) });
-/** For auth.ts: a sign-in only sends a code while its login's email isn't confirmed (the same test the library makes).
- *  Everyone else is never told no for codes. */
-export const unconfirmed = rawInternalQuery({
-  args: { email: v.string() },
-  handler: async (ctx, { email }) => {
-    const acc = await ctx.db.query("authAccounts").withIndex("providerAndAccountId", (q) => q.eq("provider", "password").eq("providerAccountId", email)).unique();
-    return !!acc && !acc.emailVerified;
-  },
-});
+/** MT4 step 2: 5 emailed codes an hour to one address for signing in and resetting. Takes one before the code is made (a new
+ *  code ends the last one, so a refused ask must leave that one working), in one step, so many asks at once can't get past
+ *  it. Create account counts its own (codesNew): it has the bot check, and asks for resets, which have none, mustn't be able
+ *  to keep someone from making their account. */
+export const takeCode = rawInternalMutation({ args: { email: v.string() }, handler: async (ctx, { email }) => await tryBump(() => bump(ctx, "codes", email)) });
 
 /** Every day: declined requests older than 90 days, ones nobody answered in 180, sign-ups nobody finished, and counters
  *  whose hour or day is long over. Goes on until they're gone. */

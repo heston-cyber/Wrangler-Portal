@@ -4,6 +4,7 @@
 // later; the Getting started card on their Home shows what's left. Clients who were here before Phase 7 (their invite has
 // no end date) see only the tour (D114). People a client asks to add wait for the owner (D112): nothing reaches them until
 // the owner approves, which adds them to the company and sends their invite.
+import { refuseOverEmails } from "./lib/newLimits";
 import { shownName } from "./lib/names";
 import { v, ConvexError } from "convex/values";
 import { focusBusiness, internalAction, internalQuery, mutation, query } from "./lib/functions";
@@ -231,6 +232,7 @@ export const decide = mutation({
     if (!c) throw new ConvexError("That company isn't here.");
     const now = Date.now();
     if (!a.approve) { await ctx.db.patch(r._id, { status: "declined", decidedAt: now }); return null; }
+    await refuseOverEmails(ctx, r.businessId); // MT4: it stays waiting for an answer
     const inv = await ensureInvite(ctx, r.email, r.name);
     const people = await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect();
     const same = people.find((x) => x.email === inv.email);

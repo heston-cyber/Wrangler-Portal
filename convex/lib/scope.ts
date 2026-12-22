@@ -24,6 +24,7 @@ export function allowed(scope: Scope, businessId: Id<"businesses"> | undefined |
   if (scope.isOwner || scope.isTeam) return b === scope.owner;
   if (scope.only) return b === scope.only;
   if (b && scope.members.has(b)) return true;
+  if (scope.paused) return false; // MT4: only the ones above; it never takes up the first it reads
   if (scope.pin === null) { scope.pin = b; return true; }
   return b === scope.pin;
 }

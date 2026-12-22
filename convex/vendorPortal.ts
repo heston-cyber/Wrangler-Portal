@@ -38,7 +38,7 @@ import { pageOf } from "./lib/wsBuilder";
 type Ctx = QueryCtx | MutationCtx;
 
 /** The vendor's businesses (live vendor memberships whose vendor record is still on that business's list). */
-async function myBusinesses(ctx: Ctx, named?: Id<"businesses"> | null) {
+async function myBusinesses(ctx: Ctx, named?: Id<"businesses"> | "list" | null) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Sign in first.");
   if (await sessionBlocked(ctx)) throw new ConvexError("Not allowed."); // second review B: a session ended on the server
@@ -53,7 +53,7 @@ async function myBusinesses(ctx: Ctx, named?: Id<"businesses"> | null) {
   const ms = [];
   for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) ms.push(m); // MT4: one that's paused is left out
   const shut = !!(await pauseOf(ctx, place?.businessId));
-  if (shut && !ms.some((m) => m.businessId === named)) throw pausedError(); // the one they're in is paused, and they didn't name another
+  if (shut && !(named === "list" ? ms.length : ms.some((m) => m.businessId === named))) throw pausedError(); // the one they're in is paused, and they didn't name another
   return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place && !shut ? [place] : []), ...ms].map((m) => m.businessId))] };
 }
 
@@ -134,7 +134,7 @@ async function myBriefings(ctx: Ctx, vendorId: Id<"vendors">) {
 export const businesses = query({
   args: {},
   handler: async (ctx) => {
-    const { user, ids } = await myBusinesses(ctx);
+    const { user, ids } = await myBusinesses(ctx, "list"); // MT4: with the one they're in paused, the others they can still name
     const list = [];
     for (const id of ids) {
       const b = await ctx.db.get(id);
@@ -658,7 +658,6 @@ export const setW9 = mutation({
 export const callSheet = query({
   args: { callSheetId: v.string() },
   handler: async (ctx, { callSheetId }) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);
@@ -694,7 +693,6 @@ export const callSheets = query({
 export const openCallSheet = mutation({
   args: { callSheetId: v.string() },
   handler: async (ctx, { callSheetId }) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);
@@ -712,7 +710,6 @@ export const openCallSheet = mutation({
 export const tickShot = mutation({
   args: { callSheetId: v.string(), shotId: v.string(), done: v.boolean(), at: v.number(), sent: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    await myBusinesses(ctx);
     const id = ctx.db.normalizeId("callSheets", a.callSheetId);
     const cs = id ? await ctx.db.get(id) : null;
     const me = await mine(ctx, cs, () => true);

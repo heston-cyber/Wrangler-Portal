@@ -10,7 +10,7 @@
 // takes the next group (nextBatch), emails it in one request, writes down each one (record) and starts the next. Each
 // group has a fixed key at the email service, so trying a group again after a lost connection can't email anyone twice.
 // People who unsubscribe while it runs are left out from then on.
-import { EMAILS_A_DAY, emailKey, emailsLeft, onNewLimits } from "./lib/newLimits";
+import { ALL_BLASTS_A_DAY, EMAILS_A_DAY, allBlastsKey, emailKey, emailsLeft, onNewLimits } from "./lib/newLimits";
 import { pauseOf } from "./lib/paused";
 import { v, ConvexError } from "convex/values";
 import { httpAction } from "./_generated/server";
@@ -154,6 +154,13 @@ async function takeToday(ctx: MutationCtx, biz: Id<"businesses">, n: number) {
   const r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique();
   if ((r?.count ?? 0) + n > DAY_MAX) throw new ConvexError(`You can email up to ${DAY_MAX.toLocaleString("en-US")} people a day${r ? `, and ${r.count.toLocaleString("en-US")} got one today` : ""}. Choose fewer people, or send it tomorrow.`);
   if (r) await ctx.db.patch(r._id, { count: r.count + n }); else await ctx.db.insert("rateLimits", { key, count: n, hour: day * 24 });
+  if (limited) await allNew(ctx, day, n);
+}
+/** MT4: new businesses share one sending account, so together they have a ceiling too. */
+async function allNew(ctx: MutationCtx, day: number, n: number) {
+  const key = allBlastsKey(day), r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique(), to = Math.max(0, (r?.count ?? 0) + n);
+  if (n > 0 && to > ALL_BLASTS_A_DAY) throw new ConvexError("New businesses have sent all the email blasts they can today. Try again tomorrow.");
+  if (r) await ctx.db.patch(r._id, { count: to }); else await ctx.db.insert("rateLimits", { key, count: to, hour: day * 24 });
 }
 const oneAtATime = async (ctx: MutationCtx, biz: Id<"businesses">) => { if (await ctx.db.query("mktBlasts").withIndex("by_status", (q) => q.eq("businessId", biz).eq("status", "sending")).first()) throw new ConvexError("Another email is still going out. Wait until it's done."); };
 /** Stopped or not started again: the people still waiting don't count towards today (a group on its way might). Carrying
@@ -163,6 +170,7 @@ async function giveBack(ctx: MutationCtx, x: Blast) {
   if (x.status !== "sending" || x.day !== today() || n <= 0) return;
   const limited = await onNewLimits(ctx, x.businessId!), r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", blastKey(x.businessId!, x.day!, limited))).unique();
   if (r) await ctx.db.patch(r._id, { count: Math.max(0, r.count - n) });
+  if (limited) await allNew(ctx, x.day!, -n);
 }
 /** The service closes accounts over 4% bounces or 0.08% complaints, so a bad list stops itself early. Under 50 sent, it
  *  takes three bounces, so one wrong address doesn't stop a small list. */
@@ -412,6 +420,7 @@ export const testData = internalMutation({
     const x = await must(ctx, "mktBlasts", a.blastId), brand = await mailBrandOf(ctx, biz), no = problem(x, brand);
     if (no) throw new ConvexError(no);
     await bump(ctx, "blastTest", me.userId);
+    if (await onNewLimits(ctx, biz)) await takeToday(ctx, biz, 1); // MT4: a test is an email too
     return { to: me.email, name: me.name, letter: letterOf(x), pictures: await picturesFor(ctx, x), brand };
   },
 });

@@ -273,7 +273,7 @@ export const requests = query({
     await platformAdmin(ctx);
     // The newest of each: the form is public, so the list is never read whole.
     const some = async (status: "new" | "invited" | "declined", n: number) => await ctx.db.query("accessRequests").withIndex("by_status_answered", (q) => q.eq("status", status)).order("desc").take(n);
-    const rows = [...(await some("new", 200)), ...(await some("invited", 100)), ...(await some("declined", 100))];
+    const rows = [...(await some("new", 500)), ...(await some("invited", 100)), ...(await some("declined", 100))];
     const out = [];
     for (const r of rows.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.at - a.at)) {
       const i = r.inviteId ? await ctx.db.get(r.inviteId) : null;

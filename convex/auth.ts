@@ -17,16 +17,12 @@ import { SITE_HOST } from "./lib/site";
 import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
-import { nameKey } from "./lib/names";
 import { TOO_MANY_CODES } from "./signup";
 
 // Who may have an account: someone a business invited (as its owner, a client, a vendor or a team member), and the
 // platform's admin (PLATFORM_ADMINS; MT1, Dec 21). Nobody is an owner for being on a list (C1, Oct 23; MT1).
-/** Names a client may not use, lower-case (security review, Oct 23): OWNER_NAMES, else the portal's own list. */
-export const ownerNames = () => new Set((process.env.OWNER_NAMES || "Heston,Heston Hill,Wrangler,Wrangler Productions,Claude").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
-/** Is this one of them, compared the way company names are: spacing, invisible characters and lookalike letters don't get
- *  around it (review, Dec 22, L2). */
-export const reservedName = (name: string) => { const k = nameKey(name); return [...ownerNames()].some((n) => nameKey(n) === k); };
+export { ownerNames, reservedName } from "./lib/taken";
+import { reservedName } from "./lib/taken";
 
 const CODE_MINUTES = 10;
 
@@ -51,10 +47,11 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
 
 /** What the page says for a wrong password, an email with no login, or too many tries (the same words for each). */
 export const NO_MATCH = "That email and password don't match.";
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LibraryPassword = Password({
   profile(params) {
     const email = String(params.email ?? "").trim().toLowerCase();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("Enter a valid email.");
+    if (!EMAIL.test(email)) throw new ConvexError("Enter a valid email.");
     const profile: Record<string, string> & { email: string } = { email };
     if (typeof params.name === "string" && params.name.trim()) profile.name = params.name.trim().slice(0, 60);
     return profile;
@@ -79,9 +76,11 @@ const WranglerPassword = ConvexCredentials({
     const take = async () => { if (!(await run.runMutation(internal.signup.takeCode, { email }))) throw new ConvexError(TOO_MANY_CODES); };
     if (params.flow === "reset" || params.flow === "signUp") await take();
     try {
-      // A sign-in that will be sent a code (its email isn't confirmed yet): the password first, so a wrong one says only that.
-      if (params.flow === "signIn" && typeof params.password === "string" && await run.runQuery(internal.signup.unconfirmed, { email })) {
-        await retrieveAccount(ctx as never, { provider: "password", account: { id: email, secret: params.password } });
+      // A sign-in: the password first, so a wrong one says only that. Then, only if its email was never confirmed, a code.
+      // (The library's own steps for a sign-in; done here so the account just read decides, not one read a moment before.)
+      if (params.flow === "signIn" && typeof params.password === "string" && EMAIL.test(email)) {
+        const { account, user } = await retrieveAccount(ctx as never, { provider: "password", account: { id: email, secret: params.password } });
+        if ((account as { emailVerified?: string }).emailVerified) return { userId: user._id as Id<"users"> };
         await take();
       }
       return await library.authorize(params, ctx);

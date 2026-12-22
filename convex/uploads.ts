@@ -47,7 +47,7 @@ export const uploadFinished = action({
   args: { versionId: v.id("versions") },
   handler: async (ctx, { versionId }) => {
     const { businessId } = await ctx.runQuery(internal.users.assertAllowed, { ids: [versionId], perm: ["review"] });
-    await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "processing", pollCount: 0 } });
+    await ctx.runMutation(internal.library.patchVersion, { versionId, only: "uploading", patch: { status: "processing", pollCount: 0 } });
     // Step 6: the whole pipeline after the upload (poll, new-version emails, transcript, waveform) acts for this business.
     await forBusiness(ctx, businessId).scheduler.runAfter(2000, internal.uploads.poll, { versionId });
   },
@@ -57,7 +57,7 @@ export const uploadFailed = action({
   args: { versionId: v.id("versions"), error: v.string() },
   handler: async (ctx, { versionId, error }) => {
     await ctx.runQuery(internal.users.assertAllowed, { ids: [versionId], perm: ["review"] });
-    await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: error.slice(0, 300) } });
+    await ctx.runMutation(internal.library.patchVersion, { versionId, only: "uploading", patch: { status: "failed", error: error.slice(0, 300) } });
   },
 });
 
@@ -126,7 +126,7 @@ export const poll = internalAction({
     if (stages) patch.stages = stages;
     await ctx.runMutation(internal.library.patchVersion, { versionId, patch });
     if (ready && !row.version.dropboxPath && (await ctx.runQuery(internal.limits.tooMuch, { versionId }))) { // MT4: the browser gave a smaller size than the file had
-      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: OVER_VIDEO } });
+      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: OVER_VIDEO, takenOut: true } });
       await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" }).catch(() => null);
       return;
     }

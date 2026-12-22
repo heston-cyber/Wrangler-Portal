@@ -9,7 +9,7 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sendEmail } from "../convex/lib/email";
-import { ALWAYS_A_DAY, EMAILS_A_DAY, OVER_ALWAYS, OVER_EMAILS, VIDEO_BYTES, alwaysKey, allNewKey, ALL_NEW_A_DAY } from "../convex/lib/newLimits";
+import { ALWAYS_A_DAY, ALL_MUST_A_DAY, EMAILS_A_DAY, OVER_ALWAYS, OVER_EMAILS, OVER_VIDEO, VIDEO_BYTES, alwaysKey, allMustKey, allNewKey, ALL_NEW_A_DAY } from "../convex/lib/newLimits";
 import { takenName } from "../convex/lib/taken";
 import { isTestSecret, turnstileKeys } from "../convex/lib/turnstile";
 import { modules } from "./matrix";
@@ -188,7 +188,7 @@ describe("Create account", { timeout: 60_000 }, () => {
     }
   });
 
-  test("T4.3 five codes an hour across sign-in, reset and Create account; the site's ceiling; someone with a login still gets in", async () => {
+  test("T4.3 five codes an hour across sign-in and reset, and Create account's own five; the site's ceiling; someone with a login still gets in", async () => {
     const { t } = await world(true), mails = net(), b = await business(t, "Beta Films");
     // Maya is invited, makes her password (code 1), and asks for resets.
     await t.run((ctx) => ctx.db.insert("invites", { businessId: b.biz, email: "maya@harbor.example", createdAt: Date.now() }));
@@ -201,6 +201,8 @@ describe("Create account", { timeout: 60_000 }, () => {
     expect(mails).toHaveLength(five);
     const back = await t.action(api.auth.signIn, { provider: "password", params: { flow: "signIn", email: "maya@harbor.example", password: PW } }) as { tokens?: unknown };
     expect(back.tokens).toBeTruthy(); // a confirmed login needs no code, so it's never held up
+    // Someone asking for resets of an address over and over doesn't stop it from making an account.
+    expect(await t.action(api.signup.start, { name: "Maya", email: "maya@harbor.example", bot: good("create") })).toEqual({ ok: true });
     for (let i = 0; i < 60; i++) await t.mutation(internal.signup.begin, { email: `p${i}@x.example`, codeHash: "h" });
     await expect(t.action(api.signup.start, { name: "Late", email: "late@x.example", bot: good("create") })).rejects.toThrow(/signing up right now/);
   });
@@ -298,11 +300,11 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     const { t } = await world(true);
     for (let i = 0; i < 80; i++) await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" });
     expect(await t.mutation(internal.signup.begin, { email: "other@x.example", codeHash: "h" })).toEqual({ has: false });
-    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codesNew:")) await ctx.db.delete(r._id); });
     for (let i = 0; i < 5; i++) expect(await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" })).toEqual({ has: false });
-    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codesNew:")) await ctx.db.delete(r._id); });
     for (let i = 0; i < 5; i++) await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" });
-    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codesNew:")) await ctx.db.delete(r._id); });
     expect(await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" })).toMatchObject({ error: expect.stringMatching(/lot of codes/) }); // 15 in a day
   });
 
@@ -349,6 +351,18 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     expect(await send(b.biz, "share")).toBe("em_1");
     await t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === allNewKey())!; await ctx.db.patch(r._id, { count: ALL_NEW_A_DAY }); });
     expect(await send(other.biz, "share")).toBe("limit");
+    // Ordinary email used up: codes still go, an invite is refused and says so, and the admin hears once.
+    expect(await send(other.biz, "ws-code")).toBe("em_1");
+    await expect(t.withIdentity({ subject: other.bossSub }).mutation(api.team.invite, { email: "ed@x.example", role: "editor" })).rejects.toThrow(OVER_EMAILS);
+    const set = (key: string, count: number) => t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === key)!; await ctx.db.patch(r._id, { count }); });
+    const told = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((x) => /jobFailed/.test(x.name)).map((x) => String((x.args[0] as { error: string }).error)));
+    expect(await told()).toEqual([]);
+    await set(allNewKey(), ALL_NEW_A_DAY - 1);
+    expect(await send(other.biz, "share")).toBe("em_1");
+    expect(await send(other.biz, "share")).toBe("limit");
+    expect(await told()).toEqual([expect.stringMatching(/1000 emails/)]);
+    await set(allMustKey(), ALL_MUST_A_DAY);
+    expect(await send(other.biz, "ws-code")).toBe("limit");
   });
 
   test("at the email limit an invite, an offer or a reminder is refused, not shown as sent; reminders stay due", async () => {
@@ -359,8 +373,12 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
       await ctx.db.insert("rateLimits", { key: `newMail:${b.biz}:d${Math.floor(Date.now() / 86_400_000)}`, count: EMAILS_A_DAY, hour: 0 });
       return { personId: await ctx.db.insert("clientPeople", { businessId: b.biz, clientId: b.client, email: "maya@harbor.example", role: "contact", createdAt: 0 }), vendorId: await ctx.db.insert("vendors", { businessId: b.biz, name: "J", email: "jordan@ellis.example", roles: [], rates: [], createdAt: 0, updatedAt: 0 }) };
     });
-    for (const f of [() => boss.mutation(api.clients.invitePerson, { personId }), () => boss.mutation(api.vendors.invite, { vendorId }), () => boss.mutation(api.team.invite, { email: "ed@x.example", role: "editor" }),
+    for (const f of [() => boss.mutation(api.setup.firstClient, { company: "Harbor", name: "Maya", email: "maya@harbor.example" }), () => boss.mutation(api.clients.invitePerson, { personId }), () => boss.mutation(api.vendors.invite, { vendorId }), () => boss.mutation(api.team.invite, { email: "ed@x.example", role: "editor" }),
       () => boss.mutation(api.bookings.create, { vendorId, projectId: b.project, role: "Grip", start: "2030-01-01", end: "2030-01-01", cents: 100, unit: "day" })]) await expect(f()).rejects.toThrow(OVER_EMAILS);
+    // A colleague someone asked for: approving waits too, and declining still works.
+    const requestId = await t.run((ctx) => ctx.db.insert("colleagueRequests", { businessId: b.biz, clientId: b.client, email: "lee@harbor.example", by: "maya@harbor.example", status: "pending", at: 0 } as never)) as string;
+    await expect(boss.mutation(api.clientOnboard.decide, { requestId, approve: true })).rejects.toThrow(OVER_EMAILS);
+    await boss.mutation(api.clientOnboard.decide, { requestId, approve: false });
     expect(await t.run(async (ctx) => [(await ctx.db.query("teamInvites").collect()).length, (await ctx.db.query("vendorBookings").collect()).length, (await ctx.db.query("invites").collect()).length])).toEqual([0, 0, 0]);
   });
 
@@ -380,15 +398,68 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: undefined }));
     expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(false);
   });
+
+  test("the 20 GB can't be talked down: what a browser says about an upload never takes a finished video out of the count", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
+    net();
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.patch(b.biz, { newLimits: true });
+      const videoId = await ctx.db.insert("videos", { businessId: b.biz, projectId: b.project, title: "V", createdAt: 0, updatedAt: 0 });
+      const make = (number: number, x: object) => ctx.db.insert("versions", { businessId: b.biz, videoId, number, bunnyGuid: `g${number}`, fileName: "a.mp4", fileSize: 1000, startTimecode: "01:00:00:00", createdAt: 0, ...x } as never) as Promise<Id<"versions">>;
+      return { ready: await make(1, { status: "ready" }), going: await make(2, { status: "uploading" }), out: await make(3, { status: "failed", takenOut: true }) };
+    });
+    for (const versionId of [ids.ready, ids.going]) await boss.action(api.uploads.uploadFailed, { versionId, error: OVER_VIDEO });
+    expect(await t.run(async (ctx) => [(await ctx.db.get(ids.ready))!.status, (await ctx.db.get(ids.going))!.status])).toEqual(["ready", "failed"]);
+    expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { bytes: 2000 } });
+  });
+
+  test("a transcript that's killed gives its time back when it's tried again; one that worked keeps it", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films");
+    net();
+    const versionId = await t.run(async (ctx) => {
+      await ctx.db.patch(b.biz, { newLimits: true });
+      const videoId = await ctx.db.insert("videos", { businessId: b.biz, projectId: b.project, title: "V", createdAt: 0, updatedAt: 0 });
+      return await ctx.db.insert("versions", { businessId: b.biz, videoId, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", lengthSeconds: 3600, startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
+    });
+    const used = () => t.run(async (ctx) => (await ctx.db.get(b.biz))!.sentSeconds ?? 0);
+    const go = async () => { expect(await t.mutation(internal.limits.takeHours, { versionId, asBusiness: b.biz } as never)).toBe(true); await t.mutation(internal.transcripts.begin, { versionId, asBusiness: b.biz } as never); };
+    await go();
+    expect(await used()).toBe(3600);
+    await t.run(async (ctx) => { const r = (await ctx.db.query("transcripts").first())!; expect([r.attempts, r.businessId]).toEqual([1, b.biz]); await ctx.db.patch(r._id, { updatedAt: 0 }); });
+    expect(await t.mutation(internal.transcripts.sweepStuck, {})).toEqual({ retried: 1, failed: 0 });
+    expect(await used()).toBe(0);
+    await go();
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["{}"])));
+    await t.mutation(internal.transcripts.finish, { versionId, storageId, wordCount: 1, segmentCount: 1, model: "m", asBusiness: b.biz } as never);
+    await t.mutation(internal.limits.giveHours, { versionId, asBusiness: b.biz } as never); // nothing left to give
+    expect(await used()).toBe(3600);
+  });
+
+  test("Dropbox imports going together are asked again when each version is made", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films");
+    net();
+    const { videoId, fileId } = await t.run(async (ctx) => {
+      await ctx.db.patch(b.biz, { newLimits: true });
+      const videoId = await ctx.db.insert("videos", { businessId: b.biz, projectId: b.project, title: "V", createdAt: 0, updatedAt: 0 });
+      return { videoId, fileId: await ctx.db.insert("dropFiles", { businessId: b.biz, dbxId: "id:1", firstSeenAt: 0, pathLower: "/a/x.mov", pathDisplay: "/a/x.mov", rev: "1", size: 1, status: "importing", lastChangeAt: 0, checks: 0 } as never) as Id<"dropFiles"> };
+    });
+    const add = () => t.mutation(internal.dropbox.addVersion, { asBusiness: b.biz, fileId, videoId, bunnyGuid: "g", fileName: "x.mov", fileSize: VIDEO_BYTES * 0.6, dropboxPath: "/a/x.mov" } as never);
+    await add();
+    await expect(add()).rejects.toThrow(/20 GB/);
+    await expect(t.mutation(internal.dropbox.addFileVersion, { asBusiness: b.biz, fileId, videoId, fileName: "y.mp4", fileSize: VIDEO_BYTES * 0.6, dropboxPath: "/a/y.mp4", frames: 10, fpsNum: 24, fpsDen: 1, width: 1920, height: 1080, seconds: 1 } as never)).rejects.toThrow(/20 GB/);
+  });
 });
 
 describe("names that would look like us", () => {
   test("refused however they're spelled, at setup and in Settings; ordinary ones are fine; ours keeps its own", async () => {
     for (const x of ["Wrangler Portal", "WRANGLER-PRODUCTIONS", "W r a n g l e r p o r t a l", "Wrang1er Producti0ns", "Ｗrangler Portal", "Wránglér Productions", "Hill Creative LLC", "WP", "The WranglerPortal Team"]) expect([x, takenName(x)]).toEqual([x, true]);
-    for (const x of ["Wrangler Review", "Wrangler Support", "The Wrangler Billing Team", "VVrangler Portal", "Wranɡler Portaɭ Production", "Wrangler Slgn", "WP Support", "wp billing", "Hi11 Creative", "Hill Creative Films", "Heston Hill", "Hest0n Hi!l's business", "Wrangler"]) expect([x, takenName(x)]).toEqual([x, true]);
-    for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures", "Uphill Creative", "Wes Wrangler", "Heston Blum"]) expect([x, takenName(x)]).toEqual([x, false]);
+    for (const x of ["Wrangler Review", "Wrangler Support", "The Wrangler Billing Team", "VVrangler Portal", "Wranɡler Portaɭ Production", "Wrangler Slgn", "WP Support", "wp billing", "Hi11 Creative", "Hill Creative Films", "Heston Hill", "Hest0n Hi!l's business", "Wrangler",
+      "Heston J. Hill", "Hill, Heston", "The Hill Creative", "Hills Creative", "Wrangler LLC", "Wrangler Inc", "Wrangler Client Portal", "Wrangler Customer Support", "Wrangler Prod", "Ꮃrangler Portal", "Wrangller Portal", "WP Portal", "My Wrangler Portal"]) expect([x, takenName(x)]).toEqual([x, true]);
+    for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures", "Uphill Creative", "Wes Wrangler", "Heston Blum",
+      "Cheston Hill", "Heston Hillard", "Hill Creative Arts", "Cat Wrangler Productions", "Wrangler Apparel", "Wrangler Apple Farm", "Wrangler Services LLC", "Wrangler Signs & Graphics", "Wrangler Accounting", "Code Wrangler Apps", "WP Apps"]) expect([x, takenName(x)]).toEqual([x, false]);
     const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
     for (const a of [{ name: "Wrangler Productions" }, { ownerName: "Wrangler Support" }, { ownerName: "Heston Hill" }, { legalName: "Hill Creative LLC" }, { emailFromName: "WranglerPortal" }]) await expect(boss.mutation(api.business.updateSettings, a)).rejects.toThrow(/too close to ours/);
+    await expect(boss.mutation(api.users.setName, { name: "Wrangler Support" })).rejects.toThrow(/taken/); // a person's name, too
     await boss.mutation(api.business.updateSettings, { name: "Beta Pictures" });
     await t.run((ctx) => ctx.db.patch(b.biz, { protected: true, name: "Wrangler Productions" } as never));
     await boss.mutation(api.business.updateSettings, { emailFromName: "Wrangler Productions" });
@@ -420,11 +491,11 @@ describe("T4.7 a new business's starting limits", { timeout: 60_000 }, () => {
     // Hours are a running total of what was sent: together they can't pass 3, and what failed is given back.
     await t.run((c) => c.db.patch(b.biz, { sentSeconds: 7200 }));
     const next = (s?: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", ...(s ? { lengthSeconds: s } : {}), startTimecode: "01:00:00:00", createdAt: 0 } as never));
-    const take = (id: unknown) => t.mutation(internal.limits.takeHours, { versionId: id as Id<"versions"> }), hour = await next(3600);
+    const take = (id: unknown) => t.mutation(internal.limits.takeHours, { versionId: id as Id<"versions">, asBusiness: b.biz } as never), hour = await next(3600);
     expect(await take(await next(3601))).toBe(false);
     expect(await take(hour)).toBe(true);
     for (const id of [hour, versionId, await next()]) expect(await take(id)).toBe(false); // again counts again; an unknown length is half an hour
-    await t.mutation(internal.limits.giveHours, { versionId: hour as Id<"versions"> });
+    await t.mutation(internal.limits.giveHours, { versionId: hour as Id<"versions">, asBusiness: b.biz } as never);
     expect(await take(await next())).toBe(true);
     expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { seconds: 9000 } });
     expect((await admin.query(api.platform.limitsUsed, {}))[b.biz]).toMatchObject({ emails: 50 });

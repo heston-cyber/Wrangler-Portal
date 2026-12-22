@@ -1240,6 +1240,8 @@ export const folderTarget = internalMutation({
 export const addVersion = internalMutation({
   args: { fileId: v.id("dropFiles"), videoId: v.id("videos"), bunnyGuid: v.string(), fileName: v.string(), fileSize: v.number(), dropboxPath: v.string(), shareUrl: v.optional(v.string()), number: v.optional(v.number()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so imports going together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = a.number && !existing.some((x) => x.number === a.number) ? a.number : existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const now = Date.now();
@@ -1332,6 +1334,8 @@ export const addFileVersion = internalMutation({
     frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), seconds: v.number(), note: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so imports going together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = a.number && !existing.some((x) => x.number === a.number) ? a.number : existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const now = Date.now();
@@ -1493,7 +1497,7 @@ export const importFile = internalAction({
       const { versionId } = await ctx.runMutation(internal.dropbox.addVersion, {
         fileId, videoId: target.videoId, bunnyGuid: guid, fileName, fileSize: f.size, dropboxPath: f.pathDisplay,
         shareUrl: link.shared ? link.url : undefined, number: to.version ?? undefined, note: `Converted by Bunny (not a review export: ${why})${folderNote ? ` · ${folderNote}` : ""}`,
-      });
+      }).catch(async (e) => { await bunnyCall(`/library/${lib}/videos/${guid}`, { method: "DELETE" }).catch(() => null); throw e; });
       await ctx.scheduler.runAfter(5000, internal.uploads.poll, { versionId });
       return { result: "imported" };
     } catch (e) {

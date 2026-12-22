@@ -11,6 +11,7 @@
 //   TH10 (the second review) nobody gets an email and its copy, whenever it was copied; the day's limit is given back;
 //       a long email's small groups are watched too; ten bad addresses at the front don't block the rest
 //   TH8 the preview emails only the allowed addresses; another business reaches nothing
+import { ALL_BLASTS_A_DAY, allBlastsKey } from "../convex/lib/newLimits";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
@@ -123,6 +124,22 @@ describe("MT4: a paused business, and a new one", () => {
     expect((await row(w, id)).status).toBe("sent");
     const again = await blast(w);
     await expect(send(w, again, 50)).rejects.toThrow(/0 left today/);
+    await expect(w.heston.action(api.mktThreads.test, { blastId: again })).rejects.toThrow(/0 left today/); // a test is an email too
+  });
+  test("new businesses have one day's ceiling between them for blasts, given back when one stops", async () => {
+    const w = await world();
+    service();
+    await w.t.run((ctx) => ctx.db.patch(w.A, { newLimits: true }));
+    await add(w, people(20));
+    const day = Math.floor(Date.now() / 86_400_000), all = () => w.t.run(async (ctx) => (await ctx.db.query("rateLimits").collect()).find((r) => r.key === allBlastsKey(day)));
+    await w.t.run((ctx) => ctx.db.insert("rateLimits", { key: allBlastsKey(day), count: ALL_BLASTS_A_DAY - 19, hour: 0 }));
+    const id = await blast(w);
+    await expect(send(w, id, 20)).rejects.toThrow(/all the email blasts/);
+    await w.t.run(async (ctx) => { await ctx.db.patch((await ctx.db.query("rateLimits").collect()).find((r) => r.key === allBlastsKey(day))!._id, { count: 5 }); });
+    await send(w, id, 20);
+    expect((await all())!.count).toBe(25);
+    await w.heston.mutation(api.mktThreads.stop, { blastId: id });
+    expect((await all())!.count).toBe(5);
   });
 });
 

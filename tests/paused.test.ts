@@ -274,6 +274,15 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     await jo.mutation(api.vendorPortal.accept, { bookingId: offer, businessId: b.biz }).catch(() => jo.mutation(api.vendorPortal.accept, { bookingId: offer }));
     expect(await t.run(async (ctx) => (await ctx.db.get(offer as Id<"vendorBookings">))!.status)).toBe("accepted");
     await expect(jo.mutation(api.vendorPortal.accept, { bookingId: gone })).rejects.toThrow();
+    // What they can name: the other one only. A call sheet it sent them opens, whichever business this device is in.
+    expect((await jo.query(api.vendorPortal.businesses, {})).list.map((x: { name: string }) => x.name)).toEqual(["Beta Films"]);
+    const sheet = await t.run(async (ctx) => {
+      const k = (await ctx.db.get(offer as Id<"vendorBookings">))!;
+      const shootId = await ctx.db.insert("shoots", { businessId: b.biz, projectId: b.project, date: "2030-01-01", call: "08:00", location: "Here", prepare: [], crew: [{ name: "Jo", role: "Grip", vendorId: k.vendorId, bookingId: k._id }], status: "scheduled", history: [], createdAt: 0, updatedAt: 0 } as never);
+      return await ctx.db.insert("callSheets", { businessId: b.biz, shootId, projectId: b.project, how: "blank", status: "sent", sentAt: 1, sent: { title: "T", page: {}, fields: [], style: {}, at: 1, round: 0 }, recipients: [{ id: `crew:${k._id}`, kind: "crew", name: "Jo", email: "jo@crew.example", vendorId: k.vendorId, bookingId: k._id, on: true, sentAt: 1, addedAt: 1 }], history: [], createdAt: 0, updatedAt: 0 } as never) as Id<"callSheets">;
+    });
+    await jo.mutation(api.vendorPortal.openCallSheet, { callSheetId: sheet });
+    expect(await t.run(async (ctx) => (await ctx.db.get(sheet))!.recipients[0].openedAt)).toBeTruthy();
     const before = await snapshot(s, ids.businessId), table = argsFor(ids), leaks: string[] = [];
     const recs = Object.entries(ids).filter(([k]) => !/Sub$|Token$/.test(k) && k !== "storageId" && k !== "businessId").map(([, v]) => String(v));
     for (const f of publicFunctions()) for (const args of [table[f.key], { ...table[f.key], businessId: b.biz }]) {
@@ -286,6 +295,20 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     const after = await snapshot(s, ids.businessId);
     expect(Object.keys(before).filter((k) => before[k] !== after[k])).toEqual([]);
     void mails;
+  });
+  test("a call that names no business never lands in one of their others: a vendor in a paused one, who is also a client elsewhere", async () => {
+    const s = await setup(), { t, ids } = s, b = await business(t, "Beta Films"), c = await business(t, "Gamma Films");
+    net();
+    const { subs } = await person(t, "jo@crew.example", [[ids.businessId, "vendor"], [b.biz, "vendor"], [c.biz, "client"]]), jo = t.withIdentity({ subject: subs[0] });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("invoices", { businessId: c.biz, projectId: c.project, clientId: c.client, kind: "other", title: "T", number: "C-1", billTo: { name: "Jo", email: "jo@crew.example" }, lines: [], dueDate: "2030-01-01", status: "open", payToken: "paytokenC0123456789", sentAt: 1, totalCents: 100, amountPaidCents: 0, amountRemainingCents: 100, history: [], createdAt: 0, updatedAt: 0 } as never);
+    });
+    await pauseRow(s, ids.businessId);
+    for (const f of [api.invoicePay.mine, api.subscriptions.mine]) expect(await jo.query(f, {}).catch((e: Error) => /paused/.test(e.message) ? [] : e)).toEqual([]);
+    const own = new Set(["switcher.mine", "users.me", "accountDeletion.preview"]); // these say which places are theirs
+    const words = /Gamma|C-1|paytokenC/, table = argsFor(ids), leaks: string[] = [];
+    for (const f of publicFunctions()) { const out = await call(jo, f.ref, table[f.key], "").catch(() => null); if (!own.has(f.key) && words.test(JSON.stringify(out ?? null))) leaks.push(f.key); }
+    expect(leaks).toEqual([]);
   });
 
   test("a deletion its owner asked for waits while it's paused; turned back on, they get the reminder and another week", async () => {
