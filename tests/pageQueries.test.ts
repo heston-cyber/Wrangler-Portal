@@ -277,6 +277,13 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
   "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
   "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
+  // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
+  "meetings.list": { pages: ["owner"], args: () => ({}) },
+  "meetings.search": { pages: ["owner"], args: () => "skip" },
+  "meetings.get": { pages: ["owner"], args: () => "skip" },
+  "meetings.linked": { pages: ["owner"], args: () => "skip" },
+  "meetings.choices": { pages: ["owner"], args: () => "skip" },
+  "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

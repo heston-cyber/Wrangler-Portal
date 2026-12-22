@@ -20,19 +20,22 @@ import { StageBar, STAGES, stageName, type Stage, dateText } from "./common";
 import { STAGE_TONE } from "./Homes";
 import { LinkPicker, openLink } from "./Links";
 import { useNewNote } from "../work/NoteRows";
+import { NewMeeting, meetingLink } from "../work/MeetingRows";
+import { rowWhen } from "../../lib/meetingList";
+import { nowLocal } from "../production/calendarModel";
 import { Grow, NotesEditor } from "../../ui/NotesEditor";
 import { DateInput } from "../../ui/pickers";
 import { studioClock } from "../../lib/myTime";
 
 export type ProjectPageData = NonNullable<ReturnType<typeof useQuery<typeof api.projects.page>>>;
-export type SubPage = "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "delivery" | "ledger";
+export type SubPage = "tasks" | "cuts" | "documents" | "invoices" | "shoots" | "forms" | "notes" | "meetings" | "delivery" | "ledger";
 type Items = NonNullable<ReturnType<typeof useQuery<typeof api.projectItems.forProject>>>;
 type Linked = NonNullable<ReturnType<typeof useQuery<typeof api.links.forProject>>>[number];
-type Group = LinkGroup | "Notes" | "Delivery";
+type Group = LinkGroup | "Notes" | "Meetings" | "Delivery";
 
 const GROUPS: Group[] = ["Tasks", "Cuts", "Documents", "Invoices", "Shoots", "Forms", "To-do lists", "Canvas", "Delivery"];
 const KIND_PARAM: Record<string, Group> = { todo: "To-do lists", canvas: "Canvas" };
-const GROUP_ICON: Record<Group, IconName> = { Tasks: "flag", Cuts: "video", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "check", Canvas: "creative", Notes: "note", Delivery: "package" };
+const GROUP_ICON: Record<Group, IconName> = { Tasks: "flag", Cuts: "video", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "check", Canvas: "creative", Notes: "note", Meetings: "users", Delivery: "package" };
 const KIND_ICON: Record<LinkKind, IconName> = { task: "flag", todoList: "check", cut: "video", creativeDoc: "document", proposal: "presentation", quote: "quote", estimate: "chart", invoice: "invoice", shoot: "camera", shotList: "shot-list", brief: "questionnaire", fileRequest: "upload", canvas: "creative" };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -250,6 +253,8 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
   const team = perms.projects && role !== "editor"; // an Editor sees the project's cuts, documents and delivery (from projects.page)
   const items = useQuery(api.projectItems.forProject, team ? { projectId: page._id } : "skip");
   const linked = useQuery(api.links.forProject, team ? { projectId: page._id } : "skip");
+  const meetings = useQuery(api.meetings.linked, team && perms.meetings ? { projectId: page._id } : "skip"); // WP Meetings (M2): the same
+  const [newMeeting, setNewMeeting] = useState(false);
   const notes = useQuery(api.workNotes.linked, team && perms.notes ? { projectId: page._id } : "skip"); // WP Notes (M1): the server refuses anyone without both
   const newNote = useNewNote(show);
   const unlink = useMutation(api.links.unlink);
@@ -348,6 +353,13 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
         right={<>{n.private && <Icon name="lock" size={14} label="Only you see this note" />}<span className="pjn-faint">{shortDay(n.updatedAt)}</span></>} />),
     });
   }
+  if (team && perms.meetings) {
+    views.push({
+      group: "Meetings", count: meetings?.length ?? 0, open: { label: "Open all", go: () => goTab("meetings") }, add: () => setNewMeeting(true),
+      rows: (meetings ?? []).slice(0, 12).map((m) => <ItemRow key={m._id} icon="users" to={meetingLink(m._id)} title={m.title || "Untitled"} sub={m.snippet || undefined}
+        right={<>{m.private && <Icon name="lock" size={14} label="Only you see this meeting" />}<span className="pjn-faint">{rowWhen(m, nowLocal().date, true)}</span></>} />),
+    });
+  }
   {
     const d = page.delivery;
     const line = d.open ? `Open for ${client} until ${shortDay(d.expiresAt!)}.` : d.files.length ? `${plural(d.files.length, "file", "files")} ready. They unlock for ${client} when you unlock them, or when the final invoice is paid.` : `Final files unlock for ${client} when the final invoice is paid.`;
@@ -396,13 +408,14 @@ export function ProjectItems({ page, show, goTab, onAddFiles, payOn }: { page: P
         );
       })}
       {picking && <LinkPicker projectId={page._id} onClose={() => setPicking(false)} show={show} />}
+      {newMeeting && <NewMeeting at={{ projectId: page._id }} onClose={() => setNewMeeting(false)} />}
     </section>
   );
 }
 
 const NEW_LABEL: Record<Group, string> = {
   Tasks: "New task", Cuts: "Upload a cut", Documents: "New document to sign", Invoices: "New invoice", Shoots: "Plan a shoot", Forms: "Brief or file request",
-  "To-do lists": "New to-do list", Canvas: "New canvas", Notes: "New note", Delivery: "Add final files",
+  "To-do lists": "New to-do list", Canvas: "New canvas", Notes: "New note", Meetings: "New meeting", Delivery: "Add final files",
 };
 
 // ---------- the page ----------
@@ -433,7 +446,7 @@ export function ProjectHome({ page, show, onMove, onDialog, onHome, goTab, onAdd
 /** One line per kind for the Clients tree (S9 1253:169341): its count and its newest item, counted as the project page
  *  counts them (Linked items), and the address that opens that kind. Forms show only when there are some. */
 export type KindLine = { group: Group; icon: IconName; count: number; latest: string; to: string };
-const TREE_ICON: Record<Group, IconName> = { Tasks: "check", Cuts: "review", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "work", Canvas: "creative", Notes: "note", Delivery: "package" };
+const TREE_ICON: Record<Group, IconName> = { Tasks: "check", Cuts: "review", Documents: "document", Invoices: "invoice", Shoots: "camera", Forms: "questionnaire", "To-do lists": "work", Canvas: "creative", Notes: "note", Meetings: "users", Delivery: "package" };
 const STATUS_WORD: Record<string, string> = { completed: "Signed", voided: "Cancelled", paid: "Paid", draft: "Draft", overdue: "Overdue", open: "Open", sent: "Sent", partly_paid: "Partly paid" };
 const word = (s: string) => STATUS_WORD[s] ?? (s ? s[0]!.toUpperCase() + s.slice(1).replace(/_/g, " ") : s);
 export function kindLines(page: ProjectPageData, it: Items | null | undefined, linked: Linked[] | undefined, opts: { tasks: boolean; payOn: boolean; today: string }): KindLine[] {
