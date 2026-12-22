@@ -918,10 +918,12 @@ export default defineSchema({
     email: v.string(),                 // lower-case
     note: v.optional(v.string()),      // the note in the email
     inviteId: v.optional(v.id("businessInvites")), // the business invite that came with it, for someone new to WP
+    inviteSentAt: v.optional(v.number()), // that invite's sentAt then: once it's sent again from Businesses, it's no longer this one's to renew or cancel
     createdAt: v.number(),
     sentAt: v.number(),
     expiresAt: v.number(),             // the invite's 14 days; once they've downloaded, access stays until it's removed
     linkHash: v.optional(v.string()),  // sha256 of the emailed link's token (the token is only in the email)
+    linkFor: v.optional(v.string()),   // the address it went to: after an email change, the old email's link says nothing of the new one
     revokedAt: v.optional(v.number()),
     firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
   }).index("by_email", ["email"]).index("by_link", ["linkHash"]),

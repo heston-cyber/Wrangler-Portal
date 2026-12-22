@@ -40,8 +40,19 @@ const modeOf = async (ctx: Ctx): Promise<Mode> => (await settingOf(ctx))?.mode ?
 const rowsOf = async (ctx: Ctx, email: string) => await ctx.db.query("macDownloadPeople").withIndex("by_email", (q) => q.eq("email", email)).collect();
 /** An invite works 14 days. Once they've downloaded, they keep access (a new Mac, a reinstall) until it's removed. */
 const live = (p: Person, now: number) => !p.revokedAt && (!!p.firstAt || p.expiresAt > now);
-/** The login for an email. A call-sheet guest's isn't an account (lib/guests.ts). */
-const loginOf = async (ctx: Ctx, email: string) => (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((u) => u.role !== "guest") ?? null;
+/** The login for an email. A call-sheet guest's isn't an account (lib/guests.ts), nor is a sign-up whose email was never
+ *  confirmed (review, Dec 22: anyone can start one with somebody's address, and their invite must stay as it was). */
+async function loginOf(ctx: Ctx, email: string) {
+  const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((x) => x.role !== "guest");
+  if (!u) return null;
+  return u.emailVerificationTime || (await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u._id)).collect()).some((a) => a.emailVerified) ? u : null;
+}
+/** The unused business invite this one made, if it's still this one's: not sent again, renamed or cancelled on Businesses
+ *  since. One that Remove cancelled counts (Invite again brings it back). */
+async function ownInvite(ctx: Ctx, p: Person) {
+  const b = p.inviteId ? await ctx.db.get(p.inviteId) : null;
+  return b && !b.acceptedAt && b.sentAt === p.inviteSentAt && (!b.revokedAt || b.revokedAt === p.revokedAt) ? b : null;
+}
 
 /** Who is asking: a real account on a sign-in that's still good, whatever their side or business (a client or vendor may
  *  have the app too). Signing in at all takes a confirmed email (auth.ts). Never a call-sheet guest or a handed-over phone. */
@@ -50,6 +61,9 @@ async function callerOf(ctx: Ctx): Promise<{ email: string; name: string | null 
   const user = userId ? await ctx.db.get(userId) : null;
   const email = (user?.email ?? "").toLowerCase();
   if (!user || !email || !user.role || user.role === "guest" || (await sessionBlocked(ctx))) return null;
+  // Review, Dec 22: the product site's sign-in is a session of its own, so a phone handed over for a release is asked about
+  // by person here, not only by session.
+  if ((await ctx.db.query("sessionLocks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect()).some((l) => !l.signedOut)) return null;
   return { email, name: user.name ?? null };
 }
 
@@ -90,8 +104,8 @@ export const invited = query({
     if (!/^[a-f0-9]{64}$/.test(token)) return { state: "missing" as const };
     const linkHash = await sha256Hex(token);
     const p = await ctx.db.query("macDownloadPeople").withIndex("by_link", (q) => q.eq("linkHash", linkHash)).unique();
-    if (!p || p.revokedAt || (await modeOf(ctx)) === "closed") return { state: "missing" as const };
-    if (!live(p, Date.now())) return { state: "expired" as const };
+    if (!p || p.revokedAt || p.linkFor !== p.email || (await modeOf(ctx)) === "closed") return { state: "missing" as const };
+    if (p.expiresAt <= Date.now()) return { state: "expired" as const };
     return { state: "ok" as const, email: p.email, have: !!(await loginOf(ctx, p.email)) };
   },
 });
@@ -166,12 +180,13 @@ export const people = query({
     const rows = await Promise.all((await ctx.db.query("macDownloadPeople").order("desc").take(500)).map(async (p) => {
       const login = await loginOf(ctx, p.email);
       let business: string | null = null;
+      const own = login ? null : await ownInvite(ctx, p);
       if (login) {
         const own = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", p.email)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt)[0];
         business = own ? (await ctx.db.get(own.businessId))?.name ?? null : null;
-      } else if (p.inviteId) business = (await ctx.db.get(p.inviteId))?.business ?? null;
+      } else business = own?.business ?? null;
       return {
-        _id: p._id, email: p.email, name: business && login ? login.name ?? null : null, business, joined: !!login,
+        _id: p._id, email: p.email, name: business && login ? login.name ?? null : null, business, joined: !!login, cancels: !!own && !own.revokedAt, // Remove cancels their business invite too
         status: p.revokedAt ? "removed" as const : p.firstAt ? "downloaded" as const : p.expiresAt > now ? "invited" as const : "expired" as const,
         sentAt: p.sentAt, expiresAt: p.expiresAt, lastAt: p.lastAt ?? null, lastVersion: p.lastVersion ?? null,
       };
@@ -203,6 +218,21 @@ export const setMode = mutation({
   },
 });
 
+/** Invited again: 14 days from now. Someone taken off the list starts over, so the end date holds for them too. */
+const again = (p: Person, now: number) => ({ sentAt: now, expiresAt: now + INVITE_MS, revokedAt: undefined, ...(p.revokedAt ? { firstAt: undefined } : {}) });
+
+/** How someone without a login gets one: an invite they already have to WP (left as it is), the business invite this one
+ *  made (renewed with it), or a new business invite, which needs the business's name. Nothing for someone with a login. */
+async function wayIn(ctx: MutationCtx, email: string, p: Person | null, note: string, business?: string): Promise<{ inviteId?: Id<"businessInvites">; inviteSentAt?: number }> {
+  if (await loginOf(ctx, email)) return {};
+  const own = p && (await ownInvite(ctx, p)), waiting = await inviteFor(ctx, email);
+  if (waiting.kind && !(waiting.kind === "business" && waiting.invite._id === own?._id)) return {};
+  const name = business?.trim() || own?.business;
+  if (!name) throw new ConvexError(p ? "Their invite to WP has ended. Use Invite someone, and type their business's name." : "This email isn't on WP yet. Type their business's name too.");
+  const r = await openBusinessInvite(ctx, { business: name, email, note });
+  return { inviteId: r.inviteId, inviteSentAt: r.now };
+}
+
 /** Send invite. `business` is needed only for someone with no login and no invite: it makes their business invite too. */
 export const invite = mutation({
   args: { email: v.string(), business: v.optional(v.string()), note: v.optional(v.string()) },
@@ -213,16 +243,13 @@ export const invite = mutation({
     if (!EMAIL.test(email) || email.length > 254) throw new ConvexError("Type their email.");
     if (isPlatformAdmin(email)) throw new ConvexError("That's the platform admin's own email. It can already download.");
     await bump(ctx, "businessInvite", "platform");
-    let inviteId: Id<"businessInvites"> | undefined;
-    if (!(await loginOf(ctx, email)) && !(await inviteFor(ctx, email)).kind) {
-      if (!a.business?.trim()) throw new ConvexError("This email isn't on WP yet. Type their business's name too.");
-      inviteId = (await openBusinessInvite(ctx, { business: a.business, email, note })).inviteId;
-    }
     const now = Date.now(), [first, ...more] = await rowsOf(ctx, email);
-    for (const p of more) await ctx.db.delete(p._id); // two rows only after an email change met an invite: one person, one row
+    let made = await wayIn(ctx, email, first ?? null, note, a.business);
+    // Two rows only after an email change met an invite: one person, one row.
+    for (const p of more) { if (!made.inviteId && !first.inviteId && p.inviteId) made = { inviteId: p.inviteId, inviteSentAt: p.inviteSentAt }; await ctx.db.delete(p._id); }
     let id: Id<"macDownloadPeople">;
-    if (first) { id = first._id; await ctx.db.patch(id, { note: note || undefined, ...(inviteId ? { inviteId } : {}), sentAt: now, expiresAt: now + INVITE_MS, revokedAt: undefined }); }
-    else id = await ctx.db.insert("macDownloadPeople", { email, ...(note ? { note } : {}), ...(inviteId ? { inviteId } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
+    if (first) { id = first._id; await ctx.db.patch(id, { note: note || undefined, ...made, ...again(first, now) }); }
+    else id = await ctx.db.insert("macDownloadPeople", { email, ...(note ? { note } : {}), ...made, createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
     await ctx.scheduler.runAfter(0, internal.macDownload.mail, { id, at: now });
     return { id };
   },
@@ -237,9 +264,9 @@ export const resend = mutation({
     const id = ctx.db.normalizeId("macDownloadPeople", a.id), p = id ? await ctx.db.get(id) : null;
     if (!p) throw new ConvexError("That person isn't on the list.");
     await bump(ctx, "businessInvite", "platform");
-    const now = Date.now(), b = p.inviteId ? await ctx.db.get(p.inviteId) : null;
-    if (b && !b.acceptedAt && !(await loginOf(ctx, p.email))) await openBusinessInvite(ctx, { business: b.business, email: p.email, note: p.note }).then((r) => ctx.db.patch(p._id, { inviteId: r.inviteId }));
-    await ctx.db.patch(p._id, { sentAt: now, expiresAt: now + INVITE_MS, revokedAt: undefined });
+    const now = Date.now();
+    const made = await wayIn(ctx, p.email, p, p.note ?? "");
+    await ctx.db.patch(p._id, { ...made, ...again(p, now) });
     await ctx.scheduler.runAfter(0, internal.macDownload.mail, { id: p._id, at: now });
     return null;
   },
@@ -253,9 +280,12 @@ export const remove = mutation({
     const id = ctx.db.normalizeId("macDownloadPeople", a.id), p = id ? await ctx.db.get(id) : null;
     if (!p) return null;
     const now = Date.now();
-    for (const r of await rowsOf(ctx, p.email)) if (!r.revokedAt) await ctx.db.patch(r._id, { revokedAt: now, linkHash: undefined });
-    const b = p.inviteId ? await ctx.db.get(p.inviteId) : null;
-    if (b && !b.acceptedAt && !b.revokedAt) await ctx.db.patch(b._id, { revokedAt: now });
+    for (const r of await rowsOf(ctx, p.email)) {
+      if (r.revokedAt) continue;
+      const own = await ownInvite(ctx, r);
+      if (own && !own.revokedAt) await ctx.db.patch(own._id, { revokedAt: now });
+      await ctx.db.patch(r._id, { revokedAt: now, linkHash: undefined, linkFor: undefined });
+    }
     return null;
   },
 });
@@ -270,9 +300,9 @@ export const setLink = internalMutation({
   handler: async (ctx, { id, at, linkHash }) => {
     const p = await ctx.db.get(id);
     if (!p || p.revokedAt || p.sentAt !== at || (await modeOf(ctx)) === "closed") return null; // removed, sent again or closed since
-    await ctx.db.patch(id, { linkHash });
-    const login = await loginOf(ctx, p.email), b = !login && p.inviteId ? await ctx.db.get(p.inviteId) : null;
-    return { email: p.email, name: login?.name ?? null, have: !!login, business: b && !b.acceptedAt && !b.revokedAt ? b.business : null, note: p.note ?? null, expiresAt: p.expiresAt };
+    await ctx.db.patch(id, { linkHash, linkFor: p.email });
+    const login = await loginOf(ctx, p.email), own = login ? null : await ownInvite(ctx, p);
+    return { email: p.email, name: login?.name ?? null, have: !!login, business: own && !own.revokedAt ? own.business : null, note: p.note ?? null, expiresAt: p.expiresAt };
   },
 });
 export const mail = internalAction({
@@ -282,7 +312,7 @@ export const mail = internalAction({
     const d: { email: string; name: string | null; have: boolean; business: string | null; note: string | null; expiresAt: number } | null = await ctx.runMutation(internal.macDownload.setLink, { id, at, linkHash: await sha256Hex(token) });
     if (!d) return;
     const until = new Date(d.expiresAt).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "long", day: "numeric" });
-    await deliverOnce(ctx, `mac-download:${id}:${at}`, "mac_download", d.email, macDownloadMail(platformBrand(null), { kind: "invite", name: d.name, have: d.have, business: d.business, note: d.note, link: `${PRODUCT_SITE()}/get/?i=${token}`, until }), SUPPORT(), null);
+    await deliverOnce(ctx, `mac-download:${id}:${at}`, "mac_download", d.email, macDownloadMail(platformBrand(null), { kind: "invite", name: d.name, have: d.have, business: d.business, note: d.note, link: `${PRODUCT_SITE()}/get/#i=${token}`, until }), SUPPORT(), null);
   },
 });
 export const mailSelf = internalAction({

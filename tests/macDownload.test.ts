@@ -6,7 +6,14 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import { Scrypt } from "lucia";
-import { adminOf, world } from "./payHarness";
+import { adminOf, world as plainWorld } from "./payHarness";
+
+/** The usual world, with everyone's email confirmed, as a real login's is. */
+async function world() {
+  const w = await plainWorld();
+  await w.t.run(async (ctx) => { for (const u of await ctx.db.query("users").collect()) await ctx.db.patch(u._id, { emailVerificationTime: 1 }); });
+  return w;
+}
 
 const api = anyApi;
 const KEY = "a-test-download-key-of-plenty-of-letters";
@@ -17,12 +24,13 @@ beforeAll(async () => {
   process.env.RESEND_API_KEY = "re_test";
   process.env.EMAIL_ONLY_TO = "";
   process.env.DOWNLOAD_LINK_KEY = KEY;
+  process.env.DOWNLOADS_CHANNEL = "live";
   const { generateKeyPairSync } = await import("node:crypto");
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   process.env.JWT_PRIVATE_KEY = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   process.env.JWKS = JSON.stringify({ keys: [{ use: "sig", alg: "RS256", ...pair.publicKey.export({ format: "jwk" }) }] });
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); process.env.DOWNLOAD_LINK_KEY = KEY; });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); process.env.DOWNLOAD_LINK_KEY = KEY; process.env.DOWNLOADS_CHANNEL = "live"; });
 
 type W = Awaited<ReturnType<typeof world>>;
 type Sent = { to: string; subject: string; text: string };
@@ -51,7 +59,7 @@ function stub(build: object | null = { version: "1.0.0", file: FILE, size: 123_0
   return { mails, asked };
 }
 const settle = async (w: W) => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await w.t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
-const tokenIn = (m: Sent) => /https:\/\/wranglerportal\.com\/get\/\?i=([a-f0-9]{64})/.exec(m.text)![1];
+const tokenIn = (m: Sent) => /https:\/\/wranglerportal\.com\/get\/#i=([a-f0-9]{64})/.exec(m.text)![1];
 const rows = (w: W) => w.t.run((ctx) => ctx.db.query("macDownloadPeople").collect());
 
 describe("WP for Mac's download", () => {
@@ -84,7 +92,10 @@ describe("WP for Mac's download", () => {
     // The link: whose it is, for that token only. The database holds its hash.
     const token = tokenIn(mails[0]);
     expect(await w.t.query(api.macDownload.invited, { token })).toEqual({ state: "ok", email: MAYA, have: true });
-    expect(JSON.stringify(await rows(w))).not.toContain(token);
+    // The database holds its hash, and so do the email log and the job history.
+    const kept = await w.t.run(async (ctx) => JSON.stringify([await ctx.db.query("macDownloadPeople").collect(), await ctx.db.query("emailLog").collect(), await ctx.db.system.query("_scheduled_functions").collect()]));
+    expect(kept).toContain("mac-download:");
+    expect(kept).not.toContain(token);
     for (const bad of [token.slice(1) + (token[0] === "a" ? "b" : "a"), "0".repeat(64), "", MAYA]) expect(await w.t.query(api.macDownload.invited, { token: bad })).toEqual({ state: "missing" });
     // The link alone opens nothing: signed out is refused, and so is anyone signed in as somebody else.
     await expect(w.t.action(api.macDownload.start, {})).rejects.toThrow(/Sign in first/);
@@ -162,15 +173,25 @@ describe("WP for Mac's download", () => {
     vi.setSystemTime(at + 30 * DAY);
     await w.t.run(async (ctx) => { for (const s of await ctx.db.query("authSessions").collect()) await ctx.db.patch(s._id, { expirationTime: Date.now() + DAY }); });
     expect((await w.maya.query(api.macDownload.state, {})).me.may).toBe("yes");
+    expect(await w.t.query(api.macDownload.invited, { token: second })).toEqual({ state: "expired" }); // the emailed link still ends
+    await admin.mutation(api.macDownload.resend, { id });
+    vi.useRealTimers(); await settle(w); vi.useFakeTimers({ now: at + 30 * DAY, toFake: ["Date"] });
+    const third = tokenIn(mails.filter((m) => m.to === MAYA).pop()!);
+    expect(await w.t.query(api.macDownload.invited, { token: third })).toMatchObject({ state: "ok" });
     // Nobody: closed for people on the list too, and open again when it's switched back.
     await admin.mutation(api.macDownload.setMode, { mode: "closed" });
     await expect(w.maya.action(api.macDownload.start, {})).rejects.toThrow(/isn't open/);
-    expect(await w.t.query(api.macDownload.invited, { token: second })).toEqual({ state: "missing" });
+    expect(await w.t.query(api.macDownload.invited, { token: third })).toEqual({ state: "missing" });
     await admin.mutation(api.macDownload.setMode, { mode: "invited" });
     expect((await w.maya.query(api.macDownload.state, {})).me.may).toBe("yes");
     await admin.mutation(api.macDownload.remove, { id });
     await expect(w.maya.action(api.macDownload.start, {})).rejects.toThrow(/isn't on the list/);
-    expect(await w.t.query(api.macDownload.invited, { token: second })).toEqual({ state: "missing" });
+    expect(await w.t.query(api.macDownload.invited, { token: third })).toEqual({ state: "missing" });
+    // Invited again after Remove: it starts over, so the end date in the email holds.
+    await admin.mutation(api.macDownload.resend, { id });
+    vi.setSystemTime(at + 45 * DAY);
+    await w.t.run(async (ctx) => { for (const x of await ctx.db.query("authSessions").collect()) await ctx.db.patch(x._id, { expirationTime: Date.now() + DAY }); });
+    expect((await w.maya.query(api.macDownload.state, {})).me.may).toBe("expired");
     // Removing someone new cancels the business invite that came with it.
     await admin.mutation(api.macDownload.remove, { id: samId });
     expect(await w.t.run((ctx) => ctx.db.query("businessInvites").collect())).toMatchObject([{ email: SAM, revokedAt: expect.any(Number) }]);
@@ -186,10 +207,61 @@ describe("WP for Mac's download", () => {
     await settle(w);
     expect(mails).toEqual([]);
     await admin.mutation(api.macDownload.resend, { id });
+    await admin.mutation(api.macDownload.setMode, { mode: "closed" }); // closed before the email goes: none either
+    await settle(w);
+    expect(mails).toEqual([]);
+    await admin.mutation(api.macDownload.setMode, { mode: "invited" });
+    await admin.mutation(api.macDownload.resend, { id });
     await settle(w);
     const real = globalThis.fetch;
     vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => { await admin.mutation(api.macDownload.remove, { id }); return real(u, i); });
     await expect(w.maya.action(api.macDownload.start, {})).rejects.toThrow(/isn't on the list/);
+  });
+
+  test("D4c a business invite sent on its own is never this list's to rename or cancel; one cancelled there isn't brought back", async () => {
+    const w = await world(), admin = await adminOf(w), { mails } = stub();
+    await admin.mutation(api.macDownload.setMode, { mode: "invited" });
+    const open = async () => (await w.t.run((ctx) => ctx.db.query("businessInvites").collect())).filter((b) => !b.revokedAt).map((b) => b.business);
+    // The Mac invite first, then Invite a business to the same person.
+    const { id } = await admin.mutation(api.macDownload.invite, { email: SAM, business: "Northline" });
+    await new Promise((r) => setTimeout(r, 3));
+    await admin.mutation(api.platform.invite, { business: "Northline Studio", email: SAM });
+    await admin.mutation(api.macDownload.resend, { id });
+    expect(await open()).toEqual(["Northline Studio"]);
+    await admin.mutation(api.macDownload.remove, { id });
+    expect(await open()).toEqual(["Northline Studio"]);
+    expect(await w.t.query(api.clients.canSignUp, { email: SAM })).toMatchObject({ ok: true });
+    // Its own invite: cancelled on Businesses, it stays cancelled, and Send again says so. Removed here, Invite again brings it back.
+    const lee = "lee@park.example";
+    const { id: leeId } = await admin.mutation(api.macDownload.invite, { email: lee, business: "Park Studio" });
+    const inv = (await w.t.run((ctx) => ctx.db.query("businessInvites").collect())).find((b) => b.email === lee)!;
+    await admin.mutation(api.platform.revoke, { inviteId: inv._id });
+    await expect(admin.mutation(api.macDownload.resend, { id: leeId })).rejects.toThrow(/invite to WP has ended/);
+    await admin.mutation(api.macDownload.invite, { email: lee, business: "Park Films" });
+    expect(await open()).toEqual(["Northline Studio", "Park Films"]);
+    await admin.mutation(api.macDownload.remove, { id: leeId });
+    expect(await open()).toEqual(["Northline Studio"]);
+    await admin.mutation(api.macDownload.resend, { id: leeId });
+    expect(await open()).toEqual(["Northline Studio", "Park Films"]);
+    await settle(w);
+    expect(mails.filter((m) => m.to === lee).pop()!.text).toContain("sets up WP for Park Films");
+  });
+
+  test("D4d someone who began signing up and never confirmed is still new: Send again renews their business invite", async () => {
+    const w = await world(), admin = await adminOf(w), { mails } = stub();
+    await admin.mutation(api.macDownload.setMode, { mode: "invited" });
+    const { id } = await admin.mutation(api.macDownload.invite, { email: SAM, business: "Northline Creative" });
+    await w.t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: SAM, password: "longenoughpassword" } });
+    await settle(w);
+    await w.t.run(async (ctx) => { for (const b of await ctx.db.query("businessInvites").collect()) await ctx.db.patch(b._id, { expiresAt: 1 }); });
+    expect(await w.t.query(api.clients.canSignUp, { email: SAM })).toMatchObject({ ok: false });
+    expect(await admin.query(api.macDownload.lookup, { email: SAM })).toEqual({ kind: "new" });
+    await admin.mutation(api.macDownload.resend, { id });
+    await settle(w);
+    expect(await w.t.query(api.clients.canSignUp, { email: SAM })).toMatchObject({ ok: true });
+    const last = mails.filter((m) => m.to === SAM).pop()!;
+    expect(last.text).toContain("you'll create your account");
+    expect(await w.t.query(api.macDownload.invited, { token: tokenIn(last) })).toEqual({ state: "ok", email: SAM, have: false });
   });
 
   test("D5 anyone with a WP account: every side may, signed out may not, a removed person still may not", async () => {
@@ -210,6 +282,24 @@ describe("WP for Mac's download", () => {
     }
     await w.t.run((ctx) => ctx.db.delete(w.bossSub.split("|")[1] as never));
     await expect(w.boss.action(api.macDownload.start, {})).rejects.toThrow(/Sign in first/);
+    // A phone handed over for a release: not on that sign-in, nor on another of theirs (the product site's is its own).
+    const [uid, sid] = w.hestonSub.split("|");
+    const second = await w.t.run((ctx) => ctx.db.insert("authSessions", { userId: uid as never, expirationTime: Date.now() + DAY }));
+    const lock = await w.t.run(async (ctx) => {
+      const biz = { businessId: w.A, createdAt: 0, updatedAt: 0 };
+      const shootId = await ctx.db.insert("shoots", { ...biz, projectId: w.p, date: "2030-01-01", call: "07:00", location: "X", prepare: [], crew: [], status: "scheduled", history: [] } as never);
+      const buildId = await ctx.db.insert("wsBuilds", { ...biz, title: "R", blocks: [], fields: {}, style: {}, signers: [] } as never);
+      const releaseId = await ctx.db.insert("releases", { ...biz, shootId, projectId: w.p, kind: "talent", name: "R", email: "r@x.example", shotIds: [], buildId } as never);
+      return await ctx.db.insert("sessionLocks", { sessionId: sid, userId: uid, releaseId, tries: 0, at: Date.now() } as never);
+    });
+    for (const x of [w.heston, w.t.withIdentity({ subject: `${uid}|${second}` })]) {
+      expect((await x.query(api.macDownload.state, {})).me).toBeNull();
+      await expect(x.action(api.macDownload.start, {})).rejects.toThrow(/Sign in first/);
+    }
+    await w.t.run((ctx) => ctx.db.delete(lock as never));
+    // Thirty an hour (one was used above).
+    for (let i = 0; i < 29; i++) await w.heston.action(api.macDownload.start, {});
+    await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow();
   });
 
   test("D5b nothing to give, no key or an odd answer: no link, and never an unsigned one", async () => {
@@ -221,6 +311,8 @@ describe("WP for Mac's download", () => {
     for (const file of ["../secret.dmg", "a/b.dmg", "latest-mac.yml", 5]) { stub({ version: "1.0.0", file, size: 1 }); await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow(); }
     stub();
     for (const k of ["", "short"]) { process.env.DOWNLOAD_LINK_KEY = k; await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow(); }
+    process.env.DOWNLOAD_LINK_KEY = KEY;
+    for (const c of ["", "Live"]) { process.env.DOWNLOADS_CHANNEL = c; await expect(w.heston.action(api.macDownload.start, {})).rejects.toThrow(); } // a copy that isn't told which builds
   });
 
   test("D6 the list is the platform admin's only, and never says whose client someone is", async () => {
@@ -228,7 +320,12 @@ describe("WP for Mac's download", () => {
     stub();
     await admin.mutation(api.macDownload.setMode, { mode: "invited" });
     const { id } = await admin.mutation(api.macDownload.invite, { email: MAYA });
-    await admin.mutation(api.macDownload.invite, { email: "boss@other.example" }).catch(() => null);
+    // One of each side on the list: a business's owner, a vendor and a team member of somebody's.
+    const other = await w.t.run(async (ctx) => (await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", "other")).unique())!._id);
+    const side = async (email: string, role: "vendor" | "team") => w.t.run(async (ctx) => { const u = await ctx.db.insert("users", { email, name: `Secret ${role}`, role, emailVerificationTime: 1 }); await ctx.db.insert("memberships", { businessId: other, email, userId: u, role, createdAt: 1 }); });
+    await side("vee@crew.example", "vendor"); await side("tee@crew.example", "team");
+    const boss = await w.t.run(async (ctx) => (await ctx.db.get(w.bossSub.split("|")[0] as never) as unknown as { email: string }).email);
+    for (const email of [boss, "vee@crew.example", "tee@crew.example"]) await admin.mutation(api.macDownload.invite, { email });
     for (const who of [w.heston, w.boss, w.maya, w.t]) {
       await expect(who.query(api.macDownload.people, {})).rejects.toThrow();
       await expect(who.query(api.macDownload.lookup, { email: MAYA })).rejects.toThrow();
@@ -240,7 +337,17 @@ describe("WP for Mac's download", () => {
     const list = await admin.query(api.macDownload.people, {});
     expect(list.mode).toBe("invited");
     expect(list.rows.find((r: { email: string }) => r.email === MAYA)).toMatchObject({ name: null, business: null, joined: true, status: "invited" });
-    expect(JSON.stringify(list)).not.toMatch(/Harbor Coffee|Maya Brooks|linkHash|client/);
+    for (const email of ["vee@crew.example", "tee@crew.example"]) expect(list.rows.find((r: { email: string }) => r.email === email)).toMatchObject({ name: null, business: null, joined: true });
+    expect(list.rows.find((r: { email: string }) => r.email === boss)).toMatchObject({ business: "Other Films" });
+    expect(JSON.stringify(list)).not.toMatch(/Harbor Coffee|Maya Brooks|Secret|linkHash|client|vendor|team/);
+    // An email a business invited, as each side: only that an invite is waiting.
+    await w.heston.mutation(api.clients.invite, { email: "c@wait.example", name: "C" });
+    await w.heston.mutation(api.vendors.add, { name: "V", email: "v@wait.example", roles: ["Editor"], rates: [], invite: true });
+    await w.t.run((ctx) => ctx.db.insert("teamInvites", { businessId: w.A, email: "t@wait.example", teamRole: "editor", createdAt: Date.now(), sentAt: Date.now(), expiresAt: Date.now() + DAY, tokenHash: "x", invitedBy: "Boss" } as never));
+    for (const x of ["c", "v", "t"]) expect(await admin.query(api.macDownload.lookup, { email: `${x}@wait.example` })).toEqual({ kind: "waiting" });
+    // They have a way in already, so no business is made for them.
+    await admin.mutation(api.macDownload.invite, { email: "c@wait.example" });
+    expect(await w.t.run((ctx) => ctx.db.query("businessInvites").collect())).toEqual([]);
     expect(await admin.query(api.macDownload.lookup, { email: MAYA })).toEqual({ kind: "account" });
     expect(await admin.query(api.macDownload.lookup, { email: "admin@platform.example" })).toEqual({ kind: "admin" });
     expect(await admin.query(api.macDownload.lookup, { email: "nope" })).toEqual({ kind: "invalid" });
@@ -261,6 +368,7 @@ describe("WP for Mac's download", () => {
     expect(await w.maya.mutation(api.security.confirmEmailChange, { code })).toMatchObject({ ok: true });
     await settle(w);
     expect(await rows(w)).toMatchObject([{ email: next }]);
+    expect(await w.t.query(api.macDownload.invited, { token: tokenIn(mails[0]) })).toEqual({ state: "missing" }); // the old address's email never tells the new one
     expect(await w.maya.query(api.macDownload.state, {})).toMatchObject({ me: { email: next, may: "yes" } });
     expect(await w.maya.mutation(api.accountDeletion.deleteMine, { typed: "DELETE" })).toMatchObject({ ok: true });
     await settle(w);

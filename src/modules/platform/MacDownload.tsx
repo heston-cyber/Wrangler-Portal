@@ -73,7 +73,7 @@ export function MacDownloadTab({ show, asking, setAsking }: { show: (m: string) 
       )}
       {removing && (
         <Ask title={`Remove ${removing.name ?? removing.email}?`} go="Remove" onClose={() => setRemoving(null)}
-          body={`They can’t download WP for Mac again${removing.business && !removing.joined ? `, and the invite to set up ${removing.business} stops working` : ""}. A copy already on their Mac keeps working. You can invite them again.`}
+          body={`They can’t download WP for Mac again${removing.cancels ? `, and the invite to set up ${removing.business} stops working` : ""}. A copy already on their Mac keeps working. You can invite them again.`}
           onGo={() => void remove({ id: removing._id }).then(() => show("Removed. Their link no longer works."), fail)} />
       )}
     </>
