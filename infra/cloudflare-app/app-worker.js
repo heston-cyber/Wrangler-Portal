@@ -42,8 +42,19 @@ async function previewData(m) {
   return null;
 }
 
+/** Google's answer to "Connect Google Calendar" (Dec 22): Google verifies only return addresses on our own domain, so it
+ *  comes here and the backend's own callback says where to go next (Settings › Calendar, or back to the iPhone or Mac
+ *  app). Its one-time code is never kept or passed on in a referrer. */
+async function googleCallback(url) {
+  const r = await fetch(`${BACKEND}/calendar/callback${url.search}`, { redirect: "manual" });
+  const to = r.headers.get("location");
+  if (r.status !== 302 || !to) return fallbackPage();
+  return new Response(null, { status: 302, headers: { location: to, ...SECURITY, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
+  if (request.method === "GET" && url.pathname === "/google/callback") return await googleCallback(url);
   const share = request.method === "GET" ? SHARE.exec(url.pathname) : null;
   // A share link is the app's page (index.html), asked for as "/" so the answer is always the page, never a 404.
   let upstream = await env.ASSETS.fetch(share ? new Request(new URL("/", request.url)) : request);
