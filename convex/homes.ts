@@ -10,7 +10,7 @@ import { takeBackFromOthers } from "./lib/audience";
 import { pushFolder } from "./dropboxOut";
 import { mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
 import { businessInScope } from "./lib/business";
@@ -244,13 +244,11 @@ function crewAndClients(ctx: MutationCtx) {
       const crew = new Set((await ctx.db.query("vendors").collect()).filter((x) => !x.archivedAt).map((x) => (x.email ?? "").toLowerCase()).filter(Boolean));
       const editorShares = new Set((await ctx.db.query("vendorBookings").collect()).map((k) => String(k.reviewShareId ?? "")).filter(Boolean));
       const theirs = new Set<string>();
-      for (const s of await ctx.db.query("shares").collect()) {
-        if (editorShares.has(String(s._id))) continue;
-        for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) theirs.add(m.email.toLowerCase());
-      }
+      const links = new Set((await ctx.db.query("shares").collect()).map((s) => String(s._id)).filter((id) => !editorShares.has(id)));
+      for (const m of await ctx.db.query("shareMembers").collect()) if (links.has(String(m.shareId))) theirs.add(m.email.toLowerCase());
       for (const x of await ctx.db.query("clientPeople").collect()) theirs.add(x.email.toLowerCase());
       const biz = businessInScope(ctx);
-      for (const m of await ctx.db.query("memberships").collect()) if (m.role === "client" && !m.revokedAt && (!biz || m.businessId === biz)) theirs.add(m.email.toLowerCase());
+      for (const m of biz ? await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect() : []) if (m.role === "client" && !m.revokedAt) theirs.add(m.email.toLowerCase());
       for (const i of await ctx.db.query("invites").collect()) if (!i.revokedAt && (!biz || i.businessId === biz)) theirs.add(String(i.email ?? "").toLowerCase());
       return { crew, theirs };
     })();
@@ -295,7 +293,7 @@ async function projectContents(ctx: Ctx, p: Doc<"projects">) {
   let moving = 0, money = 0;
   for (const k of MONEY) {
     const t = KINDS[k].table as "quotes";
-    const rows = (await ctx.db.query(t).collect()).filter((x) => (x as { projectId?: string }).projectId === p._id) as Array<Record<string, unknown> & { _id: string }>;
+    const rows = await ctx.db.query(t).withIndex("by_project", (q) => q.eq("projectId", p._id)).collect() as Array<Record<string, unknown> & { _id: string }>;
     for (const r of rows) {
       if (k !== "estimate") money++;
       // Addressed or sent: it stays with its client (H3: the project's old one when it has none of its own). One with no
@@ -337,7 +335,7 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
   const stay = new Set(sentStay.map((x) => x.id));
   for (const k of MONEY) {
     const t = KINDS[k].table as "quotes";
-    for (const r of (await ctx.db.query(t).collect()).filter((x) => (x as { projectId?: string }).projectId === p._id)) {
+    for (const r of await ctx.db.query(t).withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) {
       // Addressed or sent: it leaves the project and stays with the client it's for (H1, H3).
       if (stay.has(r._id)) await ctx.db.patch(r._id, { projectId: undefined, clientId: (r as { clientId?: Id<"clients"> }).clientId ?? p.clientId } as never);
       // The rest keep their client in step with the project's new one.
@@ -450,30 +448,37 @@ export const projectsBoard = query({
   args: {},
   handler: async (ctx) => {
     await requireAll(ctx, "projects");
-    const projects = await ctx.db.query("projects").collect();
-    const clients = new Map((await ctx.db.query("clients").collect()).map((c) => [c._id as string, c]));
+    // MT2: the counts and "not filed yet" look at the same tables, so each is read once.
+    const read = new Map<string, Promise<unknown[]>>();
+    const every = <T extends TableNames>(table: T) => {
+      let rows = read.get(table);
+      if (!rows) read.set(table, (rows = ctx.db.query(table).collect()));
+      return rows as Promise<Doc<T>[]>;
+    };
+    const projects = await every("projects");
+    const clients = new Map((await every("clients")).map((c) => [c._id as string, c]));
     const count = new Map<string, { shoots: number; next: string | null; lists: number; docs: number; cuts: number; other: number }>();
     const of = (id: string | undefined) => { if (!id) return null; let c = count.get(id); if (!c) count.set(id, (c = { shoots: 0, next: null, lists: 0, docs: 0, cuts: 0, other: 0 })); return c; };
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
-    for (const s of await ctx.db.query("shoots").collect()) {
+    for (const s of await every("shoots")) {
       const c = of(s.projectId); if (!c || s.status !== "scheduled") continue;
       c.shoots++; if (s.date >= today && (!c.next || s.date < c.next)) c.next = s.date;
     }
-    for (const l of await ctx.db.query("shotLists").collect()) { const c = of(l.projectId); if (c) c.lists++; }
+    for (const l of await every("shotLists")) { const c = of(l.projectId); if (c) c.lists++; }
     for (const t of ["quotes", "proposals", "invoices", "briefs", "fileRequests"] as const)
-      for (const d of (await ctx.db.query(t).collect()) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.docs++; }
-    for (const v of await ctx.db.query("videos").collect()) { const c = of(v.projectId); if (c) c.cuts++; }
+      for (const d of (await every(t)) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.docs++; }
+    for (const v of await every("videos")) { const c = of(v.projectId); if (c) c.cuts++; }
     // D248: the Projects table's "Linked items": the rest of what's on the project (open tasks, to-do lists, canvases, creative docs).
-    for (const t of await ctx.db.query("tasks").collect()) { const c = !t.parentId && t.status !== "done" ? of(t.projectId) : null; if (c) c.other++; }
+    for (const t of await every("tasks")) { const c = !t.parentId && t.status !== "done" ? of(t.projectId) : null; if (c) c.other++; }
     for (const t of ["todoLists", "canvases", "creativeDocs"] as const)
-      for (const d of (await ctx.db.query(t).collect()) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.other++; }
+      for (const d of (await every(t)) as Array<{ projectId?: Id<"projects"> }>) { const c = of(d.projectId); if (c) c.other++; }
     const biz = businessInScope(ctx);
     const owner = biz ? (await ctx.db.get(biz))?.ownerName?.trim() || null : null;
     let loose = 0;
     for (const k of Object.keys(KINDS) as Kind[]) {
       const def = KINDS[k] as KindDef;
       try { await requireAll(ctx, def.perm); } catch { continue; }
-      for (const r of (await ctx.db.query(def.table).collect()) as Array<Record<string, unknown>>) if (!homeOf(k, r) && r.status !== "cancelled" && !(k === "task" && (r.parentId || r.status === "done"))) loose++;
+      for (const r of (await every(def.table as TableNames)) as Array<Record<string, unknown>>) if (!homeOf(k, r) && r.status !== "cancelled" && !(k === "task" && (r.parentId || r.status === "done"))) loose++;
     }
     return {
       today, loose, owner,
@@ -516,10 +521,11 @@ export const places = query({
     const projects = await ctx.db.query("projects").collect();
     if (await ok("project")) for (const p of projects) out.push({ type: "project", id: p._id, name: label(p), sub: p.client ?? "On its own" });
     if (await ok("shoot")) {
+      const projectOf = new Map(projects.map((p) => [p._id, p]));
       const taken = new Set((await ctx.db.query("shotLists").collect()).map((l) => String(l.shootId ?? "")));
       for (const s of await ctx.db.query("shoots").collect()) {
         if (s.status !== "scheduled") continue;
-        const p = projects.find((x) => x._id === s.projectId);
+        const p = s.projectId && projectOf.get(s.projectId);
         out.push({ type: "shoot", id: s._id, name: `${p ? label(p) : "Shoot"} · ${s.date}`, sub: s.location, ...(kind === "shotList" ? { taken: taken.has(s._id) } : {}) });
       }
     }

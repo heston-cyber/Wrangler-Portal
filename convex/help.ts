@@ -24,7 +24,7 @@ async function reader(ctx: Ctx, businessId?: Id<"businesses">): Promise<{ side: 
 }
 
 async function overrides(ctx: Ctx, biz: Id<"businesses"> | null) {
-  const rows = (await ctx.db.query("wsTemplates").collect()).filter((t) => t.kind === "guide" && t.guideSlug && (t.businessId ?? null) === biz);
+  const rows = (biz ? await ctx.db.query("wsTemplates").withIndex("by_business", (q) => q.eq("businessId", biz)).collect() : []).filter((t) => t.kind === "guide" && t.guideSlug);
   return new Map<string, Doc<"wsTemplates">>(rows.map((t) => [t.guideSlug!, t]));
 }
 

@@ -25,16 +25,9 @@ import { installDemoFetchGuard } from "./demo";
 installDemoFetchGuard();
 import { BUSINESS_TABLES, INHERITED_TABLES } from "./tenancy";
 import { sideOf } from "./roles";
-
-export type Scope = {
-  owner: Id<"businesses"> | null;        // an owner: exactly this business
-  members: Set<string>;                   // a client: these businesses
-  pin: Id<"businesses"> | null;           // anyone else: the first business they reach
-  only: Id<"businesses"> | null;          // step 6: set once a share or link is resolved; then only its business
-  isOwner: boolean;
-  isTeam?: boolean;                       // Phase 5e: a team member: exactly `owner`'s business, like the owner (not an owner)
-  none?: boolean;                         // MT1: a job that acts for no business: it reaches none, ever (it never pins)
-};
+import { narrowDb } from "./narrow";
+import { allowed, type Scope } from "./scope";
+export { allowed, type Scope } from "./scope";
 
 /** Who is calling and which businesses they may see. Reads only global tables (users, memberships, businesses). */
 export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
@@ -59,17 +52,6 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   // Nov 2: a login on its vendor side gets no client reach (vendor calls focus on one of their vendor businesses).
   if (sideOf(user?.role, ms) !== "vendor") for (const m of ms) if (m.role === "client") scope.members.add(m.businessId);
   return scope;
-}
-
-export function allowed(scope: Scope, businessId: Id<"businesses"> | undefined | null): boolean {
-  const b = businessId ?? null;
-  if (!b) return false; // MT1: a record of no business is nobody's
-  if (scope.none) return false; // MT1 review: a job acting for no business reaches none (it doesn't pin the first it reads)
-  if (scope.isOwner || scope.isTeam) return b === scope.owner;
-  if (scope.only) return b === scope.only;
-  if (b && scope.members.has(b)) return true;
-  if (scope.pin === null) { scope.pin = b; return true; }
-  return b === scope.pin;
 }
 
 /** The business a new record made by this caller belongs to. */
@@ -121,6 +103,10 @@ function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> 
   }
   return rules as Rules<unknown, DataModel>;
 }
+// The guard. MT2: under the rules, a read of a business table starts from the caller's own records (lib/narrow.ts), so
+// it costs the same however many businesses there are. The rules still check every record that comes back.
+const guardedReader = (ctx: QueryCtx, scope: Scope) => wrapDatabaseReader(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db));
+const guardedWriter = (ctx: MutationCtx, scope: Scope) => wrapDatabaseWriter(ctx, narrowDb(ctx.db, scope), rulesFor(scope, ctx.db)) as unknown as MutationCtx["db"];
 
 /**
  * Step 5: the client record a project or share names (matched by name, ignoring case, within the business; made if
@@ -129,7 +115,7 @@ function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> 
 export async function linkClient(db: MutationCtx["db"], businessId: Id<"businesses"> | null | undefined, name: string): Promise<Id<"clients"> | undefined> {
   const n = name.trim();
   if (!n || !businessId) return undefined; // MT1 review: no business, no client to link (never another business's or nobody's)
-  const rows = (await db.query("clients").collect()).filter((c) => c.businessId === businessId);
+  const rows = await db.query("clients").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect();
   const found = rows.filter((c) => nameKey(c.name) === nameKey(n)); // review L4: lookalikes count as the same name
   // D56 review H1 (Nov 19): never take the first of two same-named clients; a share or project would reach the wrong one.
   if (found.length > 1) throw new ConvexError(`Two clients are called ${n}. Rename one in Clients first, then try again.`);
@@ -263,7 +249,7 @@ function carrying<C extends ActionCtx>(ctx: C, biz: Id<"businesses"> | typeof NO
 
 export const query = customQuery(rawQuery, customCtx(async (ctx: QueryCtx) => {
   const scope = await scopeFor(ctx);
-  return { db: wrapDatabaseReader(ctx, ctx.db, rulesFor(scope, ctx.db)), scope };
+  return { db: guardedReader(ctx, scope), scope };
 }));
 
 const stampOf = (scope: Scope) => async () => {
@@ -275,7 +261,7 @@ const stampOf = (scope: Scope) => async () => {
 
 export const mutation = customMutation(rawMutation, customCtx(async (ctx: MutationCtx) => {
   const scope = await scopeFor(ctx);
-  const guarded = wrapDatabaseWriter(ctx, ctx.db, rulesFor(scope, ctx.db)) as unknown as MutationCtx["db"];
+  const guarded = guardedWriter(ctx, scope);
   const stamp = stampOf(scope);
   return { db: stampingDb(guarded, stamp), scope, scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)) };
 }));
@@ -292,7 +278,7 @@ export const internalQuery = customQuery(rawInternalQuery, {
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
     const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
     if (identity && biz) focusBusiness({ scope }, biz); // a signed-in client, acting through one business's share
-    return { ctx: { db: wrapDatabaseReader(ctx, ctx.db, rulesFor(scope, ctx.db)), scope, asBusiness: biz }, args: {} };
+    return { ctx: { db: guardedReader(ctx, scope), scope, asBusiness: biz }, args: {} };
   },
 });
 
@@ -304,7 +290,7 @@ export const internalMutation = customMutation(rawInternalMutation, {
     const biz = asBusiness === NO_BIZ ? undefined : asBusiness;
     const scope = identity ? await scopeFor(ctx) : biz ? ownerScope(biz) : emptyScope();
     if (identity && biz) focusBusiness({ scope }, biz); // a signed-in client, acting through one business's share
-    const guarded = wrapDatabaseWriter(ctx, ctx.db, rulesFor(scope, ctx.db)) as unknown as MutationCtx["db"];
+    const guarded = guardedWriter(ctx, scope);
     return { ctx: { db: stampingDb(guarded, stampOf(scope)), scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)), scope: scope as Scope | null, asBusiness: biz }, args: {} };
   },
 });

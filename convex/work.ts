@@ -15,6 +15,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireMe, requireSignedIn } from "./lib/access";
+import { recalling } from "./lib/together";
 import { PERMS } from "./lib/perms";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
@@ -113,8 +114,14 @@ export const all = query({
   handler: async (ctx) => {
     await requireAll(ctx, "projects");
     const old = Date.now() - 30 * 86_400_000;
+    // MT2: subtasks come from the tasks already read; projects and shoots are read once for a long list.
+    const tasks = await ctx.db.query("tasks").collect();
+    const subs = new Map<string, Doc<"tasks">[]>();
+    for (const t of tasks) if (t.parentId) subs.set(t.parentId, [...(subs.get(t.parentId) ?? []), t]);
+    const shown = tasks.filter((t) => !t.parentId && (t.status !== "done" || (t.doneAt ?? 0) > old));
+    const by = await recalling(ctx, ["projects", "shoots"], shown.length);
     const out = [];
-    for (const t of await ctx.db.query("tasks").collect()) if (!t.parentId && (t.status !== "done" || (t.doneAt ?? 0) > old)) out.push(await row(ctx, t));
+    for (const t of shown) out.push(await row(by, t, subs.get(t._id) ?? []));
     return { today: todayCentral(), tasks: out.sort((a, b) => a.order - b.order) };
   },
 });
@@ -188,8 +195,8 @@ export const people = query({
     await requireAll(ctx, "projects");
     const team: Array<{ email: string; name: string }> = [];
     const biz = businessInScope(ctx);
-    for (const m of biz ? await ctx.db.query("memberships").collect() : []) {
-      if (m.revokedAt || (m.role !== "owner" && m.role !== "team") || m.businessId !== biz) continue;
+    for (const m of biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).sort((x, y) => x._creationTime - y._creationTime) : []) {
+      if (m.revokedAt || (m.role !== "owner" && m.role !== "team")) continue;
       const u = m.userId ? await ctx.db.get(m.userId) : null;
       if (!team.some((x) => x.email === m.email)) team.push({ email: m.email, name: u?.name?.trim() || m.email });
     }

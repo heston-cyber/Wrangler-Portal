@@ -10,6 +10,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewsForShare } from "./views";
 import { downloadsForShare, removeShareDownloads } from "./lib/downloadRows";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
+import { belonging, recalling } from "./lib/together";
 import { accessToVersion, limitKey, shareArg } from "./lib/viewer";
 import { bump } from "./lib/rate";
 import { ensureInvite } from "./clients";
@@ -55,12 +56,24 @@ async function membersOf(ctx: QueryCtx | MutationCtx, shareId: Id<"shares">) {
   return await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", shareId)).collect();
 }
 
-async function publicShare(ctx: QueryCtx | MutationCtx, s: Share) {
-  const l = await labelOf(ctx, s);
-  const members = s.who === "invited" ? await membersOf(ctx, s._id) : [];
+/** What publicShare looks up for each link; for a long list, read once for them all (MT2). */
+async function shareLooks(ctx: QueryCtx | MutationCtx, links: number) {
+  return { ctx: await recalling(ctx, ["projects", "videos"], links), members: await belonging(ctx, "shareMembers", "by_share", "shareId", links), invites: await belonging(ctx, "invites", "by_email", "email", links) };
+}
+async function publicShares(ctx: QueryCtx | MutationCtx, rows: Share[]) {
+  const look = await shareLooks(ctx, rows.length);
+  const out = [];
+  for (const s of rows.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)) out.push(await publicShare(ctx, s, look));
+  return out;
+}
+
+async function publicShare(ctx: QueryCtx | MutationCtx, s: Share, look?: Awaited<ReturnType<typeof shareLooks>>) {
+  const by = look ?? await shareLooks(ctx, 1);
+  const l = await labelOf(by.ctx, s);
+  const members = s.who === "invited" ? await by.members(s._id) : [];
   const people = [];
   for (const m of members) {
-    const invite = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", m.email)).collect()).find((i) => !i.revokedAt);
+    const invite = (await by.invites(m.email)).find((i) => !i.revokedAt);
     const user = invite?.userId ? await ctx.db.get(invite.userId) : null;
     people.push({ email: m.email, name: user?.name ?? invite?.name ?? null, hasAccount: invite?.acceptedAt !== undefined, invited: !!invite, emailedAt: m.emailedAt ?? null });
   }
@@ -209,9 +222,7 @@ export const list = query({
   handler: async (ctx) => {
     await requireAll(ctx, "review");
     const rows = await ctx.db.query("shares").collect();
-    const out = [];
-    for (const s of rows.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)) out.push(await publicShare(ctx, s));
-    return out;
+    return await publicShares(ctx, rows);
   },
 });
 
@@ -224,9 +235,7 @@ export const forTarget = query({
       t.kind === "client" ? s.kind === "client" && clientKey(s.client) === clientKey(t.client)
         : t.kind === "project" ? s.kind === "project" && s.projectId === t.projectId
           : s.kind === "video" && s.videoId === t.videoId);
-    const out = [];
-    for (const s of rows.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)) out.push(await publicShare(ctx, s));
-    return out;
+    return await publicShares(ctx, rows);
   },
 });
 
@@ -239,9 +248,7 @@ export const coveringVideo = query({
     if (!vid) return [];
     const p = await ctx.db.get(vid.projectId);
     const rows = (await ctx.db.query("shares").collect()).filter((s) => shareCovers(s, vid, p));
-    const out = [];
-    for (const s of rows.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)) out.push(await publicShare(ctx, s));
-    return out;
+    return await publicShares(ctx, rows);
   },
 });
 

@@ -137,10 +137,10 @@ export const newVersionData = internalQuery({
     const ver = await ctx.db.get(versionId);
     if (!ver || ver.status !== "ready") return null;
     const vid = await ctx.db.get(ver.videoId);
-    if (!vid) return null;
+    if (!vid?.businessId) return null;
     const project = await ctx.db.get(vid.projectId);
     // Invited shares that cover this video, are on, and want these emails.
-    const shares = (await ctx.db.query("shares").collect()).filter((s) => s.who === "invited" && s.emailNewVersions && !shareState(s) && shareCovers(s, vid, project));
+    const shares = (await ctx.db.query("shares").withIndex("by_business", (q) => q.eq("businessId", vid.businessId)).collect()).filter((s) => s.who === "invited" && s.emailNewVersions && !shareState(s) && shareCovers(s, vid, project));
     const people: Array<{ email: string; token: string; name: string | null }> = [];
     for (const s of shares) {
       for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) {

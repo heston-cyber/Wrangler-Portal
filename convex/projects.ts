@@ -13,7 +13,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireFor, requireMe, requireProject, requireSignedIn } from "./lib/access";
 import { clampRounds, roundOf, roundsFor } from "./lib/rounds";
 import { postToInbox, businessOf, hasAccess } from "./lib/inbox";
-import { coveredProjects, coveredVideos, sameBusiness, shareState } from "./lib/shareAccess";
+import { coveredProjects, coveredVideos, coversProject, sameBusiness, shareState } from "./lib/shareAccess";
 import { downloadInfo, signedThumbUrl, signStillUrl } from "./lib/media";
 import { resolveDownload } from "./library";
 import { docLabel } from "./lib/wsLayout";
@@ -51,19 +51,33 @@ async function ownedProject(ctx: QueryCtx | MutationCtx, raw: string) {
  *  cover it, with a live invite in its business. The same people who can open its project page (myProjects). */
 export async function portalPeople(ctx: QueryCtx | MutationCtx, p: Doc<"projects">) {
   const biz = await businessOf(ctx, p);
-  if (!biz) return [];
-  const shares = (await ctx.db.query("shares").collect()).filter((s) => s.who === "invited" && s.kind !== "video" && !shareState(s) && sameBusiness(s, p));
-  const seen = new Set<string>();
-  const out: Array<{ email: string }> = [];
-  for (const s of shares) {
-    if (!(await coveredProjects(ctx, s)).some((x) => x._id === p._id)) continue;
-    for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) {
-      const e = m.email.toLowerCase();
-      if (seen.has(e) || !(await hasAccess(ctx, biz, m.email))) continue;
-      seen.add(e); out.push({ email: m.email });
+  const now = biz ? await ctx.db.get(p._id) : null; // as it is now: a caller may have just moved it to another client
+  return biz && now ? await (await portalPeopleOf(ctx, biz))(now) : [];
+}
+/** The same for many projects of one business: its shares, and each one's people, are read once (MT2). */
+export async function portalPeopleOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">) {
+  const on = await invitedPeople(ctx, biz);
+  return (p: Doc<"projects">) => on((s) => coversProject(s, p));
+}
+/** The people on a business's live project and client shares (with a live invite), for the shares asked about. */
+export async function invitedPeople(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">) {
+  const shares = (await ctx.db.query("shares").withIndex("by_business", (q) => q.eq("businessId", biz)).collect()).filter((s) => s.who === "invited" && s.kind !== "video" && !shareState(s));
+  const known = new Map<string, string[]>();
+  return async (which: (s: Doc<"shares">) => boolean) => {
+    const seen = new Set<string>();
+    const out: Array<{ email: string }> = [];
+    for (const s of shares) {
+      if (!which(s)) continue;
+      let emails = known.get(s._id);
+      if (!emails) {
+        emails = [];
+        for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) if (await hasAccess(ctx, biz, m.email)) emails.push(m.email);
+        known.set(s._id, emails);
+      }
+      for (const email of emails) if (!seen.has(email.toLowerCase())) { seen.add(email.toLowerCase()); out.push({ email }); }
     }
-  }
-  return out;
+    return out;
+  };
 }
 
 export async function clientDocs(ctx: QueryCtx | MutationCtx, emails: Set<string>, businessId: Id<"businesses"> | undefined) {
