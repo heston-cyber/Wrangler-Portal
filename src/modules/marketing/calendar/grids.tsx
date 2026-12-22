@@ -11,23 +11,25 @@ import { inMonth, linesOf, onThisDay, shownPlaces, spot, toneOf, weeksOf, type S
 import type { Dragging } from "./drag";
 
 type Grab = (post: Row, tray?: boolean) => (e: React.PointerEvent<HTMLElement>) => void;
-type View = { today: string; posts: Row[]; items: Item[]; shown: Shown; dr: Dragging | null; grab: Grab; onAdd: (day: string, time?: string) => void };
+type View = { today: string; posts: Row[]; items: Item[]; shown: Shown; dr: Dragging | null; grab: Grab; opens: Opens; onAdd: (day: string, time?: string) => void };
 const HOUR = 60; // pixels
 const LINES = 4;  // a day's lines in the month before "more"
 
 /** "Thu, Dec 24" (today too, unlike whenText). */
 export const dayPlain = (day: string) => dayShort(day).replace(/^(\w+) /, "$1, ");
-const itemHref = (x: Item) => (x.ref.projectId && x.kind !== "event" ? `/projects/${x.ref.projectId}` : x.kind === "task" ? "/work" : "/production/calendar");
+/** Where an item opens for this person; null: a page they may not open, so it is only a line. */
+type Opens = (x: Item) => string | null;
+const to = (href: string | null) => (href ? linkProps(href) : {});
 const said = (p: Row) => [nameOf(p), p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", "), whenText(spot(p), { weekday: true }), overdue(p) ? "Time to post" : null].filter(Boolean).join(" · ");
 const canGo = (dr: Dragging | null) => !!dr?.over && !dr.no;
 
-function ItemChip({ x, day }: { x: Item; day: string }) {
+function ItemChip({ x, day, opens }: { x: Item; day: string; opens: Opens }) {
   const mark = markOn(x, day);
-  return <a {...linkProps(itemHref(x))} className="mcal-other" style={{ "--c": colorVar(x.color) } as React.CSSProperties} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}${mark ? ` · ${mark.label}` : ""}`} draggable={false}><i />{x.start && x.date === day ? `${tiny(x.start)} ` : ""}{x.title}</a>;
+  return <a {...to(opens(x))} className="mcal-other" style={{ "--c": colorVar(x.color) } as React.CSSProperties} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}${mark ? ` · ${mark.label}` : ""}`} draggable={false}><i />{x.start && x.date === day ? `${tiny(x.start)} ` : ""}{x.title}</a>;
 }
 
 /** Month: a line for each platform a post goes to, in the colour of its status. */
-export function Month({ anchor, today, posts, items, shown, dr, grab, onAdd, onMore }: View & { anchor: string; onMore: (day: string) => void }) {
+export function Month({ anchor, today, posts, items, shown, dr, grab, opens, onAdd, onMore }: View & { anchor: string; onMore: (day: string) => void }) {
   const days = weeksOf(anchor);
   return (
     <div className={`mcal-month${dr ? " dragging" : ""}`}>
@@ -41,7 +43,7 @@ export function Month({ anchor, today, posts, items, shown, dr, grab, onAdd, onM
                 {p.status === "posted" ? <Icon name="check" size={14} /> : overdue(p) ? <Icon name="alert" size={14} /> : null}
                 {on && <Mark platform={on} size={12} />}{spot(p).time && <span className="tm">{tiny(spot(p).time!)}</span>}<span className="tt">{nameOf(p)}</span>
               </a>) }))),
-            ...items.filter((x) => onDay(x, day)).map((x) => ({ key: x.key, node: <ItemChip key={x.key} x={x} day={day} /> })),
+            ...items.filter((x) => onDay(x, day)).map((x) => ({ key: x.key, node: <ItemChip key={x.key} x={x} day={day} opens={opens} /> })),
           ];
           const room = lines.length > LINES ? LINES - 1 : LINES;
           return (
@@ -64,7 +66,7 @@ function Block({ p, shown, time, className = "" }: { p: Row; shown: Shown; time:
 }
 
 /** Week: a block for each post at its time; what has no time yet is in the row above the hours. */
-export function Week({ start, today, posts, items, shown, dr, grab, onAdd }: View & { start: string }) {
+export function Week({ start, today, posts, items, shown, dr, grab, opens, onAdd }: View & { start: string }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(nowLocal);
@@ -82,9 +84,9 @@ export function Week({ start, today, posts, items, shown, dr, grab, onAdd }: Vie
       <div className="head"><span />{days.map((day) => <span key={day} className={day === today ? "today" : ""}><small>{weekday(day)}</small><b>{dayNum(day)}</b></span>)}</div>
       {(loose.some((l) => l.posts.length || l.items.length)) && (
         <div className="loose"><span className="lbl">No time</span>{loose.map((l) => (
-          <div key={l.day} data-cal-day={l.day} className={go && !go.timed && go.day === l.day ? "over" : ""}>
+          <div key={l.day} data-cal-day={l.day} data-cal-loose="" className={go && !go.timed && go.day === l.day ? "over" : ""}>
             {l.posts.map((p) => <a key={p._id} {...linkProps(postHref(p._id))} className={`mcal-chip t-${toneOf(p)}${dr?.post._id === p._id ? " ghost" : ""}${p.status === "posted" ? "" : " grab"}`} title={said(p)} draggable={false} onPointerDown={grab(p)} onDragStart={(e) => e.preventDefault()}><Marks places={shownPlaces(p, shown).map((platform) => ({ platform }))} size={12} /><span className="tt">{nameOf(p)}</span></a>)}
-            {l.items.map((x) => <ItemChip key={x.key} x={x} day={l.day} />)}
+            {l.items.map((x) => <ItemChip key={x.key} x={x} day={l.day} opens={opens} />)}
           </div>
         ))}</div>
       )}
@@ -103,7 +105,7 @@ export function Week({ start, today, posts, items, shown, dr, grab, onAdd }: Vie
               }}>
                 {laid.map(({ item: x, top, bottom, col, cols }) => {
                   const p = byId.get(x.key), style = { top: (top / 60) * HOUR + 2, height: Math.max(20, ((bottom - top) / 60) * HOUR - 2), left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` };
-                  if (!p) return <a key={x.key} {...linkProps(itemHref(x))} className="mcal-block other" style={{ ...style, "--c": colorVar(x.color) } as React.CSSProperties} title={`${x.title} · ${clock(x.start!)}`} draggable={false}><b>{x.title}</b></a>;
+                  if (!p) return <a key={x.key} {...to(opens(x))} className="mcal-block other" style={{ ...style, "--c": colorVar(x.color) } as React.CSSProperties} title={`${x.title} · ${clock(x.start!)}`} draggable={false}><b>{x.title}</b></a>;
                   return <a key={x.key} {...linkProps(postHref(p._id))} className={`mcal-block t-${toneOf(p)}${dr?.post._id === p._id ? " ghost" : ""}${p.status === "posted" ? "" : " grab"}${cols > 1 ? " thin" : ""}`} style={style} title={said(p)} draggable={false} onPointerDown={grab(p)} onDragStart={(e) => e.preventDefault()}><Block p={p} shown={shown} time={spot(p).time} /></a>;
                 })}
                 {at && <div className={`mcal-block held t-${dr!.tray ? "blue" : toneOf(dr!.post)}`} style={{ top: (toMin(at.time!) / 60) * HOUR + 2, height: 52, left: 2, right: 2 }}><em>{dayPlain(day)} · {timeText(at.time!)}</em><Block p={dr!.post} shown={shown} time={at.time} /></div>}
@@ -129,20 +131,20 @@ export function PostLine({ p }: { p: Row }) {
     </a>
   );
 }
-function ItemLine({ x }: { x: Item }) {
-  return <a {...linkProps(itemHref(x))} className="mcal-row other" style={{ "--c": colorVar(x.color) } as React.CSSProperties}><i /><span className="txt"><b>{x.title}</b><small>{[x.start ? clock(x.start) : "All day", x.kind === "event" ? x.source : x.kind === "date" ? x.ref.label : null].filter(Boolean).join(" · ")}</small></span><Icon name="chevron-right" size={16} className="chev" /></a>;
+function ItemLine({ x, opens }: { x: Item; opens: Opens }) {
+  return <a {...to(opens(x))} className="mcal-row other" style={{ "--c": colorVar(x.color) } as React.CSSProperties}><i /><span className="txt"><b>{x.title}</b><small>{[x.start ? clock(x.start) : "All day", x.kind === "event" ? x.source : x.kind === "date" ? x.ref.label : null].filter(Boolean).join(" · ")}</small></span><Icon name="chevron-right" size={16} className="chev" /></a>;
 }
 
 /** Agenda: each day with something on it, in a list. */
-export function Agenda({ from, to, today, posts, items, empty }: { from: string; to: string; today: string; posts: Row[]; items: Item[]; empty: string }) {
+export function Agenda({ from, to: last, today, posts, items, opens, empty }: { from: string; to: string; today: string; posts: Row[]; items: Item[]; opens: Opens; empty: string }) {
   const days: string[] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) if (posts.some((p) => spot(p).day === d) || items.some((x) => onDay(x, d))) days.push(d);
+  for (let d = from; d <= last; d = addDays(d, 1)) if (posts.some((p) => spot(p).day === d) || items.some((x) => onDay(x, d))) days.push(d);
   if (!days.length) return <p className="mcal-none">{empty}</p>;
   return <div className="mcal-agenda">{days.map((day) => (
     <section key={day} aria-label={dayPlain(day)}>
       <h3 className={day === today ? "today" : ""}>{dayPlain(day)}{day === today ? " · Today" : ""}</h3>
       {onThisDay(posts, day).map((p) => <PostLine key={p._id} p={p} />)}
-      {items.filter((x) => onDay(x, day)).map((x) => <ItemLine key={x.key} x={x} />)}
+      {items.filter((x) => onDay(x, day)).map((x) => <ItemLine key={x.key} x={x} opens={opens} />)}
     </section>
   ))}</div>;
 }

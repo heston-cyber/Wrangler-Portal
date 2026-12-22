@@ -119,7 +119,7 @@ export const range = query({
     if (!isDay(a.from) || !isDay(a.to) || a.to < a.from) throw new ConvexError("Pick the days to show.");
     const to = a.to > addDays(a.from, 61) ? addDays(a.from, 61) : a.to;
     const biz = businessInScope(ctx), off = await approvalOff(ctx), rules = { owner: !me.team, approvalOff: off };
-    if (!biz) return { posts: [], waiting: [], more: false, ...rules };
+    if (!biz) return { posts: [], waiting: [], more: false, moreWaiting: false, ...rules };
     const names = await can(ctx, "clients");
     const set: Post[] = [];
     let more = false;
@@ -127,7 +127,7 @@ export const range = query({
     for (const s of OPEN) set.push(...keep(await ctx.db.query("posts").withIndex("by_business_day", (q) => q.eq("businessId", biz).eq("status", s).gte("day", a.from).lte("day", to)).take(OPEN_MAX)));
     const posted = keep(await ctx.db.query("posts").withIndex("by_business_posted", (q) => q.eq("businessId", biz).eq("status", "posted").gte("postedAt", momentFor(a.from, "00:00")!).lt("postedAt", momentFor(addDays(to, 1), "00:00")!)).take(OPEN_MAX));
     const waiting = await ctx.db.query("posts").withIndex("by_business_day", (q) => q.eq("businessId", biz).eq("status", "approved").eq("day", undefined)).order("desc").take(POSTED_MAX);
-    return { posts: await rowsOf(ctx, [...set, ...posted], names, off), waiting: await rowsOf(ctx, waiting, names, off), more, ...rules };
+    return { posts: await rowsOf(ctx, [...set, ...posted], names, off), waiting: await rowsOf(ctx, waiting, names, off), more, moreWaiting: waiting.length === POSTED_MAX, ...rules };
   },
 });
 

@@ -434,7 +434,7 @@ export async function setup() {
     const workNoteId = await ctx.db.insert("workNotes", { authorId: owner, authorName: "Heston", title: "Lighting", snippet: "Lighting plan", private: false, projectId, clientId: clientRecId, rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("workNoteBodies", { noteId: workNoteId, authorId: owner, private: false, body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", text: "Lighting plan" });
     // Marketing (MK2): a post for the client, with a cut from Review.
-    const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
+    const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", day: "2026-12-10", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("postBodies", { postId, caption: "Launch day", log: [] });
     // Phase 5d step 1: booking calls: the settings and one booked call (its private link's token).
     await ctx.db.insert("callSettings", { lengthMin: 30, bufferMin: 10, aheadDays: 30, noticeHours: 4, hours: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ on: d < 5, start: "09:00", end: "17:00" })), updatedAt: 0 });

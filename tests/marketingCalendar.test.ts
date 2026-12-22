@@ -1,10 +1,48 @@
 // Marketing › Calendar (MK3): T3.3 the switches and what they show, where a post sits, and what a drop means.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { FIRST, daysOf, dropTime, isShown, linesOf, onThisDay, others, readShown, spot, stepFrom, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
+import { FIRST, dayIn, daysOf, dropTime, firstOpen, isShown, itemPages, linesOf, onThisDay, others, planDrop, readShown, spot, stepFrom, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
 import { placeKey, setPlace } from "../src/lib/place";
 
 const post = (o: Record<string, unknown> = {}) => ({ _id: "p", title: "Post", status: "approved", day: "2026-12-24", time: "10:00", at: null, postedAt: null, places: [{ platform: "instagram" }, { platform: "tiktok" }], ...o }) as any;
 afterEach(() => { setPlace(null, false); vi.useRealTimers(); });
+
+describe("Marketing: dropping a post on the Calendar (MK3)", () => {
+  const now = { date: "2026-12-22", min: 15 * 60 };
+  const plan = (o: Record<string, unknown>, tray: boolean, to: any) => planDrop(post(o), tray, { time: null, ...to }, now);
+
+  test("T3.1 to another day: its time stays, and Undo puts back the day and time it had", () => {
+    expect(plan({ status: "scheduled" }, false, { day: "2026-12-26" })).toEqual({ save: { day: "2026-12-26", time: "10:00" }, undo: { day: "2026-12-24", time: "10:00" } });
+    expect(plan({ status: "review" }, false, { day: "2026-12-26", time: "14:15" })).toEqual({ save: { day: "2026-12-26", time: "14:15" }, undo: { day: "2026-12-24", time: "10:00" } });
+    expect(plan({ time: null }, false, { day: "2026-12-26" })).toEqual({ save: { day: "2026-12-26", time: null }, undo: { day: "2026-12-24", time: null } });
+    expect(plan({}, false, { day: "2026-12-24" })).toEqual({ stay: true });
+    // One that was late can move on, but there's no going back to a time that has passed.
+    expect(plan({ status: "scheduled", day: "2026-12-22", time: "09:00" }, false, { day: "2026-12-23" })).toEqual({ save: { day: "2026-12-23", time: "09:00" }, undo: null });
+    expect(plan({ status: "scheduled" }, false, { day: "2026-12-22" })).toEqual({ no: "That time has passed. Pick a later one." });
+  });
+
+  test("T3.2 from Unscheduled: the hour dropped on, else the time it had, else noon; Undo keeps the time it had", () => {
+    const tray = (o: Record<string, unknown>, to: any) => plan({ day: null, ...o }, true, to);
+    expect(tray({ time: "18:00" }, { day: "2026-12-26" })).toEqual({ save: { day: "2026-12-26", time: "18:00" }, undo: { day: null, time: "18:00" } });
+    expect(tray({ time: null }, { day: "2026-12-26" })).toEqual({ save: { day: "2026-12-26", time: "12:00" }, undo: { day: null, time: null } });
+    expect(tray({ time: "18:00" }, { day: "2026-12-26", time: "09:30" })).toMatchObject({ save: { time: "09:30" } });
+    expect(tray({ time: "09:00" }, { day: "2026-12-22" })).toMatchObject({ save: { day: "2026-12-22", time: "15:30" } }); // nine has passed today
+    expect(tray({ time: null }, { day: "2026-12-22", time: "14:00" })).toEqual({ no: "That time has passed. Pick a later one." });
+    expect(planDrop(post({ day: null, time: null }), true, { day: "2026-12-22", time: null }, { ...now, min: 23 * 60 + 50 })).toEqual({ no: "It's too late today. Pick another day." });
+  });
+
+  test("the week's No time row takes only a post without one", () => {
+    expect(plan({}, false, { day: "2026-12-26", loose: true })).toEqual({ no: "It has a time. Drop it on an hour." });
+    expect(plan({ time: null }, false, { day: "2026-12-26", loose: true })).toMatchObject({ save: { day: "2026-12-26", time: null } });
+  });
+
+  test("the phone's day is always in the month on screen, and nothing links to a page the person can't open", () => {
+    expect([dayIn("2026-12-24", "2026-12-01", now.date), dayIn("2026-12-24", "2027-01-01", now.date), dayIn("2027-01-09", "2026-12-01", now.date)]).toEqual(["2026-12-24", "2027-01-01", "2026-12-22"]);
+    const shoot = { kind: "shoot", ref: { projectId: "p1" } }, event = { kind: "event", ref: { projectId: "p1" } };
+    expect(firstOpen(itemPages(shoot), () => true)).toBe("/projects/p1");
+    expect(firstOpen(itemPages(shoot), (x) => x.startsWith("/production"))).toBe("/production/calendar");
+    expect([firstOpen(itemPages(event), () => true), firstOpen(itemPages(event), () => false)]).toEqual(["/production/calendar", null]);
+  });
+});
 
 describe("Marketing: Calendar's switches (MK3)", () => {
   test("T3.3 each switch is remembered, for one business at a time, and a first visit shows the posts alone", () => {

@@ -77,4 +77,26 @@ export function whyNotThere(p: Pick<PostLike, "status">, to: { day: string; time
   const timed = p.status === "scheduled" && to.time;
   return timed && to.day === now.date && toMin(to.time!) <= now.min ? "That time has passed. Pick a later one." : null;
 }
+export type To = { day: string; time: string | null; /** Dropped on the week's "No time" row. */ loose?: boolean };
+type When = { day: string | null; time: string | null };
+export type Plan = { no: string } | { stay: true } | { save: { day: string; time: string | null }; /** Where Undo puts it back. Null: it can't go back, that time has passed. */ undo: When | null };
+/** What letting go of a post there does. From Unscheduled (`tray`) it goes on the schedule, at the time it already had when
+ *  that still fits; otherwise it only moves, and its status stays. */
+export function planDrop(p: Pick<PostLike, "status" | "day" | "time">, tray: boolean, to: To, now: { date: string; min: number }): Plan {
+  if (to.loose && !tray && p.time) return { no: "It has a time. Drop it on an hour." };
+  const fits = (time: string | null) => !!time && !whyNotThere({ status: "scheduled" }, { day: to.day, time }, now);
+  const time = to.time ?? (tray ? (fits(p.time) ? p.time : dropTime(to.day, now)) : p.time);
+  const no = whyNotThere(tray ? { status: "scheduled" } : p, { day: to.day, time }, now);
+  if (no) return { no };
+  if (tray) return time ? { save: { day: to.day, time }, undo: { day: p.day, time: p.time } } : { no: "It's too late today. Pick another day." };
+  if (to.day === p.day && time === p.time) return { stay: true };
+  const back = p.status !== "scheduled" || (!!p.day && !whyNotThere(p, { day: p.day, time: p.time }, now));
+  return { save: { day: to.day, time }, undo: back ? { day: p.day, time: p.time } : null };
+}
+/** The phone month's day: the one picked, or a day of the month on screen. */
+export const dayIn = (picked: string, anchor: string, today: string) => (inMonth(picked, anchor) ? picked : inMonth(today, anchor) ? today : firstOfMonth(anchor));
+/** The first of these a person may open. */
+export const firstOpen = (to: (string | null | undefined)[], may: (path: string) => boolean) => to.find((x): x is string => !!x && may(x)) ?? null;
+/** Where something that isn't a post opens, best first. */
+export const itemPages = (x: { kind: string; ref: { projectId?: string } }) => [x.ref.projectId && x.kind !== "event" ? `/projects/${x.ref.projectId}` : null, x.kind === "task" ? "/work" : "/production/calendar"];
 export const platformWord = (p: Platform) => (p === "tiktok" ? "TikTok reminders" : PLATFORM_NAMES[p]);

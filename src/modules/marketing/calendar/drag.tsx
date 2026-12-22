@@ -4,10 +4,10 @@
 // the time (that many pixels an hour, from midnight).
 import { useEffect, useRef, useState } from "react";
 import { nowLocal, snap15, toHHMM } from "../../production/calendarModel";
-import { whyNotThere } from "./model";
+import { planDrop, type To } from "./model";
 import type { Row } from "../planner/parts";
 
-export type Drop = { day: string; time: string | null; timed: boolean };
+export type Drop = To & { timed: boolean };
 export type Dragging = { post: Row; tray: boolean; x: number; y: number; over: Drop | null; no: string | null };
 type Held = { post: Row; tray: boolean; x0: number; y0: number; grab: number; moved: boolean };
 
@@ -17,7 +17,7 @@ function dropAt(x: number, y: number, grab: number): Drop | null {
   if (!el) return null;
   const hour = Number(el.dataset.calHour ?? 0);
   const time = hour ? toHHMM(Math.max(0, Math.min(23 * 60 + 45, snap15(((y - grab - el.getBoundingClientRect().top) / hour) * 60)))) : null;
-  return { day: el.dataset.calDay!, time, timed: hour > 0 };
+  return { day: el.dataset.calDay!, time, timed: hour > 0, loose: el.dataset.calLoose !== undefined };
 }
 
 /** The browser follows a drag's last pointerup with a click, at once. That one opens nothing; the next click is the person's
@@ -40,8 +40,8 @@ export function useCalendarDrag(onDrop: (post: Row, tray: boolean, to: Drop) => 
     const look = () => {
       const h = held.current!;
       const over = dropAt(at.x, at.y, h.grab);
-      const no = over && whyNotThere(h.tray ? { status: "scheduled" } : h.post, { day: over.day, time: over.time ?? (h.tray ? null : h.post.time) }, nowLocal());
-      see({ post: h.post, tray: h.tray, ...at, over, no });
+      const plan = over && planDrop(h.post, h.tray, over, nowLocal());
+      see({ post: h.post, tray: h.tray, ...at, over, no: plan && "no" in plan ? plan.no : null });
     };
     const move = (e: PointerEvent) => {
       const h = held.current!;
