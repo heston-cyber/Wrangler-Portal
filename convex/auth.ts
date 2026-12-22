@@ -13,6 +13,7 @@ import { resetMail, signInCodeMail } from "./lib/mails";
 import { SUPPORT, sendEmail, sixDigits } from "./lib/email";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { SITE_HOST } from "./lib/site";
+import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
 
@@ -42,7 +43,9 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
   });
 }
 
-const WranglerPassword = Password({
+/** What the page says for a wrong password, an email with no login, or too many tries (the same words for each). */
+export const NO_MATCH = "That email and password don't match.";
+const LibraryPassword = Password({
   profile(params) {
     const email = String(params.email ?? "").trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("Enter a valid email.");
@@ -55,6 +58,24 @@ const WranglerPassword = Password({
   },
   verify: codeByEmail("resend-verify", "verify"),
   reset: codeByEmail("resend-reset", "reset"),
+  crypto: passwordCrypto, // lib/passwordKey.ts says why
+});
+// Dec 22: a "no" is said in words the page gets. Every other failure reaches it as "Server Error": ours, not a wrong password.
+const library = (LibraryPassword as unknown as { options: Parameters<typeof ConvexCredentials>[0] }).options;
+const WranglerPassword = ConvexCredentials({
+  ...library,
+  authorize: async (params, ctx) => {
+    if (tooLong(params.password) || tooLong(params.newPassword)) throw new ConvexError(TOO_LONG);
+    try { return await library.authorize(params, ctx); }
+    catch (e) {
+      const no = params.flow === "signIn" ? saysNo(e) : null;
+      if (!no) throw e;
+      // The library checks no password for an email with no login, or one that's resting: do the same work, so the answer
+      // comes no sooner (and a slow server says the same thing for both).
+      if (no !== "InvalidSecret") await passwordCrypto.hashSecret(String(params.password ?? "") || "x");
+      throw new ConvexError(NO_MATCH);
+    }
+  },
 });
 
 // Phase 5b step 4 (D127): a call-sheet guest's light sign-in: the link's token and the 6-digit code emailed by

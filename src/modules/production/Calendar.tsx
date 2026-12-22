@@ -686,12 +686,12 @@ function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const def = (typeof calPrefs.calendar === "string" ? calPrefs.calendar : null) ?? d.conn.picked ?? null;
   const run = async (key: string, f: () => Promise<unknown>) => { setBusy(key); setErr(null); try { await f(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
-  type Row = { id: string; name: string; color: number | string; on: boolean; writable: boolean; main: boolean; can: boolean };
+  type Row = { id: string; name: string; color: number | string; on: boolean; writable: boolean; busyOnly: boolean; main: boolean; can: boolean };
   const groups: Array<{ key: string; title: string; note?: string; rows: Row[] }> = [
     ...(d.conn.calendars.length ? [{ key: "main", title: d.conn.email ?? "Google Calendar", note: d.conn.state !== "ok" ? "Reconnect this account in Settings › Calendar." : undefined,
-      rows: d.conn.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && d.conn.state === "ok", main: true, can: d.conn.state === "ok" })) }] : []),
+      rows: d.conn.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && d.conn.state === "ok", busyOnly: !!c.busyOnly, main: true, can: d.conn.state === "ok" })) }] : []),
     ...d.extra.filter((a) => a.calendars.length).map((a) => ({ key: a.id, title: `${a.provider === "apple" ? "Apple" : "Google"} · ${a.email}`, note: a.disconnected ? "Reconnect this account in Settings › Calendar." : !a.mine ? "Shared with you: only the person who added it can show or hide its calendars." : undefined,
-      rows: a.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && !a.disconnected, main: false, can: !a.disconnected && !!a.mine })) })),
+      rows: a.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && !a.disconnected, busyOnly: !!c.busyOnly, main: false, can: !a.disconnected && !!a.mine })) })),
   ];
   const toggle = (r: Row) => { if (r.can) void run(`o${r.id}`, () => (r.main ? setShown({ calendarId: r.id, on: !r.on }) : setExtra({ calendarId: r.id, on: !r.on }))); };
   const makeDefault = (r: Row) => {
@@ -713,7 +713,7 @@ function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
                   {def === r.id && <Icon name="check" size={14} />}
                 </button>
                 <button type="button" className="cal-mname" role="switch" aria-checked={r.on} disabled={!r.can} onClick={() => toggle(r)} title={r.on ? "Hide from the calendar" : "Show on the calendar"}>
-                  <span>{r.name}{r.writable ? "" : <small> · view only</small>}</span>
+                  <span>{r.name}{r.writable ? "" : <small> · {r.busyOnly ? "only shares busy times" : "view only"}</small>}</span>
                   {busy === `o${r.id}` ? <span className="cal-mspin" aria-hidden /> : !r.on && <Icon name="eye-off" size={16} />}
                 </button>
               </div>
@@ -846,7 +846,8 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
         <li><Icon name="calendar" size={16} />{item.kind === "event" ? `${item.source} · on Google Calendar` : item.kind === "shoot" ? (shoot?.onGoogle && picked ? `${picked} · on Google Calendar` : "Portal only") : `Edit dates · ${picked ? `on ${picked}` : "portal"}`}</li>
         {people.length > 0 && <li><Icon name="users" size={16} />{people.join(", ")}</li>}
         {ev?.recurring && <li><Icon name="info" size={16} />Repeats in Google. Changes here are for this occurrence only.</li>}
-        {ev?.readOnly && <li><Icon name="lock" size={16} />Read only here: someone else's invite, or a calendar you can only read.</li>}
+        {ev?.detailsHidden && <li><Icon name="info" size={16} />This calendar only shares when it's busy. Ask its owner to share all event details to see titles here.</li>}
+        {ev?.readOnly && !ev.detailsHidden && <li><Icon name="lock" size={16} />Read only here: someone else's invite, or a calendar you can only read.</li>}
         {item.kind === "date" && <li><Icon name="info" size={16} />Written to Google from the portal. Change it here: a change made in Google is put back.</li>}
       </ul>
       {synced && <div className={`cal-synced${ev?.pushError || shoot?.calError ? " bad" : ""}`}><i />{synced}</div>}

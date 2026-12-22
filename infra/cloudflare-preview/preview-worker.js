@@ -18,16 +18,30 @@ function same(a, b) {
 const cookieOf = (req) => (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) || "";
 const SEC = { "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "x-content-type-options": "nosniff", "strict-transport-security": "max-age=31536000" };
 
+// Dec 21 (Heston: "this is wrong design ... its the old design"): the page wears the portal's current sign-in look (S9):
+// a white card with a hairline (dark grey in dark mode), the WP logo with its red dot, a serif heading, Inter text, the
+// red button. The logo is the public /brand image emails use, so it loads before the password is typed.
+const CSS = `:root{color-scheme:light dark;--page:#fff;--card:#fff;--line:#e9e9e7;--text:#37352f;--sub:#666561;--label:#5f5e5b;--field:#f7f6f3;--accent:#e10600;--logo:invert(1) brightness(.2)}
+@media (prefers-color-scheme:dark){:root{--page:#191919;--card:#252525;--line:#2f2f2f;--text:#e6e6e5;--sub:#a8a7a4;--label:#b5b4b1;--field:#252525;--logo:none}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 16px;background:var(--page);color:var(--text);font:14px/21px Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif}
+form{width:100%;max-width:460px;padding:36px 32px 32px;border-radius:8px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:16px}
+.logo{display:inline-flex;align-items:center;gap:12px}.logo i{width:12px;height:12px;border-radius:50%;background:var(--accent)}.logo img{height:24px;width:auto;display:block;filter:var(--logo)}
+h1{margin:0;font:400 20px/26px "Instrument Serif",Georgia,"Times New Roman",serif;-webkit-text-stroke:.03em currentColor}
+p{margin:0;color:var(--sub)}label{display:flex;flex-direction:column;gap:6px;font:500 13px/18px Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif;color:var(--label)}
+input[type=password]{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--text);padding:0 14px;font:15px/21px Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif;outline:none}
+input[type=password]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(225,6,0,.15)}
+button{height:44px;border:0;border-radius:12px;background:var(--accent);color:#fff;font:500 15px/15px industry,Saira,Helvetica,Arial,sans-serif;cursor:pointer}button:hover{filter:brightness(.94)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`;
 function page(msg, status = 401) {
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Preview · WranglerPortal</title>
-<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#030104 radial-gradient(120% 70% at 50% -10%,rgba(160,10,0,.55),rgba(3,1,4,0) 70%);color:#F4F1E9;font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;padding:16px;box-sizing:border-box">
-<form method="post" action="/__preview" style="width:100%;max-width:420px;padding:32px;border-radius:24px;border:1px solid rgba(244,241,233,.75);background:rgba(3,1,4,.34);display:grid;gap:14px">
-<span style="font:500 12px/1 Helvetica,Arial,sans-serif;letter-spacing:.48px;text-transform:uppercase;color:#FF0000">Preview</span>
-<h1 style="margin:0;font:600 24px/1.1 Helvetica,Arial,sans-serif">WranglerPortal preview.</h1>
-<p style="margin:0;color:rgba(244,241,233,.78)">${msg}</p>
-<input name="password" type="password" autocomplete="current-password" autofocus aria-label="Password" style="height:44px;border-radius:12px;border:1px solid rgba(244,241,233,.28);background:#0b0b0d;color:#F4F1E9;padding:0 14px;font:inherit">
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Preview · WP</title>
+<link rel="preconnect" href="https://use.typekit.net" crossorigin><link rel="stylesheet" href="https://use.typekit.net/hst8uud.css"><style>${CSS}</style>
+<body><form method="post" action="/__preview">
+<span class="logo"><i aria-hidden="true"></i><img src="/brand/wp-logo-email.png" alt="WP"></span>
+<h1>Preview</h1>
+<p>${msg}</p>
+<label>Password<input name="password" type="password" autocomplete="current-password" autofocus></label>
 <input type="hidden" name="next" value="">
-<button style="height:44px;border:0;border-radius:12px;background:#FF0000;color:#F4F1E9;font:15px Helvetica,Arial,sans-serif;cursor:pointer">Open</button>
+<button>Open</button>
 </form><script>document.querySelector('[name=next]').value=location.pathname+location.search</script></body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SEC } });
 }

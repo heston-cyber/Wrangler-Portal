@@ -1,9 +1,10 @@
 // Sign in, set a password (invited clients), prove the email with a code, reset a password (C1, Oct 23).
 // Look: the approved P1 sign-in (Figma "S5 · Client + Share › Sign in", Oct 29). The flow and its checks are
 // unchanged: a code is only asked for when Convex Auth needs one (sign-up, or a first sign-in since verification).
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvex } from "convex/react";
+import { ConvexError } from "convex/values";
 import { Curtain } from "./Curtain";
 import { api } from "../../convex/_generated/api";
 import { Icon } from "../ui/Icon";
@@ -26,27 +27,32 @@ export function CenterCard({ children, wide }: { children: React.ReactNode; wide
 }
 export const CardLogo = () => <span className="wp-logo"><span className="rec" aria-hidden /><img src={wpLogo} alt="WranglerPortal" /></span>;
 
-export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }: { invitedEmail?: string | null; note?: React.ReactNode; owner?: boolean; vendor?: boolean; have?: boolean }) {
+export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, resetEmail }: { invitedEmail?: string | null; note?: React.ReactNode; owner?: boolean; vendor?: boolean; have?: boolean; resetEmail?: string | null }) {
   const { signIn } = useAuthActions();
   const convex = useConvex();
   // Phase 7 (753:1808's case): an invite to an email that already has a login (have=1 in its link) opens on Sign in.
-  const [flow, setFlow] = useState<Flow>(invitedEmail && !have ? "signUp" : "signIn");
-  const [email, setEmail] = useState(invitedEmail ?? "");
+  const [flow, setFlow] = useState<Flow>(resetEmail ? "reset" : invitedEmail && !have ? "signUp" : "signIn");
+  const [email, setEmail] = useState(resetEmail ?? invitedEmail ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  // C-075 (Dec 21): "Reset your password" in the password-changed email (?reset=<email>) opens here; the address then
+  // leaves the bar, so a reload or a copied link doesn't carry the email.
+  useEffect(() => { if (resetEmail) history.replaceState(null, "", location.pathname); }, [resetEmail]);
   const pw = useRef(""); // kept only to resend a code; never stored
 
   const [locked, setLocked] = useState<number | null>(null); // Phase 5e step 2: Too many tries (minutes to wait)
   const [expired, setExpired] = useState(false); // Phase 7 (D134, frame 753:1687): the invite ran out
-  const explain = (msg: string, f: Flow) => {
+  const explain = (msg: string, f: Flow, known = true) => {
     if (/invite has expired/i.test(msg)) { setExpired(true); return "This invite has expired."; }
     if (/invited/i.test(msg)) return "This email hasn't been invited to WranglerPortal. Ask the person who shared with you to invite it.";
     if (/valid email/i.test(msg)) return "Enter a valid email.";
+    if (/1,000 characters/.test(msg)) return "Use a password under 1,000 characters.";
     if (/10 characters/.test(msg)) return "Use at least 10 characters for the password.";
     if (/Invalid code|Could not verify code|expired/i.test(msg)) return "That code didn't match, or it's older than 10 minutes. Ask for a new one.";
     if (/Resend|Email isn't set up/i.test(msg)) return "The code email couldn't be sent. Try again in a minute.";
+    if (f === "signIn" && !known) return "Something went wrong on our side, not with your password. Wait a minute and try again.";
     if (f === "signIn") return "That email and password don't match. First time here? Choose Create your account.";
     if (f === "signUp") return "Couldn't create the account. If you already made one, sign in instead.";
     if (f === "reset") return "Couldn't start the reset. Check the email and try again.";
@@ -82,11 +88,12 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
       }
     } catch (err) {
       // D146: after 5 wrong tries the sign-in rests; say so rather than "doesn't match".
-      if (flow === "signIn" || flow === "code") {
+      const known = err instanceof ConvexError; // Dec 22: only the site's own "no" is a wrong password; a fault isn't, and isn't counted as a try
+      if ((flow === "signIn" && known) || flow === "code") {
         const l = await convex.mutation(api.security.signInLocked, { email: mail }).catch(() => null); // counts this failed try (5e review)
         if (l?.locked) { setLocked(l.minutes); return; }
       }
-      setError(explain((err as Error).message || "", flow));
+      setError(explain((err as Error).message || "", flow, known));
     } finally {
       setBusy(false);
     }
@@ -152,7 +159,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
           <p className="wp-body">This email already has a WranglerPortal login. Sign in with your password, and the business that invited you is added to it.</p>
         </>}
         {flow === "code" && <p className="wp-body">Enter the 6-digit code we emailed to {email}.</p>}
-        {flow === "reset" && <p className="wp-body">We'll email you a code.</p>}
+        {flow === "reset" && <p className="wp-body">We'll email you a 6-digit code. Enter it with a new password.</p>}
         {note && <p className="wp-small" role="status">{note}</p>}
 
         {askEmail && (
@@ -192,11 +199,11 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
 
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
         <Button variant="primary" type="submit" loading={busy} disabled={flow === "code" && code.length !== 6} style={{ width: "100%" }}>
-          {flow === "signIn" ? "Sign in" : flow === "signUp" ? "Send me a code" : flow === "code" ? "Continue" : "Reset"}
+          {flow === "signIn" ? "Sign in" : flow === "signUp" ? "Send me a code" : flow === "code" ? "Continue" : flow === "reset" ? "Send me a code" : "Reset"}
         </Button>
 
         {flow === "signIn" && <>
-          <button className="wp-link" type="button" onClick={() => go("reset")}>Forgot password?</button>
+          <button className="wp-link" type="button" onClick={() => go("reset")}>Forgot my password</button>
           <button className="wp-link quiet" type="button" onClick={() => go("signUp")}>First time here? Set your password</button>
         </>}
         {flow === "signUp" && <button className="wp-link" type="button" onClick={() => go("signIn")}>I already have one</button>}
