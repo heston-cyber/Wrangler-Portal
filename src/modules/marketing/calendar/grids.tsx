@@ -126,7 +126,7 @@ export function PostLine({ p }: { p: Row }) {
   return (
     <a {...linkProps(postHref(p._id))} className={`mcal-row${late ? " late" : ""}`}>
       {late ? <Icon name="alert" size={16} className="al" /> : <Pic src={p.thumb} kind={p.kind} className="sq" />}
-      <span className="txt"><b>{nameOf(p)}</b><small>{[s.time ? timeText(s.time) : "No time yet", late ? "Time to post" : where].filter(Boolean).join(" · ")}</small></span>
+      <span className="txt"><b>{nameOf(p)}</b><small>{[s.time ? timeText(s.time) : "No time yet", late ? (nowOf(p) === "failed" ? "Didn't post" : "Time to post") : where].filter(Boolean).join(" · ")}</small></span>
       {!late && <StatusTag status={p.status} now={nowOf(p)} />}<Icon name="chevron-right" size={16} className="chev" />
     </a>
   );
