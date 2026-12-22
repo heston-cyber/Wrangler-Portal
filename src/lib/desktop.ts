@@ -15,6 +15,14 @@ export type DesktopBridge = {
   onNavigate(handler: (path: string) => void): void;
   /** 0.1.7 on: the app's own address, for a sign-in that happens in the browser. Missing or null: none. */
   returnScheme?: string | null;
+  // First-time setup (Heston, Dec 22). Each is optional, so an older copy of the app has none and is never asked.
+  /** Shows a welcome alert, which makes macOS ask about alerts the first time. Only after a real click. "unknown": no answer yet. */
+  askAlerts?(): Promise<"on" | "off" | "unknown">;
+  /** Opens System Settings at WP's notifications (or Notifications in general). */
+  openAlertSettings?(): void;
+  openAtLogin?(): Promise<boolean>;
+  /** Answers with what macOS really has afterwards. */
+  setOpenAtLogin?(on: boolean): Promise<boolean>;
 };
 
 /** The desktop app's bridge, when this page is inside it (version 1 only). */
@@ -32,15 +40,19 @@ export function returnApp(): { app?: (typeof RETURNS)[number] } {
 }
 
 type Me = { role?: string | null; allowed?: boolean } | null | undefined;
+/** Who the desktop app alerts: the owner and team from the bell, a client from their Inbox. Vendors get none yet. */
+const isBack = (me: Me) => !!me && (me.allowed === true || me.role === "owner" || me.role === "team");
+export const getsAlerts = (me: Me) => isBack(me) || me?.role === "client";
 
 /** Unread number, alerts and navigation for the desktop app. `me`: the signed-in login (null signed out). */
 export function useDesktopBridge(me: Me) {
   const d = desktop();
-  const back = !!d && !!me && (me.allowed === true || me.role === "owner" || me.role === "team");
+  const back = !!d && isBack(me);
   const client = !!d && !!me && !back && me.role === "client";
   const bellUnread = useQuery(api.bell.unread, back ? {} : "skip");
   const inboxUnread = useQuery(api.inbox.unreadCount, client ? {} : "skip");
   const feed = useQuery(api.bell.feed, back ? { limit: 20 } : "skip");
+  const inbox = useQuery(api.inbox.mine, client ? { limit: 20 } : "skip");
   const loadedAt = useRef(Date.now());
   const shown = useRef(new Set<string>());
 
@@ -60,4 +72,15 @@ export function useDesktopBridge(me: Me) {
       try { d.alert({ id: r._id, title: r.title, ...(r.link ? { link: safeAppPath(r.link) } : {}) }); } catch { /* the app went away */ }
     }
   }, [d, feed]);
+
+  // The same for a client's new Inbox items (first-time setup, Dec 22). Like their iPhone alerts, one opens the item in
+  // the Inbox, never the item's own link: those can hold a signing, invoice or share link's token.
+  useEffect(() => {
+    if (!d || !inbox) return;
+    for (const i of inbox.items) {
+      if (i.read || i.createdAt <= loadedAt.current || shown.current.has(i._id)) continue;
+      shown.current.add(i._id);
+      try { d.alert({ id: i._id, title: i.title, link: `/inbox?item=${i._id}` }); } catch { /* the app went away */ }
+    }
+  }, [d, inbox]);
 }

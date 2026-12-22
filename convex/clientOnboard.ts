@@ -74,6 +74,14 @@ export const state = query({
   },
 });
 
+/** First-time setup (Dec 22): a new client who hasn't begun, the same rule Home opens /welcome by (ClientOnboard.tsx). */
+export async function clientNotStarted(ctx: QueryCtx) {
+  const m = await mine(ctx);
+  if (!m || await wasHere(ctx, m.v.email.toLowerCase())) return false;
+  const o = m.p.onboard;
+  return !o || (!o.step && STEPS.every((k) => !o[k]));
+}
+
 async function mark(ctx: MutationCtx, p: Doc<"clientPeople">, key: (typeof STEPS)[number] | null, at: number, extra: { tourSkipped?: boolean } = {}) {
   const o = { ...(p.onboard ?? { step: 0 }), step: Math.max(0, Math.min(STEPS.length, Math.round(at))), ...extra };
   if (key) o[key] = o[key] ?? Date.now();

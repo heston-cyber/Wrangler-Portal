@@ -31,6 +31,7 @@ const EVENT: Record<string, Arg> = {
 export const APP_CONTRACT: Record<string, Fn> = {
   // N1 (apps repo mobile/src/portal/api.ts, checked at portal 496e124)
   "users:me": { kind: "query", args: {} },
+  "setup:next": { kind: "query", args: {} }, // first-time setup (Dec 22): the page after the app's own steps
   "business:brand": { kind: "query", args: {} },
   "shares:mine": { kind: "query", args: {} },
   "library:video": { kind: "query", args: { videoId: { type: "id:videos" }, share: SHARE } },

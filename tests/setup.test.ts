@@ -56,6 +56,12 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     expect(await nora.query(api.setup.state, {})).toMatchObject({ business: "Juniper & Ash Studio", first: "Nora", step: 0, finished: false, hidden: false,
       done: { business: false, email: false, pricing: false, connections: false, client: false }, connections: { stripe: false, dropbox: false, claude: false, calendar: false } });
     expect(await w.maya.query(api.setup.state, {})).toBeNull();
+    // First-time setup (Dec 22): the page the iPhone app opens next. Only a new owner who hasn't begun gets one here.
+    expect([await nora.query(api.setup.next, {}), await w.heston.query(api.setup.next, {}), await w.t.query(api.setup.next, {})]).toEqual(["/setup", null, null]);
+    await nora.mutation(api.setup.hide, { hidden: true });
+    expect(await nora.query(api.setup.next, {})).toBeNull();
+    await nora.mutation(api.setup.hide, { hidden: false });
+    expect(await nora.query(api.setup.next, {})).toBe("/setup");
     expect(await w.t.query(api.setup.state, {})).toBeNull();
     await expect(w.maya.mutation(api.setup.step, { done: "business", at: 1 })).rejects.toThrow();
     await w.heston.mutation(api.setup.step, { done: "business", at: 1 }); // Heston's own business: nothing happens

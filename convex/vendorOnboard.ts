@@ -58,6 +58,13 @@ export const state = query({
   },
 });
 
+/** First-time setup (Dec 22): a new vendor who hasn't begun with the business they're in, the same rule Home opens
+ *  /welcome by (VendorOnboard.tsx). */
+export async function vendorNotStarted(ctx: QueryCtx) {
+  const { vendor: x, kind } = await me(ctx, undefined);
+  return kind !== "existing" && !x.onboard && !x.w9 && !x.payMethod;
+}
+
 async function mark(ctx: MutationCtx, x: Doc<"vendors">, kind: Kind, at: number, extra: { profile?: boolean; tour?: boolean; tourSkipped?: boolean } = {}) {
   const prev = x.onboard ?? { step: 0 };
   const o = { ...prev, step: Math.max(0, Math.min(STEPS[kind], Math.round(Number.isFinite(at) ? at : 0))) };
