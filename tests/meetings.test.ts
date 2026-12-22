@@ -297,4 +297,14 @@ describe("WP Meetings (M2)", () => {
     expect(rows.meetings.find((m) => m._id === boss)).toMatchObject({ authorName: "Heston", editedBy: expect.stringMatching(/^Former/), files: [{ by: expect.stringMatching(/^Former/) }], people: [{ name: expect.stringMatching(/^Former/) }, { name: "Jo" }] });
     expect(await w.t.run(async (ctx) => [!!(await ctx.db.system.get(f)), !!(await ctx.db.system.get(g))])).toEqual([false, true]);
   });
+
+  test("M2-T11 a meeting can start with words (Keep mine as a new meeting); words that can't be kept leave nothing behind", async () => {
+    const w = await world();
+    const id = await meet(w.heston, "Kickoff (my version)", { private: true, body: doc(p("mine, kept")) });
+    expect(await get(w.heston, id)).toMatchObject({ title: "Kickoff (my version)", snippet: "mine, kept", private: true, rev: 1 });
+    expect(await w.heston.query(api.meetings.search, { text: "kept" })).toMatchObject([{ _id: id }]);
+    const before = await w.t.run(async (ctx) => (await ctx.db.query("meetings").collect()).length);
+    await expect(meet(w.heston, "Broken", { body: "not a page" })).rejects.toThrow();
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("meetings").collect()).length)).toBe(before);
+  });
 });

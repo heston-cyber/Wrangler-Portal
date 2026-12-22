@@ -24,6 +24,7 @@ import {
   barTitleOn, markOn, onDay, snap15, sortItems, startOfWeek, tiny, toHHMM, toMin, weekTitle, weekday, type Item,
 } from "./calendarModel";
 import { DateInput, TimeInput } from "../../ui/pickers";
+import { usePerms } from "../../lib/teamAccess";
 
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 // M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
@@ -131,7 +132,9 @@ export default function CalendarPage() {
     if (isView(v)) setView(v);
     if (q.get("new") === "1" && d === undefined) return; // wait until we know whether events can be added
     if (q.get("new") === "1" && canAdd) setForm({ init: {} });
-    if (q.has("view") || q.has("new")) history.replaceState(null, "", location.pathname);
+    const day = q.get("day"); // a meeting's "when" opens its day
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) { setAnchor(day); setPicked(day); }
+    if (q.has("view") || q.has("new") || q.has("day")) history.replaceState(null, "", location.pathname);
   }, [search, d === undefined, canAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -822,10 +825,20 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
   const cancelShoot = useMutation(api.shoots.cancel);
   const [ask, confirmNode] = useConfirm();
   const [toast, show] = useToast();
+  const { perms } = usePerms();
   const ref = useRef<HTMLDivElement>(null);
   const ev = item.kind === "event" ? d?.events.find((e) => e._id === item.ref.eventId) : null;
   const shoot = item.kind === "shoot" ? d?.shoots.find((s) => s._id === item.ref.shootId) : null;
   const picked = d?.conn.calendars.find((c) => c.picked)?.name ?? null;
+  // WP Meetings (M2): the event's own meeting page, or a new one with its title, time and people.
+  const meeting = useQuery(api.meetings.forEvent, ev && perms.meetings ? { eventId: ev._id } : "skip");
+  const startMeeting = useMutation(api.meetings.startFrom);
+  const [starting, setStarting] = useState(false);
+  const notes = async () => {
+    if (!ev || starting) return;
+    setStarting(true);
+    try { const id = meeting?.meetingId ?? (await startMeeting({ eventId: ev._id })); onClose(); navigate(`/work/meetings?meeting=${id}`); } catch (e) { show(errText(e)); setStarting(false); }
+  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !pickerOpen()) { e.stopPropagation(); onClose(); } };
     const click = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".dialog")) { swallowNextClick(); onClose(); } }; // Nov 17: the closing tap opens nothing
@@ -873,6 +886,7 @@ function Popover({ item, rect, d, narrow, onClose, onEdit }: { item: Item; rect:
           : <ButtonLink size="sm" variant="primary" to={`/projects/${item.ref.projectId}`} iconEnd={false}>Open project</ButtonLink>)}
         {item.kind === "date" && <ButtonLink size="sm" variant="primary" to={`/projects/${item.ref.projectId}`} iconEnd={false}>Open project</ButtonLink>}
         {(item.kind === "shoot" || (item.kind === "event" && !ev?.readOnly)) && <Button size="sm" onClick={onEdit}>Edit</Button>}
+        {meeting && <Button size="sm" icon="users" loading={starting} onClick={() => void notes()}>{meeting.meetingId ? "Open meeting notes" : "Start meeting notes"}</Button>}
       </div>
       {item.kind !== "date" && (
         <div className="cal-popfoot">

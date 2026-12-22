@@ -133,6 +133,7 @@ const SharedDelivery = lazy(() => import("./modules/delivery/Delivery").then((m)
 const MyTasks = lazy(() => import("./modules/work/Work").then((m) => ({ default: m.MyTasks }))); // 5m Work
 const AllTasks = lazy(() => import("./modules/work/Work").then((m) => ({ default: m.AllTasks })));
 const TodoLists = lazy(() => import("./modules/work/Work").then((m) => ({ default: m.TodoLists })));
+const MeetingsPage = lazy(() => import("./modules/work/Meetings").then((m) => ({ default: m.MeetingsPage }))); // WP Meetings (M2)
 const NotesPage = lazy(() => import("./modules/work/Notes").then((m) => ({ default: m.NotesPage }))); // WP Notes (M1)
 const WorkTemplates = lazy(() => import("./modules/work/Work").then((m) => ({ default: m.Templates })));
 const CanvasList = lazy(() => import("./modules/creative/Canvas").then((m) => ({ default: m.CanvasList })));
@@ -398,7 +399,7 @@ function SignedIn() {
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
   if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
-  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "notes", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
+  else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "notes", "meetings", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects
   else if (path.startsWith("/projects")) page = <Suspense fallback={<Loading />}><ProjectsHub /></Suspense>;
   else if (/^\/review\/library\/?$/.test(path)) page = <Projects key="all" />; // the cuts library (was /projects)
@@ -450,6 +451,7 @@ function SignedIn() {
   else if (/^\/work\/all\/?$/.test(path)) page = <Suspense fallback={<Loading />}><AllTasks key={search} /></Suspense>;
   else if (/^\/work\/lists\/?$/.test(path)) page = <Suspense fallback={<Loading />}><TodoLists key={search} /></Suspense>;
   else if (/^\/work\/notes\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotesPage noteId={params.get("note")} /></Suspense>;
+  else if (/^\/work\/meetings\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MeetingsPage meetingId={params.get("meeting")} /></Suspense>;
   else if (/^\/work\/templates\/?$/.test(path)) page = <Suspense fallback={<Loading />}><WorkTemplates /></Suspense>;
   else if (/^\/creative\/?$/.test(path)) page = <Suspense fallback={<Loading />}><CreativeOverview /></Suspense>; // 5l
   else if (/^\/creative\/docs\/?$/.test(path)) page = <Suspense fallback={<Loading />}><CreativeDocs key={search} /></Suspense>;
@@ -499,7 +501,7 @@ function SignedIn() {
   else if (/^\/sent\/?$/.test(path)) page = <SentPage />;
   else if (sentNote && sentNote[1] !== "new") page = <SentNote key={sentNote[1]} noteId={sentNote[1] as Id<"inboxNotes">} sent={Number(params.get("sent")) || null} />;
   else if (/^\/sent\/new\/?$/.test(path)) page = <PostNote key={params.get("note") ?? "new"} noteId={(params.get("note") as Id<"inboxNotes"> | null) ?? null} clientId={(params.get("client") as Id<"clients"> | null) ?? null} />;
-  else if (clientRec) { const t = params.get("tab"); page = <ClientPage key={clientRec[1]} clientId={clientRec[1] as Id<"clients">} tab={(["projects", "shared", "documents", "inbox", "brand", "notes", "settings"].includes(t ?? "") ? t : "overview") as ClientTab} />; }
+  else if (clientRec) { const t = params.get("tab"); page = <ClientPage key={clientRec[1]} clientId={clientRec[1] as Id<"clients">} tab={(["projects", "shared", "documents", "inbox", "brand", "notes", "meetings", "settings"].includes(t ?? "") ? t : "overview") as ClientTab} />; }
   else if (path.startsWith("/activity")) page = <ActivityPage />;
   else if (path.startsWith("/register")) page = <Settings me={me} />; // now Settings › Register
   else if (/^\/settings\/help\/edit\/[^/]+\/?$/.test(path)) { const id = path.split("/")[4]; page = <Suspense fallback={<Loading />}><Builder key={id} mode={{ kind: "template", templateId: id as Id<"wsTemplates">, guide: params.get("guide") ?? "" }} /></Suspense>; }

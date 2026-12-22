@@ -227,10 +227,10 @@ function cleanPeople(list: Person[]): Person[] {
   return out;
 }
 
-async function insert(ctx: MutationCtx, me: Me, m: { title: string; private: boolean; people: Person[]; clientId?: Id<"clients">; projectId?: Id<"projects">; event?: Meeting["event"] } & Span) {
+async function insert(ctx: MutationCtx, me: Me, m: { title: string; private: boolean; people: Person[]; clientId?: Id<"clients">; projectId?: Id<"projects">; event?: Meeting["event"] } & Span, words = { body: STARTER, text: HEADINGS.join("\n") }) {
   const now = Date.now();
-  const id = await ctx.db.insert("meetings", { authorId: me.userId, authorName: who(me), snippet: "", rev: 1, createdAt: now, updatedAt: now, ...m });
-  await ctx.db.insert("meetingBodies", { meetingId: id, authorId: me.userId, private: m.private, body: STARTER, text: whole(`${m.title}\n${HEADINGS.join("\n")}`, MAX_NOTE_SEARCH) });
+  const id = await ctx.db.insert("meetings", { authorId: me.userId, authorName: who(me), snippet: lineOf(words.text), rev: 1, createdAt: now, updatedAt: now, ...m });
+  await ctx.db.insert("meetingBodies", { meetingId: id, authorId: me.userId, private: m.private, body: words.body, text: whole(`${m.title}\n${words.text}`, MAX_NOTE_SEARCH) });
   return id;
 }
 /** A calendar event for the meeting, made as the Calendar page makes one: its switches, its calendars, its rules. The
@@ -246,14 +246,16 @@ async function putOnCalendar(ctx: MutationCtx, m: { title: string; people: Perso
 
 /** New meetings are the team's unless made private. */
 export const create = mutation({
-  args: { title: v.string(), ...spanArgs, people: v.array(personV), clientId: v.optional(v.string()), projectId: v.optional(v.string()), private: v.optional(v.boolean()), calendar: v.optional(calendarV) },
+  args: { title: v.string(), ...spanArgs, people: v.array(personV), clientId: v.optional(v.string()), projectId: v.optional(v.string()), private: v.optional(v.boolean()), calendar: v.optional(calendarV), body: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "meetings");
+    // Words to start with ("Keep mine as a new meeting"), in the same step, so words that can't be kept leave nothing behind.
+    const words = a.body === undefined ? undefined : cleanBody(a.body, new Set());
     const title = tidyName(a.title, MAX_NOTE_TITLE);
     if (!title) throw new ConvexError("Give the meeting a title.");
     const m = { title, ...cleanSpan(a), people: cleanPeople(a.people), ...(await linksOf(ctx, a)) };
     const event = a.calendar ? await putOnCalendar(ctx, m, a.calendar) : undefined;
-    return await insert(ctx, me, { ...m, private: !!a.private, ...(event ? { event } : {}) });
+    return await insert(ctx, me, { ...m, private: !!a.private, ...(event ? { event } : {}) }, words && { body: words.body, text: words.text });
   },
 });
 
