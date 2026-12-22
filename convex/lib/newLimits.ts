@@ -17,8 +17,10 @@ export const ALWAYS_SENT: ReadonlySet<string> = new Set(["guest-code", "call_cod
  *  business this ran in is: paused or at its limit. */
 export const PORTALS_OWN: ReadonlySet<string> = new Set(["code", "reset", "password_changed", "email_changed", "new_device", "account_deleted", "deletion_scheduled", "deletion_reminder", "mac_download"]);
 export const OVER_EMAILS = `You've sent today's ${EMAILS_A_DAY} emails, the limit for a new business. This one wasn't sent. Try again tomorrow, or ask WranglerPortal support to lift the limit.`;
+export const OVER_ALL = "New businesses have sent all the email they can today, so this one wasn't sent. Try again tomorrow.";
 export const OVER_ALWAYS = "This business has sent all the email a new business can in one day, so this one wasn't sent. Try again tomorrow.";
 export const OVER_VIDEO = "Your videos have reached 20 GB, the limit for a new business. Delete some, or ask WranglerPortal support to lift the limit.";
+export const UPLOADS_GOING = "Let the uploads that are going finish first.";
 export const OVER_TRANSCRIPTS = "This business has used its 3 hours of transcripts, the limit for a new business. Ask WranglerPortal support to lift it.";
 
 export const onNewLimits = async (ctx: Ctx, businessId: Id<"businesses">) => !!(await ctx.db.get(businessId))?.newLimits;
@@ -44,12 +46,12 @@ export async function noRoomFor(ctx: Ctx, businessId: Id<"businesses"> | null | 
   if (!size || size < 0) return "This file's size couldn't be read. Try again.";
   if ((await usedOf(ctx, businessId)).bytes + size > VIDEO_BYTES) return OVER_VIDEO;
   const going = (await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect()).filter((x) => x.status === "uploading" && x.createdAt > Date.now() - 86_400_000).length;
-  return going >= UPLOADS_AT_ONCE ? "Let the uploads that are going finish first." : null;
+  return going >= UPLOADS_AT_ONCE ? UPLOADS_GOING : null;
 }
 /** Can a business on the limits still send this email? Asked before a save whose whole point is its email (an invite, an
  *  offer, a reminder), so nobody is shown as invited when nothing went out. */
 export async function refuseOverEmails(ctx: Ctx, businessId: Id<"businesses"> | null | undefined) {
-  if ((await emailsLeft(ctx, businessId)) <= 0) throw new ConvexError(OVER_EMAILS);
+  if ((await emailsLeft(ctx, businessId)) <= 0) throw new ConvexError((await countOf(ctx, emailKey(businessId!))) >= EMAILS_A_DAY ? OVER_EMAILS : OVER_ALL);
 }
 export const emailsLeft = async (ctx: Ctx, businessId: Id<"businesses"> | null | undefined) =>
   businessId && (await onNewLimits(ctx, businessId)) ? Math.min(EMAILS_A_DAY - (await countOf(ctx, emailKey(businessId))), ALL_NEW_A_DAY - (await countOf(ctx, allNewKey()))) : Infinity;

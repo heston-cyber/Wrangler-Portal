@@ -9,7 +9,7 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import { pausedNow } from "./lib/paused";
-import { noRoomFor } from "./lib/newLimits";
+import { OVER_VIDEO, UPLOADS_GOING, noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -1190,6 +1190,8 @@ export const FOLDER_RULE = {
   deep: "It's in a folder inside a video's folder. Only files directly in a video's folder are picked up.",
   outside: "It isn't in a video's folder (Clients/Client/Project/Video/ or Projects/Project/Video/).",
 };
+/** MT4-D5: a new business's uploads are all going at once: this file waits its turn and is looked at again. */
+const later = () => ({ status: "waiting" as const, reason: UPLOADS_GOING, lastChangeAt: Date.now() });
 export const folderTarget = internalMutation({
   args: { fileId: v.id("dropFiles") },
   handler: async (ctx, { fileId }): Promise<{ ok: true; videoId: Id<"videos">; projectId: Id<"projects">; version: number | null } | { ok: false; reason: string; wait?: boolean; rule?: boolean }> => {
@@ -1435,7 +1437,7 @@ export const importFile = internalAction({
         if (!t.ok) {
           const checks = f.checks + 1;
           await ctx.runMutation(internal.dropbox.patchFile, {
-            fileId, patch: t.wait && checks < 10 ? { status: "waiting", reason: t.reason, lastChangeAt: Date.now(), checks } : { status: "skipped", reason: t.wait ? FOLDER_RULE.outside : t.reason, ...(t.rule ? { folderRule: true } : {}) },
+            fileId, patch: t.reason === UPLOADS_GOING ? later() : t.wait && checks < 10 ? { status: "waiting", reason: t.reason, lastChangeAt: Date.now(), checks } : { status: "skipped", reason: t.wait ? FOLDER_RULE.outside : t.reason, ...(t.rule ? { folderRule: true } : {}) },
           });
           return { result: t.wait && checks < 10 ? "waiting for its folder" : `skipped: ${t.reason}` };
         }
@@ -1443,7 +1445,7 @@ export const importFile = internalAction({
       }
       const to = (byNumber ?? byFolder)!;
       const no: string | null = byNumber ? await ctx.runQuery(internal.limits.room, { videoId: byNumber.videoId, size: meta.size }) : null; // MT4-D5 (by its folder: folderTarget asked)
-      if (no) { await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: no } }); return { result: `skipped: ${no}` }; }
+      if (no) { await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: no === UPLOADS_GOING ? later() : { status: "skipped", reason: no } }); return { result: `skipped: ${no}` }; }
       const fileName = f.registerAs ? `${String(f.registerAs.number).padStart(5, "0")}_${f.registerAs.shortTitle}_v${f.registerAs.version}.${place.ext}` : place.fileName;
       let tempLink: string | null = null;
       if (place.checkIndex) {
@@ -1506,7 +1508,8 @@ export const importFile = internalAction({
         await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: "Removed from Dropbox before it was imported." } });
         return { result: "removed before import" };
       }
-      await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "failed", reason: errText(e) } });
+      const limit = e instanceof ConvexError && (e.data === OVER_VIDEO || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
+      await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: limit === UPLOADS_GOING ? later() : { status: limit ? "skipped" : "failed", reason: limit ?? errText(e) } });
       return { result: `failed: ${errText(e)}` };
     }
   },

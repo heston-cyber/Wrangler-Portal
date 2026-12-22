@@ -2258,7 +2258,7 @@ export default defineSchema({
     batch: v.number(), beat: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
     // Set at Send: how many groups, its own part of the service's keys, how the business looked, the day it counted
     // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one, or (everyone) doesn't.
-    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))), everyone: v.optional(v.boolean()),
+    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), limited: v.optional(v.boolean()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))), everyone: v.optional(v.boolean()),
     files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
   // Flow: a list of steps to use again and again (days: how long before the post's day a step is due), and each time

@@ -138,6 +138,7 @@ describe("MT4: a paused business, and a new one", () => {
     await w.t.run(async (ctx) => { await ctx.db.patch((await ctx.db.query("rateLimits").collect()).find((r) => r.key === allBlastsKey(day))!._id, { count: 5 }); });
     await send(w, id, 20);
     expect((await all())!.count).toBe(25);
+    await w.t.run((ctx) => ctx.db.patch(w.A, { newLimits: undefined })); // limits lifted while it's going: what it took still goes back
     await w.heston.mutation(api.mktThreads.stop, { blastId: id });
     expect((await all())!.count).toBe(5);
   });

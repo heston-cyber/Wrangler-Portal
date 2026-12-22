@@ -10,7 +10,7 @@
 // takes the next group (nextBatch), emails it in one request, writes down each one (record) and starts the next. Each
 // group has a fixed key at the email service, so trying a group again after a lost connection can't email anyone twice.
 // People who unsubscribe while it runs are left out from then on.
-import { ALL_BLASTS_A_DAY, EMAILS_A_DAY, allBlastsKey, emailKey, emailsLeft, onNewLimits } from "./lib/newLimits";
+import { ALL_BLASTS_A_DAY, EMAILS_A_DAY, OVER_ALL, allBlastsKey, countOf, emailKey, emailsLeft, onNewLimits } from "./lib/newLimits";
 import { pauseOf } from "./lib/paused";
 import { v, ConvexError } from "convex/values";
 import { httpAction } from "./_generated/server";
@@ -150,17 +150,20 @@ async function takeToday(ctx: MutationCtx, biz: Id<"businesses">, n: number) {
   const day = today(), limited = await onNewLimits(ctx, biz), key = blastKey(biz, day, limited);
   // MT4-D5: on a new business's starting limits, each person counts as one of its emails a day.
   const left = await emailsLeft(ctx, biz);
+  if (n > left && (await countOf(ctx, emailKey(biz))) + n <= EMAILS_A_DAY) throw new ConvexError(OVER_ALL);
   if (n > left) throw new ConvexError(`A new business can send ${EMAILS_A_DAY} emails a day, and this one goes to ${n.toLocaleString("en-US")} people (${Math.max(0, left)} left today). Choose fewer people, or ask us to lift the limit.`);
   const r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique();
   if ((r?.count ?? 0) + n > DAY_MAX) throw new ConvexError(`You can email up to ${DAY_MAX.toLocaleString("en-US")} people a day${r ? `, and ${r.count.toLocaleString("en-US")} got one today` : ""}. Choose fewer people, or send it tomorrow.`);
   if (r) await ctx.db.patch(r._id, { count: r.count + n }); else await ctx.db.insert("rateLimits", { key, count: n, hour: day * 24 });
   if (limited) await allNew(ctx, day, n);
+  return limited;
 }
 /** MT4: new businesses share one sending account, so together they have a ceiling too. */
 async function allNew(ctx: MutationCtx, day: number, n: number) {
   const key = allBlastsKey(day), r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique(), to = Math.max(0, (r?.count ?? 0) + n);
   if (n > 0 && to > ALL_BLASTS_A_DAY) throw new ConvexError("New businesses have sent all the email blasts they can today. Try again tomorrow.");
   if (r) await ctx.db.patch(r._id, { count: to }); else await ctx.db.insert("rateLimits", { key, count: to, hour: day * 24 });
+  if ((r?.count ?? 0) < ALL_BLASTS_A_DAY * 0.8 && to >= ALL_BLASTS_A_DAY * 0.8) await ctx.scheduler.runAfter(0, internal.siteWatch.jobFailed, { name: "new businesses' email", error: `All new businesses together have sent ${to} of today's ${ALL_BLASTS_A_DAY} blast emails.` });
 }
 const oneAtATime = async (ctx: MutationCtx, biz: Id<"businesses">) => { if (await ctx.db.query("mktBlasts").withIndex("by_status", (q) => q.eq("businessId", biz).eq("status", "sending")).first()) throw new ConvexError("Another email is still going out. Wait until it's done."); };
 /** Stopped or not started again: the people still waiting don't count towards today (a group on its way might). Carrying
@@ -168,7 +171,7 @@ const oneAtATime = async (ctx: MutationCtx, biz: Id<"businesses">) => { if (awai
 async function giveBack(ctx: MutationCtx, x: Blast) {
   const n = x.counts.total - x.counts.sent - x.counts.failed - (x.pending ? GROUP : 0);
   if (x.status !== "sending" || x.day !== today() || n <= 0) return;
-  const limited = await onNewLimits(ctx, x.businessId!), r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", blastKey(x.businessId!, x.day!, limited))).unique();
+  const limited = !!x.limited, r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", blastKey(x.businessId!, x.day!, limited))).unique();
   if (r) await ctx.db.patch(r._id, { count: Math.max(0, r.count - n) });
   if (limited) await allNew(ctx, x.day!, -n);
 }
@@ -203,14 +206,14 @@ export const send = mutation({
     const html = size(blastMail(brand, letterOf(x), { name: "x".repeat(40), stop: stopUrl("x".repeat(32), "x".repeat(32)) }, await picturesFor(ctx, x)).html);
     if (html > MAX_MAIL) throw new ConvexError("That's too long for one email: Gmail cuts off the end. Shorten it, or link to the rest.");
     await oneAtATime(ctx, biz);
-    await takeToday(ctx, biz, n);
+    const limited = await takeToday(ctx, biz, n);
     const now = Date.now(), group = Math.min(GROUP, Math.floor(GROUP_BYTES / html)); // long emails go in smaller groups
     for (const [i, c] of who.entries()) await ctx.db.insert("mktBlastSends", { businessId: biz, blastId: x._id, contactId: c._id, email: c.email, batch: Math.floor(i / group) + 1, state: "queued", at: now });
     // Whoever was still waiting for one this is a copy of gets this one instead, so carrying that on can't reach them too.
     const mine = new Set<string>(who.map((c) => c._id)), taken = new Map<Id<"mktBlasts">, number>();
     for (const s of waiting) if (mine.has(s.contactId)) { await ctx.db.patch(s._id, { state: "skipped", at: now }); taken.set(s.blastId, (taken.get(s.blastId) ?? 0) + 1); }
     for (const [id, k] of taken) { const was = await ctx.db.get(id); if (was) await ctx.db.patch(id, { counts: { ...was.counts, total: was.counts.total - k }, note: was.halted ? was.note : "Stopped. The rest were sent a copy of it instead." }); }
-    await go(ctx, x, 0, { status: "sending", note: undefined, counts: { ...NONE, total: n }, batch: 0, groups: Math.ceil(n / group), once: randomToken(12), brand: JSON.stringify(brand), day: today(), pending: undefined, nextAt: undefined, startedAt: now });
+    await go(ctx, x, 0, { status: "sending", note: undefined, counts: { ...NONE, total: n }, batch: 0, groups: Math.ceil(n / group), once: randomToken(12), brand: JSON.stringify(brand), day: today(), limited: limited || undefined, pending: undefined, nextAt: undefined, startedAt: now });
     await audit(ctx, { kind: "sent", text: `sent the email ${x.subject} to ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`, where: "Marketing › Threads", link: `/marketing/threads/${x._id}` });
     return null;
   },
@@ -240,10 +243,10 @@ export const carryOn = mutation({
     if (no) throw new ConvexError(no);
     await oneAtATime(ctx, biz);
     const left = x.counts.total - x.counts.sent - x.counts.failed, day = today();
-    if (left > 0) await takeToday(ctx, biz, left);
+    const limited = left > 0 ? await takeToday(ctx, biz, left) : !!x.limited;
     // New keys, unless a try is still unanswered: then only its own key can tell whether it arrived.
     const asked = x.pending?.open || x.pending?.lost;
-    await go(ctx, x, Math.max(0, (x.nextAt ?? 0) - Date.now()), { status: "sending", note: undefined, brand: JSON.stringify(brand), day, ...(asked ? {} : { once: randomToken(12) }), ...(x.pending ? { pending: { ...x.pending, tries: 0 } } : {}) });
+    await go(ctx, x, Math.max(0, (x.nextAt ?? 0) - Date.now()), { status: "sending", note: undefined, brand: JSON.stringify(brand), day, limited: limited || undefined, ...(asked ? {} : { once: randomToken(12) }), ...(x.pending ? { pending: { ...x.pending, tries: 0 } } : {}) });
     await audit(ctx, { kind: "sent", text: `carried on sending the email ${x.subject} to the ${left.toLocaleString("en-US")} left`, where: "Marketing › Threads", link: `/marketing/threads/${x._id}` });
     return null;
   },

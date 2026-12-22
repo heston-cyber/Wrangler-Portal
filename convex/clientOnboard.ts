@@ -119,7 +119,7 @@ export const about = mutation({
     const name = plain(a.name, 60);
     if (name.length < 2) throw new ConvexError("Type your name.");
     // Reviews (Phase 7, M3): the same guard as users.setName: nobody else may take the owner's name.
-    if (reservedName(name)) throw new ConvexError("That name is taken.");
+    if (name !== p.name && name !== v.name && reservedName(name)) throw new ConvexError("That name is taken.");
     const phone = plain(a.phone, 30);
     if (phone && !/^[0-9+().\-\s]{7,30}$/.test(phone)) throw new ConvexError("That doesn't look like a phone number.");
     await ctx.db.patch(v.userId, { name });

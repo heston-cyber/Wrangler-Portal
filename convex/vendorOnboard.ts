@@ -108,7 +108,7 @@ export const profile = mutation({
     const name = plain(a.name, 60);
     if (name.length < 2) throw new ConvexError("Add your name.");
     // Reviews (Phase 7, M3): the same guard as users.setName: nobody else may take the owner's name.
-    if (reservedName(name)) throw new ConvexError("That name is taken.");
+    if (name !== x.name && name !== user.name && reservedName(name)) throw new ConvexError("That name is taken.");
     const roles = [...new Set(a.roles.map((r) => plain(r, 40)).filter(Boolean))].slice(0, 12);
     // Reviews (Phase 7, M3): no account, routing, card or tax ID numbers in any of their text (D101's check).
     const bad = accountIn({ Name: name, "Business name": a.businessName, Roles: roles.join(", "), "Based in": a.basedIn, Gear: a.gear, Portfolio: a.portfolio });

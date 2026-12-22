@@ -30,6 +30,11 @@ export const tooMuch = internalQuery({
     return !!biz && (ver.storageBytes ?? 0) > 3 * (ver.fileSize ?? 0) + 1e9 && (await onNewLimits(ctx, biz)) && (await usedOf(ctx, biz)).bytes > VIDEO_BYTES;
   },
 });
+/** Is this upload of a business on the starting limits? (uploads.ts then looks after what a browser left behind.) */
+export const limited = internalQuery({
+  args: { versionId: v.id("versions") },
+  handler: async (ctx, { versionId }) => { const biz = (await ctx.db.get(versionId))?.businessId; return !!biz && await onNewLimits(ctx, biz); },
+});
 const UNKNOWN_LENGTH = 1800; // a render whose length nobody knows yet counts as half an hour
 /** Just before something is sent to be transcribed: is there time left for it, and if so, count it. In one step, so two at
  *  once can't both take the last of it. `seconds`: a voice note's own length, known only once it's done. */

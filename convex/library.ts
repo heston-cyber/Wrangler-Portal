@@ -601,12 +601,13 @@ export const retryCopy = mutation({
 
 export const patchVersion = internalMutation({
   args: { versionId: v.id("versions"), patch: v.any(), only: v.optional(v.string()) }, // only: while it's in this state (what the browser says about its own upload)
-  handler: async (ctx, { versionId, patch, only }) => {
-    if (only && (await ctx.db.get(versionId))?.status !== only) return;
+  handler: async (ctx, { versionId, patch, only }): Promise<boolean> => {
+    if (only && (await ctx.db.get(versionId))?.status !== only) return false;
     const allowed = ["status", "takenOut", "fpsNum", "fpsDen", "width", "height", "lengthSeconds", "mp4Heights", "encodeProgress", "pollCount", "error", "readyAt", "frameCount", "frameCountFrom", "stages", "storageBytes", "storageCheckedAt", "fileUrl", "copyError", "scrubGuid", "scrubStatus", "scrubPolls", "scrubReadyAt", "scrubHeights"];
     const p: Record<string, unknown> = {};
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     await ctx.db.patch(versionId, p);
+    return true;
   },
 });
 

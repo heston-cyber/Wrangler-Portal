@@ -413,6 +413,33 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { bytes: 2000 } });
   });
 
+  test("an upload that fails or is left behind: nothing stays at Bunny and nothing counts; one that did arrive counts by its real size", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films"), old = await business(t, "Old Films"), gone: string[] = [], status: Record<string, number> = { g2: 0, g3: 1 };
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+      const guid = /videos\/(\w+)$/.exec(String(url))?.[1];
+      if (!guid) return new Response("{}", { status: 500 });
+      if (init?.method === "DELETE") { gone.push(guid); return new Response("{}"); }
+      return new Response(JSON.stringify({ guid, status: status[guid] ?? 0, encodeProgress: 0, storageSize: 30e9 }));
+    }));
+    const ids = await t.run(async (ctx) => {
+      await ctx.db.patch(b.biz, { newLimits: true });
+      const make = async (x: typeof b, n: number) => {
+        const videoId = await ctx.db.insert("videos", { businessId: x.biz, projectId: x.project, title: "V", createdAt: 0, updatedAt: 0 });
+        return await ctx.db.insert("versions", { businessId: x.biz, videoId, number: 1, status: "uploading", bunnyGuid: `g${n}`, fileName: "a.mp4", fileSize: 1000, startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
+      };
+      return { failed: await make(b, 1), never: await make(b, 2), arrived: await make(b, 3), older: await make(old, 4) };
+    });
+    const boss = t.withIdentity({ subject: b.bossSub }), used = async () => (await boss.query(api.limits.mine, {})).used.bytes;
+    expect(await used()).toBe(3000);
+    await boss.action(api.uploads.uploadFailed, { versionId: ids.failed, error: "The connection dropped." });
+    await t.withIdentity({ subject: old.bossSub }).action(api.uploads.uploadFailed, { versionId: ids.older, error: "The connection dropped." });
+    expect([gone, await used()]).toEqual([["g1"], 2000]); // an older business's stays as it always did
+    for (const versionId of [ids.failed, ids.never, ids.arrived]) await t.action(internal.uploads.leftBehind, { versionId, asBusiness: b.biz } as never);
+    expect([gone, await used()]).toEqual([["g1", "g2"], 1000]);
+    await t.action(internal.uploads.poll, { versionId: ids.arrived, asBusiness: b.biz } as never);
+    expect(await used()).toBe(30e9);
+  });
+
   test("a transcript that's killed gives its time back when it's tried again; one that worked keeps it", async () => {
     const { t } = await world(), b = await business(t, "Beta Films");
     net();
@@ -454,9 +481,14 @@ describe("names that would look like us", () => {
   test("refused however they're spelled, at setup and in Settings; ordinary ones are fine; ours keeps its own", async () => {
     for (const x of ["Wrangler Portal", "WRANGLER-PRODUCTIONS", "W r a n g l e r p o r t a l", "Wrang1er Producti0ns", "Ｗrangler Portal", "Wránglér Productions", "Hill Creative LLC", "WP", "The WranglerPortal Team"]) expect([x, takenName(x)]).toEqual([x, true]);
     for (const x of ["Wrangler Review", "Wrangler Support", "The Wrangler Billing Team", "VVrangler Portal", "Wranɡler Portaɭ Production", "Wrangler Slgn", "WP Support", "wp billing", "Hi11 Creative", "Hill Creative Films", "Heston Hill", "Hest0n Hi!l's business", "Wrangler",
-      "Heston J. Hill", "Hill, Heston", "The Hill Creative", "Hills Creative", "Wrangler LLC", "Wrangler Inc", "Wrangler Client Portal", "Wrangler Customer Support", "Wrangler Prod", "Ꮃrangler Portal", "Wrangller Portal", "WP Portal", "My Wrangler Portal"]) expect([x, takenName(x)]).toEqual([x, true]);
+      "Heston J. Hill", "Hill, Heston", "The Hill Creative", "Hills Creative", "Wrangler LLC", "Wrangler Inc", "Wrangler Client Portal", "Wrangler Customer Support", "Wrangler Prod", "Ꮃrangler Portal", "Wrangller Portal", "WP Portal", "My Wrangler Portal",
+      "Wrangler Support Center", "Wrangler Billing Department", "Wrangler Security Alerts", "Wrangler Service Desk", "Official Wrangler Productions", "Team Wrangler Productions", "Heston Hill Support", "Hill Creative Billing"]) expect([x, takenName(x)]).toEqual([x, true]);
     for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures", "Uphill Creative", "Wes Wrangler", "Heston Blum",
-      "Cheston Hill", "Heston Hillard", "Hill Creative Arts", "Cat Wrangler Productions", "Wrangler Apparel", "Wrangler Apple Farm", "Wrangler Services LLC", "Wrangler Signs & Graphics", "Wrangler Accounting", "Code Wrangler Apps", "WP Apps"]) expect([x, takenName(x)]).toEqual([x, false]);
+      "Cheston Hill", "Heston Hillard", "Hill Creative Arts", "Cat Wrangler Productions", "Wrangler Apparel", "Wrangler Apple Farm", "Wrangler Services LLC", "Wrangler Signs & Graphics", "Wrangler Accounting", "Code Wrangler Apps", "WP Apps", "HL Creative", "Hi Creative", "WP Video", "Wrangler Video", "Wrangler Service"]) expect([x, takenName(x)]).toEqual([x, false]);
+    // Long made-up names are read as fast as any (a pattern that doubled its work each letter took 39 seconds for one of these).
+    const from = performance.now();
+    for (const x of [`wrangler${"signs".repeat(30)}x`, `wrangler${"㎱".repeat(150)}`, `heston${"s".repeat(150)}`]) takenName(x);
+    expect(performance.now() - from).toBeLessThan(500);
     const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
     for (const a of [{ name: "Wrangler Productions" }, { ownerName: "Wrangler Support" }, { ownerName: "Heston Hill" }, { legalName: "Hill Creative LLC" }, { emailFromName: "WranglerPortal" }]) await expect(boss.mutation(api.business.updateSettings, a)).rejects.toThrow(/too close to ours/);
     await expect(boss.mutation(api.users.setName, { name: "Wrangler Support" })).rejects.toThrow(/taken/); // a person's name, too
