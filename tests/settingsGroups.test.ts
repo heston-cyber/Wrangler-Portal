@@ -22,7 +22,7 @@ describe("settings groups", () => {
     for (const s of SECTIONS) expect(GROUPS.filter((g) => g.key === s.group)).toHaveLength(1);
     const page = readFileSync("src/modules/settings/Integrations.tsx", "utf8");
     const under = SECTIONS.filter((s) => s.under);
-    expect(under.map((s) => s.key).sort()).toEqual(["calendar", "dropbox", "payments", "sheet"]);
+    expect(under.map((s) => s.key).sort()).toEqual(["calendar", "dropbox", "payments", "sheet", "social"]);
     for (const s of under) { expect(s.under).toBe("integrations"); expect(page).toContain(`to: "/settings/${s.key}"`); }
     const settings = readFileSync("src/modules/settings/Settings.tsx", "utf8");
     for (const s of SECTIONS) expect(settings, s.key).toContain(`key === "${s.key}"`); // each opens something

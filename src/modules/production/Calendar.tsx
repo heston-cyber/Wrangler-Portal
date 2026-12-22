@@ -18,15 +18,18 @@ import { linkProps, navigate, useLocation } from "../../lib/router";
 import { returnApp } from "../../lib/desktop";
 import { googleInApp } from "../../lib/inApp";
 import { errText } from "../docs/pages/common";
+import { usePerms } from "../../lib/teamAccess";
+import { PLATFORM_NAMES } from "../../../convex/lib/posts";
+import { spot, toneOf } from "../marketing/calendar/model";
+import type { Row as PostRow } from "../marketing/planner/parts";
 import { ShootDialog } from "../projects/Shoots";
 import {
   addDays, addMonths, clock, dayHead, dayNum, dayShort, daysBetween, firstOfMonth, layoutDay, monthGrid, monthOf, monthTitle, moveNeedsAsk, nowLocal,
   barTitleOn, markOn, onDay, snap15, sortItems, startOfWeek, tiny, toHHMM, toMin, weekTitle, weekday, type Item,
 } from "./calendarModel";
 import { DateInput, TimeInput } from "../../ui/pickers";
-import { usePerms } from "../../lib/teamAccess";
 
-type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
+export type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 // M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
 // time grid (time column, red now-line, today's marker). Keys match the iPhone app's (lib/cal.ts).
 type View = "month" | "week" | "3day" | "2day" | "1day" | "agenda";
@@ -34,7 +37,7 @@ const SPAN: Partial<Record<View, number>> = { week: 7, "3day": 3, "2day": 2, "1d
 const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];
 const isView = (v: unknown): v is View => VIEWS.includes(v as View);
 type Span = { date: string; endDate: string; start?: string; end?: string };
-type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean };
+export type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean; social?: boolean }; // social: Marketing's posts (MK3), off until turned on
 // R2: a project's bar takes its stage's colour (the same tones as the stage chips on Projects).
 const STAGE_TONE: Record<string, string> = { discovery: "gray", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
 const STAGE_NAME = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -56,11 +59,11 @@ function ago(t: number | null | undefined) {
 const at = (t: number) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const spanText = (s: { date: string; endDate: string; start?: string | null; end?: string | null }) =>
   `${dayShort(s.date)}${s.endDate !== s.date ? ` – ${dayShort(s.endDate)}` : ""}${s.start ? ` · ${clock(s.start)}${s.end ? ` – ${clock(s.end)}` : ""}` : ""}`;
-const timeText = (x: Item) => (x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
-const colorVar = (c: Item["color"]) => (typeof c === "string" && c.startsWith("p-") ? `var(--tag-${c.slice(2)}-fg)` : c === "shoot" ? "var(--cal-shoot)" : c === "date" ? "var(--cal-date)" : c === "task" ? "var(--border-heavy)" : `var(--cal-${Number(c) % 8})`);
+const timeText = (x: Item) => (x.kind === "post" ? (x.start ? clock(x.start) : "No time yet") : x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
+export const colorVar = (c: Item["color"]) => (typeof c === "string" && c.startsWith("p-") ? `var(--tag-${c.slice(2)}-fg)` : c === "shoot" ? "var(--cal-shoot)" : c === "date" ? "var(--cal-date)" : c === "task" ? "var(--border-heavy)" : `var(--cal-${Number(c) % 8})`);
 
 /** Everything on the calendar, as one list. */
-function toItems(d: Data, layers: Layers): Item[] {
+export function toItems(d: Data, layers: Layers): Item[] {
   const names = new Map([...d.conn.calendars, ...d.extra.flatMap((a) => a.calendars)].map((c) => [c.id, c] as const)); // C-058: added accounts too
   const out: Item[] = [];
   if (layers.shoots) for (const s of d.shoots) {
@@ -89,6 +92,13 @@ function toItems(d: Data, layers: Layers): Item[] {
   return out.sort(sortItems);
 }
 
+/** MK3: a social post on this calendar, in its status's colour. Marketing › Calendar is where it's moved. */
+function postItem(p: PostRow): Item {
+  const { day, time } = spot(p);
+  return { key: `m:${p._id}`, kind: "post", title: p.title || "Untitled post", date: day!, endDate: day!, start: time, end: time ? toHHMM(toMin(time) + 45) : null, color: `p-${toneOf(p)}`,
+    where: p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", ") || null, source: "Marketing", guests: [], canDrag: false, ref: { postId: p._id } };
+}
+
 // ---------- the page ----------
 
 export default function CalendarPage() {
@@ -109,7 +119,9 @@ export default function CalendarPage() {
     return { from: anchor, to: addDays(anchor, 6) };
   }, [view, anchor]);
   const d = useQuery(api.calendarSync.range, { from, to });
-  const items = useMemo(() => (d ? toItems(d, layers) : []), [d, layers]);
+  const { perms } = usePerms();
+  const social = useQuery(api.posts.range, perms.marketing && layers.social ? { from, to } : "skip"); // MK3: Marketing's posts, for people who may see them
+  const items = useMemo(() => (d ? [...toItems(d, layers), ...(social && layers.social ? social.posts.map(postItem) : [])].sort(sortItems) : []), [d, layers, social]);
   const [open, setOpen] = useState<{ item: Item; rect: DOMRect | null } | null>(null);
   const [form, setForm] = useState<{ edit?: Item; init?: Init; n?: number } | null>(null);
   const duplicate = (init: Init) => setForm({ init, n: Date.now() });
@@ -165,7 +177,7 @@ export default function CalendarPage() {
     </Menu>
   );
   const [manage, setManage] = useState(false);
-  const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
+  const openItem = (item: Item, el: HTMLElement | null) => { if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; } if (item.kind === "post") { navigate(`/marketing/planner/${item.ref.postId}`); return; } if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; } setOpen({ item, rect: el?.getBoundingClientRect() ?? null }); };
   // M1 (C-059): a click on a month day or a time slot opens a new event there; dragging over empty time gives its range.
   const add = (date: string, start?: string, end?: string) => {
     if (!canAdd) { cantAdd(); return; }
@@ -203,7 +215,7 @@ export default function CalendarPage() {
           <div className="cal-cols">
             <aside className="cal-rail">
               <MiniMonth anchor={anchor} today={today} onPick={(x) => setAnchor(x)} onMonth={(x) => setAnchor(x)} />
-              {d && <LayersCard d={d} layers={layers} setLayers={setLayers} />}
+              {d && <LayersCard d={d} layers={layers} setLayers={setLayers} social={perms.marketing} />}
               {d && <SyncCard d={d} />}
             </aside>
             <section className="cal-main" aria-label="Calendar">
@@ -383,7 +395,7 @@ function Chip({ x, day, onOpen, drag, ghost, onPointerDown }: { x: Item; day?: s
     <button type="button" {...holdAttrs(x)} className={`cal-chip${ghost ? " ghosted" : ""}${drag && x.canDrag ? " grab" : ""}${x.kind === "task" ? ` task p-${x.prio ?? "none"}` : ""}`} style={{ "--c": colorVar(x.color) } as React.CSSProperties}
       onClick={(e) => { if (!drag) onOpen(x, e.currentTarget); }} onPointerDown={onPointerDown} title={`${x.title}${x.start ? ` · ${clock(x.start)}` : ""}`}
       onKeyDown={(e) => { if (drag && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(x, e.currentTarget); } }}>
-      {x.kind === "task" ? <><i className="ring" aria-hidden /><span className="tt">{x.title}</span></> : <>{x.kind === "event" && x.start ? `${tiny(x.start)} ` : ""}{x.title}</>}
+      {x.kind === "task" ? <><i className="ring" aria-hidden /><span className="tt">{x.title}</span></> : <>{(x.kind === "event" || x.kind === "post") && x.start ? `${tiny(x.start)} ` : ""}{x.title}</>}
     </button>
   );
 }
@@ -584,9 +596,9 @@ function AgendaRows({ items, onOpen, empty }: { items: Item[]; onOpen: (x: Item,
   if (!items.length) return <p className="secondary cal-empty">{empty ?? "Nothing on."}</p>;
   return <>{items.map((x) => (
     <button key={x.key} type="button" {...holdAttrs(x)} className="cal-arow" onClick={(e) => onOpen(x, e.currentTarget)}>
-      <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : x.kind === "project" ? "folder" : "calendar"} size={20} />
+      <Icon name={x.kind === "shoot" ? "video" : x.kind === "task" ? "flag" : x.kind === "project" ? "folder" : x.kind === "post" ? "send" : "calendar"} size={20} />
       <span className="t"><b>{x.title}</b>
-        <small>{x.kind === "project" ? [x.where, `${dayShort(x.date)} – ${dayShort(x.endDate)}`, (x.marks ?? []).map((m) => m.label).join(", ")].filter(Boolean).join(" · ") : [x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : "Portal"].filter(Boolean).join(" · ")}</small></span>
+        <small>{x.kind === "project" ? [x.where, `${dayShort(x.date)} – ${dayShort(x.endDate)}`, (x.marks ?? []).map((m) => m.label).join(", ")].filter(Boolean).join(" · ") : [x.kind === "date" ? x.ref.label : null, x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!)}` : timeText(x), x.where, x.kind === "event" ? x.source : null, x.kind === "event" ? "Google" : x.kind === "post" ? "Marketing" : "Portal"].filter(Boolean).join(" · ")}</small></span>
       <Icon name="chevron-right" size={16} />
     </button>
   ))}</>;
@@ -645,7 +657,7 @@ function Eye({ on, label, onChange, disabled }: { on: boolean; label: string; on
   return <button type="button" className={`cal-eye${on ? " on" : ""}`} aria-pressed={on} aria-label={`${on ? "Hide" : "Show"} ${label}`} disabled={disabled} onClick={() => onChange(!on)}><Icon name="eye" size={16} /></button>;
 }
 
-function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLayers: (l: Layers) => void }) {
+function LayersCard({ d, layers, setLayers, social }: { d: Data; layers: Layers; setLayers: (l: Layers) => void; social: boolean }) {
   const setShown = useMutation(api.calendarSync.setShown);
   const setExtra = useMutation(api.calendarAccounts.setCalendar);
   const [toast, show] = useToast();
@@ -658,6 +670,7 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
       <div className="cal-layer"><i style={{ background: "var(--cal-date)" }} />Edit dates<Eye on={layers.dates} label="edit dates" onChange={(on) => setLayers({ ...layers, dates: on })} /></div>
       <div className="cal-layer"><i style={{ background: "var(--tag-orange-fg)" }} />Projects<Eye on={layers.projects} label="projects" onChange={(on) => setLayers({ ...layers, projects: on })} /></div>
       <div className="cal-layer"><i className="ring" />Tasks<Eye on={layers.tasks} label="tasks" onChange={(on) => setLayers({ ...layers, tasks: on })} /></div>
+      {social && <div className="cal-layer"><i style={{ background: "var(--tag-blue-fg)" }} />Social posts<Eye on={!!layers.social} label="social posts" onChange={(on) => setLayers({ ...layers, social: on })} /></div>}
       {cals.length > 0 && <>
         <div className="cal-eyebrow">Google Calendar</div>
         {cals.map((c) => (
