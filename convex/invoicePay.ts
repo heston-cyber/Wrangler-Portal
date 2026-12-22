@@ -262,8 +262,8 @@ export const applyChargeEvent = internalMutation({
     const o = object as StripeResult;
     const pi = String(o.payment_intent ?? "");
     if (!pi) return null;
-    // Small tables per business; the payment intent id is only on the invoice's own payments list.
-    const i = (await ctx.db.query("invoices").collect()).find((x) => x.stripe?.accountId === accountId && (x.payments ?? []).some((p) => p.id === pi));
+    // The payment intent id is only on the invoice's own payments list, so look through that Stripe account's invoices.
+    const i = (await ctx.db.query("invoices").withIndex("by_account", (q) => q.eq("stripe.accountId", accountId)).collect()).find((x) => (x.payments ?? []).some((p) => p.id === pi));
     if (!i) return null;
     const now = Date.now();
     const money = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -236,6 +236,19 @@ test("T5c.1 a background job that failed in the last day is found, grouped by fu
   // convex-test keeps no error text on a failed job (real Convex does: state.error), so only the count is checked here.
 });
 
+test("MT2: a job that covers every business tells Site watch itself when it fails for some; it closes a day after the last failure", async () => {
+  vi.useFakeTimers();
+  const w = await setup();
+  await w.t.mutation(internal.siteWatch.jobFailed, { name: "footage.runDue", error: "Failed for 1 of 3 businesses: x" });
+  const job = async () => (await findings(w)).find((f) => f.key === "job:footage.runDue");
+  expect(await job()).toMatchObject({ area: "job", count: 1, status: "found" });
+  await check(w);
+  expect(await job()).toMatchObject({ status: "found" });
+  vi.setSystemTime(Date.now() + 25 * 3_600_000);
+  await check(w);
+  expect(await job()).toMatchObject({ status: "cleared" });
+});
+
 test("the agent's door: shut without SITE_WATCH_KEY, refuses a wrong key, and never records a fix from main", async () => {
   const w = await setup();
   const call = (key: string | null, body: unknown) => w.t.fetch("/site-watch", { method: "POST", headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify(body) });

@@ -9,6 +9,7 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { action } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
@@ -340,14 +341,17 @@ export const poll = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     if (!payoutsKey()) return 0;
-    const ids: Array<Id<"vendorInvoices">> = await ctx.runQuery(internal.vendorPayouts.inFlight, {});
-    for (const id of ids) { try { await ctx.runAction(internal.vendorPayouts.check, { invoiceId: id }); } catch { /* the next round tries again */ } }
-    return ids.length;
+    let n = 0;
+    await eachBusiness(ctx, "vendorPayouts.poll", ctx.asBusiness, async (asBusiness) => {
+      const ids: Array<Id<"vendorInvoices">> = await ctx.runQuery(internal.vendorPayouts.inFlight, { asBusiness });
+      for (const id of ids) { n++; try { await ctx.runAction(internal.vendorPayouts.check, { invoiceId: id }); } catch { /* the next round tries again */ } }
+    });
+    return n;
   },
 });
 export const inFlight = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<Array<Id<"vendorInvoices">>> => {
     const rows = [...await ctx.db.query("vendorInvoices").withIndex("by_status", (q) => q.eq("status", "approved")).collect(), ...await ctx.db.query("vendorInvoices").withIndex("by_status", (q) => q.eq("status", "paid")).collect()];
     return rows.filter(following).map((x) => x._id);
   },

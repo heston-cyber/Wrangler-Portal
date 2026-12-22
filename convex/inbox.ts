@@ -429,7 +429,7 @@ export const onVersionReady = internalMutation({
     const project = await ctx.db.get(vid.projectId);
     const biz = await businessOf(ctx, vid);
     if (!biz) return 0;
-    const shares = (await ctx.db.query("shares").collect()).filter((s) => s.who === "invited" && !shareState(s) && shareCovers(s, vid, project));
+    const shares = (await ctx.db.query("shares").withIndex("by_business", (q) => q.eq("businessId", biz)).collect()).filter((s) => s.who === "invited" && !shareState(s) && shareCovers(s, vid, project));
     let n = 0;
     for (const s of shares) {
       for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) {

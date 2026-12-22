@@ -71,12 +71,12 @@ describe("Create without emailing", () => {
     // Due in two days and made a week ago: an emailed invoice would get its "3 days before" reminder now.
     const soon = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { dueDate: soon, createdAt: Date.now() - 7 * DAY }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
     expect((await w.heston.query(api.invoices.get, { invoiceId: id })).reminders).toMatchObject({ next: null, canSend: false });
     await expect(w.heston.mutation(api.invoiceReminders.sendReminder, { invoiceId: id })).rejects.toThrow(/hasn't been emailed yet/);
     // Control: the same invoice, emailed a week ago, is reminded now.
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { quiet: undefined, sentAt: Date.now() - 7 * DAY }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 });
     // Once emailed (fresh), the "before" reminder waits a day after it went.
     const id2 = await draft(w);
     fakeStripe(); // a fresh stand-in for the second invoice (it keeps one running total)
@@ -104,7 +104,7 @@ describe("Create without emailing", () => {
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { dueDate: new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10) }); });
     expect((await w.heston.query(api.invoices.get, { invoiceId: id })).status).toBe("overdue");
     await w.heston.mutation(api.invoices.emailIt, { invoiceId: id });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
     expect((await w.heston.query(api.invoices.get, { invoiceId: id })).reminders.next).toBeGreaterThanOrEqual(Date.now() + DAY - 60_000);
   });
 

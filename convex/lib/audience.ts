@@ -30,9 +30,10 @@ export async function cutStillThere(
 /** The same for a file handed out by its Dropbox path (third review T-M1): when that file is the original of a cut,
  *  the cut's video decides. A file that isn't a cut (a master, stills, a document) isn't affected here; the move takes
  *  those back (takeBackCuts, takeBackFromOthers). */
-export async function fileStillThere(ctx: QueryCtx | MutationCtx, project: { _id: Id<"projects">; clientId?: Id<"clients"> }, path: string | undefined): Promise<boolean> {
+export async function fileStillThere(ctx: QueryCtx | MutationCtx, project: { _id: Id<"projects">; clientId?: Id<"clients">; businessId?: Id<"businesses"> }, path: string | undefined): Promise<boolean> {
   if (!path) return true;
-  for (const f of await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", path.toLowerCase())).collect()) {
+  // MT2: in the project's own business. Another one's Dropbox may well hold a file at the same path.
+  for (const f of await ctx.db.query("dropFiles").withIndex("by_business_path", (q) => q.eq("businessId", project.businessId).eq("pathLower", path.toLowerCase())).collect()) {
     if (f.versionId && !(await cutStillThere(ctx, project, f.versionId))) return false;
   }
   return true;

@@ -1,13 +1,14 @@
 // Client accounts (client side C1, Oct 23). Owner only: invite an email, see and revoke invites. An invited email
 // can then make an account on the sign-in page; everyone else is refused by auth.ts. Shares (C2) call invite too.
 import { INVITE_MS, inviteFor } from "./lib/invites";
-import { type MutationCtx, query as rawQuery } from "./_generated/server";
+import { type MutationCtx, type QueryCtx, query as rawQuery } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { mutation, query } from "./lib/functions";
 import { clampRounds } from "./lib/rounds";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
+import { belonging, grouped, recalling } from "./lib/together";
 import { isPlatformAdmin } from "./lib/owners";
 import { prefsByEmail } from "./emails";
 import { businessInScope, ensureMembership } from "./lib/business";
@@ -126,8 +127,10 @@ export const account = query({
 
 type Access = { state: "none" } | { state: "invited"; at: number } | { state: "active"; since: number; lastSignInAt: number | null };
 
-export async function accessOf(ctx: { db: MutationCtx["db"] } | { db: import("./_generated/server").QueryCtx["db"] }, email: string): Promise<Access> {
-  const inv = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt);
+export async function accessOf(ctx: Pick<QueryCtx, "db">, email: string): Promise<Access> {
+  return await accessBy(ctx, (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.revokedAt));
+}
+async function accessBy(ctx: Pick<QueryCtx, "db">, inv: Doc<"invites"> | undefined): Promise<Access> {
   if (!inv) return { state: "none" };
   // Review (Oct 29): only this invite's own account; never another business's user found by email.
   const user = inv.userId ? await ctx.db.get(inv.userId) : null;
@@ -343,33 +346,35 @@ export const setBilling = mutation({
 
 /** "{n} to sign · {n} to review": documents waiting on one of their people's signature, and cuts (each video's
  *  latest ready version) that nobody outside the business has watched yet. */
-async function waitingOn(ctx: { db: import("./_generated/server").QueryCtx["db"] }, clientId: import("./_generated/dataModel").Id<"clients">, emails: string[], projectIds: import("./_generated/dataModel").Id<"projects">[]) {
-  let toSign = 0;
-  const seenDocs = new Set<string>();
-  for (const e of emails) {
-    for (const s of await ctx.db.query("wsSignings").withIndex("by_email", (q) => q.eq("email", e)).collect()) {
-      if (s.status !== "sent" || seenDocs.has(s.documentId)) continue;
-      const d = await ctx.db.get(s.documentId);
-      if (d && d.status === "sent" && d.sentVersion === s.versionNumber && !(d.expiresAt && d.expiresAt < Date.now())) { seenDocs.add(s.documentId); toSign++; }
-    }
-  }
-  let toReview = 0;
-  // Review (Oct 29): only cuts a live share actually shows this client.
+async function waitingFor(ctx: Pick<QueryCtx, "db">, rows: { people: number; projects: number }) {
   const now = Date.now();
-  const pset = new Set(projectIds.map(String));
-  const live = (await ctx.db.query("shares").collect()).filter((s) => !s.offAt && !(s.expiresAt && s.expiresAt < now)
-    && ((s.kind === "client" && s.clientId === clientId) || (s.kind === "project" && !!s.projectId && pset.has(s.projectId)) || s.kind === "video"));
-  const shown = (vid: { _id: Id<"videos">; projectId: Id<"projects"> }) => live.some((s) => s.kind === "client" || (s.kind === "project" ? s.projectId === vid.projectId : s.videoId === vid._id));
-  for (const pid of projectIds) {
-    for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", pid)).collect()) {
-      if (!shown(vid)) continue;
-      const latest = (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).filter((x) => x.status === "ready").sort((a, b) => b.number - a.number)[0];
-      if (!latest) continue;
-      const watched = (await ctx.db.query("views").withIndex("by_version", (q) => q.eq("versionId", latest._id)).collect()).some((x) => x.kind !== "owner");
-      if (!watched) toReview++;
-    }
+  const signingsOf = await belonging(ctx, "wsSignings", "by_email", "email", rows.people, { index: "by_status", field: "status", is: "sent" });
+  const videosOf = await belonging(ctx, "videos", "by_project", "projectId", rows.projects);
+  const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", rows.projects);
+  const doc = (await recalling(ctx, [], 0)).db;
+  // Review (Oct 29): only cuts a live share actually shows this client.
+  const live = { client: new Set<string>(), project: new Set<string>(), video: new Set<string>() };
+  for (const s of await ctx.db.query("shares").collect()) {
+    if (s.offAt || (s.expiresAt && s.expiresAt < now)) continue;
+    const of = s.kind === "client" ? s.clientId : s.kind === "project" ? s.projectId : s.videoId;
+    if (of) live[s.kind].add(of);
   }
-  return { toSign, toReview };
+  return async (clientId: Id<"clients">, emails: string[], projectIds: Id<"projects">[]) => {
+    const seenDocs = new Set<string>();
+    for (const e of emails) for (const s of await signingsOf(e)) {
+      if (s.status !== "sent" || seenDocs.has(s.documentId)) continue;
+      const d = await doc.get(s.documentId);
+      if (d && d.status === "sent" && d.sentVersion === s.versionNumber && !(d.expiresAt && d.expiresAt < now)) seenDocs.add(s.documentId);
+    }
+    let toReview = 0;
+    for (const pid of projectIds) for (const vid of await videosOf(pid)) {
+      if (!live.client.has(clientId) && !live.project.has(vid.projectId) && !live.video.has(vid._id)) continue;
+      const latest = (await versionsOf(vid._id)).filter((x) => x.status === "ready").sort((a, b) => b.number - a.number)[0];
+      if (!latest) continue;
+      if (!(await ctx.db.query("views").withIndex("by_version", (q) => q.eq("versionId", latest._id)).filter((q) => q.neq(q.field("kind"), "owner")).first())) toReview++;
+    }
+    return { toSign: seenDocs.size, toReview };
+  };
 }
 
 /**
@@ -383,10 +388,10 @@ export const menu = query({
     const me = await requireAll(ctx, "clients"); // refuses an Editor, so a team member here sees every project their Projects switch opens
     // D248: a project marked done leaves the menu (it's still under Done in Manager › Projects).
     const seeProjects = !me.team || me.team.perms.projects;
-    const projects = seeProjects ? await ctx.db.query("projects").collect() : [];
+    const open = grouped((seeProjects ? await ctx.db.query("projects").collect() : []).filter((p) => !p.doneAt), (p) => p.clientId);
     return (await Promise.all((await ctx.db.query("clients").collect()).map(async (c) => ({
       _id: c._id, name: c.name, picture: await clientPicture(ctx, c), // Dec 17: their logo in place of the initials
-      projects: projects.filter((p) => p.clientId === c._id && !p.doneAt).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
+      projects: (open.get(c._id) ?? []).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt)).map((p) => ({ _id: p._id, label: projectLabel(p) })),
     })))).sort((a, b) => a.name.localeCompare(b.name));
   },
 });
@@ -399,13 +404,22 @@ export const directory = query({
     const clients = await ctx.db.query("clients").collect();
     const people = (await ctx.db.query("clientPeople").collect()).filter((p) => !p.removedAt);
     const projects = await ctx.db.query("projects").collect();
+    // MT2: each table once for the whole list, then shared out by client.
+    const peopleOf = new Map<string, string[]>(), projectsOf = new Map<string, Id<"projects">[]>();
+    for (const p of people) peopleOf.set(p.clientId, [...(peopleOf.get(p.clientId) ?? []), p.email]);
+    for (const p of projects) if (p.clientId) projectsOf.set(p.clientId, [...(projectsOf.get(p.clientId) ?? []), p._id]);
+    const invitesOf = await belonging(ctx, "invites", "by_email", "email", people.length);
+    const waiting = await waitingFor(ctx, { people: people.length, projects: projects.length });
     const out = [];
     for (const c of clients) {
-      const mine = people.filter((p) => p.clientId === c._id);
+      const mine = peopleOf.get(c._id) ?? [], theirs = projectsOf.get(c._id) ?? [];
       let active = 0;
-      for (const p of mine) if ((await accessOf(ctx, p.email)).state === "active") active++;
-      const w = await waitingOn(ctx, c._id, mine.map((p) => p.email), projects.filter((p) => p.clientId === c._id).map((p) => p._id));
-      out.push({ _id: c._id, name: c.name, picture: await clientPicture(ctx, c), people: mine.length, active, projects: projects.filter((p) => p.clientId === c._id).length, fromProjects: !!c.fromProjects, toSign: w.toSign, toReview: w.toReview });
+      for (const e of mine) {
+        const inv = (await invitesOf(e)).find((i) => !i.revokedAt);
+        if (inv?.acceptedAt || (await accessBy(ctx, inv)).state === "active") active++; // MT2: accepted says it already, without reading the login
+      }
+      const w = await waiting(c._id, mine, theirs);
+      out.push({ _id: c._id, name: c.name, picture: await clientPicture(ctx, c), people: mine.length, active, projects: theirs.length, fromProjects: !!c.fromProjects, toSign: w.toSign, toReview: w.toReview });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   },

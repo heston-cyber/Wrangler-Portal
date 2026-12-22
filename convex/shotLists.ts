@@ -12,6 +12,7 @@ import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
+import { belonging } from "./lib/together";
 import { label } from "./lib/bookingRows";
 import { MAX_PASTE, MAX_SETUPS, MAX_SHOTS, NOTE_MAX, TEXT_MAX, initialsOf, isTime, nextCode, parsePaste, progress, serverTime, shotBlocks, tickLands, tidy } from "./lib/shotList";
 
@@ -26,7 +27,10 @@ const shotsOf = async (ctx: Ctx, listId: Id<"shotLists">) => ctx.db.query("shots
 /** The project's scheduled shoots in date order, numbered Day 1, Day 2 … */
 export async function shootDays(ctx: Ctx, projectId: Id<"projects"> | undefined) {
   if (!projectId) return [];
-  const shoots = (await ctx.db.query("shoots").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()).filter((s) => s.status === "scheduled");
+  return daysIn(await ctx.db.query("shoots").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect());
+}
+function daysIn(all: Doc<"shoots">[]) {
+  const shoots = all.filter((s) => s.status === "scheduled");
   return shoots.sort((a, b) => a.date.localeCompare(b.date) || a.call.localeCompare(b.call)).map((s, i) => ({ s, day: i + 1 }));
 }
 
@@ -104,9 +108,11 @@ export const newOptions = query({
   handler: async (ctx) => {
     await requireAll(ctx, "shoots");
     const lists = await ctx.db.query("shotLists").collect();
+    const projects = await ctx.db.query("projects").collect();
+    const shootsOf = await belonging(ctx, "shoots", "by_project", "projectId", projects.length); // MT2
     const out = [];
-    for (const p of (await ctx.db.query("projects").collect()).sort((a, b) => b.createdAt - a.createdAt)) {
-      const days = await shootDays(ctx, p._id);
+    for (const p of projects.sort((a, b) => b.createdAt - a.createdAt)) {
+      const days = daysIn(await shootsOf(p._id));
       out.push({ _id: p._id, label: label(p), client: p.client ?? null, days: days.map((d) => ({ _id: d.s._id, day: d.day, date: d.s.date, taken: lists.some((l) => l.shootId === d.s._id) })) });
     }
     return out;

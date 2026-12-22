@@ -21,7 +21,7 @@ import { SITE } from "./lib/site";
 import { label } from "./lib/bookingRows";
 import { clientPicture } from "./lib/profiles";
 import { businessOf, postToInbox } from "./lib/inbox";
-import { myProjects, portalPeople } from "./projects";
+import { myProjects, portalPeople, portalPeopleOf } from "./projects";
 import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { messageMail, ownerMessageMail } from "./lib/mails";
@@ -405,8 +405,10 @@ export const startOptions = query({
   handler: async (ctx) => {
     await requireAll(ctx, "clients");
     const projects = [];
-    for (const p of await ctx.db.query("projects").order("desc").take(200)) {
-      const people = await portalPeople(ctx, p);
+    const recent = await ctx.db.query("projects").order("desc").take(200);
+    const peopleOf = recent[0]?.businessId ? await portalPeopleOf(ctx, recent[0].businessId) : async () => [];
+    for (const p of recent) {
+      const people = await peopleOf(p);
       if (!people.length) continue;
       projects.push({ _id: p._id, title: label(p), people: people.length });
     }
