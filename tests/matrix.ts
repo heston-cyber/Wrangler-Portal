@@ -384,7 +384,6 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "bell.feed": {}, "bell.unread": {}, "bell.markRead": { itemId: ids.bellItemId }, "bell.markAllRead": {}, "bell.prefs": {}, "bell.setPref": { kind: "notes", bell: false },
     "bell.phoneAllOff": {}, "bell.subscribe": { endpoint: "https://push.example/matrixmatrix", p256dh: "p", auth: "a", label: "Test" }, "bell.unsubscribe": { endpoint: "https://push.example/matrixmatrix" },
     "bell.pushKey": {}, "push.ensureKey": {}, "bell.here": { endpoint: "https://push.example/matrixmatrix" },
-    "work.todoistProjects": { token: "nope" }, "work.todoistImport": { token: "nope", picks: [] }, // made with tokenAction (security review, Dec 22: these two were never called)
     // Phase 5e step 2: Security (one's own account)
     "security.state": {}, "security.changePassword": { current: "x", next: "yyyyyyyyyyyy" }, "security.signInLocked": { email: "x@example.com" },
     "security.startEmailChange": { newEmail: "brand.new@example.com", current: "x" }, "security.confirmEmailChange": { code: "000000" }, "security.cancelEmailChange": {},
