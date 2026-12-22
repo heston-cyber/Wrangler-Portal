@@ -5,6 +5,8 @@ import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { fallbackName } from "./access";
+import { placesOf } from "./place";
 import { familyOf, sessionDead } from "./sessionLock";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -22,8 +24,10 @@ export async function stepLogin(ctx: Ctx): Promise<{ userId: Id<"users">; email:
   const here = await getAuthSessionId(ctx), userId = await getAuthUserId(ctx);
   if (!here || !userId) throw new ConvexError("Sign in first.");
   const u = await ctx.db.get(userId), email = (u?.email ?? "").toLowerCase();
-  if (!u || !email || !u.role || u.role === "guest" || (await sessionDead(ctx))) throw new ConvexError("Not allowed.");
-  return { userId, email, name: (u.name as string | undefined) || email, root: (await familyOf(ctx, here)).root };
+  if (!u || !email || u.role === "guest" || (await sessionDead(ctx))) throw new ConvexError("Not allowed.");
+  // Logins from before they had a role are who their memberships say; one with neither has nothing in WP to protect.
+  if (!u.role && !(await placesOf(ctx, email)).length) throw new ConvexError("Not allowed.");
+  return { userId, email, name: (u.name as string | undefined) || fallbackName(email), root: (await familyOf(ctx, here)).root };
 }
 export const stepRow = async (ctx: Ctx, me: { userId: Id<"users">; root: Id<"authSessions"> }) => {
   const r = await ctx.db.query("secondSteps").withIndex("by_session", (q) => q.eq("sessionId", me.root)).unique();

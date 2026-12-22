@@ -2,6 +2,7 @@
 // the way WebAuthn's own does. What a bank connection asks of it is budgetBank.test.ts's (TB.8).
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
+import { lockForRelease } from "../convex/handBack";
 import { PROOF, requireSecondStep } from "../convex/lib/secondStep";
 import { world } from "./payHarness";
 
@@ -190,6 +191,21 @@ describe("a second step", () => {
     });
     await expect(need(w.heston)).rejects.toThrow(/Not allowed/);
     await expect(state(w.heston)).rejects.toThrow(/Not allowed/);
+  });
+
+  test("an owner's login from before logins had a role can pass one too; handing the phone over drops a pass", async () => {
+    const w = await world(), d = await device();
+    await w.t.run(async (ctx) => { for (const u of await ctx.db.query("users").collect()) if (u.role === "owner") await ctx.db.patch(u._id, { role: undefined }); });
+    await enter(w.heston, await code(w, w.heston)); await add(w.heston, d);
+    expect((await state(w.heston)).until).toBe(Date.now() + 10 * 60_000);
+    await w.heston.mutation(api.handBack.setPin, { pin: "2580" });
+    const { userId, releaseId } = await w.t.run(async (ctx) => {
+      const buildId = await ctx.db.insert("wsBuilds", { businessId: w.A, title: "R", blocks: [], fields: {}, style: {}, signers: [], createdAt: 0, updatedAt: 0 } as never);
+      return { userId: (await ctx.db.query("secondSteps").first())!.userId, releaseId: await ctx.db.insert("releases", { businessId: w.A, kind: "talent", name: "R", email: "r@x.example", shotIds: [], buildId, createdAt: 0, updatedAt: 0 }) };
+    });
+    await w.heston.run((ctx) => lockForRelease(ctx as never, userId, releaseId));
+    expect(await w.heston.mutation(api.handBack.unlockWithPin, { pin: "2580" })).toEqual({ ok: true });
+    expect(await state(w.heston)).toMatchObject({ passed: false, until: null, passkey: true });
   });
 
   test("rows go a day after their last use", async () => {

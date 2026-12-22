@@ -75,6 +75,8 @@ export async function lockForRelease(ctx: MutationCtx, userId: Id<"users">, rele
   const r = await rowOf(ctx, userId);
   if (!(await pinUsable(r))) throw new ConvexError("Set your hand-back PIN first.");
   for (const old of await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(old._id);
+  // Dec 22: a second step passed on this sign-in doesn't wait behind the PIN.
+  for (const s of await ctx.db.query("secondSteps").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(s._id);
   await ctx.db.insert("sessionLocks", { sessionId, userId, releaseId, tries: 0, at: Date.now() });
 }
 

@@ -24,7 +24,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf } from "./lib/access";
 import { audit } from "./lib/audit";
 import { BANK_AGREE } from "./lib/bankAgree";
-import { requireSecondStep } from "./lib/secondStep";
+import { requireSecondStep, stepLogin } from "./lib/secondStep";
 import { businessInScope } from "./lib/business";
 import { eachBusiness } from "./lib/eachBusiness";
 import { SITE } from "./lib/site";
@@ -60,7 +60,7 @@ export const banks = query({
     const names = new Map((await ctx.db.query("moneyAccounts").collect()).map((a) => [a._id as string, a]));
     const free = openAccounts([...names.values()], all);
     return {
-      ready: plaidReady(), test: plaidEnv() === "sandbox", owner, agreed: owner && !!(await ctx.db.query("moneySettings").first())?.bankAgreed?.some((x) => x.version === BANK_AGREE.version), left: plaidReady() && owner ? await leftFor(ctx, live) : 0, // links still open aren't counted here: begin says so
+      ready: plaidReady(), test: plaidEnv() === "sandbox", owner, agreed: owner && !!saidYes(await ctx.db.query("moneySettings").first(), me.userId), left: plaidReady() && owner ? await leftFor(ctx, live) : 0, // links still open aren't counted here: begin says so
       banks: live.sort((a, b) => a.createdAt - b.createdAt).map((b) => ({
         _id: b._id, name: b.name, test: b.env === "sandbox", status: b.status as "ok" | "login" | "gone", busy: !!b.run && Date.now() - (b.runAt ?? 0) < BUSY, history: !!b.history,
         lastSyncedAt: b.lastSyncedAt ?? null, lastError: b.lastError ?? null, foreign: b.foreign ?? 0, waiting: owner ? (b.waiting ?? []).map((a) => ({ id: a.id, name: a.name, last4: a.last4 ?? null, fits: [...free].sort((x, y) => +couldBe(y, a) - +couldBe(x, a)) })) : [], ask: !!b.waiting?.length, by: b.createdBy, connectedAt: b.connectedAt ?? b.createdAt,
@@ -154,14 +154,17 @@ export const begin = internalMutation({
     return { id: await ctx.db.insert("moneyBanks", { env: plaidEnv(), status: "linking", name: "Your bank", accounts: [], tz: a.tz, createdBy: a.by, createdAt: Date.now() }), sealed: null };
   },
 });
-/** Keeps their yes. A new bank asks every time; signing in to one again only when the wording has changed since. */
+/** This person's own yes to the wording as it is now. */
+const saidYes = (s: Doc<"moneySettings"> | null, userId: Id<"users">) => (s?.bankAgreed ?? []).filter((x) => x.userId === userId && x.version === BANK_AGREE.version).at(-1);
+/** Keeps their yes. A new bank asks every time; signing in to one again only when this owner hasn't agreed to this wording. */
 async function agreed(ctx: MutationCtx, a: { by: string; agree?: string }, always: boolean) {
-  const s = await ctx.db.query("moneySettings").first(), had = s?.bankAgreed ?? [];
+  const s = await ctx.db.query("moneySettings").first(), me = await stepLogin(ctx), last = saidYes(s, me.userId);
   if (a.agree !== BANK_AGREE.version) {
-    if (!always && had.some((x) => x.version === BANK_AGREE.version)) return;
+    if (!always && last) return;
     throw new ConvexError(a.agree ? "The wording has changed. Reload this page, then read it again." : "Tick that you agree first.");
   }
-  const bankAgreed = [...had, { at: Date.now(), by: a.by, version: a.agree }].slice(-100);
+  if (last && Date.now() - last.at < 3600_000) return; // another try at the same thing
+  const bankAgreed = [...(s?.bankAgreed ?? []), { at: Date.now(), by: a.by, email: me.email, userId: me.userId, version: a.agree }];
   if (s) await ctx.db.patch(s._id, { bankAgreed }); else await ctx.db.insert("moneySettings", { bankAgreed });
   await audit(ctx, { kind: "settings", text: `agreed that WP gets and keeps their bank's data through Plaid (wording of ${BANK_AGREE.version})`, where: "Budget › Set up", link: "/budget/setup" });
 }
