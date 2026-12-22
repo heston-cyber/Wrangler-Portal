@@ -103,3 +103,11 @@
 .mk-edit .dy { display: inline-flex; align-items: center; gap: 6px; font: 400 13px/28px var(--font-body); color: var(--text-faint); } .mk-edit .dy input { width: 52px; height: 28px; padding: 0 6px; border: 1px solid var(--border-hairline); border-radius: 6px; background: var(--surface-card); color: var(--text-primary); font: inherit; text-align: right; }
 @media (max-width: 899px) { .mk-steps li { flex-wrap: wrap; gap: 0 12px; padding: 8px 0; } .mk-steps li > :first-child { flex: 1 0 calc(100% - 56px); max-width: calc(100% - 44px); } .mk-steps li > .nt-tool { order: 2; } .mk-steps .by { order: 3; flex: 1 0 100%; max-width: none; padding-left: 30px; text-align: left; } .mk-steps .by:empty { display: none; }
   .mk-edit li { grid-template-columns: 20px minmax(0, 1fr) auto; } .mk-edit .dy { grid-column: 2; grid-row: 2; } .mk-edit .wd input { font-size: 16px; } .mk-edit textarea { font-size: 16px; line-height: 22px; } .mk-prog i { width: 40px; } }
+
+/* The phone check (Dec 22). Choices never run past the dialog; a menu's arrow is its full size (styles.css's 5px is for its
+   old drawn arrow); titles stay titles on a phone (styles.css makes every box 16px there); small X's take a finger. */
+.mk-dlg, .mk-choices { grid-template-columns: minmax(0, 1fr); }
+.mk-page select.input, .mk-dlg select.input { background-size: 16px 16px; }
+@media (max-width: 899px) { .mk-page .nt-title { font-size: 24px !important; line-height: 32px; } .mk-mail iframe { height: 42vh; }
+  .mk-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; } .mk-choice .sb { grid-area: 2 / 1; max-width: none; } .mk-choice .wp-icon { grid-area: 1 / 2 / 3; } }
+@media (hover: none) { .mk-tag button { position: relative; } .mk-tag button::after, .mk-pics .x::after, .mk-swatch .x::after { content: ""; position: absolute; inset: -9px; } }
