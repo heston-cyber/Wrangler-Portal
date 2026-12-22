@@ -23,6 +23,7 @@ import { deliverOnce } from "./invoiceReminders";
 import { isPlatformAdmin } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
+import { saysNo } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
@@ -122,7 +123,7 @@ export const changePassword = action({
     if (next.length < 10) return { error: "short" };
     if (next === current) return { error: "same" };
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
     const sessionId = await getAuthSessionId(ctx);
     // Fable re-check L2: changed in a page the app opened, that page and the app stay signed in; every other device ends,
@@ -134,7 +135,9 @@ export const changePassword = action({
     await ctx.runMutation(internal.security.passwordChanged, { userId: me.userId, at });
     if (me.kind === "owner" || me.kind === "team") await ctx.runMutation(internal.auditLog.log, { kind: "signin", text: "changed their password", where: "Settings › Security" });
     const brand = await ctx.runQuery(internal.security.brand, {});
-    await deliverOnce(ctx, `password-changed:${me.userId}:${at}`, "password_changed", me.email, passwordChangedMail(brand, { name: me.name, when: when(at), resetLink: `${SITE()}/?reset=${encodeURIComponent(me.email)}` }), brand.replyTo, null);
+    // The password is changed by now: an email that couldn't go out (a failed send is counted in Site watch) isn't the page's error.
+    try { await deliverOnce(ctx, `password-changed:${me.userId}:${at}`, "password_changed", me.email, passwordChangedMail(brand, { name: me.name, when: when(at), resetLink: `${SITE()}/?reset=${encodeURIComponent(me.email)}` }), brand.replyTo, null); }
+    catch (e) { console.error("password changed email", String((e as Error).message).slice(0, 160)); }
     return { ok: true };
   },
 });
@@ -181,7 +184,7 @@ export const startEmailChange = action({
   handler: async (ctx, { newEmail, current }): Promise<{ ok: true; until: number } | { error: "wrong" | "locked" }> => {
     const me: { email: string } = await ctx.runQuery(internal.security.who, {});
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { return { error: /TooManyFailedAttempts/.test(String((e as Error).message)) ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     return ctx.runMutation(internal.security.startEmailChangeCore, { newEmail });
   },
 });
@@ -229,9 +232,9 @@ async function emailTaken(ctx: Ctx, e: string) {
 }
 
 /** Change email, step 2: the code. Five wrong codes and the change is cancelled. On the right one the login moves (D158).
- *  rawMutation, like accountDeletion.deleteMine: the jobs it starts are trusted code that reaches every business the login
- *  is in (MT1 re-review: scheduled through the guard, a vendor's ran for no business and moved nothing, which left their
- *  records under the old address). It only ever acts on the caller's own login, found from their sign-in. */
+ *  rawMutation, like accountDeletion.deleteMine: it moves the person's records in every business they're in, which the
+ *  guard would keep to one (MT1 re-review: a vendor's stayed under the old address, open to whoever held it).
+ *  It only ever acts on the caller's own login, found from their sign-in. */
 export const confirmEmailChange = rawMutation({
   args: { code: v.string() },
   handler: async (ctx, { code }): Promise<{ ok: true; email: string } | { error: "expired" | "wrong" | "tooMany" | "taken" }> => {
@@ -249,7 +252,7 @@ export const confirmEmailChange = rawMutation({
     if (await emailTaken(ctx, next)) return { error: "taken" };
     // The login: the user, its password account (the account id is the email) and its memberships, all in this transaction.
     // Dec 17: the old address is remembered with when it stopped being theirs, so deleting the account later finds rows
-    // still under it (moveContacts below runs as its own job) and only those made while it was theirs.
+    // still under it, and only those made while it was theirs.
     const had = (await ctx.db.get(me.userId))?.pastEmails ?? [];
     const pastEmails = [...had, { email: old, from: had.reduce((m, p) => Math.max(m, p.until), 0), until: now }].slice(-10);
     await ctx.db.patch(me.userId, { email: next, pastEmails });
@@ -265,7 +268,7 @@ export const confirmEmailChange = rawMutation({
       for (const d of await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sess._id)).collect()) await ctx.db.delete(d._id);
     }
     // The person's rows in each business (trusted code: every business, not only the caller's), and email 50 to the old address.
-    await ctx.scheduler.runAfter(0, internal.security.moveContacts, { old, next });
+    await moveContacts(ctx, old, next);
     if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
     await ctx.scheduler.runAfter(0, internal.security.changedMail, { userId: me.userId, old, next, at: now });
     return { ok: true, email: next };
@@ -285,23 +288,13 @@ export const cancelEmailChange = mutation({
 /**
  * D158: the person's contact rows follow the new email in every business: client people, vendor records, share invites,
  * portal and team invites, and their email switches. Signed documents, audit trails, invoices and sent emails keep the
- * address they were made with.
+ * address they were made with. Part of confirmEmailChange's own transaction (MT1 re-review): as a job of its own, one that
+ * failed, or a second change made before it ran, left the rows under an address the person no longer had.
  */
-export const moveContacts = internalMutation({
-  args: { old: v.string(), next: v.string() },
-  handler: async (ctx, { old, next }) => {
-    // Dec 17 (Delete my account review M1): the login deleted itself before this ran; nothing follows it.
-    if (!(await ctx.db.query("users").withIndex("email", (q) => q.eq("email", next)).first())) return 0;
-    let moved = 0;
-    for (const r of await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    for (const r of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    for (const r of await ctx.db.query("shareMembers").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    for (const r of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    for (const r of await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    for (const r of await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", old)).collect()) { await ctx.db.patch(r._id, { email: next }); moved++; }
-    return moved;
-  },
-});
+async function moveContacts(ctx: MutationCtx, old: string, next: string) {
+  for (const t of ["clientPeople", "vendors", "shareMembers", "invites", "teamInvites", "emailPrefs"] as const)
+    for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(r._id, { email: next });
+}
 
 /** Email 47's code to the new address. The code is made here and lives only in this run and the email (Nov 18): the job's
  *  arguments, the job history and the database never hold it, only its hash. */

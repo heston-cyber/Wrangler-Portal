@@ -195,7 +195,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   for (const r of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   const shares: Array<Id<"shares">> = [];
   for (const x of f.emails) {
-    if (x.held) continue; // moveContacts may have carried the other login's own invites and records onto it
+    if (x.held) continue; // an email change (security.ts moveContacts) may have carried the other login's own invites and records onto it
     const e = x.e;
     // Invites and records are made before the login exists (the invite itself), so they count from the start.
     for (const t of ["invites", "teamInvites", "shareMembers", "canvasPeople"] as const)

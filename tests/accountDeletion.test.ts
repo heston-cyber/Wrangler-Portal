@@ -363,13 +363,14 @@ describe("Delete my account", () => {
     expect(after.ms).toHaveLength(1);
   });
 
-  test("AD-T15 an email change still moving contacts, then delete: the old address's rows go too, and nothing lets them back (review M1, L1)", async () => {
+  test("AD-T15 rows still under an address the login had before, then delete: they go too, and nothing lets them back (review M1, L1)", async () => {
     const w = await world();
     stub();
     const t = await w.t.run(async (ctx) => {
       const t = await thread(ctx as never, w.A, w.p);
       await ctx.db.insert("messages", { businessId: w.A, threadId: t, side: "client", name: "Maya Brooks", email: "maya@harbor.example", text: "Before the change", files: [], createdAt: 2 });
-      // confirmEmailChange: the login and memberships move at once; moveContacts (the invite etc.) hasn't run yet.
+      // A change made while the contact rows moved in a job of their own (before Dec 22): the login and memberships moved,
+      // the invite etc. stayed.
       vi.advanceTimersByTime(1000);
       const maya = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "maya@harbor.example")).first())!;
       await ctx.db.patch(maya._id, { email: "maya@new.example", pastEmails: [{ email: "maya@harbor.example", until: Date.now() }] });
@@ -378,7 +379,6 @@ describe("Delete my account", () => {
     });
     await del(w.maya);
     await settle(w);
-    expect(await w.t.mutation(internal.security.moveContacts, { old: "maya@harbor.example", next: "maya@new.example" })).toBe(0);
     const after = await w.t.run(async (ctx) => ({
       invites: [...await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "maya@harbor.example")).collect(), ...await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", "maya@new.example")).collect()],
       msg: (await ctx.db.query("messages").withIndex("by_thread", (q) => q.eq("threadId", t)).collect())[0],

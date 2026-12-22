@@ -11,6 +11,7 @@ import { world } from "./payHarness";
 import { todayCentral } from "../convex/lib/bookings";
 import { dateEventId, fromGoogle, newEventId, toGoogle } from "../convex/lib/gcal";
 import { eventId as shootEventId } from "../convex/calendar";
+import { APPLY } from "../convex/calendarSync";
 import { moveNeedsAsk, snap15 } from "../src/modules/production/calendarModel";
 
 const api = anyApi;
@@ -771,6 +772,22 @@ describe("T5b.4 review fixes", () => {
     expect(bRows.map((r) => [r.kind, r.title, r.readOnly])).toEqual([["google", "Cut 2 due · Launch", true]]);
     const bEvent = (await range(w, w.boss)).events[0];
     await expect(w.boss.mutation(api.calendarSync.remove, { eventId: bEvent._id })).rejects.toThrow(/can't change this event/);
+  });
+
+  // Dec 22: Convex stops a step after a second of work; one page of Google's (250 events) ran out of time on the live site.
+  test("CS-250 a page of 250 events is written in small steps, every event arrives, and the next read starts after them", async () => {
+    const w = await world();
+    fakeGoogle();
+    await connect(w);
+    await pull(w);
+    await w.t.run(async (ctx) => { const c = (await ctx.db.query("calendars").first())!; await ctx.db.patch(c._id, { list: c.list!.map((x) => ({ ...x, syncToken: undefined, page: undefined })) }); });
+    const items = Array.from({ length: 250 }, (_, i) => ({ id: `big${i}`, status: "confirmed", summary: `Big ${i}`, updated: new Date().toISOString(), start: { date: day(1) }, end: { date: day(2) } }));
+    intercept((url) => (/\/events\?/.test(url) ? new Response(JSON.stringify(url.includes(encodeURIComponent(PICKED)) ? { items, nextSyncToken: "after-big" } : { items: [], nextSyncToken: "t" }), { status: 200 }) : null));
+    expect(await pull(w)).toEqual({ state: "ok" });
+    const { rows, c } = await w.t.run(async (ctx) => ({ rows: (await ctx.db.query("calendarEvents").collect()).filter((r) => r.googleId.startsWith("big")), c: (await ctx.db.query("calendars").first())! }));
+    expect(new Set(rows.map((r) => r.googleId)).size).toBe(250);
+    expect(c.list!.find((x) => x.id === PICKED)!.syncToken).toBe("after-big");
+    expect(APPLY).toBeLessThanOrEqual(50);
   });
 
   test("M6 a long full read (with timeMax) carries on from its saved page next time, and says 'partial' until it's done", async () => {
