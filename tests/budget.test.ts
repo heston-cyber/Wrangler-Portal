@@ -204,6 +204,17 @@ describe("Budget (D241)", () => {
     expect(await w.t.run(async (ctx) => (await ctx.db.query("moneyEntries").collect()).length)).toBe(1);
   });
 
+  test("TB.5b an empty account can be removed; one with anything on it can't, and another business's stays", async () => {
+    const w = await world(), acct = await account(w.heston), left = () => w.t.run(async (ctx) => (await ctx.db.query("moneyAccounts").collect()).length);
+    const r = await bring(w.heston, acct, [{ day: "2026-06-10", cents: -550, text: "COFFEE" }]);
+    await expect(w.heston.mutation(api.budget.removeAccount, { id: acct })).rejects.toThrow(/Only an empty account/);
+    await w.heston.mutation(api.budgetImport.undo, { id: r.importId });
+    await w.boss.mutation(api.budget.removeAccount, { id: acct });
+    expect(await left()).toBe(1);
+    await w.heston.mutation(api.budget.removeAccount, { id: acct });
+    expect(await left()).toBe(0);
+  });
+
   test("TB.5 a line that isn't right stops the whole import, and nothing is half saved", async () => {
     const w = await world(), acct = await account(w.heston), ok = { day: "2026-06-10", cents: -550, text: "COFFEE" };
     const count = () => w.t.run(async (ctx) => [(await ctx.db.query("moneyEntries").collect()).length, (await ctx.db.query("moneyImports").collect()).length]);

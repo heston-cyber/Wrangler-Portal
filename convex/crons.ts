@@ -18,6 +18,7 @@ if (isDemoDeployment()) {
   crons.interval("invoice reminders", { hours: 1 }, internal.invoiceReminders.runDue, {});
   // Q2 review L3 (Nov 17): handed-over sign-ins whose session ended are cleared once their token can no longer be used.
   crons.interval("hand-back sweep", { hours: 6 }, internal.handBack.sweep, {});
+  crons.interval("second step sweep", { hours: 24 }, internal.secondStep.sweep, {});
   // Phase 2b (D62): the upcoming-charge email, 7 days before each subscription charge.
   crons.interval("subscription upcoming charges", { hours: 1 }, internal.subscriptions.runUpcoming, {});
   // Pay in portal (Nov 2): vendor payouts still on their way (or recently posted, in case the bank returns one).
@@ -39,6 +40,7 @@ if (isDemoDeployment()) {
   crons.daily("site watch", { hourUTC: 14, minuteUTC: 7 }, internal.siteWatch.check, {});
   // Phase 5b step 5 (Nov 3, D143): Production › Calendar, two-way with Google Calendar (incremental pull; edit dates written).
   crons.interval("google calendar sync", { minutes: 5 }, internal.calendarSync.pullAll, {});
+  crons.interval("connected banks", { hours: 6 }, internal.budgetBank.pullAll, {}); // Budget B4
   crons.interval("added calendar accounts sync", { minutes: 5 }, internal.calendarAccounts.pullAll, {}); // C-058
   // D148 (Nov 4): call sheets' Weather blocks: the forecast fills within a week of the shoot and refreshes the day before
   // (about 5 PM Central; NWS and the Census geocoder, no key).
