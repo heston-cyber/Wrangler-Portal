@@ -14,7 +14,7 @@ const brandArg = v.union(v.null(), v.object({ kind: v.union(v.literal("business"
 type Brand = NonNullable<Doc<"mktKits">["brand"]>;
 export const QUESTIONS = ["audience", "feel", "look", "voice", "always", "never"] as const;
 const HEX = /^#[0-9a-f]{6}$/i;
-const MAX_KITS = 200, MAX_IDEAS = 40;
+const MAX_KITS = 200, MAX_IDEAS = 40, MAX_LINES = 60, MAX_LINE = 300;
 
 /** The brand kit a creative kit (or a packet) points at, as it is now. Brand kits are Projects'; a client's also needs
  *  Clients. null: gone. "closed": this person can't open it. */
@@ -52,7 +52,7 @@ export const get = query({
     if (k.brand) {
       const at = { kind: k.brand.kind, id: k.brand.id ?? null };
       const b = (await mayBrand(ctx, k.brand.kind)) ? await brandOf(ctx, k.brand, biz) : undefined;
-      brand = b ? { ...at, name: b.name, to: b.to, colors: b.kit.colors, fonts: b.kit.fonts, tone: b.kit.tone } : { ...at, name: b === null ? "A brand kit that isn't here any more" : "A brand kit you can't open", to: null, colors: [], fonts: {}, tone: [] };
+      brand = b ? { ...at, name: b.name, to: b.to, colors: b.kit.colors, fonts: b.kit.fonts, tone: b.kit.tone } : { ...at, id: b === null ? at.id : null, name: b === null ? "A brand kit that isn't here any more" : "A brand kit you can't open", to: null, colors: [], fonts: {}, tone: [] };
     }
     return { _id: k._id, name: k.name, inUse: !!k.inUse, answers: k.answers, colors: k.colors, lines: k.lines, links: k.links, ideas, brand, home: await (await homesOf(ctx))(k), files: await filesOut(ctx, k.files), rev: k.rev, updatedAt: k.updatedAt };
   },
@@ -98,7 +98,13 @@ export const save = mutation({
     await marketing(ctx);
     const k = await must(ctx, "mktKits", a.kitId);
     if (k.rev !== a.rev) return { rev: k.rev, conflict: true };
-    if (a.colors.length > 24 || a.links.length > 40 || a.lines.length > 60) throw new ConvexError("That's too many for one kit.");
+    const said = a.lines.map((x) => oneLine(x, 100_000)).filter(Boolean);
+    if (a.colors.length > 24) throw new ConvexError("Up to 24 colours in a kit.");
+    if (a.links.length > 40) throw new ConvexError("Up to 40 links in a kit.");
+    if (said.length > MAX_LINES) throw new ConvexError(`Up to ${MAX_LINES} lines in a kit. There are ${said.length}.`);
+    // Refused, never cut short: the words stay in the box to be fixed.
+    const long = said.find((x) => x.length > MAX_LINE);
+    if (long) throw new ConvexError(`A line can be up to ${MAX_LINE} characters. This one is longer: "${long.slice(0, 40)}…"`);
     const answers: Doc<"mktKits">["answers"] = {};
     for (const q of QUESTIONS) { const t = lines(a.answers[q] ?? "", 2000); if (t) answers[q] = t; }
     const colors = a.colors.map((c) => {
@@ -107,7 +113,7 @@ export const save = mutation({
       return { hex: c.hex.trim().toUpperCase(), ...(name ? { name } : {}) };
     });
     const links = a.links.map((l) => ({ url: webLink(l.url), label: oneLine(l.label ?? "", 80) })).filter((l): l is { url: string; label: string } => !!l.url).map((l) => ({ url: l.url, label: l.label || linkLabel(l.url) }));
-    await ctx.db.patch(k._id, { name: oneLine(a.name, 120) || "Creative kit", answers, colors, lines: a.lines.map((x) => oneLine(x, 300)).filter(Boolean), links, rev: k.rev + 1, updatedAt: Date.now() });
+    await ctx.db.patch(k._id, { name: oneLine(a.name, 120) || "Creative kit", answers, colors, lines: said, links, rev: k.rev + 1, updatedAt: Date.now() });
     return { rev: k.rev + 1, conflict: false };
   },
 });

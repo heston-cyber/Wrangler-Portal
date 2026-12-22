@@ -8,6 +8,7 @@
 import { describe, expect, test } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
+import { internal } from "../convex/_generated/api";
 import { world as base } from "./payHarness";
 import { PERMS, SUGGESTED, type Perm } from "../convex/lib/perms";
 import { webLink } from "../convex/lib/mkt";
@@ -240,5 +241,61 @@ describe("Marketing", () => {
     await expect(only.mutation(api.mktPackets.editItem, { packetId: pk, itemId: hidden, team: false })).rejects.toThrow(/Not allowed/);
     await expect(only.mutation(api.mktPackets.share, { packetId: pk, on: true })).rejects.toThrow(/can't open yourself/);
     await expect(only.mutation(api.mktIdeas.create, idea({ home: { type: "client", id: w.harbor } }))).rejects.toThrow(/Not allowed/);
+  });
+
+  // Independent review, Dec 22.
+  test("T8 video pictures go out signed, in the app and on the client's link", async () => {
+    const w = await world();
+    process.env.BUNNY_STILLS_CDN = "stills.example"; process.env.BUNNY_STILLS_TOKEN_KEY = "k";
+    try {
+      const vid = await video(w, { final: true }), id = await w.heston.mutation(api.mktPackets.create, { name: "P" });
+      await w.heston.mutation(api.mktPackets.addItem, { packetId: id, kind: "video", ref: vid });
+      const token = await w.heston.mutation(api.mktPackets.share, { packetId: id, on: true });
+      expect((await w.heston.query(api.mktPackets.get, { packetId: id })).items[0].picture).toMatch(/v1\.jpg\?token=/);
+      expect((await w.t.query(api.mktPackets.shared, { token })).items[0].picture).toMatch(/v1\.jpg\?token=/);
+      await w.t.run(async (ctx) => { for (const x of await ctx.db.query("versions").collect()) await ctx.db.patch(x._id, { posterUrl: undefined }); });
+      expect((await w.t.query(api.mktPackets.shared, { token })).items[0].picture).toMatch(/thumbnail\.jpg/); // no poster: its thumbnail
+    } finally { delete process.env.BUNNY_STILLS_CDN; delete process.env.BUNNY_STILLS_TOKEN_KEY; }
+  });
+
+  test("T9 a project moved to another client takes its packet's link off", async () => {
+    const w = await world();
+    const to = await w.t.run((ctx) => ctx.db.insert("clients", { businessId: w.A, name: "Northline", createdAt: 0 } as never));
+    await w.t.run((ctx) => ctx.db.patch(w.p, { clientId: w.harbor, client: "Harbor Coffee" } as never));
+    const id = await w.heston.mutation(api.mktPackets.create, { name: "P", home: { type: "project", id: w.p } }), other = await w.heston.mutation(api.mktPackets.create, { name: "Other" });
+    const token = await w.heston.mutation(api.mktPackets.share, { packetId: id, on: true }), stays = await w.heston.mutation(api.mktPackets.share, { packetId: other, on: true });
+    await w.heston.mutation(api.homes.moveProject, { projectId: w.p, clientId: to });
+    expect(await w.t.query(api.mktPackets.shared, { token })).toBeNull();
+    expect(await w.t.query(api.mktPackets.shared, { token: stays })).toMatchObject({ name: "Other" });
+  });
+
+  test("T10 a link that shows what someone can't open never gives them its address", async () => {
+    const w = await world();
+    const vid = await video(w), only = await teamUser(w, "only@x.example", ["marketing"]);
+    const id = await w.heston.mutation(api.mktPackets.create, { name: "P" });
+    await w.heston.mutation(api.mktPackets.addItem, { packetId: id, kind: "video", ref: vid });
+    const token = await w.heston.mutation(api.mktPackets.share, { packetId: id, on: true });
+    expect((await w.heston.query(api.mktPackets.get, { packetId: id })).share).toEqual({ on: true, token });
+    expect((await only.query(api.mktPackets.get, { packetId: id })).share).toEqual({ on: true, token: null });
+    await expect(only.mutation(api.mktPackets.share, { packetId: id, on: true })).rejects.toThrow(/can't open yourself/);
+    expect(await only.mutation(api.mktPackets.share, { packetId: id, on: false })).toBeNull(); // turning it off is always fine
+    // The same for a client's brand kit under a creative kit: closed says nothing about whose it is.
+    await w.t.run((ctx) => ctx.db.patch(w.harbor, { brandKit: { colors: [], fonts: {}, files: [], links: [], tone: [] } }));
+    const kit = await w.heston.mutation(api.mktKits.create, { name: "K" });
+    await w.heston.mutation(api.mktKits.set, { kitId: kit, brand: { kind: "client", id: w.harbor } });
+    expect(JSON.stringify(await only.query(api.mktKits.get, { kitId: kit }))).not.toContain(w.harbor);
+  });
+
+  test("T11 a kit's lines are refused, never cut short; a picture that never made it into the words goes a day later", async () => {
+    const w = await world();
+    const k = await w.heston.mutation(api.mktKits.create, { name: "K" }), kit = { kitId: k, rev: 1, name: "K", answers: {}, colors: [], links: [] };
+    await expect(w.heston.mutation(api.mktKits.save, { ...kit, lines: Array.from({ length: 80 }, (_, n) => `Line ${n}`) })).rejects.toThrow(/Up to 60 lines/);
+    await expect(w.heston.mutation(api.mktKits.save, { ...kit, lines: ["x".repeat(301)] })).rejects.toThrow(/up to 300 characters/);
+    expect(await w.heston.mutation(api.mktKits.save, { ...kit, lines: ["x".repeat(300), "", ...Array.from({ length: 59 }, () => "a")] })).toEqual({ rev: 2, conflict: false });
+    const a = await w.heston.mutation(api.mktJournal.create, { title: "A" }), used = await attach(w, "mktArticles", a, { inline: true }), stray = await attach(w, "mktArticles", a, { inline: true });
+    await w.heston.mutation(api.mktJournal.save, { articleId: a, rev: 1, title: "A", summary: "", body: doc(p("Hi"), { type: "noteImage", attrs: { fileId: used.id, alt: "" } }) });
+    await w.t.run(async (ctx) => { const x = (await ctx.db.get(a as Id<"mktArticles">))!; await ctx.db.patch(x._id, { files: x.files!.map((f) => (f.goneAt ? { ...f, goneAt: f.goneAt - 86_500_000 } : f)) }); });
+    for (const f of [used, stray]) await w.t.mutation(internal.mktJournal.dropGone, { articleId: a, fileId: f.id });
+    expect([await alive(w, used.storageId), await alive(w, stray.storageId)]).toEqual([true, false]);
   });
 });

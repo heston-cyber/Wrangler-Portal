@@ -14,6 +14,7 @@ import { deleteFile } from "./lib/fileOwners";
 import { randomToken } from "./lib/hash";
 import { label } from "./lib/bookingRows";
 import { dropFiles, find, has, homeFor, homesOf, isPicture, lines, marketing, must, oneLine, webLink, type Ctx } from "./lib/mkt";
+import { signStillUrl, signedThumbUrl } from "./lib/media";
 import { linkLabel } from "./brandKit";
 import { brandOf, mayBrand } from "./mktKits";
 
@@ -22,7 +23,7 @@ type Item = Packet["items"][number];
 type Kind = Item["kind"];
 const homeArg = v.union(v.null(), v.object({ type: v.union(v.literal("client"), v.literal("project")), id: v.string() }));
 const POINTS = v.union(v.literal("brandKit"), v.literal("video"), v.literal("delivery"), v.literal("doc"), v.literal("style"), v.literal("article"));
-const MAX_PACKETS = 300, MAX_ITEMS = 100;
+const MAX_PACKETS = 300, MAX_ITEMS = 100, MAX_DOCS = 150;
 /** What the client's link can show; the page says so on the others. */
 const ON_LINK: Kind[] = ["brandKit", "video", "article", "link", "file", "words"];
 
@@ -33,6 +34,8 @@ async function cutOf(ctx: Ctx, d: Doc<"videos">) {
   const all = (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", d._id)).order("desc").take(20)).filter((x) => x.status === "ready");
   return all.find((x) => x.number === d.final?.version) ?? all[0] ?? null;
 }
+/** Its picture, by a signed address that runs out, as every other page shows one. */
+const pictureOf = async (c: Doc<"versions"> | null) => (c ? (await signStillUrl(c.posterUrl)) ?? (await signedThumbUrl(c)) : null);
 
 type Shown = { id: string; kind: Kind; state: "ok" | "gone" | "closed"; title: string; sub: string; to: string | null; url: string | null; picture: string | null; colors: string[]; text: string; team: boolean; onLink: boolean };
 async function show(ctx: Ctx, p: Packet, i: Item): Promise<Shown> {
@@ -58,7 +61,7 @@ async function show(ctx: Ctx, p: Packet, i: Item): Promise<Shown> {
     const id = ctx.db.normalizeId("videos", ref), d = id ? await ctx.db.get(id) : null;
     if (!d) return gone();
     const c = await cutOf(ctx, d);
-    return { ...out, title: d.title, sub: d.final && c?.number === d.final.version ? `Final · v${c.number}` : c ? `Newest cut · v${c.number}` : "No cut yet", to: `/v/${d._id}`, picture: c?.posterUrl ?? null };
+    return { ...out, title: d.title, sub: d.final && c?.number === d.final.version ? `Final · v${c.number}` : c ? `Newest cut · v${c.number}` : "No cut yet", to: `/v/${d._id}`, picture: await pictureOf(c) };
   }
   if (i.kind === "article") {
     const id = ctx.db.normalizeId("mktArticles", ref), d = id ? await ctx.db.get(id) : null;
@@ -76,6 +79,9 @@ async function show(ctx: Ctx, p: Packet, i: Item): Promise<Shown> {
   const id = ctx.db.normalizeId("creativeDocs", ref), d = id ? await ctx.db.get(id) : null, b = d && (await ctx.db.get(d.buildId));
   return d && b ? { ...out, title: b.title, sub: "Creative doc", to: `/creative/docs/${d._id}` } : gone();
 }
+
+/** Something on the client's link that this person can't open themselves: they don't get the link's address either. */
+const hides = (items: Shown[]) => items.some((i) => i.state === "closed" && i.onLink);
 
 export const list = query({
   args: {},
@@ -98,7 +104,7 @@ export const get = query({
     if (!p) return null;
     const items = [];
     for (const i of p.items) items.push(await show(ctx, p, i));
-    return { _id: p._id, name: p.name, about: p.about, home: await (await homesOf(ctx))(p), items, share: p.share ? { token: p.share.token, on: p.share.on } : null, rev: p.rev, updatedAt: p.updatedAt };
+    return { _id: p._id, name: p.name, about: p.about, home: await (await homesOf(ctx))(p), items, share: p.share?.on ? { on: true, token: hides(items) ? null : p.share.token } : null, rev: p.rev, updatedAt: p.updatedAt };
   },
 });
 
@@ -132,7 +138,12 @@ export const choices = query({
       if (!(await has(ctx, "projects"))) return [];
       const projects = new Map((await ctx.db.query("projects").collect()).map((x) => [x._id as string, x]));
       if (a.kind === "delivery") for (const d of await ctx.db.query("deliveries").collect()) { const pr = projects.get(d.projectId); if (pr) add(d._id, label(pr), d.state === "published" ? "Published" : d.state === "ended" ? "Ended" : "Draft", here({ projectId: d.projectId, clientId: pr.clientId })); }
-      else for (const d of await ctx.db.query("creativeDocs").collect()) { const b = await ctx.db.get(d.buildId); if (b) add(d._id, b.title, "", here({ projectId: d.projectId, clientId: d.clientId ?? projects.get(d.projectId ?? "")?.clientId })); }
+      else {
+        // A doc's title is on its page, which can be long: only this client's or project's and the newest are read.
+        const near = (d: Doc<"creativeDocs">) => here({ projectId: d.projectId, clientId: d.clientId ?? projects.get(d.projectId ?? "")?.clientId });
+        const docs = (await ctx.db.query("creativeDocs").order("desc").collect()).map((d) => ({ d, near: near(d) })).sort((x, y) => Number(y.near) - Number(x.near));
+        for (const x of docs.slice(0, MAX_DOCS)) { const b = await ctx.db.get(x.d.buildId); if (b) add(x.d._id, b.title, "", x.near); }
+      }
     }
     return out.sort((x, y) => Number(y.here) - Number(x.here) || x.name.localeCompare(y.name)).slice(0, 500);
   },
@@ -243,9 +254,9 @@ export const share = mutation({
   handler: async (ctx, a) => {
     await marketing(ctx);
     const p = await must(ctx, "mktPackets", a.packetId);
-    if (a.on === !!p.share?.on) return p.share?.on ? p.share.token : null;
-    // What the link shows, whoever turns it on must be allowed to see themselves.
+    // What the link shows, whoever turns it on (or asks for its address) must be allowed to see themselves.
     if (a.on) for (const i of p.items) if (!i.team && ON_LINK.includes(i.kind) && (await show(ctx, p, i)).state === "closed") throw new ConvexError("There's something in this packet you can't open yourself. Ask someone who can to turn on the link, or mark it for the team only.");
+    if (a.on === !!p.share?.on) return p.share?.on ? p.share.token : null;
     const token = randomToken(18);
     await ctx.db.patch(p._id, { share: a.on ? { token, on: true } : undefined });
     await audit(ctx, { kind: "sent", text: `turned ${a.on ? "on" : "off"} the link to the packet ${p.name}`, where: "Marketing › Packets", link: `/marketing/packets/${p._id}` });
@@ -288,7 +299,7 @@ export const shared = query({
         if (b) items.push({ kind: "brandKit" as const, id: String(items.length), title: b.name, logo: await fileLink("logoFileId" in b.row ? b.row.logoFileId : b.kit.logoFileId, "logo"), colors: b.kit.colors, fonts: b.kit.fonts, tone: b.kit.tone, links: b.kit.links });
       } else if (i.kind === "video") {
         const id = ctx.db.normalizeId("videos", i.ref ?? ""), d = id ? await ctx.db.get(id) : null;
-        if (d) items.push({ kind: "video" as const, id: String(items.length), title: d.title, picture: (await cutOf(ctx, d))?.posterUrl ?? null });
+        if (d) items.push({ kind: "video" as const, id: String(items.length), title: d.title, picture: await pictureOf(await cutOf(ctx, d)) });
       } else {
         const id = ctx.db.normalizeId("mktArticles", i.ref ?? ""), d = id ? await ctx.db.get(id) : null;
         if (d?.status === "published" && d.publishedUrl) items.push({ kind: "article" as const, id: String(items.length), title: d.title || "Untitled", summary: d.summary, url: d.publishedUrl });

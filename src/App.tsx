@@ -207,8 +207,8 @@ const isSignHost = () => /^sign\./i.test(location.hostname);
 
 const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
 
-/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board. */
-export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv)\/[A-Za-z0-9_-]{16,64})\/?$/;
+/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board, a packet. */
+export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv|pk)\/[A-Za-z0-9_-]{16,64})\/?$/;
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();

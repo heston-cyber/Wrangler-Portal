@@ -37,8 +37,8 @@ function html(n: ArticleNode, p: Pictures): string {
 export const toHtml = (body: string, pictures: Pictures = new Map()): string => html(parseBody(body), pictures);
 
 const mdText = (s: string) => s.replace(/([\\`*_[\]<>~|])/g, "\\$1");
-/** A line that would read as a heading, a list or a quote is escaped at its start. */
-const mdStart = (s: string) => s.replace(/^(\s*)([#+>-])(?=\s|$)/, "$1\\$2").replace(/^(\s*\d+)([.)])(?=\s)/, "$1\\$2");
+/** Each line that would read as a heading, a list or a quote is escaped at its start. */
+const mdStart = (s: string) => s.split("\n").map((l) => l.replace(/^(\s*)(#{1,6}|[+>-])(?=\s|$)/, "$1\\$2").replace(/^(\s*)(-{2,}|=+)(?=\s*$)/, "$1\\$2").replace(/^(\s*\d+)([.)])(?=\s)/, "$1\\$2")).join("\n");
 const mdUrl = (u: string) => u.replace(/[()\s<>]/g, (c) => encodeURIComponent(c).replace("(", "%28").replace(")", "%29"));
 function mdLine(ns: ArticleNode[]): string {
   return ns.map((n) => {
@@ -54,7 +54,7 @@ function mdLine(ns: ArticleNode[]): string {
     if (has("bold")) s = `**${s}**`;
     const l = (n.marks ?? []).find((m) => m.type === "link"), u = l && href(l);
     return before + (u ? `[${s}](${mdUrl(u)})` : s) + after;
-  }).join("");
+  }).reduce((all, s) => (s.startsWith("[") && all.endsWith("!") ? `${all.slice(0, -1)}\\!${s}` : all + s), ""); // "Watch this!" before a link isn't a picture
 }
 const indent = (s: string, by: string) => s.split("\n").map((l, i) => (i && l ? by + l : l)).join("\n");
 function md(n: ArticleNode, p: Pictures): string {
@@ -81,5 +81,12 @@ export const htmlPage = (title: string, summary: string, body: string, pictures:
   `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${esc(title)}</title>\n${summary ? `<meta name="description" content="${esc(summary)}">\n` : ""}</head>\n<body>\n<article>\n<h1>${esc(title)}</h1>\n${toHtml(body, pictures)}\n</article>\n</body>\n</html>\n`;
 export const markdownFile = (title: string, summary: string, body: string, pictures: Pictures = new Map()): string =>
   [`# ${mdText(title)}`, summary && `*${mdText(summary.replace(/\s+/g, " "))}*`, toMarkdown(body, pictures)].filter(Boolean).join("\n\n") + "\n";
+/** The pictures an article shows, in order, each with the name it gets in a download: "images/1-still.jpg". */
+export function picturesIn(body: string, files: { id: string; name: string }[]): Map<string, string> {
+  const out = new Map<string, string>(), name = new Map(files.map((f) => [f.id, f.name]));
+  const walk = (n: ArticleNode) => { const id = String(n.attrs?.fileId ?? ""); if (n.type === "noteImage" && name.has(id) && !out.has(id)) { const [, base = "", ext = ""] = /^(.*?)(\.[A-Za-z0-9]{1,5})?$/.exec(name.get(id)!) ?? []; out.set(id, `images/${out.size + 1}-${slug(base) === "article" ? "picture" : slug(base)}${ext.toLowerCase()}`); } kids(n).forEach(walk); };
+  walk(parseBody(body));
+  return out;
+}
 /** "Lighting a gym at dusk" → "lighting-a-gym-at-dusk", for the file's name. */
 export const slug = (title: string): string => title.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "article";

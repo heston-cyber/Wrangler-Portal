@@ -3,20 +3,20 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useAutosave } from "../src/lib/useAutosave";
+import { useAutosave, useUnsaved } from "../src/lib/useAutosave";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 type V = { name: string };
-let root: Root, s: ReturnType<typeof useAutosave<V>>, saves: [V, number][], answer: (v: V, rev: number) => Promise<{ rev: number; conflict: boolean }>;
+let root: Root, s: ReturnType<typeof useAutosave<V>>, saves: [V, number][], kept: V[], said: string[], answer: (v: V, rev: number) => Promise<{ rev: number; conflict: boolean }>;
 function Page({ id, value, rev }: { id: string; value: V; rev: number }) {
-  s = useAutosave<V>({ id, value, rev, save: (v, r) => { saves.push([v, r]); return answer(v, r); } });
+  s = useAutosave<V>({ id, value, rev, save: (v, r) => { saves.push([v, r]); return answer(v, r); }, asNew: async (v) => { kept.push(v); }, called: (v) => v.name, say: (m) => { said.push(m); } });
   return <p>{s.value.name} {s.state}</p>;
 }
 const draw = (id: string, name: string, rev: number) => act(async () => root.render(<Page key={id} id={id} value={{ name }} rev={rev} />));
 const wait = (ms = 800) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const type = (name: string) => act(async () => s.set({ name }));
 const text = () => document.querySelector("p")?.textContent;
-beforeEach(() => { vi.useFakeTimers(); const h = document.createElement("div"); document.body.append(h); root = createRoot(h); saves = []; answer = async (_v, rev) => ({ rev: rev + 1, conflict: false }); });
+beforeEach(() => { vi.useFakeTimers(); const h = document.createElement("div"); document.body.append(h); root = createRoot(h); saves = []; kept = []; said = []; answer = async (_v, rev) => ({ rev: rev + 1, conflict: false }); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); });
 
 test("typing is saved once it pauses, each save on the version before it", async () => {
@@ -48,10 +48,21 @@ test("choosing theirs throws mine away", async () => {
 test("leaving the page saves what's typed; refused words come back when it's opened again", async () => {
   await draw("e", "One", 1); await type("Two"); await draw("other", "x", 1); expect(saves).toEqual([[{ name: "Two" }, 1]]);
   await draw("f", "One", 1); answer = async () => { throw new Error("Too long."); }; await type("Kept"); await draw("other", "x", 1); await wait(0);
+  expect(said).toEqual([expect.stringMatching(/“Kept” isn't saved/)]);
+  const List = () => <p>{useUnsaved().includes("f") ? "marked" : "no"}</p>;
+  await act(async () => root.render(<List />)); expect(text()).toBe("marked");
   await draw("f", "One", 1); expect(text()).toBe("Kept error");
   answer = async (_v, rev) => ({ rev: rev + 1, conflict: false }); await act(async () => s.retry()); expect(text()).toBe("Kept saved");
 });
 test("a record being deleted saves nothing more, unless the delete fails", async () => {
   await draw("g", "One", 1); await type("Two"); let back = () => {}; await act(async () => { back = s.drop(); }); await wait(); expect(saves).toEqual([]);
   await act(async () => back()); await wait(); expect(saves).toHaveLength(1);
+});
+test("left while someone else's version is in the way, or on something deleted since: kept as a new one", async () => {
+  await draw("h", "One", 1); answer = async () => ({ rev: 2, conflict: true }); await type("Mine"); await wait(); expect(text()).toBe("Mine conflict");
+  await draw("other", "x", 1); await wait(0);
+  expect(kept).toEqual([{ name: "Mine" }]); expect(said).toEqual([expect.stringMatching(/Someone else changed “Mine” too/)]);
+  await draw("i", "One", 1); answer = async () => { throw new Error("That article isn't here any more."); }; await type("Gone"); await draw("other", "x", 1); await wait(0);
+  expect(kept[1]).toEqual({ name: "Gone" }); expect(said[1]).toMatch(/was deleted while you were writing/);
+  const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); expect(e.defaultPrevented).toBe(false); // nothing left waiting in this tab
 });

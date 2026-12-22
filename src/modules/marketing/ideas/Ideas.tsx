@@ -87,44 +87,60 @@ function OpenIdea({ ideaId, onClose, show }: { ideaId: string; onClose: () => vo
   return <Modal onClose={onClose} label="Idea" width={620}>{idea === undefined ? <SkeletonRows n={4} /> : <EmptyState icon="star" title="This idea isn't here." body="It may have been deleted." actions={<Button onClick={onClose}>All ideas</Button>} />}</Modal>;
 }
 
+/** What was typed on a form the browser's Back button closed: it's there again when the form is opened next. */
+type Draft = { title: string; text: string; link: string; tags: string[]; home: Home };
+const drafts = new Map<string, { f: Draft; rev: number; waiting: File[]; made: string | null }>();
+
 /** A new idea, one from the Clip button (start), or one that's already kept (idea). Words are saved together with Save;
  *  pictures on a kept idea are added and removed right away. */
 function IdeaForm({ idea, start, onClose, show }: { idea?: Full; start?: { title: string; text: string; link: string }; onClose: () => void; show: Show }) {
   const create = useMutation(api.mktIdeas.create), save = useMutation(api.mktIdeas.save), mark = useMutation(api.mktIdeas.mark), remove = useMutation(api.mktIdeas.remove);
   const toArticle = useMutation(api.mktJournal.create), setKit = useMutation(api.mktKits.set), newKit = useMutation(api.mktKits.create);
   const up = useUploads("mktIdeas", show);
-  const first = { title: idea?.title ?? start?.title ?? "", text: idea?.text ?? start?.text ?? "", link: idea?.link ?? start?.link ?? "", tags: idea?.tags ?? [] as string[], home: (idea?.home ?? null) as Home };
-  const [f, setF] = useState(first), [base, setBase] = useState(first), [rev, setRev] = useState(idea?.rev ?? 0);
-  const [waiting, setWaiting] = useState<File[]>([]);
+  const first = { title: idea?.title ?? start?.title ?? "", text: idea?.text ?? start?.text ?? "", link: idea?.link ?? start?.link ?? "", tags: idea?.tags ?? [] as string[], home: (idea?.home ?? null) as Home } satisfies Draft;
+  const key = idea?._id ?? start?.link ?? "new", [draft] = useState(() => drafts.get(key));
+  const [f, setF] = useState<Draft>(draft?.f ?? first), [base, setBase] = useState<Draft>(first), [rev, setRev] = useState(draft?.rev ?? idea?.rev ?? 0);
+  // Pictures picked before it's kept go up when it is; one that doesn't stays here to try again (made: it's kept by then).
+  const [waiting, setWaiting] = useState<File[]>(draft?.waiting ?? []), [made, setMade] = useState<string | null>(draft?.made ?? null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [ask, confirmNode] = useConfirm();
   const dirty = JSON.stringify(f) !== JSON.stringify(base), empty = !f.title.trim() && !f.text.trim() && !f.link.trim() && !waiting.length;
+  const done = useRef(false), now = useRef<{ f: Draft; rev: number; waiting: File[]; made: string | null } | null>(null);
+  now.current = !done.current && (dirty || waiting.length > 0) && !empty ? { f, rev, waiting, made } : null;
+  useEffect(() => { drafts.delete(key); return () => { if (now.current && !done.current) drafts.set(key, now.current); }; }, [key]);
+  const finish = () => { done.current = true; onClose(); };
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   // Someone else's change shows as long as nothing here is waiting to be saved.
   useEffect(() => { if (idea && idea.rev > rev && !dirty && !busy) { setF(first); setBase(first); setRev(idea.rev); } }, [idea?.rev]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = () => ({ title: f.title, text: f.text, link: f.link, tags: f.tags });
   const homeArg = () => (f.home ? { type: f.home.type, id: f.home.id } : null);
-  const leave = async () => { if (busy || ((dirty || waiting.length > 0 || (!idea && !!start)) && !empty && !(await ask({ title: idea ? "Leave without saving?" : "Leave without keeping it?", body: "What you wrote here is thrown away.", yes: "Leave", danger: true })))) return; onClose(); };
+  const leave = async () => { if (busy || ((dirty || waiting.length > 0 || (!idea && !!start)) && !empty && !(await ask({ title: idea || made ? "Leave without saving?" : "Leave without keeping it?", body: made && !dirty ? "The idea is kept, without the pictures that didn't upload." : "What you wrote here is thrown away.", yes: "Leave", danger: true })))) return; finish(); };
   /** Saves what's typed. False: it didn't, and says why. */
   const keep = async (): Promise<boolean> => {
     setErr("");
-    if (!idea || !dirty) return true;
-    const r = await save({ ideaId: idea._id, rev, ...words(), ...(f.home?.id !== base.home?.id ? { home: homeArg() } : {}) });
+    const id = idea?._id ?? made;
+    if (!id || !dirty) return true;
+    const r = await save({ ideaId: id, rev, ...words(), ...(f.home?.id !== base.home?.id ? { home: homeArg() } : {}) });
     if (r.conflict) { setErr("Someone else changed this idea while you were writing. Copy anything you need, close it, and open it again."); return false; }
     setRev(r.rev); setBase(f);
     return true;
   };
   const go = async (work: () => Promise<void>) => { if (busy) return; setBusy(true); setErr(""); try { await work(); } catch (e) { setErr(errLine(e)); } finally { setBusy(false); } };
   const onSave = () => go(async () => {
-    if (idea) { if (await keep()) { show("Saved."); onClose(); } return; }
-    const id = await create({ ...words(), ...(f.home ? { home: homeArg() } : {}) });
-    if (waiting.length) await up.add(id, waiting);
-    show("Kept."); onClose();
+    if (idea) { if (await keep()) { show("Saved."); finish(); } return; }
+    let id = made;
+    if (!id) { id = await create({ ...words(), ...(f.home ? { home: homeArg() } : {}) }); setMade(id); setBase(f); setRev(1); }
+    else if (!(await keep())) return;
+    const failed: File[] = [];
+    for (const x of waiting) if (!(await up.add(id, [x])).length) failed.push(x);
+    setWaiting(failed);
+    if (failed.length) { setErr(`The idea is kept, but ${failed.length === 1 ? `${failed[0]!.name} didn't upload` : `${failed.length} pictures didn't upload`}. Try again, or take ${failed.length === 1 ? "it" : "them"} off.`); return; }
+    show("Kept."); finish();
   });
   const addFiles = (files: File[]) => { if (idea) void up.add(idea._id, files); else setWaiting((w) => [...w, ...files]); };
   const article = () => go(async () => { if (await keep()) navigate(`/marketing/journal/${await toArticle({ ideaId: idea!._id })}`); });
-  const archive = () => go(async () => { if (await keep()) { await mark({ ideaId: idea!._id, archived: !idea!.archived }); show(idea!.archived ? "Back in your ideas." : "Archived."); onClose(); } });
-  const del = async () => { if (await ask({ title: `Delete ${idea!.name}?`, body: "Its words and pictures are deleted for good. A creative kit that uses it goes on without it.", yes: "Delete", danger: true })) void go(async () => { await remove({ ideaId: idea!._id }); show("Deleted."); onClose(); }); };
+  const archive = () => go(async () => { if (await keep()) { await mark({ ideaId: idea!._id, archived: !idea!.archived }); show(idea!.archived ? "Back in your ideas." : "Archived."); finish(); } });
+  const del = async () => { if (await ask({ title: `Delete ${idea!.name}?`, body: "Its words and pictures are deleted for good. A creative kit that uses it goes on without it.", yes: "Delete", danger: true })) void go(async () => { await remove({ ideaId: idea!._id }); show("Deleted."); finish(); }); };
   return (
     <Modal onClose={() => void leave()} label={idea ? idea.name : "New idea"} width={620}>
       <form className="mk-dlg" onSubmit={(e) => { e.preventDefault(); if (!empty) void onSave(); }}>

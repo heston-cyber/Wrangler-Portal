@@ -12,7 +12,7 @@ import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, Statu
 import { Icon, type IconName } from "../../../ui/Icon";
 import { errLine } from "../../../ui/hold";
 import type { MarketingPageProps } from "../live";
-import { Crumbs, Drop, Find, HomePick, HomeTag, Part, Said, SaveTrouble, TitleBox, copyText, plural, useUploads, type Home, type Show } from "../shared/parts";
+import { Crumbs, Drop, Find, HomePick, HomeTag, Part, Said, SaveTrouble, TitleBox, Unsaved, copyText, plural, useUploads, type Home, type Show } from "../shared/parts";
 
 type Packet = NonNullable<FunctionReturnType<typeof api.mktPackets.get>>;
 type Item = Packet["items"][number];
@@ -40,7 +40,7 @@ function List({ show }: { show: Show }) {
           <>
             <div className="mk-bar"><Find value={t} onChange={setT} label="Search packets" /></div>
             {shown.length ? <div className="mk-grid">{shown.map((p) => (
-              <a key={p._id} className="mk-card" {...linkProps(`${PAGE}/${p._id}`)}><span className="in"><span className="top"><b>{p.name}</b>{p.shared && <StatusChip tone="success">Link on</StatusChip>}</span>{p.about && <p>{p.about}</p>}
+              <a key={p._id} className="mk-card" {...linkProps(`${PAGE}/${p._id}`)}><span className="in"><span className="top"><b>{p.name}</b><Unsaved id={p._id} />{p.shared && <StatusChip tone="success">Link on</StatusChip>}</span>{p.about && <p>{p.about}</p>}
                 <span className="foot"><span>{p.items ? plural(p.items, "thing") : "Empty"}{p.cuts ? ` · ${plural(p.cuts, "video")}` : ""}{p.files ? ` · ${plural(p.files, "file")}` : ""}</span><HomeTag home={p.home} /><span>{changedAt(p.updatedAt)}</span></span></span></a>
             ))}</div> : <p className="mk-none">Nothing found for “{t.trim()}”.</p>}
           </>
@@ -74,13 +74,14 @@ function OpenPacket({ packetId, show }: { packetId: string; show: Show }) {
 }
 
 function Sheet({ p, show }: { p: Packet; show: Show }) {
-  const save = useMutation(api.mktPackets.save), setHome = useMutation(api.mktPackets.setHome), edit = useMutation(api.mktPackets.editItem), share = useMutation(api.mktPackets.share), remove = useMutation(api.mktPackets.remove);
+  const save = useMutation(api.mktPackets.save), create = useMutation(api.mktPackets.create), setHome = useMutation(api.mktPackets.setHome), edit = useMutation(api.mktPackets.editItem), share = useMutation(api.mktPackets.share), remove = useMutation(api.mktPackets.remove);
   const up = useUploads("mktPackets", show);
   const [ask, confirmNode] = useConfirm();
-  const s = useAutosave({ id: p._id, value: { name: p.name, about: p.about }, rev: p.rev, save: (v, rev) => save({ packetId: p._id, rev, ...v }) });
+  const s = useAutosave({ id: p._id, value: { name: p.name, about: p.about }, rev: p.rev, save: (v, rev) => save({ packetId: p._id, rev, ...v }), called: (v) => v.name, say: show,
+    asNew: async (v) => { const name = `${v.name.slice(0, 100) || "Packet"} (my version)`; await save({ packetId: await create({ name }), rev: 1, about: v.about, name }); } });
   const [picking, setPicking] = useState<Points | null>(null), [writing, setWriting] = useState<{ kind: "link" | "words"; item?: Item } | null>(null), [busy, setBusy] = useState(false);
   const did = (w: Promise<unknown>, said?: string) => void w.then(() => { if (said) show(said); }, (e) => show(errLine(e)));
-  const on = !!p.share?.on, link = p.share ? `${location.origin}/pk/${p.share.token}` : "", seen = p.items.filter((i) => i.onLink).length;
+  const on = !!p.share?.on, link = p.share?.token ? `${location.origin}/pk/${p.share.token}` : "", seen = p.items.filter((i) => i.onLink).length;
   const turn = async (to: boolean) => {
     if (busy) return;
     if (!to && !(await ask({ title: "Turn off the link?", body: "Anyone who has it can't open the packet any more. If you turn it on again it gets a new address.", yes: "Turn it off", danger: true }))) return;
@@ -120,8 +121,8 @@ function Sheet({ p, show }: { p: Packet; show: Show }) {
 
         <Part title="Client's link" note="View only. No sign-in.">
           <div className="mk-link">
-            <span className="wd"><b>{on ? "The link is on" : "The link is off"}</b><span>{on ? `Anyone with it sees ${seen === p.items.length ? "everything in this packet" : `${seen} of ${plural(p.items.length, "thing")}`}, and downloads its files.` : seen ? `Turned on, a client with it would see ${seen === p.items.length ? "everything in this packet" : `${seen} of ${plural(p.items.length, "thing")}`}.` : "Nobody outside your team can open this packet."}</span></span>
-            {on && <><Button size="sm" icon="copy" onClick={() => copyText(link, show, "The link is copied.")}>Copy link</Button><a className="btn sm" href={link} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />See it</a></>}
+            <span className="wd"><b>{on ? "The link is on" : "The link is off"}</b><span>{on ? `Anyone with it sees ${seen === p.items.length ? "everything in this packet" : `${seen} of ${plural(p.items.length, "thing")}`}, and downloads its files.${link ? "" : " There's something on it you can't open yourself, so you don't get its address."}` : seen ? `Turned on, a client with it would see ${seen === p.items.length ? "everything in this packet" : `${seen} of ${plural(p.items.length, "thing")}`}.` : "Nobody outside your team can open this packet."}</span></span>
+            {link && <><Button size="sm" icon="copy" onClick={() => copyText(link, show, "The link is copied.")}>Copy link</Button><a className="btn sm" href={link} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />See it</a></>}
             <Button size="sm" variant={on ? "ghost" : "secondary"} loading={busy} onClick={() => void turn(!on)}>{on ? "Turn off" : "Turn on"}</Button>
           </div>
           <p className="mk-hint">Creative docs, creative kits, deliveries, unpublished articles and anything you mark for the team only are never on it. Videos show by name and picture; share the video itself from Review.</p>
@@ -169,7 +170,7 @@ function Pick({ p, kind, onClose, show }: { p: Packet; kind: Points; onClose: ()
       <div className="mk-dlg">
         <DialogHeader eyebrow={p.name} title={PICK[kind][0]} body={p.home && kind !== "brandKit" ? `${p.home.name}'s come first.` : undefined} onClose={onClose} />
         <Find value={t} onChange={setT} label="Search" />
-        <div className="mk-choices">{shown.map((c) => <button key={c.ref} type="button" className="mk-choice" disabled={!!busy} onClick={() => void pick(c.ref, c.name)}><span>{c.name}</span><span className="sb">{c.sub}</span><Icon name="plus" size={16} /></button>)}{!shown.length && <p className="mk-none">{!got ? "Loading…" : q ? "Nothing by that name." : p.items.some((i) => i.kind === kind) ? "They're all in the packet." : PICK[kind][1]}</p>}</div>
+        <div className="mk-choices">{shown.map((c) => <button key={c.ref} type="button" className="mk-choice" disabled={!!busy} onClick={() => void pick(c.ref, c.name)}><span>{c.name}</span><span className="sb">{c.sub}</span><Icon name="plus" size={16} /></button>)}{kind === "doc" && got && got.length >= 100 && <p className="mk-none">The newest docs are listed. An older one shows once its project or client is this packet's.</p>}{!shown.length && <p className="mk-none">{!got ? "Loading…" : q ? "Nothing by that name." : p.items.some((i) => i.kind === kind) ? "They're all in the packet." : PICK[kind][1]}</p>}</div>
         <div className="dfoot"><Button variant="primary" onClick={onClose}>Done</Button></div>
       </div>
     </Modal>

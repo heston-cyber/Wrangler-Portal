@@ -13,7 +13,7 @@ import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, Statu
 import { Icon } from "../../../ui/Icon";
 import { errLine } from "../../../ui/hold";
 import type { MarketingPageProps } from "../live";
-import { Crumbs, Drop, Files, HomePick, HomeTag, PICTURES, Part, Said, SaveTrouble, TitleBox, copyText, plural, useUploads, type Show } from "../shared/parts";
+import { Crumbs, Drop, Files, HomePick, HomeTag, PICTURES, Part, Said, SaveTrouble, TitleBox, Unsaved, copyText, plural, useUploads, type Show } from "../shared/parts";
 
 type Kit = NonNullable<FunctionReturnType<typeof api.mktKits.get>>;
 type Row = FunctionReturnType<typeof api.mktKits.list>[number];
@@ -47,7 +47,7 @@ function KitCard({ k }: { k: Row }) {
     <a className="mk-card" {...linkProps(`${PAGE}/${k._id}`)}>
       {k.pictures.length ? <span className="mk-strip">{k.pictures.map((p) => <img key={p} src={p} alt="" loading="lazy" />)}</span> : k.colors.length ? <span className="mk-strip" aria-hidden>{k.colors.map((c, i) => <i key={i} style={{ background: c.hex }} />)}</span> : <span className="mk-strip empty"><Icon name="palette" size={24} /></span>}
       <span className="in">
-        <span className="top"><b>{k.name}</b>{k.inUse && <StatusChip tone="success">In use</StatusChip>}</span>
+        <span className="top"><b>{k.name}</b><Unsaved id={k._id} />{k.inUse && <StatusChip tone="success">In use</StatusChip>}</span>
         {k.pictures.length > 0 && k.colors.length > 0 && <span className="mk-dots" aria-hidden>{k.colors.map((c, i) => <i key={i} style={{ background: c.hex }} />)}</span>}
         <span className="foot"><span>{bits.join(" · ") || "Nothing in it yet"}</span><HomeTag home={k.home} /></span>
       </span>
@@ -79,13 +79,18 @@ type Words = { name: string; answers: Answers; colors: Swatch[]; lines: string[]
 const wordsOf = (k: Kit): Words => ({ name: k.name, answers: k.answers, colors: k.colors, lines: k.lines, links: k.links });
 
 function KitSheet({ kit, show }: { kit: Kit; show: Show }) {
-  const save = useMutation(api.mktKits.save), set = useMutation(api.mktKits.set), remove = useMutation(api.mktKits.remove);
+  const save = useMutation(api.mktKits.save), create = useMutation(api.mktKits.create), set = useMutation(api.mktKits.set), remove = useMutation(api.mktKits.remove);
   const up = useUploads("mktKits", show);
   const [ask, confirmNode] = useConfirm();
-  const s = useAutosave<Words>({ id: kit._id, value: wordsOf(kit), rev: kit.rev, save: (v, rev) => save({ kitId: kit._id, rev, ...v }) });
-  const v = s.value;
   // The lines are typed as one box; blank ones are dropped when it's saved, not while someone is typing.
   const [lines, setLines] = useState<string | null>(null);
+  const s = useAutosave<Words>({
+    id: kit._id, value: wordsOf(kit), rev: kit.rev, save: (v, rev) => save({ kitId: kit._id, rev, ...v }),
+    onSwap: () => setLines(null), // the box shows theirs too, never our older words over it
+    asNew: async (v) => { const name = `${v.name.slice(0, 100) || "Creative kit"} (my version)`; await save({ kitId: await create({ name }), rev: 1, ...v, name }); },
+    called: (v) => v.name, say: show,
+  });
+  const v = s.value;
   const one = (p: Omit<Parameters<typeof set>[0], "kitId">, said?: string) => void set({ kitId: kit._id, ...p }).then(() => { if (said) show(said); }, (e) => show(errLine(e)));
   const del = async () => { if (!(await ask({ title: `Delete ${kit.name}?`, body: "Its answers, colours and pictures are deleted for good. The ideas in it stay in Ideas.", yes: "Delete", danger: true }))) return; const back = s.drop(); try { await remove({ kitId: kit._id }); show("Deleted."); navigate(PAGE); } catch (e) { back(); show(errLine(e)); } };
   return (
@@ -122,7 +127,7 @@ function KitSheet({ kit, show }: { kit: Kit; show: Show }) {
         <Part title="Colours"><Colors colors={v.colors} onChange={(colors) => s.set({ colors })} /></Part>
 
         <Part title="Lines and words" note="Phrases to reuse, one on each line.">
-          <TextArea aria-label="Lines and words" rows={4} value={lines ?? v.lines.join("\n")} placeholder={"Made slowly, on purpose\nCome see how it's done"} onChange={(e) => { setLines(e.target.value); s.set({ lines: e.target.value.split("\n").slice(0, 60) }); }} onBlur={() => setLines(null)} />
+          <TextArea aria-label="Lines and words" rows={4} value={lines ?? v.lines.join("\n")} placeholder={"Made slowly, on purpose\nCome see how it's done"} onChange={(e) => { setLines(e.target.value); s.set({ lines: e.target.value.split("\n") }); }} onBlur={() => setLines(null)} />
         </Part>
 
         <Part title="Links" note="Films, accounts and pages to look at.">

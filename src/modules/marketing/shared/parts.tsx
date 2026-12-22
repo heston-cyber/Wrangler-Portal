@@ -8,9 +8,9 @@ import { Sep, TopBar } from "../../../shell/Shell";
 import { linkProps } from "../../../lib/router";
 import { usePerms } from "../../../lib/teamAccess";
 import { changedAt } from "../../../lib/noteList";
-import type { SaveState } from "../../../lib/useAutosave";
+import { useUnsaved, type SaveState } from "../../../lib/useAutosave";
 import { Menu, MenuItem, useMenuClose } from "../../../ui/kit";
-import { Button } from "../../../ui/wp";
+import { Button, StatusChip } from "../../../ui/wp";
 import { Icon, type IconName } from "../../../ui/Icon";
 import { errLine } from "../../../ui/hold";
 import "./marketing.css";
@@ -70,11 +70,12 @@ function HomeList({ home, onPick }: { home: Home; onPick: (h: Home) => void }) {
 
 // ---------- tags ----------
 
+const MAX_TAGS = 10; // as the server (lib/noteBody.ts MAX_NOTE_TAGS)
 export function TagField({ tags, onChange, label = "Tags" }: { tags: string[]; onChange: (t: string[]) => void; label?: string }) {
   const [t, setT] = useState("");
   const add = (raw: string) => {
     const next = [...tags];
-    for (const x of raw.split(",").map((y) => y.replace(/^#+/, "").trim().slice(0, 30))) if (x && next.length < 12 && !next.some((y) => y.toLowerCase() === x.toLowerCase())) next.push(x);
+    for (const x of raw.split(",").map((y) => y.replace(/^#+/, "").trim().slice(0, 30))) if (x && next.length < MAX_TAGS && !next.some((y) => y.toLowerCase() === x.toLowerCase())) next.push(x);
     if (next.length !== tags.length) onChange(next);
     setT("");
   };
@@ -141,6 +142,9 @@ export function Files({ files, onRemove }: { files: FileOut[]; onRemove?: (f: Fi
 }
 
 // ---------- saved or not ----------
+
+/** On a list: this one holds words that didn't save. */
+export const Unsaved = ({ id }: { id: string }) => (useUnsaved().includes(id) ? <StatusChip tone="danger">Not saved</StatusChip> : null);
 
 export const Said = ({ state, at }: { state: SaveState; at: number }) => <span className={`nt-said${state === "error" || state === "conflict" ? " bad" : ""}`} role="status">{state === "saved" ? `Changed ${changedAt(at)}` : state === "error" || state === "conflict" ? "Not saved" : "Saving…"}</span>;
 export function SaveTrouble({ s, ask, what }: { s: { state: SaveState; why: string; retry: () => void; useTheirs: () => void; keepMine: () => void }; ask: (a: { title: string; body?: string; yes?: string; danger?: boolean }) => Promise<boolean>; what: string }) {

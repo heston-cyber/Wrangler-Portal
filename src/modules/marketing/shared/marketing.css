@@ -73,5 +73,5 @@
   .mk-bar { margin: 16px 0 12px; } .mk-find { width: 100%; }
   .mk-two { grid-template-columns: 1fr; } .mk-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
   .mk-row { grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; } .mk-row .pic { width: 72px; height: 48px; } .mk-row > .wp-chip, .mk-row > .end { grid-column: 2; justify-self: start; }
-  .mk-open .nt-back { display: inline-flex; } .mk-count { display: none; } .mk-page.reading > .wp-pagehead { display: none; }
+  .mk-open .nt-back { display: inline-flex; margin-top: 12px; } .mk-count { display: none; } .mk-page.reading > .wp-pagehead { display: none; }
 }

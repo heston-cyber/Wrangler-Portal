@@ -1,13 +1,15 @@
 // Marketing: pictures and files on an idea, a creative kit, an article or a packet. One place for all four, so the rules
 // (this business's own fresh upload, 25 MB, nothing that can run when it's opened) are written once.
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { mutation, query } from "./lib/functions";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { canRun, tidyName } from "./lib/noteBody";
 import { label } from "./lib/bookingRows";
 import { MAX_FILES, MAX_FILE_BYTES, find, has, isPicture, marketing, must } from "./lib/mkt";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 
+const DAY = 86_400_000;
 const on = v.object({ table: v.union(v.literal("mktIdeas"), v.literal("mktKits"), v.literal("mktArticles"), v.literal("mktPackets")), id: v.string() });
 
 /** The clients and projects a record can be for, for the picker. null: this person doesn't have that page. */
@@ -44,7 +46,11 @@ export const attach = mutation({
     if (canRun(type, a.name)) return await refuse(`${tidyName(a.name, 80)} can't be added: web pages, scripts and SVG files aren't allowed. Zip it, or add a link.`);
     if (a.inline && !isPicture(type)) return await refuse("That isn't a picture this page can show.");
     const id = String(a.storageId), name = tidyName(a.name, 160).replace(/[\\/]/g, "-") || "File", now = Date.now();
-    const next = { files: [...files, { id, name, storageId: a.storageId, size: meta.size, type, at: now, ...(a.inline && a.on.table === "mktArticles" ? { inline: true } : {}) }], updatedAt: now };
+    // A picture for an article's words is theirs once the words are saved with it (mktJournal.save). Until then it's on
+    // the way out, so one that never made it in (the page was left) is deleted a day later.
+    const words = !!a.inline && a.on.table === "mktArticles";
+    if (words) await ctx.scheduler.runAfter(DAY + 60_000, internal.mktJournal.dropGone, { articleId: d._id as Id<"mktArticles">, fileId: id });
+    const next = { files: [...files, { id, name, storageId: a.storageId, size: meta.size, type, at: now, ...(words ? { inline: true, goneAt: now } : {}) }], updatedAt: now };
     await ctx.db.patch(d._id, next);
     // A file added to a packet is an item of it, in the order it was added.
     if (a.on.table === "mktPackets") await ctx.db.patch((d as Doc<"mktPackets">)._id, { items: [...(d as Doc<"mktPackets">).items, { id, kind: "file", ref: id }] });

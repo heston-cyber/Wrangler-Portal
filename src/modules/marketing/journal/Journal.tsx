@@ -5,11 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Editor } from "@tiptap/react";
+import { strToU8, zipSync } from "fflate";
 import { api } from "../../../../convex/_generated/api";
 import { linkProps, navigate } from "../../../lib/router";
 import { changedAt } from "../../../lib/noteList";
 import { hostOf } from "../../../lib/marketing";
-import { htmlPage, markdownFile, parseBody, slug, toHtml, wordCount } from "../../../lib/articleOut";
+import { htmlPage, markdownFile, parseBody, picturesIn, slug, toHtml, wordCount } from "../../../lib/articleOut";
 import { useAutosave } from "../../../lib/useAutosave";
 import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../../ui/kit";
 import { Button, Card, DialogHeader, EmptyState, PageHeader, PillTabs, SkeletonRows, StatusChip, TextField, type Tone } from "../../../ui/wp";
@@ -17,7 +18,7 @@ import { Icon } from "../../../ui/Icon";
 import { errLine } from "../../../ui/hold";
 import { NoteEditor, swapWords } from "../../work/NoteEditor";
 import type { MarketingPageProps } from "../live";
-import { Crumbs, Files, Find, HomePick, HomeTag, PICTURES, Said, SaveTrouble, TagField, TitleBox, copyText, plural, useUploads, type Show } from "../shared/parts";
+import { Crumbs, Files, Find, HomePick, HomeTag, PICTURES, Said, SaveTrouble, TagField, TitleBox, Unsaved, copyText, plural, useUploads, type Show } from "../shared/parts";
 
 type Full = NonNullable<FunctionReturnType<typeof api.mktJournal.get>>;
 type Row = FunctionReturnType<typeof api.mktJournal.list>["articles"][number];
@@ -27,7 +28,7 @@ const STATUS: Record<Status, [string, Tone]> = { draft: ["Draft", "neutral"], re
 const NO_TASKS = new Map<string, never>();
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const download = (name: string, type: string, text: string) => { const u = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), a = document.createElement("a"); a.href = u; a.download = name; a.click(); window.setTimeout(() => URL.revokeObjectURL(u), 10_000); };
+const download = (name: string, blob: Blob) => { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); window.setTimeout(() => URL.revokeObjectURL(u), 10_000); };
 
 export default function Journal({ id }: MarketingPageProps) {
   const [toast, show] = useToast();
@@ -59,7 +60,7 @@ function Articles({ show }: { show: Show }) {
               <a key={a._id} className="mk-row" {...linkProps(`${PAGE}/${a._id}`)}>
                 {a.cover ? <img className="pic" src={a.cover} alt="" loading="lazy" /> : <span className="pic"><Icon name="note" size={20} /></span>}
                 <span style={{ minWidth: 0 }}><b>{a.title || "Untitled"}</b><p>{a.snippet || "No words yet"}</p><span className="foot"><span>{a.status === "published" && a.publishedOn ? day(a.publishedOn) : `Changed ${changedAt(a.updatedAt)}`}</span>{a.publishedUrl && <span>{hostOf(a.publishedUrl)}</span>}<HomeTag home={a.home} />{a.tags.map((t) => <span key={t}>#{t}</span>)}</span></span>
-                <span className="end"><StatusChip tone={STATUS[a.status][1]}>{STATUS[a.status][0]}</StatusChip></span>
+                <span className="end"><Unsaved id={a._id} /><StatusChip tone={STATUS[a.status][1]}>{STATUS[a.status][0]}</StatusChip></span>
               </a>
             ))}</div> : <p className="mk-none">{asked ? (found === undefined ? "Searching…" : `Nothing found for “${asked}”.`) : "None here."}</p>}
             {got.more && !asked && <p className="mk-none">Older articles aren't listed. Search finds them.</p>}
@@ -81,7 +82,7 @@ type Words = { title: string; summary: string; body: string | Doc };
 const text = (b: Words["body"]) => (typeof b === "string" ? b : JSON.stringify(b.toJSON()));
 
 function Sheet({ a, show }: { a: Full; show: Show }) {
-  const save = useMutation(api.mktJournal.save), update = useMutation(api.mktJournal.update), remove = useMutation(api.mktJournal.remove);
+  const save = useMutation(api.mktJournal.save), update = useMutation(api.mktJournal.update), remove = useMutation(api.mktJournal.remove), create = useMutation(api.mktJournal.create);
   const up = useUploads("mktArticles", show);
   const [ask, confirmNode] = useConfirm();
   const ed = useRef<Editor | null>(null), cover = useRef<HTMLInputElement>(null);
@@ -89,6 +90,8 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
     id: a._id, value: { title: a.title, summary: a.summary, body: a.body }, rev: a.rev,
     save: (v, rev) => save({ articleId: a._id, rev, title: v.title, summary: v.summary, body: text(v.body) }),
     onSwap: (v) => { if (ed.current && !ed.current.isDestroyed) swapWords(ed.current, text(v.body)); },
+    asNew: (v) => create({ title: `${v.title.slice(0, 180) || "Untitled"} (my version)`, summary: v.summary, body: text(v.body) }),
+    called: (v) => v.title, say: show,
   });
   const [first] = useState(() => text(s.latest().body)); // the editor reads its words once
   const [fresh, setFresh] = useState<Record<string, string | null>>({});
@@ -96,24 +99,47 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
   const [words, setWords] = useState(() => wordCount(parseBody(first)));
   const v = s.value;
   const pictures = useMemo(() => new Map<string, string | null>([...Object.entries(fresh), ...a.files.map((f) => [f.id, f.url] as const)]), [fresh, a.files]);
-  const change = (p: Omit<Parameters<typeof update>[0], "articleId">, said?: string) => update({ articleId: a._id, ...p }).then(() => { if (said) show(said); }, (e) => show(errLine(e)));
+  const change = (p: Omit<Parameters<typeof update>[0], "articleId">, said?: string) => update({ articleId: a._id, ...p }).then(() => { if (said) show(said); return true; }, (e) => { show(errLine(e)); return false; });
   const addFiles = async (files: File[], inline: boolean) => {
     if (up.busy) { show("One moment, the last file is still uploading."); return; }
     for (const m of await up.add(a._id, files, () => inline && s.here())) {
-      if (!m.inline || !s.here()) continue;
+      if (!m.inline) continue;
+      if (!s.here()) { show(`${m.name} wasn't put in: you left the article first.`); continue; }
       setFresh((x) => ({ ...x, [m.id]: m.url }));
       ed.current?.chain().focus().insertContent({ type: "noteImage", attrs: { fileId: m.id, alt: m.name.replace(/\.[^.]+$/, "") } }).run();
     }
   };
-  const setCover = async (f: File) => { const [m] = await up.add(a._id, [f]); if (m) { const old = a.coverId; await change({ coverId: m.id }); if (old) await up.remove(a._id, old); } };
+  // The server deletes the old cover once the new one is on. If the new one can't be, it goes and the old one stays.
+  const setCover = async (f: File) => {
+    if (!PICTURES.split(",").includes(f.type)) { show("A cover is a picture: PNG, JPEG, GIF, WebP or AVIF."); return; }
+    const [m] = await up.add(a._id, [f]);
+    if (m && !(await change({ coverId: m.id }))) await up.remove(a._id, m.id);
+  };
   const out = () => ({ title: s.latest().title || "Untitled", summary: s.latest().summary, body: text(s.latest().body) });
+  // What's copied has no pictures in it: their addresses here stop working when the article or picture is deleted, so a
+  // website should never point at them. The download brings the pictures themselves.
+  const left = () => { const n = picturesIn(text(s.latest().body), a.files).size; return n ? ` Its ${plural(n, "picture")} ${n === 1 ? "isn't" : "aren't"} in the copy: download the article to get ${n === 1 ? "it" : "them"}.` : ""; };
+  const take = async (kind: "md" | "html") => {
+    const o = out(), at = picturesIn(o.body, a.files), name = slug(o.title), cover = a.files.find((f) => f.id === a.coverId);
+    const page = (kind === "md" ? markdownFile : htmlPage)(o.title, o.summary, o.body, at), type = kind === "md" ? "text/markdown" : "text/html";
+    if (!at.size && !cover) { download(`${name}.${kind}`, new Blob([page], { type: `${type};charset=utf-8` })); return; }
+    show("Getting its pictures…");
+    try {
+      const files: Record<string, Uint8Array> = { [`${name}.${kind}`]: strToU8(page) };
+      const want = [...at].map(([id, path]) => [a.files.find((f) => f.id === id)!, path] as const);
+      if (cover) want.push([cover, `images/cover${/\.[A-Za-z0-9]{1,5}$/.exec(cover.name)?.[0].toLowerCase() ?? ""}`]);
+      for (const [f, path] of want) { const r = f.url ? await fetch(f.url) : null; if (!r?.ok) throw new Error(f.name); files[path] = new Uint8Array(await r.arrayBuffer()); }
+      download(`${name}.zip`, new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: "application/zip" }));
+      show("Downloaded, with its pictures in the images folder.");
+    } catch { show("Its pictures couldn't be downloaded. Try again."); }
+  };
   const copyRich = async () => {
-    const o = out(), html = `<h1>${toHtml(JSON.stringify({ type: "doc", content: [{ type: "text", text: o.title }] }))}</h1>\n${toHtml(o.body, pictures)}`;
+    const o = out(), html = `<h1>${toHtml(JSON.stringify({ type: "doc", content: [{ type: "text", text: o.title }] }))}</h1>\n${toHtml(o.body)}`;
     try {
       if (!("ClipboardItem" in window)) throw new Error("no rich copy here");
-      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([markdownFile(o.title, "", o.body, pictures)], { type: "text/plain" }) })]);
-      show("Copied. Paste it into your website's editor.");
-    } catch { copyText(html, show, "Copied as HTML."); }
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([markdownFile(o.title, "", o.body)], { type: "text/plain" }) })]);
+      show(`Copied. Paste it into your website's editor.${left()}`);
+    } catch { copyText(html, show, `Copied as HTML.${left()}`); }
   };
   const del = async () => { if (!(await ask({ title: `Delete ${v.title || "this article"}?`, body: `Its words and pictures are deleted for good.${a.status === "published" ? " The copy on your website isn't touched." : ""}`, yes: "Delete", danger: true }))) return; const back = s.drop(); try { await remove({ articleId: a._id }); show("Deleted."); navigate(PAGE); } catch (e) { back(); show(errLine(e)); } };
   const coverFile = a.files.find((f) => f.id === a.coverId), files = a.files.filter((f) => !f.inline && f.id !== a.coverId);
@@ -130,10 +156,10 @@ function Sheet({ a, show }: { a: Full; show: Show }) {
           </Menu>
           <Menu label="Take it to your website" align="end" trigger={(p) => <Button {...p} size="sm" variant="primary" icon="share">Use it</Button>}>
             <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyRich()}>Copy the article</MenuItem>
-            <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => copyText(toHtml(out().body, pictures), show, "Copied as HTML.")}>Copy as HTML</MenuItem>
+            <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => copyText(toHtml(out().body), show, `Copied as HTML.${left()}`)}>Copy as HTML</MenuItem>
             <hr className="sep" />
-            <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => { const o = out(); download(`${slug(o.title)}.md`, "text/markdown", markdownFile(o.title, o.summary, o.body, pictures)); }}>Download Markdown</MenuItem>
-            <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => { const o = out(); download(`${slug(o.title)}.html`, "text/html", htmlPage(o.title, o.summary, o.body, pictures)); }}>Download HTML</MenuItem>
+            <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void take("md")}>Download Markdown</MenuItem>
+            <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void take("html")}>Download HTML</MenuItem>
             <hr className="sep" />
             <MenuItem icon={<Icon name="globe" size={16} />} onSelect={() => setPublishing(true)}>It's published</MenuItem>
           </Menu>
@@ -177,7 +203,8 @@ function Published({ a, onClose, show }: { a: Full; onClose: () => void; show: S
     </Modal>
   );
 }
-function Tags({ a, onClose, onSave }: { a: Full; onClose: () => void; onSave: (t: string[]) => Promise<void> }) {
-  const [tags, setTags] = useState(a.tags);
-  return <Modal onClose={onClose} label="Tags" width={440}><div className="mk-dlg"><DialogHeader eyebrow="Journal" title="Tags" onClose={onClose} /><TagField tags={tags} onChange={setTags} /><div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => void onSave(tags).then(onClose)}>Save</Button></div></div></Modal>;
+function Tags({ a, onClose, onSave }: { a: Full; onClose: () => void; onSave: (t: string[]) => Promise<boolean> }) {
+  const [tags, setTags] = useState(a.tags), [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); if (await onSave(tags)) onClose(); else setBusy(false); };
+  return <Modal onClose={onClose} label="Tags" width={440}><div className="mk-dlg"><DialogHeader eyebrow="Journal" title="Tags" onClose={onClose} /><TagField tags={tags} onChange={setTags} /><div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => void go()}>Save</Button></div></div></Modal>;
 }

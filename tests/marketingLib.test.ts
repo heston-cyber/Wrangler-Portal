@@ -1,6 +1,6 @@
 // Marketing's pieces with no server or page in them: an article as HTML and Markdown, the Clip button, a kit as a brief.
 import { describe, expect, test } from "vitest";
-import { htmlPage, markdownFile, parseBody, slug, toHtml, toMarkdown, wordCount } from "../src/lib/articleOut";
+import { htmlPage, markdownFile, parseBody, picturesIn, slug, toHtml, toMarkdown, wordCount } from "../src/lib/articleOut";
 import { briefOf, clipCode, clipped, hostOf } from "../src/lib/marketing";
 
 const t = (text: string, ...marks: unknown[]) => ({ type: "text", text, ...(marks.length ? { marks } : {}) });
@@ -29,6 +29,14 @@ describe("an article to take away", () => {
     expect(m).not.toMatch(/javascript:|^# |^1\. /m); expect(m).toContain("\\# not a heading"); expect(m).toContain("1\\. not a list"); expect(m).toContain("a\\*b\\_c \\[d\\]");
     expect(htmlPage("<b>T</b>", `"s"`, bad)).toContain("<title>&lt;b&gt;T&lt;/b&gt;</title>");
     expect(toHtml("not json")).toBe(""); expect(toMarkdown("{}")).toBe("");
+  });
+  test("an exclamation mark before a link isn't a picture, and a new line can't become a heading", () => {
+    expect(toMarkdown(doc(p(t("Watch this!"), t("the film", link("https://x.example/f")))))).toBe("Watch this\\![the film](https://x.example/f)");
+    expect(toMarkdown(doc(p(t("One"), { type: "hardBreak" }, t("## two"), { type: "hardBreak" }, t("---"))))).toBe("One  \n\\## two  \n\\---");
+  });
+  test("pictures are named for the download, once each, in order", () => {
+    const pic = (fileId: string) => ({ type: "noteImage", attrs: { fileId } });
+    expect([...picturesIn(doc(pic("b"), pic("a"), pic("b"), pic("gone")), [{ id: "a", name: "Gym still.PNG" }, { id: "b", name: "../../x.jpg" }, { id: "c", name: "unused.png" }])]).toEqual([["b", "images/1-x.jpg"], ["a", "images/2-gym-still.png"]]);
   });
   test("bold with a space at its edge still reads as bold", () => expect(toMarkdown(doc(p(t("a"), t(" b ", b), t("c"))))).toBe("a **b** c"));
   test("the file, its name and the word count", () => {

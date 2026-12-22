@@ -5,16 +5,17 @@
 //   /marketing/<key>/<id>   opens the same component with that id
 // `params` is the address's query. Everything under /marketing needs the Marketing switch (lib/teamAccess.ts; off for every
 // role until the owner turns it on), and each server function checks that itself: requireAll(ctx, "marketing").
-import { lazy, type ComponentType } from "react";
+import type { ComponentType } from "react";
+import { lazy } from "../../lib/lazy";
 
 export type MarketingPageProps = { id: string | null; params: URLSearchParams };
 type Key = "planner" | "calendar" | "flow" | "ideas" | "kit" | "threads" | "journal" | "packets";
-const page = (load: () => Promise<{ default: ComponentType<MarketingPageProps> }>) => lazy(load);
+type Page = ReturnType<typeof lazy<ComponentType<MarketingPageProps>>>;
 
-export const MARKETING_LIVE: Partial<Record<Key, ReturnType<typeof page>>> = {
-  ideas: page(() => import("./ideas/Ideas")),
-  kit: page(() => import("./kit/CreativeKit")),
-  journal: page(() => import("./journal/Journal")),
-  packets: page(() => import("./packets/Packets")),
+export const MARKETING_LIVE: Partial<Record<Key, Page>> = {
+  ideas: lazy(() => import("./ideas/Ideas")),
+  kit: lazy(() => import("./kit/CreativeKit")),
+  journal: lazy(() => import("./journal/Journal")),
+  packets: lazy(() => import("./packets/Packets")),
 };
 export const marketingLive = (key: string): boolean => Object.prototype.hasOwnProperty.call(MARKETING_LIVE, key);
