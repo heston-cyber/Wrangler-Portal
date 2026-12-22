@@ -16,6 +16,7 @@ import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, typ
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { noteRecent } from "../lib/recent";
+import { marketingLive } from "../modules/marketing/live";
 import { placeKey } from "../lib/place";
 import { useUploads } from "../lib/uploads";
 import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
@@ -42,7 +43,7 @@ export const useShell = () => useContext(Ctx);
 // D151 (Nov 4, 21:40): Docs (Proposals · Contracts) and People (Clients · Vendors) are grouped the same way.
 // `only`: a group with no pages under it yet (Delivery): it names the group, and isn't listed itself.
 type Sub = { to: string; label: string; match: (p: string) => boolean; group?: string; only?: boolean; soon?: boolean };
-export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean };
+export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean; /** Nothing to pick on holding its tab. */ plain?: boolean };
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
 export type ClientTree = { _id: string; name: string; picture?: string | null; projects: { _id: string; label: string }[] }[];
@@ -224,7 +225,7 @@ const financesLayer = (payments: boolean): Sub[] => [
   { to: "/budget", label: "Budget", match: (p) => starts(p, "/budget") },
 ];
 const inFinances = (p: string) => starts(p, "/finances", "/budget", "/vendors/payments") || (starts(p, "/payments") && !starts(p, "/payments/quotes"));
-// Dec 5 (D242): Marketing is eight "Coming soon" pages for now, owner only.
+// Dec 5 (D242): Marketing's eight pages, for the owner and whoever has the Marketing switch. The ones not finished yet say "Coming soon" (modules/marketing/live.ts).
 export const MARKETING_PAGES = [
   ["planner", "Planner", "Plan and schedule posts, with captions and the details each one needs."],
   ["calendar", "Calendar", "See your content on the calendar and drag it to a new date and time."],
@@ -235,7 +236,7 @@ export const MARKETING_PAGES = [
   ["journal", "Journal", "Write blog posts and put them on your website or elsewhere."],
   ["packets", "Packets", "A client's or project's finished brand work and assets, ready to reuse in Flow."],
 ] as const;
-const MARKETING: Sub[] = MARKETING_PAGES.map(([k, label]) => ({ to: `/marketing/${k}`, label, match: (p: string) => starts(p, `/marketing/${k}`), soon: true }));
+const MARKETING: Sub[] = MARKETING_PAGES.map(([k, label]) => ({ to: `/marketing/${k}`, label, match: (p: string) => starts(p, `/marketing/${k}`), soon: !marketingLive(k) }));
 const inMarketing = (p: string) => starts(p, "/marketing");
 
 const TAB_ORDER = ["/", "/messages", "/work", "/production/calendar"]; // D243: Dashboard, Messages, Manager (it opens Tasks; D248), Calendar
@@ -266,14 +267,15 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
 
 /**
  * Phase 5e (Design Log › Role views): a team member's menu is the owner's, keeping only what their switches open (nothing
- * greyed). A tool whose own page they can't use opens their first page inside it. An Editor (D157) gets Dashboard and
- * Review.
+ * greyed). A tool whose own page they can't use opens their first page inside it. An Editor (D157) gets Dashboard,
+ * Messages and Review.
  */
 function teamItems(can: (p: string) => boolean, role: string | null, payments = false, saved: Tools = DEFAULT_TOOLS, msgs = 0): { main: Item[]; tabs: Item[] } {
   const home: Item = { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/" };
   if (role === "editor") {
     const review: Item = { to: "/review", label: "Review", icon: "review", match: (p) => starts(p, "/review", "/v") };
-    return { main: [home, review], tabs: [home, review] };
+    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: msgs, plain: true }; // Channels: everyone on the team is in some
+    return { main: [home, messages, review], tabs: [home, messages, review] };
   }
   const own = ownerItems(payments, saved, msgs);
   const main: Item[] = [];
@@ -282,7 +284,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
     const layer = it.layer?.filter((x) => can(x.to));
     if (it.layer && !layer?.length) continue;
     if (!it.layer && !can(it.to)) continue;
-    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}) });
+    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}), ...(it.to === "/messages" && !can("/sent") ? { plain: true } : {}) });
   }
   const tabbed = TAB_ORDER.map((to) => main.find((x) => x.to === to || (x.layer ?? []).some((s) => s.to === to && x.to === s.to))).filter((x): x is Item => !!x);
   for (const it of main) if (tabbed.length < TAB_MAX && !tabbed.includes(it)) tabbed.push(it); // a team member without some of them: the next items
@@ -319,6 +321,7 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
   const mine = useQuery(api.shares.mine, side === "client" ? {} : "skip");
   const unread = useQuery(api.inbox.unreadCount, side === "client" ? {} : "skip") ?? 0;
   const msgs = useQuery(api.messages.unread, side !== "vendor" ? {} : "skip") ?? 0; // Phase 5d step 2
+  const inChannels = useQuery(api.channels.unread, side !== "vendor" ? {} : "skip")?.channels ?? 0; // Channels: the ones with something new
   const { perms, team, role, loading: permsLoading } = usePerms(); // Phase 5e: a team member's switches
   const overview = useQuery(api.library.overview, side === "owner" && (!team || perms.review) ? {} : "skip");
   const pay = useQuery(api.payments.settings, side === "owner" && (!team || perms.payments) ? {} : "skip");
@@ -346,7 +349,7 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
     <>
     {askTree && <QuietPart><ClientTreeFeed onData={setClientTree} /></QuietPart>}
     <ShellFrame me={me} side={side} overlay={overlay} light={light} subtitle={subtitle} logo={brand?.logoUrl ?? wpLogo} bizName={brand?.name ?? "WranglerPortal"}
-      shared={shared} unread={unread} msgs={msgs} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
+      shared={shared} unread={unread} msgs={msgs + inChannels} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
       team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined} clientTree={askTree ? clientTree : undefined} projectTabs={projectTabs}>
       {children}
     </ShellFrame>
@@ -882,7 +885,7 @@ export function holdEntries(it: Item, path: string): HoldEntry[] {
     ...CAL_ENTRIES.map(([k, label, icon]) => ({ key: k, label, icon: <Icon name={icon} size={20} />, to: `/production/calendar?view=${k}` })),
     { key: "new", label: "New event", icon: <Icon name="calendar-plus" size={20} />, to: "/production/calendar?new=1" },
   ];
-  if (it.to === "/messages") return [
+  if (it.to === "/messages") return it.plain ? [] : [
     { key: "inbox", label: "Inbox", icon: <Icon name="inbox" size={20} />, to: "/messages", current: starts(path, "/messages") },
     { key: "sent", label: "Sent", icon: <Icon name="send" size={20} />, to: "/sent", current: starts(path, "/sent") },
   ];

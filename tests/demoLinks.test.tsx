@@ -34,7 +34,7 @@ import App, { DEMO_LINK } from "../src/App";
 describe("DL1 which addresses are links", () => {
   const tok = "AbCdEfGhIjKlMnOpQrSt";
   it("recognises the link pages a demo person can reach", () => {
-    for (const p of ["/s/abc123", "/s/abc123/v/k57xyz", `/i/${tok}`, `/sub/${tok}`, `/q/${tok}`, `/p/${tok}`, `/b/${tok}`, `/dl/${tok}`, `/cd/${tok}`, `/kit/${tok}`, `/cv/${tok}`, "/s/abc123/"]) expect(DEMO_LINK.test(p), p).toBe(true);
+    for (const p of ["/s/abc123", "/s/abc123/v/k57xyz", `/i/${tok}`, `/sub/${tok}`, `/q/${tok}`, `/p/${tok}`, `/b/${tok}`, `/dl/${tok}`, `/cd/${tok}`, `/kit/${tok}`, `/cv/${tok}`, `/pk/${tok}`, "/s/abc123/"]) expect(DEMO_LINK.test(p), p).toBe(true);
   });
   it("leaves the signed-in pages, the demo welcome and signing links alone", () => {
     for (const p of ["/", "/review", "/inbox", "/projects/k57", "/payments/invoices", "/s", "/s/", `/d/${tok}`, `/x/${tok}`, `/i/short`, "/settings", "/sign"]) expect(DEMO_LINK.test(p), p).toBe(false);

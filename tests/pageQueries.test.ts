@@ -193,6 +193,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "team.projectPeople": { pages: ["owner"], args: () => "skip" },
   "team.joinPage": { pages: ["share", "signin"], args: () => ({ token: "x".repeat(32) }) }, // /team/join/<token>
   "messages.thread": { pages: ["owner"], args: () => "skip" }, // a conversation
+  // Channels (Dec 22): Messages for the team, a client and crew, and the side menu's count (crew's calls: channels.test.ts)
+  "channels.list": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.unread": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.people": { pages: ["owner", "clientHome"], args: () => ({}) },
+  "channels.get": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) }, "channels.info": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope" }) }, "channels.files": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) },
   "messages.startOptions": { pages: ["owner"], args: () => "skip" }, // New message
   "messages.mine": { pages: ["clientHome"], args: () => ({}) }, // the client's Messages
   "messages.clientThreadPage": { pages: ["clientHome"], args: () => "skip" }, // a client's conversation
@@ -268,6 +271,30 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
+  "mktFiles.homes": { pages: ["owner"], args: () => "skip" },
+  "mktIdeas.list": { pages: ["owner"], args: () => ({}) },
+  "mktIdeas.search": { pages: ["owner"], args: () => "skip" },
+  "mktIdeas.get": { pages: ["owner"], args: () => "skip" },
+  "mktKits.list": { pages: ["owner"], args: () => ({}) },
+  "mktKits.get": { pages: ["owner"], args: () => "skip" },
+  "mktKits.choices": { pages: ["owner"], args: () => "skip" },
+  "mktJournal.list": { pages: ["owner"], args: () => ({}) },
+  "mktJournal.search": { pages: ["owner"], args: () => "skip" },
+  "mktJournal.get": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.list": { pages: ["owner"], args: () => ({}) },
+  "mktPackets.get": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.choices": { pages: ["owner"], args: () => "skip" },
+  "mktPackets.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /pk/<token>
+  "mktThreads.list": { pages: ["owner"], args: () => ({}) },
+  "mktThreads.get": { pages: ["owner"], args: () => "skip" },
+  "mktThreads.preview": { pages: ["owner"], args: () => "skip" },
+  "mktPeople.list": { pages: ["owner"], args: () => ({}) },
+  "mktPeople.reach": { pages: ["owner"], args: () => ({ tags: [] }) },
+  "mktPeople.fromClients": { pages: ["owner"], args: () => "skip" },
+  "mktFlow.list": { pages: ["owner"], args: () => ({}) },
+  "mktFlow.get": { pages: ["owner"], args: () => "skip" },
+  "mktFlow.run": { pages: ["owner"], args: () => "skip" },
   // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
   "budget.setup": { pages: ["owner"], args: () => ({}) },
   "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
@@ -288,6 +315,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "meetings.linked": { pages: ["owner"], args: () => "skip" },
   "meetings.choices": { pages: ["owner"], args: () => "skip" },
   "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
+  "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
+  "posts.get": { pages: ["owner"], args: () => "skip" },
+  "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
+  "posts.sources": { pages: ["owner"], args: () => "skip" },
+  "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
+  "social.accounts": { pages: ["owner"], args: () => ({}) }, // Settings › Integrations › Social posting (MK4)
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business
@@ -417,9 +450,9 @@ function callOf(as: ReturnType<typeof convexTest>, key: string) {
 
 describe("every query the pages fire answers for everyone who can see the page", () => {
   test("every useQuery in src/ is classified here", () => {
-    const found = [...queriesInSource().keys()].sort();
-    const missing = found.filter((k) => !(k in PAGES));
-    const stale = Object.keys(PAGES).filter((k) => !queriesInSource().has(k));
+    const inSource = queriesInSource(); // read once: it opens every file in src/
+    const missing = [...inSource.keys()].sort().filter((k) => !(k in PAGES));
+    const stale = Object.keys(PAGES).filter((k) => !inSource.has(k));
     expect({ missing, stale }).toEqual({ missing: [], stale: [] });
   });
 

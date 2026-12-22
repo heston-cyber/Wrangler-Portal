@@ -922,3 +922,85 @@ describe("RC remove one calendar", () => {
     for (const icg of ["", "owner"]) { f.icg = icg as never; await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w); expect((await list(w.heston)).removed.map((r: any) => r.id)).toEqual([ICG]); }
   });
 });
+
+describe("C-123 invites not answered yet, in added accounts", () => {
+  const ask = (who: string, stat: string) => `ORGANIZER:mailto:boss@other.example\r\nATTENDEE;PARTSTAT=${stat}:mailto:${who}\r\n`;
+  test("Apple: marked when this Apple ID hasn't answered, not when someone else hasn't", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    f.appleSet("e1", icsOf("e1", "School play", day(2), ask(APPLE_ID, "NEEDS-ACTION")));
+    f.appleSet("e2", icsOf("e2", "Dentist", day(3), ask("sam@rivera.example", "NEEDS-ACTION")));
+    await apple(w);
+    const marks = async () => Object.fromEntries((await range(w.heston)).events.map((e: any) => [e.title, e.unanswered]));
+    expect(await marks()).toEqual({ "School play": true, Dentist: false });
+    f.appleSet("e1", icsOf("e1", "School play", day(2), ask(APPLE_ID, "ACCEPTED")));
+    await pullAll(w);
+    expect(await marks()).toEqual({ "School play": false, Dentist: false });
+  });
+  test("a second Google account: marked, and an account read before this is read again once", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    f.google.second.set("s1", { id: "s1", cal: SECOND, summary: "Table read", status: "confirmed", updated: new Date().toISOString(), start: { dateTime: `${day(2)}T09:00:00-06:00` }, end: { dateTime: `${day(2)}T10:00:00-06:00` }, attendees: [{ email: SECOND, self: true, responseStatus: "needsAction" }] });
+    await secondGoogle(w);
+    const mark = async () => (await range(w.heston)).events.find((e: any) => e.title === "Table read").unanswered;
+    expect(await mark()).toBe(true);
+    await w.t.run(async (ctx) => {
+      for (const e of await ctx.db.query("calendarEvents").collect()) await ctx.db.patch(e._id, { unanswered: undefined });
+      for (const a of await ctx.db.query("calendarAccounts").collect()) await ctx.db.patch(a._id, { list: a.list.map(({ answers: _, ...x }: any) => x) });
+    });
+    const n = f.calls.length;
+    await pullAll(w);
+    const reads = f.calls.slice(n).filter((c) => c.url.includes(`/calendars/${encodeURIComponent(SECOND)}/events`));
+    expect(reads.map((c) => c.url.includes("syncToken="))).toEqual([false]);
+    expect(await mark()).toBe(true);
+  });
+  // Dec 22, live: the one full read after C-123 ran out of time on both added accounts, and every pull after it.
+  test("a big account whose full read broke off: nothing is dropped meanwhile, and the next pull finishes it by itself", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    const event = (i: number) => ({ id: `b${i}`, cal: SECOND, summary: `Big ${i}`, status: "confirmed", updated: "2026-12-01T00:00:00Z", description: "x".repeat(2000), start: { dateTime: `${day(i % 18)}T09:00:00-06:00` }, end: { dateTime: `${day(i % 18)}T10:00:00-06:00` }, attendees: [{ email: SECOND, self: true, responseStatus: i % 10 ? "accepted" : "needsAction" }] });
+    for (let i = 0; i < 400; i++) f.google.second.set(`b${i}`, event(i));
+    await secondGoogle(w);
+    const mine = async () => (await rows(w)).filter((r) => r.googleId.startsWith("b"));
+    expect(await mine()).toHaveLength(400);
+    // As the live site was left: marked as read for invites, but with no sync token and no marks.
+    await w.t.run(async (ctx) => {
+      for (const e of await ctx.db.query("calendarEvents").collect()) await ctx.db.patch(e._id, { unanswered: undefined });
+      for (const a of await ctx.db.query("calendarAccounts").collect()) await ctx.db.patch(a._id, { list: a.list.map(({ syncToken: _, ...x }: any) => x) });
+    });
+    f.google.second.delete("b7"); // gone from Google since
+    // Google gives 250 events a page; the second page breaks off the first time.
+    const real = globalThis.fetch;
+    let broken = true;
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: any, init?: any) => {
+      const url = String(input?.url ?? input);
+      if (!url.includes(`/calendars/${encodeURIComponent(SECOND)}/events?`) || url.includes("syncToken=")) return await real(input, init);
+      const at = Number(new URL(url).searchParams.get("pageToken") ?? 0);
+      reads.push(String(at));
+      if (at && broken) return new Response("{}", { status: 500 });
+      const all = [...f.google.second.values()];
+      return new Response(JSON.stringify({ items: all.slice(at, at + 250), ...(at + 250 < all.length ? { nextPageToken: String(at + 250) } : { nextSyncToken: "after" }) }), { status: 200 });
+    }));
+    const acct = async () => (await w.t.run(async (ctx) => await ctx.db.query("calendarAccounts").collect()))[0] as any;
+    await pullAll(w);
+    expect(await mine()).toHaveLength(400); // not one dropped, the one gone from Google included, until a whole read says so
+    expect((await acct()).lastError).toMatch(/Didn't sync/);
+    expect((await acct()).list.find((c: any) => c.id === SECOND).syncToken).toBeUndefined();
+    broken = false;
+    await pullAll(w);
+    expect(reads).toEqual(["0", "250", "0", "250"]);
+    const after = await mine();
+    expect(after).toHaveLength(399);
+    expect(after.some((r) => r.googleId === "b7")).toBe(false);
+    expect(after.filter((r) => r.unanswered)).toHaveLength(40);
+    expect((await acct()).lastError).toBeUndefined();
+    expect((await acct()).pullingSince).toBeUndefined();
+    expect((await acct()).list.find((c: any) => c.id === SECOND).syncToken).toBe("after");
+    await pullAll(w); // and from then on only what changed is read
+    expect(reads).toHaveLength(4);
+  });
+});

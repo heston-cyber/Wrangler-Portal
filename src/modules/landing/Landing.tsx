@@ -1,12 +1,13 @@
 // Dec 5 (Phase 9, D240–D243): the four landing pages of the new menu (Pre pro, Sales, Finances, Marketing: a card for each
-// page inside it) and the "Coming soon" pages (Marketing's eight; Budget is built since Dec 22, src/modules/budget). The wording is Claude's (Heston: "Just
-// make something"). A team member sees only the cards for pages their role opens; Marketing is owner only.
+// page inside it) and the "Coming soon" page for anything in Marketing that isn't built. The wording is Claude's (Heston: "Just
+// make something"). A team member sees only the cards for pages their role opens.
 import { Icon, type IconName } from "../../ui/Icon";
 import { PageHeader, EmptyState } from "../../ui/wp";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { canOpen, usePerms } from "../../lib/teamAccess";
 import { MARKETING_PAGES } from "../../shell/Shell";
+import { marketingLive } from "../marketing/live";
 
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -162,7 +163,7 @@ export function FinancesLanding() {
   </Landing>;
 }
 export function MarketingLanding() {
-  return <Landing flat section="marketing" title="Marketing" sub="Plan, make and send your content. These pages are on the way." cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: true }))} />;
+  return <Landing flat section="marketing" title="Marketing" sub={MARKETING_PAGES.every(([k]) => marketingLive(k)) ? "Plan, make and send your content." : "Plan, make and send your content. More pages are on the way."} cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: !marketingLive(k) }))} />;
 }
 
 /** One "Coming soon" page: one of Marketing's eight. */

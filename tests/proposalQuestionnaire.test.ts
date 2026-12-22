@@ -152,4 +152,52 @@ describe("proposal questionnaire", () => {
     await w.heston.mutation(api.builder.updateTemplate, { templateId: tpl, name: "T", blocks: page, fields: t0.fields, style: t0.style });
     expect(totals(pageOf((await w.heston.query(api.builder.getTemplate, { templateId: tpl })).blocks)).total).toBe(0);
   });
+
+  test("Dec 22: with Docs alone, a proposal can't make or reach a client or a lead", async () => {
+    const w = await world();
+    const member = async (email: string, on: string[]) => w.t.withIdentity({ subject: await w.t.run(async (ctx) => {
+      const u = await ctx.db.insert("users", { email, name: "Pat", role: "team", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: w.A, email, userId: u, role: "team", teamRole: "producer", perms: Object.fromEntries(on.map((p) => [p, true])), createdAt: 1 } as never);
+      return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+    }) });
+    const docs = await member("pat@x.example", ["docs"]), both = await member("kim@x.example", ["docs", "clients"]);
+    const dealId = await w.t.run((ctx) => ctx.db.insert("deals", { businessId: w.A, title: "Lead", stage: "lead", source: "hand", lead: { name: "Jane", email: "jane@x.example", fields: [], at: 0 }, history: [], createdAt: 0, updatedAt: 0 } as never));
+    const other = await w.t.run((ctx) => ctx.db.insert("clients", { businessId: w.A, name: "Other Co", createdAt: 0 }));
+    const seen = () => w.t.run(async (ctx) => ({ clients: (await ctx.db.query("clients").collect()).length, people: (await ctx.db.query("clientPeople").collect()).length, deals: (await ctx.db.query("deals").collect()).length, kit: (await ctx.db.get(w.harbor))!.brandKit ?? null }));
+    const before = await seen();
+    // Starting one for a client or a lead (which copies their person's email in) is refused.
+    for (const f of ["create", "startQuestionnaire"]) for (const who of [{ clientId: w.harbor }, { dealId }]) await expect(docs.mutation(api.proposals[f], who), f).rejects.toThrow(/Not allowed/);
+    const id = await docs.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
+    const eve = { company: "Slipped Co", name: "Eve", email: "eve@x.example" };
+    const tries = [{ mode: "new", saveAs: "company", ...eve }, { mode: "new", saveAs: "lead", ...eve }, { mode: "existing", clientId: w.harbor, ...eve }, { mode: "existing", dealId, ...eve }];
+    for (const c of tries) {
+      await docs.mutation(api.proposals.saveAnswers, { proposalId: id, answers: answers(c) });
+      await expect(docs.mutation(api.proposals.finish, { proposalId: id, how: "self" }), JSON.stringify(c)).rejects.toThrow(/Answer "Client"/); // their pick isn't kept
+    }
+    expect(await seen()).toEqual(before);
+    // "No client yet" is still theirs.
+    await docs.mutation(api.proposals.saveAnswers, { proposalId: id, answers: answers({ mode: "none", company: "", name: "", email: "" }) });
+    await docs.mutation(api.proposals.finish, { proposalId: id, how: "self" });
+    expect((await docs.query(api.proposals.get, { proposalId: id })).filling).toBe(false);
+    // One the owner started for Harbor: they can finish it and Harbor's brand kit stays as it was; another client is refused.
+    const theirs = await w.heston.mutation(api.proposals.startQuestionnaire, { clientId: w.harbor }) as Id<"proposals">;
+    const harbor = { mode: "existing", clientId: w.harbor, company: "Harbor Coffee", name: "Sam", email: "sam@x.example" };
+    await docs.mutation(api.proposals.saveAnswers, { proposalId: theirs, answers: answers({ ...harbor, clientId: other }) });
+    expect((await w.heston.query(api.proposals.get, { proposalId: theirs })).answers.client.clientId).toBe(w.harbor); // Other Co isn't kept
+    await docs.mutation(api.proposals.saveAnswers, { proposalId: theirs, answers: answers(harbor) });
+    await docs.mutation(api.proposals.finish, { proposalId: theirs, how: "self" });
+    expect((await seen()).kit).toEqual(before.kit);
+    // Sending it with "Also move to Quoted" would make Harbor's lead: refused. Without the tick, it only wants its PDF.
+    const send = (who: typeof docs, move: boolean) => who.action(api.proposals.send, { proposalId: theirs, to: "sam@x.example", move }).then((r: { error?: string }) => r.error ?? "sent", (e: Error) => e.message);
+    expect(await send(docs, true)).toMatch(/Not allowed/);
+    expect(await send(docs, false)).toMatch(/PDF didn't upload/);
+    expect(await send(both, true)).toMatch(/PDF didn't upload/);
+    expect(await seen()).toEqual(before);
+    // With both switches it works as before.
+    const ok = await both.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
+    await both.mutation(api.proposals.saveAnswers, { proposalId: ok, answers: answers(tries[0]) });
+    await both.mutation(api.proposals.finish, { proposalId: ok, how: "self" });
+    const made = await w.t.run(async (ctx) => (await ctx.db.query("clients").collect()).find((c) => c.name === "Slipped Co"));
+    expect((made!.brandKit as { colors: unknown[] }).colors).toHaveLength(2);
+  });
 });

@@ -132,14 +132,32 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   moneyTrips: { action: "keep", why: "Budget: who logged a drive (tax record)" },
   meetings: { action: "rename", why: "WP Meetings: their private meetings are deleted with their files; the team's they wrote stay, with their name replaced, there and among the people who were at a meeting" },
   meetingBodies: { action: "rename", why: "the words of the same meetings: deleted with a private one; a team one loses the login id" },
+  posts: { action: "keep", why: "Marketing posts: the business's own record of who made, approved and posted each one (names only, no login or email), like a board's Activity" },
+  postBodies: { action: "keep", why: "the words and Activity of the same posts (names only)" },
+  socialAccounts: { action: "keep", why: "the business's own Instagram and YouTube connections, with the name of who signed in" },
+  postSends: { action: "keep", why: "a post on its way to a platform: no person in it" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
   boardEvents: { action: "unlink", why: "a project board's Activity lines: the business's own record (names stay, like the audit log); their email goes" },
   taskTemplates: { action: "keep", why: "a template's name" },
   brandKits: { action: "keep", why: "a brand kit's name" },
+  mktIdeas: { action: "keep", why: "Marketing: an idea's pictures' file names" },
+  mktFlows: { action: "keep", why: "Marketing: a step list's name and steps; no person is on it" },
+  mktRuns: { action: "keep", why: "Marketing: a started flow's name and which tasks and post it made; the people are on the tasks" },
+  mktKits: { action: "keep", why: "Marketing: a creative kit's name, its colours' and files' names" },
+  mktArticles: { action: "keep", why: "Marketing: an article's pictures' file names" },
+  mktPackets: { action: "keep", why: "Marketing: a packet's name and its files' names" },
+  mktContacts: { action: "keep", why: "Marketing: people who asked for the business's emails, and their opt-outs (deleting one would forget they said stop)" },
+  mktBlasts: { action: "keep", why: "Marketing: an email's button and its pictures' file names" },
+  mktBlastSends: { action: "keep", why: "Marketing: who an email went to (the business's record of what it sent)" },
   packLists: { action: "keep", why: "a kit list's name" },
   places: { action: "keep", why: "a location's name and its photos' names" },
+  // ---- Channels (Dec 22) ----
+  channelMembers: { action: "delete", why: "the channels they were added to" },
+  channelReads: { action: "delete", why: "what they had read, and their alerts, in each channel" },
+  channelMessages: { action: "rename", why: "messages they sent in channels: the words and files stay, their name and login id go" },
+  channels: { action: "rename", why: "a channel's \"last from\" name, when their message is the latest" },
   // ---- an email field that isn't a person's login ----
   dropbox: { action: "keep", why: "the business's Dropbox account" },
   wsDropbox: { action: "keep", why: "the business's Dropbox account" },
@@ -153,4 +171,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings", "channelMembers", "channelReads", "channelMessages"] as const;

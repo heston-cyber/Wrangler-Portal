@@ -89,7 +89,8 @@ export function cleanQuestionnaire(x: unknown, kind: "proposal" | "kickoff" = "p
   const steps = (x as Questionnaire)?.steps;
   if (!Array.isArray(steps) || !steps.length || steps.length > 12) throw new Error(kickoff ? "A brief has 1 to 12 steps." : "A questionnaire has 1 to 12 steps.");
   const seen = new Set<string>();
-  const qIds = new Set<string>(["__lines"]); // ids are answer keys: unique across the whole questionnaire
+  const qIds = new Set<string>(["__lines", "__hand", ...(kickoff ? [] : ["client"])]); // ids are answer keys: unique across the whole questionnaire
+  let client = false; // Dec 22: one client question, always "client": who may pick is checked on that answer, so its key can't move
   const out: Step[] = steps.map((s, i) => {
     const qs = Array.isArray(s?.questions) ? s.questions : [];
     if (qs.length > 20) throw new Error(`"${clip(s?.title, 40)}" has more than 20 questions.`);
@@ -100,10 +101,12 @@ export function cleanQuestionnaire(x: unknown, kind: "proposal" | "kickoff" = "p
       id, title: clip(s.title, 40) || `Step ${i + 1}`, heading: clip(s.heading, 120) || clip(s.title, 40) || `Step ${i + 1}`, sub: clip(s.sub, 300),
       ...(!kickoff && (s.fixed === "client" || s.fixed === "pricing") ? { fixed: s.fixed } : {}),
       questions: qs.map((qq, j) => {
-        const bind = kickoff && LOCKED_BINDS.has(clip(qq?.bind, 40)) ? "" : clip(qq?.bind, 40);
-        const type: QType = kickoff ? (KICKOFF_TYPES.has(qq?.type) ? qq.type : "short") : LOCKED_TYPE[bind] ?? (TYPES.has(qq?.type) ? qq.type : "short");
-        let qid = (clip(qq?.id, 40) || `q${j}`).replace(/^_+/, "q");
-        while (qIds.has(qid)) qid = `${qid}_`;
+        const b = clip(qq?.bind, 40), bind = b && ((kickoff && LOCKED_BINDS.has(b)) || (b === "client" && client)) ? "" : b;
+        const isClient = !kickoff && bind === "client";
+        if (isClient) client = true;
+        const type: QType = kickoff ? (KICKOFF_TYPES.has(qq?.type) ? qq.type : "short") : LOCKED_TYPE[bind] ?? (TYPES.has(qq?.type) && qq.type !== "client" ? qq.type : "short");
+        let qid = isClient ? "client" : (clip(qq?.id, 40) || `q${j}`).replace(/^_+/, "q");
+        while (!isClient && qIds.has(qid)) qid = `${qid}_`;
         qIds.add(qid);
         const options = Array.isArray(qq.options) ? qq.options.map((o: unknown) => clip(o, 80)).filter(Boolean).slice(0, 30) : undefined;
         return {
@@ -127,7 +130,11 @@ export type ClientAnswer = { mode: "existing" | "new" | "none"; // D149: none = 
   key?: string; clientId?: string; dealId?: string; company: string; website?: string; name: string; email: string; phone?: string; saveAs?: "lead" | "company" };
 export type FileAnswer = { fileId: string; name: string; size: number; type: string };
 export type PLine = { id: string; description: string; qty: number; unitCents: number; suggestedCents?: number; note?: string; auto?: string };
-export type Answers = Record<string, unknown> & { __lines?: PLine[] };
+/** __hand: someone who can't see the rates changed the lines, so suggested prices don't go in by themselves (the server sets it;
+ *  the page sends false to take suggested prices again). */
+export type Answers = Record<string, unknown> & { __lines?: PLine[]; __hand?: boolean };
+/** Has the client question been answered with someone (picked or typed)? */
+export const namesSomeone = (c: ClientAnswer | undefined): boolean => !!c && c.mode !== "none" && !!(c.clientId || c.dealId || c.company?.trim() || c.name?.trim() || c.email?.trim());
 
 /** The answer to the question bound to `bind` (wherever the business moved it). */
 export function bound(qn: Questionnaire, a: Answers, bind: string): unknown {

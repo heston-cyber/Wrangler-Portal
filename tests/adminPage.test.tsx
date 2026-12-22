@@ -3,6 +3,7 @@
 // page", because the tab asked for its list before the page knew who was looking, and the server's refusal took it down.
 //   AP1 while that isn't known, and for anyone who isn't the admin, no tab asks for anything
 //   AP2 anyone else sees "Not available."; the admin sees the tab
+//   AP3 every tab opens from every other (Heston, Dec 22: after Site watch the others changed the address, not the page)
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
@@ -47,5 +48,16 @@ describe("AP the platform admin's page", () => {
     show(); h.admin = { admin: true }; show();
     expect(h.asked).toContain("macDownload:people");
     expect(el.textContent).toContain("Who can download");
+  });
+  it("every tab opens from every other, Site watch included, and Back returns", async () => {
+    history.replaceState(null, "", "/admin");
+    h.admin = { admin: true }; show();
+    const tabs = ["Businesses", "Demos", "Mac download", "Site watch", "Deleted businesses", "Security"];
+    const open = (name: string) => act(() => [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent === name)!.click());
+    const title = () => el.querySelector("h1")!.textContent;
+    for (const from of tabs) for (const to of tabs) { open(from); expect(title()).toBe(from); open(to); expect(title()).toBe(to); }
+    open("Mac download"); open("Site watch");
+    await act(async () => { history.back(); await new Promise((r) => window.addEventListener("popstate", r, { once: true })); });
+    expect(title()).toBe("Mac download");
   });
 });

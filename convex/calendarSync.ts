@@ -52,9 +52,22 @@ const FULL_BACK_DAYS = 90;
 const FULL_AHEAD_DAYS = 395;     // review fix M6: about 13 months ahead
 const PAGES = 40;                // pages per calendar per pull; a longer read carries on next time
 const BATCH = 100;               // rows per scheduled delete batch (review fix M7)
-/** Events written in one step. Convex stops a step after a second of work, and 250 at once (one page of Google's) ran out
- *  of time on the live site on Dec 22. The sync token is only saved after the last one, so a failure is read again. */
-export const APPLY = 40;
+/** Events written in one step. Convex stops a step after a second of work: 250 at once (one page of Google's) ran out of
+ *  time on the live site on Dec 22, and so did 40 on an added account read in full (about 25 ms an event). The sync token
+ *  is only saved after the last one, so a failure is read again. */
+export const APPLY = 10;
+/** Writes a page of events a step at a time. A step that runs out of time wrote nothing: it's tried again in halves, so a
+ *  few very long events can't stop a calendar for good. */
+export async function inSteps<T>(items: T[], write: (some: T[]) => Promise<unknown>, size = APPLY): Promise<void> {
+  for (let i = 0; i < items.length; i += size) {
+    const some = items.slice(i, i + size);
+    try { await write(some); }
+    catch (e) {
+      if (some.length < 2 || !/execution timed out/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      await inSteps(some, write, Math.ceil(some.length / 2));
+    }
+  }
+}
 const UNDO_MS = 60_000;          // an event's Undo: the toast offers it for about 8 seconds; the server allows a minute
 const SHOOT_MAIL_DELAY = 12_000; // a dragged shoot's email 30 waits out the Undo
 const SHOOT_UNDO_MS = 10_000;    // review fix L1: a shoot's Undo only while its email 30 is still held
@@ -127,7 +140,7 @@ export const range = query({
         const guests = held ? [] : r.guests, description = held ? undefined : r.description;
         events.push({
           _id: r._id, calendarId: r.calendarId, title: held ? "Busy" : r.title, detailsHidden: held, location: (held ? null : r.location) ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
-          guests: guests.map((g) => g.name || g.email), guestEmails: guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
+          guests: guests.map((g) => g.name || g.email), guestEmails: guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, unanswered: !held && !!r.unanswered, htmlLink: r.htmlLink ?? null,
           // Dec 19 calendar round (C-047): the event sheet's settings, and its Meet or Zoom link
           description: description ?? null, reminders: r.reminders ?? null, busy: !r.free, visibility: r.visibility ?? "default", repeat: r.rrule ?? null,
           conference: held ? null : r.zoom ? { kind: "zoom", url: r.zoom.url } : r.meet ? { kind: "meet", url: r.meet } : zoomIn(r.description) ? { kind: "zoom", url: zoomIn(r.description)! } : r.conf ? { kind: r.conf, url: null } : null,
@@ -667,6 +680,7 @@ export type Slim = {
   priv?: Record<string, string>;
   // Dec 19 calendar round: what the event sheet shows
   description?: string; meet?: string; free?: boolean; visibility?: string; reminders?: number[];
+  unanswered?: boolean; // C-123: this account is invited and hasn't said yes, no or maybe
 };
 export function slim(e: any): Slim {
   return {
@@ -679,6 +693,7 @@ export function slim(e: any): Slim {
     description: typeof e.description === "string" ? e.description.slice(0, 8000) : undefined, meet: meetOf(e), free: e.transparency === "transparent" || undefined,
     visibility: e.visibility === "public" || e.visibility === "private" ? e.visibility : undefined,
     reminders: e.reminders && e.reminders.useDefault === false && Array.isArray(e.reminders.overrides) ? e.reminders.overrides.map((o: any) => Number(o?.minutes)).filter((m: number) => Number.isInteger(m) && m >= 0 && m <= 40320).slice(0, 5) : undefined,
+    unanswered: (Array.isArray(e.attendees) && e.attendees.some((x: any) => x?.self && x.responseStatus === "needsAction")) || undefined,
   };
 }
 
@@ -747,7 +762,7 @@ async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull
       if (r.status === 404) { await ctx.runMutation(internal.calendarSync.calendarGone, { calendarId: cal.id }); return "gone"; }
       if (r.status !== 200) throw new Error(`events ${r.status}: ${r.json?.error?.message ?? ""}`);
       const items: Slim[] = (r.json?.items ?? []).map(slim);
-      for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: items.slice(i, i + APPLY), run: full ? run : undefined });
+      await inSteps(items, (some) => ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: some, run: full ? run : undefined }));
       page = r.json?.nextPageToken;
       if (page) continue;
       if (full) await ctx.runMutation(internal.calendarSync.sweep, { calendarId: cal.id, run });
@@ -825,8 +840,9 @@ export const setList = internalMutation({
       const o = old.get(x.id);
       // C-083: what's shared changed (full details or busy times only): read it all again (the events themselves didn't change
       // in Google, so a sync token would bring nothing).
-      if (o && !!o.busyOnly !== !!x.busyOnly) { delete o.syncToken; delete o.page; }
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
+      // C-123: and once more for events read before the portal noted unanswered invites.
+      if (o && (!!o.busyOnly !== !!x.busyOnly || !o.answers)) { delete o.syncToken; delete o.page; }
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, answers: true, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
     });
     // Dec 22: a removed one stays removed even while Google leaves it off the list (it would come back as a new calendar).
     for (const o of c.list ?? []) if (o.removed && !list.some((x) => x.id === o.id)) list.push(o as (typeof list)[number]);
@@ -929,7 +945,7 @@ const slimV = v.object({
   attendees: v.optional(v.array(v.object({ email: v.string(), name: v.optional(v.string()), self: v.optional(v.boolean()) }))),
   recurring: v.optional(v.boolean()), updated: v.optional(v.string()), htmlLink: v.optional(v.string()), mine: v.optional(v.boolean()), canEdit: v.optional(v.boolean()),
   priv: v.optional(v.record(v.string(), v.string())),
-  description: v.optional(v.string()), meet: v.optional(v.string()), free: v.optional(v.boolean()), visibility: v.optional(v.string()), reminders: v.optional(v.array(v.number())),
+  description: v.optional(v.string()), meet: v.optional(v.string()), free: v.optional(v.boolean()), visibility: v.optional(v.string()), reminders: v.optional(v.array(v.number())), unanswered: v.optional(v.boolean()),
 });
 
 /** One page of Google's answer. */
@@ -980,12 +996,16 @@ export const apply = internalMutation({
       const meta = {
         recurring: it.recurring || undefined, readOnly: foreign || !writableCal || (it.mine === false && !it.canEdit) || undefined, htmlLink: it.htmlLink, gUpdated: up, syncedAt: now, ...seen,
         description: it.description || undefined, meet: it.meet,
-        ...(it.priv?.portalZoom && zoomIn(it.description) ? { zoom: { id: it.priv.portalZoom.slice(0, 20), url: zoomIn(it.description)! }, conf: "zoom" as const } : {}), free: it.free, visibility: it.visibility === "public" || it.visibility === "private" ? (it.visibility as "public" | "private") : undefined, reminders: it.reminders,
+        ...(it.priv?.portalZoom && zoomIn(it.description) ? { zoom: { id: it.priv.portalZoom.slice(0, 20), url: zoomIn(it.description)! }, conf: "zoom" as const } : {}), free: it.free, visibility: it.visibility === "public" || it.visibility === "private" ? (it.visibility as "public" | "private") : undefined, reminders: it.reminders, unanswered: it.unanswered,
       };
       if (row) {
         const named = row.title === NO_TITLE && g.title !== NO_TITLE && !row.pending; // C-083: the title is shared now
         const cut = !!cal?.busyOnly && hasDetails(row) && !hasDetails(g) && !row.pending; // it went back to busy times only: the old details go
-        if (up <= row.gUpdated && !named && !cut) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
+        if (up <= row.gUpdated && !named && !cut) { // our own write coming back, or nothing new (C-123: but whether the invite is answered is still noted)
+          const answer = !!row.unanswered !== !!it.unanswered ? { unanswered: it.unanswered } : {};
+          if (Object.keys({ ...seen, ...answer }).length) await ctx.db.patch(row._id, { ...seen, ...answer });
+          continue;
+        }
         if (row.pending && (row.pendingAt ?? 0) >= up) { await ctx.db.patch(row._id, { ...seen }); continue; } // the portal's later edit wins (its write is on its way)
         // Review fix M2: Google changed it after a portal edit that hasn't reached Google yet. Google wins only where it
         // changed the same things; otherwise its other changes are taken and the portal's edit is written again.

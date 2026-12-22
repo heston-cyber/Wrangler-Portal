@@ -23,7 +23,7 @@ import { requireAll, viewerOf, type Me } from "./lib/access";
 import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
 import { startedHere } from "./lib/business";
 import { placesOf } from "./lib/place";
-import { APPLY, calendarsOf, listedOf, meetOf, slim, type Slim } from "./calendarSync";
+import { calendarsOf, inSteps, listedOf, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
@@ -277,10 +277,10 @@ function mergeList(old: Acct["list"], items: Array<{ id: string; name: string; w
     const o = old.find((x) => x.id === it.id);
     if (o) {
       const { busyOnly: was, ...rest } = o;
-      if (!!was !== !!it.busyOnly) delete rest.syncToken; // C-083: what's shared changed: read it all again
-      return { ...rest, name: it.name.slice(0, 120), writable: it.writable, ...(it.busyOnly ? { busyOnly: true } : {}) };
+      if (!!was !== !!it.busyOnly || !o.answers) delete rest.syncToken; // C-083: what's shared changed: read it all again. C-123: and once for unanswered invites
+      return { ...rest, answers: true, name: it.name.slice(0, 120), writable: it.writable, ...(it.busyOnly ? { busyOnly: true } : {}) };
     }
-    return { id: it.id, name: it.name.slice(0, 120), color: next(), on: appleOn || !!it.primary, writable: it.writable, ...(it.busyOnly ? { busyOnly: true } : {}) };
+    return { id: it.id, name: it.name.slice(0, 120), color: next(), on: appleOn || !!it.primary, writable: it.writable, answers: true, ...(it.busyOnly ? { busyOnly: true } : {}) };
   });
   // Dec 22: a removed one stays removed even while the provider leaves it off the list (it would come back as a new calendar).
   return [...list, ...old.filter((o) => o.removed && !list.some((x) => x.id === o.id))];
@@ -628,10 +628,8 @@ async function pullGoogle(ctx: Runner, a: Acct) {
         if (r.status === 404) { done = true; break; }
         if (r.status !== 200) throw new Error(`events ${r.status}`);
         const slims: Slim[] = (r.json?.items ?? []).map(slim);
-        for (let i = 0; i < slims.length; i += APPLY) {
-          const some = slims.slice(i, i + APPLY);
-          await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run: full ? run : undefined, items: some.filter((s) => s.status !== "cancelled").map((s) => fromSlim(s, cal.writable)).filter((x): x is Item => !!x), removedKeys: some.filter((s) => s.status === "cancelled").map((s) => s.id) });
-        }
+        await inSteps(slims, (some) =>
+          ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run: full ? run : undefined, items: some.filter((s) => s.status !== "cancelled").map((s) => fromSlim(s, cal.writable)).filter((x): x is Item => !!x), removedKeys: some.filter((s) => s.status === "cancelled").map((s) => s.id) }));
         page = r.json?.nextPageToken;
         if (page) continue;
         if (full) await ctx.runMutation(internal.calendarAccounts.sweep, { accountId: a._id, calendar: cal.id, run });
@@ -649,7 +647,7 @@ const ITEM = v.object({
   guests: v.array(v.object({ email: v.string(), name: v.optional(v.string()) })),
   recurring: v.optional(v.boolean()), readOnly: v.optional(v.boolean()), free: v.optional(v.boolean()),
   visibility: v.optional(v.union(v.literal("public"), v.literal("private"))), reminders: v.optional(v.array(v.number())),
-  meet: v.optional(v.string()), htmlLink: v.optional(v.string()), updated: v.number(), href: v.optional(v.string()), etag: v.optional(v.string()),
+  meet: v.optional(v.string()), htmlLink: v.optional(v.string()), updated: v.number(), href: v.optional(v.string()), etag: v.optional(v.string()), unanswered: v.optional(v.boolean()),
 });
 type Item = typeof ITEM.type;
 function fromSlim(s: Slim, writable: boolean): Item | null {
@@ -661,7 +659,7 @@ function fromSlim(s: Slim, writable: boolean): Item | null {
     ...span, guests: (s.attendees ?? []).filter((g) => !g.self).map((g) => ({ email: g.email, ...(g.name ? { name: g.name } : {}) })),
     ...(s.recurring ? { recurring: true } : {}), ...(portal || !writable || (s.mine === false && !s.canEdit) ? { readOnly: true } : {}),
     ...(s.free ? { free: true } : {}), ...(s.visibility === "public" || s.visibility === "private" ? { visibility: s.visibility } : {}),
-    ...(s.reminders ? { reminders: s.reminders } : {}), ...(s.meet ? { meet: s.meet } : {}), ...(s.htmlLink ? { htmlLink: s.htmlLink } : {}), updated: updatedMs(s.updated),
+    ...(s.reminders ? { reminders: s.reminders } : {}), ...(s.meet ? { meet: s.meet } : {}), ...(s.htmlLink ? { htmlLink: s.htmlLink } : {}), ...(s.unanswered ? { unanswered: true } : {}), updated: updatedMs(s.updated),
   };
 }
 
@@ -676,7 +674,7 @@ async function appleCall(ctx: Runner, a: Acct): Promise<Dav> {
   };
 }
 const windowDays = () => ({ from: addDays(todayCentral(), -BACK_DAYS), to: addDays(todayCentral(), AHEAD_DAYS) });
-function appleItems(objs: Array<{ href: string; etag: string | null; ics: string }>, writable: boolean): { items: Item[]; hrefs: string[] } {
+function appleItems(objs: Array<{ href: string; etag: string | null; ics: string }>, writable: boolean, me: string): { items: Item[]; hrefs: string[] } {
   const { from, to } = windowDays();
   const items: Item[] = [];
   const hrefs: string[] = [];
@@ -690,6 +688,7 @@ function appleItems(objs: Array<{ href: string; etag: string | null; ics: string
       ...e.span, guests: e.guests, // v1: an invitation (it has guests) stays read-only too, since rewriting it here would drop its organizer and guests.
       ...(e.recurring ? { recurring: true, readOnly: true } : !writable || e.invited || e.guests.length ? { readOnly: true } : {}),
       ...(e.free ? { free: true } : {}), ...(e.visibility ? { visibility: e.visibility } : {}), ...(e.reminders ? { reminders: e.reminders } : {}),
+      ...(e.waiting?.includes(me.toLowerCase()) ? { unanswered: true } : {}),
       updated: e.updated, href: o.href, ...(o.etag ? { etag: o.etag } : {}),
     });
   }
@@ -706,21 +705,21 @@ async function pullApple(ctx: Runner, a: Acct) {
     if (cal.syncToken) {
       try {
         const ch = await readChanges(call, cal.id, cal.syncToken);
-        const { items, hrefs } = appleItems(ch.changed, cal.writable);
+        const { items, hrefs } = appleItems(ch.changed, cal.writable, a.email);
         const gone = [...hrefs, ...ch.removed];
         for (let cursor: string | null = null, more = gone.length > 0; more;) { // the review (M1): a page of rows at a time
           const r: { cursor: string; done: boolean } = await ctx.runMutation(internal.calendarAccounts.dropHrefs, { accountId: a._id, calendar: cal.id, hrefs: gone, removed: ch.removed, keepKeys: items.map((x) => x.key), cursor });
           cursor = r.cursor; more = !r.done;
         }
-        for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + APPLY) });
+        await inSteps(items, (some) => ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: some }));
         await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: ch.token, began });
         continue;
       } catch (e) { if (!(e instanceof AppleTokenGone)) throw e; }
     }
     const run = Date.now();
-    const { items } = appleItems(await readWindow(call, cal.id, Date.now() - BACK_DAYS * 86_400_000, Date.now() + AHEAD_DAYS * 86_400_000), cal.writable);
+    const { items } = appleItems(await readWindow(call, cal.id, Date.now() - BACK_DAYS * 86_400_000, Date.now() + AHEAD_DAYS * 86_400_000), cal.writable, a.email);
     // What it no longer has goes with the sweep below.
-    for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: items.slice(i, i + APPLY) });
+    await inSteps(items, (some) => ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: some }));
     await ctx.runMutation(internal.calendarAccounts.sweep, { accountId: a._id, calendar: cal.id, run });
     await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: fresh?.syncToken ?? (await syncTokenOf(call, cal.id)) ?? undefined, began });
   }
@@ -770,14 +769,18 @@ export const apply = internalMutation({
       const seen = a.run ? { seen: a.run } : {};
       const fields = {
         title: it.title, location: it.location, description: it.description, date: it.date, endDate: it.endDate, start: it.start, end: it.end, guests: it.guests,
-        recurring: it.recurring, readOnly: it.readOnly, free: it.free, visibility: it.visibility, reminders: it.reminders, meet: it.meet, htmlLink: it.htmlLink,
+        recurring: it.recurring, readOnly: it.readOnly, free: it.free, visibility: it.visibility, reminders: it.reminders, meet: it.meet, htmlLink: it.htmlLink, unanswered: it.unanswered,
         href: it.href, etag: it.etag, gUpdated: it.updated, syncedAt: now, ...seen,
       };
       if (row) {
         if (row.pending) { if (a.run) await ctx.db.patch(row._id, seen); continue; } // the portal's edit goes first
         const named = row.title === NO_TITLE && it.title !== NO_TITLE; // C-083: the title is shared now
         const cut = busyOnly && hasDetails(row) && !hasDetails(it); // the calendar went back to busy times only: the old details go
-        if (!named && !cut && (it.etag ? it.etag === row.etag : it.updated && it.updated <= row.gUpdated)) { if (a.run) await ctx.db.patch(row._id, seen); continue; }
+        if (!named && !cut && (it.etag ? it.etag === row.etag : it.updated && it.updated <= row.gUpdated)) {
+          const answer = !!row.unanswered !== !!it.unanswered ? { unanswered: it.unanswered } : {}; // C-123
+          if (Object.keys({ ...seen, ...answer }).length) await ctx.db.patch(row._id, { ...seen, ...answer });
+          continue;
+        }
         await ctx.db.patch(row._id, { ...fields, pushError: undefined });
       } else await ctx.db.insert("calendarEvents", { kind: "google", accountId: acct._id, calendarId, googleId: it.key, ...stripUndef(fields), createdAt: now });
       if (meetings) await followEvent(ctx, biz, { calendarId, googleId: it.key, date: it.date, endDate: it.endDate, start: it.start, end: it.end });

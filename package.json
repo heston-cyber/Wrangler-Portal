@@ -9,6 +9,12 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
+  "overrides": {
+    "@auth/core": {
+      "@simplewebauthn/browser": "$@simplewebauthn/browser",
+      "@simplewebauthn/server": "$@simplewebauthn/server"
+    }
+  },
   "dependencies": {
     "@audio/decode-aac": "1.6.0",
     "@auth/core": "^0.41.3",
@@ -21,9 +27,8 @@
     "@react-pdf/renderer": "^4.9.0",
     "@sentry/react": "^11.27.0",
     "@sentry/vite-plugin": "^11.27.0",
-    "@simplewebauthn/browser": "^9.0.1",
-    "@simplewebauthn/server": "^9.0.3",
-    "@simplewebauthn/types": "^9.0.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@stripe/react-stripe-js": "6.12.0",
     "@stripe/stripe-js": "9.17.0",
     "@tiptap/extension-list": "^3.32.0",
@@ -48,13 +53,13 @@
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@types/web-push": "^3.6.4",
-    "@vitejs/plugin-react": "^4.7.0",
+    "@vitejs/plugin-react": "^5.2.0",
     "convex-test": "^0.0.61",
     "jose": "^5.10.0",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "pdfjs-dist": "^6.4.299",
     "typescript": "^5.9.3",
-    "vite": "^5.4.21",
-    "vitest": "^2.1.9"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   }
 }

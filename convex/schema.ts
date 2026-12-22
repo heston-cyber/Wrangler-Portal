@@ -29,6 +29,9 @@ const boardColumnV = v.object({
   unit: v.optional(v.string()), // number: a unit shown after it ("$", "hrs")
 });
 
+/** Marketing (D242): uploaded files (mktFiles.ts). inline: a picture in an article's words. goneAt: when it was taken out of them. */
+const mktFiles = v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) })));
+
 export default defineSchema({
   ...authTables,
   // Client side (C1, Oct 23): the auth users table with a role. MT1 (Dec 21): a business's owner is an owner by its owner
@@ -939,6 +942,7 @@ export default defineSchema({
     // replaced it; it's being cleared in the background and nobody can sign in to it.
     demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
+    marketing: v.optional(v.object({ skipApproval: v.optional(v.boolean()) })), // MK2 (Dec 22): posts don't need the owner's approval; only the owner sets it
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
@@ -1598,6 +1602,7 @@ export default defineSchema({
     list: v.optional(v.array(v.object({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(), primary: v.boolean(),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
+      answers: v.optional(v.boolean()),       // C-123 (Dec 22): read since the portal began noting unanswered invites (until then: read once more in full)
       removed: v.optional(v.boolean()),       // Dec 22: taken off WP's lists (nothing changes in Google). Always hidden; can be put back
       shownAt: v.optional(v.number()),        // Dec 22: when it was last shown or put back: a read begun before that doesn't count as up to date
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
@@ -1646,6 +1651,7 @@ export default defineSchema({
       ownName: v.optional(v.string()),        // the name the person gave it here (shown instead of Apple's or Google's)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
+      answers: v.optional(v.boolean()),       // C-123 (Dec 22): as the main account's
       removed: v.optional(v.boolean()),       // Dec 22: as the main account's
       shownAt: v.optional(v.number()),        // Dec 22: as the main account's
     })),
@@ -1675,6 +1681,7 @@ export default defineSchema({
     guests: v.array(v.object({ email: v.string(), name: v.optional(v.string()) })),
     recurring: v.optional(v.boolean()),       // one occurrence of a repeating event (edited as that occurrence only)
     readOnly: v.optional(v.boolean()),        // someone else's invite, or a calendar the account can only read
+    unanswered: v.optional(v.boolean()),      // C-123 (Dec 22): an invite this account hasn't answered yet (a dashed outline on the calendar)
     htmlLink: v.optional(v.string()),
     gUpdated: v.number(),                     // Google's `updated` for the version this row matches (echo check)
     pending: v.optional(v.union(v.literal("create"), v.literal("update"), v.literal("delete"))),
@@ -2168,6 +2175,79 @@ export default defineSchema({
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing (D242; Heston, Dec 22: "Go with your recommendations"): Ideas, Creative kit, Journal, Packets. Planner and
+  // Calendar keep their own. No row names a person: who uploaded a file is in fileOwners, as everywhere.
+  // An idea worth keeping: words, a link it came from, pictures. words: everything search reads, in one field.
+  mktIdeas: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), text: v.string(), link: v.optional(v.string()), tags: v.optional(v.array(v.string())), files: mktFiles, clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    pinned: v.optional(v.boolean()), archived: v.boolean(), words: v.string(), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_shown", ["businessId", "archived", "updatedAt"])
+    .searchIndex("words", { searchField: "words", filterFields: ["businessId"] }),
+  // A style direction built from reference media and saved ideas (Dec 5: not a Brand kit, which can sit under it).
+  mktKits: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), inUse: v.optional(v.boolean()), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    answers: v.object({ audience: v.optional(v.string()), feel: v.optional(v.string()), look: v.optional(v.string()), voice: v.optional(v.string()), always: v.optional(v.string()), never: v.optional(v.string()) }),
+    colors: v.array(v.object({ hex: v.string(), name: v.optional(v.string()) })), lines: v.array(v.string()), links: v.array(v.object({ url: v.string(), label: v.string() })), ideaIds: v.array(v.id("mktIdeas")),
+    // The brand it sits on: the business's own ("business"), a client's, or a kit from Creative planning.
+    brand: v.optional(v.object({ kind: v.union(v.literal("business"), v.literal("client"), v.literal("kit")), id: v.optional(v.string()) })),
+    files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktArticles: defineTable({
+    businessId: v.optional(v.id("businesses")), title: v.string(), summary: v.string(), snippet: v.string(), status: v.union(v.literal("draft"), v.literal("ready"), v.literal("published")),
+    publishedUrl: v.optional(v.string()), publishedOn: v.optional(v.string()), // YYYY-MM-DD
+    coverId: v.optional(v.string()), tags: v.optional(v.array(v.string())), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")), files: mktFiles, rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]),
+  // Its words (the editor's JSON, cleaned by lib/noteBody.ts) and a plain copy for search, so a list never reads them.
+  mktArticleBodies: defineTable({
+    businessId: v.optional(v.id("businesses")), articleId: v.id("mktArticles"), body: v.string(), text: v.string(),
+  }).index("by_article", ["articleId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId"] }),
+  // Finished brand work for a client or project, in one place to reuse. An item points at the thing itself, so it's
+  // always the current one; only links, files and words live here.
+  mktPackets: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), about: v.string(), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    items: v.array(v.object({
+      id: v.string(), kind: v.union(v.literal("brandKit"), v.literal("video"), v.literal("delivery"), v.literal("doc"), v.literal("style"), v.literal("article"), v.literal("link"), v.literal("file"), v.literal("words")),
+      ref: v.optional(v.string()), title: v.optional(v.string()), text: v.optional(v.string()), url: v.optional(v.string()),
+      team: v.optional(v.boolean()), // only the team sees it: never on the client's link
+    })),
+    files: mktFiles, share: v.optional(v.object({ token: v.string(), on: v.boolean() })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_share", ["share.token"]),
+  // Threads (email blasts). Only people who asked to hear from the business are here. status: only they can go from off
+  // back to on. A removed person keeps their row (without name or tags), so an old unsubscribe link still works and
+  // adding them again can't undo their choice. key: the secret in their unsubscribe link.
+  mktContacts: defineTable({
+    businessId: v.optional(v.id("businesses")), email: v.string(), name: v.optional(v.string()), tags: v.optional(v.array(v.string())),
+    status: v.union(v.literal("on"), v.literal("off"), v.literal("bounced"), v.literal("complained")),
+    how: v.string(), consentAt: v.number(), key: v.string(), offAt: v.optional(v.number()), removedAt: v.optional(v.number()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_email", ["businessId", "email"]).index("by_key", ["key"]),
+  mktBlasts: defineTable({
+    businessId: v.optional(v.id("businesses")), subject: v.string(), preview: v.string(), body: v.string(), snippet: v.string(), button: v.optional(v.object({ label: v.string(), url: v.string() })),
+    tags: v.optional(v.array(v.string())), // who it's for: everyone, or people with any of these
+    status: v.union(v.literal("draft"), v.literal("sending"), v.literal("stopped"), v.literal("sent")),
+    note: v.optional(v.string()), halted: v.optional(v.boolean()), // why it stopped; halted: too many bounces, so it can't carry on
+    counts: v.object({ total: v.number(), sent: v.number(), failed: v.number(), bounced: v.number(), complained: v.number(), off: v.number() }),
+    // The group of 100 on its way: its number, when it was first tried, how often, and whether it goes one by one.
+    // open: a try that hasn't been answered; lost: an earlier one never was, so some of it may have gone.
+    batch: v.number(), beat: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
+    // Set at Send: how many groups, its own part of the service's keys, how the business looked, the day it counted
+    // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one, or (everyone) doesn't.
+    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))), everyone: v.optional(v.boolean()),
+    files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
+  // Flow: a list of steps to use again and again (days: how long before the post's day a step is due), and each time
+  // one was started: the tasks it made and the Planner post it ends in. The tasks and the post live on their own.
+  mktFlows: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), steps: v.array(v.object({ id: v.string(), title: v.string(), note: v.optional(v.string()), days: v.optional(v.number()) })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktRuns: defineTable({
+    businessId: v.optional(v.id("businesses")), flowId: v.id("mktFlows"), flowName: v.string(), title: v.string(), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    steps: v.array(v.object({ id: v.string(), title: v.string(), taskId: v.id("tasks") })), postId: v.id("posts"), day: v.optional(v.string()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_idea", ["ideaId"]),
+  // One row per person a blast goes to.
+  mktBlastSends: defineTable({
+    businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
+    state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
+  }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
   // Budget (D241; plan approved Dec 22). Money is whole cents: more than zero came in, less than zero went out. Invoice
   // and vendor payments are never copied here: they're read from their own records (lib/budgetRead.ts).
   moneyAccounts: defineTable({
@@ -2258,6 +2338,79 @@ export default defineSchema({
     meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
+  // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
+  // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
+  // no query gives them to a page.
+  socialAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    platform: v.union(v.literal("instagram"), v.literal("youtube")),
+    appId: v.string(), appSecret: v.optional(v.string()), keysAt: v.number(), // Meta's app ID / Google's client ID
+    accountId: v.optional(v.string()), scopedId: v.optional(v.string()), // scopedId: Instagram's id for the account inside this app
+    accountName: v.optional(v.string()), accountKind: v.optional(v.string()),
+    accessToken: v.optional(v.string()), accessExpiresAt: v.optional(v.number()), refreshToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()), connectedBy: v.optional(v.string()), refreshedAt: v.optional(v.number()),
+    trouble: v.optional(v.object({ at: v.number(), text: v.string() })), // it stopped working: "Needs attention"
+  }).index("by_business", ["businessId"]).index("by_business_platform", ["businessId", "platform"]),
+  // One post on its way to one platform (publish.ts). Deleted when it's done; the outcome is on the post.
+  postSends: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"), platform: v.union(v.literal("instagram"), v.literal("youtube")), format: v.string(),
+    step: v.string(),                            // where it's up to: files, make, wait, publish; start, upload, finish
+    run: v.number(), leaseUntil: v.optional(v.number()), // the run holding it: a late answer from an older one is dropped
+    nextAt: v.number(), tries: v.number(), startedAt: v.number(), accountId: v.string(), // accountId: the account it started with
+    files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
+    children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
+    session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
+    checks: v.optional(v.number()), redone: v.optional(v.number()), cuts: v.optional(v.number()), // cuts: runs in a row that never said how they ended
+  }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
@@ -2736,6 +2889,8 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
+    channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
+    posts: v.optional(v.boolean()), // the same, for Marketing posts (MK4)
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({
@@ -2867,4 +3022,58 @@ export default defineSchema({
     userId: v.id("users"),
     createdAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_user", ["userId"]).index("by_business", ["businessId"]),
+
+  // Channels (Heston, Dec 20 and Dec 22; channels.ts). A person here is one membership (one business, one role), never a
+  // bare login or email: someone removed and invited back is a new member and starts with nothing.
+  //   project  the business, the client's people who can open the project, and booked crew who were added
+  //   team     the owners and the people added; never a client
+  //   direct   two people of the team or crew
+  //   client   one client person and the business
+  channels: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    kind: v.union(v.literal("project"), v.literal("team"), v.literal("direct"), v.literal("client")),
+    projectId: v.optional(v.id("projects")),
+    clientMemberId: v.optional(v.id("memberships")),        // client: whose it is
+    pair: v.optional(v.string()),                           // direct: the two members' ids, sorted, so there is only one
+    name: v.optional(v.string()),                           // team
+    makerId: v.optional(v.id("memberships")),               // team: who made it (and so may change it, as an owner may)
+    archivedAt: v.optional(v.number()),                     // team; a project's channel is archived while the project is done
+    clientFromSeq: v.optional(v.number()),                  // project: its client's people read on from here (set when it moves to another client)
+    seq: v.number(),                                        // its last message's number; what's unread is counted from it
+    lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()), lastBy: v.optional(v.id("memberships")), // who wrote it: the list says "You"
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_kind_last", ["businessId", "kind", "lastAt"]).index("by_business_pair", ["businessId", "pair"])
+    .index("by_project", ["projectId"]).index("by_client_member", ["clientMemberId"]),
+  // Who was added: a team channel's people, a direct message's two, a project channel's crew. The only rows that let
+  // anyone in; owners, the project's team and the client's people are worked out on every call instead.
+  channelMembers: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    fromSeq: v.number(),                                    // crew on a project channel read from here on, not what came before
+    addedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]).index("by_business_member", ["businessId", "memberId"]),
+  channelMessages: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    seq: v.number(),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")), // userId missing: they deleted their account
+    role: v.union(v.literal("owner"), v.literal("team"), v.literal("client"), v.literal("vendor")), // as they were when they wrote it
+    name: v.string(),
+    text: v.string(),
+    files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string() })),
+    link: v.optional(v.object({ label: v.string(), path: v.string() })), // a page of the portal; it opens only for who may open that page
+    mentions: v.optional(v.array(v.id("memberships"))),
+    shared: v.boolean(),                                    // carries a file or a link (the channel's Files list)
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "seq"]).index("by_channel_shared", ["channelId", "shared", "seq"]),
+  // One person's place in one channel: what they've read, their last mention, which alerts they want. Lets nobody in.
+  channelReads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    readSeq: v.number(), readAt: v.number(),
+    mentionSeq: v.optional(v.number()),
+    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: the usual (channelAlerts.ts hears)
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]),
 });

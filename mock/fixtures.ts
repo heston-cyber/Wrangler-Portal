@@ -1,6 +1,7 @@
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
 import { homesQuery, meetingsMutation, meetingsQuery, notesMutation, notesQuery } from "./notesFixtures";
+import { postsAction, postsMutation, postsQuery, socialAction, socialQuery } from "./postsFixtures";
 import { mediaUrl } from "../src/config";
 import { builderMutation, builderQuery } from "./builderFixtures";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -271,7 +272,9 @@ export const store = {
   query(name: string, args: any): any {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
+    if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
+    if (name.startsWith("social:")) return socialQuery(name);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
       case "users:me": return new URLSearchParams(location.search).has("asclient")
@@ -318,7 +321,7 @@ export const store = {
       case "lists:mine": return { smart: { today: 1, scheduled: 1, all: 3, flagged: 1, urgent: 0, completed: 1 }, lists: [], archived: [] };
       case "lists:smart": return args?.kind === "flagged" || args?.kind === "today" ? [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10), flagged: true, listId: "l1", listName: "Shoot day packing", listColor: 0 }] : [];
       case "business:brand": return [{ businessId: "b1", name: "Wrangler Productions", accent: null, background: null, logoUrl: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#111"/><text x="20" y="27" font-size="18" font-family="Arial" font-weight="700" fill="#e10600" text-anchor="middle">WP</text></svg>') }];
-      case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
+      case "home:needs": return [{ kind: "post", at: Date.now() - 7200e3, postId: "po10", title: "Behind the lens, day two", what: "failed", on: "Instagram" }, { kind: "post", at: Date.now() - 3600e3, postId: "po11", title: "Harbor Coffee, 15 seconds", what: "remind", on: "TikTok" }, { kind: "social", at: Date.now() - 3600e3, platform: "instagram", name: "Instagram", text: "Instagram ended the sign-in." }, { kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
       case "register:nextName": { const v = videos.find((x) => x._id === args.videoId); return v?.number ? { number: pad5(v.number), shortTitle: v.shortTitle, fileName: nextName(v) } : null; }
@@ -364,10 +367,24 @@ export const store = {
         const ev = (id: string, title: string, n: number, start: string | null, end: string | null, x: any = {}) => ({ _id: id, title, date: day(n), endDate: day(n), start, end, calendarId: "wrangler@group.calendar.google.com", location: null, guests: [], guestEmails: [], readOnly: false, pending: false, pushError: null, projectId: null, shootId: null, description: null, reminders: null, busy: true, visibility: "default", repeat: null, conference: null, recurring: false, ...x });
         return { today: day(0), conn: { state: "ok", email: "heston@wranglerproductions.com", picked: "wrangler@group.calendar.google.com", lastSyncedAt: Date.now(), lastError: null, keys: true, disconnectedAt: null,
             calendars: [{ id: "wrangler@group.calendar.google.com", name: "Wrangler Productions", color: 7, on: true, picked: true, writable: true }, { id: "heston@wranglerproductions.com", name: "Personal", color: 4, on: true, picked: false, writable: true }] },
-          extra: [{ _id: "a1", provider: "apple", email: "heston@icloud.com", name: null, disconnected: false, mine: true, calendars: [{ id: "acct:a1:home", name: "Home", color: 2, on: true, writable: true }] }],
+          extra: [{ _id: "a1", id: "a1", provider: "apple", email: "sample@icloud.example", name: null, disconnected: false, mine: true, calendars: [{ id: "acct:a1:home", name: "Home", color: 2, on: true, writable: true }, { id: "acct:a1:bdays", name: "Birthdays", color: 5, on: false, writable: false }] },
+            { _id: "a2", id: "a2", provider: "google", email: "studio@example.com", name: null, disconnected: false, mine: true, calendars: [{ id: "acct:a2:crew", name: "Crew availability", color: 3, on: true, writable: true }] }],
+          // C-120 to C-124: a busy made-up week, repeated either side: bars across days, events that overlap, one not answered.
           events: [ev("e1", "Client call · Harbor Coffee", 0, "10:00", "10:30", { conference: { kind: "meet", url: "https://meet.google.com/abc-defg-hij" }, guestEmails: ["maya@harborcoffee.example"], guests: ["maya@harborcoffee.example"], description: "Talk through the cut." }),
-            ev("e2", "Edit review", 1, "14:00", "15:30", { repeat: "FREQ=WEEKLY", reminders: [30] }), ev("e3", "Gym", 2, "07:00", "08:00", { calendarId: "acct:a1:home" })],
-          shoots: [], dates: [], tasks: [], projects: [] }; }
+            ev("e2", "Edit review", 1, "14:00", "15:30", { repeat: "FREQ=WEEKLY", reminders: [30] }), ev("e3", "Gym", 2, "07:00", "08:00", { calendarId: "acct:a1:home" }),
+            ...[-21, -14, -7, 0, 7, 14].flatMap((w) => { const o = w - t.getDay(); return [
+              ev(`w1${w}`, "Studio week · Harbor Coffee", o + 1, null, null, { endDate: day(o + 5) }), ev(`w2${w}`, "Lens rental", o + 2, null, null, { endDate: day(o + 3), calendarId: "acct:a2:crew" }),
+              ev(`w3${w}`, "Sam away", o + 4, null, null, { endDate: day(o + 8), calendarId: "acct:a2:crew" }), ev(`w4${w}`, "School play", o + 5, null, null, { calendarId: "acct:a1:home" }),
+              ev(`w5${w}`, "Team stand-up", o + 1, "09:00", "09:15"), ev(`w6${w}`, "Team stand-up", o + 3, "09:00", "09:15"), ev(`w7${w}`, "Color session with Northline", o + 1, "10:00", "12:30", { location: "Suite B" }),
+              ev(`w8${w}`, "Sound check", o + 1, "11:00", "12:00", { calendarId: "acct:a2:crew" }), ev(`w9${w}`, "Lunch with Priya", o + 2, "12:00", "13:00", { calendarId: "heston@wranglerproductions.com" }),
+              ev(`x1${w}`, "Vendor walkthrough", o + 3, "13:00", "14:30", { unanswered: true, readOnly: true, location: "Northline HQ" }), ev(`x2${w}`, "Proposal draft", o + 3, "13:30", "16:00"), ev(`x3${w}`, "Voice-over pickup", o + 3, "14:00", "15:00", { calendarId: "acct:a2:crew" }),
+              ev(`x4${w}`, "Podcast recording", o + 4, "15:00", "17:00"), ev(`x5${w}`, "Dinner at Sofia's", o + 5, "18:30", "20:30", { calendarId: "acct:a1:home" }), ev(`x6${w}`, "Budget check-in", o + 5, "09:30", "10:00", { unanswered: true, readOnly: true }),
+              ev(`x7${w}`, "Farmers market", o + 6, "08:00", "10:00", { calendarId: "acct:a1:home" }), ev(`x8${w}`, "Portfolio review", o + 2, "16:00", "17:00"), ev(`x9${w}`, "Call the venue", o + 2, "17:15", "17:30"),
+            ]; })],
+          shoots: [{ _id: "s1", projectId: "pj1", project: "Harbor Coffee Launch", label: "26201 Harbor Coffee Launch", client: "Harbor Coffee", date: day(2), call: "07:30", wrap: "15:00", location: "Pier 9", crew: ["Sam"], guests: [], people: 2, confirmed: true, sheetId: null, onGoogle: true, syncedAt: Date.now(), canUndo: false, movedInGoogle: false, saving: false, calError: null }],
+          dates: [{ projectId: "pj2", project: "Northline Spring Campaign", label: "Rough cut", date: day(3), saving: false }],
+          tasks: [{ _id: "t1", title: "Colour the hero shot", priority: "high", date: day(0), deadline: false }, { _id: "t2", title: "Send the call sheet", priority: "medium", date: day(1), deadline: false }, { _id: "t3", title: "Licence the music", priority: "low", date: day(4), deadline: true }],
+          projects: [{ projectId: "pj2", label: "26202 Northline Spring Campaign", stage: "post", start: day(-9), end: day(10), marks: [{ label: "Shoot", date: day(-9) }, { label: "Rough cut", date: day(3) }, { label: "Final", date: day(10) }] }] }; }
       case "calendarSync:linkOptions": return { shoots: [], projects: [{ _id: "p1", label: "Spring launch" }] };
       case "zoom:settings": return { keys: true, redirect: "", connection: { email: "heston@wranglerproductions.com", connectedAt: Date.now(), disconnected: false, lastError: null } };
       default: console.warn("mock query", name); return null;
@@ -377,6 +394,7 @@ export const store = {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
     if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
+    if (name.startsWith("posts:") || name.startsWith("publish:")) { const out = postsMutation(name, args); bump(); return out; }
     if (name === "notes:create" && args.share) {
       const sh = demoShare(args.share.token)!;
       const id = "n" + Date.now();
@@ -467,6 +485,8 @@ export const store = {
     bump();
   },
   async action(name: string, args: any): Promise<any> {
+    if (name.startsWith("social:") || name === "publish:saveLink") { const out = await socialAction(name, args); bump(); return out; }
+    { const out = postsAction(name); if (out !== undefined) return out; }
     if (name === "stills:upload") return `data:${args.contentType};base64,${args.dataBase64}`;
     if (name === "uploads:startUpload") throw new Error("Uploads are off in this demo.");
     if (name === "dropbox:authUrl") throw new Error("Connecting Dropbox is off in this demo.");

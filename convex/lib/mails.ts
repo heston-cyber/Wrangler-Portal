@@ -4,6 +4,8 @@
 import { type Block, type MailBrand, clientFooter, fromLine, renderMail } from "./mail";
 import { PRODUCT_SITE, SITE, SITE_HOST } from "./site";
 import { dateRange } from "./bookings";
+import { PLATFORM_NAMES, type Platform } from "./posts";
+import { platformsText } from "./social";
 
 /** `link` is the mail's own button (its first one): where it sends the reader. The owner's bell opens there too
  *  (Dec 14: it used to take the first portal address anywhere in the words, which a client's or lead's own message
@@ -709,6 +711,27 @@ export function dateReminderMail(b: MailBrand, d: { when: string; label: string;
     { t: "button", label: "Open the project", href: d.link },
   ], ownerFoot("a reminder you set on a project's key date comes"), `${d.when} · ${d.project}`);
 }
+/** MK4 (Dec 22): a post that's a person's to put up now, or one a platform didn't take. */
+export function postAlertMail(b: MailBrand, d: { kind: "reminder" | "failed"; title: string; sends: Array<{ platform: Platform; text: string; unsure: boolean }>; link: string }): Mail {
+  const on = platformsText(d.sends.map((s) => s.platform)), bad = d.kind === "failed";
+  return mk(b, "updates", bad ? `${on} didn't take ${d.title}` : `Time to post on ${on}: ${d.title}`, [
+    { t: "eyebrow", text: bad ? `${on} didn't take this post` : `Time to post on ${on}` },
+    { t: "title", text: d.title },
+    ...d.sends.filter((s) => s.text).map((s): Block => ({ t: "p", text: d.sends.length > 1 ? `${PLATFORM_NAMES[s.platform]}: ${s.text}` : s.text, tone: "muted" })),
+    ...(d.sends.some((s) => s.unsure) ? [{ t: "box", text: "It may have gone up all the same. Look at the account before you post it again." } as Block] : []),
+    { t: "p", text: bad ? "Open the post to see what to do, then try again." : "The file and the caption are ready to save and copy." },
+    { t: "button", label: bad ? "Open the post" : "Get it ready to post", href: d.link },
+  ], ownerFoot(bad ? "a post fails" : "it's time to post something yourself"), d.title);
+}
+export function socialSigninMail(b: MailBrand, d: { platform: string; account: string | null; text: string; link: string }): Mail {
+  return mk(b, "updates", `Sign in to ${d.platform} again`, [
+    { t: "eyebrow", text: `${d.platform} needs attention` },
+    { t: "title", text: d.account ?? d.platform },
+    { t: "p", text: d.text },
+    { t: "p", text: `Until you sign in again, ${d.platform} posts come to you as reminders instead of going out on their own.`, tone: "muted" },
+    { t: "button", label: "Open Integrations", href: d.link },
+  ], ownerFoot("Instagram or YouTube needs you to sign in again"), d.account ?? d.platform);
+}
 export function ownerFilesMail(b: MailBrand, d: { who: string; count: number; title: string; project: string; folder: string; link: string }): Mail {
   return mk(b, "updates", `${d.who} uploaded ${d.count} ${d.count === 1 ? "file" : "files"}: ${requestFor(d.title)}`, [
     { t: "eyebrow", text: `${d.who} uploaded ${d.count === 1 ? "a file" : `${d.count} files`}` },
@@ -962,6 +985,16 @@ export function ownerMessageMail(b: MailBrand, d: { who: string; about: string; 
     ...(d.more > 0 ? [{ t: "p", text: `And ${d.more} more ${d.more === 1 ? "message" : "messages"}.`, tone: "muted" } as Block] : []),
     { t: "button", label: "Read and reply", href: d.link },
   ], ownerFoot("a client or lead sends you a message"), snippet(d.text).slice(0, 90));
+}
+
+/** Channels, phase 3: someone named them, wrote to them directly, or a client wrote (the owner, the team, crew). */
+export function channelMail(b: MailBrand, d: { line: string; sender: string; text: string; files: number; more: number; link: string }): Mail {
+  return mk(b, "updates", d.line, [
+    { t: "eyebrow", text: d.line },
+    { t: "quote", rows: [{ who: d.sender, text: snippet(d.text) || (d.files ? `${d.files} ${d.files === 1 ? "file" : "files"}` : "") }] },
+    ...(d.more > 0 ? [{ t: "p", text: `And ${d.more} more ${d.more === 1 ? "message" : "messages"}.`, tone: "muted" } as Block] : []),
+    { t: "button", label: "Read and reply", href: d.link },
+  ], [{ t: "small", text: `Answer in Messages: a reply to this email goes to ${b.name}, not to the conversation.` }, ...ownerFoot("someone names you or writes to you in Messages")], snippet(d.text).slice(0, 90));
 }
 
 /** Booking calls (Heston, Nov 4, 21:57): the 6-digit code that confirms a lead's email before their time is booked. */

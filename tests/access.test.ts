@@ -61,6 +61,7 @@ const OPEN: Record<string, string> = {
   "messages.leadSend": "the same link: writes in that conversation only; rate-limited",
   "messages.leadRead": "the same link: marks that conversation read; a missing token does nothing",
   "messages.leadUploadUrl": "the same link: an upload address for a file to attach there; rate-limited",
+  "channels.unread": "the caller's own count of channels with something new; 0 for anyone with no place in a business (channels.test.ts)",
   "messages.unread": "the caller's own unread count (owner or client); 0 for anyone else",
   // Phase 5d step 1: booking calls. The page answers by the business's slug (closed unless Google Calendar is connected
   // and the settings are saved); the private link (/call/<token>) only for that call's own long random token. Booking,
@@ -86,6 +87,7 @@ const OPEN: Record<string, string> = {
   "deliveryLinks.comment": "the same link: writes a comment on one of its files, while comments are on; rate-limited",
   "creative.sharedDoc":"a creative doc's link (/cd/<token>): answers only for a doc's own long random token while its link is on, with the title and the PDF made at Share (team notes left out)",
   "creative.sharedKit": "a brand kit's link (/kit/<token>): answers only for a kit's own long random token while its link is on, with the kit as it is now",
+  "mktPackets.shared": "a packet's link (/pk/<token>): answers only for a packet's own long random token while its link is on, with finished things only (tested in marketing.test.ts)",
   "canvas.shared": "a board's link (/cv/<token>): answers only for a shared person's own long random token, or the board's view-only link while it's on",
   "canvas.sharedSave": "the same link: only a person shared with Can edit may save; it can't add or reach files (only the board's own stay), and an older save is refused",
   "canvas.opened": "the same link: records when a shared person opened it; nothing for a view-only link or a missing token",
@@ -94,6 +96,7 @@ const OPEN: Record<string, string> = {
   "briefings.markRead": "the same link: records \"I've read it\" for that briefing only (named only on a person's own link); a missing token is refused; rate-limited",
   "clientOnboard.state": "Phase 7 step 3: a client's own onboarding progress (their own person row and company); null for anyone else, tested in clientOnboard.test.ts",
   "setup.state": "Phase 7 step 2: the owner's own business's setup progress; null for anyone else (and for Wrangler), tested in setup.test.ts",
+  "setup.next": "First-time setup (Dec 22): only which of the caller's own setup pages to open next (/setup or /welcome); null for anyone else, tested in setup, clientOnboard and vendorOnboard tests",
   "demo.welcome": "D212: a demo link's welcome (whose link, or ended); off the demo deployment always \"missing\" (demo.test.ts)",
   "demo.me": "D212: the demo bar's side and names for a demo login; null for anyone else (demo.test.ts)",
   "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",
@@ -651,6 +654,8 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
 };
 // Phase 5e step 4: every team role has its own bell.
 for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of BELL_FNS) TEAM[r][f] = BELL;
+// Channels, phase 3: the few emails that go to a team member by name (channelAlerts.test.ts CH3.10; one of the owner's is refused).
+for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["notifications.owner"] = "their own emails' switches only (channelAlerts.test.ts CH3.10)";
 // 5m Work: My tasks is everyone's own (tasks given to them); the rest of Work is Projects' (work.test.ts).
 const WORK_OWN = "Work › My tasks: the tasks given to them (open, change the status, notes and checklist of their own; quick add for themselves), tested in work.test.ts";
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.mine"] = WORK_OWN;
@@ -685,6 +690,16 @@ for (const f of ["go", "accept", "decline", "leave"]) {
   SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
 }
+
+// Channels (Dec 22): anyone with a place in a business may call these, and each looks at the channel itself: one they can't
+// open is nothing (a page) or "isn't here any more" (a change), the same as one that doesn't exist (channels.test.ts).
+// Making a team channel, and changing one's name or people, is never a client's, crew's or an Editor's.
+const CHANNELS = "Channels: only the ones they can open (channels.test.ts)";
+for (const f of ["list", "get", "info", "files", "people", "openProject", "openDirect", "leave", "read", "setAlerts", "uploadUrl", "post"]) {
+  SIGNED_IN.add(`channels.${f}`); VENDOR.add(`channels.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+}
+for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (const r of ["producer", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
 
 // Dec 22: WP for Mac's download. Anyone with a login may ask for it, on any side; the answer is the platform admin's setting
 // and list, and it's no in this matrix (nothing is open). Tested in macDownload.test.ts.

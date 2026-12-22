@@ -3,7 +3,12 @@ import { useMemo, useSyncExternalStore } from "react";
 import { getFunctionName } from "convex/server";
 import { store } from "./fixtures";
 
-export class ConvexReactClient { constructor(_url: string) {} }
+// main.tsx wraps the client's own mutation and action (MT3, lib/place.ts), so the stand-in has them too.
+export class ConvexReactClient {
+  constructor(_url: string) {}
+  async mutation(ref: any, args: unknown) { return store.mutation(getFunctionName(ref), args ?? {}); } // eslint-disable-line @typescript-eslint/no-explicit-any
+  async action(ref: any, args: unknown) { return store.action(getFunctionName(ref), args ?? {}); } // eslint-disable-line @typescript-eslint/no-explicit-any
+}
 export function ConvexProvider({ children }: { children: React.ReactNode }) { return <>{children}</>; }
 export function useConvexAuth() {
   const out = new URLSearchParams(location.search).has("signedout");

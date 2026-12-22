@@ -14,6 +14,7 @@ export type Notice = {
   hint?: string;
   kinds: string[];      // the email kinds (deliverOnce / sendEmail tags) this switch covers
   always?: boolean;     // shown, but not switchable
+  team?: boolean;       // an owner's one that goes to team members too, each with their own switch
 };
 
 export const NOTICES: Notice[] = [
@@ -28,6 +29,7 @@ export const NOTICES: Notice[] = [
   { key: "client_paid", side: "owner", group: "Payments", label: "A client pays an invoice", kinds: ["owner-paid"] },
   { key: "subscription_failed", side: "owner", group: "Payments", label: "A subscription payment fails", kinds: ["subscription-failed-owner"] },
   { key: "messages_owner", side: "owner", group: "Clients", label: "A client or lead sends you a message", hint: "One email when they write, not one per message, and only if you haven't read it yet.", kinds: ["message_owner"] }, // Phase 5d (email 45)
+  { key: "channel_messages", side: "owner", group: "Channels", label: "Someone names you, writes to you directly, or a client writes", hint: "One email when they write, not one per message, and only if you haven't read it yet. You can also mute a channel.", kinds: ["channel_message"], team: true }, // Channels, phase 3
   { key: "booked_calls", side: "owner", group: "Clients", label: "A lead books, moves or cancels a call", hint: "It also shows under Needs you on your Dashboard.", kinds: ["call_booked_owner", "call_cancelled_owner", "call_moved_owner"] }, // Phase 5d (Q86)
   { key: "booking_answers", side: "owner", group: "Vendors", label: "A vendor accepts or declines a booking", kinds: ["booking_accepted", "booking_declined"] },
   { key: "briefing_read", side: "owner", group: "Vendors", label: "A vendor reads a briefing", kinds: ["briefing_read"] },
@@ -41,7 +43,8 @@ export const NOTICES: Notice[] = [
   { key: "footage", side: "owner", group: "Delivery", label: "A client keeps their raw footage, or a storage year is about to renew", hint: "With the invoice draft for you to send.", kinds: ["footage_kept", "footage_renewal"] },
   { key: "footage_ended", side: "owner", group: "Delivery", label: "The keep date comes and the raw footage wasn't kept", hint: "The portal never deletes files, so this always arrives.", kinds: ["footage_ended"], always: true }, // also: Keep it never paid, and a storage invoice paid late (review fixes)
   { key: "testimonials", side: "owner", group: "Delivery", label: "A client sends a testimonial", kinds: ["testimonial"] },
-  { key: "task_reminders", side: "owner", group: "Tasks", label: "A reminder set on a task given to you", hint: "It goes only to the person the task is given to, and shows in their bell too.", kinds: ["task_reminder"] }, // D248
+  { key: "task_reminders", side: "owner", group: "Tasks", label: "A reminder set on a task given to you", hint: "It goes only to the person the task is given to, and shows in their bell too.", kinds: ["task_reminder"], team: true }, // D248
+  { key: "post_alerts", side: "owner", group: "Marketing", label: "It's time to post something yourself, or a post failed", hint: "TikTok posts always come as a reminder. Also when Instagram or YouTube needs you to sign in again.", kinds: ["post_reminder", "post_failed", "social_signin"] }, // MK4
   { key: "owner_codes", side: "owner", group: "Your account", label: "Sign-in codes and password resets", kinds: ["code", "reset"], always: true },
 
   // ---------- to a vendor ----------
@@ -49,6 +52,7 @@ export const NOTICES: Notice[] = [
   { key: "briefings", side: "vendor", group: "Briefings", label: "A briefing is sent to you", kinds: ["briefing"] },
   { key: "vendor_call_sheets", side: "vendor", group: "Call sheets", label: "A call sheet is sent to you, or updated", hint: "With reminders when you haven't opened one yet.", kinds: ["vendor_callsheet", "vendor_callsheet_update"] }, // Phase 5b step 3
   { key: "invoice_updates", side: "vendor", group: "Invoices", label: "Your invoice is approved, declined or paid", kinds: ["vendor_invoice_approved", "vendor_invoice_declined", "vendor_invoice_paid", "vendor_payout_returned"] },
+  { key: "vendor_channel_messages", side: "vendor", group: "Channels", label: "Someone names you in a channel, or writes to you directly", hint: "One email when they write, and only if you haven't read it yet. Never more than one every half hour from the same conversation.", kinds: ["channel_message_vendor"] }, // Channels, phase 3
   { key: "vendor_payout_setup", side: "vendor", group: "Your account", label: "A business asks you to set up direct deposit", kinds: ["vendor_payout_setup"], always: true },
   { key: "vendor_invite", side: "vendor", group: "Your account", label: "Invites from a business", kinds: ["vendor_invite"], always: true },
   { key: "vendor_email_changed", side: "vendor", group: "Your account", label: "Your email on a business's list is changed", kinds: ["vendor_email_changed"], always: true },

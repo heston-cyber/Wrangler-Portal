@@ -30,6 +30,7 @@ describe("TB1 what each tab holds", () => {
     expect(holdEntries(tab("/production/calendar"), "/").map((e) => [e.label, e.to])).toEqual([
       ["Month", "/production/calendar?view=month"], ["Week", "/production/calendar?view=week"], ["Agenda", "/production/calendar?view=agenda"], ["New event", "/production/calendar?new=1"]]);
     expect(holdEntries(tab("/messages"), "/sent").map((e) => [e.label, e.to, !!e.current])).toEqual([["Inbox", "/messages", false], ["Sent", "/sent", true]]);
+    expect(holdEntries({ ...tab("/messages"), plain: true }, "/")).toEqual([]); // a team member who can't open Sent isn't offered it
     expect(holdEntries(tab("/sales"), "/").length).toBeGreaterThan(2);
     for (const to of ["/production/shoots", "/delivery", "/clients/overview"]) expect(holdEntries(tab(to), "/"), to).toEqual([]);
   });
@@ -42,8 +43,8 @@ describe("TB1 what each tab holds", () => {
   it("Calendar opens a view or a new event from its address, then tidies the address", () => {
     const cal = readFileSync("src/modules/production/Calendar.tsx", "utf8");
     expect(cal).toContain("if (isView(v)) setView(v);");
-    expect(cal).toContain('const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];');
-    expect(cal).toMatch(/q\.get\("new"\) === "1" && canAdd\) setForm\(\{ init: \{\} \}\)/);
+    expect(cal).toContain('const VIEWS: View[] = ["year", "month", "week", "3day", "2day", "1day", "agenda"];');
+    expect(cal).toMatch(/q\.get\("new"\) === "1" && canAdd\) startForm\(\{ init: \{\} \}\)/);
     expect(cal).toContain('history.replaceState(null, "", location.pathname)');
   });
 });
