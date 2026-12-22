@@ -263,6 +263,19 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
+  "budget.setup": { pages: ["owner"], args: () => ({}) },
+  "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
+  "budget.overview": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }) },
+  "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
+  "budget.entry": { pages: ["owner"], args: () => "skip" },
+  "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
+  "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
+  "budgetImport.rules": { pages: ["owner"], args: () => ({}) },
+  "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
+  "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
+  "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

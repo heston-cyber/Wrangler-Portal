@@ -1,0 +1,310 @@
+// Budget (D241, Dec 22; read-back tests TB.1 to TB.6). Every total here was worked out by hand, in the comments, before
+// the code was run. TB.1's sweep over every login is access.test.ts and isolation.test.ts; TB.8 is mt2Scale.test.ts.
+import { beforeAll, describe, expect, test } from "vitest";
+import { anyApi } from "convex/server";
+import type { Id } from "../convex/_generated/dataModel";
+import { world } from "./payHarness";
+import { LOCKED_OFF, PERMS, SUGGESTED, type Perm } from "../convex/lib/perms";
+import { ACTIONS } from "../convex/lib/siteActions";
+import { canOpen } from "../src/lib/teamAccess";
+
+const api = anyApi, TZ = "America/Chicago", YEAR = { from: "2026-01-01", to: "2026-12-31", tz: TZ };
+beforeAll(() => { process.env.SITE_URL = "https://app.wranglerportal.com"; });
+type W = Awaited<ReturnType<typeof world>>;
+
+async function teamUser(w: W, email: string, on: Perm[], role: "producer" | "editor" | "bookkeeper" = "producer") {
+  const sub = await w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email, name: email.split("@")[0], role: "team", emailVerificationTime: 0 });
+    await ctx.db.insert("memberships", { businessId: w.A, email, userId: u, role: "team", teamRole: role, perms: Object.fromEntries(PERMS.map((x) => [x, on.includes(x)])), createdAt: 1 });
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  return w.t.withIdentity({ subject: sub });
+}
+const invoice = (w: W, x: { title: string; at: number; cents: number; refunded?: number; project?: boolean; outside?: boolean }) => w.t.run(async (ctx) => await ctx.db.insert("invoices", {
+  businessId: w.A, clientId: w.harbor, ...(x.project ? { projectId: w.p } : {}), kind: "final", title: x.title, lines: [{ id: "l", description: x.title, qty: 1, unitCents: x.cents }], dueDate: "2026-01-15", status: "paid",
+  billTo: { name: "Maya Brooks", email: "maya@harbor.example", company: "Harbor Coffee" }, totalCents: x.cents, amountPaidCents: x.cents, amountRemainingCents: 0, paidAt: x.at, sentAt: x.at,
+  ...(x.outside ? { paidOutside: { method: "check", cents: x.cents, at: x.at, by: "Heston", paidOn: "2026-06-01" } } : { payments: [{ id: `py_${x.title}`, at: x.at, method: "Visa •••• 4242", cents: x.cents, status: "paid", ...(x.refunded ? { refundedCents: x.refunded } : {}) }], ...(x.refunded ? { refundedCents: x.refunded } : {}) }),
+  history: [], createdAt: 0, updatedAt: x.at,
+} as never) as Id<"invoices">);
+const vendorPaid = (w: W, cents: number, day: string) => w.t.run(async (ctx) => {
+  const vendorId = await ctx.db.insert("vendors", { businessId: w.A, name: "Jordan Ellis", email: "jordan@x.example", roles: ["Shooter"], rates: [], createdAt: 0, updatedAt: 0 } as never);
+  const bookingId = await ctx.db.insert("vendorBookings", { businessId: w.A, vendorId, projectId: w.p, role: "Shooter", start: day, end: day, rate: { cents, unit: "day" }, status: "accepted", offeredAt: 0, createdAt: 0, updatedAt: 0 } as never);
+  return await ctx.db.insert("vendorInvoices", { businessId: w.A, vendorId, bookingId, projectId: w.p, number: "INV-9", mode: "lines", hours: [], lines: [{ description: "Day", cents }], rate: { cents, unit: "day" }, totalCents: cents, status: "paid", paidOn: day, paidCents: cents, createdAt: 0, updatedAt: 0 } as never) as Id<"vendorInvoices">;
+});
+const add = (who: any, day: string, cents: number, payee: string, category: string | null, more: object = {}) => who.mutation(api.budget.save, { day, cents, payee, category, ...more }) as Promise<string>;
+const account = (who: any, name = "Checking", kind = "checking") => who.mutation(api.budget.saveAccount, { name, kind, last4: "4321" }) as Promise<string>;
+const listAll = async (who: any, more: object = {}) => (await who.query(api.budget.transactions, { ...YEAR, ...more })).rows as any[];
+const bring = (who: any, accountId: string, rows: object[], fileName = "june.csv") => who.mutation(api.budgetImport.bringIn, { accountId, fileName, rows, tz: TZ });
+
+describe("Budget (D241)", () => {
+  test("TB.1 only the owner, until they turn Budget on for a Producer or Bookkeeper; an Editor never; Claude never", async () => {
+    const w = await world();
+    const id = await add(w.heston, "2026-03-02", -5999, "Adobe", "software");
+    const calls = [[api.budget.overview, YEAR], [api.budget.transactions, YEAR], [api.budget.setup, {}], [api.budget.entry, { id, tz: TZ }], [api.budget.budgets, { month: "2026-03", tz: TZ }], [api.budgetTax.taxes, { year: 2026, tz: TZ }], [api.budgetTax.forAccountant, { year: 2026, tz: TZ }], [api.budgetTax.recurring, { tz: TZ }], [api.budgetImport.imports, {}], [api.budgetImport.rules, {}]] as const;
+    for (const role of ["producer", "bookkeeper"] as const) expect(SUGGESTED[role].budget).toBe(false);
+    expect(LOCKED_OFF.editor).toContain("budget");
+    const without = await teamUser(w, "all@x.example", PERMS.filter((p) => p !== "budget")), editor = await teamUser(w, "ed@x.example", [...PERMS], "editor"), given = await teamUser(w, "book@x.example", ["budget"], "bookkeeper");
+    for (const [fn, args] of calls) {
+      for (const who of [w.t, w.maya, without, editor]) await expect((who as any).query(fn, args)).rejects.toThrow(/Not allowed|Not signed in|sign in/i);
+      await expect(given.query(fn, args as never)).resolves.toBeDefined();
+    }
+    // Another business's owner: their own empty books, and this line isn't there for them.
+    expect((await w.boss.query(api.budget.overview, YEAR)).empty).toBe(true);
+    expect(await w.boss.query(api.budget.entry, { id, tz: TZ })).toBeNull();
+    await expect(w.boss.mutation(api.budget.save, { id, day: "2026-03-02", cents: -1, payee: "x" })).rejects.toThrow(/isn't here/);
+    await w.boss.mutation(api.budget.remove, { id });
+    expect(await listAll(w.heston)).toHaveLength(1);
+    expect(Object.keys(ACTIONS).filter((k) => /^budget/.test(k))).toEqual([]);
+    const sw = (on: Perm[]) => Object.fromEntries(PERMS.map((x) => [x, on.includes(x)])) as Record<Perm, boolean>;
+    expect(canOpen("/budget/taxes", sw(["budget"]), true, "bookkeeper")).toBe(true);
+    expect(canOpen("/budget", sw(["payments", "reports"]), true, "bookkeeper")).toBe(false);
+  });
+
+  test("TB.1 names stay behind their own switches: a client's needs Payments or Reports, a vendor's Vendor payments, a project's Projects", async () => {
+    const w = await world();
+    await invoice(w, { title: "Final", at: Date.UTC(2026, 2, 3, 18), cents: 100000, project: true });
+    await vendorPaid(w, 30000, "2026-03-04");
+    const given = await teamUser(w, "b@x.example", ["budget"], "bookkeeper");
+    expect((await listAll(given)).map((r) => [r.payee, r.detail, r.to, r.project])).toEqual([["Vendor payment", null, null, null], ["Invoice payment", null, null, null]]);
+    expect((await listAll(w.heston)).map((r) => r.payee)).toEqual(["Jordan Ellis", "Harbor Coffee"]);
+    await expect(add(given, "2026-03-05", -100, "Tape", "supplies", { projectId: w.p })).rejects.toThrow(/Not allowed/);
+    expect(await given.query(api.budget.projectChoices, {})).toEqual([]);
+  });
+
+  test("TB.2 a made-up year: every total matches the answer worked out by hand", async () => {
+    const w = await world();
+    // In:  $1,000 paid Jan 31 at 11:30 PM Central (Feb 1 in UTC), $200 of it refunded = 800.00; an old $500 check = 500.00;
+    //      bank interest 12.34. Total 1,312.34.
+    await invoice(w, { title: "Final", at: Date.UTC(2026, 1, 1, 5, 30), cents: 100000, refunded: 20000 });
+    await w.heston.mutation(api.pastInvoices.save, { clientId: w.harbor, title: "Old job", issuedOn: "2026-02-20", totalCents: 50000, paidCents: 50000, paidOn: "2026-03-03" });
+    await add(w.heston, "2026-03-31", 1234, "Interest", "other_income");
+    // Out: vendor 300.00; Adobe 59.99 twice less a 10.00 refund = 109.98; dinner 100.01; gas 40.00; parking 12.50; lens 1,999.99.
+    //      Total 2,562.48. Left: 1,312.34 - 2,562.48 = -1,250.14.
+    await vendorPaid(w, 30000, "2026-02-20");
+    await add(w.heston, "2026-01-05", -5999, "Adobe", "software"); await add(w.heston, "2026-02-05", -5999, "Adobe", "software"); await add(w.heston, "2026-02-09", 1000, "Adobe", "software");
+    await add(w.heston, "2026-02-11", -10001, "Dinner", "meals"); await add(w.heston, "2026-02-12", -4000, "Shell", "car"); await add(w.heston, "2026-02-12", -1250, "Garage", "parking"); await add(w.heston, "2026-04-01", -199999, "B&H", "gear");
+    // None of these are income or an expense:
+    await add(w.heston, "2026-02-14", -50000, "To savings", "transfer"); await add(w.heston, "2026-02-14", 50000, "From checking", "transfer"); await add(w.heston, "2026-02-15", -7500, "Movies", "personal");
+    await add(w.heston, "2026-02-16", -100000, "Heston", "owner_pay"); await add(w.heston, "2026-04-15", -25000, "IRS", "income_tax");
+    // Not sorted: counted nowhere, and said so. 33.33 out, 20.00 in.
+    await add(w.heston, "2026-05-01", -3333, "Mystery", null); await add(w.heston, "2026-05-02", 2000, "Mystery", null);
+    // The year before: not this year's.
+    await add(w.heston, "2025-12-31", -999, "Late", "supplies");
+
+    const o = await w.heston.query(api.budget.overview, YEAR);
+    expect([o.inCents, o.outCents, o.leftCents]).toEqual([131234, 256248, -125014]);
+    expect(o.unsorted).toEqual({ count: 2, inCents: 2000, outCents: 3333 });
+    expect(Object.fromEntries(o.byCategory.map((c: any) => [c.key, c.cents]))).toEqual({ client_income: 130000, other_income: 1234, contractors: 30000, software: 10998, meals: 10001, car: 4000, parking: 1250, gear: 199999 });
+    // Money from invoices is Reports' revenue for the same days, to the cent.
+    expect(o.invoiceCents).toBe((await w.heston.query(api.reports.page, YEAR)).tiles.revenueCents);
+    // January has the late-night payment: 800.00 in, 59.99 out.
+    expect((await w.heston.query(api.budget.overview, { from: "2026-01-01", to: "2026-01-31", tz: TZ })).inCents).toBe(80000);
+    expect(o.months.find((m: any) => m.month === "2026-01")).toEqual({ month: "2026-01", inCents: 80000, outCents: 5999 });
+    expect(o.months.reduce((t: number, m: any) => t + m.outCents, 0)).toBe(256248);
+    // The list adds up the same way, and each filter shows its own.
+    const l = await w.heston.query(api.budget.transactions, YEAR);
+    expect([l.total, l.inCents, l.outCents]).toEqual([18, 131234, 256248]);
+    expect((await w.heston.query(api.budget.transactions, { ...YEAR, show: "unsorted" })).total).toBe(2);
+    expect((await w.heston.query(api.budget.transactions, { ...YEAR, category: "software" })).outCents).toBe(10998);
+    expect((await w.heston.query(api.budget.transactions, { ...YEAR, text: "harbor" })).total).toBe(2);
+    expect((await w.heston.query(api.budget.transactions, { ...YEAR, text: "1999.99" })).rows[0].payee).toBe("B&H");
+  });
+
+  test("budgets: an amount from a month on, the pace, and months before keep theirs", async () => {
+    const w = await world();
+    await add(w.heston, "2026-03-05", -9000, "Adobe", "software"); await add(w.heston, "2026-04-05", -12000, "Adobe", "software"); await add(w.heston, "2026-03-06", -3000, "Lunch", "meals");
+    await w.heston.mutation(api.budget.saveBudget, { category: "software", month: "2026-03", cents: 10000 });
+    await w.heston.mutation(api.budget.saveBudget, { category: "software", month: "2026-05", cents: 20000 });
+    const at = async (month: string) => { const b = await w.heston.query(api.budget.budgets, { month, tz: TZ }); const c = b.cats.find((x: any) => x.key === "software"); return [c.budgetCents, c.spentCents, c.pace, c.usualCents, b.otherCents]; };
+    expect(await at("2026-02")).toEqual([0, 0, null, 0, 0]);
+    expect(await at("2026-03")).toEqual([10000, 9000, "ok", 0, 3000]); // a finished month within its amount is fine
+    expect(await at("2026-04")).toEqual([10000, 12000, "over", 3000, 0]); // 90.00 over the three months before
+    expect(await at("2026-05")).toEqual([20000, 0, "ok", 7000, 0]); // (90 + 120) / 3
+    await w.heston.mutation(api.budget.saveBudget, { category: "software", month: "2026-05", cents: 0 });
+    expect(await at("2026-05")).toEqual([0, 0, null, 7000, 0]);
+    expect((await at("2026-04"))[0]).toBe(10000);
+    await expect(w.heston.mutation(api.budget.saveBudget, { category: "client_income", month: "2026-05", cents: 100 })).rejects.toThrow(/spending/);
+  });
+
+  test("TB.3 an invoice paid through Stripe and its bank deposit count once, with Stripe's fee as the only cost; the same for a vendor payment", async () => {
+    const w = await world(), acct = await account(w.heston);
+    // $1,000.00 by card on Jun 1 and $500.00 on Jun 2. Stripe keeps 29.30 + 14.80 = 44.10 and pays out 1,455.90 on Jun 4.
+    const i1 = await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 100000 }), i2 = await invoice(w, { title: "B", at: Date.UTC(2026, 5, 2, 18), cents: 50000 });
+    const v = await vendorPaid(w, 30000, "2026-06-05");
+    const r = await bring(w.heston, acct, [{ day: "2026-06-04", cents: 145590, text: "STRIPE TRANSFER ST-X1Y2" }, { day: "2026-06-08", cents: -30000, text: "ZELLE TO JORDAN" }, { day: "2026-06-09", cents: -1500, text: "USPS" }]);
+    // The vendor's is the only payment of 300.00 near that day: paired without asking. The deposit is only suggested.
+    expect(r).toMatchObject({ added: 3, paired: 1, sorted: 0 });
+    let o = await w.heston.query(api.budget.overview, YEAR);
+    expect([o.inCents, o.outCents, o.unsorted.count, o.unsorted.inCents]).toEqual([150000, 30000, 2, 145590]); // the deposit isn't income while it waits
+    const dep = (await listAll(w.heston)).find((x) => x.cents === 145590);
+    expect(dep).toMatchObject({ unsorted: true, match: true, paired: false });
+    const e = await w.heston.query(api.budget.entry, { id: dep.id, tz: TZ });
+    expect(e.options[0]).toMatchObject({ keys: [`inv:${i1}:py_A`, `inv:${i2}:py_B`], feeCents: 4410 });
+    await w.heston.mutation(api.budget.pair, { id: dep.id, keys: e.options[0].keys, tz: TZ });
+    o = await w.heston.query(api.budget.overview, YEAR);
+    // In 1,500.00. Out 300.00 to the vendor and 44.10 to Stripe. The stamps still wait.
+    expect([o.inCents, o.outCents, o.unsorted]).toEqual([150000, 34410, { count: 1, inCents: 0, outCents: 1500 }]);
+    // A payment is one line's only.
+    const again = await add(w.heston, "2026-06-05", 100000, "Copy", null);
+    await expect(w.heston.mutation(api.budget.pair, { id: again, keys: [`inv:${i1}:py_A`], tz: TZ })).rejects.toThrow(/already paired/);
+    // Unpaired, it waits again; it never becomes income by itself.
+    await w.heston.mutation(api.budget.unpair, { id: dep.id });
+    expect((await w.heston.query(api.budget.overview, YEAR)).inCents).toBe(150000);
+    // The vendor's payment is unmarked: its bank line goes back to be sorted, so the money isn't lost.
+    await w.t.run(async (ctx) => { await ctx.db.patch(v, { status: "approved", paidOn: undefined, paidCents: undefined }); });
+    const z = (await listAll(w.heston)).find((x) => x.cents === -30000);
+    expect(z).toMatchObject({ paired: false, broken: true, unsorted: true });
+    await w.heston.mutation(api.budget.sort, { items: [{ id: z.id, category: "contractors" }] });
+    expect((await w.heston.query(api.budget.overview, YEAR)).outCents).toBe(30000);
+  });
+
+  test("TB.3 two payments of the same amount are never paired by guess, and amounts too far apart never at all", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 100000, outside: true }); await invoice(w, { title: "B", at: Date.UTC(2026, 5, 2, 18), cents: 100000, outside: true });
+    expect(await bring(w.heston, acct, [{ day: "2026-06-03", cents: 100000, text: "MOBILE DEPOSIT" }])).toMatchObject({ added: 1, paired: 0 });
+    const d = (await listAll(w.heston)).find((x) => x.unsorted), e = await w.heston.query(api.budget.entry, { id: d.id, tz: TZ });
+    expect(e.options).toHaveLength(2);
+    const far = await add(w.heston, "2026-06-03", 70000, "Deposit", null);
+    await expect(w.heston.mutation(api.budget.pair, { id: far, keys: e.options[0].keys, tz: TZ })).rejects.toThrow(/too far apart/);
+    const much = await add(w.heston, "2026-06-03", 100001, "Deposit", null);
+    await expect(w.heston.mutation(api.budget.pair, { id: much, keys: e.options[0].keys, tz: TZ })).rejects.toThrow(/too far apart/);
+  });
+
+  test("TB.4 the same file twice, then one that overlaps: no duplicates, and two real purchases that look the same both stay", async () => {
+    const w = await world(), acct = await account(w.heston);
+    const june = [{ day: "2026-06-10", cents: -550, text: "SQ *JOES COFFEE" }, { day: "2026-06-10", cents: -550, text: "SQ *JOES COFFEE" }, { day: "2026-06-11", cents: -5999, text: "ADOBE" }];
+    expect(await bring(w.heston, acct, june)).toMatchObject({ added: 3, skipped: 0 });
+    expect(await bring(w.heston, acct, june)).toMatchObject({ added: 0, skipped: 3, importId: null });
+    expect(await bring(w.heston, acct, [...june.slice(1), { day: "2026-06-12", cents: -550, text: "SQ *JOES COFFEE" }])).toMatchObject({ added: 1, skipped: 2 });
+    expect((await listAll(w.heston)).filter((x) => x.cents === -550)).toHaveLength(3);
+    // The same days as QFX (ids, other words): still nothing new. A day later at the bank is the same line too.
+    expect(await bring(w.heston, acct, [{ day: "2026-06-10", cents: -550, text: "Joe's", fit: "1" }, { day: "2026-06-11", cents: -550, text: "Joe's", fit: "2" }, { day: "2026-06-11", cents: -5999, text: "Adobe Inc", fit: "3" }, { day: "2026-06-12", cents: -550, text: "Joe's", fit: "4" }])).toMatchObject({ added: 0, skipped: 4 });
+    // Another account's identical purchase is its own.
+    expect(await bring(w.heston, await account(w.heston, "Card", "card"), june)).toMatchObject({ added: 3 });
+  });
+
+  test("TB.4 a typed line is filled in by the bank's, one taken out stays out, and an import can be undone", async () => {
+    const w = await world(), acct = await account(w.heston);
+    const typed = await add(w.heston, "2026-06-09", -4210, "Lunch with Maya", "meals", { note: "Harbor kickoff" });
+    const r = await bring(w.heston, acct, [{ day: "2026-06-11", cents: -4210, text: "CHILIS TULSA" }, { day: "2026-06-11", cents: -900, text: "PARKING" }]);
+    expect(r).toMatchObject({ added: 1, filled: 1 });
+    expect(await w.heston.query(api.budget.entry, { id: typed, tz: TZ })).toMatchObject({ payee: "Lunch with Maya", category: "meals", note: "Harbor kickoff", bankText: "CHILIS TULSA", fromFile: true });
+    // What the bank says can't be typed over; the rest can.
+    await w.heston.mutation(api.budget.save, { id: typed, day: "2020-01-01", cents: -1, payee: "Chili's" });
+    expect(await w.heston.query(api.budget.entry, { id: typed, tz: TZ })).toMatchObject({ day: "2026-06-09", cents: -4210, payee: "Chili's" });
+    const p = (await listAll(w.heston)).find((x) => x.cents === -900);
+    await w.heston.mutation(api.budget.remove, { id: p.id });
+    expect(await bring(w.heston, acct, [{ day: "2026-06-11", cents: -900, text: "PARKING" }])).toMatchObject({ added: 0, skipped: 1 });
+    expect(await listAll(w.heston)).toHaveLength(1);
+    await w.heston.mutation(api.budgetImport.undo, { id: r.importId });
+    expect(await listAll(w.heston)).toMatchObject([{ id: typed, payee: "Chili's", category: "meals" }]);
+    expect(await w.heston.query(api.budget.entry, { id: typed, tz: TZ })).toMatchObject({ bankText: null, fromFile: false });
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("moneyEntries").collect()).length)).toBe(1);
+  });
+
+  test("TB.5 a line that isn't right stops the whole import, and nothing is half saved", async () => {
+    const w = await world(), acct = await account(w.heston), ok = { day: "2026-06-10", cents: -550, text: "COFFEE" };
+    const count = () => w.t.run(async (ctx) => [(await ctx.db.query("moneyEntries").collect()).length, (await ctx.db.query("moneyImports").collect()).length]);
+    for (const bad of [{ ...ok, day: "2026-02-30" }, { ...ok, day: "2199-01-01" }, { ...ok, cents: 1.5 }, { ...ok, cents: 0 }, { ...ok, cents: 9e15 }]) await expect(bring(w.heston, acct, [ok, bad])).rejects.toThrow(/nothing was brought in/);
+    await expect(bring(w.heston, acct, [])).rejects.toThrow(/nothing in that file/);
+    await expect(bring(w.heston, acct, Array.from({ length: 1501 }, () => ok))).rejects.toThrow(/up to 1,500 at a time/);
+    await expect(bring(w.boss, acct, [ok])).rejects.toThrow(/isn't here/);
+    expect(await count()).toEqual([0, 0]);
+    await expect(w.heston.mutation(api.budget.saveAccount, { name: "X", kind: "card", last4: "4111111111111111" })).rejects.toThrow(/last four/);
+    expect(await bring(w.heston, acct, Array.from({ length: 1500 }, (_, i) => ({ ...ok, text: `SHOP ${"abcdefghij"[i % 10]}` })))).toMatchObject({ added: 1500 });
+  });
+
+  test("rules file what's waiting and what comes next; a payment WP already counts is paired first", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 80000, outside: true });
+    await bring(w.heston, acct, [{ day: "2026-06-10", cents: -5999, text: "ADOBE *CREATIVE CLOUD" }, { day: "2026-06-10", cents: -2999, text: "ADOBE *STOCK" }]);
+    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "Adobe", category: "software", payee: "Adobe" })).toBe(2);
+    expect(await w.heston.mutation(api.budgetImport.saveRule, { match: "adobe *stock", category: "music" })).toBe(0); // those are sorted now: a rule never re-files
+    await w.heston.mutation(api.budgetImport.saveRule, { match: "zelle from", category: "client_income" });
+    const r = await bring(w.heston, acct, [{ day: "2026-07-10", cents: -2999, text: "ADOBE *STOCK" }, { day: "2026-07-10", cents: -5999, text: "ADOBE *CREATIVE CLOUD" }, { day: "2026-06-03", cents: 80000, text: "ZELLE FROM HARBOR" }]);
+    expect(r).toMatchObject({ added: 3, sorted: 2, paired: 1 });
+    const o = await w.heston.query(api.budget.overview, YEAR), by = Object.fromEntries(o.byCategory.map((c: any) => [c.key, c.cents]));
+    expect(by).toEqual({ client_income: 80000, software: 5999 * 2 + 2999, music: 2999 });
+    await expect(w.heston.mutation(api.budgetImport.saveRule, { match: "ab", category: "software" })).rejects.toThrow(/three letters/);
+  });
+
+  test("TB.6 Schedule C: half of meals, miles on both sides of July 1, and never miles and gas together", async () => {
+    const w = await world();
+    await invoice(w, { title: "Final", at: Date.UTC(2026, 2, 3, 18), cents: 1000000 });
+    await add(w.heston, "2026-03-05", -10001, "Dinner", "meals"); await add(w.heston, "2026-03-06", -40000, "Shell", "car"); await add(w.heston, "2026-03-06", -1250, "Garage", "parking"); await add(w.heston, "2026-03-07", -5999, "Adobe", "software"); await add(w.heston, "2026-04-15", -50000, "IRS", "income_tax");
+    // 100.0 miles on Jun 30 at 72.5¢ = 72.50. 50.3 miles each way on Jul 1 at 76¢: 100.6 x .76 = 76.456 = 76.46. Together 148.96.
+    await w.heston.mutation(api.budgetTax.saveTrip, { day: "2026-06-30", miles: 100, purpose: "Scout" });
+    const t2 = await w.heston.mutation(api.budgetTax.saveTrip, { day: "2026-07-01", miles: 50.3, roundTrip: true, purpose: "Shoot", projectId: w.p });
+    let t = await w.heston.query(api.budgetTax.taxes, { year: 2026, tz: TZ });
+    expect(t.miles.rows.map((r: any) => [r.rate, r.miles10, r.cents])).toEqual([[725, 1000, 7250], [760, 1006, 7646]]);
+    // Line 9: parking 12.50 + miles 148.96 = 161.46 (gas is covered by the miles). 24b: half of 100.01 = 50.01. 27b: 59.99.
+    // Write-offs 271.46. Net 10,000.00 - 271.46 = 9,728.54. A quarter: 2,432.14 (2,432.135). 500.00 already paid: 1,932.14 left.
+    expect(t.deductions.map((l: any) => [l.line, l.cents])).toEqual([["9", 16146], ["24b", 5001], ["27b", 5999]]);
+    expect([t.incomeCents, t.deductionCents, t.netCents, t.setAsideCents, t.taxPaidCents, t.setAsideLeftCents]).toEqual([1000000, 27146, 972854, 243214, 50000, 193214]);
+    // Actual car costs instead: gas 400.00 + parking 12.50 = 412.50, and no miles. Net 10,000 - 412.50 - 50.01 - 59.99 = 9,477.50. At 30%: 2,843.25.
+    await w.heston.mutation(api.budget.saveSettings, { car: "actual", setAsidePct: 30 });
+    t = await w.heston.query(api.budgetTax.taxes, { year: 2026, tz: TZ });
+    expect([t.deductions[0].cents, t.netCents, t.setAsideCents]).toEqual([41250, 947750, 284325]);
+    await expect(w.heston.mutation(api.budgetTax.saveTrip, { day: "2026-07-01", miles: 5, purpose: " " })).rejects.toThrow(/what the drive was for/);
+    await w.heston.mutation(api.budgetTax.removeTrip, { id: t2 });
+    // The accountant's file is the same year, a row each, and says what doesn't count.
+    const f = await w.heston.query(api.budgetTax.forAccountant, { year: 2026, tz: TZ });
+    expect(f.lines.map((l: any) => [l.day, l.cents, l.taxLine, l.counts])).toEqual([["2026-03-03", 1000000, "1 Gross receipts", "Yes"], ["2026-03-05", -10001, "24b Deductible meals", "Yes"], ["2026-03-06", -40000, "9 Car and truck expenses", "Yes"], ["2026-03-06", -1250, "9 Car and truck expenses", "Yes"], ["2026-03-07", -5999, "27b Other expenses", "Yes"], ["2026-04-15", -50000, null, "No"]]);
+    expect(f.taxes.netCents).toBe(947750);
+  });
+
+  test("BG-D5 an expense put on a project counts in its profit once: not while unsorted, not when it's a vendor payment already there", async () => {
+    const w = await world(), acct = await account(w.heston);
+    const L = async () => { const l = await w.heston.query(api.crm.ledger, { projectId: w.p }); return [l.actual.expenseCents, l.budgetCents]; };
+    expect(await L()).toEqual([0, 0]);
+    const id = await add(w.heston, "2026-06-10", -12000, "Drone rental", null, { projectId: w.p });
+    expect(await L()).toEqual([0, 0]);
+    await w.heston.mutation(api.budget.sort, { items: [{ id, category: "gear_rental" }] });
+    expect(await L()).toEqual([12000, 12000]);
+    await add(w.heston, "2026-06-12", 2000, "Drone rental refund", "gear_rental", { projectId: w.p });
+    expect(await L()).toEqual([10000, 10000]);
+    // Typed into the job ledger too: Budget says so.
+    await w.heston.mutation(api.crm.logEntry, { projectId: w.p, kind: "cost", cents: 12000, date: "2026-06-11" });
+    expect((await w.heston.query(api.budget.entry, { id, tz: TZ })).double).toBe(true);
+    // A vendor's payment: approving their invoice put it in the ledger. Its bank line adds nothing.
+    await vendorPaid(w, 30000, "2026-06-20");
+    await bring(w.heston, acct, [{ day: "2026-06-21", cents: -30000, text: "ZELLE" }]);
+    expect((await L())[1]).toBe(10000);
+    await w.heston.mutation(api.budget.remove, { id });
+    expect((await L())[1]).toBe(-2000);
+  });
+
+  test("receipts: a photo or PDF, up to five, never a page or script; they go with the line", async () => {
+    const w = await world(), id = await add(w.heston, "2026-06-10", -12000, "Lens cloths", "supplies");
+    const upload = (type: string) => w.t.run(async (ctx) => { const s = await ctx.storage.store(new Blob(["x"], { type })); await ctx.db.patch(s as never, { contentType: type } as never); return s; });
+    const alive = (s: string) => w.t.run(async (ctx) => !!(await ctx.db.system.get(s as Id<"_storage">)));
+    const pic = await upload("image/jpeg");
+    expect(await w.heston.mutation(api.budget.attach, { id, storageId: pic, name: "a.jpg" })).toEqual({ id: pic });
+    for (const type of ["image/svg+xml", "text/html", "application/zip"]) { const s = await upload(type); expect(await w.heston.mutation(api.budget.attach, { id, storageId: s, name: "a" })).toMatchObject({ error: /photo or a PDF/ }); expect(await alive(s)).toBe(false); }
+    // Somebody else's file, by its id: refused, and theirs stays.
+    const other = await add(w.boss, "2026-06-10", -1, "x", null);
+    await expect(w.boss.mutation(api.budget.attach, { id: other, storageId: pic, name: "a.jpg" })).rejects.toThrow(/isn't one of yours/);
+    for (let i = 0; i < 4; i++) await w.heston.mutation(api.budget.attach, { id, storageId: await upload("application/pdf"), name: "r.pdf" });
+    expect(await w.heston.mutation(api.budget.attach, { id, storageId: await upload("application/pdf"), name: "r.pdf" })).toMatchObject({ error: /up to 5/ });
+    expect((await listAll(w.heston, { show: "receipt" }))).toHaveLength(0);
+    await w.heston.mutation(api.budget.detach, { id, fileId: pic });
+    expect(await alive(pic)).toBe(false);
+    await w.heston.mutation(api.budget.remove, { id });
+    expect(await w.t.run(async (ctx) => (await ctx.db.system.query("_storage").collect()).length)).toBe(0);
+  });
+
+  test("categories: renamed, moved, hidden and added, never to a line that doesn't fit; lines filed under them keep them", async () => {
+    const w = await world();
+    const key = await w.heston.mutation(api.budget.saveCategory, { name: "Props", group: "expense", line: "22" });
+    await add(w.heston, "2026-06-10", -5000, "Fake snow", key);
+    await w.heston.mutation(api.budget.saveCategory, { key: "software", name: "Apps", line: "18" });
+    await w.heston.mutation(api.budget.saveCategory, { key, name: "Props", hidden: true });
+    const s = await w.heston.query(api.budget.setup, {}), of = (k: string) => s.categories.find((c: any) => c.key === k);
+    expect(of("software")).toMatchObject({ name: "Apps", line: "18", group: "expense" });
+    expect(of(key)).toMatchObject({ name: "Props", line: "22", hidden: true, custom: true });
+    expect((await w.heston.query(api.budget.overview, YEAR)).outCents).toBe(5000);
+    expect(s.setAsidePct).toBe(25);
+    for (const bad of [{ name: "Apps", group: "expense" }, { name: "Y", group: "expense", line: "1" }, { name: "Y", group: "income", line: "22" }, { name: "Y", group: "expense", line: "99" }, { name: " ", group: "expense" }]) await expect(w.heston.mutation(api.budget.saveCategory, bad)).rejects.toThrow();
+    expect((await w.boss.query(api.budget.setup, {})).categories.find((c: any) => c.key === "software").name).toBe("Software and subscriptions");
+  });
+});

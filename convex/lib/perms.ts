@@ -6,7 +6,7 @@
 // (requireMe(ctx, "review")). A function that names no switch stays owner-only, so a new function is closed to the
 // team until someone decides otherwise. The privacy test calls every function as each role (tests/access.test.ts).
 
-export const PERMS = ["projects", "shoots", "production", "clients", "review", "docs", "payments", "reports", "vendorPayments", "settings", "value", "notes"] as const;
+export const PERMS = ["projects", "shoots", "production", "clients", "review", "docs", "payments", "reports", "vendorPayments", "settings", "value", "notes", "budget"] as const;
 export type Perm = (typeof PERMS)[number];
 export type Perms = Record<Perm, boolean>;
 
@@ -18,13 +18,13 @@ export const ROLE_NAMES: Record<TeamRole, string> = { producer: "Producer", edit
 /** The rows of the Roles card, in the frame's order and words. */
 export const PERM_NAMES: Record<Perm, string> = {
   projects: "Projects", shoots: "Shoots and call sheets", production: "Production and Gear", clients: "Clients and leads", review: "Review", docs: "Docs",
-  payments: "Payments", reports: "Reports", vendorPayments: "Vendor payments", settings: "Settings", value: "See what a project is worth", notes: "Notes",
+  payments: "Payments", reports: "Reports", vendorPayments: "Vendor payments", settings: "Settings", value: "See what a project is worth", notes: "Notes", budget: "Budget",
 };
 
-const none: Perms = { projects: false, shoots: false, production: false, clients: false, review: false, docs: false, payments: false, reports: false, vendorPayments: false, settings: false, value: false, notes: false };
+const none: Perms = { projects: false, shoots: false, production: false, clients: false, review: false, docs: false, payments: false, reports: false, vendorPayments: false, settings: false, value: false, notes: false, budget: false };
 
 /** The suggested switches (the Roles frame, 814:11079; "Reset all to suggested"). WP Notes (M1): Notes is off for every
- *  role until the owner turns it on, and locked off for Editors (notes aren't split by project). */
+ *  role until the owner turns it on, and locked off for Editors (notes aren't split by project). Budget (BG-D2, Dec 22) is the same: the owner's until they turn it on for somebody. */
 export const SUGGESTED: Record<TeamRole, Perms> = {
   // Heston (Nov 5, 17:30): "Producer can see budgets": what a project is worth is on for a Producer too.
   producer: { ...none, projects: true, shoots: true, production: true, clients: true, review: true, docs: true, value: true },
@@ -40,7 +40,7 @@ export const SUGGESTED: Record<TeamRole, Perms> = {
  */
 export const LOCKED_OFF: Record<TeamRole, Perm[]> = {
   producer: [],
-  editor: ["shoots", "production", "clients", "docs", "payments", "reports", "vendorPayments", "settings", "value", "notes"],
+  editor: ["shoots", "production", "clients", "docs", "payments", "reports", "vendorPayments", "settings", "value", "notes", "budget"],
   bookkeeper: [],
 };
 
