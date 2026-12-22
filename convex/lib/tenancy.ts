@@ -28,6 +28,7 @@ export const BUSINESS_TABLES = [
   "deliveryUploads", "deliveryComments", // C-096, C-097 (Dec 22)
   "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
+  "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

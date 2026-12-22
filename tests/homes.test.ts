@@ -281,6 +281,26 @@ describe("how everything connects", () => {
     expect(await w.t.run(async (ctx) => (await ctx.db.get(lq))!)).toMatchObject({ dealId, clientId: north });
   });
 
+  test("T-H.9 (Dec 22) a new project goes under a client only with the Clients switch", async () => {
+    const w = await world();
+    const count = () => w.t.run(async (ctx) => [(await ctx.db.query("projects").collect()).length, (await ctx.db.query("clients").collect()).length, (await ctx.db.query("videos").collect()).length]);
+    const without = await member(w, "pat@x.example", "producer", ["projects", "review"]), withIt = await member(w, "kim@x.example", "producer", ["projects", "review", "clients"]);
+    const before = await count();
+    for (const client of ["Harbor Coffee", "Someone New"]) {
+      await expect(without.mutation(api.library.createProject, { name: "Slipped in", client })).rejects.toThrow(/Not allowed/);
+      await expect(without.mutation(api.register.newVideo, { title: "Cut", projectName: "Slipped in", client })).rejects.toThrow(/Not allowed/);
+    }
+    expect(await count()).toEqual(before);
+    // On its own is still theirs to make; a video for a project the client already has too.
+    const own = await without.mutation(api.library.createProject, { name: "Lake drone", client: " " });
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(own as Id<"projects">))!.clientId ?? null)).toBeNull();
+    expect((await without.mutation(api.register.newVideo, { title: "Reel", projectName: "Lake drone" })).project).toBe("Lake drone");
+    const filed = await withIt.mutation(api.library.createProject, { name: "Harbor spring", client: "Harbor Coffee" });
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(filed as Id<"projects">))!.clientId)).toBe(w.harbor);
+    expect((await without.mutation(api.register.newVideo, { title: "Teaser", projectName: "Harbor spring", client: "Harbor Coffee" })).project).toBe("Harbor spring");
+    expect((await w.heston.mutation(api.register.newVideo, { title: "Promo", projectName: "Harbor fall", client: "Harbor Coffee" })).client).toBe("Harbor Coffee");
+  });
+
   test("T-H.6 (3c) a kickoff brief and a file request made on their own; sent once attached; a booking for a shoot day", async () => {
     const w = await world();
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
