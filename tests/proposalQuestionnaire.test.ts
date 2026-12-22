@@ -187,6 +187,12 @@ describe("proposal questionnaire", () => {
     await docs.mutation(api.proposals.saveAnswers, { proposalId: theirs, answers: answers(harbor) });
     await docs.mutation(api.proposals.finish, { proposalId: theirs, how: "self" });
     expect((await seen()).kit).toEqual(before.kit);
+    // Sending it with "Also move to Quoted" would make Harbor's lead: refused. Without the tick, it only wants its PDF.
+    const send = (who: typeof docs, move: boolean) => who.action(api.proposals.send, { proposalId: theirs, to: "sam@x.example", move }).then((r: { error?: string }) => r.error ?? "sent", (e: Error) => e.message);
+    expect(await send(docs, true)).toMatch(/Not allowed/);
+    expect(await send(docs, false)).toMatch(/PDF didn't upload/);
+    expect(await send(both, true)).toMatch(/PDF didn't upload/);
+    expect(await seen()).toEqual(before);
     // With both switches it works as before.
     const ok = await both.mutation(api.proposals.startQuestionnaire, {}) as Id<"proposals">;
     await both.mutation(api.proposals.saveAnswers, { proposalId: ok, answers: answers(tries[0]) });

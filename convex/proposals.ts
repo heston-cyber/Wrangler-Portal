@@ -246,6 +246,7 @@ export const markSent = internalMutation({
     let p = await ctx.db.get(a.proposalId);
     const build = p ? await ctx.db.get(p.buildId) : null;
     if (!p || !build) throw new ConvexError("That proposal isn't here.");
+    if (a.move) await requireAll(ctx, "clients"); // Dec 22: "Also move to Quoted" makes or moves a lead
     const now = Date.now();
     // Nov 18: sending more people a link that has already expired would hand them a dead link (review L2: refused before
     // Activity records a send). Once it's out, the expiry changes on its page, not here.
