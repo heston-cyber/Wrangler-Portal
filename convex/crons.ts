@@ -48,6 +48,7 @@ if (isDemoDeployment()) {
   crons.daily("bell older than 90 days", { hourUTC: 9, minuteUTC: 53 }, internal.bell.purge, {}); // Phase 5e step 4 (D146)
   crons.hourly("account deletions that stopped", { minuteUTC: 23 }, internal.accountDeletion.sweep, {}); // Dec 16: Delete my account
   crons.daily("expired exports and kept final exports", { hourUTC: 9, minuteUTC: 57 }, internal.yourData.purge, {}); // Phase 5e step 6
+  crons.daily("old invite requests and unfinished sign-ups", { hourUTC: 9, minuteUTC: 49 }, internal.signup.purge, {}); // MT4
   crons.daily("lapsed call picks", { hourUTC: 9, minuteUTC: 41 }, internal.calls.purgeLapsed, {});
 }
 export default crons;

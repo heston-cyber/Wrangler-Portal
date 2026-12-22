@@ -8,6 +8,7 @@ import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx, ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { isPlatformAdmin } from "./owners";
+import { PAUSED, pauseOf } from "./paused";
 import { placeOf, placesOf } from "./place";
 import type { Scope } from "./scope";
 import { assignedOnly, cleanPerms, type Perm, type Perms, type TeamRole } from "./perms";
@@ -22,7 +23,7 @@ export type TeamInfo = { businessId: Id<"businesses">; role: TeamRole; perms: Pe
 // portal's own functions (vendorPortal.ts) check them with requireVendor.
 export type Viewer = { kind: "owner" | "client" | "vendor"; userId: Id<"users">; name: string; email: string; businessId: Id<"businesses"> | null }
   | { kind: "team"; userId: Id<"users">; name: string; email: string; businessId: Id<"businesses">; team: TeamInfo }
-  | { kind: "nobody" };
+  | { kind: "nobody"; paused?: true }; // paused (MT4): the business they're in is; they're told so rather than "Not allowed."
 
 const fallbackName = (email: string) => { const local = email.split("@")[0] ?? ""; return local ? local[0].toUpperCase() + local.slice(1) : "Someone"; };
 
@@ -48,6 +49,7 @@ export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   // switching to it. `businessId` only when they really are its client.
   const scope = (ctx as { scope?: Scope | null }).scope;
   if (scope?.visit) return !places.length && user.role !== "client" && user.role !== "vendor" ? { kind: "nobody" } : { kind: "client", userId, name, email, businessId: places.some((m) => m.role === "client" && m.businessId === scope.only) ? scope.only : null };
+  if (place && (await pauseOf(ctx, place.businessId))) return { kind: "nobody", paused: true }; // MT4
   // MT3: the place this device is in decides who they are here (lib/place.ts). Memberships are only ever made by trusted
   // code: an owner's by a business invite, a team member's, client's and vendor's by accepting that business's invite.
   if (place?.role === "team") {
@@ -82,13 +84,16 @@ export async function requirePlatformAdmin(ctx: QueryCtx | MutationCtx): Promise
   return a;
 }
 
+/** What someone who is nobody here is told. */
+export const whyNobody = async (ctx: QueryCtx | MutationCtx, v: { paused?: true }) => new ConvexError(v.paused ? PAUSED : (await getAuthUserId(ctx)) ? "Not allowed." : "Sign in first.");
+
 /**
  * The owner, or (Phase 5e) a team member whose role has this switch on. With no switch named, the owner only: every
  * function stays closed to the team until it names the switch that opens it.
  */
 export async function requireMe(ctx: QueryCtx | MutationCtx, perm?: Perm | readonly Perm[]): Promise<Me> {
   const v = await viewerOf(ctx);
-  if (v.kind === "nobody") throw new ConvexError(await getAuthUserId(ctx) ? "Not allowed." : "Sign in first.");
+  if (v.kind === "nobody") throw await whyNobody(ctx, v);
   if (v.kind === "team" && perm && (typeof perm === "string" ? v.team.perms[perm] : perm.some((p) => v.team.perms[p]))) {
     return { userId: v.userId, name: v.name, email: v.email, team: v.team };
   }
@@ -124,7 +129,7 @@ export async function requireProject(ctx: QueryCtx | MutationCtx, me: Me, projec
 
 export async function requireSignedIn(ctx: QueryCtx | MutationCtx): Promise<Me & { kind: "owner" | "client" }> {
   const v = await viewerOf(ctx);
-  if (v.kind === "nobody") throw new ConvexError(await getAuthUserId(ctx) ? "Not allowed." : "Sign in first.");
+  if (v.kind === "nobody") throw await whyNobody(ctx, v);
   // Phase 5e: these are the owner's and clients' own pages; a team member is refused unless a function lets them in itself.
   if (v.kind === "vendor" || v.kind === "team") throw new ConvexError("Not allowed.");
   return { userId: v.userId, name: v.name, email: v.email, kind: v.kind };

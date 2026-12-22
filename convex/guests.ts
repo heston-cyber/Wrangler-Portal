@@ -12,6 +12,7 @@
 import { focusBusiness, visit, forBusiness, internalMutation, mutation, query } from "./lib/functions";
 import { action, internalMutation as trustedMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { pausedNow } from "./lib/paused";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -75,7 +76,7 @@ export const sendCode = action({
     if ("error" in r) throw new ConvexError(r.error);
     const m = signInCodeMail(r.brand, { code: r.code, minutes: CODE_MINUTES });
     // D218 review L10: the email (a demo notice on the demo deployment) belongs to the call sheet's business, not the caller's.
-    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null }, forBusiness(ctx, r.businessId)); }
+    try { await sendEmail({ from: m.from, to: r.email, subject: m.subject, text: m.text, html: m.html, tag: "guest-code", replyTo: null, business: r.businessId ?? null, must: true }, forBusiness(ctx, r.businessId)); }
     catch { await ctx.runMutation(internal.guests.dropCode, { token }); throw new ConvexError("The code email couldn't be sent. Try again in a minute."); }
     return { to: r.masked, minutes: CODE_MINUTES };
   },
@@ -179,7 +180,8 @@ export const home = query({
     // (sheetState), and a business never appears just because it added them to a draft.
     const today = todayCentral();
     const rank = (p: Pass) => `${(p.date ?? "") >= today ? 0 : 1}:${(p.date ?? "") >= today ? p.date : String(9e15 - (p.sentAt ?? 0))}`;
-    const all = await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", me.email)).collect();
+    const off = await pausedNow(ctx); // MT4: a paused business isn't in the list
+    const all = (await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", me.email)).collect()).filter((p) => !off.has(p.businessId));
     const passes = all.filter((p) => p.sentAt).sort((x, y) => rank(x).localeCompare(rank(y)));
     const ids = [...new Set(passes.map((p) => p.businessId))];
     // "N new": sheets they can open now and haven't yet: sent, not ended, cancelled or restored-and-not-sent-again (offAt,

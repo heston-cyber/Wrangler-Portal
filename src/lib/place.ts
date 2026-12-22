@@ -12,6 +12,8 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "guests.sendCode", // a call-sheet guest's link
   "macDownload.emailMe", "macDownload.invite", "macDownload.newest", "macDownload.remove", "macDownload.resend", "macDownload.setMode", "macDownload.start", // the platform's list for WP for Mac, and the person's own email
   "security.changePassword", "security.confirmEmailChange", "security.startEmailChange", // their login
+  "platform.answerRequest", "platform.pause", "platform.setSignup", "platform.trust", "platform.unpause", // the platform's admin (MT4)
+  "signup.request", "signup.start", "signup.startMine", // asking for an invite, making an account, starting another business
   "switcher.accept", "switcher.decline", "switcher.go", "switcher.leave",
 ]);
 

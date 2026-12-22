@@ -20,6 +20,7 @@ import { LOOK_AHEAD, arm, nextAt } from "./lib/taskTime";
 import { nextDateAt } from "./lib/dateReminders";
 import { assignedOnly, cleanPerms, isTeamRole } from "./lib/perms";
 import { deliverOnce } from "./invoiceReminders";
+import { pausedNow } from "./lib/paused";
 
 /** A reminder this late isn't sent (the job was down, or the time was already long past when it was saved). */
 export const LATE_MS = 12 * 3_600_000;
@@ -46,6 +47,7 @@ export const claimDue = internalMutation({
     const now = Date.now();
     const out: Array<{ taskId: Id<"tasks">; businessId: Id<"businesses">; to: string; key: string; when: string }> = [];
     const rows = await ctx.db.query("tasks").withIndex("by_remind", (q) => q.gt("remindAt", 0).lte("remindAt", now)).take(200);
+    const off = await pausedNow(ctx); // MT4: a paused business's reminders pass by, and don't ring late
     for (const t of rows) {
       const due = (t.reminders ?? []).filter((r) => !r.sentAt && !r.off && r.at <= now).sort((a, b) => a.at - b.at);
       const reminders = (t.reminders ?? []).map((r) => (!r.sentAt && !r.off && r.at <= now ? { ...r, sentAt: now } : r));
@@ -53,7 +55,7 @@ export const claimDue = internalMutation({
       await ctx.db.patch(t._id, { reminders, remindAt });
       await arm(ctx, remindAt); // the next one may come before the job's next run
       const last = due[due.length - 1];
-      if (!last || now - last.at > LATE_MS || t.status === "done" || !t.assigneeEmail || !t.businessId) continue;
+      if (!last || now - last.at > LATE_MS || t.status === "done" || !t.assigneeEmail || !t.businessId || off.has(t.businessId)) continue;
       const userId = await teamUser(ctx, t.businessId, t.assigneeEmail);
       if (!userId) continue; // not this business's owner or team: nothing is sent
       const key = `task-reminder:${t._id}:${last.id}:${last.at}`;
@@ -80,6 +82,7 @@ export const claimDates = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     const out: Array<{ projectId: Id<"projects">; businessId: Id<"businesses">; to: string; key: string; when: string; label: string; date: string; time: string | null }> = [];
+    const off = await pausedNow(ctx);
     for (const p of await ctx.db.query("projects").withIndex("by_remind", (q) => q.gt("remindAt", 0).lte("remindAt", now)).take(100)) {
       const come = (r: NonNullable<Doc<"projects">["dateReminders"]>[number]) => !r.sentAt && !r.off && r.at <= now;
       const due = (p.dateReminders ?? []).filter(come);
@@ -87,7 +90,7 @@ export const claimDates = internalMutation({
       const remindAt = nextDateAt(dateReminders);
       await ctx.db.patch(p._id, { dateReminders, remindAt });
       await arm(ctx, remindAt);
-      if (p.doneAt || !p.businessId) continue;
+      if (p.doneAt || !p.businessId || off.has(p.businessId)) continue;
       for (const r of due) {
         if (now - r.at > LATE_MS) continue;
         const email = (await ctx.db.get(r.userId))?.email?.toLowerCase();

@@ -1,7 +1,7 @@
 import { sidesOf } from "./lib/roles";
 import { placesOf } from "./lib/place";
 import { acceptBusinessInvite, inviteFor } from "./lib/invites";
-import { convexAuth } from "@convex-dev/auth/server";
+import { convexAuth, createAccount } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
@@ -18,6 +18,7 @@ import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
 import { nameKey } from "./lib/names";
+import { TOO_MANY_CODES } from "./signup";
 
 // Who may have an account: someone a business invited (as its owner, a client, a vendor or a team member), and the
 // platform's admin (PLATFORM_ADMINS; MT1, Dec 21). Nobody is an owner for being on a list (C1, Oct 23; MT1).
@@ -42,8 +43,10 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
       // anyone else WranglerPortal's (Phase 7, decision 4; MT1: no business is the default one).
       const own: MailBrand | null = await (ctx as ActionCtx | undefined)?.runQuery(internal.platform.codeBrand, { email }).catch(() => null) ?? null; // reviews (L7): unknown → the neutral name
       const b = own ?? platformBrand(null);
+      // MT4 step 2: at most 5 codes an hour to one address (signup.ts); the check before this one keeps the last code working.
+      if (!(await (ctx as ActionCtx | undefined)?.runMutation(internal.signup.codeSent, { email: email.trim().toLowerCase() }) ?? true)) throw new ConvexError(TOO_MANY_CODES);
       const m = kind === "verify" ? signInCodeMail(b, { code: token, minutes: CODE_MINUTES }) : resetMail(b, { code: token, minutes: CODE_MINUTES });
-      await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html }); // D151: replies reach the portal's support
+      await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html, business: null }); // D151: replies reach the portal's support
     },
   });
 }
@@ -71,6 +74,10 @@ const WranglerPassword = ConvexCredentials({
   ...library,
   authorize: async (params, ctx) => {
     if (tooLong(params.password) || tooLong(params.newPassword)) throw new ConvexError(TOO_LONG);
+    if (params.flow === "reset" || params.flow === "signUp" || params.flow === "signIn") {
+      const ok = await (ctx as unknown as ActionCtx).runQuery(internal.signup.mayCode, { email: String(params.email ?? "").trim().toLowerCase(), signingIn: params.flow === "signIn" });
+      if (!ok) throw new ConvexError(TOO_MANY_CODES);
+    }
     try { return await library.authorize(params, ctx); }
     catch (e) {
       const no = params.flow === "signIn" ? saysNo(e) : null;
@@ -94,6 +101,22 @@ const GuestCode = ConvexCredentials({
     const r: { userId: Id<"users"> } | { error: string } = await ctx.runMutation(internal.guests.redeem, { token, code });
     if ("error" in r) throw new ConvexError(r.error);
     return { userId: r.userId };
+  },
+});
+
+// MT4 step 4 (Heston, Dec 22): Create account, step 2: the emailed code, with the name and password typed before it. Only
+// signup.redeem says yes, and only while the platform admin has sign-up open. The login is made with its email already
+// proved, and its business with it (createOrUpdateUser below, through the invite redeem leaves).
+const NewAccount = ConvexCredentials({
+  id: "new-account",
+  authorize: async (credentials, ctx) => {
+    const email = String(credentials.email ?? "").trim().toLowerCase(), password = String(credentials.password ?? "");
+    if (password.length < 10) throw new ConvexError("Use at least 10 characters.");
+    if (tooLong(password)) throw new ConvexError(TOO_LONG);
+    const r: { name: string } | { error: string } = await ctx.runMutation(internal.signup.redeem, { email, code: String(credentials.code ?? "").replace(/\D/g, "").slice(0, 6) });
+    if ("error" in r) throw new ConvexError(r.error);
+    const { user } = await createAccount(ctx as never, { provider: "password", account: { id: email, secret: password }, profile: { email, name: r.name, emailVerified: true } as never });
+    return { userId: user._id as Id<"users"> };
   },
 });
 
@@ -141,7 +164,7 @@ export const SIGN_IN_TRIES = 5;
 /** Phase 7 (D134): the sign-up page shows "Invite expired" for this. */
 export const EXPIRED_INVITE = "This invite has expired. Ask whoever invited you to send it again.";
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [WranglerPassword, GuestCode, DemoLink, AppHandoff],
+  providers: [WranglerPassword, GuestCode, NewAccount, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
     // Fable review M-C (Dec 17): every sign-in is noted, so one that never says which device it is is still told
@@ -225,7 +248,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       // Phase 5b step 4: a call-sheet guest who was invited since keeps one row per email: the password joins their guest
       // login, which becomes the full account once the email is proved (above), never before.
       const guestRow = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((u) => u.role === "guest");
-      if (guestRow) return guestRow._id;
+      if (guestRow && !verified) return guestRow._id;
+      if (guestRow) { // MT4: Create account proves the email before the login is made: the guest login ends here (it only opens call sheets)
+        await endSessions(ctx, guestRow._id);
+        await ctx.db.delete(guestRow._id);
+      }
       const userId = await ctx.db.insert("users", {
         email, role: admin ? "admin" : bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
         name: (typeof args.profile.name === "string" && args.profile.name && !reservedName(args.profile.name) ? args.profile.name : undefined) || [invite?.name, vendor?.name, team?.name].find((n) => n && !reservedName(n)) || undefined,

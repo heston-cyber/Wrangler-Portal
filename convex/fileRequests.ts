@@ -11,6 +11,7 @@ import { httpAction } from "./_generated/server";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { pauseOf } from "./lib/paused";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -417,7 +418,7 @@ export const uploadByToken = internalQuery({
     if (!u || u.mode !== "chunks") return null;
     const r = await ctx.db.get(u.requestId);
     const w = r ? await placeOf(ctx, r) : null;
-    if (!r || !w) return null;
+    if (!r || !w || (await pauseOf(ctx, w.businessId))) return null; // MT4: paused, the upload stops
     return { ...u, open: r.status === "open", businessId: w.businessId };
   },
 });

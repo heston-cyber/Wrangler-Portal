@@ -286,7 +286,7 @@ export const mailEmailChanged = internalAction({
   handler: async (ctx, { vendorId, oldEmail, newEmail, at }) => {
     const d = await ctx.runQuery(internal.vendors.emailChangeData, { vendorId });
     if (!d) return;
-    await deliverOnce(ctx, `vendor-email-changed:${vendorId}:${at}`, "vendor_email_changed", oldEmail, vendorEmailChangedMail(d.brand, { name: d.name, newEmailMasked: maskEmail(newEmail) }), d.brand.replyTo);
+    await deliverOnce(ctx, `vendor-email-changed:${vendorId}:${at}`, "vendor_email_changed", oldEmail, vendorEmailChangedMail(d.brand, { name: d.name, newEmailMasked: maskEmail(newEmail) }), d.brand.replyTo, (d.brand.businessId ?? null) as Id<"businesses"> | null);
   },
 });
 
@@ -295,7 +295,7 @@ export const mailInvite = internalAction({
   handler: async (ctx, { vendorId, at }) => {
     const d = await ctx.runQuery(internal.vendors.inviteData, { vendorId });
     if (!d) return;
-    await deliverOnce(ctx, `vendor-invite:${vendorId}:${at}`, "vendor_invite", d.email, vendorInviteMail(d.brand, { name: d.name, email: d.email, hasAccount: d.hasAccount, vendorElsewhere: d.vendorElsewhere, roles: d.roles, businessId: d.businessId, until: d.until }), d.brand.replyTo);
+    await deliverOnce(ctx, `vendor-invite:${vendorId}:${at}`, "vendor_invite", d.email, vendorInviteMail(d.brand, { name: d.name, email: d.email, hasAccount: d.hasAccount, vendorElsewhere: d.vendorElsewhere, roles: d.roles, businessId: d.businessId, until: d.until }), d.brand.replyTo, d.businessId);
   },
 });
 

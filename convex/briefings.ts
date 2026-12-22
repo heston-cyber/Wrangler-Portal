@@ -30,6 +30,8 @@ import { label } from "./lib/bookingRows";
 import { mailBrandOf } from "./lib/mail";
 import { briefingLinkMail, briefingUpdatedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
+import { didntGo } from "./lib/email";
+import { PAUSED } from "./lib/paused";
 import { SITE } from "./lib/site";
 import { randomToken } from "./lib/hash";
 import { bump } from "./lib/rate";
@@ -425,7 +427,7 @@ export const share = action({
         const res = await deliverOnce(ctx, `briefing-58:${r.recipientId}:${s.at}`, "briefing", r.email, briefingLinkMail(d.brand, {
           name: r.name, kind: d.kind, project: d.project, title: d.title, dates: d.dates, headings: d.headings, note: words, link: linkOf(r.token),
         }), d.brand.replyTo, d.businessId);
-        if (res === "held") out.held++; else if (res === "off") out.off++; else out.sent++;
+        if (res === "held") out.held++; else if (res === "off") out.off++; else if (didntGo(res)) out.failed.push(r.email); else out.sent++;
       } catch { out.failed.push(r.email); }
     }
     if (out.held) await ctx.runMutation(internal.briefings.note, { briefingId: a.briefingId, kind: "email_held", detail: `${out.held} held` });
@@ -482,7 +484,7 @@ export const update = action({
     for (const r of s.sends) {
       try {
         const res = await deliverOnce(ctx, `briefing-update:${r.recipientId}:${s.at}`, "briefing", r.email, briefingUpdatedMail(d.brand, { name: r.name, kind: d.kind, title: d.title, dates: d.dates, link: linkOf(r.token) }), d.brand.replyTo, d.businessId);
-        if (res === "held") out.held++; else if (res !== "off") out.emailed++;
+        if (res === "held") out.held++; else if (didntGo(res)) out.failed.push(r.email); else if (res !== "off") out.emailed++;
       } catch { out.failed.push(r.email); }
     }
     if (out.failed.length) await ctx.runMutation(internal.briefings.note, { briefingId: a.briefingId, kind: "email_failed", detail: out.failed.join(", ") });
@@ -586,7 +588,8 @@ export const pdfRoute = httpAction(async (ctx, req) => {
   const cors = { "Access-Control-Allow-Origin": "*", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
   let token = "";
   try { token = decodeURIComponent(new URL(req.url).pathname.replace(/^\/b-pdf\//, "")).replace(/\.pdf$/, ""); } catch { token = ""; } // review L5
-  const d = TOKEN.test(token) ? await ctx.runQuery(internal.briefings.pdfFor, { token }) : null;
+  // (MT4: a paused business's briefing is refused by the link's own check, like a link that isn't there.)
+  const d = TOKEN.test(token) ? await ctx.runQuery(internal.briefings.pdfFor, { token }).catch((e) => { if (String((e as Error).message).includes(PAUSED)) return null; throw e; }) : null;
   const blob = d ? await ctx.storage.get(d.pdfId) : null;
   if (!d || !blob) return new Response("This briefing isn't here.", { status: 404, headers: { ...cors, "Content-Type": "text/plain" } });
   const download = new URL(req.url).searchParams.has("download");

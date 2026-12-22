@@ -29,6 +29,7 @@ import { PAY_METHODS, accountIn, looksLikeAccount, bookingState, daysIn, expecte
 import { label, paidAmount, paidDay } from "./lib/bookingRows";
 import { prefRow, setSwitch, viewFor } from "./lib/notifyPrefs";
 import { placeOf } from "./lib/place";
+import { pauseOf, pausedError } from "./lib/paused";
 import { markOpened, readerView, sentToVendor } from "./callSheets";
 import { applyTick } from "./shotLists";
 import { shotBlocks } from "./lib/shotList";
@@ -49,7 +50,9 @@ async function myBusinesses(ctx: Ctx) {
   // MT3: only while this device is in one of their vendor businesses (lib/place.ts). That one comes first and is the one a
   // call works for unless it names another they also work for (the apps' "Working for" choice names it on every call).
   if (place ? place.role !== "vendor" : user.role !== "vendor") throw new ConvexError("Not allowed.");
-  const ms = places.filter((m) => m.role === "vendor");
+  if (await pauseOf(ctx, place?.businessId)) throw pausedError(); // MT4; another they work for that's paused is left out
+  const ms = [];
+  for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) ms.push(m);
   return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place ? [place] : []), ...ms].map((m) => m.businessId))] };
 }
 
@@ -67,6 +70,7 @@ export async function asVendor(ctx: Ctx, businessId?: Id<"businesses"> | null) {
 async function vendorIn(ctx: Ctx, businessId?: Id<"businesses"> | null) {
   const { user, email, ids } = await myBusinesses(ctx);
   const biz = businessId ?? ids[0];
+  if (biz && !ids.includes(biz) && (await pauseOf(ctx, biz)) && (await placeOf(ctx, user)).places.some((m) => m.role === "vendor" && m.businessId === biz)) throw pausedError();
   if (!biz || !ids.includes(biz)) return null;
   focusBusiness(ctx, biz);
   const vendor = (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((x) => !x.archivedAt && (x.businessId ?? biz) === biz);

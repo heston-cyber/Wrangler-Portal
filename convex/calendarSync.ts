@@ -26,6 +26,7 @@
 // carries the business (asBusiness); internal functions called with neither refuse to run.
 import { prioOf, type Priority } from "./lib/tasks";
 import { arm } from "./lib/taskTime";
+import { pausedNow } from "./lib/paused";
 import { saveDates } from "./lib/dateReminders";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
@@ -645,7 +646,8 @@ export const syncNow = action({
 export const connections = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId).filter((b): b is Biz => !!b))];
+    const off = await pausedNow(ctx); // MT4
+    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId).filter((b): b is Biz => !!b && !off.has(b)))];
   },
 });
 /** Review fix M7: one pull per business, each its own scheduled job (one slow or failing account doesn't hold up the rest). */

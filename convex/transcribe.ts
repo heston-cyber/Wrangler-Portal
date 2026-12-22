@@ -13,6 +13,7 @@ import { bodyChunks, postMultipart, TOO_BIG } from "./lib/sttUpload";
 import { shareArg } from "./lib/viewer";
 import { scrubCdn, signUrl } from "./lib/media";
 import { SITE_SLASH } from "./lib/site";
+import { OVER_TRANSCRIPTS } from "./lib/newLimits";
 
 const MAX_BYTES = 900_000_000;
 const SEND_DEADLINE_MS = 9 * 60_000; // a Node action stops at 10 minutes; fail cleanly (and get retried) before that
@@ -29,6 +30,10 @@ export const run = internalAction({
     if (!key) return { result: "no ElevenLabs key" };
     const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
     if (!row || row.version.status !== "ready") return { result: "version not ready" };
+    if (!(await ctx.runQuery(internal.limits.hours, { versionId }))) { // MT4-D5: a new business's 3 hours are used
+      await ctx.runMutation(internal.transcripts.fail, { versionId, error: OVER_TRANSCRIPTS });
+      return { result: "over the new business's limit" };
+    }
     // This starts the moment the version is ready (Oct 21: no more fixed 1-minute wait). Bunny can make its MP4 copy
     // a little after that, so until the copy is there, check again every 15 seconds (for up to 10 minutes).
     const waitForMp4 = async (why: string): Promise<{ result: string }> => {

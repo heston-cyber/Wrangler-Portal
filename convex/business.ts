@@ -11,11 +11,23 @@ import type { QueryCtx } from "./_generated/server";
 import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { textOn } from "./lib/color";
 import { mailBrandOf } from "./lib/mail";
+import { pauseOf, pausedNow } from "./lib/paused";
+import { TAKEN, takenName } from "./lib/taken";
+import { nameKey } from "./lib/names";
 
-/** MT2: every business, for the jobs that run once per business (lib/eachBusiness.ts). */
+/** MT4: is this business paused? For the doors that are actions (the signing page, the connector, uploads, the feed). */
+export const paused = internalQuery({
+  args: { businessId: v.optional(v.union(v.id("businesses"), v.null())) },
+  handler: async (ctx, { businessId }) => !!(await pauseOf(ctx, businessId ?? ctx.asBusiness)),
+});
+
+/** MT2: every business that isn't paused (MT4), for the jobs that run once per business (lib/eachBusiness.ts). */
 export const everyId = internalQuery({
   args: {},
-  handler: async (ctx): Promise<Array<Id<"businesses">>> => (await ctx.db.query("businesses").collect()).map((b) => b._id),
+  handler: async (ctx): Promise<Array<Id<"businesses">>> => {
+    const off = await pausedNow(ctx);
+    return (await ctx.db.query("businesses").collect()).map((b) => b._id).filter((b) => !off.has(b));
+  },
 });
 
 /** Counts only: businesses, memberships by role, and owner or client accounts without a membership (MT1: an owner is an
@@ -125,6 +137,13 @@ export const updateSettings = mutation({
     text("legalName", a.legalName, 160);
     text("ownerName", a.ownerName, 80);
     text("emailFromName", a.emailFromName, 80);
+    { // MT4: nobody but us calls themselves WranglerPortal, Wrangler Productions or Hill Creative (a name kept as it was is fine)
+      const was = await ctx.db.get(id);
+      if (!was?.protected) for (const k of ["name", "legalName", "ownerName", "emailFromName"] as const) {
+        const to = patch[k] as string | undefined;
+        if (to && to !== was?.[k] && (takenName(to) || (k === "ownerName" && nameKey(to) === "heston hill"))) throw new ConvexError(TAKEN);
+      }
+    }
     // Dec 9 (Heston): the address keeps its line breaks (it used to be squeezed onto one line), and a phone of its own.
     if (a.address !== undefined) { const bad = addressError(a.address); if (bad) throw new ConvexError(bad); patch.address = cleanAddress(a.address) || undefined; }
     if (a.phone !== undefined) patch.phone = cleanPhone(a.phone) || undefined;

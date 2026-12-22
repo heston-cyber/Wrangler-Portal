@@ -28,6 +28,7 @@ import { BUSINESS_TABLES, INHERITED_TABLES } from "./tenancy";
 import { placeOf } from "./place";
 import { narrowDb } from "./narrow";
 import { allowed, type Scope } from "./scope";
+import { pauseOf, pausedError } from "./paused";
 export { allowed, type Scope } from "./scope";
 
 /** Who is calling and which businesses they may see. Reads only global tables (users, memberships, businesses). */
@@ -52,6 +53,9 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   if (!place) { scope.none = true; return scope; }
   scope.place = place._id;
   scope.clientOf = new Set(places.filter((m) => m.role === "client").map((m) => m.businessId as string));
+  // MT4: the business they're in is paused: they reach nothing of it (lib/access.ts tells them why). Their other businesses
+  // are a switch away, and another business's private link still opens (`visit`).
+  if (await pauseOf(ctx, place.businessId)) { scope.paused = true; scope.none = true; return scope; }
   if (place.role === "owner") { scope.owner = place.businessId; scope.isOwner = true; return scope; }
   if (place.role === "team") { scope.owner = place.businessId; scope.isTeam = true; return scope; } // Phase 5e: what they may do there is each function's own check
   scope.client = place.role === "client";
@@ -108,7 +112,7 @@ function moveTo(scope: Scope, b: Id<"businesses">, link: boolean): boolean {
   if (scope.only) return scope.only === b; // a call acts for one business from start to end
   if (scope.members.has(b) && (scope.client || !link || !scope.clientOf?.has(b))) { scope.only = b; return true; }
   if (!scope.isOwner && !scope.isTeam && !scope.members.size && scope.pin && scope.pin !== b) return false; // signed out, and already reading another's
-  scope.owner = null; scope.isOwner = false; scope.isTeam = false; scope.none = false; scope.client = false; scope.members = new Set();
+  scope.owner = null; scope.isOwner = false; scope.isTeam = false; scope.none = false; scope.paused = false; scope.client = false; scope.members = new Set();
   scope.only = b; scope.pin = b; scope.visit = true;
   return true;
 }
@@ -122,24 +126,39 @@ function moveTo(scope: Scope, b: Id<"businesses">, link: boolean): boolean {
  */
 export async function visit<T extends { businessId?: Id<"businesses"> }>(ctx: QueryCtx | MutationCtx, find: (db: QueryCtx["db"]) => Promise<T | null>): Promise<T | null> {
   const scope = (ctx as { scope?: Scope | null }).scope;
-  if (!scope) return await find(ctx.db); // trusted server code, or a job already acting for one business's owner
+  if (!scope) { // trusted server code: also the first step of an action someone signed out started with a link
+    const row = await find(ctx.db);
+    if (await pauseOf(ctx, row?.businessId)) throw pausedError();
+    return row;
+  }
   const row = await find(beneath.get(scope) ?? ctx.db);
   if (!row?.businessId || (scope.none && !(await ctx.auth.getUserIdentity()))) return null; // a job acting for no business stays there
+  if (!scope.trusted && (await pauseOf(ctx, row.businessId))) throw pausedError(); // MT4: the page says so, instead of "missing"
   return moveTo(scope, row.businessId, true) ? row : null;
 }
 /** The same for a business's public booking page, found by its address (businesses are not secret; what it shows is). */
-export function visitPublic(ctx: object, businessId: Id<"businesses">) {
+export async function visitPublic(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">) {
   const scope = (ctx as { scope?: Scope | null }).scope;
+  if (!scope?.trusted && (await pauseOf(ctx, businessId))) throw pausedError();
   if (scope && !moveTo(scope, businessId, true)) throw new Error("Already acting for another business.");
 }
 
 function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> {
   const rules: Record<string, unknown> = {};
-  const rule = async (_: unknown, doc: { businessId?: Id<"businesses"> }) => allowed(scope, doc.businessId);
+  // MT4: whichever way a call got here, a paused business's records are invisible to it and can't be changed. Only server
+  // code acting for the business (`trusted`) goes on: Stripe's events are recorded, a job that was running finishes.
+  const paused = new Map<string, Promise<boolean>>();
+  const open = async (b: Id<"businesses"> | undefined) => {
+    if (!allowed(scope, b)) return false;
+    if (scope.trusted) return true;
+    if (!paused.has(b!)) paused.set(b!, pauseOf({ db: raw }, b).then((p) => !!p));
+    return !(await paused.get(b!));
+  };
+  const rule = async (_: unknown, doc: { businessId?: Id<"businesses"> }) => open(doc.businessId);
   for (const t of BUSINESS_TABLES) rules[t] = { read: rule, modify: rule, insert: rule };
   // Wrangler Sign's audit trail belongs to its document's business.
   for (const t of INHERITED_TABLES) {
-    const viaDoc = async (_: unknown, ev: { documentId: Id<"wsDocuments"> }) => allowed(scope, (await raw.get(ev.documentId))?.businessId);
+    const viaDoc = async (_: unknown, ev: { documentId: Id<"wsDocuments"> }) => open((await raw.get(ev.documentId))?.businessId);
     rules[t] = { read: viaDoc, modify: viaDoc, insert: viaDoc };
   }
   return rules as Rules<unknown, DataModel>;
@@ -219,7 +238,7 @@ export function stampingDb(db: MutationCtx["db"], businessId: () => Promise<Id<"
 
 /** An owner's view of one business: used when trusted server code acts for a business (asBusiness). */
 function ownerScope(biz: Id<"businesses">): Scope {
-  return { owner: biz, members: new Set(), pin: null, only: null, isOwner: true };
+  return { owner: biz, members: new Set(), pin: null, only: null, isOwner: true, trusted: true };
 }
 
 /** MT1: what a job scheduled by someone who reached no business acts for: an empty scope (sees and writes nothing of any

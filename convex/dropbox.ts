@@ -8,6 +8,8 @@ import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
+import { pausedNow } from "./lib/paused";
+import { OVER_VIDEO, roomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -994,7 +996,8 @@ export const repathMore = internalMutation({
 export const connectedBusinesses = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b))];
+    const off = await pausedNow(ctx); // MT4
+    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b && !off.has(b)))];
   },
 });
 
@@ -1213,6 +1216,7 @@ export const folderTarget = internalMutation({
       if (known === true) return { ok: false, reason: `Already on the portal as v${x.number} (the same file).` };
       if (known === null && x.fileName === fileName && x.fileSize === f.size && at?.pathLower !== f.pathLower) return { ok: false, reason: `Already on the portal as v${x.number} (the same file, moved).` };
     }
+    if (!(await roomFor(ctx, video.businessId, f.size ?? 0))) return { ok: false, reason: OVER_VIDEO }; // MT4-D5
     return { ok: true, videoId: video._id, projectId: video.projectId, version: versionInName(fileName) };
   },
 });

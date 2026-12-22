@@ -916,7 +916,24 @@ export default defineSchema({
     declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
+    self: v.optional(v.boolean()),     // MT4: they made it themselves (Create account, or Start a business in the switcher), not Heston
+    terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms they agreed to, copied to the business
   }).index("by_email", ["email"]),
+  // MT4 step 3 (Heston, Dec 22): people who asked for an invite on the public form (signup.ts). One row per email. Only the
+  // platform admin reads them; a declined one is deleted after 90 days.
+  accessRequests: defineTable({
+    email: v.string(), name: v.string(), business: v.string(), does: v.optional(v.string()), website: v.optional(v.string()), about: v.optional(v.string()),
+    from: v.union(v.literal("site"), v.literal("demo")), at: v.number(), status: v.union(v.literal("new"), v.literal("invited"), v.literal("declined")),
+    answeredAt: v.optional(v.number()), inviteId: v.optional(v.id("businessInvites")),
+  }).index("by_email", ["email"]).index("by_status_answered", ["status", "answeredAt"]),
+  // MT4 step 4: someone partway through Create account: the emailed code (its hash), waiting to be typed. No business or
+  // login exists until it is. One row per email, gone when used or a day old.
+  signupStarts: defineTable({
+    email: v.string(), name: v.string(), codeHash: v.string(), tries: v.number(), at: v.number(), expiresAt: v.number(),
+    terms: v.optional(v.object({ version: v.string(), at: v.number() })),
+  }).index("by_email", ["email"]).index("by_at", ["at"]),
+  // MT4 step 4: who may make a business: only the invited (no row), or anyone ("open"). The platform admin switches it.
+  signupMode: defineTable({ key: v.literal("signup"), open: v.boolean(), at: v.number(), by: v.string() }).index("by_key", ["key"]),
   // WP for Mac's download (Heston, Dec 22): one row, who may have it. No row means nobody.
   macDownload: defineTable({ key: v.literal("mac"), mode: v.union(v.literal("closed"), v.literal("invited"), v.literal("accounts")), updatedAt: v.number() }).index("by_key", ["key"]),
   // The people the platform admin invited to it. A platform list, not a business's: an email address, never whose client it is.
@@ -933,6 +950,12 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
   }).index("by_email", ["email"]).index("by_link", ["linkHash"]),
+  // MT4 (Heston, Dec 22): a business the platform admin paused (lib/paused.ts). Open while endedAt is missing; the ended ones
+  // stay, so the admin can see when and why. `hard`: its clients and vendors are shut out too, not only its staff.
+  businessPauses: defineTable({
+    businessId: v.id("businesses"), at: v.number(), by: v.string(), reason: v.string(), hard: v.optional(v.boolean()),
+    endedAt: v.optional(v.number()), endedBy: v.optional(v.string()),
+  }).index("by_business_ended", ["businessId", "endedAt"]).index("by_ended", ["endedAt"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
@@ -940,6 +963,8 @@ export default defineSchema({
     demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
+    terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms its owner agreed to when they made it
+    newLimits: v.optional(v.boolean()), // MT4-D5: on a new business's starting limits (lib/newLimits.ts) until the platform admin lifts them
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
     setup: v.optional(v.object({ step: v.number(), business: v.optional(v.number()), email: v.optional(v.number()), pricing: v.optional(v.number()),

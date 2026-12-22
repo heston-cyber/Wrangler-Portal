@@ -14,6 +14,7 @@ import { pickProject, splitJob } from "./lib/dropboxPath";
 import { sha256Hex } from "./connector";
 import { SITE } from "./lib/site";
 import { forBusiness } from "./lib/functions";
+import { PAUSED } from "./lib/paused";
 import { mayMoveProject, moveProjectByName } from "./homes";
 
 const clean = (s: string, max = 200) => s.trim().replace(/\s+/g, " ").slice(0, max);
@@ -277,7 +278,9 @@ export const feed = httpAction(async (ctx, req) => {
   const url = new URL(req.url);
   const key = req.headers.get("x-key") || url.searchParams.get("key") || "";
   const hash = key ? await sha256Hex(key) : "";
-  if (key) ctx = forBusiness(ctx, await ctx.runQuery(internal.register.businessOfSheetKey, { hash })); // only that key's business
+  const of = key ? await ctx.runQuery(internal.register.businessOfSheetKey, { hash }) : null;
+  if (await ctx.runQuery(internal.business.paused, { businessId: of })) return new Response(JSON.stringify({ error: PAUSED }), { status: 403, headers: { "content-type": "application/json", "cache-control": "no-store" } }); // MT4
+  if (key) ctx = forBusiness(ctx, of); // only that key's business
   const r = key ? await ctx.runMutation(internal.register.feedRows, { hash }) : null;
   if (!r) return new Response(JSON.stringify({ error: "Wrong or missing sheet key. Make a new one in Wrangler Review › Settings › Google Sheet copy." }), { status: 401, headers: { "content-type": "application/json" } });
   const ledger = await ctx.runQuery(internal.crm.ledgerRows, {}); // Phase 3 (D58): the "Job ledger" tab

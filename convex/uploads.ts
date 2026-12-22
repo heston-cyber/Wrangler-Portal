@@ -3,6 +3,7 @@
 import { action, forBusiness, internalAction, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
+import { OVER_VIDEO } from "./lib/newLimits";
 import { v, ConvexError } from "convex/values";
 import { bunnyCall, bunnyEnv, getBunnyVideo, type BunnyVideo } from "./bunny";
 import { fpsFromFloat } from "./lib/frames";
@@ -28,6 +29,7 @@ export const startUpload = action({
     const who: { name: string } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
     const { lib, key } = bunnyEnv();
     const title = a.fileName.slice(0, 200);
+    if (!(await ctx.runQuery(internal.limits.room, { videoId: a.videoId, size: Math.max(0, a.fileSize ?? 0) }))) throw new ConvexError(OVER_VIDEO); // MT4-D5
     const created = (await bunnyCall(`/library/${lib}/videos`, { method: "POST", body: JSON.stringify({ title }) })) as { guid?: string };
     if (!created.guid) throw new ConvexError("Bunny didn't create the video.");
     const { versionId, number }: { versionId: Id<"versions">; number: number } = await ctx.runMutation(internal.library.insertVersion, {

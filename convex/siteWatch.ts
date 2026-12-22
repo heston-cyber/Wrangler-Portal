@@ -19,6 +19,7 @@ import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMe } from "./lib/access";
 import { maskText } from "./lib/mask";
+import { OVER_TRANSCRIPTS } from "./lib/newLimits";
 import { platformAdminOf, requirePlatformAdmin } from "./lib/access";
 import { PORTAL_FROM, SITE, SUPPORT, sendEmail } from "./lib/email";
 
@@ -163,7 +164,7 @@ export const urgentMail = internalAction({
     await ctx.runMutation(internal.bell.post, { kind: "sitewatch", title: m.subject, key }); // Phase 5e step 4: the owner's bell too
     if (!(await ctx.runMutation(internal.emails.claim, { key, kind: "site_watch_urgent", to }))) return "already";
     try {
-      const id = await sendEmail({ from: PORTAL_FROM(), to, subject: m.subject, text: m.text, tag: "site_watch_urgent", replyTo: null });
+      const id = await sendEmail({ from: PORTAL_FROM(), to, subject: m.subject, text: m.text, tag: "site_watch_urgent", replyTo: null, business: null });
       await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
       return id === "held" ? "held" : "sent";
     } catch (e) {
@@ -180,7 +181,7 @@ type Check = { table: TableNames; title: string; bad: (d: Record<string, unknown
 const CHECKS: Record<string, Check> = {
   "versions.failed": { table: "versions", title: "Video versions that failed to process", bad: (d) => d.status === "failed" },
   "versions.copyError": { table: "versions", title: "Video versions whose Dropbox copy failed", bad: (d) => !!d.copyError },
-  "transcripts.failed": { table: "transcripts", title: "Transcripts that failed", bad: (d) => d.status === "failed" },
+  "transcripts.failed": { table: "transcripts", title: "Transcripts that failed", bad: (d) => d.status === "failed" && d.error !== OVER_TRANSCRIPTS },
   "waveforms.failed": { table: "waveforms", title: "Waveforms that failed", bad: (d) => d.status === "failed", page: 25 }, // rows carry peaks
   "dropbox.lastError": { table: "dropbox", title: "Dropbox connections with an error (Review)", bad: (d) => !!d.lastError },
   "wsDropbox.lastError": { table: "wsDropbox", title: "Dropbox connections with an error (Sign)", bad: (d) => !!d.lastError },

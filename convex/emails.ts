@@ -104,13 +104,13 @@ export const sent = internalMutation({
 
 // Plain: the email log and Site watch belong to no business, and a client of two has none this could act for.
 export const unclaim = rawInternalMutation({
-  args: { ...asBusinessArg, key: v.string(), error: v.optional(v.string()) },
-  handler: async (ctx, { key, error }) => {
+  args: { ...asBusinessArg, key: v.string(), error: v.optional(v.string()), quiet: v.optional(v.boolean()) }, // quiet (MT4): held back by a limit, not a failure
+  handler: async (ctx, { key, error, quiet }) => {
     const row = await ctx.db.query("emailLog").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (row && !row.resendId) {
       await ctx.db.delete(row._id);
       // Phase 5c: Site watch counts it, as its own step, so nothing there can stop the retry (review L3).
-      await ctx.scheduler.runAfter(0, internal.siteWatch.emailFailed, { kind: row.kind, ...(error ? { error } : {}) });
+      if (!quiet) await ctx.scheduler.runAfter(0, internal.siteWatch.emailFailed, { kind: row.kind, ...(error ? { error } : {}) });
     }
   },
 });
@@ -118,12 +118,13 @@ export const unclaim = rawInternalMutation({
 export const unsubUrl = (key: string, kind: Kind) => `${process.env.CONVEX_SITE_URL ?? ""}/email/stop?k=${encodeURIComponent(key)}&t=${kind}`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deliver(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: Mail, unsubscribe?: string, replyTo?: string | null): Promise<boolean> {
+async function deliver(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: Mail, business: string | null, unsubscribe?: string, replyTo?: string | null): Promise<boolean> {
   if (!(await ctx.runMutation(internal.emails.claim, { key, kind, to }))) return false;
   try {
-    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, unsubscribe, replyTo }, ctx);
+    const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, unsubscribe, replyTo, business }, ctx);
+    if (id === "limit") { await ctx.runMutation(internal.emails.unclaim, { key, quiet: true }); return false; }
     await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
-    return true;
+    return id !== "paused";
   } catch (e) {
     await ctx.runMutation(internal.emails.unclaim, { key, error: String((e as Error)?.message ?? e).slice(0, 2000) }); // let a retry try again
     throw e;
@@ -168,7 +169,7 @@ export const newVersion = internalAction({
     for (const r of ok) {
       const p = d.people.find((x: { email: string }) => x.email === r.email)!;
       const m = newVersionMail(d.brand, { ...d, name: p.name, link: `${SITE()}/s/${p.token}/v/${d.videoId}?version=${d.number}`, unsub: unsubUrl(r.key, "versions") });
-      if (await deliver(ctx, `version:${versionId}:${r.email}`, "versions", r.email, m, unsubUrl(r.key, "versions"), d.brand.replyTo)) { sent++; await ctx.runMutation(internal.emails.markInboxEmailed, { key: `version:${versionId}`, email: r.email }); }
+      if (await deliver(ctx, `version:${versionId}:${r.email}`, "versions", r.email, m, d.businessId, unsubUrl(r.key, "versions"), d.brand.replyTo)) { sent++; await ctx.runMutation(internal.emails.markInboxEmailed, { key: `version:${versionId}`, email: r.email }); }
     }
     return { sent };
   },
@@ -212,7 +213,7 @@ export const replyToNote = internalAction({
     const ok: Array<{ email: string; key: string }> = await ctx.runMutation(internal.emails.recipients, { emails: [d.to], kind: "replies" });
     if (!ok.length) return { sent: 0 };
     const m = replyMail(d.brand, { ...d, unsub: unsubUrl(ok[0].key, "replies") });
-    const sent = await deliver(ctx, `reply:${replyId}`, "replies", d.to, m, unsubUrl(ok[0].key, "replies"), d.brand.replyTo);
+    const sent = await deliver(ctx, `reply:${replyId}`, "replies", d.to, m, d.brand.businessId ?? null, unsubUrl(ok[0].key, "replies"), d.brand.replyTo);
     if (sent) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `reply:${replyId}`, email: d.to });
     return { sent: sent ? 1 : 0 };
   },
@@ -273,7 +274,7 @@ export const ownerAlert = internalAction({
       await ctx.runMutation(internal.emails.markAlerted, { noteIds: d.noteIds });
       return { sent: 0, reason: "switched off", notes: d.noteIds.length };
     }
-    const ok = await deliver(ctx, `alert:${videoId}:${d.noteIds[d.noteIds.length - 1]}`, "alert", to, m, undefined, null);
+    const ok = await deliver(ctx, `alert:${videoId}:${d.noteIds[d.noteIds.length - 1]}`, "alert", to, m, bizId, undefined, null);
     if (ok) await ctx.runMutation(internal.emails.markAlerted, { noteIds: d.noteIds });
     return { sent: ok ? 1 : 0, notes: d.noteIds.length };
   },
@@ -429,7 +430,7 @@ export const portalInvite = internalAction({
     const d = await ctx.runQuery(internal.emails.portalInviteData, { email });
     if (!d) return { sent: false };
     const m = portalInviteMail(d.brand, { name: d.name, email, hasAccount: d.hasAccount });
-    return { sent: await deliver(ctx, `portal-invite:${email}:${sendKey}`, "invite", email, m, undefined, d.brand.replyTo) };
+    return { sent: await deliver(ctx, `portal-invite:${email}:${sendKey}`, "invite", email, m, d.brand.businessId ?? null, undefined, d.brand.replyTo) };
   },
 });
 

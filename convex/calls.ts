@@ -101,7 +101,7 @@ export const page = query({
   handler: async (ctx, { slug, token }) => {
     const biz = await bizBySlug(ctx, slug);
     if (!biz) return null;
-    visitPublic(ctx, biz._id);
+    await visitPublic(ctx, biz._id);
     const { row, open, ready } = await openState(ctx);
     const business = await brandBits(ctx, biz);
     const mine = token && TOKEN.test(token) ? await ctx.db.query("calls").withIndex("by_token", (q) => q.eq("token", token)).unique() : null;
@@ -123,7 +123,7 @@ export const refresh = mutation({
   handler: async (ctx, { slug }) => {
     const biz = await bizBySlug(ctx, slug);
     if (!biz) return null;
-    visitPublic(ctx, biz._id);
+    await visitPublic(ctx, biz._id);
     const { row, ready } = await openState(ctx);
     if (!ready || !row) return null; // a booked call can still be moved while the page is off
     const now = Date.now();
@@ -159,7 +159,7 @@ export const book = mutation({
   handler: async (ctx, a) => {
     const biz = await bizBySlug(ctx, a.slug);
     if (!biz) throw new ConvexError("This booking page isn't open.");
-    visitPublic(ctx, biz._id);
+    await visitPublic(ctx, biz._id);
     // The hidden field only a robot fills in: it looks booked, and nothing is made.
     if (tidy(a.website, 200)) return { token: null, error: null };
     const { row, open } = await openState(ctx);
