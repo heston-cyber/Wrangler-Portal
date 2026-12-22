@@ -1,7 +1,7 @@
 /* Messages (Figma "CH · Channels (Messages)" 1360:20522). One left edge: rows line up with the heading and the section
    names. The page is laid out by its own width, not the window's, since the side menu can be wide, a rail or gone. */
-.ch-page { --ch-mine: #fdebea; container: ch / inline-size; flex: 1 1 0; min-height: 0; display: flex; background: var(--surface-base); color: var(--text-primary); font: 400 13px/18px var(--font-body); }
-:root[data-theme="dark"] .ch-page { --ch-mine: #3a1c1a; }
+.ch-page { --ch-mine: var(--bubble-mine, #fdebea); container: ch / inline-size; flex: 1 1 0; min-height: 0; display: flex; background: var(--surface-base); color: var(--text-primary); font: 400 13px/18px var(--font-body); }
+:root[data-theme="dark"] .ch-page { --ch-mine: var(--bubble-mine, #3a1c1a); }
 .ch-page :is(h1, h2, h3, p, ul) { margin: 0; padding: 0; }
 .ch-page ul { list-style: none; }
 .ch-page .wp-icon { color: inherit; flex: none; }
