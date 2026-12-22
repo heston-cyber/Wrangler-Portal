@@ -21,6 +21,7 @@ import { BRUSH_SIZES, COLORS, DrawingLayer, type Shape, type Tool } from "./play
 import { captureAndUpload } from "./player/stills";
 import { NotesList, defaultFilter, kindColor, type NoteFilter, type NoteRow } from "./notes/NotesPanel";
 import { VersionsList } from "./notes/VersionsPanel";
+import { AddToDelivery, deliveryWarning } from "../delivery/FromReview";
 import { TranscriptList } from "./notes/TranscriptPanel";
 import { canRecord, useVoiceRecorder } from "./voice/useVoiceRecorder";
 import { mapWords, playedRange, pointersFrom, transcriptText, type Pointer, type VoiceWord } from "../../../convex/lib/voice";
@@ -657,11 +658,16 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   const moveVideo = useMutation(api.library.moveVideo);
   const deleteVideo = useMutation(api.library.deleteVideo);
   const [confirmDel, confirmDelNode] = useConfirm();
+  // Dec 22 (one file, no copies): Delivery points at this video's cuts, so taking one away takes it off the client's page.
+  const delivered = useQuery(api.delivery.cuts, owner ? { videoIds: [data._id] } : "skip");
+  const inDelivery = delivered?.shown ?? [];
+  const [deliver, setDeliver] = useState<{ number: number | null } | null>(null);
   const moveTo = async (projectId: Id<"projects">, name: string) => {
+    if (inDelivery.length && !(await confirmDel({ title: `Move to ${name}?`, body: deliveryWarning(inDelivery, "moving")!, yes: "Move" }))) return;
     try { await moveVideo({ videoId: data._id, projectId }); showToast(`Moved to ${name}`); } catch (e) { showToast(errText(e)); }
   };
   const deleteCut = async () => {
-    const ok = await confirmDel({ title: `Delete ${data.title}?`, body: `Its ${data.versions.length === 1 ? "version" : `${data.versions.length} versions`} and notes are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. This can't be undone.`, yes: "Delete video" });
+    const ok = await confirmDel({ title: `Delete ${data.title}?`, body: `Its ${data.versions.length === 1 ? "version" : `${data.versions.length} versions`} and notes are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.${inDelivery.length ? ` ${deliveryWarning(inDelivery)}` : ""} This can't be undone.`, yes: "Delete video" });
     if (!ok) return;
     const back = data.project ? `/projects/${data.project._id}` : "/review";
     try { await deleteVideo({ videoId: data._id }); navigate(back); } catch (e) { showToast(errText(e)); }
@@ -869,6 +875,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                 </MenuSub>
               ),
               link: <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void copyText(`${window.location.origin}/v/${data._id}`, showToast, "Link copied")}>Copy link</MenuItem>,
+              deliver: delivered?.canAdd && data.project && data.versions.length > 0 && <MenuItem icon={<Icon name="package" size={16} />} onSelect={() => setDeliver({ number: version?.number ?? null })}>Add to Delivery…</MenuItem>,
               reg: REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>,
               final: (libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>,
               name: data.nextFileName && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>,
@@ -885,7 +892,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
             return desk ? <>
               {row.share}{row.link}{row.up}
               {Array.isArray(downloads) ? <MenuSub icon={<Icon name="download" size={16} />} label="Download">{downloads}</MenuSub> : downloads}
-              {row.final}
+              {row.final}{row.deliver}
               <MenuSep />
               <MenuSub icon={<Icon name="folder" size={16} />} label="Name and place">{row.rename}{row.move}{row.reg}</MenuSub>
               <MenuSub icon={<Icon name="clapper" size={16} />} label="For the edit">{row.name}{row.tc}{row.finder}{row.edl}</MenuSub>
@@ -895,7 +902,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               {row.share}{row.up}
               {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
               {downloads}
-              {row.rename}{row.move}{row.link}{row.reg}{row.final}{row.name}{row.tc}{row.finder}
+              {row.rename}{row.move}{row.link}{row.deliver}{row.reg}{row.final}{row.name}{row.tc}{row.finder}
               <MenuSep />
               {row.edl}{row.keys}
               <MenuSep />
@@ -1114,7 +1121,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                           <FileName name={`${data.nextFileName}.mp4`} show={showToast} />
                         </div>
                       )}
-                      <VersionsList videoId={data._id} versions={data.versions} current={version?.number ?? null} uploads={uploads} owner={owner} approvals={approvals ?? undefined} open={(n) => navigate(owner ? `/v/${data._id}?version=${n}` : `${viewer.home}/v/${data._id}?version=${n}`)} />
+                      <VersionsList videoId={data._id} versions={data.versions} current={version?.number ?? null} uploads={uploads} owner={owner} inDelivery={inDelivery} onDeliver={delivered?.canAdd && data.project ? (n) => setDeliver({ number: n }) : undefined} approvals={approvals ?? undefined} open={(n) => navigate(owner ? `/v/${data._id}?version=${n}` : `${viewer.home}/v/${data._id}?version=${n}`)} />
                     </>
                   : version ? <TranscriptList versionId={version._id} clock={player.clock} tc={tc} onSeek={(f) => void player.seekToFrame(f)} /> : null}
             </div>
@@ -1139,6 +1146,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           </div>
         </Modal>
       )}
+      {deliver && data.project && <AddToDelivery projectId={data.project._id} title={data.title} versions={data.versions} start={deliver.number} shown={inDelivery} onClose={() => setDeliver(null)} show={showToast} />}
       {dialog === "final" && <ApproveFinal videoId={data._id} title={data.title} onClose={() => setDialog(null)} onDone={(m) => showToast(m)} />}
       {dialog === "register" && <AddToRegister videoId={data._id} title={data.title} onClose={() => setDialog(null)} onDone={(m) => showToast(m)} />}
       {toast}

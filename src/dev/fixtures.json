@@ -739,8 +739,8 @@
   "activity.recent": [
    {
     "at": 1793289600000,
-    "detail": "Service Agreement \u2014 Harbor Coffee Launch \u00b7 Harbor Coffee",
-    "label": "WS-00012 Service Agreement \u2014 Harbor Coffee Launch",
+    "detail": "Service Agreement — Harbor Coffee Launch · Harbor Coffee",
+    "label": "WS-00012 Service Agreement — Harbor Coffee Launch",
     "ref": {
      "id": "000000000000000010056wsDocuments",
      "kind": "document"
@@ -807,9 +807,9 @@
     "callSheetId": "0000000000000000010200callSheets",
     "date": "2026-11-02",
     "kind": "weatherChanged",
-    "line": "Light rain \u00b7 58\u00b0/46\u00b0 \u00b7 60% rain \u00b7 wind 12 mph",
-    "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
-    "was": "Partly cloudy \u00b7 64\u00b0/47\u00b0 \u00b7 10% rain \u00b7 wind 7 mph"
+    "line": "Light rain · 58°/46° · 60% rain · wind 12 mph",
+    "title": "Harbor Coffee Launch · Harbor Coffee",
+    "was": "Partly cloudy · 64°/47° · 10% rain · wind 7 mph"
    },
    {
     "at": 1793286000000,
@@ -857,7 +857,7 @@
     "lastEmailAt": null,
     "sentAt": 1793203200000,
     "signerKey": "client",
-    "title": "Service Agreement \u2014 Harbor Coffee Launch",
+    "title": "Service Agreement — Harbor Coffee Launch",
     "waitingOn": [
      "Maya Brooks"
     ]
@@ -891,7 +891,7 @@
      "Floor Trader"
     ],
     "status": "draft",
-    "title": "Service Agreement \u2014 Backrooms",
+    "title": "Service Agreement — Backrooms",
     "updatedAt": 1793246400000,
     "version": 1
    },
@@ -915,7 +915,7 @@
      "Maya Brooks"
     ],
     "status": "sent",
-    "title": "Service Agreement \u2014 Harbor Coffee Launch",
+    "title": "Service Agreement — Harbor Coffee Launch",
     "updatedAt": 1793203200000,
     "version": 1
    },
@@ -939,7 +939,7 @@
      "Dan Price"
     ],
     "status": "completed",
-    "title": "Change Order \u2014 Spirit Days",
+    "title": "Change Order — Spirit Days",
     "updatedAt": 1792900800000,
     "version": 1
    }
@@ -1208,7 +1208,7 @@
       {
        "content": [
         {
-         "text": "If the COMPANY\u2019s equipment is damaged due to CLIENT negligence or unsafe working conditions provided by the CLIENT, the CLIENT agrees to reimburse the COMPANY for the cost of repair or replacement.",
+         "text": "If the COMPANY’s equipment is damaged due to CLIENT negligence or unsafe working conditions provided by the CLIENT, the CLIENT agrees to reimburse the COMPANY for the cost of repair or replacement.",
          "type": "text"
         }
        ],
@@ -1286,7 +1286,7 @@
       {
        "content": [
         {
-         "text": "The COMPANY\u2019s total liability for any claim arising out of or relating to this Agreement shall not exceed the total amount paid by the CLIENT under this Agreement. Under no circumstances shall the COMPANY be liable for any indirect, incidental, or consequential damages.",
+         "text": "The COMPANY’s total liability for any claim arising out of or relating to this Agreement shall not exceed the total amount paid by the CLIENT under this Agreement. Under no circumstances shall the COMPANY be liable for any indirect, incidental, or consequential damages.",
          "type": "text"
         }
        ],
@@ -1597,7 +1597,7 @@
      "number": 12,
      "sentAt": 1793203200000,
      "status": "sent",
-     "title": "Service Agreement \u2014 Harbor Coffee Launch",
+     "title": "Service Agreement — Harbor Coffee Launch",
      "voidedAt": null,
      "waitingOn": [
       "Maya Brooks"
@@ -1949,7 +1949,7 @@
     "readBy": 0,
     "sentTo": 2,
     "subject": "Harbor Coffee, 412 Main St. Please confirm.",
-    "title": "Shoot scheduled: Mon, Nov 9 \u00b7 7:00 AM",
+    "title": "Shoot scheduled: Mon, Nov 9 · 7:00 AM",
     "to": "Harbor Coffee (2)",
     "type": "auto"
    },
@@ -1963,7 +1963,7 @@
     "readBy": 0,
     "sentTo": 2,
     "subject": "Harbor Coffee, 412 Main St. Please confirm.",
-    "title": "Shoot scheduled: Mon, Nov 2 \u00b7 7:00 AM",
+    "title": "Shoot scheduled: Mon, Nov 2 · 7:00 AM",
     "to": "Harbor Coffee (2)",
     "type": "auto"
    },
@@ -2004,7 +2004,7 @@
     "open": "/sign/d/d1",
     "readBy": 0,
     "sentTo": 1,
-    "subject": "Service Agreement \u2014 Harbor Coffee Launch",
+    "subject": "Service Agreement — Harbor Coffee Launch",
     "title": "Document to sign",
     "to": "Maya Brooks",
     "type": "auto"
@@ -2063,7 +2063,7 @@
     "readAt": null,
     "readBy": 0,
     "sentTo": 2,
-    "text": "Harbor Coffee Launch \u00b7 Harbor Coffee \u00b7 your call 7:00 AM",
+    "text": "Harbor Coffee Launch · Harbor Coffee · your call 7:00 AM",
     "title": "Call sheet: Mon Nov 2"
    },
    {
@@ -2091,7 +2091,7 @@
     "readBy": 0,
     "sentTo": 2,
     "text": "Harbor Coffee, 412 Main St. Please confirm.",
-    "title": "Shoot scheduled: Mon, Nov 9 \u00b7 7:00 AM"
+    "title": "Shoot scheduled: Mon, Nov 9 · 7:00 AM"
    },
    {
     "_id": "0000000000000000010136inboxItems",
@@ -2140,7 +2140,7 @@
     "readBy": 0,
     "sentTo": 2,
     "text": "Harbor Coffee, 412 Main St. Please confirm.",
-    "title": "Shoot scheduled: Mon, Nov 2 \u00b7 7:00 AM"
+    "title": "Shoot scheduled: Mon, Nov 2 · 7:00 AM"
    },
    {
     "_id": "0000000000000000010112inboxItems",
@@ -2188,7 +2188,7 @@
     "readAt": null,
     "readBy": 0,
     "sentTo": 1,
-    "text": "Harbor Coffee 30s \u00b7 v4",
+    "text": "Harbor Coffee 30s · v4",
     "title": "Reply on your note at 01:00:05:00"
    },
    {
@@ -2210,7 +2210,7 @@
     "readAt": null,
     "readBy": 0,
     "sentTo": 1,
-    "text": "Service Agreement \u2014 Harbor Coffee Launch \u00b7 WS-00012",
+    "text": "Service Agreement — Harbor Coffee Launch · WS-00012",
     "title": "Document to sign"
    },
    {
@@ -2232,7 +2232,7 @@
     "readAt": null,
     "readBy": 0,
     "sentTo": 1,
-    "text": "Harbor Coffee 30s \u00b7 v4",
+    "text": "Harbor Coffee 30s · v4",
     "title": "New cut ready"
    },
    {
@@ -3337,7 +3337,7 @@
         },
         "content": [
          {
-          "text": "The COMPANY\u2019s total liability for any claim arising out of or relating to this Agreement shall not exceed the total amount paid by the CLIENT under this Agreement. Under no circumstances shall the COMPANY be liable for any indirect, incidental, or consequential damages.",
+          "text": "The COMPANY’s total liability for any claim arising out of or relating to this Agreement shall not exceed the total amount paid by the CLIENT under this Agreement. Under no circumstances shall the COMPANY be liable for any indirect, incidental, or consequential damages.",
           "type": "text"
          }
         ],
@@ -3485,7 +3485,7 @@
         },
         "content": [
          {
-          "text": "If the COMPANY\u2019s equipment is damaged due to CLIENT negligence or unsafe working conditions provided by the CLIENT, the CLIENT agrees to reimburse the COMPANY for the cost of repair or replacement.",
+          "text": "If the COMPANY’s equipment is damaged due to CLIENT negligence or unsafe working conditions provided by the CLIENT, the CLIENT agrees to reimburse the COMPANY for the cost of repair or replacement.",
           "type": "text"
          }
         ],
@@ -3981,7 +3981,7 @@
     "sentAt": 1793203200000,
     "sentVersion": 1,
     "status": "sent",
-    "title": "Service Agreement \u2014 Harbor Coffee Launch",
+    "title": "Service Agreement — Harbor Coffee Launch",
     "updatedAt": 1793203200000
    },
    "events": [
@@ -4049,7 +4049,7 @@
     "title": null
    },
    "problems": [
-    "Adopt your signature first (Contracts \u203a Your signature)."
+    "Adopt your signature first (Contracts › Your signature)."
    ],
    "signings": [
     {
@@ -4214,7 +4214,7 @@
     "sentAt": 1792900800000,
     "sentVersion": 1,
     "status": "completed",
-    "title": "Change Order \u2014 Spirit Days",
+    "title": "Change Order — Spirit Days",
     "updatedAt": 1792900800000
    },
    "events": [
@@ -4271,7 +4271,7 @@
     "title": null
    },
    "problems": [
-    "Adopt your signature first (Contracts \u203a Your signature)."
+    "Adopt your signature first (Contracts › Your signature)."
    ],
    "signings": [
     {
@@ -4407,7 +4407,7 @@
     "label": "WS-00013",
     "number": 13,
     "status": "draft",
-    "title": "Service Agreement \u2014 Backrooms",
+    "title": "Service Agreement — Backrooms",
     "updatedAt": 1793246400000
    },
    "events": [
@@ -4431,7 +4431,7 @@
     "title": null
    },
    "problems": [
-    "Adopt your signature first (Contracts \u203a Your signature)."
+    "Adopt your signature first (Contracts › Your signature)."
    ],
    "signings": [],
    "version": {
@@ -4572,7 +4572,7 @@
      "label": "WS-00012",
      "sentAt": 1793203200000,
      "status": "sent",
-     "title": "Service Agreement \u2014 Harbor Coffee Launch"
+     "title": "Service Agreement — Harbor Coffee Launch"
     }
    ],
    "dropbox": false,
@@ -4663,7 +4663,7 @@
      "openNotes": 3,
      "round": {
       "included": 2,
-      "label": "Round 4 \u00b7 change order",
+      "label": "Round 4 · change order",
       "round": 4,
       "state": "over"
      },
@@ -4823,7 +4823,7 @@
         "question": "How should it feel?"
        },
        {
-        "answer": "#3B2A20 \u00b7 #F2E6D8",
+        "answer": "#3B2A20 · #F2E6D8",
         "question": "Brand colours"
        },
        {
@@ -5211,7 +5211,7 @@
     "project": "26127 Harbor Coffee Launch",
     "projectId": "000000000000000000010020projects",
     "read": true,
-    "saveError": "Dropbox isn't connected. Connect it in Settings \u203a Dropbox drop folder, then Save again.",
+    "saveError": "Dropbox isn't connected. Connect it in Settings › Dropbox drop folder, then Save again.",
     "saved": null,
     "working": "Great to work with."
    }
@@ -5345,7 +5345,7 @@
     "sendError": null,
     "sentAt": 1792598400000,
     "status": "paid",
-    "title": "Deposit \u00b7 WS-00012",
+    "title": "Deposit · WS-00012",
     "totalCents": 300000,
     "updatedAt": 1792684800000,
     "viewedAt": null
@@ -5357,28 +5357,28 @@
      "at": 1793203200000,
      "invoiceId": "000000000000000000010117invoices",
      "kind": "sent",
-     "meta": "Harbor Coffee \u00b7 WRNGLR-0002",
+     "meta": "Harbor Coffee · WRNGLR-0002",
      "title": "Invoice sent"
     },
     {
      "at": 1792684800000,
      "invoiceId": "000000000000000000010116invoices",
      "kind": "paid",
-     "meta": "Harbor Coffee \u00b7 WRNGLR-0001 \u00b7 Visa \u2022\u2022\u2022\u2022 4242",
-     "title": "Payment received \u00b7 $3,000.00"
+     "meta": "Harbor Coffee · WRNGLR-0001 · Visa •••• 4242",
+     "title": "Payment received · $3,000.00"
     },
     {
      "at": 1792641600000,
      "invoiceId": "000000000000000000010116invoices",
      "kind": "viewed",
-     "meta": "Harbor Coffee \u00b7 WRNGLR-0001",
+     "meta": "Harbor Coffee · WRNGLR-0001",
      "title": "Invoice viewed"
     },
     {
      "at": 1792598400000,
      "invoiceId": "000000000000000000010116invoices",
      "kind": "sent",
-     "meta": "Harbor Coffee \u00b7 WRNGLR-0001",
+     "meta": "Harbor Coffee · WRNGLR-0001",
      "title": "Invoice sent"
     }
    ],
@@ -5548,7 +5548,7 @@
     "sendError": null,
     "sentAt": 1792598400000,
     "status": "paid",
-    "title": "Deposit \u00b7 WS-00012",
+    "title": "Deposit · WS-00012",
     "totalCents": 300000,
     "updatedAt": 1792684800000,
     "viewedAt": null
@@ -5863,7 +5863,7 @@
      "date": "2026-11-01",
      "kind": "date",
      "projectId": "000000000000000000010021projects",
-     "text": "Spirit Days \u00b7 Rough cut"
+     "text": "Spirit Days · Rough cut"
     },
     {
      "date": "2026-11-02",
@@ -5881,7 +5881,7 @@
      "date": "2026-11-03",
      "kind": "date",
      "projectId": "000000000000000000010023projects",
-     "text": "Backrooms \u00b7 First cut"
+     "text": "Backrooms · First cut"
     },
     {
      "date": "2026-11-04",
@@ -6118,7 +6118,7 @@
      "people": 2,
      "sentAt": 1793289600000,
      "state": "sent",
-     "title": "Arizona \u00b7 4M LC"
+     "title": "Arizona · 4M LC"
     },
     {
      "_id": "0000000000000000010195callSheets",
@@ -6132,7 +6132,7 @@
      "people": 1,
      "sentAt": null,
      "state": "draft",
-     "title": "Backrooms \u00b7 Floor Trader"
+     "title": "Backrooms · Floor Trader"
     },
     {
      "_id": "0000000000000000010197callSheets",
@@ -6146,7 +6146,7 @@
      "people": 6,
      "sentAt": 1793289600000,
      "state": "sent",
-     "title": "Harbor Coffee Launch \u00b7 Harbor Coffee"
+     "title": "Harbor Coffee Launch · Harbor Coffee"
     },
     {
      "_id": "0000000000000000010204callSheets",
@@ -6160,7 +6160,7 @@
      "people": 0,
      "sentAt": null,
      "state": "draft",
-     "title": "Backrooms \u00b7 Floor Trader"
+     "title": "Backrooms · Floor Trader"
     },
     {
      "_id": "0000000000000000010206callSheets",
@@ -6174,7 +6174,7 @@
      "people": 0,
      "sentAt": null,
      "state": "draft",
-     "title": "Spirit Days \u00b7 Northline"
+     "title": "Spirit Days · Northline"
     },
     {
      "_id": "0000000000000000010208callSheets",
@@ -6188,7 +6188,7 @@
      "people": 0,
      "sentAt": null,
      "state": "draft",
-     "title": "Spirit Days \u00b7 Northline"
+     "title": "Spirit Days · Northline"
     },
     {
      "_id": "0000000000000000010210callSheets",
@@ -6202,7 +6202,7 @@
      "people": 2,
      "sentAt": null,
      "state": "questions",
-     "title": "Harbor Coffee Launch \u00b7 Harbor Coffee"
+     "title": "Harbor Coffee Launch · Harbor Coffee"
     },
     {
      "_id": "0000000000000000010186callSheets",
@@ -6216,7 +6216,7 @@
      "people": 1,
      "sentAt": 1792684800000,
      "state": "sent",
-     "title": "Arizona \u00b7 4M LC"
+     "title": "Arizona · 4M LC"
     }
    ],
    "templates": [
@@ -6252,7 +6252,7 @@
     {
      "_id": "00000000000000000000010166shoots",
      "date": "2026-11-12",
-     "label": "Arizona \u00b7 4M LC \u00b7 Thu Nov 12"
+     "label": "Arizona · 4M LC · Thu Nov 12"
     }
    ],
    "templates": [
@@ -6900,39 +6900,39 @@
    "shoots": [
     {
      "_id": "00000000000000000000010185shoots",
-     "label": "Shoot Oct 24 \u00b7 Arizona"
+     "label": "Shoot Oct 24 · Arizona"
     },
     {
      "_id": "00000000000000000000010157shoots",
-     "label": "Shoot Oct 29 \u00b7 Arizona"
+     "label": "Shoot Oct 29 · Arizona"
     },
     {
      "_id": "00000000000000000000010158shoots",
-     "label": "Shoot Oct 31 \u00b7 Backrooms"
+     "label": "Shoot Oct 31 · Backrooms"
     },
     {
      "_id": "00000000000000000000010126shoots",
-     "label": "Shoot Nov 2 \u00b7 Harbor Coffee Launch"
+     "label": "Shoot Nov 2 · Harbor Coffee Launch"
     },
     {
      "_id": "00000000000000000000010159shoots",
-     "label": "Shoot Nov 3 \u00b7 Backrooms"
+     "label": "Shoot Nov 3 · Backrooms"
     },
     {
      "_id": "00000000000000000000010160shoots",
-     "label": "Shoot Nov 4 \u00b7 Spirit Days"
+     "label": "Shoot Nov 4 · Spirit Days"
     },
     {
      "_id": "00000000000000000000010161shoots",
-     "label": "Shoot Nov 6 \u00b7 Spirit Days"
+     "label": "Shoot Nov 6 · Spirit Days"
     },
     {
      "_id": "00000000000000000000010162shoots",
-     "label": "Shoot Nov 9 \u00b7 Harbor Coffee Launch"
+     "label": "Shoot Nov 9 · Harbor Coffee Launch"
     },
     {
      "_id": "00000000000000000000010166shoots",
-     "label": "Shoot Nov 12 \u00b7 Arizona"
+     "label": "Shoot Nov 12 · Arizona"
     }
    ]
   },
@@ -6950,7 +6950,7 @@
      "id": "00000000000000010137testimonials",
      "kind": "testimonial",
      "meta": "26127 Harbor Coffee Launch",
-     "title": "Testimonial \u00b7 Harbor Coffee"
+     "title": "Testimonial · Harbor Coffee"
     }
    ],
    "needsTotal": 1,
@@ -7083,7 +7083,7 @@
     {
      "_id": "000000000000000010058wsDocuments",
      "at": 1793095200000,
-     "title": "Change Order \u2014 Spirit Days"
+     "title": "Change Order — Spirit Days"
     }
    ],
    "templates": {
@@ -7110,7 +7110,7 @@
      },
      "sentAt": 1793203200000,
      "signed": 0,
-     "title": "Service Agreement \u2014 Harbor Coffee Launch"
+     "title": "Service Agreement — Harbor Coffee Launch"
     }
    ]
   },
@@ -7140,7 +7140,7 @@
      "at": 1793289600000,
      "id": "000000000000010149vendorBookings",
      "kind": "waiting",
-     "meta": "Booking for Thu, Oct 29 \u00b7 Arizona \u00b7 not accepted yet",
+     "meta": "Booking for Thu, Oct 29 · Arizona · not accepted yet",
      "role": "Shooter",
      "vendor": "Jordan Ellis"
     },
@@ -7148,7 +7148,7 @@
      "at": 1793289600000,
      "id": "000000000000010151vendorBookings",
      "kind": "waiting",
-     "meta": "Booking for Sat, Oct 31 \u00b7 Backrooms \u00b7 not accepted yet",
+     "meta": "Booking for Sat, Oct 31 · Backrooms · not accepted yet",
      "role": "Shooter",
      "vendor": "Jordan Ellis"
     },
@@ -7156,7 +7156,7 @@
      "at": 1793289600000,
      "id": "000000000000010153vendorBookings",
      "kind": "waiting",
-     "meta": "Booking for Mon, Nov 2 \u00b7 Harbor Coffee Launch \u00b7 not accepted yet",
+     "meta": "Booking for Mon, Nov 2 · Harbor Coffee Launch · not accepted yet",
      "role": "Shooter",
      "vendor": "Jordan Ellis"
     }
@@ -7519,7 +7519,7 @@
      "used": 0
     }
    ],
-   "title": "Arizona \u00b7 4M LC",
+   "title": "Arizona · 4M LC",
    "today": "2026-10-29",
    "updates": 1,
    "weather": {
@@ -7527,8 +7527,8 @@
     "date": "2026-10-29",
     "due": true,
     "fillsOn": "2026-10-22",
-    "forecast": "Sunny \u00b7 91\u00b0/68\u00b0 \u00b7 0% rain \u00b7 wind 5 mph",
-    "line": "Sunny \u00b7 91\u00b0/68\u00b0 \u00b7 0% rain \u00b7 wind 5 mph",
+    "forecast": "Sunny · 91°/68° · 0% rain · wind 5 mph",
+    "line": "Sunny · 91°/68° · 0% rain · wind 5 mph",
     "place": "Chase Field loading dock, Phoenix",
     "state": "forecast"
    }
@@ -7658,7 +7658,7 @@
      "used": 0
     }
    ],
-   "title": "Backrooms \u00b7 Floor Trader",
+   "title": "Backrooms · Floor Trader",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -7666,8 +7666,8 @@
     "date": "2026-10-31",
     "due": true,
     "fillsOn": "2026-10-24",
-    "forecast": "Mostly cloudy \u00b7 58\u00b0/44\u00b0 \u00b7 20% rain \u00b7 wind 8 mph",
-    "line": "Mostly cloudy \u00b7 58\u00b0/44\u00b0 \u00b7 20% rain \u00b7 wind 8 mph",
+    "forecast": "Mostly cloudy · 58°/44° · 20% rain · wind 8 mph",
+    "line": "Mostly cloudy · 58°/44° · 20% rain · wind 8 mph",
     "place": "Floor Trader HQ, Oklahoma City",
     "state": "forecast"
    }
@@ -7720,7 +7720,7 @@
    "buildId": "000000000000000000010198wsBuilds",
    "changed": true,
    "changes": [
-    "Weather: Light rain \u00b7 58\u00b0/46\u00b0 \u00b7 60% rain \u00b7 wind 12 mph"
+    "Weather: Light rain · 58°/46° · 60% rain · wind 12 mph"
    ],
    "client": "Harbor Coffee",
    "crewCall": "07:00",
@@ -7916,7 +7916,7 @@
      "used": 0
     }
    ],
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
+   "title": "Harbor Coffee Launch · Harbor Coffee",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -7924,8 +7924,8 @@
     "date": "2026-11-02",
     "due": true,
     "fillsOn": "2026-10-26",
-    "forecast": "Light rain \u00b7 58\u00b0/46\u00b0 \u00b7 60% rain \u00b7 wind 12 mph",
-    "line": "Light rain \u00b7 58\u00b0/46\u00b0 \u00b7 60% rain \u00b7 wind 12 mph",
+    "forecast": "Light rain · 58°/46° · 60% rain · wind 12 mph",
+    "line": "Light rain · 58°/46° · 60% rain · wind 12 mph",
     "place": "Harbor Coffee, 412 Main St.",
     "state": "forecast"
    }
@@ -8039,7 +8039,7 @@
      "used": 0
     }
    ],
-   "title": "Backrooms \u00b7 Floor Trader",
+   "title": "Backrooms · Floor Trader",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -8178,7 +8178,7 @@
      "used": 0
     }
    ],
-   "title": "Spirit Days \u00b7 Northline",
+   "title": "Spirit Days · Northline",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -8317,7 +8317,7 @@
      "used": 0
     }
    ],
-   "title": "Spirit Days \u00b7 Northline",
+   "title": "Spirit Days · Northline",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -8481,7 +8481,7 @@
      "used": 0
     }
    ],
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
+   "title": "Harbor Coffee Launch · Harbor Coffee",
    "today": "2026-10-29",
    "updates": 0,
    "weather": null
@@ -8641,7 +8641,7 @@
      "used": 0
     }
    ],
-   "title": "Arizona \u00b7 4M LC",
+   "title": "Arizona · 4M LC",
    "today": "2026-10-29",
    "updates": 0,
    "weather": {
@@ -8691,7 +8691,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -8872,7 +8872,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Arizona \u00b7 4M LC"
+      "value": "Arizona · 4M LC"
      },
      {
       "key": "shoot.date",
@@ -8922,7 +8922,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Arizona \u00b7 4M LC \u00b7 Oct 29",
+   "title": "Arizona · 4M LC · Oct 29",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010196wsBuilds": {
@@ -8961,7 +8961,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -9118,7 +9118,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Backrooms \u00b7 Floor Trader"
+      "value": "Backrooms · Floor Trader"
      },
      {
       "key": "shoot.date",
@@ -9167,7 +9167,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Backrooms \u00b7 Floor Trader \u00b7 Oct 31",
+   "title": "Backrooms · Floor Trader · Oct 31",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010198wsBuilds": {
@@ -9206,7 +9206,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -9319,14 +9319,14 @@
          "id": "kw0yyl60",
          "name": "Maya Brooks",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Main contact"
+         "role": "Harbor Coffee · Main contact"
         },
         {
          "call": "07:00",
          "id": "k5yp55b6",
          "name": "Jordan Lee",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Contact"
+         "role": "Harbor Coffee · Contact"
         }
        ]
       },
@@ -9414,7 +9414,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Harbor Coffee Launch \u00b7 Harbor Coffee"
+      "value": "Harbor Coffee Launch · Harbor Coffee"
      },
      {
       "key": "shoot.date",
@@ -9464,7 +9464,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee \u00b7 Nov 2",
+   "title": "Harbor Coffee Launch · Harbor Coffee · Nov 2",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010205wsBuilds": {
@@ -9503,7 +9503,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -9523,7 +9523,7 @@
      },
      {
       "attrs": {
-       "line": "Overcast, around 55\u00b0. Bring layers and rain covers.",
+       "line": "Overcast, around 55°. Bring layers and rain covers.",
        "typed": true
       },
       "type": "weather"
@@ -9652,7 +9652,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Backrooms \u00b7 Floor Trader"
+      "value": "Backrooms · Floor Trader"
      },
      {
       "key": "shoot.date",
@@ -9701,7 +9701,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Backrooms \u00b7 Floor Trader \u00b7 Nov 3",
+   "title": "Backrooms · Floor Trader · Nov 3",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010207wsBuilds": {
@@ -9740,7 +9740,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -9889,7 +9889,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Spirit Days \u00b7 Northline"
+      "value": "Spirit Days · Northline"
      },
      {
       "key": "shoot.date",
@@ -9938,7 +9938,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Spirit Days \u00b7 Northline \u00b7 Nov 4",
+   "title": "Spirit Days · Northline · Nov 4",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010209wsBuilds": {
@@ -9977,7 +9977,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -10126,7 +10126,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Spirit Days \u00b7 Northline"
+      "value": "Spirit Days · Northline"
      },
      {
       "key": "shoot.date",
@@ -10175,7 +10175,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Spirit Days \u00b7 Northline \u00b7 Nov 6",
+   "title": "Spirit Days · Northline · Nov 6",
    "updatedAt": 1793289600000
   },
   "builder.getBuild#000000000000000000010187wsBuilds": {
@@ -10214,7 +10214,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -10363,7 +10363,7 @@
      {
       "key": "shoot.title",
       "label": "Shoot",
-      "value": "Arizona \u00b7 4M LC"
+      "value": "Arizona · 4M LC"
      },
      {
       "key": "shoot.date",
@@ -10413,7 +10413,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Arizona \u00b7 4M LC \u00b7 Oct 24",
+   "title": "Arizona · 4M LC · Oct 24",
    "updatedAt": 1792684800000
   },
   "shoots.forProject#000000000000000000010021projects": {
@@ -10685,7 +10685,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Deposit (25%) \u00b7 26127 Harbor Coffee Launch",
+     "description": "Deposit (25%) · 26127 Harbor Coffee Launch",
      "id": "l0",
      "qty": 1,
      "unitCents": 300000
@@ -10700,7 +10700,7 @@
      "at": 1792684800000,
      "cents": 300000,
      "id": "pi_k1",
-     "method": "Visa \u2022\u2022\u2022\u2022 4242",
+     "method": "Visa •••• 4242",
      "status": "paid"
     }
    ],
@@ -10726,7 +10726,7 @@
     "pdfUrl": "/kit-pdf/"
    },
    "taxPercent": 0,
-   "title": "Deposit \u00b7 WS-00012",
+   "title": "Deposit · WS-00012",
    "totalCents": 300000,
    "totals": {
     "discount": 0,
@@ -10784,7 +10784,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Change order WS-00014 \u00b7 extra revision round",
+     "description": "Change order WS-00014 · extra revision round",
      "id": "l0",
      "qty": 1,
      "unitCents": 45000
@@ -10869,7 +10869,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Final payment \u00b7 26127 Harbor Coffee Launch",
+     "description": "Final payment · 26127 Harbor Coffee Launch",
      "id": "l0",
      "qty": 1,
      "unitCents": 900000
@@ -10971,7 +10971,7 @@
    "name": "Jordan Ellis",
    "payMethod": {
     "method": "ACH",
-    "note": "Bank of Example \u00b7 account ending 0000"
+    "note": "Bank of Example · account ending 0000"
    },
    "payout": {
     "bankName": "STRIPE TEST BANK",
@@ -11449,7 +11449,7 @@
     "readAt": 1793820926639,
     "sentAt": 1793820926629,
     "state": "read",
-    "title": "Shoot brief \u00b7 26127 Launch",
+    "title": "Shoot brief · 26127 Launch",
     "updatedAt": 1793820926639,
     "vendor": "Jordan Ellis",
     "vendorId": null
@@ -11487,7 +11487,7 @@
     "readAt": null,
     "sentAt": 1793820926650,
     "state": "sent",
-    "title": "Edit brief \u00b7 26127 Launch",
+    "title": "Edit brief · 26127 Launch",
     "updatedAt": 1793820926650,
     "vendor": "Riley Chen",
     "vendorId": null
@@ -11510,7 +11510,7 @@
     "readAt": null,
     "sentAt": 1793820926672,
     "state": "sent",
-    "title": "Shoot brief \u00b7 26127 Launch",
+    "title": "Shoot brief · 26127 Launch",
     "updatedAt": 1793820926672,
     "vendor": null,
     "vendorId": null
@@ -11567,7 +11567,7 @@
     "readAt": null,
     "sentAt": 1793820926650,
     "state": "sent",
-    "title": "Edit brief \u00b7 26127 Launch",
+    "title": "Edit brief · 26127 Launch",
     "updatedAt": 1793820926650,
     "vendor": "Riley Chen",
     "vendorId": null
@@ -11596,7 +11596,7 @@
     "readAt": 1793820926639,
     "sentAt": 1793820926629,
     "state": "read",
-    "title": "Shoot brief \u00b7 26127 Launch",
+    "title": "Shoot brief · 26127 Launch",
     "updatedAt": 1793820926639,
     "vendor": "Jordan Ellis",
     "vendorId": null
@@ -11608,12 +11608,12 @@
     {
      "key": "shoot",
      "name": "Shoot brief",
-     "summary": "Call sheet \u00b7 schedule \u00b7 shot list \u00b7 gear \u00b7 contacts \u00b7 deliverables \u00b7 notes"
+     "summary": "Call sheet · schedule · shot list · gear · contacts · deliverables · notes"
     },
     {
      "key": "edit",
      "name": "Edit brief",
-     "summary": "Story \u00b7 cuts and lengths \u00b7 music \u00b7 references \u00b7 files \u00b7 deadlines"
+     "summary": "Story · cuts and lengths · music · references · files · deadlines"
     }
    ]
   },
@@ -11750,13 +11750,13 @@
    "lines": [
     {
      "cents": 85000,
-     "label": "Shooting day \u00b7 Nov 6",
+     "label": "Shooting day · Nov 6",
      "qty": 1,
      "rateCents": 85000
     },
     {
      "cents": 85000,
-     "label": "Shooting day \u00b7 Nov 7",
+     "label": "Shooting day · Nov 7",
      "qty": 1,
      "rateCents": 85000
     }
@@ -11786,7 +11786,7 @@
     "name": "Jordan Ellis",
     "payMethod": {
      "method": "ACH",
-     "note": "Bank of Example \u00b7 account ending 0000"
+     "note": "Bank of Example · account ending 0000"
     }
    }
   },
@@ -11810,7 +11810,7 @@
    "history": [
     {
      "at": 1793812817022,
-     "text": "Approved by you \u00b7 added to the Ledger"
+     "text": "Approved by you · added to the Ledger"
     },
     {
      "at": 1793812816987,
@@ -11821,13 +11821,13 @@
    "lines": [
     {
      "cents": 65000,
-     "label": "Assembly \u00b7 Nov 10\u201311",
+     "label": "Assembly · Nov 10–11",
      "qty": 10,
      "rateCents": 6500
     },
     {
      "cents": 52000,
-     "label": "Fine cut \u00b7 Nov 12\u201313",
+     "label": "Fine cut · Nov 12–13",
      "qty": 8,
      "rateCents": 6500
     }
@@ -11857,7 +11857,7 @@
     "name": "Jordan Ellis",
     "payMethod": {
      "method": "ACH",
-     "note": "Bank of Example \u00b7 account ending 0000"
+     "note": "Bank of Example · account ending 0000"
     }
    }
   },
@@ -11881,11 +11881,11 @@
    "history": [
     {
      "at": 1793812817026,
-     "text": "Marked paid \u00b7 Zelle \u00b7 Nov 4"
+     "text": "Marked paid · Zelle · Nov 4"
     },
     {
      "at": 1793812817024,
-     "text": "Approved by you \u00b7 added to the Ledger"
+     "text": "Approved by you · added to the Ledger"
     },
     {
      "at": 1793812816989,
@@ -11932,7 +11932,7 @@
     "name": "Jordan Ellis",
     "payMethod": {
      "method": "ACH",
-     "note": "Bank of Example \u00b7 account ending 0000"
+     "note": "Bank of Example · account ending 0000"
     }
    }
   },
@@ -12123,7 +12123,7 @@
    "history": [
     {
      "at": 1793812817029,
-     "text": "Approved by you \u00b7 added to the Ledger"
+     "text": "Approved by you · added to the Ledger"
     },
     {
      "at": 1793812817028,
@@ -12164,7 +12164,7 @@
     "name": "Jordan Ellis",
     "payMethod": {
      "method": "ACH",
-     "note": "Bank of Example \u00b7 account ending 0000"
+     "note": "Bank of Example · account ending 0000"
     }
    }
   },
@@ -12587,7 +12587,7 @@
   "briefings.get#00000000000000000010083briefings": {
    "_id": "00000000000000000010083briefings",
    "buildId": "000000000000000000010082wsBuilds",
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "history": [
     {
      "at": 1793820926626,
@@ -12641,7 +12641,7 @@
    "sentAt": 1793820926629,
    "starter": "shoot",
    "state": "read",
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "updatedAt": 1793820926639,
    "vendor": "Jordan Ellis",
    "vendorId": null,
@@ -12677,7 +12677,7 @@
   "briefings.get#00000000000000000010088briefings": {
    "_id": "00000000000000000010088briefings",
    "buildId": "000000000000000000010087wsBuilds",
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "history": [
     {
      "at": 1793820926641,
@@ -12743,7 +12743,7 @@
    "sentAt": 1793820926650,
    "starter": "edit",
    "state": "sent",
-   "title": "Edit brief \u00b7 26127 Launch",
+   "title": "Edit brief · 26127 Launch",
    "updatedAt": 1793820926650,
    "vendor": "Riley Chen",
    "vendorId": null,
@@ -12859,7 +12859,7 @@
   "briefings.get#00000000000000000010098briefings": {
    "_id": "00000000000000000010098briefings",
    "buildId": "000000000000000000010097wsBuilds",
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "history": [
     {
      "at": 1793820926665,
@@ -12899,7 +12899,7 @@
    "sentAt": 1793820926672,
    "starter": "shoot",
    "state": "sent",
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "updatedAt": 1793820926672,
    "vendor": null,
    "vendorId": null,
@@ -12928,14 +12928,14 @@
     "name": "Wrangler Productions",
     "owner": null
    },
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "kind": "Edit brief",
    "name": "Sam Ortega",
    "named": true,
    "project": "26127 Launch",
    "readAt": null,
    "sentAt": 1793820803783,
-   "title": "Edit brief \u00b7 26127 Launch",
+   "title": "Edit brief · 26127 Launch",
    "withdrawn": false
   },
   "briefings.page#o-0G0v6fSTOXbD-kfxb2ZD5w": {
@@ -12947,14 +12947,14 @@
     "name": "Wrangler Productions",
     "owner": null
    },
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "kind": "Shoot brief",
    "name": null,
    "named": false,
    "project": "26127 Launch",
    "readAt": null,
    "sentAt": 1793820803812,
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "withdrawn": false
   },
   "bookings.form": {
@@ -13051,7 +13051,7 @@
       },
       "content": [
        {
-        "text": "Shoot brief \u00b7 {project}",
+        "text": "Shoot brief · {project}",
         "type": "text"
        }
       ],
@@ -13063,7 +13063,7 @@
       },
       "content": [
        {
-        "text": "For {vendor} \u00b7 {dates}",
+        "text": "For {vendor} · {dates}",
         "type": "text"
        }
       ],
@@ -13269,7 +13269,7 @@
      {
       "key": "dates",
       "label": "Dates",
-      "value": "Nov 6 \u2013 7, 2026"
+      "value": "Nov 6 – 7, 2026"
      }
     ],
     "date": "2026-11-04",
@@ -13304,7 +13304,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "updatedAt": 1793820926625
   },
   "builder.getBuild#000000000000000000010087wsBuilds": {
@@ -13318,7 +13318,7 @@
       },
       "content": [
        {
-        "text": "Edit brief \u00b7 {project}",
+        "text": "Edit brief · {project}",
         "type": "text"
        }
       ],
@@ -13330,7 +13330,7 @@
       },
       "content": [
        {
-        "text": "For {vendor} \u00b7 {dates}",
+        "text": "For {vendor} · {dates}",
         "type": "text"
        }
       ],
@@ -13512,7 +13512,7 @@
      {
       "key": "dates",
       "label": "Dates",
-      "value": "Nov 6 \u2013 7, 2026"
+      "value": "Nov 6 – 7, 2026"
      }
     ],
     "date": "2026-11-04",
@@ -13547,7 +13547,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Edit brief \u00b7 26127 Launch",
+   "title": "Edit brief · 26127 Launch",
    "updatedAt": 1793820926647
   },
   "builder.getBuild#000000000000000000010095wsBuilds": {
@@ -13561,7 +13561,7 @@
       },
       "content": [
        {
-        "text": "Shoot brief \u00b7 {project}",
+        "text": "Shoot brief · {project}",
         "type": "text"
        }
       ],
@@ -13573,7 +13573,7 @@
       },
       "content": [
        {
-        "text": "For {vendor} \u00b7 {dates}",
+        "text": "For {vendor} · {dates}",
         "type": "text"
        }
       ],
@@ -13827,7 +13827,7 @@
       },
       "content": [
        {
-        "text": "Shoot brief \u00b7 {project}",
+        "text": "Shoot brief · {project}",
         "type": "text"
        }
       ],
@@ -13839,7 +13839,7 @@
       },
       "content": [
        {
-        "text": "For {vendor} \u00b7 {dates}",
+        "text": "For {vendor} · {dates}",
         "type": "text"
        }
       ],
@@ -14045,7 +14045,7 @@
      {
       "key": "dates",
       "label": "Dates",
-      "value": "Nov 6 \u2013 7, 2026"
+      "value": "Nov 6 – 7, 2026"
      }
     ],
     "date": "2026-11-04",
@@ -14080,7 +14080,7 @@
     "separator": "line",
     "text": "#1d1d1f"
    },
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "updatedAt": 1793820926669
   },
   "briefings.page#Dbvy2LL-JKVPvU4t3_eASCqP": {
@@ -14092,14 +14092,14 @@
     "name": "Wrangler Productions",
     "owner": null
    },
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "kind": "Edit brief",
    "name": "Sam Ortega",
    "named": true,
    "project": "26127 Launch",
    "readAt": null,
    "sentAt": 1793820926650,
-   "title": "Edit brief \u00b7 26127 Launch",
+   "title": "Edit brief · 26127 Launch",
    "withdrawn": false
   },
   "briefings.page#_YThBcz4OO3xRAbVPgXHTB8P": {
@@ -14111,14 +14111,14 @@
     "name": "Wrangler Productions",
     "owner": null
    },
-   "dates": "Nov 6 \u2013 7, 2026",
+   "dates": "Nov 6 – 7, 2026",
    "kind": "Shoot brief",
    "name": null,
    "named": false,
    "project": "26127 Launch",
    "readAt": null,
    "sentAt": 1793820926672,
-   "title": "Shoot brief \u00b7 26127 Launch",
+   "title": "Shoot brief · 26127 Launch",
    "withdrawn": false
   },
   "quotes.get#00000000000000000000010102quotes": {
@@ -14182,13 +14182,13 @@
    ],
    "lines": [
     {
-     "description": "Shooting \u00b7 1 day (8 h)",
+     "description": "Shooting · 1 day (8 h)",
      "id": "a",
      "qty": 1,
      "unitCents": 160000
     },
     {
-     "description": "Editing \u00b7 simple (12 h)",
+     "description": "Editing · simple (12 h)",
      "id": "b",
      "qty": 1,
      "unitCents": 240000
@@ -14286,13 +14286,13 @@
    "issued": 1793823175202,
    "lines": [
     {
-     "description": "Shooting \u00b7 1 day (8 h)",
+     "description": "Shooting · 1 day (8 h)",
      "id": "a",
      "qty": 1,
      "unitCents": 160000
     },
     {
-     "description": "Editing \u00b7 simple (12 h)",
+     "description": "Editing · simple (12 h)",
      "id": "b",
      "qty": 1,
      "unitCents": 240000
@@ -14343,13 +14343,13 @@
    "issued": 1793823175202,
    "lines": [
     {
-     "description": "Shooting \u00b7 1 day (8 h)",
+     "description": "Shooting · 1 day (8 h)",
      "id": "a",
      "qty": 1,
      "unitCents": 160000
     },
     {
-     "description": "Editing \u00b7 simple (12 h)",
+     "description": "Editing · simple (12 h)",
      "id": "b",
      "qty": 1,
      "unitCents": 240000
@@ -14396,7 +14396,7 @@
    "issued": 1793823175213,
    "lines": [
     {
-     "description": "Shooting \u00b7 2 days",
+     "description": "Shooting · 2 days",
      "id": "a",
      "qty": 2,
      "unitCents": 160000
@@ -14495,7 +14495,7 @@
    ],
    "lines": [
     {
-     "description": "Shooting \u00b7 2 days",
+     "description": "Shooting · 2 days",
      "id": "a",
      "qty": 2,
      "unitCents": 160000
@@ -14560,13 +14560,13 @@
    "issued": 1793823256167,
    "lines": [
     {
-     "description": "Shooting \u00b7 1 day (8 h)",
+     "description": "Shooting · 1 day (8 h)",
      "id": "a",
      "qty": 1,
      "unitCents": 160000
     },
     {
-     "description": "Editing \u00b7 simple (12 h)",
+     "description": "Editing · simple (12 h)",
      "id": "b",
      "qty": 1,
      "unitCents": 240000
@@ -14617,13 +14617,13 @@
    "issued": 1793823256167,
    "lines": [
     {
-     "description": "Shooting \u00b7 1 day (8 h)",
+     "description": "Shooting · 1 day (8 h)",
      "id": "a",
      "qty": 1,
      "unitCents": 160000
     },
     {
-     "description": "Editing \u00b7 simple (12 h)",
+     "description": "Editing · simple (12 h)",
      "id": "b",
      "qty": 1,
      "unitCents": 240000
@@ -14670,7 +14670,7 @@
    "issued": 1793823256177,
    "lines": [
     {
-     "description": "Shooting \u00b7 2 days",
+     "description": "Shooting · 2 days",
      "id": "a",
      "qty": 2,
      "unitCents": 160000
@@ -15976,7 +15976,7 @@
     "lastAt": 1793289300000,
     "lastSide": "lead",
     "lastText": "Looking forward to Friday. Should I send the brief ahead?",
-    "sub": "Lead \u00b7 Tom Silva",
+    "sub": "Lead · Tom Silva",
     "title": "Tom Silva",
     "unread": true
    },
@@ -15986,7 +15986,7 @@
     "lastAt": 1793288460000,
     "lastSide": "owner",
     "lastText": "Got them, thank you.",
-    "sub": "Harbor Coffee \u00b7 Harbor Coffee Launch",
+    "sub": "Harbor Coffee · Harbor Coffee Launch",
     "title": "Harbor Coffee",
     "unread": false
    }
@@ -16059,7 +16059,7 @@
      }
     ]
    },
-   "sub": "Harbor Coffee \u00b7 Harbor Coffee Launch",
+   "sub": "Harbor Coffee · Harbor Coffee Launch",
    "title": "Harbor Coffee",
    "linkOff": false
   },
@@ -16100,7 +16100,7 @@
    "people": 1,
    "projectId": null,
    "readBy": null,
-   "sub": "Lead \u00b7 Tom Silva",
+   "sub": "Lead · Tom Silva",
    "title": "Tom Silva",
    "linkOff": false
   },
@@ -16435,13 +16435,13 @@
    "devices": [
     {
      "sessionId": "kitsession0001authSessions",
-     "label": "Mac \u00b7 Chrome",
+     "label": "Mac · Chrome",
      "lastSeen": 1793900000000,
      "current": true
     },
     {
      "sessionId": "kitsession0002authSessions",
-     "label": "iPhone \u00b7 Safari",
+     "label": "iPhone · Safari",
      "lastSeen": 1793640800000,
      "current": false
     }
@@ -16457,9 +16457,9 @@
      "who": "Heston Hill",
      "role": "Owner",
      "text": "sent proposal WRNGLR-P-0007",
-     "where": "Harbor Coffee \u203a Proposals",
+     "where": "Harbor Coffee › Proposals",
      "link": "/settings",
-     "device": "Mac \u00b7 Chrome"
+     "device": "Mac · Chrome"
     },
     {
      "_id": "kitaudit0001auditLog",
@@ -16468,7 +16468,7 @@
      "who": "Maya Brooks",
      "role": "Signer",
      "text": "signed the Service Agreement",
-     "where": "Docs \u203a Contracts",
+     "where": "Docs › Contracts",
      "link": "/settings",
      "device": null
     },
@@ -16479,7 +16479,7 @@
      "who": "Floor Trader",
      "role": "Client",
      "text": "paid invoice 0041",
-     "where": "Payments \u203a Invoices",
+     "where": "Payments › Invoices",
      "link": "/settings",
      "device": null
     },
@@ -16489,10 +16489,10 @@
      "kind": "signin",
      "who": "Riley Chen",
      "role": "Producer",
-     "text": "signed in from a new device (Windows PC \u00b7 Edge)",
-     "where": "Settings \u203a Security",
+     "text": "signed in from a new device (Windows PC · Edge)",
+     "where": "Settings › Security",
      "link": "/settings",
-     "device": "Windows PC \u00b7 Edge"
+     "device": "Windows PC · Edge"
     },
     {
      "_id": "kitaudit0004auditLog",
@@ -16501,9 +16501,9 @@
      "who": "Dana Whitfield",
      "role": "Bookkeeper",
      "text": "approved a vendor invoice from Jordan Ellis",
-     "where": "Vendors \u203a Payments",
+     "where": "Vendors › Payments",
      "link": "/settings",
-     "device": "Mac \u00b7 Safari"
+     "device": "Mac · Safari"
     },
     {
      "_id": "kitaudit0005auditLog",
@@ -16512,9 +16512,9 @@
      "who": "Heston Hill",
      "role": "Owner",
      "text": "changed Pricing",
-     "where": "Settings \u203a Pricing",
+     "where": "Settings › Pricing",
      "link": "/settings",
-     "device": "Mac \u00b7 Chrome"
+     "device": "Mac · Chrome"
     },
     {
      "_id": "kitaudit0006auditLog",
@@ -16525,7 +16525,7 @@
      "text": "deleted a note: \"Trim the open\"",
      "where": "Spring spot",
      "link": "/settings",
-     "device": "iPhone \u00b7 Safari"
+     "device": "iPhone · Safari"
     }
    ],
    "counts": {
@@ -16609,7 +16609,7 @@
     {
      "_id": "b8",
      "kind": "sitewatch",
-     "title": "Site watch: urgent \u00b7 A fix is ready",
+     "title": "Site watch: urgent · A fix is ready",
      "link": null,
      "at": 1793821267911,
      "unread": false
@@ -16675,7 +16675,7 @@
    "devices": [
     {
      "endpoint": "https://push.example/kit",
-     "label": "iPhone \u00b7 Safari",
+     "label": "iPhone · Safari",
      "createdAt": 1793670067911
     }
    ]
@@ -17231,7 +17231,7 @@
      "code": "H-02",
      "end": "09:30",
      "gap": false,
-     "note": "Baristas free 8:30\u20139:30 only.",
+     "note": "Baristas free 8:30–9:30 only.",
      "shots": [
       {
        "_id": "000000000000000000000010291shots",
@@ -17366,7 +17366,7 @@
        "code": "H-02",
        "end": "09:30",
        "gap": false,
-       "note": "Baristas free 8:30\u20139:30 only.",
+       "note": "Baristas free 8:30–9:30 only.",
        "shots": [
         {
          "_id": "000000000000000000000010291shots",
@@ -17487,7 +17487,7 @@
      "code": "H-02",
      "end": "09:30",
      "gap": false,
-     "note": "Baristas free 8:30\u20139:30 only.",
+     "note": "Baristas free 8:30–9:30 only.",
      "shots": [
       {
        "_id": "000000000000000000000010291shots",
@@ -17786,7 +17786,7 @@
     {
      "id": "t1",
      "type": "text",
-     "text": "Fraunces \u00b7 Inter",
+     "text": "Fraunces · Inter",
      "x": 1100,
      "y": 340,
      "w": 420,
@@ -18728,6 +18728,7 @@
      "_id": "d1",
      "projectId": "kitproj1",
      "project": "26127 Harbor Coffee Launch",
+     "name": "Harbor Coffee Launch",
      "client": {
       "_id": "c1",
       "name": "Harbor Coffee"
@@ -18737,9 +18738,187 @@
      "keptUntil": "2028-11-12",
      "endingSoon": false,
      "renewal": null,
+     "folders": [
+      {
+       "_id": "i1",
+       "parentId": null,
+       "title": "Video",
+       "files": 3
+      },
+      {
+       "_id": "i2",
+       "parentId": null,
+       "title": "Day 1 stills",
+       "files": 14
+      },
+      {
+       "_id": "i5",
+       "parentId": "i2",
+       "title": "Selects",
+       "files": 2
+      },
+      {
+       "_id": "i3",
+       "parentId": null,
+       "title": "Logos",
+       "files": 2
+      },
+      {
+       "_id": "i4",
+       "parentId": null,
+       "title": "Audio",
+       "files": 2
+      }
+     ],
+     "files": 23,
+     "size": 207000000,
+     "cover": "https://media.example/kit-premiere/thumbnail.jpg",
      "videos": 3,
      "albums": 2,
-     "photos": 101,
+     "photos": 23,
+     "untagged": false,
+     "shoots": [],
+     "updatedAt": 0
+    },
+    {
+     "_id": "d2",
+     "projectId": "kitproj2",
+     "project": "26098 Harbor Coffee Reels",
+     "name": "Harbor Coffee Reels",
+     "client": {
+      "_id": "c1",
+      "name": "Harbor Coffee"
+     },
+     "state": "published",
+     "changed": false,
+     "keptUntil": "2028-11-12",
+     "endingSoon": false,
+     "renewal": null,
+     "folders": [
+      {
+       "_id": "j1",
+       "parentId": null,
+       "title": "Reels",
+       "files": 12
+      }
+     ],
+     "files": 12,
+     "size": 108000000,
+     "cover": "https://media.example/kit-bts/thumbnail.jpg",
+     "videos": 3,
+     "albums": 2,
+     "photos": 12,
+     "untagged": false,
+     "shoots": [],
+     "updatedAt": 0
+    },
+    {
+     "_id": "d3",
+     "projectId": "kitproj3",
+     "project": "26110 Season Opener",
+     "name": "Season Opener",
+     "client": {
+      "_id": "c2",
+      "name": "Northline Athletics"
+     },
+     "state": "published",
+     "changed": false,
+     "keptUntil": "2026-12-09",
+     "endingSoon": true,
+     "renewal": null,
+     "folders": [
+      {
+       "_id": "k1",
+       "parentId": null,
+       "title": "Game day",
+       "files": 90
+      },
+      {
+       "_id": "k2",
+       "parentId": "k1",
+       "title": "Selects",
+       "files": 20
+      },
+      {
+       "_id": "k3",
+       "parentId": null,
+       "title": "Video",
+       "files": 4
+      }
+     ],
+     "files": 148,
+     "size": 1332000000,
+     "cover": "https://media.example/kit-stadium/thumbnail.jpg",
+     "videos": 3,
+     "albums": 2,
+     "photos": 148,
+     "untagged": false,
+     "shoots": [],
+     "updatedAt": 0
+    },
+    {
+     "_id": "d4",
+     "projectId": "kitproj4",
+     "project": "26131 Coaches Portraits",
+     "name": "Coaches Portraits",
+     "client": {
+      "_id": "c2",
+      "name": "Northline Athletics"
+     },
+     "state": "draft",
+     "changed": false,
+     "keptUntil": null,
+     "endingSoon": false,
+     "renewal": null,
+     "folders": [
+      {
+       "_id": "l1",
+       "parentId": null,
+       "title": "Video",
+       "files": 0
+      }
+     ],
+     "files": 0,
+     "size": 0,
+     "cover": null,
+     "videos": 3,
+     "albums": 2,
+     "photos": 0,
+     "untagged": false,
+     "shoots": [],
+     "updatedAt": 0
+    },
+    {
+     "_id": "d5",
+     "projectId": "kitproj5",
+     "project": "Lake House Drone",
+     "name": "Lake House Drone",
+     "client": null,
+     "state": "published",
+     "changed": false,
+     "keptUntil": "2028-11-12",
+     "endingSoon": false,
+     "renewal": null,
+     "folders": [
+      {
+       "_id": "m1",
+       "parentId": null,
+       "title": "Video",
+       "files": 3
+      },
+      {
+       "_id": "m2",
+       "parentId": null,
+       "title": "Stills",
+       "files": 6
+      }
+     ],
+     "files": 9,
+     "size": 81000000,
+     "cover": "https://media.example/kit-aerial/thumbnail.jpg",
+     "videos": 3,
+     "albums": 2,
+     "photos": 9,
      "untagged": false,
      "shoots": [],
      "updatedAt": 0
@@ -18766,7 +18945,8 @@
    "settings": {
     "termYears": 2,
     "priceCents": 15000,
-    "offerRenewal": true
+    "offerRenewal": true,
+    "reminders": true
    },
    "delivery": {
     "_id": "d1",
@@ -18777,13 +18957,12 @@
     "termYears": 2,
     "priceCents": 15000,
     "renewal": null,
+    "renewalInvoiceId": null,
     "endedAt": null,
-    "people": [
-     "maya@harbor.example"
-    ],
     "items": [
      {
       "_id": "i1",
+      "parentId": null,
       "kind": "videos",
       "title": "Video",
       "shootId": null,
@@ -18793,48 +18972,370 @@
        {
         "_id": "a1",
         "itemId": "i1",
-        "name": "Hero 60s.mp4",
+        "name": "Harbor Coffee Hero 60s.mp4",
         "size": 2100000000,
         "media": "video",
         "source": "dropbox",
-        "shootId": "s1",
+        "shootId": null,
         "published": true,
-        "createdAt": 0
+        "createdAt": 1796978400000,
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "wantsPicture": false
        },
        {
         "_id": "a2",
         "itemId": "i1",
-        "name": "Teaser 15s.mp4",
+        "name": "Harbor Coffee Teaser 15s.mp4",
         "size": 400000000,
         "media": "video",
         "source": "version",
         "shootId": null,
         "published": false,
-        "createdAt": 0
+        "createdAt": 1796956800000,
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a3",
+        "itemId": "i1",
+        "name": "Harbor Coffee Vertical 30s.mov",
+        "size": 820000000,
+        "media": "video",
+        "source": "version",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796935200000,
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "wantsPicture": false
        }
       ]
      },
      {
       "_id": "i2",
-      "kind": "album",
+      "parentId": null,
+      "kind": "folder",
       "title": "Day 1 stills",
-      "shootId": "s1",
-      "coverId": "a3",
+      "shootId": null,
+      "coverId": "a22",
       "published": true,
       "assets": [
        {
-        "_id": "a3",
+        "_id": "a20",
         "itemId": "i2",
-        "name": "a.jpg",
-        "size": 8000000,
+        "name": "DSC06441.jpg",
+        "size": 1750000,
         "media": "photo",
         "source": "dropbox",
         "shootId": null,
         "published": true,
-        "createdAt": 0
+        "createdAt": 1796568000000,
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a21",
+        "itemId": "i2",
+        "name": "DSC06444.jpg",
+        "size": 1881000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796546400000,
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a22",
+        "itemId": "i2",
+        "name": "DSC06447.jpg",
+        "size": 2012000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796524800000,
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a23",
+        "itemId": "i2",
+        "name": "DSC06450.jpg",
+        "size": 2143000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796503200000,
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a24",
+        "itemId": "i2",
+        "name": "DSC06453.jpg",
+        "size": 2274000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796481600000,
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a25",
+        "itemId": "i2",
+        "name": "DSC06456.jpg",
+        "size": 2405000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796460000000,
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a26",
+        "itemId": "i2",
+        "name": "DSC06459.jpg",
+        "size": 2536000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796438400000,
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a27",
+        "itemId": "i2",
+        "name": "DSC06462.jpg",
+        "size": 2667000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796416800000,
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a28",
+        "itemId": "i2",
+        "name": "DSC06465.jpg",
+        "size": 2798000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796395200000,
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a29",
+        "itemId": "i2",
+        "name": "DSC06468.jpg",
+        "size": 2929000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796373600000,
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a30",
+        "itemId": "i2",
+        "name": "DSC06471.jpg",
+        "size": 3060000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796352000000,
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a31",
+        "itemId": "i2",
+        "name": "DSC06474.jpg",
+        "size": 3191000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796330400000,
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a32",
+        "itemId": "i2",
+        "name": "DSC06477.jpg",
+        "size": 3322000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796308800000,
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a33",
+        "itemId": "i2",
+        "name": "DSC06480.jpg",
+        "size": 3453000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796287200000,
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "wantsPicture": false
+       }
+      ]
+     },
+     {
+      "_id": "i5",
+      "parentId": "i2",
+      "kind": "folder",
+      "title": "Selects",
+      "shootId": null,
+      "coverId": null,
+      "published": true,
+      "assets": [
+       {
+        "_id": "a50",
+        "itemId": "i5",
+        "name": "DSC06502 edit.jpg",
+        "size": 6400000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1795920000000,
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "wantsPicture": false
+       },
+       {
+        "_id": "a51",
+        "itemId": "i5",
+        "name": "DSC06509 edit.jpg",
+        "size": 6100000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1795898400000,
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "wantsPicture": false
+       }
+      ]
+     },
+     {
+      "_id": "i3",
+      "parentId": null,
+      "kind": "folder",
+      "title": "Logos",
+      "shootId": null,
+      "coverId": null,
+      "published": true,
+      "assets": [
+       {
+        "_id": "a40",
+        "itemId": "i3",
+        "name": "Harbor Coffee Mark.svg",
+        "size": 24000,
+        "media": "photo",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796136000000,
+        "thumb": null,
+        "wantsPicture": false
+       },
+       {
+        "_id": "a41",
+        "itemId": "i3",
+        "name": "Harbor Coffee Brand Guide.pdf",
+        "size": 5200000,
+        "media": "file",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796114400000,
+        "thumb": null,
+        "wantsPicture": false
+       }
+      ]
+     },
+     {
+      "_id": "i4",
+      "parentId": null,
+      "kind": "folder",
+      "title": "Audio",
+      "shootId": null,
+      "coverId": null,
+      "published": true,
+      "assets": [
+       {
+        "_id": "a42",
+        "itemId": "i4",
+        "name": "Hero 60s Mix.wav",
+        "size": 48000000,
+        "media": "audio",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796092800000,
+        "thumb": null,
+        "wantsPicture": false
+       },
+       {
+        "_id": "a43",
+        "itemId": "i4",
+        "name": "Voiceover Alt.mp3",
+        "size": 3100000,
+        "media": "audio",
+        "source": "dropbox",
+        "shootId": null,
+        "published": true,
+        "createdAt": 1796071200000,
+        "thumb": null,
+        "wantsPicture": false
        }
       ]
      }
+    ],
+    "look": {
+     "title": null,
+     "description": "Everything from the spring launch: the hero film, its cutdowns, and the stills from both shoot days.",
+     "cover": "auto",
+     "coverAssetId": null,
+     "logo": "auto"
+    },
+    "page": {
+     "title": "Harbor Coffee Launch",
+     "description": "Everything from the spring launch: the hero film, its cutdowns, and the stills from both shoot days.",
+     "cover": "https://media.example/kit-premiere/thumbnail.jpg",
+     "coverFile": null,
+     "logo": null,
+     "layout": "fit",
+     "display": "grid",
+     "size": "m",
+     "by": "Wrangler Productions"
+    },
+    "waiting": 1,
+    "people": [
+     "maya@harbor.example"
     ]
    }
   },
@@ -19259,7 +19760,7 @@
    "attachments": [
     {
      "id": "f1",
-     "name": "Call sheet \u00b7 Day 1.pdf",
+     "name": "Call sheet · Day 1.pdf",
      "size": 248000,
      "type": "application/pdf",
      "by": "Heston",
@@ -19329,7 +19830,7 @@
     "kind": "proposal",
     "group": "Documents",
     "id": "pr2",
-    "title": "P-0012 \u00b7 Harbor Coffee Holiday",
+    "title": "P-0012 · Harbor Coffee Holiday",
     "sub": "Sent",
     "livesOn": "26131 Harbor Coffee Holiday",
     "livesOnId": "kitproj2",
@@ -19354,7 +19855,7 @@
      "kind": "cut",
      "group": "Cuts",
      "id": "v1",
-     "title": "Harbor Coffee \u00b7 Hero film",
+     "title": "Harbor Coffee · Hero film",
      "sub": "Cut",
      "state": "here",
      "alsoIn": [],
@@ -19376,8 +19877,8 @@
      "kind": "proposal",
      "group": "Documents",
      "id": "pr2",
-     "title": "P-0012 \u00b7 Harbor Coffee Holiday",
-     "sub": "Proposal \u00b7 Sent",
+     "title": "P-0012 · Harbor Coffee Holiday",
+     "sub": "Proposal · Sent",
      "state": "also",
      "alsoIn": [
       "26131 Harbor Coffee Holiday"
@@ -19389,7 +19890,7 @@
      "group": "Documents",
      "id": "cd1",
      "title": "Launch film treatment",
-     "sub": "Creative doc \u00b7 Treatment",
+     "sub": "Creative doc · Treatment",
      "state": "none",
      "alsoIn": [],
      "blocked": null
@@ -19398,8 +19899,8 @@
      "kind": "invoice",
      "group": "Invoices",
      "id": "in3",
-     "title": "WRNGLR-0051 \u00b7 Deposit",
-     "sub": "Invoice \u00b7 Open",
+     "title": "WRNGLR-0051 · Deposit",
+     "sub": "Invoice · Open",
      "state": "also",
      "alsoIn": [
       "26140 Hospital stories"
@@ -19411,7 +19912,7 @@
      "group": "Forms",
      "id": "b1",
      "title": "Kickoff brief",
-     "sub": "Kickoff brief \u00b7 Submitted",
+     "sub": "Kickoff brief · Submitted",
      "state": "here",
      "alsoIn": [],
      "blocked": null
@@ -19421,7 +19922,7 @@
      "group": "Tasks",
      "id": "t6",
      "title": "Check unpaid invoices",
-     "sub": "Task \u00b7 To do",
+     "sub": "Task · To do",
      "state": "none",
      "alsoIn": [],
      "blocked": null
@@ -19436,7 +19937,7 @@
     "projectId": null,
     "project": null,
     "number": "LIABRZ8F-0006",
-    "title": "Payment 2 \u00b7 promo video",
+    "title": "Payment 2 · promo video",
     "issuedOn": "2026-09-14",
     "totalCents": 515000,
     "paidCents": 515000,
@@ -19453,7 +19954,7 @@
     "projectId": null,
     "project": null,
     "number": "LIABRZ8F-0005",
-    "title": "Payment 1 \u00b7 promo video",
+    "title": "Payment 1 · promo video",
     "issuedOn": "2026-08-02",
     "totalCents": 300000,
     "paidCents": 100000,
@@ -19463,6 +19964,380 @@
     "note": null,
     "createdBy": "Heston Hill",
     "createdAt": 1795000000000
+   }
+  ],
+  "deliveryLinks.list": [
+   {
+    "_id": "dl1",
+    "itemId": null,
+    "token": "kitdeliverylink000001",
+    "name": null,
+    "on": true,
+    "downloads": true,
+    "comments": true,
+    "details": true,
+    "versions": false,
+    "expiresAt": null,
+    "password": true,
+    "watermark": null,
+    "opens": 4,
+    "openedAt": 1796913600000,
+    "createdAt": 1796222400000
+   }
+  ],
+  "deliveryLinks.allComments": [
+   {
+    "_id": "dc1",
+    "side": "guest",
+    "name": "Maya Brooks",
+    "text": "Love this one. Could we get it a touch warmer?",
+    "at": 1796827200000,
+    "assetId": "a1",
+    "linkId": "dl1",
+    "link": null
+   },
+   {
+    "_id": "dc2",
+    "side": "business",
+    "name": "Wrangler Productions",
+    "text": "Yes, a warmer version is coming tomorrow.",
+    "at": 1796913600000,
+    "assetId": "a1",
+    "linkId": "dl1",
+    "link": null
+   }
+  ],
+  "delivery.shared": {
+   "state": "open",
+   "by": "Wrangler Productions",
+   "business": "Wrangler Productions",
+   "keptUntil": "2028-11-12",
+   "downloads": true,
+   "items": [
+    {
+     "_id": "i1",
+     "parentId": null,
+     "kind": "videos",
+     "title": "Video",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a1",
+       "name": "Harbor Coffee Hero 60s.mp4",
+       "size": 2100000000,
+       "media": "video",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796978400000,
+       "seconds": 61,
+       "pixels": "3840 × 2160",
+       "version": null
+      },
+      {
+       "_id": "a3",
+       "name": "Harbor Coffee Vertical 30s.mov",
+       "size": 820000000,
+       "media": "video",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796935200000,
+       "seconds": 61,
+       "pixels": "3840 × 2160",
+       "version": 3
+      }
+     ]
+    },
+    {
+     "_id": "i2",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Day 1 stills",
+     "coverId": "a22",
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a20",
+       "name": "DSC06441.jpg",
+       "size": 1750000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796568000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a21",
+       "name": "DSC06444.jpg",
+       "size": 1881000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796546400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a22",
+       "name": "DSC06447.jpg",
+       "size": 2012000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796524800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a23",
+       "name": "DSC06450.jpg",
+       "size": 2143000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796503200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a24",
+       "name": "DSC06453.jpg",
+       "size": 2274000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1796481600000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a25",
+       "name": "DSC06456.jpg",
+       "size": 2405000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796460000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a26",
+       "name": "DSC06459.jpg",
+       "size": 2536000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796438400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a27",
+       "name": "DSC06462.jpg",
+       "size": 2667000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796416800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a28",
+       "name": "DSC06465.jpg",
+       "size": 2798000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796395200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a29",
+       "name": "DSC06468.jpg",
+       "size": 2929000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1796373600000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a30",
+       "name": "DSC06471.jpg",
+       "size": 3060000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796352000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a31",
+       "name": "DSC06474.jpg",
+       "size": 3191000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796330400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a32",
+       "name": "DSC06477.jpg",
+       "size": 3322000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796308800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a33",
+       "name": "DSC06480.jpg",
+       "size": 3453000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796287200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i5",
+     "parentId": "i2",
+     "kind": "folder",
+     "title": "Selects",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a50",
+       "name": "DSC06502 edit.jpg",
+       "size": 6400000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1795920000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a51",
+       "name": "DSC06509 edit.jpg",
+       "size": 6100000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1795898400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i3",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Logos",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a40",
+       "name": "Harbor Coffee Mark.svg",
+       "size": 24000,
+       "media": "photo",
+       "thumb": null,
+       "at": 1796136000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a41",
+       "name": "Harbor Coffee Brand Guide.pdf",
+       "size": 5200000,
+       "media": "file",
+       "thumb": null,
+       "at": 1796114400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i4",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Audio",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a42",
+       "name": "Hero 60s Mix.wav",
+       "size": 48000000,
+       "media": "audio",
+       "thumb": null,
+       "at": 1796092800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a43",
+       "name": "Voiceover Alt.mp3",
+       "size": 3100000,
+       "media": "audio",
+       "thumb": null,
+       "at": 1796071200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    }
+   ],
+   "root": null,
+   "page": {
+    "title": "Harbor Coffee Launch",
+    "description": "Everything from the spring launch: the hero film, its cutdowns, and the stills from both shoot days.",
+    "cover": "https://media.example/kit-premiere/thumbnail.jpg",
+    "coverFile": null,
+    "logo": null,
+    "layout": "fit",
+    "display": "grid",
+    "size": "m",
+    "by": "Wrangler Productions"
+   },
+   "comments": true,
+   "details": true,
+   "watermark": null,
+   "proof": null
+  },
+  "deliveryLinks.comments": [
+   {
+    "_id": "dc1",
+    "side": "guest",
+    "name": "Maya Brooks",
+    "text": "Love this one. Could we get it a touch warmer?",
+    "at": 1796827200000
+   },
+   {
+    "_id": "dc2",
+    "side": "business",
+    "name": "Wrangler Productions",
+    "text": "Yes, a warmer version is coming tomorrow.",
+    "at": 1796913600000
    }
   ]
  },
@@ -19538,7 +20413,7 @@
      "linkLabel": "Open the call sheet",
      "read": false,
      "readAt": null,
-     "text": "Harbor Coffee Launch \u00b7 Harbor Coffee \u00b7 your call 7:00 AM",
+     "text": "Harbor Coffee Launch · Harbor Coffee · your call 7:00 AM",
      "title": "Call sheet: Mon Nov 2"
     },
     {
@@ -19553,7 +20428,7 @@
      "read": false,
      "readAt": null,
      "text": "Harbor Coffee, 412 Main St. Please confirm.",
-     "title": "Shoot scheduled: Mon, Nov 9 \u00b7 7:00 AM"
+     "title": "Shoot scheduled: Mon, Nov 9 · 7:00 AM"
     },
     {
      "_id": "0000000000000000010136inboxItems",
@@ -19581,7 +20456,7 @@
      "read": false,
      "readAt": null,
      "text": "Harbor Coffee, 412 Main St. Please confirm.",
-     "title": "Shoot scheduled: Mon, Nov 2 \u00b7 7:00 AM"
+     "title": "Shoot scheduled: Mon, Nov 2 · 7:00 AM"
     },
     {
      "_id": "0000000000000000010111inboxItems",
@@ -19608,7 +20483,7 @@
      "linkLabel": null,
      "read": false,
      "readAt": null,
-     "text": "Harbor Coffee 30s \u00b7 v4",
+     "text": "Harbor Coffee 30s · v4",
      "title": "Reply on your note at 01:00:05:00"
     },
     {
@@ -19622,7 +20497,7 @@
      "linkLabel": null,
      "read": false,
      "readAt": null,
-     "text": "Service Agreement \u2014 Harbor Coffee Launch \u00b7 WS-00012",
+     "text": "Service Agreement — Harbor Coffee Launch · WS-00012",
      "title": "Document to sign"
     },
     {
@@ -19636,7 +20511,7 @@
      "linkLabel": null,
      "read": false,
      "readAt": null,
-     "text": "Harbor Coffee 30s \u00b7 v4",
+     "text": "Harbor Coffee 30s · v4",
      "title": "New cut ready"
     },
     {
@@ -19672,7 +20547,7 @@
      "signers": [
       "Heston Hill"
      ],
-     "title": "Service Agreement \u2014 Harbor Coffee Launch",
+     "title": "Service Agreement — Harbor Coffee Launch",
      "waiting": false
     }
    ]
@@ -19705,7 +20580,7 @@
      "pages": 2,
      "sentAt": 1793203200000,
      "signUrl": "https://sign.wranglerportal.com/kittokenkittokenkit1",
-     "title": "Service Agreement \u2014 Harbor Coffee Launch"
+     "title": "Service Agreement — Harbor Coffee Launch"
     }
    ]
   },
@@ -20244,7 +21119,7 @@
      "label": "WS-00012",
      "sentAt": 1793203200000,
      "status": "sent",
-     "title": "Service Agreement \u2014 Harbor Coffee Launch"
+     "title": "Service Agreement — Harbor Coffee Launch"
     }
    ],
    "keyDates": [
@@ -20292,7 +21167,7 @@
      "final": false,
      "round": {
       "included": 2,
-      "label": "Round 4 \u00b7 change order",
+      "label": "Round 4 · change order",
       "round": 4,
       "state": "over"
      },
@@ -20615,7 +21490,7 @@
    "business": "Wrangler Productions",
    "change": null,
    "date": "2026-11-02",
-   "docTitle": "Harbor Coffee Launch \u00b7 Harbor Coffee \u00b7 Nov 2",
+   "docTitle": "Harbor Coffee Launch · Harbor Coffee · Nov 2",
    "me": {
     "call": "07:00",
     "kind": "client",
@@ -20657,7 +21532,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -20677,7 +21552,7 @@
      },
      {
       "attrs": {
-       "line": "Partly cloudy \u00b7 64\u00b0/47\u00b0 \u00b7 10% rain \u00b7 wind 7 mph",
+       "line": "Partly cloudy · 64°/47° · 10% rain · wind 7 mph",
        "typed": false
       },
       "type": "weather"
@@ -20770,14 +21645,14 @@
          "id": "kw0yyl60",
          "name": "Maya Brooks",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Main contact"
+         "role": "Harbor Coffee · Main contact"
         },
         {
          "call": "07:00",
          "id": "k5yp55b6",
          "name": "Jordan Lee",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Contact"
+         "role": "Harbor Coffee · Contact"
         }
        ]
       },
@@ -20847,7 +21722,7 @@
    },
    "replyTo": "heston@wranglerproductions.com",
    "sentAt": 1793289600000,
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
+   "title": "Harbor Coffee Launch · Harbor Coffee",
    "updated": false,
    "updatedToday": false,
    "values": {
@@ -20904,7 +21779,7 @@
     "processingSince": null,
     "project": "26127 Harbor Coffee Launch",
     "status": "paid",
-    "title": "Deposit \u00b7 WS-00012",
+    "title": "Deposit · WS-00012",
     "token": "kitpaidtoken000000001",
     "totalCents": 300000,
     "voidedAt": null
@@ -20936,7 +21811,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Deposit (25%) \u00b7 26127 Harbor Coffee Launch",
+     "description": "Deposit (25%) · 26127 Harbor Coffee Launch",
      "id": "l0",
      "qty": 1,
      "unitCents": 300000
@@ -20950,7 +21825,7 @@
      "at": 1792684800000,
      "cents": 300000,
      "id": "pi_k1",
-     "method": "Visa \u2022\u2022\u2022\u2022 4242",
+     "method": "Visa •••• 4242",
      "status": "paid"
     }
    ],
@@ -20961,7 +21836,7 @@
    "subtotalCents": 300000,
    "taxPercent": 0,
    "testMode": true,
-   "title": "Deposit \u00b7 WS-00012",
+   "title": "Deposit · WS-00012",
    "token": "kitpaidtoken000000001",
    "totalCents": 300000,
    "voidedAt": null
@@ -20992,7 +21867,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Change order WS-00014 \u00b7 extra revision round",
+     "description": "Change order WS-00014 · extra revision round",
      "id": "l0",
      "qty": 1,
      "unitCents": 45000
@@ -21040,7 +21915,7 @@
    "lastFailure": null,
    "lines": [
     {
-     "description": "Extra shoot day \u00b7 Nov 14",
+     "description": "Extra shoot day · Nov 14",
      "id": "l0",
      "qty": 1,
      "unitCents": 120000
@@ -21054,7 +21929,7 @@
      "at": 1793116800000,
      "cents": 120000,
      "id": "pi_k3",
-     "method": "Bank \u2022\u2022\u2022\u2022 6789",
+     "method": "Bank •••• 6789",
      "status": "processing"
     }
    ],
@@ -21471,7 +22346,7 @@
    "devices": [
     {
      "sessionId": "kitsession0001authSessions",
-     "label": "Mac \u00b7 Chrome",
+     "label": "Mac · Chrome",
      "lastSeen": 1793900000000,
      "current": true
     }
@@ -21488,22 +22363,311 @@
     "items": [
      {
       "_id": "i1",
+      "parentId": null,
       "kind": "videos",
       "title": "Video",
       "coverId": null,
+      "cover": null,
       "assets": [
        {
         "_id": "a1",
-        "name": "Hero 60s.mp4",
+        "name": "Harbor Coffee Hero 60s.mp4",
         "size": 2100000000,
-        "media": "video"
+        "media": "video",
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "at": 1796978400000,
+        "seconds": 61,
+        "pixels": "3840 × 2160",
+        "version": null
+       },
+       {
+        "_id": "a3",
+        "name": "Harbor Coffee Vertical 30s.mov",
+        "size": 820000000,
+        "media": "video",
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "at": 1796935200000,
+        "seconds": 61,
+        "pixels": "3840 × 2160",
+        "version": 3
+       }
+      ]
+     },
+     {
+      "_id": "i2",
+      "parentId": null,
+      "kind": "folder",
+      "title": "Day 1 stills",
+      "coverId": "a22",
+      "cover": null,
+      "assets": [
+       {
+        "_id": "a20",
+        "name": "DSC06441.jpg",
+        "size": 1750000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "at": 1796568000000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a21",
+        "name": "DSC06444.jpg",
+        "size": 1881000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "at": 1796546400000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a22",
+        "name": "DSC06447.jpg",
+        "size": 2012000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "at": 1796524800000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a23",
+        "name": "DSC06450.jpg",
+        "size": 2143000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "at": 1796503200000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a24",
+        "name": "DSC06453.jpg",
+        "size": 2274000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "at": 1796481600000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a25",
+        "name": "DSC06456.jpg",
+        "size": 2405000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "at": 1796460000000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a26",
+        "name": "DSC06459.jpg",
+        "size": 2536000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "at": 1796438400000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a27",
+        "name": "DSC06462.jpg",
+        "size": 2667000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "at": 1796416800000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a28",
+        "name": "DSC06465.jpg",
+        "size": 2798000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "at": 1796395200000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a29",
+        "name": "DSC06468.jpg",
+        "size": 2929000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "at": 1796373600000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a30",
+        "name": "DSC06471.jpg",
+        "size": 3060000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+        "at": 1796352000000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a31",
+        "name": "DSC06474.jpg",
+        "size": 3191000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+        "at": 1796330400000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a32",
+        "name": "DSC06477.jpg",
+        "size": 3322000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "at": 1796308800000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a33",
+        "name": "DSC06480.jpg",
+        "size": 3453000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+        "at": 1796287200000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       }
+      ]
+     },
+     {
+      "_id": "i5",
+      "parentId": "i2",
+      "kind": "folder",
+      "title": "Selects",
+      "coverId": null,
+      "cover": null,
+      "assets": [
+       {
+        "_id": "a50",
+        "name": "DSC06502 edit.jpg",
+        "size": 6400000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+        "at": 1795920000000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a51",
+        "name": "DSC06509 edit.jpg",
+        "size": 6100000,
+        "media": "photo",
+        "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+        "at": 1795898400000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       }
+      ]
+     },
+     {
+      "_id": "i3",
+      "parentId": null,
+      "kind": "folder",
+      "title": "Logos",
+      "coverId": null,
+      "cover": null,
+      "assets": [
+       {
+        "_id": "a40",
+        "name": "Harbor Coffee Mark.svg",
+        "size": 24000,
+        "media": "photo",
+        "thumb": null,
+        "at": 1796136000000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a41",
+        "name": "Harbor Coffee Brand Guide.pdf",
+        "size": 5200000,
+        "media": "file",
+        "thumb": null,
+        "at": 1796114400000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       }
+      ]
+     },
+     {
+      "_id": "i4",
+      "parentId": null,
+      "kind": "folder",
+      "title": "Audio",
+      "coverId": null,
+      "cover": null,
+      "assets": [
+       {
+        "_id": "a42",
+        "name": "Hero 60s Mix.wav",
+        "size": 48000000,
+        "media": "audio",
+        "thumb": null,
+        "at": 1796092800000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
+       },
+       {
+        "_id": "a43",
+        "name": "Voiceover Alt.mp3",
+        "size": 3100000,
+        "media": "audio",
+        "thumb": null,
+        "at": 1796071200000,
+        "seconds": null,
+        "pixels": null,
+        "version": null
        }
       ]
      }
     ],
     "offer": null,
     "answered": null,
-    "links": []
+    "links": [],
+    "page": {
+     "title": "Harbor Coffee Launch",
+     "description": "Everything from the spring launch: the hero film, its cutdowns, and the stills from both shoot days.",
+     "cover": "https://media.example/kit-premiere/thumbnail.jpg",
+     "coverFile": null,
+     "logo": null,
+     "layout": "fit",
+     "display": "grid",
+     "size": "m",
+     "by": "Wrangler Productions"
+    }
    }
   ],
   "work.forClient": [
@@ -21517,7 +22681,340 @@
     "doneAt": null
    }
   ],
-  "subscriptions.mine": []
+  "subscriptions.mine": [],
+  "delivery.shared": {
+   "state": "open",
+   "by": "Wrangler Productions",
+   "business": "Wrangler Productions",
+   "keptUntil": "2028-11-12",
+   "downloads": true,
+   "items": [
+    {
+     "_id": "i1",
+     "parentId": null,
+     "kind": "videos",
+     "title": "Video",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a1",
+       "name": "Harbor Coffee Hero 60s.mp4",
+       "size": 2100000000,
+       "media": "video",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796978400000,
+       "seconds": 61,
+       "pixels": "3840 × 2160",
+       "version": null
+      },
+      {
+       "_id": "a3",
+       "name": "Harbor Coffee Vertical 30s.mov",
+       "size": 820000000,
+       "media": "video",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796935200000,
+       "seconds": 61,
+       "pixels": "3840 × 2160",
+       "version": 3
+      }
+     ]
+    },
+    {
+     "_id": "i2",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Day 1 stills",
+     "coverId": "a22",
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a20",
+       "name": "DSC06441.jpg",
+       "size": 1750000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796568000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a21",
+       "name": "DSC06444.jpg",
+       "size": 1881000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796546400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a22",
+       "name": "DSC06447.jpg",
+       "size": 2012000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796524800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a23",
+       "name": "DSC06450.jpg",
+       "size": 2143000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796503200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a24",
+       "name": "DSC06453.jpg",
+       "size": 2274000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1796481600000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a25",
+       "name": "DSC06456.jpg",
+       "size": 2405000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796460000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a26",
+       "name": "DSC06459.jpg",
+       "size": 2536000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796438400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a27",
+       "name": "DSC06462.jpg",
+       "size": 2667000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796416800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a28",
+       "name": "DSC06465.jpg",
+       "size": 2798000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796395200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a29",
+       "name": "DSC06468.jpg",
+       "size": 2929000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1796373600000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a30",
+       "name": "DSC06471.jpg",
+       "size": 3060000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-aerial/thumbnail.jpg",
+       "at": 1796352000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a31",
+       "name": "DSC06474.jpg",
+       "size": 3191000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-bts/thumbnail.jpg",
+       "at": 1796330400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a32",
+       "name": "DSC06477.jpg",
+       "size": 3322000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1796308800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a33",
+       "name": "DSC06480.jpg",
+       "size": 3453000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-premiere/thumbnail.jpg",
+       "at": 1796287200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i5",
+     "parentId": "i2",
+     "kind": "folder",
+     "title": "Selects",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a50",
+       "name": "DSC06502 edit.jpg",
+       "size": 6400000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-landscape/thumbnail.jpg",
+       "at": 1795920000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a51",
+       "name": "DSC06509 edit.jpg",
+       "size": 6100000,
+       "media": "photo",
+       "thumb": "https://media.example/kit-stadium/thumbnail.jpg",
+       "at": 1795898400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i3",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Logos",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a40",
+       "name": "Harbor Coffee Mark.svg",
+       "size": 24000,
+       "media": "photo",
+       "thumb": null,
+       "at": 1796136000000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a41",
+       "name": "Harbor Coffee Brand Guide.pdf",
+       "size": 5200000,
+       "media": "file",
+       "thumb": null,
+       "at": 1796114400000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    },
+    {
+     "_id": "i4",
+     "parentId": null,
+     "kind": "folder",
+     "title": "Audio",
+     "coverId": null,
+     "cover": null,
+     "assets": [
+      {
+       "_id": "a42",
+       "name": "Hero 60s Mix.wav",
+       "size": 48000000,
+       "media": "audio",
+       "thumb": null,
+       "at": 1796092800000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      },
+      {
+       "_id": "a43",
+       "name": "Voiceover Alt.mp3",
+       "size": 3100000,
+       "media": "audio",
+       "thumb": null,
+       "at": 1796071200000,
+       "seconds": null,
+       "pixels": null,
+       "version": null
+      }
+     ]
+    }
+   ],
+   "root": null,
+   "page": {
+    "title": "Harbor Coffee Launch",
+    "description": "Everything from the spring launch: the hero film, its cutdowns, and the stills from both shoot days.",
+    "cover": "https://media.example/kit-premiere/thumbnail.jpg",
+    "coverFile": null,
+    "logo": null,
+    "layout": "fit",
+    "display": "grid",
+    "size": "m",
+    "by": "Wrangler Productions"
+   },
+   "comments": true,
+   "details": true,
+   "watermark": null,
+   "proof": null
+  },
+  "deliveryLinks.comments": [
+   {
+    "_id": "dc1",
+    "side": "guest",
+    "name": "Maya Brooks",
+    "text": "Love this one. Could we get it a touch warmer?",
+    "at": 1796827200000
+   },
+   {
+    "_id": "dc2",
+    "side": "business",
+    "name": "Wrangler Productions",
+    "text": "Yes, a warmer version is coming tomorrow.",
+    "at": 1796913600000
+   }
+  ]
  },
  "guest": {
   "users.me": {
@@ -21556,7 +23053,7 @@
      "isNew": true,
      "place": "Chase Field loading dock, Phoenix",
      "state": "today",
-     "title": "Arizona \u00b7 4M LC",
+     "title": "Arizona · 4M LC",
      "token": "MxjT7AL4bavUJ8e08q1lpSRv",
      "updatedToday": true
     },
@@ -21567,7 +23064,7 @@
      "isNew": true,
      "place": "Harbor Coffee, 412 Main St.",
      "state": "upcoming",
-     "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
+     "title": "Harbor Coffee Launch · Harbor Coffee",
      "token": "LmSIHj15CjR2O_ZtslSkyQRh",
      "updatedToday": false
     },
@@ -21578,7 +23075,7 @@
      "isNew": false,
      "place": "",
      "state": "ended",
-     "title": "Arizona \u00b7 4M LC",
+     "title": "Arizona · 4M LC",
      "token": "46A9eDv3mjdrt-cSPGFyrsZ3",
      "updatedToday": false
     }
@@ -21594,7 +23091,7 @@
    },
    "date": "2026-10-29",
    "day": "Thu Oct 29",
-   "docTitle": "Arizona \u00b7 4M LC \u00b7 Oct 29",
+   "docTitle": "Arizona · 4M LC · Oct 29",
    "ended": false,
    "me": {
     "call": "10:00",
@@ -21637,7 +23134,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -21657,7 +23154,7 @@
      },
      {
       "attrs": {
-       "line": "Sunny \u00b7 91\u00b0/68\u00b0 \u00b7 0% rain \u00b7 wind 5 mph",
+       "line": "Sunny · 91°/68° · 0% rain · wind 5 mph",
        "typed": false
       },
       "type": "weather"
@@ -21796,7 +23293,7 @@
    },
    "replyTo": "heston@wranglerproductions.com",
    "sentAt": 1793289660000,
-   "title": "Arizona \u00b7 4M LC",
+   "title": "Arizona · 4M LC",
    "updated": true,
    "updatedToday": true,
    "values": {
@@ -21813,7 +23310,7 @@
    "change": null,
    "date": "2026-11-02",
    "day": "Mon Nov 2",
-   "docTitle": "Harbor Coffee Launch \u00b7 Harbor Coffee \u00b7 Nov 2",
+   "docTitle": "Harbor Coffee Launch · Harbor Coffee · Nov 2",
    "ended": false,
    "me": {
     "call": "09:30",
@@ -21856,7 +23353,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -21876,7 +23373,7 @@
      },
      {
       "attrs": {
-       "line": "Partly cloudy \u00b7 64\u00b0/47\u00b0 \u00b7 10% rain \u00b7 wind 7 mph",
+       "line": "Partly cloudy · 64°/47° · 10% rain · wind 7 mph",
        "typed": false
       },
       "type": "weather"
@@ -21969,14 +23466,14 @@
          "id": "kw0yyl60",
          "name": "Maya Brooks",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Main contact"
+         "role": "Harbor Coffee · Main contact"
         },
         {
          "call": "07:00",
          "id": "k5yp55b6",
          "name": "Jordan Lee",
          "phone": "",
-         "role": "Harbor Coffee \u00b7 Contact"
+         "role": "Harbor Coffee · Contact"
         }
        ]
       },
@@ -22042,7 +23539,7 @@
    },
    "replyTo": "heston@wranglerproductions.com",
    "sentAt": 1793289600000,
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee",
+   "title": "Harbor Coffee Launch · Harbor Coffee",
    "updated": false,
    "updatedToday": false,
    "values": {
@@ -22059,7 +23556,7 @@
    },
    "date": "2026-10-24",
    "ended": true,
-   "title": "Arizona \u00b7 4M LC"
+   "title": "Arizona · 4M LC"
   },
   "guests.intro#MxjT7AL4bavUJ8e08q1lpSRv": {
    "business": {
@@ -22069,10 +23566,10 @@
    },
    "date": "2026-10-29",
    "dayLong": "Thursday, Oct 29",
-   "email": "r\u2022\u2022\u2022@talent.example",
+   "email": "r•••@talent.example",
    "name": "Riley Quinn",
    "state": "active",
-   "title": "Arizona \u00b7 4M LC"
+   "title": "Arizona · 4M LC"
   },
   "guests.intro#LmSIHj15CjR2O_ZtslSkyQRh": {
    "business": {
@@ -22082,10 +23579,10 @@
    },
    "date": "2026-11-02",
    "dayLong": "Monday, Nov 2",
-   "email": "r\u2022\u2022\u2022@talent.example",
+   "email": "r•••@talent.example",
    "name": "Riley Quinn",
    "state": "active",
-   "title": "Harbor Coffee Launch \u00b7 Harbor Coffee"
+   "title": "Harbor Coffee Launch · Harbor Coffee"
   },
   "guests.intro#46A9eDv3mjdrt-cSPGFyrsZ3": {
    "business": {
@@ -22095,7 +23592,7 @@
    },
    "date": "2026-10-24",
    "state": "ended",
-   "title": "Arizona \u00b7 4M LC"
+   "title": "Arizona · 4M LC"
   }
  },
  "empty": {
@@ -23331,7 +24828,7 @@
      "role": "Shooter",
      "sentAt": 1793820803766,
      "start": "2026-11-06",
-     "title": "Shoot brief \u00b7 26127 Launch"
+     "title": "Shoot brief · 26127 Launch"
     }
    ]
   },
@@ -23435,11 +24932,11 @@
      "declinedAt": null,
      "hours": [
       {
-       "label": "Assembly \u00b7 Nov 10\u201311",
+       "label": "Assembly · Nov 10–11",
        "qty": 10
       },
       {
-       "label": "Fine cut \u00b7 Nov 12\u201313",
+       "label": "Fine cut · Nov 12–13",
        "qty": 8
       }
      ],
@@ -23473,11 +24970,11 @@
      "declinedAt": null,
      "hours": [
       {
-       "label": "Shooting day \u00b7 Nov 6",
+       "label": "Shooting day · Nov 6",
        "qty": 1
       },
       {
-       "label": "Shooting day \u00b7 Nov 7",
+       "label": "Shooting day · Nov 7",
        "qty": 1
       }
      ],
@@ -23511,7 +25008,7 @@
      "end": "2026-11-07",
      "expectedCents": 170000,
      "hours": null,
-     "label": "26127 Launch \u00b7 Shooter",
+     "label": "26127 Launch · Shooter",
      "rate": {
       "cents": 85000,
       "unit": "day"
@@ -23523,7 +25020,7 @@
      "end": "2026-11-14",
      "expectedCents": 117000,
      "hours": 18,
-     "label": "26127 Launch \u00b7 Editor",
+     "label": "26127 Launch · Editor",
      "rate": {
       "cents": 6500,
       "unit": "hour"
@@ -23548,11 +25045,11 @@
    "declinedAt": null,
    "hours": [
     {
-     "label": "Shooting day \u00b7 Nov 6",
+     "label": "Shooting day · Nov 6",
      "qty": 1
     },
     {
-     "label": "Shooting day \u00b7 Nov 7",
+     "label": "Shooting day · Nov 7",
      "qty": 1
     }
    ],
@@ -23589,11 +25086,11 @@
    "declinedAt": null,
    "hours": [
     {
-     "label": "Assembly \u00b7 Nov 10\u201311",
+     "label": "Assembly · Nov 10–11",
      "qty": 10
     },
     {
-     "label": "Fine cut \u00b7 Nov 12\u201313",
+     "label": "Fine cut · Nov 12–13",
      "qty": 8
     }
    ],
@@ -23670,7 +25167,7 @@
    "owner": "Wrangler Productions",
    "payMethod": {
     "method": "ACH",
-    "note": "Bank of Example \u00b7 account ending 0000"
+    "note": "Bank of Example · account ending 0000"
    },
    "phone": "405-555-0142",
    "portfolio": "ellisfilms.com",
@@ -23794,7 +25291,7 @@
    "businessId": "0000000000000000010000businesses",
    "change": null,
    "date": "2026-11-06",
-   "docTitle": "Launch \u00b7 Harbor Coffee \u00b7 Nov 6",
+   "docTitle": "Launch · Harbor Coffee · Nov 6",
    "me": {
     "call": "07:30",
     "kind": "crew",
@@ -23836,7 +25333,7 @@
       },
       "content": [
        {
-        "text": "{shoot.client} \u00b7 {shoot.project} \u00b7 {shoot.date}",
+        "text": "{shoot.client} · {shoot.project} · {shoot.date}",
         "type": "text"
        }
       ],
@@ -23992,7 +25489,7 @@
    },
    "replyTo": "heston@wranglerproductions.com",
    "sentAt": 1793812817073,
-   "title": "Launch \u00b7 Harbor Coffee",
+   "title": "Launch · Harbor Coffee",
    "updated": false,
    "updatedToday": false,
    "values": {
@@ -24215,7 +25712,7 @@
    "devices": [
     {
      "sessionId": "kitsession0001authSessions",
-     "label": "Mac \u00b7 Chrome",
+     "label": "Mac · Chrome",
      "lastSeen": 1793900000000,
      "current": true
     }

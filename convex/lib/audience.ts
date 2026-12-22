@@ -6,6 +6,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { inside } from "./dropboxRepath";
+import { dropAssets } from "./deliveryDrop";
 
 type HasClient = { clientId?: Id<"clients"> } | null | undefined;
 export const sameAudience = (a: HasClient, b: HasClient): boolean => !!a?.clientId && !!b?.clientId && a.clientId === b.clientId;
@@ -44,6 +45,7 @@ export async function fileStillThere(ctx: QueryCtx | MutationCtx, project: { _id
  *  there) are taken off those projects, unless that project is now the same client's. Returns how many. */
 export async function takeBackFromOthers(ctx: MutationCtx, p: Doc<"projects">, newClientId: Id<"clients"> | undefined): Promise<number> {
   let gone = 0;
+  const off = new Map<Id<"businesses"> | undefined, Doc<"deliveryAssets">[]>();
   const mine = { clientId: newClientId };
   const theirs = async (projectId: Id<"projects">) => projectId !== p._id && !sameAudience(await ctx.db.get(projectId), mine);
   for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) {
@@ -57,9 +59,10 @@ export async function takeBackFromOthers(ctx: MutationCtx, p: Doc<"projects">, n
       if (!d || !(await theirs(d.projectId))) continue;
       const it = await ctx.db.get(a.itemId);
       if (it?.coverId === a._id) await ctx.db.patch(it._id, { coverId: undefined });
-      await ctx.db.delete(a._id);
+      off.set(d.businessId, [...(off.get(d.businessId) ?? []), a]);
       gone++;
     }
   }
+  for (const [biz, xs] of off) await dropAssets(ctx, biz, xs);
   return gone;
 }

@@ -30,6 +30,7 @@ import * as work from "../work";
 import * as creative from "../creative";
 import * as canvas from "../canvas";
 import * as delivery from "../delivery";
+import * as deliveryLinks from "../deliveryLinks";
 import * as invoices from "../invoices";
 import * as pastInvoices from "../pastInvoices";
 import * as invoiceReminders from "../invoiceReminders";
@@ -131,6 +132,15 @@ const sharedBoard = async (ctx: QueryCtx, a: Args) => {
   if (!c) return null;
   const people = await ctx.db.query("canvasPeople").withIndex("by_canvas", (q) => q.eq("canvasId", c._id as never)).first();
   return people || c.link?.on ? "This board is shared: what's saved on it shows to the people it's shared with at once." : null;
+};
+/** Dec 22 (review M3): a published delivery is what the client and everyone with a link are looking at, so arranging it or
+ *  changing its look shows to them at once. A draft nobody can open is changed straight away. */
+const onDeliveryPage = async (ctx: QueryCtx, a: Args) => {
+  const files = [...(Array.isArray(a.assetIds) ? a.assetIds.slice(0, 500) : []), ...(a.assetId ? [a.assetId] : [])];
+  const seen = await Promise.all([...files.map((id) => get(ctx, "deliveryAssets", id)), ...[a.itemId, a.to].filter(Boolean).map((id) => get(ctx, "deliveryItems", id))]);
+  for (const id of new Set([a.deliveryId, ...seen.map((x) => x?.deliveryId)].filter(Boolean)))
+    if ((await get(ctx, "deliveries", id))?.state === "published") return "This delivery is published: the client, and anyone with a link to it, see the change at once.";
+  return null;
 };
 /** Review M4 (built as the build suggests, Heston to confirm): a task the client or a vendor sees is a message to them. */
 /** A creative doc's name as Heston knows it: its build's title and kind. */
@@ -401,7 +411,7 @@ export const ACTIONS: Record<string, Entry> = {
     },
   }),
   "projects.removeDeliveryFile": del("projects", projects.removeDeliveryFile, "Take a file off a project's delivery"),
-  "library.deleteProject": del("projects", library.deleteProject, "Delete a project with its videos and every version from Review", "Its videos and versions leave Review for good. Files in Dropbox stay."),
+  "library.deleteProject": del("projects", library.deleteProject, "Delete a project with its videos and every version from Review", "Its videos and versions leave Review for good, and its delivery with the links to it. Files in Dropbox stay; files uploaded to the delivery and kept only in the portal go."),
 
   // ---- production ----
   "production.overview": r("production", production.overview, "The Production page: each stage's live line and today's tiles"),
@@ -590,12 +600,13 @@ export const ACTIONS: Record<string, Entry> = {
 
   // ---- delivery ----
   "delivery.list": r("delivery", delivery.list, "Deliveries"),
-  "delivery.get": r("delivery", delivery.get, "One delivery: folders, albums, files, links"),
+  "delivery.get": r("delivery", delivery.get, "One delivery: folders, files, how its page looks"),
+  "delivery.cuts": r("delivery", delivery.cuts, "Which cuts of these videos are in Delivery (check before deleting a version or a video)"),
   "delivery.ensure": c("delivery", delivery.ensure, "Start a project's delivery"),
-  "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a video folder or photo album"),
-  "delivery.editItem": c("delivery", delivery.editItem, "Edit a folder or album"),
-  "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder or album (not published yet)"),
-  "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details"),
+  "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
+  "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder", { outside: onDeliveryPage }),
+  "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder (not published yet)"),
+  "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details, or its place in the folder", { outside: async (ctx, a) => (a.before === undefined ? null : await onDeliveryPage(ctx, a)) }),
   "delivery.publish": ask("delivery", delivery.publish, "Publish a delivery's changes", "The project's people see the new delivery; with tell: true they're emailed too.", {
     shows: async (ctx, a) => {
       const d = await get(ctx, "deliveries", a.deliveryId);
@@ -606,8 +617,13 @@ export const ACTIONS: Record<string, Entry> = {
       return [{ label: "What's in it", value: items.map((i) => `${String(i.title ?? "A folder")}${i.published ? "" : " (new)"}: ${assets.filter((x) => x.itemId === i._id).map((x) => String((x as Record<string, unknown>).name ?? (x as Record<string, unknown>).title ?? "a file")).join(", ") || "no files"}`).join("\n") || "Nothing yet" }];
     },
   }),
-  "delivery.removeItem": del("delivery", delivery.removeItem, "Delete a folder or album from a delivery", "It leaves the delivery. Files in Dropbox stay."),
+  "delivery.removeItem": del("delivery", delivery.removeItem, "Delete a folder and everything in it from a delivery", "It leaves the delivery and links to it stop working. Files in Dropbox stay."),
   "delivery.removeAsset": del("delivery", delivery.removeAsset, "Delete a file from a delivery", "It leaves the delivery. The file in Dropbox stays."),
+  "delivery.moveAssets": c("delivery", delivery.moveAssets, "Move files to another folder of the same delivery (out of the delivery, with to: null, is an ask)", { askWhen: (a) => (a.to ? null : "The files leave the delivery at once, also for people with a link to it."), outside: onDeliveryPage }),
+  "delivery.setLook": c("delivery", delivery.setLook, "How a delivery's page looks: name, words, cover, layout", { outside: onDeliveryPage }),
+  "deliveryLinks.list": { ...r("delivery", deliveryLinks.list, "The business's own links to a delivery, with their settings (the addresses stay on the site)"), hide: ["token"] },
+  "deliveryLinks.allComments": r("delivery", deliveryLinks.allComments, "Comments people left on a delivery's files"),
+  "deliveryLinks.create": ask("delivery", deliveryLinks.create, "Make a link to a delivery or one folder", "Anyone with the link can see and download what's published there. The owner copies it from the page.", { hide: ["token"] }),
 
   // ---- money (Phase 8c, D209: Claude prepares; paying, charging and refunding are Heston's own buttons on the site) ----
   "invoices.list": r("money", invoices.list, "Invoices"),
