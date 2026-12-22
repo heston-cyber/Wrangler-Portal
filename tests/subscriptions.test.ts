@@ -1,4 +1,5 @@
 // Phase 2b (Oct 30): plans and subscriptions on each business's own connected Stripe account. Stripe is a stand-in.
+import type { Id } from "../convex/_generated/dataModel";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import { fakeStripe, world } from "./payHarness";
@@ -270,6 +271,20 @@ describe("failed charges and D64", () => {
     // Run again: nothing new.
     await w.t.action(anyApi.subscriptions.onFailed, { invoiceId: inv, failureKey: "pi_9:ch_9", failureAt: Date.now(), message: "Your card was declined." });
     expect(await w.t.run(async (ctx) => (await ctx.db.query("emailLog").collect()).filter((r) => r.key.startsWith("subfailed")).length)).toBe(2);
+  });
+
+  test("MT4: while the business is paused the last try never cancels: the client couldn't change their card, and nobody is emailed", async () => {
+    vi.useFakeTimers();
+    const w = await world();
+    const { id } = await running(w);
+    await w.heston.mutation(api.subscriptions.setFailRule, { rule: "cancel" });
+    const inv = await failedInvoice(w, id);
+    await w.t.run(async (ctx) => { await ctx.db.insert("businessPauses", { businessId: (await ctx.db.get(id as Id<"subscriptions">))!.businessId!, at: 1, by: "a@b.example", reason: "Not paid" }); });
+    const calls = fakeStripe({ sub: { portal: id, status: "past_due" }, subInvoice: { next_payment_attempt: null } });
+    await w.t.action(anyApi.subscriptions.onFailed, { invoiceId: inv, failureKey: "pi_9:ch_9", failureAt: Date.now(), message: "Your card was declined." });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(id as Id<"subscriptions">))!.status)).not.toBe("canceled");
   });
 
   test("after the last try: the business's choice, overridden per client (cancel), and only then", async () => {

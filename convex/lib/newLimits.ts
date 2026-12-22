@@ -2,39 +2,54 @@
 // video and 3 hours of transcripts. One click on the admin page lifts all three (platform.ts trust). Only a business made
 // since MT4 has them (`newLimits` on its record, set when it's made); the ones from before keep what they had. MT5's plan
 // limits replace these.
+import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 type Ctx = QueryCtx | MutationCtx;
 export const EMAILS_A_DAY = 50, VIDEO_BYTES = 20e9, TRANSCRIPT_SECONDS = 3 * 3600;
+/** Ceilings nobody working normally meets (security review, M5): codes, signed copies and receipts of one new business in a
+ *  day; every email of every new business in a day (so many small ones can't use up the site's own); uploads at once. */
+export const ALWAYS_A_DAY = 200, ALL_NEW_A_DAY = 1000, UPLOADS_AT_ONCE = 10;
 /** The kinds that always go out (lib/email.ts tags): codes, the signed copy, receipts. */
-export const ALWAYS_SENT: ReadonlySet<string> = new Set(["guest-code", "ws-code", "ws-copy", "ws-copy-owner", "receipt"]);
+export const ALWAYS_SENT: ReadonlySet<string> = new Set(["guest-code", "call_code", "ws-code", "ws-copy", "ws-copy-owner", "receipt"]);
 /** Emails about a person's own login, or from the portal to a business's owner about deleting it. They go out whatever the
  *  business this ran in is: paused or at its limit. */
-export const PORTALS_OWN: ReadonlySet<string> = new Set(["code", "reset", "password_changed", "email_changed", "new_device", "account_deleted", "deletion_scheduled", "deletion_reminder"]);
+export const PORTALS_OWN: ReadonlySet<string> = new Set(["code", "reset", "password_changed", "email_changed", "new_device", "account_deleted", "deletion_scheduled", "deletion_reminder", "mac_download"]);
 export const OVER_EMAILS = `You've sent today's ${EMAILS_A_DAY} emails, the limit for a new business. This one wasn't sent. Try again tomorrow, or ask WranglerPortal support to lift the limit.`;
+export const OVER_ALWAYS = "This business has sent all the email a new business can in one day, so this one wasn't sent. Try again tomorrow.";
 export const OVER_VIDEO = "Your videos have reached 20 GB, the limit for a new business. Delete some, or ask WranglerPortal support to lift the limit.";
 export const OVER_TRANSCRIPTS = "This business has used its 3 hours of transcripts, the limit for a new business. Ask WranglerPortal support to lift it.";
 
 export const onNewLimits = async (ctx: Ctx, businessId: Id<"businesses">) => !!(await ctx.db.get(businessId))?.newLimits;
+const today = (now = Date.now()) => `d${Math.floor(now / 86_400_000)}`;
+export const alwaysKey = (businessId: Id<"businesses">) => `newMust:${businessId}:${today()}`, allNewKey = () => `newMail:all:${today()}`;
 /** Today's count of a business's emails (a UTC day, like the other daily limits). */
 export const emailKey = (businessId: Id<"businesses">, now = Date.now()) => `newMail:${businessId}:d${Math.floor(now / 86_400_000)}`;
 
-/** What a business on the limits has used. */
-export async function usedOf(ctx: Ctx, businessId: Id<"businesses">, except?: Id<"versions">) {
-  const vs = await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect();
-  let bytes = 0, seconds = 0;
-  for (const x of vs) bytes += x.storageBytes ?? x.fileSize ?? 0;
-  for (const t of await ctx.db.query("transcripts").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect())
-    if (t.status !== "failed" && t.versionId !== except) seconds += vs.find((x) => x._id === t.versionId)?.lengthSeconds ?? 0;
-  const mail = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", emailKey(businessId))).unique();
-  return { emails: mail?.count ?? 0, bytes, seconds };
+/** What a business on the limits has used. Transcripts are a running total of what was sent to be transcribed (security
+ *  review, M5): doing one again counts again, and deleting a video gives nothing back. */
+export async function usedOf(ctx: Ctx, businessId: Id<"businesses">) {
+  let bytes = 0;
+  for (const x of await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect())
+    if (x.error !== OVER_VIDEO) bytes += x.storageBytes ?? x.fileSize ?? 0; // (one taken out again for its size isn't there)
+  return { emails: await countOf(ctx, emailKey(businessId)), bytes, seconds: (await ctx.db.get(businessId))?.sentSeconds ?? 0 };
 }
-/** Is there room for a video of this size? */
-export const roomFor = async (ctx: Ctx, businessId: Id<"businesses"> | null | undefined, size: number) =>
-  !businessId || !(await onNewLimits(ctx, businessId)) || (await usedOf(ctx, businessId)).bytes + size <= VIDEO_BYTES;
-/** Are there transcript hours left for this version? Its own earlier try doesn't count against it. */
-export async function hoursFor(ctx: Ctx, businessId: Id<"businesses"> | null | undefined, version: { _id: Id<"versions">; lengthSeconds?: number }) {
-  if (!businessId || !(await onNewLimits(ctx, businessId))) return true;
-  return (await usedOf(ctx, businessId, version._id)).seconds + (version.lengthSeconds ?? 0) <= TRANSCRIPT_SECONDS;
+export const countOf = async (ctx: Ctx, key: string) => (await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", key)).unique())?.count ?? 0;
+
+/** Why a video of this size can't come in, or null. Asked again in the same step that makes the version (library.ts
+ *  insertVersion), so uploads started together can't all pass; and once it's in, by its real size (uploads.ts poll). */
+export async function noRoomFor(ctx: Ctx, businessId: Id<"businesses"> | null | undefined, size: number | undefined): Promise<string | null> {
+  if (!businessId || !(await onNewLimits(ctx, businessId))) return null;
+  if (!size || size < 0) return "This file's size couldn't be read. Try again.";
+  if ((await usedOf(ctx, businessId)).bytes + size > VIDEO_BYTES) return OVER_VIDEO;
+  const going = (await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect()).filter((x) => x.status === "uploading" && x.createdAt > Date.now() - 86_400_000).length;
+  return going >= UPLOADS_AT_ONCE ? "Let the uploads that are going finish first." : null;
 }
+/** Can a business on the limits still send this email? Asked before a save whose whole point is its email (an invite, an
+ *  offer, a reminder), so nobody is shown as invited when nothing went out. */
+export async function refuseOverEmails(ctx: Ctx, businessId: Id<"businesses"> | null | undefined) {
+  if ((await emailsLeft(ctx, businessId)) <= 0) throw new ConvexError(OVER_EMAILS);
+}
+export const emailsLeft = async (ctx: Ctx, businessId: Id<"businesses"> | null | undefined) =>
+  businessId && (await onNewLimits(ctx, businessId)) ? EMAILS_A_DAY - (await countOf(ctx, emailKey(businessId))) : Infinity;

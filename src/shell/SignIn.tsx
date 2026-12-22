@@ -94,6 +94,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
         const l = await convex.mutation(api.security.signInLocked, { email: mail }).catch(() => null); // counts this failed try (5e review)
         if (l?.locked) { setLocked(l.minutes); return; }
       }
+      if (flow === "reset" && /lot of codes/i.test((err as Error).message || "")) setFlow("resetCode"); // MT4: the newest one we sent still works; this is where it goes
       setError(explain((err as Error).message || "", flow, known));
     } finally {
       setBusy(false);

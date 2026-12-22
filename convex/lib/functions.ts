@@ -55,7 +55,14 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   scope.clientOf = new Set(places.filter((m) => m.role === "client").map((m) => m.businessId as string));
   // MT4: the business they're in is paused: they reach nothing of it (lib/access.ts tells them why). Their other businesses
   // are a switch away, and another business's private link still opens (`visit`).
-  if (await pauseOf(ctx, place.businessId)) { scope.paused = true; scope.none = true; return scope; }
+  // A vendor's call may still name another business they work for (the apps' "Working for"): those are all it can reach, and
+  // it does nothing for any until it names one (vendorPortal.ts; `stampFor`).
+  if (await pauseOf(ctx, place.businessId)) {
+    scope.paused = true;
+    if (place.role === "vendor") for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) scope.members.add(m.businessId);
+    scope.none = !scope.members.size;
+    return scope;
+  }
   if (place.role === "owner") { scope.owner = place.businessId; scope.isOwner = true; return scope; }
   if (place.role === "team") { scope.owner = place.businessId; scope.isTeam = true; return scope; } // Phase 5e: what they may do there is each function's own check
   scope.client = place.role === "client";
@@ -71,6 +78,7 @@ export function stampFor(scope: Scope): Id<"businesses"> | null {
   if (scope.none) return null;
   if (scope.isOwner || scope.isTeam) return scope.owner;
   if (scope.only) return scope.only;
+  if (scope.paused) return null; // MT4: their own is paused, and they named no other
   if (scope.pin) return scope.pin;
   if (scope.members.size === 1) return [...scope.members][0] as Id<"businesses">;
   return null;
@@ -83,7 +91,7 @@ export function stampFor(scope: Scope): Id<"businesses"> | null {
 function jobBusiness(scope: Scope): Id<"businesses"> | typeof NO_BIZ {
   const b = stampFor(scope);
   if (b) return b;
-  if (!scope.members.size && !scope.pin) return NO_BIZ;
+  if (scope.paused || (!scope.members.size && !scope.pin)) return NO_BIZ;
   throw new Error("Which business this belongs to isn't clear.");
 }
 

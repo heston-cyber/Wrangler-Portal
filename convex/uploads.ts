@@ -29,12 +29,13 @@ export const startUpload = action({
     const who: { name: string } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
     const { lib, key } = bunnyEnv();
     const title = a.fileName.slice(0, 200);
-    if (!(await ctx.runQuery(internal.limits.room, { videoId: a.videoId, size: Math.max(0, a.fileSize ?? 0) }))) throw new ConvexError(OVER_VIDEO); // MT4-D5
+    const no: string | null = await ctx.runQuery(internal.limits.room, { videoId: a.videoId, size: a.fileSize }); // MT4-D5
+    if (no) throw new ConvexError(no);
     const created = (await bunnyCall(`/library/${lib}/videos`, { method: "POST", body: JSON.stringify({ title }) })) as { guid?: string };
     if (!created.guid) throw new ConvexError("Bunny didn't create the video.");
     const { versionId, number }: { versionId: Id<"versions">; number: number } = await ctx.runMutation(internal.library.insertVersion, {
       videoId: a.videoId, bunnyGuid: created.guid, fileName: a.fileName, fileSize: a.fileSize, uploaderName: who.name,
-    });
+    }).catch(async (e) => { await bunnyCall(`/library/${lib}/videos/${created.guid}`, { method: "DELETE" }).catch(() => null); throw e; });
     const expire = Math.floor(Date.now() / 1000) + 24 * 3600;
     const signature = await sha256Hex(`${lib}${key}${expire}${created.guid}`);
     return { versionId, number, libraryId: lib, videoId: created.guid, expire, signature, endpoint: "https://video.bunnycdn.com/tusupload" };
@@ -124,6 +125,11 @@ export const poll = internalAction({
     }
     if (stages) patch.stages = stages;
     await ctx.runMutation(internal.library.patchVersion, { versionId, patch });
+    if (ready && !row.version.dropboxPath && (await ctx.runQuery(internal.limits.tooMuch, { versionId }))) { // MT4: the browser gave a smaller size than the file had
+      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: OVER_VIDEO } });
+      await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" }).catch(() => null);
+      return;
+    }
     // Came from the Dropbox drop folder: once Bunny has the file (anything past "created"), delete the share link.
     if (row.version.dropboxPath && b.status !== 0 && (ready || failed || count % 3 === 1)) {
       await ctx.scheduler.runAfter(0, internal.dropbox.revokeForVersion, { versionId });

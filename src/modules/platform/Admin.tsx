@@ -98,6 +98,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
                 </span></span>
               : <span className="pa-meta">{[r.owner, r.yours ? `since ${month(r.since)}` : `joined ${day(r.since)}`, plural(r.clients, "client"), plural(r.vendors, "vendor"), r.team ? plural(r.team, "team member") : null, r.lastActive ? `last in ${day(r.lastActive)}` : null].filter(Boolean).join(" · ")}
                 {r.paused && <span>{`Paused ${day(r.paused.at)}: ${r.paused.reason}${r.paused.hard ? " Everyone is shut out." : " Clients and vendors can still get their signed papers and receipts."}`}</span>}
+                {r.deleting && <span>{r.paused ? "Its owner asked to delete it. That waits while it's paused; turned back on, they get another 7 days." : `Its owner asked to delete it. It goes on ${day(r.deleting)}.`}</span>}
                 {r.limits && <span>{used?.[r._id] ? limitsLine(used[r._id]!) : "Starting limits"}</span>}
                 {!r.yours && <span className="pa-acts">
                   {r.paused ? <>

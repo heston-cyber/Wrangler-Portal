@@ -1,7 +1,7 @@
 import { sidesOf } from "./lib/roles";
 import { placesOf } from "./lib/place";
 import { acceptBusinessInvite, inviteFor } from "./lib/invites";
-import { convexAuth, createAccount } from "@convex-dev/auth/server";
+import { convexAuth, createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
@@ -43,8 +43,6 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
       // anyone else WranglerPortal's (Phase 7, decision 4; MT1: no business is the default one).
       const own: MailBrand | null = await (ctx as ActionCtx | undefined)?.runQuery(internal.platform.codeBrand, { email }).catch(() => null) ?? null; // reviews (L7): unknown → the neutral name
       const b = own ?? platformBrand(null);
-      // MT4 step 2: at most 5 codes an hour to one address (signup.ts); the check before this one keeps the last code working.
-      if (!(await (ctx as ActionCtx | undefined)?.runMutation(internal.signup.codeSent, { email: email.trim().toLowerCase() }) ?? true)) throw new ConvexError(TOO_MANY_CODES);
       const m = kind === "verify" ? signInCodeMail(b, { code: token, minutes: CODE_MINUTES }) : resetMail(b, { code: token, minutes: CODE_MINUTES });
       await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html, business: null }); // D151: replies reach the portal's support
     },
@@ -74,11 +72,20 @@ const WranglerPassword = ConvexCredentials({
   ...library,
   authorize: async (params, ctx) => {
     if (tooLong(params.password) || tooLong(params.newPassword)) throw new ConvexError(TOO_LONG);
-    if (params.flow === "reset" || params.flow === "signUp" || params.flow === "signIn") {
-      const ok = await (ctx as unknown as ActionCtx).runQuery(internal.signup.mayCode, { email: String(params.email ?? "").trim().toLowerCase(), signingIn: params.flow === "signIn" });
-      if (!ok) throw new ConvexError(TOO_MANY_CODES);
+    // MT4 step 2: at most 5 codes an hour to one address (signup.ts takeCode). This is the only door to a code: the library
+    // also sends one when a "…-verification" comes without its code, which no page of ours does.
+    if (/-verification$/.test(String(params.flow)) && typeof params.code !== "string") throw new Error("Could not verify code");
+    const email = String(params.email ?? "").trim().toLowerCase(), run = ctx as unknown as ActionCtx;
+    const take = async () => { if (!(await run.runMutation(internal.signup.takeCode, { email }))) throw new ConvexError(TOO_MANY_CODES); };
+    if (params.flow === "reset" || params.flow === "signUp") await take();
+    try {
+      // A sign-in that will be sent a code (its email isn't confirmed yet): the password first, so a wrong one says only that.
+      if (params.flow === "signIn" && typeof params.password === "string" && await run.runQuery(internal.signup.unconfirmed, { email })) {
+        await retrieveAccount(ctx as never, { provider: "password", account: { id: email, secret: params.password } });
+        await take();
+      }
+      return await library.authorize(params, ctx);
     }
-    try { return await library.authorize(params, ctx); }
     catch (e) {
       const no = params.flow === "signIn" ? saysNo(e) : null;
       if (!no) throw e;
@@ -113,7 +120,7 @@ const NewAccount = ConvexCredentials({
     const email = String(credentials.email ?? "").trim().toLowerCase(), password = String(credentials.password ?? "");
     if (password.length < 10) throw new ConvexError("Use at least 10 characters.");
     if (tooLong(password)) throw new ConvexError(TOO_LONG);
-    const r: { name: string } | { error: string } = await ctx.runMutation(internal.signup.redeem, { email, code: String(credentials.code ?? "").replace(/\D/g, "").slice(0, 6) });
+    const r: { name: string } | { error: string } = await ctx.runMutation(internal.signup.redeem, { email, code: String(credentials.code ?? "").replace(/\D/g, "").slice(0, 6), name: String(credentials.name ?? ""), ...(typeof credentials.terms === "string" ? { terms: credentials.terms } : {}) });
     if ("error" in r) throw new ConvexError(r.error);
     const { user } = await createAccount(ctx as never, { provider: "password", account: { id: email, secret: password }, profile: { email, name: r.name, emailVerified: true } as never });
     return { userId: user._id as Id<"users"> };
@@ -253,11 +260,16 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         await endSessions(ctx, guestRow._id);
         await ctx.db.delete(guestRow._id);
       }
+      const was = guestRow?._id;
       const userId = await ctx.db.insert("users", {
         email, role: admin ? "admin" : bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
         name: (typeof args.profile.name === "string" && args.profile.name && !reservedName(args.profile.name) ? args.profile.name : undefined) || [invite?.name, vendor?.name, team?.name].find((n) => n && !reservedName(n)) || undefined,
         emailVerificationTime: verified ? Date.now() : undefined, lastSignInAt: Date.now(),
       });
+      if (was) { // what was already tied to the guest login follows to this one, as above
+        for (const m of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", was)).collect()) await ctx.db.patch(m._id, { userId });
+        for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (i.userId === was) await ctx.db.patch(i._id, { userId });
+      }
       if (invite) await ctx.db.patch(invite._id, { acceptedAt: Date.now(), userId });
       // Step 6: a client belongs to each business that invited them; MT1: the platform admin to none.
       if (admin) { /* no business */ }

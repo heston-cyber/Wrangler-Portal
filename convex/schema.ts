@@ -929,8 +929,7 @@ export default defineSchema({
   // MT4 step 4: someone partway through Create account: the emailed code (its hash), waiting to be typed. No business or
   // login exists until it is. One row per email, gone when used or a day old.
   signupStarts: defineTable({
-    email: v.string(), name: v.string(), codeHash: v.string(), tries: v.number(), at: v.number(), expiresAt: v.number(),
-    terms: v.optional(v.object({ version: v.string(), at: v.number() })),
+    email: v.string(), codeHash: v.string(), tries: v.number(), at: v.number(), expiresAt: v.number(),
   }).index("by_email", ["email"]).index("by_at", ["at"]),
   // MT4 step 4: who may make a business: only the invited (no row), or anyone ("open"). The platform admin switches it.
   signupMode: defineTable({ key: v.literal("signup"), open: v.boolean(), at: v.number(), by: v.string() }).index("by_key", ["key"]),
@@ -964,6 +963,7 @@ export default defineSchema({
     name: v.string(),               // "Wrangler Productions"
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms its owner agreed to when they made it
+    sentSeconds: v.optional(v.number()), // MT4: how much a business on the starting limits has had transcribed, all told
     newLimits: v.optional(v.boolean()), // MT4-D5: on a new business's starting limits (lib/newLimits.ts) until the platform admin lifts them
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).

@@ -168,10 +168,10 @@ export const here = internalQuery({
   handler: async (ctx, { place, vendorOf }): Promise<Id<"businesses"> | typeof NOWHERE | null> => {
     const other = vendorOf && ctx.scope && !ctx.scope.client ? ctx.db.normalizeId("businesses", vendorOf) : null; // (members: only a vendor's or a client's place has any)
     const named = other && ctx.scope?.members.has(other) ? other : null;
-    if (ctx.scope?.paused) throw pausedError(); // MT4
+    if (ctx.scope?.paused && !named) throw pausedError(); // MT4
     if (place === undefined) return ctx.scope?.place ? named ?? stampFor(ctx.scope) : (await ctx.auth.getUserIdentity()) ? NOWHERE : null;
-    const biz = ctx.scope?.place === place ? stampFor(ctx.scope) : null;
+    const biz = ctx.scope?.place === place ? named ?? stampFor(ctx.scope) : null;
     if (!biz) throw new ConvexError(MOVED);
-    return named ?? biz;
+    return biz;
   },
 });

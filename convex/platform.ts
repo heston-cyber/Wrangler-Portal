@@ -21,10 +21,10 @@ import { deliverOnce } from "./invoiceReminders";
 import { SUPPORT } from "./lib/email";
 import { SITE } from "./lib/site";
 import { bump } from "./lib/rate";
+import { deletionAgain } from "./yourData";
 import { usedOf } from "./lib/newLimits";
 import { pauseOf } from "./lib/paused";
-import { SITE_DEFAULT } from "./lib/site";
-import { TERMS } from "./lib/terms";
+import { whyClosed } from "./lib/signupOpen";
 import { turnstileKeys } from "./lib/turnstile";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
@@ -40,7 +40,7 @@ export const me = query({
 });
 
 type Row = { _id: string; kind: "business" | "invite"; name: string; owner: string; email: string | null; since: number; status: "active" | "setting_up" | "invited" | "expired";
-  yours: boolean; paused: { at: number; reason: string; hard: boolean } | null; limits: boolean; clients: number; vendors: number; team: number; lastActive: number | null; expiresAt: number | null };
+  yours: boolean; paused: { at: number; reason: string; hard: boolean } | null; limits: boolean; deleting: number | null; clients: number; vendors: number; team: number; lastActive: number | null; expiresAt: number | null };
 
 /** Businesses and open invites, with counts only (D110). */
 export const overview = query({
@@ -50,6 +50,7 @@ export const overview = query({
     const now = Date.now();
     const rows: Row[] = [];
     const pauses = new Map((await ctx.db.query("businessPauses").withIndex("by_ended", (q) => q.eq("endedAt", undefined)).collect()).map((p) => [p.businessId as string, { at: p.at, reason: p.reason, hard: !!p.hard }]));
+    const going = new Map((await ctx.db.query("businessDeletions").collect()).filter((d) => d.status === "scheduled").map((d) => [d.businessId as string, d.deleteAt])); // its owner asked to delete it (it waits while it's paused)
     for (const b of await ctx.db.query("businesses").collect()) {
       const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id)).collect()).filter((m) => !m.revokedAt);
       const owners = ms.filter((m) => m.role === "owner").sort((a, c) => a.createdAt - c.createdAt);
@@ -60,7 +61,7 @@ export const overview = query({
       rows.push({
         _id: b._id, kind: "business", name: b.name, owner: ownerName, email: owners[0]?.email ?? null, since: b.createdAt, yours,
         status: b.setupDoneAt ? "active" : "setting_up",
-        paused: pauses.get(b._id) ?? null, limits: !!b.newLimits, // MT4
+        paused: pauses.get(b._id) ?? null, limits: !!b.newLimits, deleting: going.get(b._id) ?? null, // MT4
         clients: ms.filter((m) => m.role === "client").length, vendors: ms.filter((m) => m.role === "vendor").length, team: ms.filter((m) => m.role === "team").length,
         lastActive: ownerUsers.reduce<number | null>((t, u) => (u.lastSignInAt && (!t || u.lastSignInAt > t) ? u.lastSignInAt : t), null), expiresAt: null,
       });
@@ -68,7 +69,7 @@ export const overview = query({
     for (const i of await ctx.db.query("businessInvites").collect()) {
       if (i.acceptedAt || i.revokedAt || i.self) continue;
       rows.push({ _id: i._id, kind: "invite", name: i.business, owner: i.email, email: i.email, since: i.sentAt, yours: false, status: i.expiresAt > now ? "invited" : "expired",
-        paused: null, limits: false, clients: 0, vendors: 0, team: 0, lastActive: null, expiresAt: i.expiresAt });
+        paused: null, limits: false, deleting: null, clients: 0, vendors: 0, team: 0, lastActive: null, expiresAt: i.expiresAt });
     }
     const order = { active: 0, setting_up: 1, invited: 2, expired: 3 } as const;
     rows.sort((a, b) => (a.yours === b.yours ? 0 : a.yours ? -1 : 1) || order[a.status] - order[b.status] || b.since - a.since);
@@ -115,7 +116,7 @@ export async function openBusinessInvite(ctx: MutationCtx, a: { business: string
   const now = Date.now();
   const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt);
   let inviteId: Id<"businessInvites">;
-  if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined }); }
+  if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined, self: undefined }); } // (self: it was left by a sign-up; now it's an invite)
   else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
   return { inviteId, now };
 }
@@ -236,7 +237,9 @@ export const unpause = mutation({
   args: { businessId: v.string() },
   handler: async (ctx, a) => {
     const me = await platformAdmin(ctx), b = await theBusiness(ctx, a.businessId);
-    for (let p = await pauseOf(ctx, b._id); p; p = await pauseOf(ctx, b._id)) await ctx.db.patch(p._id, { endedAt: Date.now(), endedBy: me.email });
+    const was = await pauseOf(ctx, b._id);
+    for (let p = was; p; p = await pauseOf(ctx, b._id)) await ctx.db.patch(p._id, { endedAt: Date.now(), endedBy: me.email });
+    if (was) await deletionAgain(ctx, b._id); // its owner had asked to delete it: a new week to change their mind
     return null;
   },
 });
@@ -268,7 +271,9 @@ export const requests = query({
   args: {},
   handler: async (ctx) => {
     await platformAdmin(ctx);
-    const rows = await ctx.db.query("accessRequests").collect();
+    // The newest of each: the form is public, so the list is never read whole.
+    const some = async (status: "new" | "invited" | "declined", n: number) => await ctx.db.query("accessRequests").withIndex("by_status_answered", (q) => q.eq("status", status)).order("desc").take(n);
+    const rows = [...(await some("new", 200)), ...(await some("invited", 100)), ...(await some("declined", 100))];
     const out = [];
     for (const r of rows.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.at - a.at)) {
       const i = r.inviteId ? await ctx.db.get(r.inviteId) : null;
@@ -302,8 +307,6 @@ export const signupState = query({
     return { open: !!row?.open, at: row?.at ?? null, blocked: whyClosed(), checks: !!turnstileKeys() };
   },
 });
-/** MT4-D7: it can't be opened on the live site before the lawyer's terms are in, or anywhere without the bot check. */
-const whyClosed = () => (!turnstileKeys() ? "The bot check isn't set up yet." : !TERMS && SITE() === SITE_DEFAULT ? "It opens after plans are live and your lawyer's terms are in." : null);
 export const setSignup = mutation({
   args: { open: v.boolean(), typed: v.optional(v.string()) },
   handler: async (ctx, a) => {

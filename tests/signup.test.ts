@@ -9,7 +9,7 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sendEmail } from "../convex/lib/email";
-import { EMAILS_A_DAY, OVER_EMAILS, VIDEO_BYTES } from "../convex/lib/newLimits";
+import { ALWAYS_A_DAY, EMAILS_A_DAY, OVER_ALWAYS, OVER_EMAILS, VIDEO_BYTES, alwaysKey, allNewKey, ALL_NEW_A_DAY } from "../convex/lib/newLimits";
 import { takenName } from "../convex/lib/taken";
 import { isTestSecret, turnstileKeys } from "../convex/lib/turnstile";
 import { modules } from "./matrix";
@@ -94,7 +94,7 @@ describe("the bot check", () => {
 });
 
 describe("T4.8 Request an invite", { timeout: 60_000 }, () => {
-  test("saved once, one email to the admin; asked again it takes the new words; Invite sends the invite; Decline tells nobody", async () => {
+  test("saved once, one email to the admin; asked again nothing changes; Invite sends the invite; Decline tells nobody", async () => {
     const { t, admin } = await world(), mails = net();
     expect(await t.action(api.signup.request, { ...SAM, does: "Editor", website: "northline.example", about: "Six clients", bot: good("request") })).toEqual({ ok: true });
     await settle(t);
@@ -104,7 +104,7 @@ describe("T4.8 Request an invite", { timeout: 60_000 }, () => {
     await settle(t);
     expect(mails).toHaveLength(1);
     let r = await admin.query(api.platform.requests, {});
-    expect(r).toMatchObject({ waiting: 1, rows: [{ email: "sam@northline.example", about: "Seven clients now", status: "new" }] });
+    expect(r).toMatchObject({ waiting: 1, rows: [{ email: "sam@northline.example", about: "Six clients", status: "new" }] });
     const boss = t.withIdentity({ subject: (await business(t, "Beta Films")).bossSub });
     for (const as of [t, boss]) for (const f of [() => as.query(api.platform.requests, {}), () => as.mutation(api.platform.answerRequest, { requestId: r.rows[0]._id }), () => as.query(api.platform.signupState, {}), () => as.query(api.platform.limitsUsed, {})]) await expect(f()).rejects.toThrow(/Not allowed|Sign in first/);
     await admin.mutation(api.platform.answerRequest, { requestId: r.rows[0]._id, invite: { business: SAM.business, email: "sam@northline.example" } });
@@ -128,7 +128,7 @@ describe("T4.8 Request an invite", { timeout: 60_000 }, () => {
 
 describe("Create account", { timeout: 60_000 }, () => {
   const codeIn = (mails: Mail[], to: string) => /\b(\d{6})\b/.exec(mails.filter((m) => m.to === to && /code/i.test(m.subject)).pop()!.text)![1];
-  const finish = (t: Parameters<typeof business>[0], email: string, code: string) => t.action(api.auth.signIn, { provider: "new-account", params: { email, code, password: PW } });
+  const finish = (t: Parameters<typeof business>[0], email: string, code: string, name = "Sam Ortiz", password = PW) => t.action(api.auth.signIn, { provider: "new-account", params: { email, code, password, name } });
 
   test("T4.9 closed: no code, no account, no business, whatever is called", async () => {
     const { t } = await world(false), mails = net();
@@ -136,7 +136,7 @@ describe("Create account", { timeout: 60_000 }, () => {
     const users = await count(t, "users");
     await expect(t.action(api.signup.start, { name: "Sam", email: SAM.email, bot: good("create") })).rejects.toThrow(/invite only/);
     // A sign-up begun while it was open can't be finished once it's closed.
-    await t.run((ctx) => ctx.db.insert("signupStarts", { email: "sam@northline.example", name: "Sam", codeHash: "x", tries: 0, at: Date.now(), expiresAt: Date.now() + 60_000 }));
+    await t.run((ctx) => ctx.db.insert("signupStarts", { email: "sam@northline.example", codeHash: "x", tries: 0, at: Date.now(), expiresAt: Date.now() + 60_000 }));
     await expect(finish(t, "sam@northline.example", "123456")).rejects.toThrow(/invite only/);
     await expect(t.action(api.auth.signIn, { provider: "password", params: { flow: "signUp", email: SAM.email, password: PW, emailVerified: true, name: "Sam" } })).rejects.toThrow(/hasn't been invited/);
     await expect(t.withIdentity({ subject: subs[0] }).mutation(api.signup.startMine, { business: "Mine" })).rejects.toThrow(/invite only/);
@@ -201,7 +201,7 @@ describe("Create account", { timeout: 60_000 }, () => {
     expect(mails).toHaveLength(five);
     const back = await t.action(api.auth.signIn, { provider: "password", params: { flow: "signIn", email: "maya@harbor.example", password: PW } }) as { tokens?: unknown };
     expect(back.tokens).toBeTruthy(); // a confirmed login needs no code, so it's never held up
-    for (let i = 0; i < 60; i++) await t.mutation(internal.signup.begin, { email: `p${i}@x.example`, name: "P P", codeHash: "h" });
+    for (let i = 0; i < 60; i++) await t.mutation(internal.signup.begin, { email: `p${i}@x.example`, codeHash: "h" });
     await expect(t.action(api.signup.start, { name: "Late", email: "late@x.example", bot: good("create") })).rejects.toThrow(/signing up right now/);
   });
 
@@ -233,12 +233,162 @@ describe("Create account", { timeout: 60_000 }, () => {
   });
 });
 
+describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
+  const codes = (mails: Mail[], to: string) => mails.filter((m) => m.to === to).map((m) => /\b(\d{6})\b/.exec(m.text)?.[1]).filter(Boolean) as string[];
+  const pw = (t: Parameters<typeof business>[0], params: Record<string, unknown>) => t.action(api.auth.signIn, { provider: "password", params: params as never });
+
+  test("many resets at once: five codes go, and the last one still works; no code goes out by a side door", async () => {
+    const { t } = await world(true), mails = net(), b = await business(t, "Beta Films"), email = "maya@harbor.example";
+    await t.run((ctx) => ctx.db.insert("invites", { businessId: b.biz, email, createdAt: Date.now() }));
+    await pw(t, { flow: "signUp", email, password: PW });
+    // Her email isn't confirmed yet: a wrong password says only that, and uses no code up; the right one gets a code.
+    for (let i = 0; i < 3; i++) await expect(pw(t, { flow: "signIn", email, password: "wrong-password" })).rejects.toThrow(/don't match/);
+    await pw(t, { flow: "signIn", email, password: PW });
+    expect(codes(mails, email)).toHaveLength(2);
+    await pw(t, { flow: "email-verification", email, code: codes(mails, email).pop() });
+    for (const flow of ["email-verification", "reset-verification"]) await expect(pw(t, { flow, email, newPassword: "anotherlongpassword" })).rejects.toThrow();
+    for (const provider of ["resend-reset", "resend-verify"]) await expect(t.action(api.auth.signIn, { provider, params: { email } })).rejects.toThrow();
+    const all = await Promise.allSettled(Array.from({ length: 8 }, () => pw(t, { flow: "reset", email })));
+    expect(all.filter((x) => x.status === "fulfilled")).toHaveLength(3);
+    expect(codes(mails, email)).toHaveLength(5);
+    const newest = await Promise.allSettled(codes(mails, email).slice(2).map((code) => pw(t, { flow: "reset-verification", email, code, newPassword: "anotherlongpassword" })));
+    expect(newest.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    // Used up, a sign-in never says so to someone who doesn't know the password, nor about an email with no login.
+    const said = [];
+    for (const e of [email, "no-login@x.example"]) { for (let i = 0; i < 6; i++) await t.mutation(internal.signup.takeCode, { email: e }); said.push(await pw(t, { flow: "signIn", email: e, password: "wrong-password" }).catch((x: { data?: string }) => x.data)); }
+    expect(said).toEqual([said[0], said[0]]);
+    expect(said[0]).toMatch(/don't match/);
+  });
+
+  test("the name, password and terms come from whoever has the code; an old unproved password for that email doesn't count", async () => {
+    const { t } = await world(true), mails = net(), email = "gina@guest.example";
+    // Gina opened a call sheet once; since then a stranger typed a password for her address without ever proving it.
+    const { guest, biz } = await t.run(async (ctx) => {
+      const guest = await ctx.db.insert("users", { email, role: "guest", name: "Gina" }), biz = await ctx.db.insert("businesses", { slug: "old", name: "Old", createdAt: 0 });
+      await ctx.db.insert("authAccounts", { userId: guest, provider: "password", providerAccountId: email, secret: "strangers" });
+      return { guest, biz };
+    });
+    await t.action(api.signup.start, { name: "Someone Else", email, bot: good("create") });
+    const code = codes(mails, email).pop()!;
+    const go = (name: string) => t.action(api.auth.signIn, { provider: "new-account", params: { email, code, password: PW, name } });
+    await expect(go("Wrangler Support")).rejects.toThrow(/too close to ours/);
+    await expect(go(" ")).rejects.toThrow(/Type your name/);
+    expect((await go("Gina Reyes") as { tokens?: unknown }).tokens).toBeTruthy(); // refusing a name doesn't use the code up
+    const now = await t.run(async (ctx) => ({ old: await ctx.db.get(guest), users: (await ctx.db.query("users").collect()).filter((u) => u.email === email), accounts: (await ctx.db.query("authAccounts").collect()).filter((a) => a.providerAccountId === email), made: (await ctx.db.query("businesses").collect()).filter((x) => x._id !== biz) }));
+    expect(now.old).toBeNull();
+    expect(now.users).toMatchObject([{ name: "Gina Reyes", role: "owner" }]);
+    expect(now.accounts).toHaveLength(1);
+    expect(now.accounts[0].userId).toBe(now.users[0]._id);
+    expect(now.made).toMatchObject([{ name: "Gina's business", ownerName: "Gina Reyes" }]);
+    expect((await pw(t, { flow: "signIn", email, password: PW }) as { tokens?: unknown }).tokens).toBeTruthy();
+  });
+
+  test("losing the bot check closes sign-up at every step, whatever the switch says", async () => {
+    const { t } = await world(true), mails = net();
+    await t.action(api.signup.start, { name: "Sam", email: "sam@x.example", bot: good("create") });
+    const code = codes(mails, "sam@x.example").pop()!;
+    const { subs } = await person(t, "robin@reyes.example", [[(await business(t, "Beta Films")).biz, "client"]]);
+    process.env.TURNSTILE_SECRET = "";
+    expect((await t.query(api.signup.page, {})).open).toBe(false);
+    await expect(t.action(api.auth.signIn, { provider: "new-account", params: { email: "sam@x.example", code, password: PW, name: "Sam" } })).rejects.toThrow(/invite only/);
+    await expect(t.withIdentity({ subject: subs[0] }).mutation(api.signup.startMine, { business: "Mine" })).rejects.toThrow(/invite only/);
+  });
+
+  test("one address asked for over and over never uses up everyone's sign-ups", async () => {
+    const { t } = await world(true);
+    for (let i = 0; i < 80; i++) await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" });
+    expect(await t.mutation(internal.signup.begin, { email: "other@x.example", codeHash: "h" })).toEqual({ has: false });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    for (let i = 0; i < 5; i++) expect(await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" })).toEqual({ has: false });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    for (let i = 0; i < 5; i++) await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("rateLimits").collect()) if (r.key.startsWith("codes:")) await ctx.db.delete(r._id); });
+    expect(await t.mutation(internal.signup.begin, { email: "same@x.example", codeHash: "h" })).toMatchObject({ error: expect.stringMatching(/lot of codes/) }); // 15 in a day
+  });
+
+  test("a second business isn't a way around a pause or the starting limits", async () => {
+    const { t } = await world(true);
+    net();
+    const b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
+    await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: true }));
+    await expect(boss.mutation(api.signup.startMine, { business: "Second" })).rejects.toThrow(/starting limits/);
+    const p = await t.run((ctx) => ctx.db.insert("businessPauses", { businessId: b.biz, at: 1, by: ADMIN, reason: "Not paid" }));
+    await expect(boss.mutation(api.signup.startMine, { business: "Second" })).rejects.toThrow(/paused/);
+    await t.run(async (ctx) => { await ctx.db.delete(p); await ctx.db.patch(b.biz, { newLimits: undefined }); });
+    await boss.mutation(api.signup.startMine, { business: "Second" });
+  });
+
+  test("a flood of requests: the admin gets five emails an hour, the rest wait on the tab; old ones are cleared", async () => {
+    const { t, admin } = await world(), mails = net();
+    for (let i = 0; i < 12; i++) await t.action(api.signup.request, { ...SAM, email: `r${i}@x.example`, bot: good("request") });
+    await settle(t);
+    expect(mails).toHaveLength(5);
+    expect((await admin.query(api.platform.requests, {})).waiting).toBe(12);
+    vi.useFakeTimers({ now: Date.now() + 181 * 86_400_000, toFake: ["Date"] });
+    await t.mutation(internal.signup.purge, {});
+    expect(await t.run(async (ctx) => [(await ctx.db.query("accessRequests").collect()).length, (await ctx.db.query("rateLimits").collect()).length])).toEqual([0, 0]);
+  });
+
+  test("an invite from the admin to someone partway through signing up is an invite like any other", async () => {
+    const { t, admin } = await world(true);
+    net();
+    await t.run((ctx) => ctx.db.insert("businessInvites", { email: "sam@x.example", business: "Sam's business", self: true, createdAt: 1, sentAt: 1, expiresAt: 2 }));
+    await admin.mutation(api.platform.invite, { business: "Northline", email: "sam@x.example" });
+    expect((await admin.query(api.platform.overview, {})).rows).toMatchObject([{ kind: "invite", name: "Northline" }]);
+    await settle(t);
+  });
+
+  test("a new business's codes and copies have a ceiling of their own, and all new businesses share one", async () => {
+    const { t } = await world();
+    net();
+    const b = await business(t, "Beta Films"), other = await business(t, "Gamma Films");
+    await t.run(async (ctx) => { for (const x of [b, other]) await ctx.db.patch(x.biz, { newLimits: true }); await ctx.db.insert("rateLimits", { key: alwaysKey(b.biz), count: ALWAYS_A_DAY - 1, hour: 0 }); });
+    const send = (businessId: Id<"businesses">, tag: string, must = false) => sendEmail({ to: "maya@harbor.example", subject: "S", text: "x", tag, business: businessId, must }, { runMutation: (ref: never, args: never) => t.mutation(ref, args), runQuery: (ref: never, args: never) => t.query(ref, args) } as never);
+    expect(await send(b.biz, "ws-code")).toBe("em_1");
+    await expect(send(b.biz, "ws-code", true)).rejects.toThrow(OVER_ALWAYS);
+    expect(await send(b.biz, "share")).toBe("em_1");
+    await t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === allNewKey())!; await ctx.db.patch(r._id, { count: ALL_NEW_A_DAY }); });
+    expect(await send(other.biz, "share")).toBe("limit");
+  });
+
+  test("at the email limit an invite, an offer or a reminder is refused, not shown as sent; reminders stay due", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
+    net();
+    const { personId, vendorId } = await t.run(async (ctx) => {
+      await ctx.db.patch(b.biz, { newLimits: true });
+      await ctx.db.insert("rateLimits", { key: `newMail:${b.biz}:d${Math.floor(Date.now() / 86_400_000)}`, count: EMAILS_A_DAY, hour: 0 });
+      return { personId: await ctx.db.insert("clientPeople", { businessId: b.biz, clientId: b.client, email: "maya@harbor.example", role: "contact", createdAt: 0 }), vendorId: await ctx.db.insert("vendors", { businessId: b.biz, name: "J", email: "jordan@ellis.example", roles: [], rates: [], createdAt: 0, updatedAt: 0 }) };
+    });
+    for (const f of [() => boss.mutation(api.clients.invitePerson, { personId }), () => boss.mutation(api.vendors.invite, { vendorId }), () => boss.mutation(api.team.invite, { email: "ed@x.example", role: "editor" }),
+      () => boss.mutation(api.bookings.create, { vendorId, projectId: b.project, role: "Grip", start: "2030-01-01", end: "2030-01-01", cents: 100, unit: "day" })]) await expect(f()).rejects.toThrow(OVER_EMAILS);
+    expect(await t.run(async (ctx) => [(await ctx.db.query("teamInvites").collect()).length, (await ctx.db.query("vendorBookings").collect()).length, (await ctx.db.query("invites").collect()).length])).toEqual([0, 0, 0]);
+  });
+
+  test("uploads: a size is needed, ten at a time, asked again when the version is made; a file bigger than said is taken out", async () => {
+    const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
+    net();
+    const videoId = await t.run(async (ctx) => { await ctx.db.patch(b.biz, { newLimits: true }); return await ctx.db.insert("videos", { businessId: b.biz, projectId: b.project, title: "V", createdAt: 0, updatedAt: 0 }); });
+    await expect(boss.action(api.uploads.startUpload, { videoId, fileName: "b.mp4" })).rejects.toThrow(/size couldn't be read/);
+    const make = (fileSize: number) => t.mutation(internal.library.insertVersion, { videoId, bunnyGuid: "g", fileName: "a.mp4", fileSize, asBusiness: b.biz } as never) as Promise<{ versionId: Id<"versions"> }>;
+    const got = await Promise.allSettled(Array.from({ length: 12 }, () => make(1000)));
+    if (got[0].status === "rejected") throw got[0].reason;
+    expect(got.filter((x) => x.status === "fulfilled")).toHaveLength(10);
+    await t.run(async (ctx) => { for (const x of await ctx.db.query("versions").collect()) await ctx.db.patch(x._id, { status: "ready" }); });
+    await expect(make(VIDEO_BYTES)).rejects.toThrow(/20 GB/);
+    const v = await t.run(async (ctx) => { const x = (await ctx.db.query("versions").first())!; await ctx.db.patch(x._id, { storageBytes: VIDEO_BYTES + 1 }); return x._id; });
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(true);
+    await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: undefined }));
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(false);
+  });
+});
+
 describe("names that would look like us", () => {
   test("refused however they're spelled, at setup and in Settings; ordinary ones are fine; ours keeps its own", async () => {
     for (const x of ["Wrangler Portal", "WRANGLER-PRODUCTIONS", "W r a n g l e r p o r t a l", "Wrang1er Producti0ns", "Ｗrangler Portal", "Wránglér Productions", "Hill Creative LLC", "WP", "The WranglerPortal Team"]) expect([x, takenName(x)]).toEqual([x, true]);
-    for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures"]) expect([x, takenName(x)]).toEqual([x, false]);
+    for (const x of ["Wrangler Review", "Wrangler Support", "The Wrangler Billing Team", "VVrangler Portal", "Wranɡler Portaɭ Production", "Wrangler Slgn", "WP Support", "wp billing", "Hi11 Creative", "Hill Creative Films", "Heston Hill", "Hest0n Hi!l's business", "Wrangler"]) expect([x, takenName(x)]).toEqual([x, true]);
+    for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures", "Uphill Creative", "Wes Wrangler", "Heston Blum"]) expect([x, takenName(x)]).toEqual([x, false]);
     const { t } = await world(), b = await business(t, "Beta Films"), boss = t.withIdentity({ subject: b.bossSub });
-    for (const a of [{ name: "Wrangler Productions" }, { legalName: "Hill Creative LLC" }, { emailFromName: "WranglerPortal" }]) await expect(boss.mutation(api.business.updateSettings, a)).rejects.toThrow(/too close to ours/);
+    for (const a of [{ name: "Wrangler Productions" }, { ownerName: "Wrangler Support" }, { ownerName: "Heston Hill" }, { legalName: "Hill Creative LLC" }, { emailFromName: "WranglerPortal" }]) await expect(boss.mutation(api.business.updateSettings, a)).rejects.toThrow(/too close to ours/);
     await boss.mutation(api.business.updateSettings, { name: "Beta Pictures" });
     await t.run((ctx) => ctx.db.patch(b.biz, { protected: true, name: "Wrangler Productions" } as never));
     await boss.mutation(api.business.updateSettings, { emailFromName: "Wrangler Productions" });
@@ -264,13 +414,19 @@ describe("T4.7 a new business's starting limits", { timeout: 60_000 }, () => {
       await c.db.insert("transcripts", { businessId: b.biz, versionId, status: "done", attempts: 1, updatedAt: 0 } as never);
       return { videoId, versionId };
     });
-    expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { emails: 50, bytes: VIDEO_BYTES - 1000, seconds: 7200 }, max: { emails: 50 } });
+    expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { emails: 50, bytes: VIDEO_BYTES - 1000, seconds: 0 }, max: { emails: 50 } });
     expect(await oldBoss.query(api.limits.mine, {})).toBeNull();
     await expect(boss.action(api.uploads.startUpload, { videoId, fileName: "b.mp4", fileSize: 5000 })).rejects.toThrow(/20 GB/);
-    const next = (s: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", lengthSeconds: s, startTimecode: "01:00:00:00", createdAt: 0 } as never));
-    expect(await t.query(internal.limits.hours, { versionId: await next(3600) as Id<"versions"> })).toBe(true);
-    expect(await t.query(internal.limits.hours, { versionId: await next(3601) as Id<"versions"> })).toBe(false);
-    expect(await t.query(internal.limits.hours, { versionId: versionId as Id<"versions"> })).toBe(true); // its own earlier try isn't counted twice
+    // Hours are a running total of what was sent: together they can't pass 3, and what failed is given back.
+    await t.run((c) => c.db.patch(b.biz, { sentSeconds: 7200 }));
+    const next = (s?: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", ...(s ? { lengthSeconds: s } : {}), startTimecode: "01:00:00:00", createdAt: 0 } as never));
+    const take = (id: unknown) => t.mutation(internal.limits.takeHours, { versionId: id as Id<"versions"> }), hour = await next(3600);
+    expect(await take(await next(3601))).toBe(false);
+    expect(await take(hour)).toBe(true);
+    for (const id of [hour, versionId, await next()]) expect(await take(id)).toBe(false); // again counts again; an unknown length is half an hour
+    await t.mutation(internal.limits.giveHours, { versionId: hour as Id<"versions"> });
+    expect(await take(await next())).toBe(true);
+    expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { seconds: 9000 } });
     expect((await admin.query(api.platform.limitsUsed, {}))[b.biz]).toMatchObject({ emails: 50 });
     await expect(boss.mutation(api.platform.trust, { businessId: b.biz })).rejects.toThrow(/Not allowed/);
     await admin.mutation(api.platform.trust, { businessId: b.biz });

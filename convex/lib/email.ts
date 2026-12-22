@@ -18,7 +18,7 @@ export const PORTAL_FROM = () => FROM().replace(/^[^<]*</, "Wrangler Portal <");
 import { SITE } from "./site";
 import { linksIn } from "./linkIn";
 import { PAUSED } from "./paused";
-import { OVER_EMAILS } from "./newLimits";
+import { ALWAYS_SENT, OVER_ALWAYS, OVER_EMAILS } from "./newLimits";
 export { SITE };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -51,7 +51,7 @@ export async function sendEmail(msg: { to: string; subject: string; text: string
   if (biz && ctx) {
     const gate: "ok" | "paused" | "limit" = await ctx.runMutation(internal.mailGate.ask, { business: biz, kind: msg.tag ?? "email" });
     if (gate !== "ok") {
-      if (msg.must) throw new Error(gate === "paused" ? PAUSED : OVER_EMAILS);
+      if (msg.must) throw new Error(gate === "paused" ? PAUSED : ALWAYS_SENT.has(msg.tag ?? "") ? OVER_ALWAYS : OVER_EMAILS);
       return gate;
     }
   }

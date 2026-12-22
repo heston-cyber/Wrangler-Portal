@@ -245,6 +245,79 @@ describe("the admin's button", { timeout: 60_000 }, () => {
   });
 });
 
+describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
+  test("a vendor whose own business is paused can still work for another one they name, and reaches nothing of the paused one", async () => {
+    const s = await setup(), { t, ids } = s, mails = net();
+    const b = await business(t, "Beta Films");
+    const { subs } = await person(t, "jo@crew.example", [[ids.businessId, "vendor"], [b.biz, "vendor"]]);
+    const jo = t.withIdentity({ subject: subs[0] });
+    const { offer, gone } = await t.run(async (ctx) => {
+      const mine = (await ctx.db.query("vendors").collect()).filter((x) => x.email === "jo@crew.example");
+      const book = (businessId: Id<"businesses">, projectId: Id<"projects">) => ctx.db.insert("vendorBookings", { businessId, vendorId: mine.find((x) => x.businessId === businessId)!._id, projectId, role: "Grip", start: "2030-01-01", end: "2030-01-01", rate: { cents: 100, unit: "day" }, status: "offered", offeredAt: 1, createdBy: "B", createdAt: 0, updatedAt: 0 } as never);
+      return { offer: await book(b.biz, b.project), gone: await book(ids.businessId, ids.projectId) };
+    });
+    await pauseRow(s, ids.businessId);
+    // Naming none, or the paused one: refused, and told why.
+    for (const args of [{}, { businessId: ids.businessId }]) await expect(jo.query(api.vendorPortal.home, args)).rejects.toThrow(PAUSED);
+    // Naming the other one: its own work, and nothing of the paused one, whichever function.
+    expect(JSON.stringify(await jo.query(api.vendorPortal.home, { businessId: b.biz }))).toContain("Beta Films project");
+    await jo.mutation(api.vendorPortal.accept, { bookingId: offer, businessId: b.biz }).catch(() => jo.mutation(api.vendorPortal.accept, { bookingId: offer }));
+    expect(await t.run(async (ctx) => (await ctx.db.get(offer as Id<"vendorBookings">))!.status)).toBe("accepted");
+    await expect(jo.mutation(api.vendorPortal.accept, { bookingId: gone })).rejects.toThrow();
+    const before = await snapshot(s, ids.businessId), table = argsFor(ids), leaks: string[] = [];
+    const recs = Object.entries(ids).filter(([k]) => !/Sub$|Token$/.test(k) && k !== "storageId" && k !== "businessId").map(([, v]) => String(v));
+    for (const f of publicFunctions()) for (const args of [table[f.key], { ...table[f.key], businessId: b.biz }]) {
+      let out: unknown;
+      try { out = await call(jo, f.ref, args, ""); } catch { continue; }
+      const json = JSON.stringify(out ?? null), hit = recs.find((id) => json.includes(id)) ?? (!NAMES_IT.has(f.key) && f.key !== "users.me" && /Wrangler Productions/.test(json) ? "its name" : undefined);
+      if (hit) leaks.push(`${f.key} returned ${hit}`);
+    }
+    expect(leaks).toEqual([]);
+    const after = await snapshot(s, ids.businessId);
+    expect(Object.keys(before).filter((k) => before[k] !== after[k])).toEqual([]);
+    void mails;
+  });
+
+  test("a deletion its owner asked for waits while it's paused; turned back on, they get the reminder and another week", async () => {
+    const s = await setup(), { t } = s, a = await admin(s), mails = net(), DAY = 86_400_000;
+    const { internal } = await import("../convex/_generated/api");
+    const b = await business(t, "Beta Films");
+    const deletionId = await t.run((ctx) => ctx.db.insert("businessDeletions", { businessId: b.biz, name: "Beta Films", ownerEmail: "boss@beta.example", requestedBy: "Boss", requestedAt: Date.now() - 31 * DAY, deleteAt: Date.now() - DAY, status: "scheduled", jobs: [] }));
+    await a.mutation(api.platform.pause, { businessId: b.biz, reason: "Not paid", hard: false });
+    expect((await a.query(api.platform.overview, {})).rows.find((r: { _id: string }) => r._id === b.biz).deleting).toBeTruthy();
+    await t.action(internal.yourData.sendDeletionMail, { deletionId, reminder: true, asBusiness: b.biz });
+    await t.action(internal.yourData.runDeletion, { deletionId, asBusiness: b.biz });
+    expect(await t.run(async (ctx) => [(await ctx.db.get(b.biz))?.name, (await ctx.db.get(deletionId))!.status])).toEqual(["Beta Films", "scheduled"]);
+    expect(mails).toEqual([]);
+    await a.mutation(api.platform.unpause, { businessId: b.biz });
+    const d = await t.run((ctx) => ctx.db.get(deletionId));
+    expect(Math.round((d!.deleteAt - Date.now()) / DAY)).toBe(7);
+    expect(d!.jobs).toHaveLength(1);
+    await t.action(internal.yourData.sendDeletionMail, { deletionId, reminder: true, asBusiness: b.biz });
+    expect(mails.map((m) => m.to)).toEqual(["boss@beta.example"]);
+    await t.withIdentity({ subject: b.bossSub }).mutation(api.yourData.cancelDeletion, {}); // and can stop it
+    expect(await t.run(async (ctx) => (await ctx.db.get(deletionId))!.status)).not.toBe("scheduled");
+  });
+
+  test("an invite to a paused business isn't offered until it's back; the bell and Channels say why they're shut", async () => {
+    const s = await setup(), { t } = s;
+    net();
+    const [a, b] = [await business(t, "Alpha Films"), await business(t, "Beta Films")];
+    const { subs } = await person(t, "robin@reyes.example", [[a.biz, "client"]]);
+    await t.run((ctx) => ctx.db.insert("teamInvites", { businessId: b.biz, email: "robin@reyes.example", teamRole: "editor", tokenHash: "x", invitedBy: "B", createdAt: 1, sentAt: 1, expiresAt: Date.now() + 1e9 } as never));
+    const me = t.withIdentity({ subject: subs[0] }), waiting = async () => JSON.stringify(await me.query(api.switcher.mine, {})).includes("Beta Films");
+    expect(await waiting()).toBe(true);
+    const p = await pauseRow(s, b.biz);
+    expect(await waiting()).toBe(false);
+    await t.run((ctx) => ctx.db.patch(p, { endedAt: 1 }));
+    expect(await waiting()).toBe(true);
+    await pauseRow(s, a.biz);
+    await expect(me.query(api.channels.list, {})).rejects.toThrow(PAUSED);
+    await pauseRow(s, b.biz);
+    await expect(t.withIdentity({ subject: b.bossSub }).query(api.bell.feed, {})).rejects.toThrow(PAUSED);
+  });
+});
+
 describe("T4.5 what a client or vendor of a paused business can still get", { timeout: 60_000 }, () => {
   async function papers() {
     const s = await setup(), { t } = s;

@@ -2,6 +2,7 @@
 // project Overview (730:2326, D96), Vendors › Bookings (730:3942), the bookings on a vendor's page, and the expected
 // costs in the project's Ledger (730:3160). Sending a booking emails the vendor (email 24, 735:5139); they accept or
 // decline it in their vendor portal (step 4). Nothing here moves money (D92). Owner only.
+import { refuseOverEmails } from "./lib/newLimits";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { queueCalendar } from "./calendar";
@@ -121,6 +122,7 @@ export const create = mutation({
     if (!(await ctx.db.get(a.projectId))) throw new ConvexError("That project isn't here.");
     const role = clip(a.role, 40);
     if (!role) throw new ConvexError("Pick a role.");
+    await refuseOverEmails(ctx, vendor.businessId); // MT4: an offer nobody hears of isn't one
     if (!isDate(a.start) || !isDate(a.end)) throw new ConvexError("Pick the dates.");
     if (a.end < a.start) throw new ConvexError("The last day is before the first.");
     if (daysIn(a.start, a.end) > 366) throw new ConvexError("A booking can be a year at most.");

@@ -11,6 +11,7 @@ import { isPlatformAdmin } from "./owners";
 import { makeBusiness } from "./invites";
 import { clientLive, vendorLive } from "./inviteLive";
 import { rolePerms } from "./perms";
+import { pauseOf } from "./paused";
 import { placesOf, type Place } from "./place";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -35,7 +36,7 @@ export async function waitingFor(ctx: Ctx, rawEmail: string, places: Place[], no
     if (row.businessId && !row.acceptedAt && clientLive(row, now) && !isIn("client", row.businessId)) out.push({ kind: "client", row, businessId: row.businessId });
   for (const row of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect())
     if (row.businessId && !row.joinedAt && vendorLive(row, now) && !isIn("vendor", row.businessId)) out.push({ kind: "vendor", row, businessId: row.businessId });
-  for (const b of new Set(out.map((w) => w.businessId))) if (b && await closing(ctx, b)) for (let i = out.length - 1; i >= 0; i--) if (out[i].businessId === b) out.splice(i, 1);
+  for (const b of new Set(out.map((w) => w.businessId))) if (b && ((await closing(ctx, b)) || (await pauseOf(ctx, b)))) for (let i = out.length - 1; i >= 0; i--) if (out[i].businessId === b) out.splice(i, 1);
   return out;
 }
 

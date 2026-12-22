@@ -12,7 +12,7 @@ import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { textOn } from "./lib/color";
 import { mailBrandOf } from "./lib/mail";
 import { pauseOf, pausedNow } from "./lib/paused";
-import { TAKEN, takenName } from "./lib/taken";
+import { TAKEN, TAKEN_PERSON, takenName } from "./lib/taken";
 import { nameKey } from "./lib/names";
 
 /** MT4: is this business paused? For the doors that are actions (the signing page, the connector, uploads, the feed). */
@@ -141,7 +141,7 @@ export const updateSettings = mutation({
       const was = await ctx.db.get(id);
       if (!was?.protected) for (const k of ["name", "legalName", "ownerName", "emailFromName"] as const) {
         const to = patch[k] as string | undefined;
-        if (to && to !== was?.[k] && (takenName(to) || (k === "ownerName" && nameKey(to) === "heston hill"))) throw new ConvexError(TAKEN);
+        if (to && to !== was?.[k] && takenName(to)) throw new ConvexError(k === "ownerName" ? TAKEN_PERSON : TAKEN);
       }
     }
     // Dec 9 (Heston): the address keeps its line breaks (it used to be squeezed onto one line), and a phone of its own.

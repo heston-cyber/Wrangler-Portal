@@ -19,7 +19,7 @@ import { clientMayOpen, peopleAt, placeOf, type Placed } from "./lib/placed";
 import { label } from "./lib/bookingRows";
 import { mailBrandOf } from "./lib/mail";
 import { briefMail, ownerBriefMail } from "./lib/mails";
-import { deliverOnce } from "./invoiceReminders";
+import { deliverOnce, gotIt } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { KICKOFF_BRIEF } from "./lib/kickoff";
 import { answerList, cleanQuestionnaire, type Answers, type Question, type Questionnaire } from "./lib/questionnaire";
@@ -356,8 +356,9 @@ export const mail = internalAction({
     for (const email of emails) {
       const m = briefMail(d.brand, { kind, name: await ctx.runQuery(internal.shoots.nameOf, { email }), project: d.project, covers: d.covers, started: !!d.r.startedAt, link: `${SITE()}/briefs/${briefId}` });
       try {
-        if ((await deliverOnce(ctx, `brief-${kind}:${briefId}:${at ?? 0}:${email.toLowerCase()}`, "brief", email, m, d.brand.replyTo, d.biz)) === "sent") sent++;
-        if (kind === "sent") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `brief:${briefId}`, email });
+        const r = await deliverOnce(ctx, `brief-${kind}:${briefId}:${at ?? 0}:${email.toLowerCase()}`, "brief", email, m, d.brand.replyTo, d.biz);
+        if (r === "sent") sent++;
+        if (gotIt(r) && kind === "sent") await ctx.runMutation(internal.emails.markInboxEmailed, { key: `brief:${briefId}`, email });
       } catch (e) { console.error("brief email", String((e as Error).message).slice(0, 120)); }
     }
     return sent;

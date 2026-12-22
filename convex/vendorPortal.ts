@@ -38,7 +38,7 @@ import { pageOf } from "./lib/wsBuilder";
 type Ctx = QueryCtx | MutationCtx;
 
 /** The vendor's businesses (live vendor memberships whose vendor record is still on that business's list). */
-async function myBusinesses(ctx: Ctx) {
+async function myBusinesses(ctx: Ctx, named?: Id<"businesses"> | null) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Sign in first.");
   if (await sessionBlocked(ctx)) throw new ConvexError("Not allowed."); // second review B: a session ended on the server
@@ -50,10 +50,11 @@ async function myBusinesses(ctx: Ctx) {
   // MT3: only while this device is in one of their vendor businesses (lib/place.ts). That one comes first and is the one a
   // call works for unless it names another they also work for (the apps' "Working for" choice names it on every call).
   if (place ? place.role !== "vendor" : user.role !== "vendor") throw new ConvexError("Not allowed.");
-  if (await pauseOf(ctx, place?.businessId)) throw pausedError(); // MT4; another they work for that's paused is left out
   const ms = [];
-  for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) ms.push(m);
-  return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place ? [place] : []), ...ms].map((m) => m.businessId))] };
+  for (const m of places) if (m.role === "vendor" && !(await pauseOf(ctx, m.businessId))) ms.push(m); // MT4: one that's paused is left out
+  const shut = !!(await pauseOf(ctx, place?.businessId));
+  if (shut && !ms.some((m) => m.businessId === named)) throw pausedError(); // the one they're in is paused, and they didn't name another
+  return { user, email, oldest: ms.map((m) => m.businessId), ids: [...new Set([...(place && !shut ? [place] : []), ...ms].map((m) => m.businessId))] };
 }
 
 /** Phase 7 step 4: the businesses this vendor login works for, oldest first (their first business is where they made
@@ -68,7 +69,7 @@ export async function asVendor(ctx: Ctx, businessId?: Id<"businesses"> | null) {
 }
 /** The same, but null (not a throw) when they don't work for that business, or are no longer on its list. */
 async function vendorIn(ctx: Ctx, businessId?: Id<"businesses"> | null) {
-  const { user, email, ids } = await myBusinesses(ctx);
+  const { user, email, ids } = await myBusinesses(ctx, businessId);
   const biz = businessId ?? ids[0];
   if (biz && !ids.includes(biz) && (await pauseOf(ctx, biz)) && (await placeOf(ctx, user)).places.some((m) => m.role === "vendor" && m.businessId === biz)) throw pausedError();
   if (!biz || !ids.includes(biz)) return null;
@@ -78,7 +79,7 @@ async function vendorIn(ctx: Ctx, businessId?: Id<"businesses"> | null) {
 }
 /** A record's business, read without trusting it: the caller must be that business's vendor, and it must be theirs. */
 async function mine<T extends { businessId?: Id<"businesses"> }>(ctx: Ctx, doc: T | null, owns: (vendorId: Id<"vendors">) => boolean) {
-  await myBusinesses(ctx); // a vendor login first, whether or not the record exists
+  await myBusinesses(ctx, doc?.businessId); // a vendor login first, whether or not the record exists
   if (!doc) return null;
   const me = await vendorIn(ctx, doc.businessId ?? null);
   return me && owns(me.vendor._id) ? me : null;

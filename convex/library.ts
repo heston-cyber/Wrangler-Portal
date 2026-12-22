@@ -1,4 +1,5 @@
 // Projects, videos and versions: what the home page and the video page read.
+import { noRoomFor } from "./lib/newLimits";
 import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { dropAssets, dropDeliveries } from "./lib/deliveryDrop";
 import { dropBoardOf } from "./lib/board";
@@ -535,6 +536,8 @@ export const reportFrameCount = mutation({
 export const insertVersion = internalMutation({
   args: { videoId: v.id("videos"), bunnyGuid: v.string(), fileName: v.string(), fileSize: v.optional(v.number()), uploaderName: v.optional(v.string()) },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so uploads started together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const id = await ctx.db.insert("versions", {

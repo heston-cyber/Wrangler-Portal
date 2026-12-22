@@ -99,13 +99,13 @@ function CreateAccount({ siteKey, terms, home }: { siteKey: string; terms: { ver
   const ask = async (): Promise<boolean> => {
     if (!bot) { setErr("Wait a moment for the check that you're a person, then try again."); return false; }
     setBusy(true); setErr(null); setNote(null);
-    try { await start({ name, email: mail, ...(terms ? { terms: agree ? terms.version : "" } : {}), bot }); return true; }
+    try { await start({ name, email: mail, bot }); return true; }
     catch (x) { setErr(errText(x, "That didn't work. Try again in a minute.")); return false; }
     finally { setBusy(false); setAgain((n) => n + 1); }
   };
   const confirm = async () => {
     setBusy(true); setErr(null); setNote(null);
-    try { await signIn("new-account", { email: mail, code: code.trim(), password: pw.current }); pw.current = ""; } // signed in: this page moves on to the portal
+    try { await signIn("new-account", { email: mail, code: code.trim(), password: pw.current, name, ...(terms && agree ? { terms: terms.version } : {}) }); pw.current = ""; } // signed in: this page moves on to the portal
     catch (x) { setErr(errText(x, "That code didn't match, or it's older than 10 minutes. Ask for a new one.")); setBusy(false); }
   };
   // One check on the page for both steps: asking for another code needs a fresh answer.

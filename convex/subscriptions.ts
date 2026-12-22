@@ -12,6 +12,7 @@
 // state is read back from Stripe after each of its events (never trusting an old payload).
 import { viewerOf, requireAll } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
+import { pauseOf } from "./lib/paused";
 import { action, internalAction, internalMutation, internalQuery, query, focusBusiness, forBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -943,7 +944,7 @@ export const failedData = internalQuery({
     const owner = s.businessId ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", s.businessId!)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, c) => a.createdAt - c.createdAt)[0]?.email ?? null : null;
     return {
       invoice: { status: i.status, processing: !!i.processing, lastFailureKey: i.lastFailure?.key ?? null, amountCents: i.amountRemainingCents, stripeId: i.stripe.invoiceId, accountId: i.stripe.accountId, paidSince: (i.payments ?? []).filter((p) => p.status !== "failed").map((p) => p.at) },
-      sub: s, client: client?.name ?? s.billTo.name, owner, rule: client?.subFailRule ?? b?.subFailRule ?? "past_due",
+      paused: !!(await pauseOf(ctx, s.businessId)), sub: s, client: client?.name ?? s.billTo.name, owner, rule: client?.subFailRule ?? b?.subFailRule ?? "past_due",
       brand: await mailBrandOf(ctx, s.businessId ?? null),
     };
   },
@@ -988,7 +989,9 @@ export const onFailed = internalAction({
     if (d.owner) await deliverOnce(ctx, `subfailed-owner:${invoiceId}:${failureKey}`, "subscription-failed-owner", d.owner,
       ownerSubscriptionFailedMail(d.brand, { client: d.client, plan: s.planName, amountCents: d.invoice.amountCents, reason: message, nextTry: next ? dateWords(next) : null, link: `${SITE()}/payments/subscriptions/${s._id}` }), d.brand.replyTo, s.businessId ?? null); // 5e review H3: its own business's bell
     // D64: after Stripe's last try, the owner's choice for this client (or the business's): keep it past due, or cancel.
-    if (next === null && d.rule === "cancel" && s.stripe?.subscriptionId) {
+    // MT4: never while the business is paused: the client can't change their card then, and nobody would hear of it. It stays
+    // past due, and the owner decides once it's back on.
+    if (next === null && d.rule === "cancel" && !d.paused && s.stripe?.subscriptionId) {
       try { await stripeCall("DELETE", `subscriptions/${s.stripe.subscriptionId}`, { account: s.stripe.accountId }); } catch { return "sent"; }
       await ctx.runMutation(internal.subscriptions.noteChange, { subscriptionId: s._id, kind: "canceled", by: "Portal", detail: "after the last retry failed (your setting)", canceledNow: true });
       await ctx.scheduler.runAfter(0, internal.subscriptions.sendCancelled, { subscriptionId: s._id });

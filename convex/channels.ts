@@ -19,7 +19,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { projectsFor, viewerOf } from "./lib/access";
+import { projectsFor, viewerOf, whyNobody } from "./lib/access";
 import { placesOf, type Place } from "./lib/place";
 import { ROLE_NAMES, assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { bump } from "./lib/rate";
@@ -51,7 +51,11 @@ export async function person(ctx: Ctx, m: Place): Promise<Person> {
 /** Who is calling, as a member of the business they're in now (a vendor: of the one they name). */
 async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> {
   const me = await viewerOf(ctx);
-  if (me.kind === "nobody") throw new ConvexError((await getAuthUserId(ctx)) ? "Not allowed." : "Sign in first.");
+  if (me.kind === "nobody" && me.paused && businessId) { // MT4: the business they're in is paused; crew may name another
+    const x = await asVendor(ctx, businessId), at = (await placesOf(ctx, x.email)).find((m) => m.businessId === x.biz && m.role === "vendor");
+    if (at) return await person(ctx, at);
+  }
+  if (me.kind === "nobody") throw await whyNobody(ctx, me);
   const b = me.kind === "vendor" ? (await asVendor(ctx, businessId)).biz : me.businessId;
   const m = b && (!businessId || businessId === b) ? (await placesOf(ctx, me.email)).find((x) => x.businessId === b && x.role === me.kind) : null;
   if (!m) throw new ConvexError("Not allowed.");
@@ -142,7 +146,7 @@ export async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}):
 async function mine(ctx: Ctx, channelId: string) {
   const id = ctx.db.normalizeId("channels", channelId);
   const c = id ? await ctx.db.get(id) : null; // another business's is invisible here
-  const me = await caller(ctx, (await viewerOf(ctx)).kind === "vendor" ? c?.businessId : undefined);
+  const who = await viewerOf(ctx), me = await caller(ctx, who.kind === "vendor" || (who.kind === "nobody" && who.paused) ? c?.businessId : undefined);
   const way = c ? await opens(ctx, me, c) : null;
   return c && way ? { me, c, from: way.from } : { me, c: null, from: 0 };
 }
@@ -270,7 +274,7 @@ export const unread = query({
   handler: async (ctx, { businessId }) => {
     const none = { channels: 0, mentions: 0 };
     const v0 = await viewerOf(ctx);
-    if (v0.kind === "nobody" || (v0.kind !== "vendor" && !v0.businessId)) return none; // the menu asks for everyone
+    if ((v0.kind === "nobody" && !(v0.paused && businessId)) || (v0.kind !== "nobody" && v0.kind !== "vendor" && !v0.businessId)) return none; // the menu asks for everyone
     const me = await caller(ctx, businessId).catch((e) => { if (e instanceof ConvexError) return null; throw e; }); // crew no business has any more
     if (!me) return none;
     for (const { c, from } of await openTo(ctx, me)) {

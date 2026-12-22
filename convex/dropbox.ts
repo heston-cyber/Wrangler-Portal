@@ -9,7 +9,7 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import { pausedNow } from "./lib/paused";
-import { OVER_VIDEO, roomFor } from "./lib/newLimits";
+import { noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -1216,7 +1216,8 @@ export const folderTarget = internalMutation({
       if (known === true) return { ok: false, reason: `Already on the portal as v${x.number} (the same file).` };
       if (known === null && x.fileName === fileName && x.fileSize === f.size && at?.pathLower !== f.pathLower) return { ok: false, reason: `Already on the portal as v${x.number} (the same file, moved).` };
     }
-    if (!(await roomFor(ctx, video.businessId, f.size ?? 0))) return { ok: false, reason: OVER_VIDEO }; // MT4-D5
+    const no = await noRoomFor(ctx, video.businessId, f.size);
+    if (no) return { ok: false, reason: no }; // MT4-D5
     return { ok: true, videoId: video._id, projectId: video.projectId, version: versionInName(fileName) };
   },
 });
@@ -1422,6 +1423,8 @@ export const importFile = internalAction({
         byFolder = t;
       }
       const to = (byNumber ?? byFolder)!;
+      const no: string | null = byNumber ? await ctx.runQuery(internal.limits.room, { videoId: byNumber.videoId, size: meta.size }) : null; // MT4-D5 (by its folder: folderTarget asked)
+      if (no) { await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: no } }); return { result: `skipped: ${no}` }; }
       const fileName = f.registerAs ? `${String(f.registerAs.number).padStart(5, "0")}_${f.registerAs.shortTitle}_v${f.registerAs.version}.${place.ext}` : place.fileName;
       let tempLink: string | null = null;
       if (place.checkIndex) {
