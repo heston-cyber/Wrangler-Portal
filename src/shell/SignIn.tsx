@@ -1,7 +1,7 @@
 // Sign in, set a password (invited clients), prove the email with a code, reset a password (C1, Oct 23).
 // Look: the approved P1 sign-in (Figma "S5 · Client + Share › Sign in", Oct 29). The flow and its checks are
 // unchanged: a code is only asked for when Convex Auth needs one (sign-up, or a first sign-in since verification).
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvex } from "convex/react";
 import { Curtain } from "./Curtain";
@@ -26,16 +26,19 @@ export function CenterCard({ children, wide }: { children: React.ReactNode; wide
 }
 export const CardLogo = () => <span className="wp-logo"><span className="rec" aria-hidden /><img src={wpLogo} alt="WranglerPortal" /></span>;
 
-export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }: { invitedEmail?: string | null; note?: React.ReactNode; owner?: boolean; vendor?: boolean; have?: boolean }) {
+export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, resetEmail }: { invitedEmail?: string | null; note?: React.ReactNode; owner?: boolean; vendor?: boolean; have?: boolean; resetEmail?: string | null }) {
   const { signIn } = useAuthActions();
   const convex = useConvex();
   // Phase 7 (753:1808's case): an invite to an email that already has a login (have=1 in its link) opens on Sign in.
-  const [flow, setFlow] = useState<Flow>(invitedEmail && !have ? "signUp" : "signIn");
-  const [email, setEmail] = useState(invitedEmail ?? "");
+  const [flow, setFlow] = useState<Flow>(resetEmail ? "reset" : invitedEmail && !have ? "signUp" : "signIn");
+  const [email, setEmail] = useState(resetEmail ?? invitedEmail ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  // C-075 (Dec 21): "Reset your password" in the password-changed email (?reset=<email>) opens here; the address then
+  // leaves the bar, so a reload or a copied link doesn't carry the email.
+  useEffect(() => { if (resetEmail) history.replaceState(null, "", location.pathname); }, [resetEmail]);
   const pw = useRef(""); // kept only to resend a code; never stored
 
   const [locked, setLocked] = useState<number | null>(null); // Phase 5e step 2: Too many tries (minutes to wait)
@@ -152,7 +155,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
           <p className="wp-body">This email already has a WranglerPortal login. Sign in with your password, and the business that invited you is added to it.</p>
         </>}
         {flow === "code" && <p className="wp-body">Enter the 6-digit code we emailed to {email}.</p>}
-        {flow === "reset" && <p className="wp-body">We'll email you a code.</p>}
+        {flow === "reset" && <p className="wp-body">We'll email you a 6-digit code. Enter it with a new password.</p>}
         {note && <p className="wp-small" role="status">{note}</p>}
 
         {askEmail && (
@@ -192,11 +195,11 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have }
 
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
         <Button variant="primary" type="submit" loading={busy} disabled={flow === "code" && code.length !== 6} style={{ width: "100%" }}>
-          {flow === "signIn" ? "Sign in" : flow === "signUp" ? "Send me a code" : flow === "code" ? "Continue" : "Reset"}
+          {flow === "signIn" ? "Sign in" : flow === "signUp" ? "Send me a code" : flow === "code" ? "Continue" : flow === "reset" ? "Send me a code" : "Reset"}
         </Button>
 
         {flow === "signIn" && <>
-          <button className="wp-link" type="button" onClick={() => go("reset")}>Forgot password?</button>
+          <button className="wp-link" type="button" onClick={() => go("reset")}>Forgot my password</button>
           <button className="wp-link quiet" type="button" onClick={() => go("signUp")}>First time here? Set your password</button>
         </>}
         {flow === "signUp" && <button className="wp-link" type="button" onClick={() => go("signIn")}>I already have one</button>}

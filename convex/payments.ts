@@ -204,7 +204,7 @@ export const disconnect = mutation({
   args: {},
   handler: async (ctx) => {
     await requireMe(ctx);
-    await audit(ctx, { kind: "settings", text: "disconnected Stripe", where: "Settings › Payments", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: "disconnected Stripe", where: "Settings › Payments", link: "/settings/payments" });
     const b = await ctx.db.get(ownBusiness(ctx));
     if (!b?.stripe) return null;
     await ctx.db.patch(b._id, { stripe: { ...b.stripe, status: "disconnected", disconnectedAt: Date.now() }, updatedAt: Date.now() });

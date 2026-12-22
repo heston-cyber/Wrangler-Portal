@@ -1037,6 +1037,9 @@ button.wp-hubcard[aria-busy], button.wp-tplcard[aria-busy] { opacity: 1; }
 .wp-setmenu { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 20px; }
 .wp-setmenu .item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; text-decoration: none;
   font: 400 var(--fs-text-small)/var(--lh-small) var(--font-body); color: var(--text-muted); }
+.wp-setmenu .grp { display: flex; flex-direction: column; gap: 2px; }
+.wp-setmenu .grp + .grp, .wp-setmenu .grp + .item { margin-top: 10px; }
+.wp-setmenu .gh { padding: 6px 10px 4px; font: 500 var(--fs-label)/var(--lh-label) var(--font-body); color: var(--text-muted); }
 .wp-setmenu .item:hover { background: rgba(var(--paper), .04); color: var(--text-primary); }
 .wp-setmenu .item[aria-current="page"] { background: var(--surface-block-hover); color: var(--text-primary); }
 .wp-setmenu .item span { flex: 1; }
