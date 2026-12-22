@@ -275,9 +275,9 @@ describe("booking calls", () => {
       return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
     });
     const boss = w.t.withIdentity({ subject: other });
-    expect(await boss.query(api.calls.page, { slug: w.slug })).toMatchObject({ state: "otherOwner" });
-    await expect(boss.mutation(api.calls.book, { slug: w.slug, start: at("2030-01-08T16:00:00Z"), name: "B", email: "b@x.example", tz: "UTC" })).rejects.toThrow(/isn't open/);
-    expect(await boss.query(api.calls.manage, { token: "matrixcalltoken0123456789" })).toBeNull();
+    // MT3: they see what a stranger sees (never this business's side), and can book a call like anyone.
+    expect(await boss.query(api.calls.page, { slug: w.slug })).toEqual(await w.t.query(api.calls.page, { slug: w.slug }));
+    expect(await boss.query(api.calls.manage, { token: "matrixcalltoken0123456789" })).toEqual(await w.t.query(api.calls.manage, { token: "matrixcalltoken0123456789" })); // only with the private link
   });
 
   test("T5d.7 The emailed code: nothing is made until it's right; the time is held meanwhile; wrong 5 times or 10 minutes and it's let go; Send a new code", async () => {
@@ -407,7 +407,8 @@ describe("booking calls", () => {
     await w.t.mutation(api.calls.release, { token: r2.token });
     expect((await w.t.query(api.calls.page, { slug: w.slug })).slots).toContain(at("2030-01-09T17:00:00Z"));
 
-    // L6: another business's owner can't verify, resend or let go of a real pick here.
+    // L6: another business's owner can't verify a pick here without its code. MT3: with the private link itself they're
+    // anyone with the link (it worked signed out and failed signed in before), and what they do stays in this business.
     const r3 = await pick(w, at("2030-01-09T18:00:00Z"), { name: "Cy", email: "cy@lead.example" });
     const c3 = (await codeFor(w, "cy@lead.example"))!;
     const other = await w.t.run(async (ctx) => {
@@ -418,10 +419,8 @@ describe("booking calls", () => {
     });
     const boss = w.t.withIdentity({ subject: other });
     const before = JSON.stringify(await call(r3.token));
-    await expect(boss.mutation(api.calls.verify, { token: r3.token, code: c3 })).rejects.toThrow(/doesn't work/);
-    vi.advanceTimersByTime(31_000);
-    await expect(boss.mutation(api.calls.resendCode, { token: r3.token })).rejects.toThrow(/doesn't work/);
-    await expect(boss.mutation(api.calls.release, { token: r3.token })).rejects.toThrow(/doesn't work/);
+    await expect(boss.mutation(api.calls.verify, { token: "z".repeat(24), code: c3 })).rejects.toThrow(/doesn't work/);
+    await expect(boss.mutation(api.calls.release, { token: "z".repeat(24) })).rejects.toThrow(/doesn't work/);
     expect(JSON.stringify(await call(r3.token))).toBe(before);
 
     // L4: switched off, a pick waiting for its code can't finish, but a booked call can still move.

@@ -3,15 +3,16 @@
 // Sign-in › Too many tries 819:14019, emails 47, 50, 51; D145 (email and password, the code only at sign-up and reset),
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; MT1: the platform admin's email, PLATFORM_ADMINS, is Heston's to update).
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
-import { action, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
+import { action as rawAction, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { platformAdminOf, viewerOf } from "./lib/access";
+import { placeOf } from "./lib/place";
 import { sha256Hex } from "./lib/hash";
 import { sixDigits } from "./lib/email";
 import { bumpDay } from "./lib/rate";
@@ -180,7 +181,7 @@ export const signInLocked = mutation({
 
 /** Change email, step 1: the current password first (5e review M6, Nov 6: a signed-in device left open can't move the
  *  login on its own; wrong ones count toward the same 5 tries as signing in), then a 6-digit code to the new address. */
-export const startEmailChange = action({
+export const startEmailChange = rawAction({
   args: { newEmail: v.string(), current: v.string() },
   handler: async (ctx, { newEmail, current }): Promise<{ ok: true; until: number } | { error: "wrong" | "locked" }> => {
     const me: { email: string } = await ctx.runQuery(internal.security.who, {});
@@ -401,17 +402,15 @@ export const seenDevice = mutation({
 // whether its session is still signed in or already ended (re-check M-A). Scheduled as a mutation, so a failed run is
 // tried again; one mail a run.
 export const SILENT_DEVICE = "One that didn't say which device it is";
-/** Where a login's Activity line goes, decided the way viewerOf decides owner and team (re-check H1: an owner's
- *  membership may carry only the email). Null when the login isn't an owner or team member now. */
-async function staffScope(ctx: MutationCtx, u: { _id: Id<"users">; email?: string; role?: string }) {
-  const email = (u.email ?? "").toLowerCase();
-  if (!email || u.role === "guest") return null;
-  const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
-  const owner = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((x, y) => x.createdAt - y.createdAt)[0];
-  if (owner) return { businessId: owner.businessId, role: "Owner" };
-  const team = ms.filter((m) => !m.revokedAt && m.role === "team" && m.teamRole).sort((x, y) => x.createdAt - y.createdAt)[0];
-  if (team && u.role === "team") return { businessId: team.businessId, role: ROLE_NAMES[team.teamRole!] };
-  return null;
+/** Whether a login is staff (owns a business or works on a team), decided the way viewerOf decides it (re-check H1: an
+ *  owner's membership may carry only the email), and where its Activity line goes. MT3: that line belongs to the business
+ *  the sign-in starts in, and only when they are staff there; no other business of theirs hears of it. */
+async function staffScope(ctx: MutationCtx, u: Doc<"users">) {
+  if (u.role === "guest" || u.role === "admin") return null;
+  const { places, place } = await placeOf(ctx, u);
+  const isStaff = (m: { role: string } | null) => m?.role === "owner" || m?.role === "team";
+  if (!places.some(isStaff)) return null;
+  return { line: place && isStaff(place) ? { businessId: place.businessId, role: place.role === "owner" ? "Owner" : ROLE_NAMES[place.teamRole!] } : null };
 }
 /** The session said which device it is: its sign-in's row is cleared. The row is the newest made before the session
  *  (the sign-in writes it moments earlier, in the same transaction); rows are matched by creation order, not by clock
@@ -458,7 +457,7 @@ async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<bo
   const ended = !sess || sess.expirationTime < now;
   const email = u.email.toLowerCase();
   const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
-  if (scope) await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+  if (scope?.line) await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.line.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.line.businessId });
   // Re-check L2/N3: at most one email per ten minutes, counted from the last email sent (a fixed window, so a stream of
   // sign-ins still mails every ten minutes). A live one is always mailed after an "already ended" one. Each sign-in
   // keeps its Activity line.

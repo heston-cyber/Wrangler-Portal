@@ -2,9 +2,9 @@
 // account (Stripe Connect, direct charges, Stripe collects its fees from the business and covers losses, the business
 // keeps its full Stripe Dashboard). The portal keeps a mirror of the account's state, refreshed from Stripe on return
 // from onboarding, on "Check again" and by the Connect webhook (account.updated).
-import { action, httpAction } from "./_generated/server";
+import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";

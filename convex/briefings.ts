@@ -12,10 +12,10 @@
 // Q95 (Nov 4): READ once everyone it was emailed to has pressed "I've read it" ("1 of 2 read" until then); a briefing
 // only shared by copied link stays SENT. Vendors picked from the list also see it in their vendor portal (as before).
 // Owner only, except the three link functions at the bottom (a token is the key) and the PDF route.
-import { action, httpAction } from "./_generated/server";
+import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
-import { internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -496,12 +496,12 @@ type Found = { x: Doc<"briefings">; r: Doc<"briefingRecipients"> | null };
 /** An emailed person's own link, or the copied link. Only a shared briefing; Draft never answers. */
 async function byToken(ctx: QueryCtx | MutationCtx, token: string): Promise<Found | null> {
   if (!TOKEN.test(token)) return null;
-  const r = await ctx.db.query("briefingRecipients").withIndex("by_token", (q) => q.eq("token", token)).first();
+  const r = await visit(ctx, (db) => db.query("briefingRecipients").withIndex("by_token", (q) => q.eq("token", token)).first());
   if (r) {
     const x = await ctx.db.get(r.briefingId);
     return x && x.status === "sent" ? { x, r } : null;
   }
-  const x = await ctx.db.query("briefings").withIndex("by_link_token", (q) => q.eq("linkToken", token)).first();
+  const x = await visit(ctx, (db) => db.query("briefings").withIndex("by_link_token", (q) => q.eq("linkToken", token)).first());
   return x && x.status === "sent" ? { x, r: null } : null;
 }
 

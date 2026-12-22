@@ -8,8 +8,7 @@
 // D248 (Dec 8, Manager): priority None / Low / Medium / High (lib/tasks.ts), a Deadline separate from the Date, labels,
 // reminders (to the assignee only: taskReminders.ts), comments and files. All of these are the team's: the client's
 // and a vendor's views (forClient, forVendor) return none of them.
-import { action } from "./_generated/server";
-import { internalMutation, mutation, query } from "./lib/functions";
+import { action, internalMutation, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

@@ -7,14 +7,13 @@
 // the end; a renewal is offered like the raw-footage offer (Keep it drafts next year's invoice, Q6, which the owner
 // sends; paid, it adds the year: nothing is charged automatically). The client can share a view-only link (one token per link, off any time).
 import { shownName } from "./lib/names";
-import { action } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireAll, requireSignedIn, viewerOf } from "./lib/access";
+import { requireAll, requireSignedIn, staffHere } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
@@ -362,6 +361,7 @@ const live = (d: Doc<"deliveries">) => d.state === "published" && (!d.keptUntil 
 type AssetBy = { viewer: "owner" | "client" | "guest"; who: string; whoKey: string };
 /** May the caller have this file, and who are they? The owner side, a client who can see it, or a shared link. */
 async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?: string }): Promise<{ x: Doc<"deliveryAssets">; projectId: Id<"projects">; businessId: Id<"businesses"> | null; download: boolean; by: AssetBy }> {
+  const l = a.token ? await linkByToken(ctx, a.token) : null; // first: the link decides which business this call is for
   const x = await ctx.db.get(a.assetId);
   const d = x ? await ctx.db.get(x.deliveryId) : null;
   if (!x || !d) throw new ConvexError("That file isn't available.");
@@ -371,13 +371,11 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
   if (x.source === "version" && !(await cutStillThere(ctx, p, x.versionId))) throw new ConvexError("That file isn't available.");
   if (x.source === "dropbox" && mediaOf(x.name) === "video" && !(await fileStillThere(ctx, p, x.dropboxPath))) throw new ConvexError("That file isn't available.");
   if (a.token) {
-    const l = await linkByToken(ctx, a.token);
     if (!l || l.d._id !== d._id || !x.published || (l.link.itemId && l.link.itemId !== x.itemId)) throw new ConvexError("That file isn't available.");
     focusBusiness(ctx, d.businessId);
     // Second review N2: the owner or the team looking at a client's link while signed in is the owner side (kept,
     // never counted or announced). Anyone else on a shared link has no name: "someone with the link" (Dec 14, step 9).
-    const me = await viewerOf(ctx as QueryCtx);
-    const staff = (me.kind === "owner" || me.kind === "team") && me.businessId === (d.businessId ?? null) ? me : null;
+    const staff = await staffHere(ctx);
     return { x, projectId: p._id, businessId: d.businessId ?? null, download: l.link.downloads, by: staff ? { viewer: "owner", who: staff.name, whoKey: "owner" } : { viewer: "guest", who: "Someone with a shared link", whoKey: `dl:${l.link._id}` } };
   }
   let owner: { name: string } | null = null;
@@ -421,7 +419,7 @@ export const assetUrl = action({
       const url: string = await ctx.runAction(internal.dropbox.temporaryLink, { path: f.x.dropboxPath!, ...(f.businessId ? { asBusiness: f.businessId } : {}) });
       return { url, name: f.x.name, download: f.download };
     }
-    const r = await resolveDownload(ctx, f.x.versionId!, f.x.name, Math.floor((Date.now() + 4 * 3_600_000) / 1000));
+    const r = await resolveDownload(forBusiness(ctx, f.businessId), f.x.versionId!, f.x.name, Math.floor((Date.now() + 4 * 3_600_000) / 1000));
     return { url: r.url, name: r.name, download: f.download };
   },
 });
@@ -581,7 +579,7 @@ export const setLink = mutation({
 
 async function linkByToken(ctx: Ctx, token: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-  const link = await ctx.db.query("deliveryLinks").withIndex("by_token", (q) => q.eq("token", token)).first();
+  const link = await visit(ctx, (db) => db.query("deliveryLinks").withIndex("by_token", (q) => q.eq("token", token)).first());
   if (!link?.on) return null;
   const d = await ctx.db.get(link.deliveryId);
   if (!d || !live(d)) return null;

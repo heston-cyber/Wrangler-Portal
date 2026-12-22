@@ -6,7 +6,7 @@ import type { QueryCtx, MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { projectsFor, viewerOf } from "./access";
-import { coversVideo, gateShare, showsAllVersions, type Share } from "./shareAccess";
+import { coversVideo, gateShare, shareByToken, showsAllVersions, type Share } from "./shareAccess";
 
 export const shareArg = v.optional(v.object({
   token: v.string(),
@@ -21,9 +21,14 @@ export type Access =
   | { kind: "client"; userId: Id<"users">; name: string; email: string; can: "view" | "comment"; share: Share }
   | { kind: "guest"; name: string; guestKey: string | null; can: "view" | "comment"; share: Share };
 
+/** MT3: a call made through a share acts for the share's business from its first read, whichever of their own businesses
+ *  the person is signed in to. Functions that read a record before they ask who may see it call this first. */
+export const through = async (ctx: QueryCtx | MutationCtx, share: ShareRef | undefined) => { if (share) await shareByToken(ctx, share.token); };
+
 const cleanName = (s: string | undefined) => (s ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
 
 export async function accessToVideo(ctx: QueryCtx | MutationCtx, videoId: Id<"videos">, share: ShareRef | undefined, need: "view" | "comment" = "view"): Promise<Access> {
+  await through(ctx, share); // before asking who this is: on another business's link they aren't its owner
   const viewer = await viewerOf(ctx);
   if (viewer.kind === "owner") return { kind: "owner", userId: viewer.userId, name: viewer.name, email: viewer.email, can: "owner", share: null };
   // Phase 5e: a team member with Review on works on a video as the owner does (an Editor only on their assigned projects).
@@ -47,6 +52,7 @@ export async function accessToVideo(ctx: QueryCtx | MutationCtx, videoId: Id<"vi
 
 /** The same, starting from a version: the version must be one the share shows (all, or only the latest ready one). */
 export async function accessToVersion(ctx: QueryCtx | MutationCtx, versionId: Id<"versions">, share: ShareRef | undefined, need: "view" | "comment" = "view"): Promise<{ access: Access; version: Doc<"versions"> }> {
+  await through(ctx, share);
   const version = await ctx.db.get(versionId);
   if (!version) throw new ConvexError("That version no longer exists.");
   const access = await accessToVideo(ctx, version.videoId, share, need);

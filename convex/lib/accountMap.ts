@@ -23,6 +23,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   alertPrefs: { action: "delete", why: "bell and phone alert switches" },
   pushSubs: { action: "delete", why: "phone alerts on every device" },
   handBack: { action: "delete", why: "an owner's PIN and passkeys for handing a phone over" },
+  sessionPlaces: { action: "delete", why: "which business each signed-in device is in (MT3)" },
   sessionLocks: { action: "delete", why: "a handed-over phone's lock" },
   appHandoffs: { action: "delete", why: "the app's one-time codes for opening portal pages, and which pages it opened" },
   appDevices: { action: "delete", why: "alerts to the apps on their devices" },

@@ -8,9 +8,9 @@ import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx, ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { isPlatformAdmin } from "./owners";
-import { businessFor } from "./business";
-import { sideOf } from "./roles";
-import { assignedOnly, cleanPerms, isTeamRole, type Perm, type Perms, type TeamRole } from "./perms";
+import { placeOf, placesOf } from "./place";
+import type { Scope } from "./scope";
+import { assignedOnly, cleanPerms, type Perm, type Perms, type TeamRole } from "./perms";
 import { sessionBlocked } from "./sessionLock";
 
 export type Me = { userId: Id<"users">; name: string; email: string; team?: TeamInfo };
@@ -41,23 +41,24 @@ export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   // review H1: nor does a sign-in whose session was ended on the server.
   if (await sessionBlocked(ctx)) return { kind: "nobody" };
   const name = (user.name as string | undefined) || fallbackName(email);
-  // Owner (Phase 0.5d step 3): an active owner membership in a business (MT1: nothing else; the old owner list's pass is
-  // gone). Owner memberships are only ever made by internal code.
-  const ms = await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect();
-  const ownerM = ms.filter((m) => !m.revokedAt && m.role === "owner").sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (ownerM) return { kind: "owner", userId, name, email, businessId: ownerM.businessId };
-  // Phase 5e: a team member (a live team membership, made only when their invite was accepted). Never also a client or
-  // vendor: the invite is refused for an email that already has either.
-  const teamM = ms.filter((m) => !m.revokedAt && m.role === "team" && isTeamRole(m.teamRole)).sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (teamM && user.role === "team") {
-    const role = teamM.teamRole as TeamRole;
-    return { kind: "team", userId, name, email, businessId: teamM.businessId, team: { businessId: teamM.businessId, role, perms: cleanPerms(role, teamM.perms), membershipId: teamM._id } };
+  const { places, place } = await placeOf(ctx, user);
+  // MT3: they came through a private link of a business (lib/functions.ts visit). There they are a signed-in person with
+  // the link, as a client of another business always was: their own name on what they write, and nothing more unless that
+  // business invited them (its own invite is checked wherever it matters). Never its owner, team or vendor without
+  // switching to it. `businessId` only when they really are its client.
+  const scope = (ctx as { scope?: Scope | null }).scope;
+  if (scope?.visit) return !places.length && user.role !== "client" && user.role !== "vendor" ? { kind: "nobody" } : { kind: "client", userId, name, email, businessId: places.some((m) => m.role === "client" && m.businessId === scope.only) ? scope.only : null };
+  // MT3: the place this device is in decides who they are here (lib/place.ts). Memberships are only ever made by trusted
+  // code: an owner's by a business invite, a team member's, client's and vendor's by accepting that business's invite.
+  if (place?.role === "team") {
+    const role = place.teamRole as TeamRole;
+    return { kind: "team", userId, name, email, businessId: place.businessId, team: { businessId: place.businessId, role, perms: cleanPerms(role, place.perms), membershipId: place._id } };
   }
-  if (user.role === "team") return { kind: "nobody" }; // taken off the team
-  // Nov 2: a client-and-vendor login's side (lib/roles.ts sideOf).
-  const side = sideOf(user.role, ms);
-  if (side === "client") return { kind: "client", userId, name, email, businessId: await businessFor(ctx, email, "client") };
-  if (side === "vendor") return { kind: "vendor", userId, name, email, businessId: null };
+  // A vendor acting for another business they work for (the apps' "Working for" choice) is that one's vendor for the call.
+  if (place?.role === "vendor" && scope?.only && places.some((m) => m.role === "vendor" && m.businessId === scope.only)) return { kind: "vendor", userId, name, email, businessId: scope.only };
+  if (place) return { kind: place.role, userId, name, email, businessId: place.businessId };
+  // No business has them (any more): a client or vendor login still opens its own account page; anyone else is nobody.
+  if (user.role === "client" || user.role === "vendor") return { kind: user.role, userId, name, email, businessId: null };
   return { kind: "nobody" };
 }
 
@@ -176,13 +177,23 @@ export async function requireAll(ctx: QueryCtx | MutationCtx, perm: Perm | reado
   return me;
 }
 
+/** This call's business, when the signed-in person owns it or works on its team, whichever of their businesses they are
+ *  in right now (MT3: they may have opened one business's link while in another). Null for everyone else. */
+export async function staffHere(ctx: QueryCtx | MutationCtx): Promise<{ name: string; email: string } | null> {
+  const s = (ctx as unknown as { scope?: Scope | null }).scope;
+  if (!s || (!s.isOwner && !s.isTeam && !s.visit)) return null;
+  const uid = await getAuthUserId(ctx);
+  const u = uid ? await ctx.db.get(uid) : null;
+  const email = (u?.email ?? "").toLowerCase();
+  if (!u || (s.visit && !(await placesOf(ctx, email)).some((m) => m.businessId === s.only && (m.role === "owner" || m.role === "team")))) return null;
+  return { name: (u.name as string | undefined) || fallbackName(email), email };
+}
+
 /** Phase 6 review (L7): the owner's side (the owner or a team member) looking at a page meant for `reader`, rather than
  *  the reader themself (a team member can be a briefing's named recipient). Views and reads aren't recorded then. */
 export async function ownerSideLooking(ctx: QueryCtx | MutationCtx, reader?: string | null): Promise<boolean> {
-  const s = (ctx as unknown as { scope?: { isOwner: boolean; isTeam?: boolean } | null }).scope;
-  if (!s?.isOwner && !s?.isTeam) return false;
-  if (!reader) return true;
-  const uid = await getAuthUserId(ctx);
-  const u = uid ? await ctx.db.get(uid) : null;
-  return (u?.email ?? "").toLowerCase() !== reader.trim().toLowerCase();
+  const s = (ctx as unknown as { scope?: Scope | null }).scope;
+  const me = await staffHere(ctx);
+  if (!me) return !!s?.isOwner; // trusted code acting as the business
+  return !reader || me.email !== reader.trim().toLowerCase();
 }

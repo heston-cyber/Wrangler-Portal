@@ -34,7 +34,7 @@ export async function inviteFor(ctx: QueryCtx | MutationCtx, rawEmail: string, n
   const owned = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => !m.revokedAt && m.role === "owner");
   if (owned) return { kind: "owner" };
   const biz = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt);
-  const b = biz.filter((i) => !i.acceptedAt && i.expiresAt > now).sort((x, y) => x.createdAt - y.createdAt)[0];
+  const b = biz.filter((i) => !i.acceptedAt && !i.declinedAt && i.expiresAt > now).sort((x, y) => x.createdAt - y.createdAt)[0];
   if (b) return { kind: "business", invite: b };
   const clients = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt);
   const c = clients.find((i) => clientLive(i, now));
@@ -43,35 +43,31 @@ export async function inviteFor(ctx: QueryCtx | MutationCtx, rawEmail: string, n
   const vd = vendors.find((x) => vendorLive(x, now));
   if (vd) return { kind: "vendor", vendor: vd };
   const teams = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt && !i.acceptedAt);
-  const t = teams.filter((i) => i.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const t = teams.filter((i) => !i.declinedAt && i.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt)[0];
   if (t) return { kind: "team", invite: t };
   return { kind: null, expired: clients.length + vendors.length + teams.length + biz.filter((i) => !i.acceptedAt).length > 0 };
 }
 
-/** A business invite accepted: once the email is confirmed, a new business with the invited name, this person its owner.
- *  Runs once (an accepted invite is never used again). Returns the business, or null when there's nothing to accept. */
+/** The business a business invite makes: its invited name, this person its owner. The invite is used up. */
+export async function makeBusiness(ctx: MutationCtx, inv: Doc<"businessInvites">, email: string, user: Pick<Doc<"users">, "_id" | "name">, now = Date.now()) {
+  const name = inv.business.trim().replace(/\s+/g, " ").slice(0, 80) || "My business";
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "business";
+  let slug = base;
+  for (let n = 2; await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", slug)).first(); n++) slug = `${base}-${n}`;
+  const businessId = await ctx.db.insert("businesses", { slug, name, createdAt: now, invitedFrom: inv._id, ...(user.name ? { ownerName: user.name as string } : {}) });
+  await ensureMembership(ctx, businessId, email, "owner", user._id);
+  await ctx.db.patch(inv._id, { acceptedAt: now, businessId });
+  return businessId;
+}
+
+/** A business invite taken up at sign-up (or by a login that has nothing else): once the email is confirmed, the new
+ *  business. Runs once (an accepted invite is never used again). MT3 (D1, D3): someone who already owns, works in or is a
+ *  client of a business answers it in the switcher instead (lib/joining.ts), and keeps everything they had. */
 export async function acceptBusinessInvite(ctx: MutationCtx, rawEmail: string, userId: Doc<"users">["_id"], now = Date.now()) {
   const email = rawEmail.trim().toLowerCase();
   if (isPlatformAdmin(email)) return null;
   const check = await inviteFor(ctx, email, now);
   if (check.kind !== "business") return null;
-  // An email that already owns a business (or works in one) never gets a second one this way.
-  const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt);
-  if (ms.some((m) => m.role === "owner" || m.role === "team")) return null;
-  // Phase 7b reviews (M1), following Q4 (Heston, Nov 18: your business invite wins and the other stays unaccepted): any
-  // client or vendor membership another business's invite already made on this login (a call-sheet guest login can carry
-  // them in) is switched off, and a vendor row it marked joined is put back to waiting. The other business can invite again
-  // once they've set up; nothing of theirs is reachable meanwhile.
-  for (const m of ms) if (m.role === "client" || m.role === "vendor") await ctx.db.patch(m._id, { revokedAt: now });
-  for (const x of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (x.joinedAt) await ctx.db.patch(x._id, { joinedAt: undefined });
-  const inv = check.invite;
-  const name = inv.business.trim().replace(/\s+/g, " ").slice(0, 80) || "My business";
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "business";
-  let slug = base;
-  for (let n = 2; await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", slug)).first(); n++) slug = `${base}-${n}`;
   const user = await ctx.db.get(userId);
-  const businessId = await ctx.db.insert("businesses", { slug, name, createdAt: now, invitedFrom: inv._id, ...(user?.name ? { ownerName: user.name } : {}) });
-  await ensureMembership(ctx, businessId, email, "owner", userId);
-  await ctx.db.patch(inv._id, { acceptedAt: now, businessId });
-  return businessId;
+  return user ? await makeBusiness(ctx, check.invite, email, user, now) : null;
 }

@@ -77,8 +77,8 @@ export const overview = query({
 /** Q4 (Heston, Nov 18): before a business invite goes out, does this email already have an open invite from a business
  *  (not yet accepted or joined) as a client, vendor or team member? Yes or no only (D110: this page never shows another
  *  business's people), asked by the Invite a business dialog. Your business invite wins at sign-up and the other invite
- *  stays unaccepted until it runs out. `inUse` is the same check Send invite makes: an email that already has a login
- *  can't be invited as a business at all. Plain access, because those invites aren't the admin's focus business's; admin only. */
+ *  waits for their answer (MT3). `inUse` is the same check Send invite makes: the platform admin's own email
+ *  can't own a business (MT3: any other can, also one that already has a login). Plain access, because those invites aren't the admin's focus business's; admin only. */
 export const otherInvites = rawQuery({
   args: { email: v.string() },
   handler: async (ctx, a) => {
@@ -89,20 +89,13 @@ export const otherInvites = rawQuery({
     const clients = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((i) => !i.revokedAt && !i.acceptedAt && clientLive(i, now));
     const vendors = (await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((x) => !x.archivedAt && !x.joinedAt && x.invitedAt && vendorLive(x, now));
     const team = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((i) => !i.revokedAt && !i.acceptedAt && i.expiresAt > now);
-    return { open: clients || vendors || team, inUse: await emailInUse(ctx, email) };
+    return { open: clients || vendors || team, inUse: adminOnly(email) };
   },
 });
 
-/** Is this email free to own a new business? Not the platform admin's, not already a login of any kind, not a team member. */
-async function emailInUse(ctx: QueryCtx | MutationCtx, email: string) {
-  if (isPlatformAdmin(email)) return true;
-  const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt);
-  if (ms.length) return true;
-  // Phase 7 reviews (L3): a login made from a business invite that ran out or was cancelled before the code was entered
-  // (an owner with no business) can be invited again; any other login is in use.
-  const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((x) => x.role !== "guest");
-  return !!u && u.role !== "owner";
-}
+/** MT3 (D1): any address can own a new business, also one that already has a login here (they accept it in their
+ *  switcher). Only the platform admin's own can't. */
+const adminOnly = (email: string) => isPlatformAdmin(email);
 
 /** Invite a business (854:10912): Business name, Owner's email, a note. Nothing is sent until this is pressed. */
 export const invite = mutation({
@@ -112,12 +105,12 @@ export const invite = mutation({
     const business = clean(a.business, 80), email = a.email.trim().toLowerCase(), note = a.note ? clean(a.note, 600) : "";
     if (business.length < 2) throw new ConvexError("Type the business's name.");
     if (!EMAIL.test(email) || email.length > 254) throw new ConvexError("Type the owner's email.");
-    if (await emailInUse(ctx, email)) throw new ConvexError("That email is already in use on WranglerPortal. Use another address for the business's owner.");
+    if (adminOnly(email)) throw new ConvexError("That's the platform admin's own email. Use another address for the business's owner.");
     await bump(ctx, "businessInvite", "platform"); // at most 200 an hour
     const now = Date.now();
     const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt);
     let inviteId: Id<"businessInvites">;
-    if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS }); }
+    if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined }); }
     else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
     // MT1 (Dec 21): the platform admin belongs to no business, so this isn't in any business's Activity; the invite row
     // itself keeps when it was sent (sentAt), resent and cancelled.
@@ -135,10 +128,9 @@ export const resend = mutation({
     const i = inviteId ? await ctx.db.get(inviteId) : null;
     if (!i || i.revokedAt) throw new ConvexError("That invite isn't here.");
     if (i.acceptedAt) throw new ConvexError("They've already set up their business.");
-    if (await emailInUse(ctx, i.email)) throw new ConvexError("That email is already in use on WranglerPortal. Cancel this invite and use another address.");
     await bump(ctx, "businessInvite", "platform");
     const now = Date.now();
-    await ctx.db.patch(i._id, { sentAt: now, expiresAt: now + INVITE_MS });
+    await ctx.db.patch(i._id, { sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined });
     await ctx.scheduler.runAfter(0, internal.platform.mailInvite, { inviteId: i._id, at: now });
     return null;
   },

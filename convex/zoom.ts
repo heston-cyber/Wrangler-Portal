@@ -4,13 +4,14 @@
 // Needs ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET in Convex (a Zoom "General app", user-managed, made by Heston in the Zoom
 // App Marketplace) with the redirect address below added to it, and the scopes user:read:user, meeting:write:meeting,
 // meeting:update:meeting, meeting:delete:meeting. Until then Settings says so and events offer Google Meet only.
-import { action, httpAction } from "./_generated/server";
-import { forBusiness, internalMutation, internalQuery, query, type Scope } from "./lib/functions";
+import { httpAction } from "./_generated/server";
+import { action, forBusiness, internalMutation, internalQuery, query, type Scope } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { requireMe } from "./lib/access";
+import { startedHere } from "./lib/business";
 import { SITE } from "./lib/site";
 
 export const zoomCreds = () => ({ id: process.env.ZOOM_CLIENT_ID ?? "", secret: process.env.ZOOM_CLIENT_SECRET ?? "" });
@@ -97,7 +98,7 @@ export const takeState = internalMutation({
     const row = await ctx.db.query("oauthStates").withIndex("by_state", (q) => q.eq("state", state)).unique();
     if (!row) return false;
     await ctx.db.delete(row._id);
-    return row.kind === "zoom" && row.userId === userId && Date.now() - row.createdAt < 15 * 60_000;
+    return row.kind === "zoom" && row.userId === userId && startedHere(ctx, row) && Date.now() - row.createdAt < 15 * 60_000;
   },
 });
 export const saveConnection = internalMutation({

@@ -54,6 +54,7 @@ export default defineSchema({
     // Dec 17 (Delete my account review): addresses this login used before an email change, and when each stopped being
     // theirs, so a deletion finds rows still under an old address (and only those made while it was theirs).
     pastEmails: v.optional(v.array(v.object({ email: v.string(), from: v.optional(v.number()), until: v.number() }))),
+    lastPlace: v.optional(v.id("memberships")), // MT3 (Dec 22): the business they last switched to: where a new device starts (lib/place.ts)
   }).index("email", ["email"]).index("phone", ["phone"]),
   // Emails allowed to make a client account. Made by the owner (the Share dialog in C2, or Settings › Clients).
   invites: defineTable({
@@ -64,6 +65,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     acceptedAt: v.optional(v.number()),
     userId: v.optional(v.id("users")),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     expiresAt: v.optional(v.number()), // Phase 7 (D134, Nov 18): an invite works 14 days, unless accepted; Resend gives 14 more. Older invites have none.
   }).index("by_email", ["email"]).index("by_business", ["businessId"]),
 
@@ -472,6 +474,7 @@ export default defineSchema({
     kind: v.optional(v.string()),              // Phase 4: "calendar" (Google); Dropbox's have none
     app: v.optional(v.string()),               // C-082 (Dec 21): started in the iPhone app; Google's answer goes back to it
     verifier: v.optional(v.string()),          // Dec 22: the Google sign-in's PKCE secret (never sent to a browser or the app)
+    startedFor: v.optional(v.id("businesses")), // MT3 (Dec 22): the business it was started in; it only ever connects to that one
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
@@ -904,6 +907,7 @@ export default defineSchema({
     sentAt: v.number(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
@@ -1163,6 +1167,7 @@ export default defineSchema({
     about: v.optional(noteBlocksV),                      // Dec 17: the owner's description of them, like a project's notes (never shown to the vendor)
     invitedAt: v.optional(v.number()),                   // invited to the vendor portal
     inviteExpiresAt: v.optional(v.number()),             // Phase 7 (D134): the invite works 14 days, unless they joined; older invites have none
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     joinedAt: v.optional(v.number()),                    // signed in to it
     w9: v.optional(v.object({ fileId: v.id("_storage"), name: v.string(), uploadedAt: v.number() })),
     payMethod: v.optional(v.object({ method: v.string(), note: v.optional(v.string()) })),
@@ -2461,6 +2466,16 @@ export default defineSchema({
     invitedBy: v.optional(v.string()),
   }).index("by_email", ["email"]).index("by_business_email", ["businessId", "email"]).index("by_user", ["userId"]),
 
+  // MT3 (Heston, Dec 22): one login, many businesses. Which of their places (a membership) a signed-in device is in. Kept on
+  // the session, not in the browser, so every call from that device agrees; the app's pages follow the app (its session).
+  // Only people with more than one place ever have a row (lib/place.ts).
+  sessionPlaces: defineTable({
+    sessionId: v.id("authSessions"),
+    userId: v.id("users"),
+    membershipId: v.id("memberships"),
+    at: v.number(),
+  }).index("by_session", ["sessionId"]).index("by_user", ["userId"]),
+
   // Phase 5e (Nov 5): an invite to join a business's team (Settings › Team, email 46). The link carries a long random
   // token; only its hash is kept. Lasts 14 days (D146). Accepting makes a team membership (team.ts, auth.ts).
   teamInvites: defineTable({
@@ -2474,6 +2489,7 @@ export default defineSchema({
     sentAt: v.number(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
+    declinedAt: v.optional(v.number()), // MT3: they said no; sending it again clears it
     acceptedAt: v.optional(v.number()),
     userId: v.optional(v.id("users")),
   }).index("by_email", ["email"]).index("by_token", ["tokenHash"]).index("by_business", ["businessId"]),

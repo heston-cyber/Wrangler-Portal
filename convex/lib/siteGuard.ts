@@ -180,17 +180,17 @@ export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"business
   const emails = ms.map((m) => m.email.toLowerCase());
   for (const e of emails) {
     const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first();
-    if (u && u.role !== "guest" && u.role !== "team") return u._id;
+    if (u && u.role !== "guest" && u.role !== "admin") return u._id;
   }
   throw new ConvexError("This business's owner hasn't signed in to the site yet, so the connector can't act for them.");
 }
 
-/** A context signed in as that login, marked as Claude's (Activity lines say "Claude"). No session: nothing per-device. */
-export function asUser<C extends QueryCtx | MutationCtx>(ctx: C, userId: Id<"users">): C {
+/** A context signed in as that login, as this business's owner (MT3: they may own others), marked as Claude's (Activity lines say "Claude"). No session: nothing per-device. */
+export function asUser<C extends QueryCtx | MutationCtx>(ctx: C, userId: Id<"users">, actFor: Id<"businesses">): C {
   const identity = { subject: userId as string, issuer: "wrangler-portal-connector", tokenIdentifier: `wrangler-portal-connector|${userId}` };
   // Review L7: a nested run would lose this sign-in and the guard, so none is allowed.
   const no = async () => { throw new ConvexError("That can't be done through the connector."); };
-  return { ...ctx, auth: { ...ctx.auth, getUserIdentity: async () => identity }, viaClaude: true, runQuery: no, runMutation: no, runAction: no } as C;
+  return { ...ctx, auth: { ...ctx.auth, getUserIdentity: async () => identity }, actFor, viaClaude: true, runQuery: no, runMutation: no, runAction: no } as C;
 }
 
 // ---------------- arguments, checked as Convex would ----------------

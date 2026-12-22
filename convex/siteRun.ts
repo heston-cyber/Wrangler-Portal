@@ -84,7 +84,7 @@ async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"busine
   if (problem) throw new ConvexError(`${problem}. site_actions shows ${action}'s arguments.`);
   const no = act.refuse?.(a);
   if (no) throw new ConvexError(no);
-  const as = asUser(ctx, await ownerUserOf(ctx, biz));
+  const as = asUser(ctx, await ownerUserOf(ctx, biz), biz);
   // The site's own checks must see the owner of THIS business, or nothing runs.
   const who = await viewerOf(as);
   const scope = await scopeFor(as);

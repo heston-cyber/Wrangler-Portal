@@ -9,7 +9,7 @@
 //      then signs in the guest login for that email (a users row with role "guest", made the first time).
 //   Both steps refuse an email that has a login of its own, and a sheet that isn't active for that guest.
 // Once in, `home`, `sheet` and `opened` are the only functions a guest login passes; each re-checks the sheet.
-import { focusBusiness, forBusiness, internalMutation, mutation, query } from "./lib/functions";
+import { focusBusiness, visit, forBusiness, internalMutation, mutation, query } from "./lib/functions";
 import { action, internalMutation as trustedMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
@@ -35,7 +35,7 @@ const BAD_CODE = "That code didn't match, or it's older than 10 minutes. Ask for
 const LOCKED = "Too many wrong codes. Reply to the email about the call sheet and ask for it to be sent to you again.";
 
 const passByToken = async (ctx: Ctx, token: string) =>
-  TOKEN_RE.test(token) ? await ctx.db.query("guestPasses").withIndex("by_token", (q) => q.eq("token", token)).unique() : null;
+  TOKEN_RE.test(token) ? await visit(ctx, (db) => db.query("guestPasses").withIndex("by_token", (q) => q.eq("token", token)).unique()) : null;
 
 /** "Product shoot · Harbor Coffee" and "Tue Nov 3", for pages that show which sheet a link was for: as sent (review L6). */
 async function heading(ctx: Ctx, cs: Doc<"callSheets"> | null, shoot: Doc<"shoots"> | null) {

@@ -25,8 +25,7 @@
 // Businesses (review fix H1): everything here runs for one business. Pages run as the signed-in owner; background work
 // carries the business (asBusiness); internal functions called with neither refuse to run.
 import { prioOf, type Priority } from "./lib/tasks";
-import { action } from "./_generated/server";
-import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

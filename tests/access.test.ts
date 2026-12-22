@@ -34,7 +34,8 @@ afterEach(() => vi.unstubAllGlobals());
 // Functions anyone may call, and why.
 const OPEN: Record<string, string> = {
   "users.me": "returns the caller's own identity, or null",
-  "phase0.saveRun": "lab test log: append-only, capped, holds no client data",
+  "switcher.mine": "MT3: the caller's own businesses and the invites waiting for their own email; null for anyone signed out, a guest, the admin or a handed-over phone (tested in mt3Switcher.test.ts)",
+  "phase0.saveRun":"lab test log: append-only, capped, holds no client data",
   "shares.open": "a share link: answers by the share's own gate (off/expired/passcode/invited), tested in shares.test.ts",
   "shares.touch": "records an open on a share link: same gate; a missing token records nothing",
   "shares.unlock": "the passcode box on a share link: rate-limited; a missing token answers 'missing'",
@@ -660,6 +661,14 @@ const APP = "the app's page hand-off: their own login and their own app session 
 for (const f of ["appHandoff.start", "appHandoff.endPages", "appDevices.registerDevice", "appDevices.unregisterDevice"]) {
   SIGNED_IN.add(f); VENDOR.add(f); STRANGER.add(f);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][f] = APP;
+}
+
+// MT3 (Dec 22): the switcher works for any real login, on its own places and its own invites only (each looked up by the
+// caller's own email): "nope" gets a plain refusal, and so does another person's place or invite (mt3Switcher.test.ts).
+const SWITCH = "the business switcher: their own login's businesses and invites only (mt3Switcher.test.ts)";
+for (const f of ["go", "accept", "decline", "leave"]) {
+  SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
 }
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";
