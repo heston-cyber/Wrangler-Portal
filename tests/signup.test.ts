@@ -9,7 +9,7 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sendEmail } from "../convex/lib/email";
-import { ALWAYS_A_DAY, ALL_MUST_A_DAY, EMAILS_A_DAY, OVER_ALWAYS, OVER_EMAILS, OVER_VIDEO, VIDEO_BYTES, alwaysKey, allMustKey, allNewKey, ALL_NEW_A_DAY } from "../convex/lib/newLimits";
+import { ALWAYS_A_DAY, ALL_MUST_A_DAY, EMAILS_A_DAY, OVER_ALL, OVER_ALWAYS, OVER_EMAILS, OVER_VIDEO, VIDEO_BYTES, alwaysKey, allMustKey, allNewKey, ALL_NEW_A_DAY } from "../convex/lib/newLimits";
 import { takenName } from "../convex/lib/taken";
 import { isTestSecret, turnstileKeys } from "../convex/lib/turnstile";
 import { modules } from "./matrix";
@@ -353,7 +353,7 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     expect(await send(other.biz, "share")).toBe("limit");
     // Ordinary email used up: codes still go, an invite is refused and says so, and the admin hears once.
     expect(await send(other.biz, "ws-code")).toBe("em_1");
-    await expect(t.withIdentity({ subject: other.bossSub }).mutation(api.team.invite, { email: "ed@x.example", role: "editor" })).rejects.toThrow(OVER_EMAILS);
+    await expect(t.withIdentity({ subject: other.bossSub }).mutation(api.team.invite, { email: "ed@x.example", role: "editor" })).rejects.toThrow(OVER_ALL);
     const set = (key: string, count: number) => t.run(async (ctx) => { const r = (await ctx.db.query("rateLimits").collect()).find((x) => x.key === key)!; await ctx.db.patch(r._id, { count }); });
     const told = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((x) => /jobFailed/.test(x.name)).map((x) => String((x.args[0] as { error: string }).error)));
     expect(await told()).toEqual([]);

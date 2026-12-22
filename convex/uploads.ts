@@ -27,7 +27,7 @@ const MAX_POLLS = 720; // 2 hours
 export const startUpload = action({
   args: { videoId: v.id("videos"), fileName: v.string(), fileSize: v.optional(v.number()) },
   handler: async (ctx, a): Promise<{ versionId: Id<"versions">; number: number; libraryId: string; videoId: string; expire: number; signature: string; endpoint: string }> => {
-    const who: { name: string } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
+    const who: { name: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.users.assertAllowed, { ids: [a.videoId], perm: ["review"] });
     const { lib, key } = bunnyEnv();
     const title = a.fileName.slice(0, 200);
     const no: string | null = await ctx.runQuery(internal.limits.room, { videoId: a.videoId, size: a.fileSize }); // MT4-D5
@@ -38,7 +38,7 @@ export const startUpload = action({
       videoId: a.videoId, bunnyGuid: created.guid, fileName: a.fileName, fileSize: a.fileSize, uploaderName: who.name,
     }).catch(async (e) => { await bunnyCall(`/library/${lib}/videos/${created.guid}`, { method: "DELETE" }).catch(() => null); throw e; });
     const expire = Math.floor(Date.now() / 1000) + 24 * 3600;
-    if (await ctx.runQuery(internal.limits.limited, { versionId })) await ctx.scheduler.runAfter(24 * 3600_000 + 10 * 60_000, internal.uploads.leftBehind, { versionId });
+    if (await ctx.runQuery(internal.limits.limited, { versionId })) await forBusiness(ctx, who.businessId).scheduler.runAfter(24 * 3600_000 + 10 * 60_000, internal.uploads.leftBehind, { versionId });
     const signature = await sha256Hex(`${lib}${key}${expire}${created.guid}`);
     return { versionId, number, libraryId: lib, videoId: created.guid, expire, signature, endpoint: "https://video.bunnycdn.com/tusupload" };
   },
