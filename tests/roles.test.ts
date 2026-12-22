@@ -40,7 +40,7 @@ describe("one login, client and vendor", () => {
     // The invite tells her to sign in with the login she has, and lands on the vendor side.
     const invite = mails.find((m) => m.to === MAYA)!;
     expect(invite.text).toContain(`?invited=${MAYA}&side=vendor`);
-    expect(invite.text).toContain(`Sign in with your WranglerPortal login (${MAYA}); your vendor side is added to it.`); // Phase 7 email 37
+    expect(invite.text).toContain(`Sign in with your WranglerPortal login (${MAYA}) and press Accept; your vendor side is added to it.`); // Phase 7 email 37
     // MT3 (D3): she has a login, so nothing is added until she accepts; then this device is on the vendor side.
     expect(await w.maya.query(api.users.me, {})).toMatchObject({ role: "client", sides: ["client"] });
     const waiting = (await w.maya.query(api.switcher.mine, {})).invites;

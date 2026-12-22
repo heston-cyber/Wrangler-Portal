@@ -8,7 +8,8 @@ import { bump } from "./lib/rate";
 import { asBusinessArg } from "./lib/functions";
 import { appCaller } from "./appHandoff";
 import type { Id } from "./_generated/dataModel";
-import { liveIosDevices } from "./lib/appPush";
+import { appBadge, liveIosDevices } from "./lib/appPush";
+import { placesOf } from "./lib/place";
 
 export const APNS_BAD_LIMIT = 3; // "bad token" answers in a row before a device is skipped (until the app registers again)
 export const MAX_DEVICES = 10; // per login; the longest unseen goes
@@ -55,6 +56,21 @@ export const unregisterDevice = mutation({
 export const iosOf = internalQuery({
   args: { ...asBusinessArg, userId: v.id("users") },
   handler: async (ctx, { userId }) => await liveIosDevices(ctx, userId),
+});
+/** MT3: what an alert needs to know about its person: the app icon's number over all their businesses, and whether they're
+ *  in several (then it says which one to open). Counts only; nothing of one business is shown in another. */
+export const alertFor = internalQuery({
+  args: { ...asBusinessArg, userId: v.id("users") },
+  handler: async (ctx, { userId }) => {
+    const user = await ctx.db.get(userId);
+    const places = user ? await placesOf(ctx, user.email ?? "") : [];
+    return { badge: user ? await appBadge(ctx, user, places) : 0, several: places.length > 1 };
+  },
+});
+/** The same question for an email, by its address (lib/email.ts sendEmail). */
+export const inSeveral = internalQuery({
+  args: { ...asBusinessArg, email: v.string() },
+  handler: async (ctx, { email }) => (await placesOf(ctx, email)).length > 1,
 });
 /** Apple's answer for one device. Only Apple saying the token is no good removes it; a refused key, a time-out or Apple
  *  being busy is the portal's or Apple's trouble, not the phone's, and never removes devices (Fable review L3). */

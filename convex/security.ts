@@ -12,7 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { platformAdminOf, viewerOf } from "./lib/access";
-import { placeOf } from "./lib/place";
+import { placeOf, placesOf } from "./lib/place";
 import { sha256Hex } from "./lib/hash";
 import { sixDigits } from "./lib/email";
 import { bumpDay } from "./lib/rate";
@@ -272,6 +272,11 @@ export const confirmEmailChange = rawMutation({
     // The person's rows in each business (trusted code: every business, not only the caller's), and email 50 to the old address.
     await moveContacts(ctx, old, next);
     if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
+    // MT3: every other business they own or work in has the change in its own Activity too.
+    for (const m of await placesOf(ctx, next)) {
+      if ((m.role !== "owner" && m.role !== "team") || m.businessId === me.businessId) continue;
+      await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: m.businessId, by: { name: me.name ?? me.email, role: m.role === "owner" ? "Owner" : ROLE_NAMES[m.teamRole!] } });
+    }
     await ctx.scheduler.runAfter(0, internal.security.changedMail, { userId: me.userId, old, next, at: now });
     return { ok: true, email: next };
   },
@@ -294,7 +299,7 @@ export const cancelEmailChange = mutation({
  * failed, or a second change made before it ran, left the rows under an address the person no longer had.
  */
 async function moveContacts(ctx: MutationCtx, old: string, next: string) {
-  for (const t of ["clientPeople", "vendors", "shareMembers", "invites", "teamInvites", "emailPrefs"] as const)
+  for (const t of ["clientPeople", "vendors", "shareMembers", "invites", "teamInvites", "emailPrefs", "businessInvites"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", old)).collect()) await ctx.db.patch(r._id, { email: next });
 }
 

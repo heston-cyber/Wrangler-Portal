@@ -2468,6 +2468,7 @@ export default defineSchema({
     teamRole: v.optional(v.union(v.literal("producer"), v.literal("editor"), v.literal("bookkeeper"))),
     perms: v.optional(v.any()),
     invitedBy: v.optional(v.string()),
+    tools: v.optional(v.any()), // MT3: an owner's Settings › Tools for this business (users.tools counts until they change it here)
   }).index("by_email", ["email"]).index("by_business_email", ["businessId", "email"]).index("by_user", ["userId"]),
 
   // MT3 (Heston, Dec 22): one login, many businesses. Which of their places (a membership) a signed-in device is in. Kept on
@@ -2574,6 +2575,7 @@ export default defineSchema({
   // (unset: lib/bell.ts PHONE_DEFAULT).
   alertPrefs: defineTable({
     userId: v.id("users"),
+    businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
   }).index("by_user", ["userId"]),

@@ -39,7 +39,7 @@ export const me = query({
     const sides = owner || role === "guest" || role === "team" || role === "admin" ? [] : await sidesOf(ctx, email);
     // Phase 5e: a team member's role and switches decide their menu (the server checks every call again).
     const team = v.kind === "team" ? { role: v.team.role, perms: v.team.perms } : null;
-    return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: owner, role, sides, team, locked: null, ...(owner ? { tools: toolsOf(user.tools) } : {}) };
+    return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: owner, role, sides, team, locked: null, ...(owner ? { tools: toolsOf((await placeOf(ctx, user)).place?.tools ?? user.tools) } : {}) };
   },
 });
 
@@ -96,7 +96,10 @@ export const setTools = mutation({
   handler: async (ctx, { tools }) => {
     const me = await requireMe(ctx);
     if (JSON.stringify(tools ?? null).length > 4000) throw new ConvexError("That's too long.");
-    await ctx.db.patch(me.userId, { tools: toolsOf(tools) });
+    const user = await ctx.db.get(me.userId);
+    const { place } = await placeOf(ctx, user!);
+    if (place?.role !== "owner") throw new ConvexError("Not allowed.");
+    await ctx.db.patch(place._id, { tools: toolsOf(tools) }); // MT3: this business's menu; their others keep theirs
     return null;
   },
 });
