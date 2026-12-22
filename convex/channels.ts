@@ -30,7 +30,7 @@ import { checkFiles, tidy } from "./messages";
 import { myProjects, portalPeople } from "./projects";
 import { asVendor } from "./vendorPortal";
 import { internal } from "./_generated/api";
-import { MAIL_AFTER, RING_AFTER, quiet } from "./channelAlerts";
+import { quiet } from "./channelAlerts";
 
 type Ctx = QueryCtx | MutationCtx;
 export type Channel = Doc<"channels">;
@@ -44,7 +44,7 @@ const biz = v.optional(v.id("businesses")); // which of the businesses they work
 
 // ---------- people ----------
 
-async function person(ctx: Ctx, m: Place): Promise<Person> {
+export async function person(ctx: Ctx, m: Place): Promise<Person> {
   const u = m.userId ? await ctx.db.get(m.userId) : await ctx.db.query("users").withIndex("email", (q) => q.eq("email", m.email)).first();
   return { m, userId: u?._id ?? null, name: (u?.name as string | undefined)?.trim() || roleName(m) }; // never a piece of their email
 }
@@ -205,7 +205,7 @@ export async function headOf(ctx: Ctx, c: Channel, me: Person): Promise<{ title:
   const o = await other(ctx, c, me);
   return { title: o?.name ?? LEFT, sub: o ? roleName(o.m) : "" };
 }
-const alertsOf = (c: Channel, r: Doc<"channelReads"> | null) => r?.alerts ?? (c.kind === "direct" || c.kind === "client" ? "all" as const : "mentions" as const);
+const alertsOf = (r: Doc<"channelReads"> | null) => r?.alerts ?? "usual" as const; // what channelAlerts.ts tells everyone
 function unreadOf(c: Channel, r: Doc<"channelReads"> | null, from: number) {
   const seen = Math.max(r?.readSeq ?? 0, from);
   return { unread: Math.max(0, c.seq - seen), mention: (r?.mentionSeq ?? 0) > seen };
@@ -257,7 +257,7 @@ export const list = query({
       const some = c.seq > from; // crew added later don't see what was said before, here either
       out.push({
         _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, archived: (await shut(ctx, c, me)) === "archived",
-        lastAt: some ? c.lastAt : null, lastText: some ? c.lastText : "", lastName: some ? c.lastName ?? null : null, lastMine: some && c.lastBy === me.m._id, ...unreadOf(c, r, from), alerts: alertsOf(c, r),
+        lastAt: some ? c.lastAt : null, lastText: some ? c.lastText : "", lastName: some ? c.lastName ?? null : null, lastMine: some && c.lastBy === me.m._id, ...unreadOf(c, r, from), alerts: alertsOf(r),
       });
     }
     return { me: shown(me), channels: out, canMake: seesAll(me) };
@@ -277,7 +277,7 @@ export const unread = query({
       const r = await readOf(ctx, c, me);
       const u = unreadOf(c, r, from);
       if (u.mention) none.mentions++;
-      if (u.mention || (u.unread && alertsOf(c, r) !== "none")) none.channels++;
+      if (u.mention || (u.unread && alertsOf(r) !== "none")) none.channels++;
     }
     return none;
   },
@@ -315,7 +315,7 @@ export const get = query({
     }
     const r = await readOf(ctx, c, me), why = await shut(ctx, c, me);
     return {
-      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, me: me.m._id, canWrite: !why, shut: why, alerts: alertsOf(c, r),
+      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, me: me.m._id, canWrite: !why, shut: why, alerts: alertsOf(r),
       readSeq: Math.max(r?.readSeq ?? 0, from) - from, seq: c.seq - from, messages, more: rows.length > PAGE, newer: !!last && last.seq < c.seq, seenBy, seenAt: seenAt || null,
     };
   },
@@ -331,7 +331,7 @@ export const info = query({
     const r = await readOf(ctx, c, me);
     const shared = await ctx.db.query("channelMessages").withIndex("by_channel_shared", (q) => q.eq("channelId", c._id).eq("shared", true).gt("seq", from)).take(200);
     return {
-      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, archived: (await shut(ctx, c, me)) === "archived", alerts: alertsOf(c, r),
+      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, archived: (await shut(ctx, c, me)) === "archived", alerts: alertsOf(r),
       files: shared.reduce((n, m) => n + m.files.length + (m.link ? 1 : 0), 0),
       people: (await peopleOf(ctx, c)).map((p) => ({ ...shown(p), me: p.m._id === me.m._id })),
       canEdit: runs(me, c), canAdd: runs(me, c) || crewsIt(me, c), canLeave: await mayLeave(ctx, me, c),
@@ -564,7 +564,7 @@ export const setAlerts = mutation({
   args: { channelId: v.id("channels"), alerts: v.union(v.literal("all"), v.literal("mentions"), v.literal("none"), v.literal("usual")) },
   handler: async (ctx, a) => {
     const { me, c } = await must(ctx, a.channelId);
-    await mark(ctx, c, me, { alerts: a.alerts === "usual" ? undefined : a.alerts }); // usual: what channelAlerts.ts tells everyone
+    await mark(ctx, c, me, { alerts: a.alerts === "usual" ? undefined : a.alerts });
   },
 });
 
@@ -611,8 +611,7 @@ export const post = mutation({
     await mark(ctx, c, me, { readSeq: seq, readAt: now }); // writing reads it
     for (const p of named) await mark(ctx, c, p, { mentionSeq: seq });
     await quiet(ctx, c, me);
-    await ctx.scheduler.runAfter(RING_AFTER, internal.channelAlerts.ring, { messageId: id });
-    await ctx.scheduler.runAfter(MAIL_AFTER, internal.channelAlerts.mail, { messageId: id });
+    await ctx.scheduler.runAfter(0, internal.channelAlerts.hear, { messageId: id });
     return { error: null, seq: seq - from };
   },
 });

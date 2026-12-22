@@ -2762,6 +2762,6 @@ export default defineSchema({
     memberId: v.id("memberships"), userId: v.optional(v.id("users")),
     readSeq: v.number(), readAt: v.number(),
     mentionSeq: v.optional(v.number()),
-    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: all in a direct message, mentions elsewhere
+    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: the usual (channelAlerts.ts hears)
   }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]),
 });

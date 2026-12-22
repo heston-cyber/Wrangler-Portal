@@ -93,13 +93,12 @@ beforeEach(async () => {
 describe("who hears about a message", { timeout: 60_000 }, () => {
   test("CH3.1: a client writes: the owner and the team with Clients, once a stretch; only the owner by email", async () => {
     const c = await project();
-    await say(client, c, "Is Tuesday fine?"); await say(client, c, "Or Wednesday");
-    await settle();
+    await say(client, c, "Is Tuesday fine?"); await settle(); await say(client, c, "Or Wednesday"); await settle();
     expect(await heard()).toEqual({ boss: { told: 1, phone: 1, mail: 1 }, producer: { told: 1, phone: 1, mail: 0 } });
     expect((await bell(boss))[0]).toMatchObject({ kind: "channels", title: "Cass wrote in North Films project", link: `/messages?channel=${c}&at=1` });
-    expect(mails[0].text).toMatch(/Is Tuesday fine\?|Or Wednesday/);
+    expect(mails[0].text).toContain("Is Tuesday fine?");
     const first = await t.run(async (ctx) => (await ctx.db.query("channelMessages").collect()).find((m) => m.text === "Is Tuesday fine?")!._id);
-    expect(await t.query(internal.channelAlerts.mailData, { messageId: first })).toMatchObject({ text: "Is Tuesday fine?", more: 1, to: [{ email: boss.email }] });
+    expect(await t.query(internal.channelAlerts.mailData, { messageId: first, to: [boss.id, producer.id] })).toMatchObject({ text: "Is Tuesday fine?", more: 1, to: [{ email: boss.email }] });
     await boss.as.mutation(api.channels.read, { channelId: c });
     await say(client, c, "Hello?");
     await settle();
@@ -119,8 +118,7 @@ describe("who hears about a message", { timeout: 60_000 }, () => {
 
   test("CH3.2: the business writes in a project's channel: its client only", async () => {
     const c = await project();
-    await say(boss, c, "The cut is ready"); await say(boss, c, "Tell me what you think");
-    await settle();
+    await say(boss, c, "The cut is ready"); await settle(); await say(boss, c, "Tell me what you think"); await settle();
     expect(await heard()).toEqual({ client: { told: 1, phone: 1, mail: 1 } });
     expect((await inbox(client))[0]).toMatchObject({ kind: "message", title: "Bea wrote in North Films project", link: `/messages?channel=${c}&at=1` });
     expect(mailTo(client)).toEqual(["Bea sent you a message about North Films project"]);
@@ -231,5 +229,92 @@ describe("who hears about a message", { timeout: 60_000 }, () => {
     await t.run(async (ctx) => { await ctx.db.delete(c); });
     await settle();
     expect([apple.length, mails.length]).toEqual(n);
+  });
+
+  // ---------- the independent review (Dec 22) ----------
+
+  test("CH3.10: a team member switches their own emails, and only the ones that go to them", async () => {
+    const items = (await editor.as.query(api.notifications.owner, {})).items.map((i: { key: string }) => i.key);
+    expect(items).toEqual(["channel_messages", "task_reminders"]);
+    await expect(editor.as.mutation(api.notifications.setOwner, { key: "client_paid", on: false })).rejects.toThrow(/Not allowed/);
+    await editor.as.mutation(api.notifications.setOwner, { key: "channel_messages", on: false });
+    expect((await boss.as.query(api.notifications.owner, {})).items.find((i: { key: string }) => i.key === "channel_messages")).toMatchObject({ on: true });
+    for (const p of [editor, producer]) await say(boss, await boss.as.mutation(api.channels.openDirect, { person: p.id }), "Hi");
+    await settle();
+    expect(await heard()).toEqual({ editor: { told: 1, phone: 1, mail: 0 }, producer: { told: 1, phone: 1, mail: 1 } });
+  });
+
+  test("CH3.11: someone let in after a message was written isn't told of it", async () => {
+    const c = await project();
+    await say(boss, c, "Between us");
+    vi.advanceTimersByTime(1); await t.finishInProgressScheduledFunctions(); // who it's for is noted straight away
+    await t.run(async (ctx) => { const s = (await ctx.db.query("shares").collect()).find((x) => x.token === "northshare")!; await ctx.db.insert("shareMembers", { businessId: north.biz, shareId: s._id, email: client2.email, addedAt: Date.now() }); });
+    expect(await client2.as.query(api.channels.get, { channelId: c })).not.toBeNull();
+    await settle();
+    expect(Object.keys(await heard())).toEqual(["client"]);
+    await say(boss, c, "Hello both"); await settle();
+    expect((await heard()).client2).toEqual({ told: 1, phone: 1, mail: 1 });
+  });
+
+  test("CH3.12: what was said in a project's channel isn't in the Inbox item, which the team with Clients can list", async () => {
+    await say(boss, await project(), "SECRET-WORDS"); await say(boss, await boss.as.mutation(api.channels.openDirect, { person: client.id }), "Just you"); await settle();
+    expect((await inbox(client)).map((i) => i.text).sort()).toEqual(["Just you", "Open it to read and reply."]);
+  });
+
+  test("CH3.13: reading clears the newest after hundreds of old ones; four hours on, a new item comes in the same stretch", async () => {
+    const c = await client.as.mutation(api.channels.openDirect, {});
+    await t.run(async (ctx) => {
+      for (let i = 1; i <= 250; i++) await ctx.db.insert("bellItems", { businessId: north.biz, userId: boss.user, kind: "channels", title: "Old", key: `ch:${c}:${boss.id}:${String(i).padStart(9, "0")}:${String(i + 1).padStart(9, "0")}`, at: 1, readAt: 2 });
+      await ctx.db.patch(c, { seq: 1000 });
+      await ctx.db.insert("channelReads", { businessId: north.biz, channelId: c, memberId: boss.id, userId: boss.user, readSeq: 1000, readAt: 1 });
+    });
+    const fresh = async () => (await bell(boss)).filter((b) => !b.readAt).length;
+    await say(client, c, "New"); await settle();
+    expect(await fresh()).toBe(1);
+    await say(client, c, "And"); await settle();
+    expect(await fresh()).toBe(1);
+    await t.run(async (ctx) => { for (const b of await ctx.db.query("bellItems").collect()) if (!b.readAt) await ctx.db.patch(b._id, { at: b.at - 5 * 3_600_000 }); });
+    await say(client, c, "Still waiting"); await settle();
+    expect(await fresh()).toBe(2);
+    await boss.as.mutation(api.channels.read, { channelId: c });
+    expect(await fresh()).toBe(0);
+  });
+
+  test("CH3.14: the alert opens at its own message, however far behind they are", async () => {
+    const c = await project();
+    for (let i = 0; i < 30; i++) await say(producer, c, `Talk ${i}`);
+    await say(client, c, "URGENT"); await settle();
+    expect((await bell(boss)).map((b) => b.link)).toEqual([`/messages?channel=${c}&at=31`]);
+  });
+
+  test("CH3.15: crew are emailed again half an hour on, since they have no bell; a failed email is tried once more", async () => {
+    const team = await boss.as.mutation(api.channels.createTeam, { name: "Crew", people: [crew.id] });
+    const at = Math.floor(Date.now() / 1_800_000) * 1_800_000 + 60_000;
+    vi.useRealTimers(); vi.useFakeTimers({ now: at, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await say(boss, team, "Call is 7am", { mentions: [crew.id] }); await say(boss, team, "Bring a coat", { mentions: [crew.id] }); await settle();
+    expect(mailTo(crew)).toHaveLength(1);
+    vi.setSystemTime(at + 1_800_000);
+    const good = globalThis.fetch; let fails = 1;
+    vi.stubGlobal("fetch", async (...a: Parameters<typeof fetch>) => (fails-- > 0 ? new Response("{}", { status: 429 }) : good(...a)));
+    await say(boss, team, "Moved to 5am", { mentions: [crew.id] }); await settle();
+    expect(mailTo(crew)).toHaveLength(2);
+    expect(mails.at(-1)!.text).toContain("Moved to 5am");
+  });
+
+  test("CH3.16: the preview rings only the phones of people it may reach", async () => {
+    process.env.EMAIL_ONLY_TO = producer.email;
+    try {
+      for (const p of [editor, producer, crew]) await say(boss, await boss.as.mutation(api.channels.openDirect, { person: p.id }), "Hi");
+      await settle();
+      expect(apple.map((a) => a.token)).toEqual([producer.token]);
+      expect(mails.map((m) => m.to)).toEqual([producer.email]);
+    } finally { process.env.EMAIL_ONLY_TO = ""; }
+  });
+
+  test("CH3.17: a business's export leaves out who was told of a direct message", async () => {
+    await say(producer, await producer.as.mutation(api.channels.openDirect, { person: editor.id }), "Hi"); await say(client, await project(), "Hello"); await settle();
+    const page = await t.query(internal.yourData.exportPage, { asBusiness: north.biz, table: "bellItems", cursor: null });
+    expect(JSON.stringify(page)).toContain("Cass wrote in");
+    expect(JSON.stringify(page)).not.toContain("Pat sent you");
   });
 });

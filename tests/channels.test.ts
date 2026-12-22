@@ -259,7 +259,7 @@ test("CH1.8: unread and mentions", async () => {
   const c = await open(boss, north.project), team = await boss.as.mutation(api.channels.createTeam, { name: "Core", people: [producer.id] });
   await say(boss, c, "One"); await say(boss, c, "Two");
   const mine = async (p: Someone, id = c) => (await listed(p)).find((x) => x._id === id);
-  expect(await mine(client)).toMatchObject({ unread: 2, mention: false, lastText: "Two", lastName: "North Films boss", alerts: "mentions" });
+  expect(await mine(client)).toMatchObject({ unread: 2, mention: false, lastText: "Two", lastName: "North Films boss", alerts: "usual" });
   expect(await mine(boss)).toMatchObject({ unread: 0 }); // writing reads it
   expect(await client.as.query(api.channels.unread, {})).toEqual({ channels: 1, mentions: 0 });
   await say(producer, c, "Look, @cass", { mentions: [client.id, client2.id, editor.id, southBoss.id, producer.id] });

@@ -69,12 +69,14 @@ test("every page and change fits, for each kind of login", async () => {
   // Phase 3: the jobs a message starts, on the channel with the most people in it, which nobody has read.
   const said = db.all("channelMessages").find((m) => m.channelId === channels[0] && m.seq === 60)!, c = caller(db, null);
   db.put("channelMessages", { ...said, memberId: owner._id, role: "owner", mentions: [...mateIds.slice(0, 10), ...crew.slice(0, 10)] });
-  for (const name of ["ring", "mailData"]) {
+  let to: string[] = [];
+  for (const name of ["hear", "ring", "mailData"]) {
     c.notes.length = 0;
     let answer: unknown = null;
-    await db.trying(async () => { answer = await c.run(`channelAlerts:${name}`, { messageId: said._id }); }).catch((e) => broke.push(`${name}: ${(e as Error).message}`));
+    await db.trying(async () => { answer = await c.run(`channelAlerts:${name}`, { messageId: said._id, ...(name === "hear" ? {} : { to }) }); }).catch((e) => broke.push(`${name}: ${(e as Error).message}`));
+    if (name === "hear") to = c.jobs[0].args.to as string[];
     const r = c.notes[0].reads, ms = engineMs(r, answer);
-    most[name] = `${r.ranges} ranges, ${r.documentsRead} records, ${ms} ms, ${JSON.stringify(answer).slice(0, 80)}`;
+    most[name] = `${r.ranges} ranges, ${r.documentsRead} records, ${ms} ms, ${JSON.stringify(answer ?? null).slice(0, 80)}`;
     if (over(r).length || ms > 950) tooMuch.push(`${name}: ${over(r).join(", ")} ${ms} ms`);
   }
   vi.useRealTimers();

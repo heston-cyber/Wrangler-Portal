@@ -273,10 +273,11 @@ async function hideNote(ctx: QueryCtx, table: string, d: Record<string, unknown>
 /** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
  *  channel is the business's. `known` keeps each channel's answer for the page. */
 const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads"]);
-async function directMessage(ctx: QueryCtx, table: string, d: { kind?: string; channelId?: Id<"channels"> }, known: Map<string, boolean>) {
-  if (!CHANNEL_TABLES.has(table)) return false;
+async function directMessage(ctx: QueryCtx, table: string, d: { kind?: string; key?: string; channelId?: Id<"channels"> }, known: Map<string, boolean>) {
+  const told = table === "bellItems" && d.kind === "channels" ? /^ch:([^:]+):/.exec(d.key ?? "")?.[1] : undefined; // "Pat sent you a message"
+  if (!CHANNEL_TABLES.has(table) && !told) return false;
   if (table === "channels") return d.kind === "direct";
-  const id = d.channelId!;
+  const id = told ? (told as Id<"channels">) : d.channelId!;
   if (!known.has(id)) known.set(id, ((await ctx.db.get(id))?.kind ?? "direct") === "direct");
   return known.get(id)!;
 }
