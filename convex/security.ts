@@ -134,7 +134,7 @@ export const changePassword = action({
     await ctx.runMutation(internal.security.passwordChanged, { userId: me.userId, at });
     if (me.kind === "owner" || me.kind === "team") await ctx.runMutation(internal.auditLog.log, { kind: "signin", text: "changed their password", where: "Settings › Security" });
     const brand = await ctx.runQuery(internal.security.brand, {});
-    // The password is changed by now: an email that couldn't go out (Site watch counts it) isn't the page's error.
+    // The password is changed by now: an email that couldn't go out (a failed send is counted in Site watch) isn't the page's error.
     try { await deliverOnce(ctx, `password-changed:${me.userId}:${at}`, "password_changed", me.email, passwordChangedMail(brand, { name: me.name, when: when(at), resetLink: `${SITE()}/?reset=${encodeURIComponent(me.email)}` }), brand.replyTo, null); }
     catch (e) { console.error("password changed email", String((e as Error).message).slice(0, 160)); }
     return { ok: true };
@@ -231,9 +231,9 @@ async function emailTaken(ctx: Ctx, e: string) {
 }
 
 /** Change email, step 2: the code. Five wrong codes and the change is cancelled. On the right one the login moves (D158).
- *  rawMutation, like accountDeletion.deleteMine: the jobs it starts are trusted code that reaches every business the login
- *  is in (MT1 re-review: scheduled through the guard, a vendor's ran for no business and moved nothing, which left their
- *  records under the old address). It only ever acts on the caller's own login, found from their sign-in. */
+ *  rawMutation, like accountDeletion.deleteMine: it moves the person's records in every business they're in, which the
+ *  guard would keep to one (MT1 re-review: a vendor's stayed under the old address, open to whoever held it).
+ *  It only ever acts on the caller's own login, found from their sign-in. */
 export const confirmEmailChange = rawMutation({
   args: { code: v.string() },
   handler: async (ctx, { code }): Promise<{ ok: true; email: string } | { error: "expired" | "wrong" | "tooMany" | "taken" }> => {

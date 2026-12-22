@@ -124,6 +124,22 @@ describe("MT1 re-review: changing the sign-in email", () => {
 });
 
 describe("MT1 re-review: a client of two businesses", () => {
+  test("share access, a team invite and email switches follow the new address too", async () => {
+    const w = await world(); stub();
+    const c = await person(w, { role: "client", vendorOf: [], clientOf: [w.A] });
+    await w.t.run(async (ctx) => {
+      const u = (await ctx.db.query("users").first())!._id;
+      const shareId = await ctx.db.insert("shares", { businessId: w.A, token: "tok-proj-2", kind: "project", projectId: w.p, access: "comment", who: "invited", allVersions: true, downloads: false, emailNewVersions: true, createdAt: 0, createdBy: u });
+      await ctx.db.insert("shareMembers", { businessId: w.A, shareId, email: OLD, addedAt: 0 });
+      await ctx.db.insert("teamInvites", { businessId: await ctx.db.query("businesses").collect().then((b) => b[1]._id), email: OLD, teamRole: "editor", tokenHash: "h", invitedBy: "Boss", createdAt: 0, sentAt: 0, expiresAt: 1 });
+      await ctx.db.insert("emailPrefs", { businessId: w.A, email: OLD, key: "k", updatedAt: 0 });
+    });
+    await change(w, c);
+    const at = (email: string) => w.t.run(async (ctx) => Promise.all((["shareMembers", "teamInvites", "emailPrefs"] as const).map(async (t) => (await ctx.db.query(t).withIndex("by_email", (q: any) => q.eq("email", email)).collect()).length)));
+    expect(await at(OLD)).toEqual([0, 0, 0]);
+    expect(await at(NEW)).toEqual([1, 1, 1]);
+  }, 30_000);
+
   test("two email changes in a row, before any job runs: the records are under the last address", async () => {
     const w = await world(); stub();
     const c = await person(w, { role: "client", vendorOf: [w.A], clientOf: [w.A, await bizB(w)] });
