@@ -3,6 +3,7 @@
 //   FL2 starting one makes every task and the post, due counting back, with the idea's words on the post
 //   FL3 who may: Marketing and Projects both; a client's name only with Clients; tasks only to the team
 //   FL4 how far along: ticked, renamed, deleted; the post made again; taking it off leaves the tasks and the post
+//   FL6 (the review) names as long as a task's; the list shows 20 at a time
 //   FL5 another business reaches nothing, and nothing half-made is left when a start is refused
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -72,9 +73,9 @@ describe("Flow", () => {
     const runId = await mia.mutation(api.mktFlow.start, { flowId, title: "A", home: { type: "project", id: projectId }, assignee: "ana@x.example" });
     expect((await all(w, "posts"))[0]!.clientId).toBeUndefined(); expect((await all(w, "tasks"))[0]).toMatchObject({ projectId, assigneeEmail: "ana@x.example" });
     // Without Projects: the steps as they were started and whether they're done, nothing else from the tasks.
-    await w.t.run(async (ctx) => { const t = (await ctx.db.query("tasks").first())!; await ctx.db.patch(t._id, { title: "Private words" }); });
+    await w.t.run(async (ctx) => { const t = (await ctx.db.query("tasks").first())!; await ctx.db.patch(t._id, { title: "Private words", status: "doing" }); });
     const seen = await only.query(api.mktFlow.run, { runId });
-    expect(JSON.stringify(seen)).not.toMatch(/Private|ana@|Launch/); expect(seen).toMatchObject({ home: null, steps: [{ title: "Script", taskId: null, due: null, who: null }, {}, {}] });
+    expect(JSON.stringify(seen)).not.toMatch(/Private|ana@|Launch/); expect(seen).toMatchObject({ home: null, steps: [{ title: "Script", taskId: null, due: null, who: null, doing: false }, {}, {}] });
     expect(JSON.stringify(await only.query(api.mktFlow.list, {}))).not.toMatch(/Private|ana@|Launch/);
   });
 
@@ -89,9 +90,19 @@ describe("Flow", () => {
     await w.heston.mutation(api.posts.remove, { postId: p!._id });
     expect((await w.heston.query(api.mktFlow.run, { runId })).post).toBeNull();
     await w.heston.mutation(api.mktFlow.makePost, { runId });
-    expect((await w.heston.query(api.mktFlow.run, { runId })).post).toMatchObject({ title: "Gym", status: "idea" });
+    expect((await w.heston.query(api.mktFlow.run, { runId })).post).toMatchObject({ title: "Gym", status: "idea", day: "2027-02-01" });
     await w.heston.mutation(api.mktFlow.removeRun, { runId });
     expect([(await all(w, "tasks")).length, (await all(w, "posts")).length, (await all(w, "mktRuns")).length]).toEqual([2, 1, 0]);
+  });
+
+  test("FL6 (the review, Dec 22) long names fit a task, and older ones are a press away", async () => {
+    const w = await world(), flowId = await make(w, { steps: [{ id: "a", title: "s".repeat(200) }] });
+    const first = await w.heston.mutation(api.mktFlow.start, { flowId, title: "t".repeat(120) });
+    expect((await all(w, "tasks"))[0]!.title).toHaveLength(300);
+    expect((await w.heston.query(api.mktFlow.run, { runId: first })).steps[0].title).toBe("s".repeat(200)); // not renamed
+    for (let i = 0; i < 20; i++) await w.heston.mutation(api.mktFlow.start, { flowId, title: `No. ${i}` });
+    const some = await w.heston.query(api.mktFlow.list, {}), every = await w.heston.query(api.mktFlow.list, { show: 40 });
+    expect([some.runs.length, some.more, every.runs.length, every.more]).toEqual([20, true, 21, false]);
   });
 
   test("FL5 another business reaches nothing", async () => {

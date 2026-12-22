@@ -8,6 +8,8 @@
 //   TH7 what came back: only when signed; bounces and complaints turn people off; a bad list stops itself
 //   TH9 (the review, Dec 22) who gets it is fixed at Send; a send never says sent when it wasn't; a copy leaves out
 //       whoever got the first one; a send that went quiet starts again
+//   TH10 (the second review) nobody gets an email and its copy, whenever it was copied; the day's limit is given back;
+//       a long email's small groups are watched too; ten bad addresses at the front don't block the rest
 //   TH8 the preview emails only the allowed addresses; another business reaches nothing
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -331,6 +333,69 @@ describe("Threads", () => {
     s = service((_r, n) => (n === 1 ? { status: 200, lose: true } : { status: 400 }));
     const c = await blast(w); await send(w, c, 3); await run(w);
     expect(s.inbox).toHaveLength(3); expect(await row(w, c)).toMatchObject({ status: "sent", counts: { sent: 0, failed: 3 } });
+  });
+
+  const twice = (inbox: Mail[]) => inbox.length - new Set(inbox.map((m) => m.to[0])).size;
+  const used = (w: W) => w.t.run(async (ctx) => (await ctx.db.query("rateLimits").collect()).find((r) => r.key.startsWith("blast:"))!.count);
+  test("TH10 nobody gets an email and its copy: copied while it's going out, and carried on after", async () => {
+    const w = await world(), s = service();
+    await add(w, people(150));
+    const id = await blast(w); await send(w, id, 150); await step(w, id);
+    const copy = await w.heston.mutation(api.mktThreads.create, { copyOf: id }); // still going out
+    await w.heston.mutation(api.mktThreads.stop, { blastId: id });
+    expect(await used(w)).toBe(100); // the 50 who didn't get it don't count towards today
+    expect(await w.heston.query(api.mktPeople.reach, { tags: [], blastId: copy })).toBe(50);
+    await send(w, copy, 50, 1); await run(w);
+    expect([s.inbox.length, twice(s.inbox), await used(w)]).toEqual([150, 0, 150]);
+    expect(await row(w, id)).toMatchObject({ status: "stopped", counts: { total: 100, sent: 100 }, note: expect.stringMatching(/copy/) });
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: id }); await run(w);
+    expect([s.inbox.length, twice(s.inbox), (await row(w, id)).status]).toEqual([150, 0, "sent"]);
+    // Everyone put back on the copy: the first one still can't reach the rest as well.
+    s.inbox.length = 0;
+    const b = await blast(w); await send(w, b, 150); await step(w, b); await w.heston.mutation(api.mktThreads.stop, { blastId: b });
+    const all = await w.heston.mutation(api.mktThreads.create, { copyOf: b });
+    await w.heston.mutation(api.mktThreads.save, { blastId: all, rev: 1, subject: "Fixed", preview: "", body: doc(p("fixed")), button: null, tags: [], everyone: true });
+    await send(w, all, 150); await run(w); await w.heston.mutation(api.mktThreads.carryOn, { blastId: b }); await run(w);
+    expect(s.inbox).toHaveLength(250); expect(s.inbox.filter((m) => m.to[0] === "p149@list.example")).toHaveLength(1);
+  });
+
+  test("TH10b a copy leaves out a group that may have arrived", async () => {
+    const w = await world(), s = service(() => ({ status: 200, lose: true }));
+    await add(w, people(5));
+    const id = await blast(w); await send(w, id, 5); await run(w);
+    expect(await row(w, id)).toMatchObject({ status: "stopped", counts: { sent: 0 } }); expect(s.inbox).toHaveLength(5);
+    const copy = await w.heston.mutation(api.mktThreads.create, { copyOf: id });
+    expect(await w.heston.query(api.mktPeople.reach, { tags: [], blastId: copy })).toBe(0);
+    await add(w, people(6)); await send(w, copy, 1, 1);
+    expect(await row(w, id)).toMatchObject({ counts: { total: 5 } }); // still its own to ask about
+    await w.heston.mutation(api.mktThreads.stop, { blastId: copy });
+    const t = service(); await w.heston.mutation(api.mktThreads.carryOn, { blastId: copy }); await run(w);
+    expect(t.inbox.map((m) => m.to[0])).toEqual(["p5@list.example"]);
+  });
+
+  test("TH10c a long email's first group is watched too, and ten bad addresses at the front hold up nobody", async () => {
+    const w = await world(); let s = service();
+    await add(w, people(90));
+    const long = await blast(w, { body: doc(...Array.from({ length: 220 }, (_, i) => p(`${i} ${"word ".repeat(20)}`))) });
+    const html = (await w.heston.query(api.mktThreads.preview, { blastId: long })).html.length;
+    expect(html).toBeGreaterThan(41_000);
+    await send(w, long, 90); await patch(w, long, () => ({ groups: 2 }));
+    await w.t.run(async (ctx) => { for (const [i, x] of (await ctx.db.query("mktBlastSends").collect()).entries()) await ctx.db.patch(x._id, { batch: i < 45 ? 1 : 2 }); }); // as groups of 45
+    await step(w, long);
+    expect(s.inbox).toHaveLength(45);
+    for (const x of (await sends(w)).filter((x) => x.state === "sent").slice(0, 3)) await back(w, "email.bounced", x._id);
+    await run(w);
+    expect(s.inbox).toHaveLength(45); expect(await row(w, long)).toMatchObject({ status: "stopped", halted: true });
+    // The first ten are refused every time: it stops once, then carrying on starts with the others.
+    let bad: string[] = [];
+    s = service((r) => (r.mails.some((m) => bad.includes(m.to[0]!)) ? { status: 422, body: { name: "validation_error", message: "Not an address" } } : null));
+    const id = await blast(w); await send(w, id, 87);
+    bad = (await sends(w)).filter((x) => x.blastId === id).slice(0, 10).map((x) => x.email);
+    for (let i = 0; i < 100 && (await row(w, id)).status === "sending"; i++) await vi.advanceTimersByTimeAsync(300); // slowly: one by one gives up after two minutes
+    expect(await row(w, id)).toMatchObject({ status: "stopped", counts: { sent: 0, failed: 0 } });
+    expect((await sends(w)).filter((x) => x.blastId === id && x.state === "queued" && x.error === "Not an address")).toHaveLength(10);
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: id }); await run(w);
+    expect(await row(w, id)).toMatchObject({ status: "sent", counts: { sent: 77, failed: 10 } }); expect(s.inbox).toHaveLength(77);
   });
 
   test("TH9c a send that went quiet starts again, an old step does nothing, and the next day counts afresh", async () => {

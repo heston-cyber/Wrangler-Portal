@@ -29,7 +29,7 @@ import { bump } from "./lib/rate";
 import { reaches, stopUrl, whoGets } from "./mktPeople";
 
 type Blast = Doc<"mktBlasts">;
-export const GROUP = 100, GROUP_BYTES = 4_000_000, DAY_MAX = 2000, BLASTS_SHOWN = 100, MAX_LETTER = 60_000, MAX_MAIL = 100_000;
+export const GROUP = 100, GROUP_BYTES = 4_000_000, DAY_MAX = 2000, BLASTS_SHOWN = 100, COPIES = 5, MAX_LETTER = 60_000, MAX_MAIL = 100_000;
 const MINUTE = 60_000, HOUR = 60 * MINUTE, TRIES = 6;
 const UNKNOWN = "Not known if it arrived";
 const NONE = { total: 0, sent: 0, failed: 0, bounced: 0, complained: 0, off: 0 };
@@ -47,7 +47,7 @@ async function picturesFor(ctx: Ctx, x: Blast): Promise<Record<string, string>> 
   for (const f of x.files ?? []) if (!f.goneAt) { const u = await ctx.storage.getUrl(f.storageId); if (u) out[f.id] = u; }
   return out;
 }
-const row = (x: Blast) => ({ _id: x._id, subject: x.subject, snippet: x.preview || x.snippet, status: x.status, note: x.note ?? null, halted: !!x.halted, counts: x.counts, tags: x.tags ?? [], nextAt: x.status === "sending" ? x.nextAt ?? null : null, leaveOut: !!x.leaveOut?.length, startedAt: x.startedAt ?? null, finishedAt: x.finishedAt ?? null, updatedAt: x.updatedAt });
+const row = (x: Blast) => ({ _id: x._id, subject: x.subject, snippet: x.preview || x.snippet, status: x.status, note: x.note ?? null, halted: !!x.halted, counts: x.counts, tags: x.tags ?? [], nextAt: x.status === "sending" ? x.nextAt ?? null : null, leaveOut: !!x.leaveOut?.length && !x.everyone, startedAt: x.startedAt ?? null, finishedAt: x.finishedAt ?? null, updatedAt: x.updatedAt });
 
 export const list = query({
   args: {},
@@ -83,17 +83,18 @@ export const preview = query({
 const size = (s: string) => new TextEncoder().encode(s).length;
 
 /** A new email; from an article it starts with its title, summary and words; a copy starts with everything but the
- *  pictures (they belong to the email they were put in). A copy of one that stopped part way is for the people who
- *  didn't get it, until the page's "Include them" says otherwise. */
+ *  pictures (they belong to the email they were put in). A copy of one that is still going out, or stopped part way,
+ *  is for the people who didn't get it, until the page's "Include them" says otherwise. */
 export const create = mutation({
   args: { subject: v.optional(v.string()), preview: v.optional(v.string()), body: v.optional(v.string()), articleId: v.optional(v.string()), copyOf: v.optional(v.string()) },
   handler: async (ctx, a): Promise<string> => {
     await marketing(ctx);
     const now = Date.now(), art = a.articleId ? await must(ctx, "mktArticles", a.articleId) : null, was = a.copyOf ? await must(ctx, "mktBlasts", a.copyOf) : null;
     const from = a.body ?? was?.body ?? (art ? (await ctx.db.query("mktArticleBodies").withIndex("by_article", (q) => q.eq("articleId", art._id)).unique())?.body : null) ?? EMPTY_BODY;
-    const c = fits(cleanBody(from, new Set()));
+    const c = fits(cleanBody(from, new Set())), part = was?.status === "stopped" || was?.status === "sending", leaveOut = [...(was && was.status !== "sent" ? was.leaveOut ?? [] : []), ...(part ? [was!._id] : [])];
+    if (leaveOut.length > COPIES) throw new ConvexError("This one has been stopped and copied too many times to keep track of who got it. Start a new email.");
     const button = was?.button ?? (art?.publishedUrl ? { label: "Read it on our site", url: art.publishedUrl } : undefined);
-    return await ctx.db.insert("mktBlasts", { subject: oneLine(a.subject ?? was?.subject ?? art?.title ?? "", 200), preview: oneLine(a.preview ?? was?.preview ?? art?.summary ?? "", 200), body: c.body, snippet: snippetOf(c.text), ...(button ? { button } : {}), ...(was?.tags ? { tags: was.tags } : {}), ...(was?.status === "stopped" ? { leaveOut: [...(was.leaveOut ?? []), was._id].slice(-5) } : was?.status === "draft" && was.leaveOut ? { leaveOut: was.leaveOut } : {}), status: "draft", counts: NONE, batch: 0, beat: 0, rev: 1, createdAt: now, updatedAt: now });
+    return await ctx.db.insert("mktBlasts", { subject: oneLine(a.subject ?? was?.subject ?? art?.title ?? "", 200), preview: oneLine(a.preview ?? was?.preview ?? art?.summary ?? "", 200), body: c.body, snippet: snippetOf(c.text), ...(button ? { button } : {}), ...(was?.tags ? { tags: was.tags } : {}), ...(leaveOut.length ? { leaveOut } : {}), ...(was?.status === "draft" && was.everyone ? { everyone: true } : {}), status: "draft", counts: NONE, batch: 0, beat: 0, rev: 1, createdAt: now, updatedAt: now });
   },
 });
 const fits = <T extends { body: string }>(c: T): T => { if (size(c.body) > MAX_LETTER) throw new ConvexError("That's too long for one email: Gmail cuts off the end. Put the rest on a page and link to it."); return c; };
@@ -108,7 +109,7 @@ export const save = mutation({
     const c = fits(cleanBody(a.body, new Set((x.files ?? []).map((f) => f.id))));
     const label = oneLine(a.button?.label ?? "", 60), url = webLink(a.button?.url), tags = cleanTags(a.tags.slice(0, 50));
     await ctx.db.patch(x._id, {
-      subject: oneLine(a.subject, 200), preview: oneLine(a.preview, 200), body: c.body, snippet: snippetOf(c.text), button: url ? { label: label || "Read more", url } : undefined, tags: tags.length ? tags : undefined, ...(a.everyone ? { leaveOut: undefined } : {}),
+      subject: oneLine(a.subject, 200), preview: oneLine(a.preview, 200), body: c.body, snippet: snippetOf(c.text), button: url ? { label: label || "Read more", url } : undefined, tags: tags.length ? tags : undefined, ...(a.everyone && x.leaveOut ? { everyone: true } : {}),
       files: await keepPictures(ctx, { table: "mktBlasts", id: x._id }, x.files, c.images, biz), rev: x.rev + 1, updatedAt: Date.now(),
     });
     return { rev: x.rev + 1, conflict: false };
@@ -149,8 +150,17 @@ async function takeToday(ctx: MutationCtx, biz: string, n: number) {
   if (r) await ctx.db.patch(r._id, { count: r.count + n }); else await ctx.db.insert("rateLimits", { key, count: n, hour: day * 24 });
 }
 const oneAtATime = async (ctx: MutationCtx, biz: Id<"businesses">) => { if (await ctx.db.query("mktBlasts").withIndex("by_status", (q) => q.eq("businessId", biz).eq("status", "sending")).first()) throw new ConvexError("Another email is still going out. Wait until it's done."); };
-/** The service closes accounts over 4% bounces or 0.08% complaints, so a bad list stops itself early. */
-const badList = (c: Blast["counts"]): string | null => c.sent < 50 ? null : c.bounced / c.sent > 0.04 ? "Stopped by itself: too many of these addresses don't work." : c.complained >= 2 && c.complained / c.sent > 0.004 ? "Stopped by itself: several people marked it as spam." : null;
+/** Stopped or not started again: the people still waiting don't count towards today (a group on its way might). Carrying
+ *  on counts them again. */
+async function giveBack(ctx: MutationCtx, x: Blast) {
+  const n = x.counts.total - x.counts.sent - x.counts.failed - (x.pending ? GROUP : 0);
+  if (x.status !== "sending" || x.day !== today() || n <= 0) return;
+  const r = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", `blast:${x.businessId}:d${x.day}`)).unique();
+  if (r) await ctx.db.patch(r._id, { count: Math.max(0, r.count - n) });
+}
+/** The service closes accounts over 4% bounces or 0.08% complaints, so a bad list stops itself early. Under 50 sent, it
+ *  takes three bounces, so one wrong address doesn't stop a small list. */
+const badList = (c: Blast["counts"]): string | null => c.bounced / Math.max(c.sent, 50) > 0.04 ? "Stopped by itself: too many of these addresses don't work." : c.complained >= 2 && c.complained / Math.max(c.sent, 50) > 0.004 ? "Stopped by itself: several people marked it as spam." : null;
 
 /** Starts the next step, `after` a wait. `beat` numbers the steps: one that was replaced does nothing, and if a step
  *  dies without a word, watch() sees the number hasn't moved and starts it again. */
@@ -173,7 +183,7 @@ export const send = mutation({
     if (x.rev !== a.rev) throw new ConvexError("This email was changed somewhere else. Look at it again, then send.");
     const brand = await mailBrandOf(ctx, biz), no = problem(x, brand);
     if (no) throw new ConvexError(no);
-    const who = await whoGets(ctx, biz, x.tags, x.leaveOut), n = who.length;
+    const { who, waiting } = await whoGets(ctx, biz, x), n = who.length;
     if (!n) throw new ConvexError("Nobody on your list would get this.");
     if (n !== a.count) throw new ConvexError(`Your list changed: this would now go to ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}. Check, then press Send again.`);
     const html = size(blastMail(brand, letterOf(x), { name: "x".repeat(40), stop: stopUrl("x".repeat(32), "x".repeat(32)) }, await picturesFor(ctx, x)).html);
@@ -182,6 +192,10 @@ export const send = mutation({
     await takeToday(ctx, biz, n);
     const now = Date.now(), group = Math.min(GROUP, Math.floor(GROUP_BYTES / html)); // long emails go in smaller groups
     for (const [i, c] of who.entries()) await ctx.db.insert("mktBlastSends", { businessId: biz, blastId: x._id, contactId: c._id, email: c.email, batch: Math.floor(i / group) + 1, state: "queued", at: now });
+    // Whoever was still waiting for one this is a copy of gets this one instead, so carrying that on can't reach them too.
+    const mine = new Set<string>(who.map((c) => c._id)), taken = new Map<Id<"mktBlasts">, number>();
+    for (const s of waiting) if (mine.has(s.contactId)) { await ctx.db.patch(s._id, { state: "skipped", at: now }); taken.set(s.blastId, (taken.get(s.blastId) ?? 0) + 1); }
+    for (const [id, k] of taken) { const was = await ctx.db.get(id); if (was) await ctx.db.patch(id, { counts: { ...was.counts, total: was.counts.total - k }, note: was.halted ? was.note : "Stopped. The rest were sent a copy of it instead." }); }
     await go(ctx, x, 0, { status: "sending", note: undefined, counts: { ...NONE, total: n }, batch: 0, groups: Math.ceil(n / group), once: randomToken(12), brand: JSON.stringify(brand), day: today(), pending: undefined, nextAt: undefined, startedAt: now });
     await audit(ctx, { kind: "sent", text: `sent the email ${x.subject} to ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`, where: "Marketing › Threads", link: `/marketing/threads/${x._id}` });
     return null;
@@ -195,7 +209,7 @@ export const stop = mutation({
   handler: async (ctx, a) => {
     await marketing(ctx);
     const x = await must(ctx, "mktBlasts", a.blastId);
-    if (x.status === "sending") await ctx.db.patch(x._id, { status: "stopped", note: "Stopped by hand.", updatedAt: Date.now() });
+    if (x.status === "sending") await halt(ctx, x, "Stopped by hand.");
     return null;
   },
 });
@@ -212,7 +226,7 @@ export const carryOn = mutation({
     if (no) throw new ConvexError(no);
     await oneAtATime(ctx, biz);
     const left = x.counts.total - x.counts.sent - x.counts.failed, day = today();
-    if (x.day !== day && left > 0) await takeToday(ctx, biz, left);
+    if (left > 0) await takeToday(ctx, biz, left);
     // New keys, unless a try is still unanswered: then only its own key can tell whether it arrived.
     const asked = x.pending?.open || x.pending?.lost;
     await go(ctx, x, Math.max(0, (x.nextAt ?? 0) - Date.now()), { status: "sending", note: undefined, brand: JSON.stringify(brand), day, ...(asked ? {} : { once: randomToken(12) }), ...(x.pending ? { pending: { ...x.pending, tries: 0 } } : {}) });
@@ -221,7 +235,10 @@ export const carryOn = mutation({
   },
 });
 
-const halt = (ctx: MutationCtx, x: Blast, note: string, halted = false) => ctx.db.patch(x._id, { status: "stopped", note, ...(halted ? { halted } : {}), updatedAt: Date.now() });
+async function halt(ctx: MutationCtx, x: Blast, note: string, halted = false) {
+  await giveBack(ctx, x);
+  await ctx.db.patch(x._id, { status: "stopped", note, ...(halted ? { halted } : {}), updatedAt: Date.now() });
+}
 
 /** The group to send now: the one on its way (when it's being tried again), or the next one. null: nothing to do. */
 export const nextBatch = internalMutation({
@@ -243,12 +260,12 @@ export const nextBatch = internalMutation({
     if (!p && x.batch >= (x.groups ?? 0)) { await ctx.db.patch(x._id, { status: "sent", note: undefined, pending: undefined, nextAt: undefined, counts, finishedAt: now, updatedAt: now }); return null; }
     const lost = !!p?.lost || !!p?.open;
     const pending = p ? { ...p, at: lost ? p.at : now, tries: p.tries + 1, open: true, lost } : { n: x.batch + 1, at: now, tries: 1, open: true, lost: false };
-    const to: Array<{ sendId: Id<"mktBlastSends">; email: string; name: string | null; key: string }> = [];
-    for (const s of await rowsOf(pending.n)) {
+    const to: Array<{ sendId: Id<"mktBlastSends">; email: string; name: string | null; key: string; before: boolean }> = [];
+    for (const s of (await rowsOf(pending.n)).sort((m, n) => Number(!!m.error) - Number(!!n.error))) { // one refused before goes last
       if (s.state !== "queued") continue;
       const c = await ctx.db.get(s.contactId);
       if (!c || !reaches(c, undefined)) { counts.total--; await ctx.db.patch(s._id, { state: "skipped", at: now }); continue; } // they left since
-      to.push({ sendId: s._id, email: s.email, name: c.name ?? null, key: c.key });
+      to.push({ sendId: s._id, email: s.email, name: c.name ?? null, key: c.key, before: !!s.error });
     }
     await ctx.db.patch(x._id, { pending, batch: pending.n, counts, nextAt: undefined });
     return { n: pending.n, tries: pending.tries, single: !!p?.single, lost, any: counts.sent > 0, once: x.once ?? "", to, letter: letterOf(x), pictures: await picturesFor(ctx, x), brand: JSON.parse(x.brand!) as MailBrand };
@@ -267,7 +284,7 @@ export const watch = internalMutation({
 /** Writes down what happened to a group and starts the next (`part`: to some of it, so the group stays). Said twice, it
  *  counts once. After the first group there's a wait, so bounces can show a bad list before the rest goes. */
 export const record = internalMutation({
-  args: { blastId: v.id("mktBlasts"), n: v.number(), part: v.optional(v.boolean()), results: v.array(v.object({ sendId: v.id("mktBlastSends"), ok: v.boolean(), resendId: v.optional(v.string()), error: v.optional(v.string()) })) },
+  args: { blastId: v.id("mktBlasts"), n: v.number(), part: v.optional(v.boolean()), results: v.array(v.object({ sendId: v.id("mktBlastSends"), ok: v.boolean(), resendId: v.optional(v.string()), error: v.optional(v.string()), waits: v.optional(v.boolean()) })) },
   handler: async (ctx, a) => {
     const x = await ctx.db.get(a.blastId);
     if (!x) return null;
@@ -275,7 +292,8 @@ export const record = internalMutation({
     for (const r of a.results) {
       const s = await ctx.db.get(r.sendId);
       if (!s || s.blastId !== x._id || s.state !== "queued") continue;
-      await ctx.db.patch(s._id, { state: r.ok ? "sent" : "failed", ...(r.resendId ? { resendId: r.resendId } : {}), ...(r.error ? { error: r.error.slice(0, 200) } : {}), at: Date.now() });
+      if (r.waits) { await ctx.db.patch(s._id, { error: r.error?.slice(0, 200) }); continue; } // refused, but not for good
+      await ctx.db.patch(s._id, { state: r.ok ? "sent" : "failed", ...(r.resendId ? { resendId: r.resendId } : {}), error: r.error?.slice(0, 200), at: Date.now() });
       if (r.ok) sent++; else failed++;
     }
     const counts = { ...x.counts, sent: x.counts.sent + sent, failed: x.counts.failed + failed }, mine = x.pending?.n === a.n;
@@ -295,7 +313,7 @@ export const trouble = internalMutation({
     if (!x || x.pending?.n !== a.n) return null;
     const pending = { ...x.pending, ...(a.single ? { single: true } : {}), ...(a.answered ? { open: false } : {}) };
     if (x.status === "sending" && !a.note && a.again !== undefined) await go(ctx, x, a.again, { pending });
-    else { await ctx.db.patch(x._id, { pending }); if (x.status === "sending" && a.note) await halt(ctx, x, a.note); }
+    else { await ctx.db.patch(x._id, { pending }); if (x.status === "sending" && a.note) await halt(ctx, { ...x, pending }, a.note); }
     return null;
   },
 });
@@ -323,7 +341,7 @@ export const step = internalAction({
     const demo = isDemoDeployment(), s = sender();
     const say = (o: { single?: boolean; note?: string; again?: number; answered?: boolean }) => ctx.runMutation(internal.mktThreads.trouble, { blastId, n: d.n, ...o });
     if (!demo && !s) { await say({ note: NOT_SET, answered: true }); return null; }
-    type R = { sendId: Id<"mktBlastSends">; ok: boolean; resendId?: string; error?: string };
+    type R = { sendId: Id<"mktBlastSends">; ok: boolean; resendId?: string; error?: string; waits?: boolean };
     // The demo emails nobody, and the preview only the addresses it's allowed to.
     const held: R[] = d.to.filter((p) => demo || heldBack(p.email)).map((p) => ({ sendId: p.sendId, ok: true, resendId: "held" })), to = d.to.filter((p) => !demo && !heldBack(p.email));
     const write = (results: R[], part = false) => ctx.runMutation(internal.mktThreads.record, { blastId, n: d.n, results, ...(part ? { part } : {}) });
@@ -348,22 +366,25 @@ export const step = internalAction({
       // One by one. Written down every 20, and after two minutes the rest is left to the next step.
       const till = Date.now() + 2 * MINUTE;
       let results: R[] = held, nos: R[] = [], any = false;
+      const unsure = () => nos.map((r) => ({ ...r, waits: true }));
       for (const p of to) {
         const o = await post(s!.key, `blast-${d.once}-one-${p.sendId}`, [mail(p)]);
         if (went(o)) { any = true; results.push(...nos, { sendId: p.sendId, ok: true, ...(o.ids[0] ? { resendId: o.ids[0] } : {}) }); nos = []; }
         else {
           let note = dead(o) ?? (usedKey(o) ? odd : null);
           if (!note && refused(o)) {
-            nos.push({ sendId: p.sendId, ok: false, error: o.message || "Refused" });
-            if (any) { results.push(...nos); nos = []; }
+            const no: R = { sendId: p.sendId, ok: false, error: o.message || "Refused" };
+            if (any) results.push(no);
+            else if (d.any && p.before) results.push(no); // refused twice, and others got it: it's this address
+            else nos.push(no);
             // Ten refusals and not one yes isn't ten bad addresses: something about the email itself is wrong. They stay
-            // unsent, so they get it once that's put right.
-            else if (nos.length >= Math.min(10, to.length) && (to.length >= 10 || !d.any)) note = "The email service refused every address so far. Check how sending is set up, then carry on.";
+            // unsent, so they get it once that's put right, and go last in case it was them after all.
+            if (nos.length >= Math.min(10, to.length) && (to.length >= 10 || !d.any)) note = "The email service refused every address so far. Check how sending is set up, then carry on.";
           }
-          if (note || !refused(o)) { await write(results, true); await say({ ...(note ? { note } : { again: wait }), answered: !!note || o.status === 429 }); return null; }
+          if (note || !refused(o)) { await write([...results, ...unsure()], true); await say({ ...(note ? { note } : { again: wait }), answered: !!note || o.status === 429 }); return null; }
         }
         if (results.length >= 20) { await write(results, true); results = []; }
-        if (Date.now() > till) { await write([...results, ...nos], true); await say({ again: 1000, answered: true }); return null; }
+        if (Date.now() > till) { await write([...results, ...unsure()], true); await say({ again: 1000, answered: true }); return null; }
         await new Promise((r) => setTimeout(r, 200));
       }
       await write([...results, ...nos]);

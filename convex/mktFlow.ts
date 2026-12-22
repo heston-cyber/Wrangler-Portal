@@ -19,7 +19,7 @@ import { nextOrder } from "./work";
 import { ideaName } from "./mktIdeas";
 
 type Run = Doc<"mktRuns">;
-export const MAX_STEPS = 30, FLOWS_MAX = 100, RUNS_SHOWN = 60;
+export const MAX_STEPS = 30, FLOWS_MAX = 100, RUNS_SHOWN = 20, RUNS_MAX = 60;
 const step = v.object({ id: v.string(), title: v.string(), note: v.optional(v.string()), days: v.optional(v.number()) });
 const homeArg = v.optional(v.union(v.null(), v.object({ type: v.union(v.literal("client"), v.literal("project")), id: v.string() })));
 
@@ -36,15 +36,14 @@ function cleanSteps(raw: Array<{ id: string; title: string; note?: string; days?
   });
 }
 
-const taskName = (step: string, about: string) => `${step}: ${about}`;
+const taskName = (step: string, about: string) => `${step}: ${about}`.slice(0, 300); // as long as any task's name
 /** How far along one is. A task's own words, dates and person show only to someone with Projects; whether it's done is
  *  part of the flow. */
 async function runOut(ctx: Ctx, r: Run, projects: boolean) {
-  const steps = [];
-  for (const s of r.steps) {
+  const steps = await Promise.all(r.steps.map(async (s) => {
     const t = await ctx.db.get(s.taskId);
-    steps.push({ id: s.id, title: projects && t && t.title !== taskName(s.title, r.title) ? t.title : s.title, taskId: projects && t ? t._id : null, gone: !t, done: t?.status === "done", doing: t?.status === "doing" || t?.status === "waiting", due: projects ? t?.due ?? null : null, who: projects ? t?.assignee?.name ?? t?.assignee?.email ?? null : null });
-  }
+    return { id: s.id, title: projects && t && t.title !== taskName(s.title, r.title) ? t.title : s.title, taskId: projects && t ? t._id : null, gone: !t, done: t?.status === "done", doing: projects && (t?.status === "doing" || t?.status === "waiting"), due: projects ? t?.due ?? null : null, who: projects ? t?.assignee?.name ?? t?.assignee?.email ?? null : null };
+  }));
   const p = await ctx.db.get(r.postId), left = steps.filter((s) => !s.gone);
   return {
     _id: r._id, title: r.title, flowName: r.flowName, createdAt: r.createdAt, steps, done: left.filter((s) => s.done).length, of: left.length,
@@ -52,18 +51,19 @@ async function runOut(ctx: Ctx, r: Run, projects: boolean) {
   };
 }
 
+/** The flows, and the newest that were started (`show`: how many, up to RUNS_MAX). */
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    const { biz } = await marketing(ctx);
+  args: { show: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    const { biz } = await marketing(ctx), n = Math.min(RUNS_MAX, Math.max(1, Math.floor(a.show || RUNS_SHOWN)));
     const flows = await ctx.db.query("mktFlows").withIndex("by_business", (q) => q.eq("businessId", biz)).take(FLOWS_MAX);
-    const got = await ctx.db.query("mktRuns").withIndex("by_business", (q) => q.eq("businessId", biz)).order("desc").take(RUNS_SHOWN);
+    const got = await ctx.db.query("mktRuns").withIndex("by_business", (q) => q.eq("businessId", biz)).order("desc").take(n + 1);
     const projects = await has(ctx, "projects"), home = await homesOf(ctx), runs = [];
-    for (const r of got) {
+    for (const r of got.slice(0, n)) {
       const { steps, ...x } = await runOut(ctx, r, projects);
       runs.push({ ...x, next: steps.find((s) => !s.done && !s.gone)?.title ?? null, home: await home(r) });
     }
-    return { flows: flows.map((f) => ({ _id: f._id, name: f.name, steps: f.steps.map((s) => s.title), updatedAt: f.updatedAt })), runs, more: got.length === RUNS_SHOWN };
+    return { flows: flows.map((f) => ({ _id: f._id, name: f.name, steps: f.steps.map((s) => s.title), updatedAt: f.updatedAt })), runs, more: got.length > n };
   },
 });
 
@@ -163,7 +163,7 @@ export const start = mutation({
       steps.push({ id: s.id, title: s.title, taskId });
     }
     const about = { title, ...(idea ? { ideaId: idea._id } : {}), ...home };
-    return await ctx.db.insert("mktRuns", { flowId: f._id, flowName: f.name, ...about, steps, postId: await postFor(ctx, me, about, a.day), createdAt: now });
+    return await ctx.db.insert("mktRuns", { flowId: f._id, flowName: f.name, ...about, steps, postId: await postFor(ctx, me, about, a.day), ...(a.day ? { day: a.day } : {}), createdAt: now });
   },
 });
 
@@ -174,7 +174,7 @@ export const makePost = mutation({
     const { me } = await marketing(ctx);
     const r = await must(ctx, "mktRuns", a.runId);
     if (await ctx.db.get(r.postId)) return r.postId;
-    const postId = await postFor(ctx, me, r);
+    const postId = await postFor(ctx, me, r, r.day);
     await ctx.db.patch(r._id, { postId });
     return postId;
   },

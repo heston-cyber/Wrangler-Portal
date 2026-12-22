@@ -2159,8 +2159,8 @@ export default defineSchema({
     // open: a try that hasn't been answered; lost: an earlier one never was, so some of it may have gone.
     batch: v.number(), beat: v.number(), pending: v.optional(v.object({ n: v.number(), at: v.number(), tries: v.number(), single: v.optional(v.boolean()), open: v.optional(v.boolean()), lost: v.optional(v.boolean()) })),
     // Set at Send: how many groups, its own part of the service's keys, how the business looked, the day it counted
-    // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one.
-    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))),
+    // towards, and when the next group goes. leaveOut: a copy of these skips whoever already got one, or (everyone) doesn't.
+    groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))), everyone: v.optional(v.boolean()),
     files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
   // Flow: a list of steps to use again and again (days: how long before the post's day a step is due), and each time
@@ -2170,7 +2170,7 @@ export default defineSchema({
   }).index("by_business", ["businessId"]),
   mktRuns: defineTable({
     businessId: v.optional(v.id("businesses")), flowId: v.id("mktFlows"), flowName: v.string(), title: v.string(), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
-    steps: v.array(v.object({ id: v.string(), title: v.string(), taskId: v.id("tasks") })), postId: v.id("posts"), createdAt: v.number(),
+    steps: v.array(v.object({ id: v.string(), title: v.string(), taskId: v.id("tasks") })), postId: v.id("posts"), day: v.optional(v.string()), createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_idea", ["ideaId"]),
   // One row per person a blast goes to.
   mktBlastSends: defineTable({

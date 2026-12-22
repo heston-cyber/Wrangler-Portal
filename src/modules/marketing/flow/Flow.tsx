@@ -1,6 +1,6 @@
 // Marketing › Flow (D242; Heston, Dec 22): a list of steps to use every time (script, shoot, edit, caption). Starting one
 // makes a task for each step, due before the day it should go up, and a post in the Planner to finish with.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
@@ -30,7 +30,10 @@ export default function Flow({ id, params }: MarketingPageProps) {
 }
 
 function Home_({ ideaId, show }: { ideaId: string | null; show: Show }) {
-  const got = useQuery(api.mktFlow.list, {}), create = useMutation(api.mktFlow.create), { perms } = usePerms();
+  const [shown, setShown] = useState(20), live = useQuery(api.mktFlow.list, { show: shown }), last = useRef(live);
+  useEffect(() => { if (live) last.current = live; }, [live]);
+  const got = live ?? last.current; // the ones already here stay while more load
+  const create = useMutation(api.mktFlow.create), { perms } = usePerms();
   const [busy, setBusy] = useState(false), [start, setStart] = useState<{ flowId?: string } | null>(null);
   const make = async (s?: (typeof STARTERS)[number]) => { if (busy) return; setBusy(true); try { navigate(`${PAGE}/${await create({ name: s?.name ?? "", ...(s ? { steps: s.steps } : {}) })}`); } catch (e) { show(errLine(e)); setBusy(false); } };
   const open = start || (ideaId && got) ? { flowId: start?.flowId } : null;
@@ -53,7 +56,8 @@ function Home_({ ideaId, show }: { ideaId: string | null; show: Show }) {
                 <div className="wp-tablecard glass"><EmptyState icon="layers" title="No flows yet." body="Pick one to begin with and change its steps to how you work." actions={<>{STARTERS.map((s) => <Button key={s.name} loading={busy} onClick={() => void make(s)}>{s.name}</Button>)}</>} /></div>
               )}
             </Part>
-            {finished.length > 0 && <Part title="Finished"><Runs rows={finished} />{got.more && <p className="mk-none">Older ones aren't listed.</p>}</Part>}
+            {finished.length > 0 && <Part title="Finished"><Runs rows={finished} /></Part>}
+            {got.more && (shown < 60 ? <div><Button size="sm" loading={live === undefined} onClick={() => setShown(shown + 20)}>Show older ones</Button></div> : <p className="mk-none">Older ones aren't listed. Take finished ones off to see them.</p>)}
           </>
         )}
       </div>

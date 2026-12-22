@@ -24,11 +24,19 @@ const everyone = (ctx: Ctx, biz: Id<"businesses">) => ctx.db.query("mktContacts"
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** May this person get an email for these tags (none: everyone)? */
 export const reaches = (c: Contact, tags: string[] | undefined) => c.status === "on" && !c.removedAt && (!tags?.length || !!c.tags?.some((t) => tags.some((x) => same(x, t))));
-/** Who an email for these tags goes to. `leaveOut`: earlier emails whose people already got this one's words. */
-export async function whoGets(ctx: Ctx, biz: Id<"businesses">, tags: string[] | undefined, leaveOut?: Id<"mktBlasts">[]): Promise<Contact[]> {
-  const got = new Set<string>();
-  for (const id of leaveOut ?? []) for (const s of await ctx.db.query("mktBlastSends").withIndex("by_blast", (q) => q.eq("blastId", id)).take(MAX_PEOPLE)) if (s.state !== "queued" && s.state !== "skipped") got.add(s.contactId);
-  return (await everyone(ctx, biz)).filter((c) => reaches(c, tags) && !got.has(c._id));
+/** Who an email goes to. `leaveOut`: the ones it's a copy of, whose people already got its words (unless `everyone`).
+ *  A group that was tried and never answered may have arrived, so those people count as having it. `waiting`: the places
+ *  in those earlier emails that haven't gone yet. */
+export async function whoGets(ctx: Ctx, biz: Id<"businesses">, x: Pick<Doc<"mktBlasts">, "tags" | "leaveOut" | "everyone">): Promise<{ who: Contact[]; waiting: Doc<"mktBlastSends">[] }> {
+  const got = new Set<string>(), waiting: Doc<"mktBlastSends">[] = [];
+  for (const id of x.leaveOut ?? []) {
+    const p = (await ctx.db.get(id))?.pending, maybe = p?.open || p?.lost ? p.n : null;
+    for (const s of await ctx.db.query("mktBlastSends").withIndex("by_blast", (q) => q.eq("blastId", id)).take(MAX_PEOPLE)) {
+      if (s.state === "queued" && s.batch !== maybe) waiting.push(s);
+      else if (s.state !== "skipped") got.add(s.contactId);
+    }
+  }
+  return { who: (await everyone(ctx, biz)).filter((c) => reaches(c, x.tags) && (x.everyone || !got.has(c._id))), waiting };
 }
 
 export const list = query({
@@ -53,7 +61,7 @@ export const reach = query({
   args: { tags: v.array(v.string()), blastId: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const { biz } = await marketing(ctx), x = a.blastId ? await find(ctx, "mktBlasts", a.blastId) : null;
-    return (await whoGets(ctx, biz, a.tags.slice(0, 50), x?.leaveOut)).length;
+    return (await whoGets(ctx, biz, { tags: a.tags.slice(0, 50), leaveOut: x?.leaveOut, everyone: x?.everyone })).who.length;
   },
 });
 
