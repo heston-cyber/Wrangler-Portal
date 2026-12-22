@@ -204,7 +204,7 @@
 .input:hover:not(:disabled):not(:focus) { border-color: var(--border-heavy); }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .input.sm { border-radius: var(--radius-md); }
-select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23787774' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23787774' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-size: 16px 16px; }
 .check .box { border-radius: 4px; background: var(--field-bg); }
 .wp-toggle .knob { background: var(--text-faint); }
 .wp-toggle input:checked ~ .knob { background: #ffffff; }
