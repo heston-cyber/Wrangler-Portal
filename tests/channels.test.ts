@@ -13,6 +13,7 @@
 //   CH1.11 paging, opening at a message
 //   CH1.14 a project moved to another client; crew cancelled and booked again; taking out someone who wasn't added (review)
 //   CH1.12 one business's people never reach the other's
+//   CH2.1  what the page needs beside each channel: whose words were last, when it was seen, its project
 //   CH1.13 deleting an account, a business's export, and the Confirm page
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -473,4 +474,23 @@ test("CH1.13: a deleted account leaves its words without its name; an export lea
   expect((await see(editor, dm))?.messages[0]).toMatchObject({ text: "Ed words", by: { name: "ed" } });
   const row = (await listed(boss)).find((c) => c._id === team);
   expect(row?.lastName).not.toBe("pat");
+});
+
+test("CH2.1: the list says whose words were last; a channel says when it was seen, and names its project", async () => {
+  const c = await open(client, north.project);
+  await say(client, c, "Morning");
+  const row = async (p: Someone) => (await listed(p)).find((x) => x._id === c);
+  expect((await row(client))?.lastMine).toBe(true);
+  expect((await row(boss))?.lastMine).toBe(false);
+  expect((await see(client, c))?.seenAt).toBeNull();
+  const before = Date.now();
+  await boss.as.mutation(api.channels.read, { channelId: c });
+  const seen = await client.as.query(api.channels.get, { channelId: c, fresh: 7 });
+  expect(seen?.seenBy).toEqual(["North Films boss"]);
+  expect(seen!.seenAt).toBeGreaterThanOrEqual(before);
+  expect((await client.as.query(api.channels.info, { channelId: c }))?.projectId).toBe(north.project);
+  // Someone added later isn't told whose the last words were: they can't see them.
+  await book(north.biz, north.project, crew.email);
+  await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [crew.id] });
+  expect(await row(crew)).toMatchObject({ lastMine: false, lastText: "", lastName: null });
 });

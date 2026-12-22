@@ -251,7 +251,7 @@ export const list = query({
       const some = c.seq > from; // crew added later don't see what was said before, here either
       out.push({
         _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, archived: (await shut(ctx, c, me)) === "archived",
-        lastAt: some ? c.lastAt : null, lastText: some ? c.lastText : "", lastName: some ? c.lastName ?? null : null, ...unreadOf(c, r, from), alerts: alertsOf(c, r),
+        lastAt: some ? c.lastAt : null, lastText: some ? c.lastText : "", lastName: some ? c.lastName ?? null : null, lastMine: some && c.lastBy === me.m._id, ...unreadOf(c, r, from), alerts: alertsOf(c, r),
       });
     }
     return { me: shown(me), channels: out, canMake: seesAll(me) };
@@ -280,9 +280,11 @@ export const unread = query({
 const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({ name: f.name, size: f.size, type: f.type, url: await fileLink(f.storageId, f.name) }); // a 10 to 20 minute link: someone taken out keeps none that works
 
 // Message numbers go out, and come back in, counted from where this person starts: crew aren't told how much was said before.
-/** One channel (CH2, CH4, CH7, CH12). `before`: earlier messages. `at`: the page around one message (an alert opens it there). */
+/** One channel (CH2, CH4, CH7, CH12). `before`: earlier messages. `at`: the page around one message (an alert opens it
+ *  there). `fresh` changes nothing here: a page left open sends a new one every ten minutes, so it's asked again and its
+ *  file links still work. */
 export const get = query({
-  args: { channelId: v.string(), before: v.optional(v.number()), at: v.optional(v.number()) },
+  args: { channelId: v.string(), before: v.optional(v.number()), at: v.optional(v.number()), fresh: v.optional(v.number()) },
   handler: async (ctx, a) => {
     const { me, c, from } = await mine(ctx, a.channelId);
     if (!c) return null;
@@ -297,16 +299,17 @@ export const get = query({
     // "Seen by": who else has read the channel's last message.
     const last = page.at(-1);
     const seenBy: string[] = [];
+    let seenAt = 0; // when the latest of them read it
     const known: Known = last && c.kind === "project" && c.projectId ? { crew: await crewOn(ctx, c.projectId) } : {};
     if (last && last.seq === c.seq) for (const r of await ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id)).collect()) {
       if (r.readSeq < last.seq || !r.readAt || r.memberId === me.m._id || r.memberId === last.memberId) continue;
       const p = await memberIn(ctx, me, r.memberId);
-      if (p && ((await opens(ctx, p, c, known))?.from ?? Infinity) < last.seq) seenBy.push(p.name);
+      if (p && ((await opens(ctx, p, c, known))?.from ?? Infinity) < last.seq) { seenBy.push(p.name); seenAt = Math.max(seenAt, r.readAt); }
     }
     const r = await readOf(ctx, c, me), why = await shut(ctx, c, me);
     return {
       _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, me: me.m._id, canWrite: !why, shut: why, alerts: alertsOf(c, r),
-      readSeq: Math.max(r?.readSeq ?? 0, from) - from, seq: c.seq - from, messages, more: rows.length > PAGE, newer: !!last && last.seq < c.seq, seenBy,
+      readSeq: Math.max(r?.readSeq ?? 0, from) - from, seq: c.seq - from, messages, more: rows.length > PAGE, newer: !!last && last.seq < c.seq, seenBy, seenAt: seenAt || null,
     };
   },
 });
@@ -320,7 +323,7 @@ export const info = query({
     const r = await readOf(ctx, c, me);
     const shared = await ctx.db.query("channelMessages").withIndex("by_channel_shared", (q) => q.eq("channelId", c._id).eq("shared", true).gt("seq", from)).take(200);
     return {
-      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), archived: (await shut(ctx, c, me)) === "archived", alerts: alertsOf(c, r),
+      _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, archived: (await shut(ctx, c, me)) === "archived", alerts: alertsOf(c, r),
       files: shared.reduce((n, m) => n + m.files.length + (m.link ? 1 : 0), 0),
       people: (await peopleOf(ctx, c)).map((p) => ({ ...shown(p), me: p.m._id === me.m._id })),
       canEdit: runs(me, c), canAdd: runs(me, c) || crewsIt(me, c), canLeave: await mayLeave(ctx, me, c),
@@ -330,7 +333,7 @@ export const info = query({
 
 /** The channel's files and links, newest first. */
 export const files = query({
-  args: { channelId: v.string() },
+  args: { channelId: v.string(), fresh: v.optional(v.number()) },
   handler: async (ctx, { channelId }) => {
     const { c, from } = await mine(ctx, channelId);
     if (!c) return null;
@@ -592,7 +595,7 @@ export const post = mutation({
       ...(link ? { link } : {}), ...(named.length ? { mentions: named.map((p) => p.m._id) } : {}), shared: !!link || f.files.length > 0, createdAt: now,
     });
     const n = f.files.length;
-    await ctx.db.patch(c._id, { seq, lastAt: now, lastName: me.name, lastText: text ? text.replace(/\s+/g, " ").slice(0, 140) : n ? `${n} ${n === 1 ? "file" : "files"}` : link!.label });
+    await ctx.db.patch(c._id, { seq, lastAt: now, lastName: me.name, lastBy: me.m._id, lastText: text ? text.replace(/\s+/g, " ").slice(0, 140) : n ? `${n} ${n === 1 ? "file" : "files"}` : link!.label });
     await mark(ctx, c, me, { readSeq: seq, readAt: now }); // writing reads it
     for (const p of named) await mark(ctx, c, p, { mentionSeq: seq });
     return { error: null, seq: seq - from };

@@ -264,14 +264,15 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
 
 /**
  * Phase 5e (Design Log › Role views): a team member's menu is the owner's, keeping only what their switches open (nothing
- * greyed). A tool whose own page they can't use opens their first page inside it. An Editor (D157) gets Dashboard and
- * Review.
+ * greyed). A tool whose own page they can't use opens their first page inside it. An Editor (D157) gets Dashboard,
+ * Messages and Review.
  */
 function teamItems(can: (p: string) => boolean, role: string | null, payments = false, saved: Tools = DEFAULT_TOOLS, msgs = 0): { main: Item[]; tabs: Item[] } {
   const home: Item = { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/" };
   if (role === "editor") {
     const review: Item = { to: "/review", label: "Review", icon: "review", match: (p) => starts(p, "/review", "/v") };
-    return { main: [home, review], tabs: [home, review] };
+    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: msgs }; // Channels: everyone on the team is in some
+    return { main: [home, messages, review], tabs: [home, messages, review] };
   }
   const own = ownerItems(payments, saved, msgs);
   const main: Item[] = [];
@@ -317,6 +318,7 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
   const mine = useQuery(api.shares.mine, side === "client" ? {} : "skip");
   const unread = useQuery(api.inbox.unreadCount, side === "client" ? {} : "skip") ?? 0;
   const msgs = useQuery(api.messages.unread, side !== "vendor" ? {} : "skip") ?? 0; // Phase 5d step 2
+  const inChannels = useQuery(api.channels.unread, side !== "vendor" ? {} : "skip")?.channels ?? 0; // Channels: the ones with something new
   const { perms, team, role, loading: permsLoading } = usePerms(); // Phase 5e: a team member's switches
   const overview = useQuery(api.library.overview, side === "owner" && (!team || perms.review) ? {} : "skip");
   const pay = useQuery(api.payments.settings, side === "owner" && (!team || perms.payments) ? {} : "skip");
@@ -344,7 +346,7 @@ export function Shell({ me, side = "owner", overlay, light = true, subtitle, chi
     <>
     {askTree && <QuietPart><ClientTreeFeed onData={setClientTree} /></QuietPart>}
     <ShellFrame me={me} side={side} overlay={overlay} light={light} subtitle={subtitle} logo={brand?.logoUrl ?? wpLogo} bizName={brand?.name ?? "WranglerPortal"}
-      shared={shared} unread={unread} msgs={msgs} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
+      shared={shared} unread={unread} msgs={msgs + inChannels} recent={recent} search={side === "owner" && !team} tools={tools} payments={side === "owner" ? !!pay?.stripe : !!billed?.length || !!subs?.length}
       team={team ? { can: (p: string) => canOpen(p, perms, true, role), role } : undefined} clientTree={askTree ? clientTree : undefined} projectTabs={projectTabs}>
       {children}
     </ShellFrame>
