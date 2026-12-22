@@ -92,10 +92,11 @@ function Pick({ title, body, what, none, list, onClose }: { title: string; body:
   );
 }
 type Start = { businessId?: Id<"businesses">; onClose: () => void; onMade: (id: string) => void };
-export function NewDirect({ businessId, onClose, onMade }: Start) {
+/** `crew`: a vendor, who writes only to the team, so nothing is said about clients. */
+export function NewDirect({ businessId, crew, onClose, onMade }: Start & { crew: boolean }) {
   const d = useQuery(api.channels.people, businessId ? { businessId } : {});
   const open = useMutation(api.channels.openDirect);
-  return <Pick title="New message" body="Only the two of you see it. A message to a client is also seen by whoever on your team looks after clients." what="people" none="Nobody to write to yet." onClose={onClose}
+  return <Pick title="New message" body={`Only the two of you see it.${crew ? "" : " A message to a client is also seen by whoever on your team looks after clients."}`} what="people" none="Nobody to write to yet." onClose={onClose}
     list={d?.people.map((p) => ({ key: p.id, name: p.name, small: roleWord(p.role), go: async () => onMade(await open({ person: p.id, ...(businessId ? { businessId } : {}) })) }))} />;
 }
 /** A project whose channel nobody has opened yet. */
