@@ -41,7 +41,6 @@ import { label } from "./lib/bookingRows";
 import { portalPeople } from "./projects";
 import { tell } from "./shoots";
 import { clock } from "./lib/mails";
-import { defaultBusiness } from "./lib/business";
 
 type Ctx = QueryCtx | MutationCtx;
 type Row = Doc<"calendarEvents">;
@@ -616,8 +615,7 @@ export const syncNow = action({
 export const connections = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const def = (await defaultBusiness(ctx))?._id ?? null;
-    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId ?? def).filter((b): b is Biz => !!b))];
+    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId).filter((b): b is Biz => !!b))];
   },
 });
 /** Review fix M7: one pull per business, each its own scheduled job (one slow or failing account doesn't hold up the rest). */

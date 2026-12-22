@@ -6,7 +6,7 @@
 //
 // What it keeps: counts, function names, email kinds, and (for jobs and emails) error text with addresses, names in
 // "Name <address>", link tokens and keys masked. Records left failed are counted only: their own error text (which
-// can carry a client's name) is never copied (review M1). Only the portal's admins (ALLOWED_EMAILS) can read it;
+// can carry a client's name) is never copied (review M1). Only the platform admin (MT1: its own login, PLATFORM_ADMINS) can read it;
 // another business's owner can't. The agent never sees error text from the app's own checks.
 //
 // Who owns what (review M3): the app owns email:, job: and stored: problems (it finds and clears them); the agent owns
@@ -19,7 +19,7 @@ import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMe } from "./lib/access";
 import { maskText } from "./lib/mask";
-import { allowedEmails } from "./lib/owners";
+import { platformAdminOf, requirePlatformAdmin } from "./lib/access";
 import { PORTAL_FROM, SITE, SUPPORT, sendEmail } from "./lib/email";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,11 +39,8 @@ export function clean(text: string | undefined | null, max = 240) {
 export const isUrgent = (key: string, count: number) =>
   /invoice|stripe|payment|payout|subscription|renew|webhook|wsDocuments|signDone|signing|to_sign|signed|paid|receipt|refund|overdue|past_due|uncollectible/i.test(key) || count >= 10;
 
-async function requireAdmin(ctx: QueryCtx | MutationCtx) {
-  const me = await requireMe(ctx);
-  if (!allowedEmails().includes(me.email.toLowerCase())) throw new ConvexError("Not allowed.");
-  return me;
-}
+// MT1 (Dec 21): Site watch is the platform's, so only the platform admin's own login opens it (no business's owner).
+const requireAdmin = (ctx: QueryCtx | MutationCtx) => requirePlatformAdmin(ctx);
 
 type Seen = { key: string; area: string; title: string; detail?: string; count: number; hits?: number; lastAt?: number };
 const urgentFor = (r: Doc<"siteWatchFindings"> | null, key: string, count: number) => r?.status === "needs_you" || isUrgent(key, count); // review L2
@@ -383,8 +380,7 @@ export const run = query({
 export const summary = query({
   args: {},
   handler: async (ctx) => {
-    const me = await requireMe(ctx).catch(() => null);
-    if (!me || !allowedEmails().includes(me.email.toLowerCase())) return null;
+    if (!(await platformAdminOf(ctx))) return null;
     let open = 0, urgent = 0, fixReady = 0;
     for (const st of OPEN) for (const r of await ctx.db.query("siteWatchFindings").withIndex("by_status", (q) => q.eq("status", st)).collect()) { open++; if (r.urgent || r.status === "needs_you") urgent++; else if (r.status === "fix_ready") fixReady++; }
     const last = await ctx.db.query("siteWatchRuns").withIndex("by_at").order("desc").first();

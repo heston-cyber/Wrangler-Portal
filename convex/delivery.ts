@@ -25,7 +25,6 @@ import { myProjects, portalPeople } from "./projects";
 import { resolveDownload } from "./library";
 import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
 import { audit } from "./lib/audit";
-import { defaultBusiness } from "./lib/business";
 import { billingPostal } from "./lib/postal";
 import { cutStillThere, fileStillThere } from "./lib/audience";
 
@@ -45,8 +44,7 @@ const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en
 async function settingsOf(ctx: Ctx, biz: Id<"businesses"> | null | undefined): Promise<DeliverySettings> {
   const b = biz ? await ctx.db.get(biz) : null;
   const saved = (b as { delivery?: Partial<DeliverySettings> } | null)?.delivery;
-  const def = await defaultBusiness(ctx);
-  const base = !b || (def && def._id === b._id) ? DEFAULT_DELIVERY : OFF;
+  const base = OFF; // MT1: until the owner saves their own (Wrangler's are saved in its record)
   return { ...base, ...(saved ?? {}), reminders: saved?.reminders ?? (saved ? true : base.reminders) };
 }
 
@@ -378,7 +376,7 @@ async function assetAccess(ctx: Ctx, a: { assetId: Id<"deliveryAssets">; token?:
     // Second review N2: the owner or the team looking at a client's link while signed in is the owner side (kept,
     // never counted or announced). Anyone else on a shared link has no name: "someone with the link" (Dec 14, step 9).
     const me = await viewerOf(ctx as QueryCtx);
-    const staff = (me.kind === "owner" || me.kind === "team") && me.businessId === (d.businessId ?? (await defaultBusiness(ctx as QueryCtx))?._id ?? null) ? me : null;
+    const staff = (me.kind === "owner" || me.kind === "team") && me.businessId === (d.businessId ?? null) ? me : null;
     return { x, projectId: p._id, businessId: d.businessId ?? null, download: l.link.downloads, by: staff ? { viewer: "owner", who: staff.name, whoKey: "owner" } : { viewer: "guest", who: "Someone with a shared link", whoKey: `dl:${l.link._id}` } };
   }
   let owner: { name: string } | null = null;

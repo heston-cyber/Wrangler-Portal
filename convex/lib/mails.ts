@@ -60,7 +60,7 @@ export function portalInviteMail(b: MailBrand, d: { name: string | null; email: 
     { t: "button", label: d.hasAccount ? "Sign in to WranglerPortal" : "Open WranglerPortal", href: link }, { t: "link", href: link, full: true },
     { t: "p", text: d.hasAccount ? `Sign in with your WranglerPortal account (${d.email}). Your email is filled in for you.` : "The first time, you'll create your account: a password, then a six-digit code we send you. After that, just sign in.", tone: "muted" },
     { t: "p", text: "Reply to this email if anything doesn't work.", tone: "muted" },
-  ], b.isDefault ? [{ t: "small", text: "— WranglerPortal" }] : [{ t: "small", text: "Powered by WranglerPortal" }]);
+  ], b.noPoweredBy ? [{ t: "small", text: "— WranglerPortal" }] : [{ t: "small", text: "Powered by WranglerPortal" }]);
 }
 
 // ---------- 04 · 05: new version, reply to a note ----------
@@ -208,7 +208,7 @@ export function noteMail(b: MailBrand, d: { title: string; text: string; link: s
   ], [
     { t: "small", text: `${b.footerName} · Replies go to ${b.replyTo} ·`, link: { label: "Email settings", href: `${SITE()}/settings` } },
     ...(d.unsub ? [{ t: "small", text: "Stop emails about notes:", link: { label: "unsubscribe", href: d.unsub } } as Block] : []),
-    ...(!b.isDefault ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
+    ...(!b.noPoweredBy ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
   ], d.text.slice(0, 120));
 }
 
@@ -230,7 +230,7 @@ export function invoiceMail(b: MailBrand, d: { name: string; number: string; tit
   ], [
     { t: "small", text: owner ? `— ${owner}, ${b.name}` : `— ${b.name}` },
     moneyFooter(b),
-    ...(!b.isDefault ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
+    ...(!b.noPoweredBy ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
   ], `${usd(d.amountCents)} due ${longDate(d.dueDate)}`);
 }
 
@@ -238,7 +238,7 @@ export function invoiceMail(b: MailBrand, d: { name: string; number: string; tit
 const signoff = (b: MailBrand): Block[] => [
   { t: "small", text: first(b.ownerName) ? `— ${first(b.ownerName)}, ${b.name}` : `— ${b.name}` },
   moneyFooter(b),
-  ...(!b.isDefault ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
+  ...(!b.noPoweredBy ? [{ t: "small", text: "Powered by WranglerPortal" } as Block] : []),
 ];
 const at = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 

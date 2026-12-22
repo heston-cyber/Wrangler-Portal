@@ -10,7 +10,8 @@ const modules = import.meta.glob("../convex/**/*.ts");
 const api = anyApi;
 const internal = anyApi;
 
-beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.RESEND_API_KEY = "re_test"; delete process.env.SUPPORT_EMAIL; });
+beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.PLATFORM_ADMINS = "admin@platform.example"; // MT1: Site watch is the platform admin's
+ process.env.RESEND_API_KEY = "re_test"; delete process.env.SUPPORT_EMAIL; });
 // D151 (Nov 4): urgent problems now email the support address; every test catches what Resend would have sent.
 type Sent = { from: string; to: string; subject: string; text: string; reply_to?: string };
 let sent: Sent[] = [];
@@ -40,11 +41,12 @@ async function setup() {
     const maya = await ctx.db.insert("users", { email: "maya@harbor.example", name: "Maya", role: "client" });
     await ctx.db.insert("memberships", { businessId: a, email: "maya@harbor.example", userId: maya, role: "client", createdAt: 0 });
     const stranger = await ctx.db.insert("users", { email: "who@example.com", name: "Who" });
+    const admin = await ctx.db.insert("users", { email: "admin@platform.example", name: "Admin", role: "admin" });
     const sess = async (userId: Id<"users">) => `${userId}|${await ctx.db.insert("authSessions", { userId, expirationTime: Date.now() + 3_600_000 })}`;
-    return { a, b, owner: await sess(owner), boss: await sess(boss), maya: await sess(maya), stranger: await sess(stranger) };
+    return { a, b, owner: await sess(owner), boss: await sess(boss), maya: await sess(maya), stranger: await sess(stranger), admin: await sess(admin) };
   });
   const as = (sub: string) => t.withIdentity({ subject: sub });
-  return { t, ids, heston: as(ids.owner), boss: as(ids.boss), maya: as(ids.maya), stranger: as(ids.stranger) };
+  return { t, ids, heston: as(ids.owner), boss: as(ids.boss), maya: as(ids.maya), stranger: as(ids.stranger), admin: as(ids.admin) };
 }
 
 const findings = (w: Awaited<ReturnType<typeof setup>>) => w.t.run((ctx) => ctx.db.query("siteWatchFindings").collect());
@@ -64,7 +66,7 @@ test("T5c.5 a clean day: the check finds nothing, writes one run, and sends noth
   expect(await findings(w)).toHaveLength(0);
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchRuns").collect())).toHaveLength(1);
   expect(await w.t.run((ctx) => ctx.db.query("emailLog").collect())).toHaveLength(0);
-  expect(await w.heston.query(api.siteWatch.summary, {})).toMatchObject({ open: 0, urgent: 0 });
+  expect(await w.admin.query(api.siteWatch.summary, {})).toMatchObject({ open: 0, urgent: 0 });
 });
 
 test("T5c.1 a broken record is found and reported once, counted (never its text), and cleared when it's gone", async () => {
@@ -131,7 +133,7 @@ test("T5c.2 a fix is recorded only from a watch/ branch with its commit, never m
   await w.t.mutation(internal.siteWatch.agentNeedsYou, { key: "tests:footage", note: "Touches money: needs Heston" });
   expect((await findings(w))[0]).toMatchObject({ status: "needs_you", urgent: true });
   await w.t.mutation(internal.siteWatch.agentRun, { found: 1, cleared: 0, summary: "1 open, needs you" });
-  const rep = await w.heston.query(api.siteWatch.report, {});
+  const rep = await w.admin.query(api.siteWatch.report, {});
   expect(rep.open).toHaveLength(1);
   expect(rep.runs[0]).toMatchObject({ by: "agent", found: 1 });
 });
@@ -146,15 +148,15 @@ test("review M3: the agent can't record, rewrite or close the app's problems, or
   }
   await expect(w.t.mutation(internal.siteWatch.agentFixReady, { key: "email:invoice", branch: "watch/invoice-mail", commit: C, note: "x" })).rejects.toThrow(/portal.s admin/);
   expect((await findings(w))[0]).toMatchObject({ key: "email:invoice", count: 5, status: "found", title: "Email didn't send: invoice" });
-  expect(await w.heston.query(api.siteWatch.summary, {})).toMatchObject({ open: 1, urgent: 1 });
+  expect(await w.admin.query(api.siteWatch.summary, {})).toMatchObject({ open: 1, urgent: 1 });
   // A fix for an app problem that isn't money: when it goes quiet, it stays open until Heston marks it done.
   await fail(w, "testimonial");
   await w.t.mutation(internal.siteWatch.agentFixReady, { key: "email:testimonial", branch: "watch/testimonial-mail", commit: C, note: "x" });
   await w.t.run(async (ctx) => { const r = (await ctx.db.query("siteWatchFindings").collect()).find((x) => x.key === "email:testimonial")!; await ctx.db.patch(r._id, { lastAt: Date.now() - 8 * 86_400_000 }); });
   await check(w);
-  const t = (await w.heston.query(api.siteWatch.report, {})).open.find((x: { key: string }) => x.key === "email:testimonial");
+  const t = (await w.admin.query(api.siteWatch.report, {})).open.find((x: { key: string }) => x.key === "email:testimonial");
   expect(t).toMatchObject({ status: "fix_ready" });
-  await w.heston.mutation(api.siteWatch.markDone, { id: t._id });
+  await w.admin.mutation(api.siteWatch.markDone, { id: t._id });
   expect((await findings(w)).find((x) => x.key === "email:testimonial")!.status).toBe("fixed");
 });
 
@@ -163,7 +165,7 @@ test("review L1 and L2: done sticks until it gets worse; needs-you stays urgent"
   await w.t.run(async (ctx) => { await ctx.db.insert("wsDropbox", { businessId: w.ids.a, accountId: "d1", refreshToken: "r", connectedAt: 0, lastError: "x" }); });
   await check(w);
   const id = (await findings(w))[0]._id;
-  await w.heston.mutation(api.siteWatch.markDone, { id });
+  await w.admin.mutation(api.siteWatch.markDone, { id });
   expect((await check(w)).found).toBe(0);
   expect((await findings(w))[0].status).toBe("cleared"); // still there, but Heston said done: not reopened
   await w.t.run(async (ctx) => { await ctx.db.insert("wsDropbox", { businessId: w.ids.a, accountId: "d2", refreshToken: "r", connectedAt: 0, lastError: "y" }); });
@@ -178,7 +180,7 @@ test("review M1: the agent never sees the app's error text; names, %40 addresses
   vi.useFakeTimers();
   const w = await setup();
   await fail(w, "footage_offer", "Resend: Maya Brooks <maya@harbor.example> bounced; link /i/aB3dE5gH7jK9mN1pQ3sT5v");
-  const admin = (await w.heston.query(api.siteWatch.report, {})).open[0];
+  const admin = (await w.admin.query(api.siteWatch.report, {})).open[0];
   expect(admin.detail).not.toMatch(/Maya|harbor|aB3dE5gH7jK9mN1pQ3sT5v/);
   const agent = await w.t.query(internal.siteWatch.agentOpen, {});
   expect(agent[0].detail).toBeNull();
@@ -186,11 +188,11 @@ test("review M1: the agent never sees the app's error text; names, %40 addresses
   expect(clean("internationalization stays")).toBe("internationalization stays");
 });
 
-test("T5c.3 nobody but the portal's admins sees or changes it: not another business's owner, a client or a stranger", async () => {
+test("T5c.3 nobody but the portal's admins sees or changes it: not a business's owner (MT1: Wrangler's either), a client or a stranger", async () => {
   const w = await setup();
   await w.t.mutation(internal.siteWatch.agentFound, { key: "page:/projects", title: "Console error on /projects (phone)" });
   const id = (await findings(w))[0]._id;
-  for (const who of [w.boss, w.maya, w.stranger, w.t]) {
+  for (const who of [w.heston, w.boss, w.maya, w.stranger, w.t]) {
     await expect(who.query(api.siteWatch.report, {})).rejects.toThrow();
     expect(await who.query(api.siteWatch.summary, {})).toBeNull();
     await expect(who.mutation(api.siteWatch.markDone, { id })).rejects.toThrow();
@@ -199,8 +201,8 @@ test("T5c.3 nobody but the portal's admins sees or changes it: not another busin
   }
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchSettings").collect())).toHaveLength(0);
   expect((await findings(w))[0].status).toBe("found");
-  expect(await w.heston.query(api.siteWatch.summary, {})).toEqual({ open: 1, urgent: 0, fixReady: 0, checkedAt: null });
-  await w.heston.mutation(api.siteWatch.markDone, { id });
+  expect(await w.admin.query(api.siteWatch.summary, {})).toEqual({ open: 1, urgent: 0, fixReady: 0, checkedAt: null });
+  await w.admin.mutation(api.siteWatch.markDone, { id });
   expect((await findings(w))[0].status).toBe("cleared");
 });
 
@@ -218,7 +220,7 @@ test("T5c.4 (D151) an urgent problem is emailed once to the support address, mas
   expect(sent[0].text).not.toContain("abcdefghijklmnop");
   expect(sent[0].text).not.toContain("maya@harbor.example");
   expect(sent[0].reply_to).toBeUndefined();
-  expect(await w.heston.query(api.siteWatch.summary, {})).toMatchObject({ open: 1, urgent: 1 });
+  expect(await w.admin.query(api.siteWatch.summary, {})).toMatchObject({ open: 1, urgent: 1 });
 });
 test("T5c.1 a background job that failed in the last day is found, grouped by function", async () => {
   vi.useFakeTimers();
@@ -264,14 +266,14 @@ test("Q47: each run keeps that day's open list for 30 days; only admins can open
   const w = await setup();
   await w.t.mutation(internal.siteWatch.agentFound, { key: "page:/:phone", title: "Blank on phone" });
   await check(w);
-  const rep = await w.heston.query(api.siteWatch.report, {});
+  const rep = await w.admin.query(api.siteWatch.report, {});
   expect(rep.runs[0]).toMatchObject({ by: "app", open: 1 });
-  const day = await w.heston.query(api.siteWatch.run, { id: rep.runs[0]._id });
+  const day = await w.admin.query(api.siteWatch.run, { id: rep.runs[0]._id });
   expect(day.open).toEqual([expect.objectContaining({ key: "page:/:phone", title: "Blank on phone", status: "found" })]);
   for (const who of [w.boss, w.maya, w.stranger]) await expect(who.query(api.siteWatch.run, { id: rep.runs[0]._id })).rejects.toThrow();
   // 31 days later: cleared by the next run.
   await w.t.run(async (ctx) => { for (const r of await ctx.db.query("siteWatchRuns").collect()) await ctx.db.patch(r._id, { at: Date.now() - 31 * 86_400_000 }); });
-  expect(await w.heston.query(api.siteWatch.run, { id: rep.runs[0]._id })).toBeNull();
+  expect(await w.admin.query(api.siteWatch.run, { id: rep.runs[0]._id })).toBeNull();
   await check(w);
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchRuns").collect())).toHaveLength(1);
 });
@@ -294,19 +296,19 @@ test("5c screens: the finding page shows the agent's own text but never the app'
   await fail(w, "invoice");
   const rows = await findings(w);
   const agent = rows.find((r) => r.key === "tests:footage")!, app = rows.find((r) => r.key === "email:invoice")!;
-  expect(await w.heston.query(api.siteWatch.finding, { id: agent._id })).toMatchObject({ title: "Footage tests fail", detail: "expected 3 got 2", status: "found" });
-  expect((await w.heston.query(api.siteWatch.finding, { id: app._id })).detail).toBeNull();
-  expect(await w.heston.query(api.siteWatch.finding, { id: "nope" })).toBeNull();
+  expect(await w.admin.query(api.siteWatch.finding, { id: agent._id })).toMatchObject({ title: "Footage tests fail", detail: "expected 3 got 2", status: "found" });
+  expect((await w.admin.query(api.siteWatch.finding, { id: app._id })).detail).toBeNull();
+  expect(await w.admin.query(api.siteWatch.finding, { id: "nope" })).toBeNull();
 });
 
 test("5c screens: Run the checks off stops the daily look (nothing is written); on again, it runs", async () => {
   const w = await setup();
-  expect((await w.heston.query(api.siteWatch.report, {})).paused).toBe(false);
-  await w.heston.mutation(api.siteWatch.setPaused, { paused: true });
-  expect((await w.heston.query(api.siteWatch.report, {})).paused).toBe(true);
+  expect((await w.admin.query(api.siteWatch.report, {})).paused).toBe(false);
+  await w.admin.mutation(api.siteWatch.setPaused, { paused: true });
+  expect((await w.admin.query(api.siteWatch.report, {})).paused).toBe(true);
   expect(await check(w)).toEqual({ paused: true });
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchRuns").collect())).toHaveLength(0);
-  await w.heston.mutation(api.siteWatch.setPaused, { paused: false });
+  await w.admin.mutation(api.siteWatch.setPaused, { paused: false });
   expect(await check(w)).toMatchObject({ found: 0 });
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchRuns").collect())).toHaveLength(1);
   expect(await w.t.run((ctx) => ctx.db.query("siteWatchSettings").collect())).toHaveLength(1); // one row, edited
@@ -319,7 +321,7 @@ test("5c screens: the Dashboard summary counts needs-you and fix-ready apart, an
   await w.t.mutation(internal.siteWatch.agentNeedsYou, { key: "tests:a", note: "yours" });
   await w.t.mutation(internal.siteWatch.agentFixReady, { key: "tests:b", branch: "watch/b-fix", commit: "a1b2c3d", note: "Retry added." });
   await check(w);
-  const s = (await w.heston.query(api.siteWatch.summary, {}))!;
+  const s = (await w.admin.query(api.siteWatch.summary, {}))!;
   expect(s).toMatchObject({ open: 2, urgent: 1, fixReady: 1 });
   expect(s.checkedAt).toBeTypeOf("number");
 });

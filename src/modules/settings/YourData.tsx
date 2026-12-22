@@ -48,6 +48,23 @@ function useDownload(show: (m: string) => void) {
   };
 }
 
+/** MT1 (Dec 21): the platform admin's page (Admin › Deleted businesses): each deleted business's last export, while kept. */
+export function DeletedBusinesses({ show }: { show: (m: string) => void }) {
+  const rows = useQuery(api.yourData.safetyExports);
+  const dl = useDownload(show);
+  if (rows === undefined) return <Card label="Loading"><SkeletonRows n={3} label="Loading" /></Card>;
+  return (
+    <Card label="Deleted businesses" head={<SectionHead label="Deleted businesses" count={rows.length} />}>
+      {rows.map((s) => (
+        <ListRow key={s._id} lead={{ icon: "folder" }} title={s.name}
+          meta={`${s.status === "done" && s.doneAt ? `Deleted ${dayYear(s.doneAt)}` : s.status === "failed" ? "Deletion stopped part way" : "Being deleted"} · ${size(s.bytes)} · kept until ${dayYear(s.purgeAt)}`}
+          action={<Button size="sm" loading={dl.busy === s._id} onClick={() => void dl.safety(s._id)}>Download</Button>} />
+      ))}
+      <p className="wp-small secondary yd-pad">{rows.length ? "The last export of each deleted business and the files it kept. Both are deleted after 30 days." : "No deleted businesses are being kept."}</p>
+    </Card>
+  );
+}
+
 export function YourDataSection({ me, show }: { me: { email: string }; show: (m: string) => void }) {
   const st = useQuery(api.yourData.state);
   const request = useMutation(api.yourData.requestExport);
@@ -103,23 +120,12 @@ export function YourDataSection({ me, show }: { me: { email: string }; show: (m:
       </Card>
 
       <Card label="Delete the business" head={<SectionHead label="Delete the business" />}>
-        {business.isDefault
+        {business.protected
           ? <ListRow lead={{ icon: "lock" }} title={`${business.name} can't be deleted`} meta={narrow ? "It's the portal's own business" : "It's the portal's own business. You can still export everything."} />
           : <ListRow lead={{ icon: "alert" }} title={narrow ? "Delete the business" : `Delete ${business.name}`}
               meta={deletion ? `Scheduled for ${dayYear(deletion.deleteAt)}.` : narrow ? "A 60-day wait starts first" : "Type the name to confirm. A 60-day wait starts first."}
               action={<Button size="sm" disabled={!!deletion} onClick={() => setDialog("delete")}>Delete</Button>} />}
       </Card>
-
-      {st.safety.length > 0 && (
-        <Card label="Deleted businesses" head={<SectionHead label="Deleted businesses" count={st.safety.length} />}>
-          {st.safety.map((s) => (
-            <ListRow key={s._id} lead={{ icon: "folder" }} title={s.name}
-              meta={`${s.status === "done" && s.doneAt ? `Deleted ${dayYear(s.doneAt)}` : s.status === "failed" ? "Deletion stopped part way" : "Being deleted"} · ${size(s.bytes)} · kept until ${dayYear(s.purgeAt)}`}
-              action={<Button size="sm" loading={dl.busy === s._id} onClick={() => void dl.safety(s._id)}>Download</Button>} />
-          ))}
-          <p className="wp-small secondary yd-pad">The last export of each deleted business and the files it kept, for the portal's admins. Both are deleted after 30 days.</p>
-        </Card>
-      )}
 
       {dialog === "export" && <ExportDialog email={me.email} onClose={() => setDialog(null)} show={show} />}
       {dialog === "delete" && <DeleteDialog name={business.name} onClose={() => setDialog(null)} show={show} />}

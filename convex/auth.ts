@@ -8,20 +8,18 @@ import { internal } from "./_generated/api";
 import { silentStart } from "./lib/silent";
 import type { Id } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
-import { brandFrom, platformBrand } from "./lib/mail";
+import { platformBrand, type MailBrand } from "./lib/mail";
 import { resetMail, signInCodeMail } from "./lib/mails";
 import { SUPPORT, sendEmail, sixDigits } from "./lib/email";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { SITE_HOST } from "./lib/site";
-import { allowedEmails } from "./lib/owners";
 import { isDemoDeployment } from "./lib/demo";
-import { ensureDefaultBusiness, ensureMembership, syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
+import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
 
-// Owners: the emails in ALLOWED_EMAILS (comma-separated Convex env var). Everyone else needs an invite (C1, Oct 23).
-/** Names a client may not use: the owners' names and email local parts ("heston"), lower-case. Security review, Oct 23. */
-export const ownerNames = () => new Set([...allowedEmails().map((e) => e.split("@")[0]), ...(process.env.OWNER_NAMES || "Heston,Heston Hill,Wrangler,Wrangler Productions,Claude").split(",")].map((s) => s.trim().toLowerCase()).filter(Boolean));
-
-export { allowedEmails };
+// Who may have an account: someone a business invited (as its owner, a client, a vendor or a team member), and the
+// platform's admin (PLATFORM_ADMINS; MT1, Dec 21). Nobody is an owner for being on a list (C1, Oct 23; MT1).
+/** Names a client may not use, lower-case (security review, Oct 23): OWNER_NAMES, else the portal's own list. */
+export const ownerNames = () => new Set((process.env.OWNER_NAMES || "Heston,Heston Hill,Wrangler,Wrangler Productions,Claude").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
 
 const CODE_MINUTES = 10;
 
@@ -34,11 +32,10 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
     apiKey: "unused",
     async generateVerificationToken() { return sixDigits(); },
     async sendVerificationRequest({ identifier: email, token }, ctx?: unknown) {
-      // Sign-in happens before we know which business it's for. Wrangler's own people get the portal's default business
-      // (as before); anyone else gets WranglerPortal's name (Phase 7, decision 4).
-      const who = await (ctx as ActionCtx | undefined)?.runQuery(internal.platform.codeBrand, { email }).catch(() => "platform" as const) ?? "platform"; // reviews (L7): unknown → the neutral name
-      const b = who === "platform" ? platformBrand(null)
-        : brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", ownerName: "Heston Hill" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, isDefault: true });
+      // Sign-in happens before we know which business it's for: someone tied to exactly one business gets its look,
+      // anyone else WranglerPortal's (Phase 7, decision 4; MT1: no business is the default one).
+      const own: MailBrand | null = await (ctx as ActionCtx | undefined)?.runQuery(internal.platform.codeBrand, { email }).catch(() => null) ?? null; // reviews (L7): unknown → the neutral name
+      const b = own ?? platformBrand(null);
       const m = kind === "verify" ? signInCodeMail(b, { code: token, minutes: CODE_MINUTES }) : resetMail(b, { code: token, minutes: CODE_MINUTES });
       await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html }); // D151: replies reach the portal's support
     },
@@ -152,26 +149,28 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           if (!verified) return uid;
           const check = await inviteFor(ctx, email); // Phase 7 (D134): invites last 14 days; business invites too
           if (!check.kind) throw new ConvexError(check.expired ? EXPIRED_INVITE : "This email hasn't been invited to WranglerPortal.");
-          const owner = check.kind === "owner" || check.kind === "business", invite = check.kind === "client" ? check.invite : null, vendor = check.kind === "vendor" ? check.vendor : null;
+          const admin = check.kind === "admin", owner = check.kind === "business" || check.kind === "owner", invite = check.kind === "client" ? check.invite : null, vendor = check.kind === "vendor" ? check.vendor : null;
           await endSessions(ctx, uid);
           const accounts = await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", uid)).collect();
           await ctx.db.delete(uid); // first, so there's never a second row for this email
-          const fresh = await ctx.db.insert("users", { email, role: owner ? "owner" : invite ? "client" : vendor ? "vendor" : "team", ...(cur.name ? { name: cur.name } : {}), emailVerificationTime: Date.now(), lastSignInAt: Date.now() });
+          const fresh = await ctx.db.insert("users", { email, role: admin ? "admin" : owner ? "owner" : invite ? "client" : vendor ? "vendor" : "team", ...(cur.name ? { name: cur.name } : {}), emailVerificationTime: Date.now(), lastSignInAt: Date.now() });
           for (const a of accounts) await ctx.db.patch(a._id, { userId: fresh });
           // Anything an invite already tied to the guest row follows to the new one.
           for (const m of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", uid)).collect()) await ctx.db.patch(m._id, { userId: fresh });
           for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (i.userId === uid) await ctx.db.patch(i._id, { userId: fresh });
           uid = fresh;
           if (invite && !invite.acceptedAt) await ctx.db.patch(invite._id, { acceptedAt: Date.now(), userId: uid });
-          if (check.kind === "owner") await ensureMembership(ctx, (await ensureDefaultBusiness(ctx)).businessId, email, "owner", uid);
           if (check.kind === "business") await acceptBusinessInvite(ctx, email, uid);
         }
         const patch: Record<string, unknown> = { lastSignInAt: Date.now() };
         if (verified) patch.emailVerificationTime = Date.now();
-        if (typeof args.profile.name === "string" && args.profile.name && !(uid && !allowedEmails().includes(email) && ownerNames().has(args.profile.name.trim().toLowerCase()))) patch.name = args.profile.name;
+        // MT1: nobody takes one of the reserved names through the sign-up form (a name already on a login stays as it is).
+        if (typeof args.profile.name === "string" && args.profile.name && !ownerNames().has(args.profile.name.trim().toLowerCase())) patch.name = args.profile.name;
         await ctx.db.patch(uid, patch);
-        if (!allowedEmails().includes(email)) {
+        {
           const u = await ctx.db.get(uid);
+          // MT1: the platform admin's login joins no business (lib/access.ts platformAdminOf).
+          if (u?.role === "admin") return uid;
           // Phase 5e: a team login joins its business once its email is proved (the code at sign-up), never before.
           if (u?.role === "team") { if (verified || u.emailVerificationTime) await syncTeamMembership(ctx, email, uid); return uid; }
           // Phase 7: an invited business's owner gets the business once the email is confirmed (made only once).
@@ -191,20 +190,20 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       // a vendor (Nov 2) and starts on the client side when there's a client invite too.
       const check = await inviteFor(ctx, email);
       if (!check.kind) throw new ConvexError(check.expired ? EXPIRED_INVITE : "This email hasn't been invited to WranglerPortal.");
-      const owner = check.kind === "owner", bizOwner = check.kind === "business";
+      const admin = check.kind === "admin", bizOwner = check.kind === "business" || check.kind === "owner"; // MT1: "owner" = an owner membership
       const invite = check.kind === "client" ? check.invite : null, vendor = check.kind === "vendor" ? check.vendor : null, team = check.kind === "team" ? check.invite : null;
       // Phase 5b step 4: a call-sheet guest who was invited since keeps one row per email: the password joins their guest
       // login, which becomes the full account once the email is proved (above), never before.
       const guestRow = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((u) => u.role === "guest");
       if (guestRow) return guestRow._id;
       const userId = await ctx.db.insert("users", {
-        email, role: owner || bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
-        name: (typeof args.profile.name === "string" && args.profile.name && !(!owner && ownerNames().has(args.profile.name.trim().toLowerCase())) ? args.profile.name : undefined) || invite?.name || vendor?.name || team?.name || undefined,
+        email, role: admin ? "admin" : bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
+        name: (typeof args.profile.name === "string" && args.profile.name && !ownerNames().has(args.profile.name.trim().toLowerCase()) ? args.profile.name : undefined) || invite?.name || vendor?.name || team?.name || undefined,
         emailVerificationTime: verified ? Date.now() : undefined, lastSignInAt: Date.now(),
       });
       if (invite) await ctx.db.patch(invite._id, { acceptedAt: Date.now(), userId });
-      // Step 6: an owner (ALLOWED_EMAILS) belongs to the default business; a client to each business that invited them.
-      if (owner) await ensureMembership(ctx, (await ensureDefaultBusiness(ctx)).businessId, email, "owner", userId);
+      // Step 6: a client belongs to each business that invited them; MT1: the platform admin to none.
+      if (admin) { /* no business */ }
       else if (bizOwner) { if (verified) await acceptBusinessInvite(ctx, email, userId); }
       else if (team) { if (verified) await syncTeamMembership(ctx, email, userId); }
       else { if (vendor) await syncVendorMemberships(ctx, email, userId); if (invite) await syncClientMemberships(ctx, email, userId); }

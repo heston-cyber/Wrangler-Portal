@@ -5,6 +5,7 @@ import { mutation, internalMutation, internalQuery } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v, ConvexError } from "convex/values";
 import { bump } from "./lib/rate";
+import { asBusinessArg } from "./lib/functions";
 import { appCaller } from "./appHandoff";
 import type { Id } from "./_generated/dataModel";
 import { liveIosDevices } from "./lib/appPush";
@@ -49,14 +50,16 @@ export const unregisterDevice = mutation({
 });
 
 // ---------- for push.send ----------
+// These hold a login's devices and Apple's token, no business's records, so they run plain. push.send runs for a business
+// and passes it along (asBusiness), so each names that argument, or Convex would refuse the call and no alert would go out.
 export const iosOf = internalQuery({
-  args: { userId: v.id("users") },
+  args: { ...asBusinessArg, userId: v.id("users") },
   handler: async (ctx, { userId }) => await liveIosDevices(ctx, userId),
 });
 /** Apple's answer for one device. Only Apple saying the token is no good removes it; a refused key, a time-out or Apple
  *  being busy is the portal's or Apple's trouble, not the phone's, and never removes devices (Fable review L3). */
 export const result = internalMutation({
-  args: { deviceId: v.id("appDevices"), gone: v.boolean(), bad: v.optional(v.boolean()), ok: v.boolean() },
+  args: { ...asBusinessArg, deviceId: v.id("appDevices"), gone: v.boolean(), bad: v.optional(v.boolean()), ok: v.boolean() },
   handler: async (ctx, { deviceId, gone, bad, ok }) => {
     const d = await ctx.db.get(deviceId);
     if (!d) return;
@@ -66,11 +69,11 @@ export const result = internalMutation({
   },
 });
 /** Apple's sign-in token for sending (an hour's life; Apple refuses a new one more than every 20 minutes, so it's kept). */
-export const apnsToken = internalQuery({ args: { keyId: v.string() }, handler: async (ctx, { keyId }) => (await ctx.db.query("apnsTokens").withIndex("by_key", (q) => q.eq("keyId", keyId)).first()) });
+export const apnsToken = internalQuery({ args: { ...asBusinessArg, keyId: v.string() }, handler: async (ctx, { keyId }) => (await ctx.db.query("apnsTokens").withIndex("by_key", (q) => q.eq("keyId", keyId)).first()) });
 export const saveApnsToken = internalMutation({
-  args: { keyId: v.string(), jwt: v.string(), issuedAt: v.number() },
-  handler: async (ctx, a) => {
+  args: { ...asBusinessArg, keyId: v.string(), jwt: v.string(), issuedAt: v.number() },
+  handler: async (ctx, { keyId, jwt, issuedAt }) => {
     for (const r of await ctx.db.query("apnsTokens").collect()) await ctx.db.delete(r._id);
-    await ctx.db.insert("apnsTokens", a);
+    await ctx.db.insert("apnsTokens", { keyId, jwt, issuedAt });
   },
 });

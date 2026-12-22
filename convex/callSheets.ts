@@ -27,7 +27,6 @@ import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { callSheetMail, callSheetUpdateMail, guestCallSheetMail } from "./lib/mails";
 import { addPass, dropPasses, hasOwnLogin, passesOff, ownLoginHere, projectClosed, sheetBusiness } from "./lib/guests";
-import { defaultBusiness } from "./lib/business";
 import { deliverOnce } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { defaultStyle, insertBuild } from "./builder";
@@ -111,7 +110,7 @@ async function peopleOf(ctx: Ctx, cs: Sheet, s: Doc<"shoots">, p: Doc<"projects"
 async function guestAccess(ctx: Ctx, cs: Sheet, r: Person, s: Doc<"shoots">, p: Doc<"projects">): Promise<{ access: boolean; note: string | null }> {
   if (await hasOwnLogin(ctx.db, r.email)) {
     // Review L1: say why only for a login with this business; anything else gets the same neutral note.
-    const here = await ownLoginHere(ctx.db, r.email, await sheetBusiness(ctx, cs), (await defaultBusiness(ctx))?._id ?? null);
+    const here = await ownLoginHere(ctx.db, r.email, await sheetBusiness(ctx, cs));
     return { access: false, note: here ? "Has their own portal login: add them as crew or a client person instead" : "Can't get a guest link" };
   }
   if (r.endedAt) return { access: false, note: "Access ended" };

@@ -31,10 +31,10 @@ export const send = internalAction({
 // comment share to the address (→ the invite email), fires the new-version email, leaves a note as a test client
 // account for that address, replies as Heston (→ the reply email), and runs the owner alert (→ Heston's alert).
 // Everything is tagged so `liveCleanup` removes it. Returns counts and statuses only.
+// MT1 (Dec 21): run it for one business (asBusiness): everything it makes is that business's, and "Heston" is its owner.
 import { internalAction, internalMutation, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { reviewStorage } from "./lib/reviewStorage";
-import { allowedEmails } from "./auth";
 import { randomToken } from "./lib/hash";
 import { removeVideoAndFiles } from "./library";
 import { LAB_CLIP, SITE_HOST } from "./lib/site";
@@ -46,7 +46,8 @@ export const liveSeed = internalMutation({
   args: { to: v.string(), fileUrl: v.string() },
   handler: async (ctx, { to, fileUrl }) => {
     const email = to.trim().toLowerCase();
-    if (allowedEmails().includes(email)) throw new Error("Use a non-owner address.");
+    if (!ctx.asBusiness) throw new Error("Run it for a business (asBusiness).");
+    if ((await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).some((m) => m.role === "owner" && !m.revokedAt)) throw new Error("Use a non-owner address.");
     const p = (await ctx.db.query("projects").withIndex("by_name", (q) => q.eq("name", "Tests")).first()) ?? null;
     const projectId = p?._id ?? (await ctx.db.insert("projects", { name: "Tests", createdAt: Date.now() }));
     const now = Date.now();
@@ -100,7 +101,10 @@ export const liveRun = internalAction({
 export const liveShare = internalMutation({
   args: { videoId: v.id("videos"), to: v.string(), userId: v.id("users") },
   handler: async (ctx, { videoId, to, userId }) => {
-    const owner = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", allowedEmails()[0])).first())!;
+    const biz = ctx.asBusiness;
+    if (!biz) throw new Error("Run it for a business (asBusiness).");
+    const m = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((x) => x.role === "owner" && !x.revokedAt).sort((x, y) => x.createdAt - y.createdAt)[0];
+    const owner = (m?.userId ? await ctx.db.get(m.userId) : m ? await ctx.db.query("users").withIndex("email", (q) => q.eq("email", m.email)).first() : null)!;
     const token = randomToken(16);
     const shareId = await ctx.db.insert("shares", { token, kind: "video", videoId, access: "comment", who: "invited", allVersions: true, downloads: true, emailNewVersions: true, createdAt: Date.now(), createdBy: owner._id });
     await ctx.db.insert("shareMembers", { shareId, email: to.trim().toLowerCase(), addedAt: Date.now() });

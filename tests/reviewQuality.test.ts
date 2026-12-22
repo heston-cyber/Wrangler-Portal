@@ -283,11 +283,11 @@ describe("Q6 versions made before Nov 4 are untouched", () => {
 
   test("new versions are marked: browser uploads and both kinds of drop-folder import", async () => {
     const w = await setup();
-    const r = await w.t.mutation(internal.library.insertVersion, { videoId: w.ids.video, bunnyGuid: "g-new", fileName: "x.mov" });
+    const r = await w.t.mutation(internal.library.insertVersion, { asBusiness: w.ids.a, videoId: w.ids.video, bunnyGuid: "g-new", fileName: "x.mov" });
     expect((await w.t.run((ctx) => ctx.db.get(r.versionId)))!.qualityMenu).toBe(true);
     const fileId = await w.t.run((ctx) => ctx.db.insert("dropFiles", { pathLower: "/a/x.mp4", pathDisplay: "/A/x.mp4", rev: "r", size: 1, status: "waiting", firstSeenAt: 0, lastChangeAt: 0, checks: 0 } as never));
-    const a = await w.t.mutation(internal.dropbox.addVersion, { fileId, videoId: w.ids.video, bunnyGuid: "g-dbx", fileName: "x.mov", fileSize: 1, dropboxPath: "/a/x.mov" });
-    const b = await w.t.mutation(internal.dropbox.addFileVersion, { fileId, videoId: w.ids.video, fileName: "y.mp4", fileSize: 1, dropboxPath: "/a/y.mp4", frames: 10, fpsNum: 24000, fpsDen: 1001, width: 3840, height: 2160, seconds: 1 });
+    const a = await w.t.mutation(internal.dropbox.addVersion, { asBusiness: w.ids.a, fileId, videoId: w.ids.video, bunnyGuid: "g-dbx", fileName: "x.mov", fileSize: 1, dropboxPath: "/a/x.mov" });
+    const b = await w.t.mutation(internal.dropbox.addFileVersion, { asBusiness: w.ids.a, fileId, videoId: w.ids.video, fileName: "y.mp4", fileSize: 1, dropboxPath: "/a/y.mp4", frames: 10, fpsNum: 24000, fpsDen: 1001, width: 3840, height: 2160, seconds: 1 });
     for (const id of [a.versionId, b.versionId]) expect((await w.t.run((ctx) => ctx.db.get(id)))!.qualityMenu).toBe(true);
   });
 });

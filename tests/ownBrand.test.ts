@@ -229,7 +229,7 @@ describe("T-6b.5 the connector is the same for every business", () => {
     const rules = (body: string) => JSON.parse(body).result.instructions as string;
     expect(rules(theirs[0]).split("\n")[0]).toBe('This key is for Storyline Creative. Its owner is Maya Ortiz. "The owner" below means that person.');
     const ours = [await x.mcp(ka, "server/discover"), await x.mcp(ka, "tools/list"), await call(ka, "guide")];
-    expect(rules(ours[0]).split("\n")[0]).toBe('This key is for Wrangler Productions. Its owner is Heston. "The owner" below means that person.');
+    expect(rules(ours[0]).split("\n")[0]).toBe('This key is for Wrangler Productions. Its owner is Heston Hill. "The owner" below means that person.'); // MT1: the owner name on its record
     // everything after that first line is word for word the same for both, and names no one
     expect(rules(ours[0]).split("\n").slice(1)).toEqual(rules(theirs[0]).split("\n").slice(1));
     expect(JSON.parse(ours[1]).result.tools).toEqual(JSON.parse(theirs[1]).result.tools);
