@@ -18,9 +18,8 @@ import { sessionBlocked } from "./sessionLock";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
-import { allowedEmails } from "./owners";
+import { isPlatformAdmin } from "./owners";
 import { todayCentral } from "./bookings";
-import { defaultBusiness } from "./business";
 import { randomToken } from "./hash";
 
 type Db = QueryCtx["db"];
@@ -33,22 +32,21 @@ export const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 /** A project is closed when it's in Delivery with the final files unlocked (as Production › New shoot reads it). */
 export const projectClosed = (p: Pick<Doc<"projects">, "stage" | "deliveryUnlockedAt"> | null | undefined) => !p || (p.stage === "delivery" && !!p.deliveryUnlockedAt);
 
-/** True when this email has a login of its own (or will be an owner): then it never gets a guest login. Reads only
+/** True when this email has a login of its own (or is the platform admin's): then it never gets a guest login. Reads only
  *  global tables, so it answers the same whoever asks. */
 export async function hasOwnLogin(db: Db, email: string): Promise<boolean> {
   const e = email.trim().toLowerCase();
   if (!e) return true;
-  if (allowedEmails().includes(e)) return true;
+  if (isPlatformAdmin(e)) return true;
   if ((await db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).some((m) => !m.revokedAt)) return true;
   return (await db.query("users").withIndex("email", (q) => q.eq("email", e)).collect()).some((u) => u.role !== "guest");
 }
 
-/** Review L1: whether the login an email has belongs to this business (an owner, client or vendor membership here, or
- *  Wrangler's allow list for the default business). Only then may the owner's page say why it can't be a guest; for a
+/** Review L1: whether the login an email has belongs to this business (an owner, client or vendor membership here).
+ *  Only then may the owner's page say why it can't be a guest; for a
  *  login elsewhere it gets a neutral note, so one business can't learn who has logins with another. */
-export async function ownLoginHere(db: Db, email: string, biz: Id<"businesses">, defaultBiz: Id<"businesses"> | null): Promise<boolean> {
+export async function ownLoginHere(db: Db, email: string, biz: Id<"businesses">): Promise<boolean> {
   const e = email.trim().toLowerCase();
-  if (allowedEmails().includes(e) && biz === defaultBiz) return true;
   return (await db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).some((m) => !m.revokedAt && m.businessId === biz);
 }
 
@@ -59,9 +57,9 @@ export type SheetState =
 
 /** Whether a pass's sheet is readable by its guest right now, read from the sheet itself. `db` is either the guarded
  *  reader (focused on the pass's business) or trusted server code's; the pass's business must match the sheet's. */
-export async function sheetState(db: Db, pass: Pass, defaultBiz: Id<"businesses"> | null): Promise<SheetState> {
+export async function sheetState(db: Db, pass: Pass): Promise<SheetState> {
   const cs = await db.get(pass.callSheetId);
-  if (!cs || (cs.businessId ?? defaultBiz) !== pass.businessId) return { ok: false, why: "gone", cs: null, shoot: null };
+  if (!cs || cs.businessId !== pass.businessId) return { ok: false, why: "gone", cs: null, shoot: null };
   const r = cs.recipients.find((x) => x.id === pass.personId && x.kind === "guest" && x.email === pass.email);
   if (!r) return { ok: false, why: "gone", cs: null, shoot: null };
   const shoot = await db.get(cs.shootId);
@@ -74,9 +72,9 @@ export async function sheetState(db: Db, pass: Pass, defaultBiz: Id<"businesses"
   return { ok: true, cs, r, shoot, project };
 }
 
-/** The business a sheet's guests belong to (a record with no businessId counts as the default business's). */
-export async function sheetBusiness(ctx: QueryCtx | MutationCtx, cs: Doc<"callSheets">): Promise<Id<"businesses">> {
-  const b = cs.businessId ?? (await defaultBusiness(ctx))?._id;
+/** The business a sheet's guests belong to (MT1: the one it names; none is refused). */
+export async function sheetBusiness(_ctx: QueryCtx | MutationCtx, cs: Doc<"callSheets">): Promise<Id<"businesses">> {
+  const b = cs.businessId;
   if (!b) throw new ConvexError("This call sheet has no business.");
   return b;
 }

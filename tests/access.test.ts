@@ -141,9 +141,11 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice",
   // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
-  "accountDeletion.deleteMine"]);
-// Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company (their own row and company);
-// the matrix's client is invited by a share, not a person of one, so these refuse it too (tested in clientOnboard.test.ts).
+  "accountDeletion.deleteMine",
+  // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company of their business (their
+  // own row and company; tested in clientOnboard.test.ts). MT1 (Dec 21): the matrix's client is one (a person of Harbor,
+  // with a client membership in Harbor's business); before MT1 its records had no business and these refused it.
+  "clientOnboard.step", "clientOnboard.tour", "clientOnboard.about", "clientOnboard.company", "clientOnboard.logoUploadUrl", "clientOnboard.setLogo", "clientOnboard.askColleague"]);
 // D133 (Phase 5): functions a vendor login may call: their own side of the portal (each checks the vendor's own records,
 // tested in vendorPortal.test.ts and vendorPayouts.test.ts), their own identity, and nothing of the owner's or a client's.
 const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountDeletion.deleteMine",

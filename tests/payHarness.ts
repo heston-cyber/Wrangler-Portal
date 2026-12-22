@@ -5,6 +5,7 @@ import { convexTest } from "convex-test";
 import { anyApi } from "convex/server";
 import schema from "../convex/schema";
 import type { Id } from "../convex/_generated/dataModel";
+import { mt1Values } from "./helpers/legacyWorld";
 
 const api = anyApi;
 const modules = import.meta.glob("../convex/**/*.ts");
@@ -58,7 +59,8 @@ export async function world() {
   const w = await t.run(async (ctx) => {
     const sess = async (userId: Id<"users">) => `${userId}|${await ctx.db.insert("authSessions", { userId, expirationTime: Date.now() + 3_600_000 })}`;
     const stripe = { accountId: "acct_A", status: "connected" as const, chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true, livemode: false, startedAt: 0, checkedAt: 0 };
-    const A = await ctx.db.insert("businesses", { slug: "wrangler", name: "Wrangler Productions", legalName: "Hill Creative LLC", replyTo: "heston@wranglerproductions.com", createdAt: 0, stripe });
+    // MT1: Wrangler's record as migrations:mt1Wrangler leaves it (its own values and the shared-integration flags).
+    const A = await ctx.db.insert("businesses", { slug: "wrangler", name: "Wrangler Productions", legalName: "Hill Creative LLC", replyTo: "heston@wranglerproductions.com", createdAt: 0, stripe, ...mt1Values() });
     const B = await ctx.db.insert("businesses", { slug: "other", name: "Other Films", createdAt: 1 });
     const heston = await ctx.db.insert("users", { email: "heston@wranglerproductions.com", name: "Heston", role: "owner" });
     await ctx.db.insert("memberships", { businessId: A, email: "heston@wranglerproductions.com", userId: heston, role: "owner", createdAt: 0 });
@@ -81,6 +83,18 @@ export async function world() {
   });
   const as = (sub: string) => t.withIdentity({ subject: sub });
   return { t, ...w, heston: as(w.hestonSub), boss: as(w.bossSub), maya: as(w.mayaSub), jo: as(w.joSub), sam: as(w.samSub) };
+}
+
+/** MT1 (Dec 21): the platform admin's own login (role "admin", its email in PLATFORM_ADMINS), belonging to no business.
+ *  Sets PLATFORM_ADMINS for the test file. */
+export const ADMIN_EMAIL = "admin@platform.example";
+export async function adminOf(w: { t: Awaited<ReturnType<typeof world>>["t"] }) {
+  process.env.PLATFORM_ADMINS = ADMIN_EMAIL;
+  const sub = await w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email: ADMIN_EMAIL, name: "Platform admin", role: "admin" });
+    return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+  });
+  return w.t.withIdentity({ subject: sub });
 }
 
 export const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);

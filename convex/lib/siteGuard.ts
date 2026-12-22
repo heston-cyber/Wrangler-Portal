@@ -8,8 +8,6 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { allowedEmails } from "./owners";
-import { defaultBusiness } from "./business";
 import { portalPeople } from "../projects";
 
 // ---------------- what a run sends ----------------
@@ -91,9 +89,8 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
   const s = sid ? await ctx.db.get(sid) : null;
   if (!s) return [];
   // Re-review Med-3: this business's own calendar connection, never the first in the deployment.
-  const biz = s.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
-  const dflt = (await defaultBusiness(ctx))?._id ?? null;
-  const c = (await ctx.db.query("calendars").collect()).find((x) => (x.businessId ?? dflt) === biz);
+  const biz = s.businessId ?? null;
+  const c = biz ? (await ctx.db.query("calendars").collect()).find((x) => x.businessId === biz) : undefined;
   const p = s.projectId ? await ctx.db.get(s.projectId) : null;
   // Re-review L6: a shoot coming off the calendar (cancelled, unticked) emails its guests a cancellation too.
   if (!c?.calendarId || !p || (!s.calendar && !s.calendarEvent)) return [];
@@ -175,13 +172,12 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
 // ---------------- acting as the business owner ----------------
 
 /**
- * The owner of this business, as a signed-in caller would be: the earliest live owner membership's login (or, for the
- * default business, an ALLOWED_EMAILS login). Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
+ * The owner of this business, as a signed-in caller would be: the earliest live owner membership's login (MT1: owner
+ * memberships only). Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
  */
 export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">): Promise<Id<"users">> {
   const ms = (await ctx.db.query("memberships").collect()).filter((m) => m.businessId === biz && m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
   const emails = ms.map((m) => m.email.toLowerCase());
-  if (!emails.length && (await defaultBusiness(ctx))?._id === biz) emails.push(...allowedEmails());
   for (const e of emails) {
     const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first();
     if (u && u.role !== "guest" && u.role !== "team") return u._id;

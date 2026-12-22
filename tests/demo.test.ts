@@ -232,6 +232,9 @@ describe("DM2 nothing leaves the demo", () => {
       await ctx.db.patch(biz, { demo: { linkId } });
       // Its owner by membership (the demo deployment has no ALLOWED_EMAILS).
       const owner = (await ctx.db.get(user(ids.ownerSub)))!;
+      // MT1: a record with no business is nobody's, so the matrix's records are made this copy's (as a demo copy's are).
+      const { BUSINESS_TABLES } = await import("../convex/lib/tenancy");
+      for (const table of BUSINESS_TABLES) for (const r of await ctx.db.query(table as never).collect() as Array<{ _id: never; businessId?: unknown }>) if (r.businessId === undefined) await ctx.db.patch(r._id, { businessId: biz } as never);
       await ctx.db.insert("memberships", { businessId: biz, email: owner.email!, userId: owner._id, role: "owner", createdAt: 0 });
     });
     const asOwner = t.withIdentity({ subject: ids.ownerSub });
@@ -475,13 +478,13 @@ describe("DM10 the independent review's fixes", () => {
     expect(links.every((l) => l.endedAt && !l.businessId && !l.users)).toBe(true);
   });
 
-  test("L9: the demo deployment's catch-all business has no real name", async () => {
-    const { ensureDefaultBusiness } = await import("../convex/lib/business");
+  test("L9: the demo deployment's catch-all business has no real name (MT1: there's no catch-all business at all)", async () => {
+    const mod = await import("../convex/lib/business");
+    expect("ensureDefaultBusiness" in mod || "defaultBusiness" in mod).toBe(false);
     const { convexTest } = await import("convex-test");
     const schema = (await import("../convex/schema")).default;
     const t = convexTest(schema, import.meta.glob("../convex/**/*.ts"));
-    const b = await t.run(async (ctx) => ctx.db.get((await ensureDefaultBusiness(ctx)).businessId));
-    expect(b).toMatchObject({ name: "WranglerPortal demo", legalName: "WranglerPortal demo" });
+    expect(await t.run(async (ctx) => (await ctx.db.query("businesses").collect()).length)).toBe(0);
   });
 });
 

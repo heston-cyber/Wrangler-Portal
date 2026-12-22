@@ -21,7 +21,7 @@ import { TZ } from "./lib/gcal";
 import { mailBrandOf } from "./lib/mail";
 import { teamInviteMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
-import { allowedEmails } from "./lib/owners";
+import { isPlatformAdmin } from "./lib/owners";
 import { bumpDay } from "./lib/rate";
 import { LOCKED_OFF, PERMS, PERM_NAMES, ROLE_NAMES, SUGGESTED, TEAM_ROLES, cleanPerms, rolePerms, type Perm, type TeamRole } from "./lib/perms";
 
@@ -116,9 +116,10 @@ export const invite = mutation({
     const e = email.trim().toLowerCase();
     if (!EMAIL.test(e) || e.length > 200) throw new ConvexError("Enter a valid email.");
     await bumpDay(ctx, "teamInvite", biz);
-    if (allowedEmails().includes(e)) return { error: "owner" as const };
+    if (isPlatformAdmin(e)) return { error: "owner" as const }; // MT1: the platform admin's login is never a team member
     const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).filter((m) => !m.revokedAt);
     if (ms.some((m) => m.role === "team" && m.businessId === biz)) return { error: "already" as const };
+    if (ms.some((m) => m.role === "owner")) return { error: "owner" as const }; // MT1: a business's owner (by membership)
     // One login is one kind of person (Phase 5e): an owner, a client or vendor of any business, or another team, can't be added.
     if (ms.length) return { error: "otherLogin" as const };
     const users = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).collect();

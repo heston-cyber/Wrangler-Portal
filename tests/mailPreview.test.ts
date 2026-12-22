@@ -9,8 +9,8 @@ describe.skipIf(!process.env.MAIL_PREVIEW)("mail preview", () => {
   test("write", () => {
     const out = process.env.MAIL_PREVIEW!;
     mkdirSync(out, { recursive: true });
-    const w = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", ownerName: "Heston Hill" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: "http://localhost:5179/brand/wp-logo-email.png", isDefault: true });
-    const j = brandFrom({ name: "Juniper & Ash", ownerName: "Jules Park", accent: "#3D8BFF", replyTo: "hello@juniperandash.com" }, { ownerEmail: "jules@juniperandash.com", logoUrl: "http://localhost:5179/brand/wp-logo-email.png", isDefault: false });
+    const w = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", ownerName: "Heston Hill" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: "http://localhost:5179/brand/wp-logo-email.png", noPoweredBy: true });
+    const j = brandFrom({ name: "Juniper & Ash", ownerName: "Jules Park", accent: "#3D8BFF", replyTo: "hello@juniperandash.com" }, { ownerEmail: "jules@juniperandash.com", logoUrl: "http://localhost:5179/brand/wp-logo-email.png", noPoweredBy: false });
     const link = "https://app.wranglerportal.com/s/q8Hf2kLmZx91/v/k57abc?version=4";
     const mails: Record<string, M.Mail> = {
       "01": M.signInCodeMail(w, { code: "418207", minutes: 10 }),

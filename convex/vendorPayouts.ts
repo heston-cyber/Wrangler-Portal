@@ -12,7 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
-import { businessContact, businessInScope, defaultBusiness } from "./lib/business";
+import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { PayoutsError, financialAccount, payoutsCall, payoutsKey, payoutsMode, recipientState } from "./lib/payoutsApi";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -26,10 +26,10 @@ import { audit } from "./lib/audit";
 type Ctx = QueryCtx | MutationCtx;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Stripe: /, "");
 
-/** Pay in portal works for this business: the default business, with a key set. */
+/** Pay in portal works for this business: one whose record keeps the shared payouts key (MT1: legacy.payouts,
+ *  Wrangler's, until MT6 gives each business its own), with the key set. */
 async function enabledFor(ctx: Ctx, biz: Id<"businesses"> | null | undefined) {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
-  return !!payoutsKey() && !!biz && biz === def;
+  return !!payoutsKey() && !!biz && !!(await legacyOf(ctx, biz)).payouts;
 }
 async function ownerBiz(ctx: Ctx) {
   const me = await requireAll(ctx, "vendorPayments");
@@ -49,7 +49,7 @@ export const status = query({
   args: {},
   handler: async (ctx) => {
     const { biz } = await ownerBiz(ctx);
-    return { on: await enabledFor(ctx, biz), mode: payoutsMode(), keySet: !!payoutsKey(), isDefault: biz === ((await defaultBusiness(ctx))?._id ?? null) };
+    return { on: await enabledFor(ctx, biz), mode: payoutsMode(), keySet: !!payoutsKey(), shared: !!(await legacyOf(ctx, biz)).payouts };
   },
 });
 

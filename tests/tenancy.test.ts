@@ -52,30 +52,26 @@ test("a record made through the app gets the default business, even before boots
   expect(got.invite?.businessId).toBe(got.biz[0]);
 });
 
-test("tagAll tags existing records once, counts them, and never touches the audit trail", async () => {
-  const { t } = await setup();
-  const ids = await t.run(async (ctx) => {
-    const p = await ctx.db.insert("projects", { name: "Old", createdAt: 1 });
-    const vid = await ctx.db.insert("videos", { projectId: p, title: "Old cut", createdAt: 1, updatedAt: 1 });
-    const doc = await ctx.db.insert("wsDocuments", { number: 1, title: "Old contract", status: "draft", currentVersion: 1, createdAt: 1, updatedAt: 1 });
-    await appendEvent(ctx as never, doc as Id<"wsDocuments">, { kind: "created", actor: "heston" });
-    await appendEvent(ctx as never, doc as Id<"wsDocuments">, { kind: "approved", actor: "heston" });
-    return { p, vid, doc };
-  });
-  const before = await t.run(async (ctx) => (await eventsOf(ctx, ids.doc as Id<"wsDocuments">)).map((e) => ({ ...e })));
-  const r = await t.action(internal.migrations.tagAll, {});
-  expect(r.tables.projects).toEqual({ seen: 1, patched: 1 });
-  expect(r.tables.videos).toEqual({ seen: 1, patched: 1 });
-  expect(r.tables.wsDocuments).toEqual({ seen: 1, patched: 1 });
-  expect(r.tables.wsEvents).toBeUndefined();
-  expect(r.after).toMatchObject({ rows: 3, missing: 0, ok: true });
-  const again = await t.action(internal.migrations.tagAll, {});
-  expect(Object.values(again.tables).reduce((n: number, x) => n + (x as { patched: number }).patched, 0)).toBe(0);
-  const after = await t.run(async (ctx) => ({
-    events: await eventsOf(ctx, ids.doc as Id<"wsDocuments">),
-    project: await ctx.db.get(ids.p as Id<"projects">),
-  }));
-  expect(after.events).toEqual(before);                       // byte-for-byte the same audit entries
-  expect(await verifyChain(after.events)).toEqual({ ok: true, count: 2 });
-  expect(after.project).toMatchObject({ name: "Old", createdAt: 1 }); // nothing else on the row changed
+test("MT1: a record with no business belongs to nobody: the server refuses to write one, and the self-test counts any left", async () => {
+  process.env.MT1_NO_SHIM = "1";
+  try {
+    const { t } = await setup();
+    // An unnamed background write (no login, no business) is refused, and leaves nothing behind.
+    await expect(t.run(async (ctx) => {
+      const { stampingDb } = await import("../convex/lib/functions");
+      await stampingDb(ctx.db as never, async () => null).insert("projects" as never, { name: "Old", createdAt: 1 } as never);
+    })).rejects.toThrow(/must belong to a business/);
+    // A record written around the server's guard (as a raw import would) is counted, so it can't go unnoticed.
+    const ids = await t.run(async (ctx) => {
+      const doc = await ctx.db.insert("wsDocuments", { number: 1, title: "Old contract", status: "draft", currentVersion: 1, createdAt: 1, updatedAt: 1 });
+      await appendEvent(ctx as never, doc as Id<"wsDocuments">, { kind: "created", actor: "heston" });
+      return { doc };
+    });
+    const r = await t.query(internal.migrations.tagSelfTest, {});
+    expect(r.tables.wsDocuments).toEqual({ rows: 1, missing: 1 });
+    expect(r.ok).toBe(false);
+    // The audit trail is never touched by any of this.
+    const events = await t.run(async (ctx) => eventsOf(ctx, ids.doc as Id<"wsDocuments">));
+    expect(await verifyChain(events)).toEqual({ ok: true, count: 1 });
+  } finally { delete process.env.MT1_NO_SHIM; }
 });

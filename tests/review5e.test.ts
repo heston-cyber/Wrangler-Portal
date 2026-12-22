@@ -120,7 +120,7 @@ test("the vendor form's Save sends only its own fields (it used to send the whol
   expect((await w.t.run((ctx) => ctx.db.get(vendorId)))?.notes).toBe("Edited");
 });
 
-test("H3 an alert lands only in its own business's bell; one with no business is dropped (Site watch aside)", async () => {
+test("H3 an alert lands only in its own business's bell; one with no business is dropped (MT1: Site watch's too, it emails support)", async () => {
   const w = await world();
   const internal = anyApi;
   const { B, bossId } = await w.t.run(async (ctx) => {
@@ -135,7 +135,7 @@ test("H3 an alert lands only in its own business's bell; one with no business is
   await w.t.mutation(internal.bell.post, { businessId: B, kind: "payments", title: "Other's payment failed", key: "k2" });
   expect(await items()).toEqual([{ biz: B, user: bossId, kind: "payments" }]);
   await w.t.mutation(internal.bell.post, { kind: "sitewatch", title: "The portal needs a look", key: "k3" });
-  expect((await items()).filter((x) => x.kind === "sitewatch").map((x) => x.biz)).toEqual([w.A]);
+  expect((await items()).filter((x) => x.kind === "sitewatch")).toEqual([]);
 });
 
 test("bell gap: an Editor hears about client notes on a project they're assigned to, and only those", async () => {
