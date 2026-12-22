@@ -15,7 +15,7 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireMe, requireAll, seesValue } from "./lib/access";
+import { requireMe, requireAll, seesValue, type Me } from "./lib/access";
 import { businessContact, businessInScope } from "./lib/business";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { randomToken } from "./lib/hash";
@@ -30,12 +30,12 @@ import { fillAgreement, moveCardFor, newAgreementDraft } from "./crm";
 import { defaultStyle, insertBuild } from "./builder";
 import { nodesOf, pageOf, totals, type BuildDoc, type ExtraSigner, type Fields, type ItemRow, type Page, type Style } from "./lib/wsBuilder";
 import { proposalProblems, proposalStarterPage, sectionCount, withoutPrices } from "./lib/wsProposal";
-import { WRANGLER_QUESTIONNAIRE, answerList, bound, cleanQuestionnaire, linesTotal, outlineFromAnswers, type Answers, type ClientAnswer, type FileAnswer, type PLine, type Questionnaire } from "./lib/questionnaire";
+import { WRANGLER_QUESTIONNAIRE, answerList, bound, cleanQuestionnaire, linesTotal, namesSomeone, outlineFromAnswers, type Answers, type ClientAnswer, type FileAnswer, type PLine, type Questionnaire } from "./lib/questionnaire";
 import { EMPTY_KIT, MAX_FILE_BYTES, MAX_FILES, linkLabel, type Kit } from "./brandKit";
 import { pageToMarkdown } from "./lib/wsPageMd";
 import { EXPIRED, expiryDays, expiryFrom, linkExpired } from "./lib/linkExpiry";
 import { nameKey, shownName } from "./lib/names";
-import { addPeople, adoptLegacy, answer, forWho, newCopiedLink, noteOpen, parseTo, peopleOf, resolve, rowsOf, signerOf, stateFor, stopPerson } from "./lib/offers";
+import { addPeople, adoptLegacy, answer, forWho, newCopiedLink, noteOpen, parseTo, peopleOf, resolve, rowsOf, signerOf, stateFor, stopPerson, whoToPick } from "./lib/offers";
 
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -110,7 +110,7 @@ export const get = query({
       response: p.response ? { kind: p.response.kind, name: p.response.name, email: p.response.email ?? null, company: p.response.company ?? null, at: p.response.at, reason: p.response.reason ?? null } : null, asked: p.asked ?? {}, voidedAt: p.voidedAt ?? null,
       deal: deal ? { _id: deal._id, stage: deal.stage, title: deal.title, quiet: !!deal.quiet } : null, client: client ? { _id: client._id, name: client.name } : null,
       contract: contract ? { _id: contract._id, title: contract.title } : null, history: p.history,
-      source: p.source ?? null, filling: !!p.filling, answers: (p.answers ?? null) as Answers | null, qStep: p.qStep ?? 0, deck: p.deck ?? null, title: build?.title ?? "Proposal",
+      source: p.source ?? null, filling: !!p.filling, answers: seesRates(me) ? (p.answers ?? null) as Answers | null : withoutRates(p.answers as Answers | undefined), qStep: p.qStep ?? 0, deck: p.deck ?? null, title: build?.title ?? "Proposal",
     };
   },
 });
@@ -580,10 +580,12 @@ export async function proposalNeeds(ctx: QueryCtx) {
 const questionnaireOf = (b: Doc<"businesses"> | null): Questionnaire => (b?.questionnaire as Questionnaire | undefined) ?? WRANGLER_QUESTIONNAIRE;
 
 export const questionnaire = query({
-  args: {},
-  handler: async (ctx) => {
-    const { b } = await ownerBiz(ctx);
-    return { questionnaire: questionnaireOf(b), custom: !!b.questionnaire, wrangler: WRANGLER_QUESTIONNAIRE };
+  args: { picker: v.optional(v.boolean()) }, // the page that's answering it also needs who it can be for
+  handler: async (ctx, { picker }) => {
+    const { me, b } = await ownerBiz(ctx);
+    // Dec 22: the page took this list from the quotes, which asks for Payments, so a teammate without it couldn't open it.
+    const who = picker && (!me.team || me.team.perms.clients) ? await whoToPick(ctx) : null;
+    return { questionnaire: questionnaireOf(b), custom: !!b.questionnaire, wrangler: WRANGLER_QUESTIONNAIRE, who };
   },
 });
 export const saveQuestionnaire = mutation({
@@ -621,19 +623,50 @@ const cleanLines = (x: unknown): PLine[] => (Array.isArray(x) ? x : []).slice(0,
   unitCents: Math.max(-100_000_000, Math.min(100_000_000, Math.round(Number(l?.unitCents) || 0))),
   ...(typeof l?.suggestedCents === "number" ? { suggestedCents: Math.round(l.suggestedCents) } : {}), ...(l?.note ? { note: String(l.note).slice(0, 200) } : {}), ...(l?.auto ? { auto: String(l.auto).slice(0, 80) } : {}),
 }));
+/** Dec 22: whoever may read Settings › Pricing (crm.rates asks the same). A line's suggestion and its note are worked out
+ *  from the rates, so anyone else gets the line with only its price, and can't change them by saving. */
+const seesRates = (me: Me) => !me.team || (me.team.perms.clients && seesValue(me));
+const bare = ({ suggestedCents: _s, note: _n, ...l }: PLine): PLine => l;
+const linesKey = (x: PLine[]) => JSON.stringify(x.map((l) => [l.auto ?? l.id, l.description, l.qty, l.unitCents]));
+const withoutRates = (a: Answers | undefined): Answers | null => (!a ? null : a.__lines ? { ...a, __lines: a.__lines.map(bare) } : a);
+function keepRates(lines: PLine[], was: PLine[] | undefined): PLine[] {
+  const key = (l: PLine) => l.auto ?? l.id, old = new Map((was ?? []).map((l) => [key(l), l]));
+  return lines.map((l) => { const o = old.get(key(l)); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
+}
+/** Someone at the company it's already for, or at the one its lead has since become: the lead it came from stays. */
+async function sameLead(ctx: QueryCtx, p: Doc<"proposals">, clientId: Id<"clients"> | undefined) {
+  if (!clientId || !p.dealId) return undefined;
+  return clientId === p.clientId || (await ctx.db.get(p.dealId))?.clientId === clientId ? p.dealId : undefined;
+}
+const clientQuestion = (qn: Questionnaire) => qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
 const newIdLite = () => Math.random().toString(36).slice(2, 10);
 
 /** Answers save as they're typed (and "Save and finish later" keeps the step). Sent proposals don't change. */
 export const saveAnswers = mutation({
   args: { proposalId: v.id("proposals"), answers: v.any(), step: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    await ownerBiz(ctx);
+    const { me, b } = await ownerBiz(ctx);
     const p = await ctx.db.get(a.proposalId);
     if (!p) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError("This proposal has been sent; its answers can't change.");
     if (!a.answers || typeof a.answers !== "object" || Array.isArray(a.answers) || JSON.stringify(a.answers).length > MAX_ANSWERS) throw new ConvexError("Those answers are too long.");
-    const answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: cleanLines((a.answers as Answers).__lines) };
-    await ctx.db.patch(p._id, { answers, ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
+    const was = (p.answers ?? {}) as Answers, lines = cleanLines((a.answers as Answers).__lines);
+    const { __hand: hand, ...answers }: Answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, was.__lines) };
+    // Dec 22: who it's for is picked with Clients and leads. Without it the answer stays as it was; an empty one can become
+    // "No client yet". While it's first being filled in, a new pick goes on the proposal right away, so a teammate can finish
+    // it for them (only what the proposal is on counts there, never the answer, which a Move leaves behind). Once it's been
+    // finished, a new pick waits for the next finish, so the proposal and what it says never name two clients.
+    const q = clientQuestion(questionnaireOf(b))?.id, c0 = (q ? was[q] : undefined) as ClientAnswer | undefined, c = (q ? answers[q] : undefined) as ClientAnswer | undefined;
+    let on: { clientId?: Id<"clients">; dealId?: Id<"deals"> } | null = null;
+    if (q && me.team && !me.team.perms.clients) { if (namesSomeone(c0) || c?.mode !== "none") { if (c0 === undefined) delete answers[q]; else answers[q] = c0; } }
+    else if (p.filling && c && !(c.mode === "existing" && !c.clientId && !c.dealId) /* nobody picked yet */ && (c.mode !== c0?.mode || c.clientId !== c0?.clientId || c.dealId !== c0?.dealId)) {
+      const cid = c.mode === "existing" && c.clientId ? ctx.db.normalizeId("clients", c.clientId) : null, did = c.mode === "existing" && c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
+      const clientId = cid && (await ctx.db.get(cid)) ? cid : undefined, dealId = did && (await ctx.db.get(did)) ? did : undefined;
+      on = { clientId, dealId: dealId ?? (await sameLead(ctx, p, clientId)) };
+    }
+    const byHand = seesRates(me) ? hand !== false && was.__hand : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? []);
+    if (byHand && lines.length) answers.__hand = true;
+    await ctx.db.patch(p._id, { answers, ...(on ?? {}), ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
     return null;
   },
 });
@@ -688,11 +721,13 @@ export const fileUrls = query({
 
 /** The client the answers name: an existing company or lead, or a new one saved as the owner chose in step 1
  *  (a new lead card, or a new company with its person). Dec 22: making one, or picking one the proposal isn't already for,
- *  needs the Clients switch; with Docs alone a proposal can be for "No client yet". */
-async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email: string }, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
+ *  needs the Clients switch; with Docs alone a proposal can be for "No client yet", or for whoever it's already on. */
+async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
   if (!c) throw new ConvexError("Answer Client first: who it's for.");
   if (c.mode === "none") return { name: "", email: "", company: "" }; // D149: no client yet; who it goes to is picked in the Send dialog
+  const picks = !me.team || me.team.perms.clients;
   const email = (c.email ?? "").trim().toLowerCase();
+  if (!picks && !(email && (c.name ?? "").trim())) throw new ConvexError("The client isn't filled in. Someone with Clients and leads has to do that first.");
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email) || email.length > 254) throw new ConvexError("Add the client's email (step 1).");
   if (!(c.name ?? "").trim()) throw new ConvexError("Add the client's name (step 1).");
   const out = { name: c.name.trim().slice(0, 120), email, company: (c.company ?? "").trim().slice(0, 120) };
@@ -701,10 +736,10 @@ async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email
     const dealId = c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
     if (clientId && !(await ctx.db.get(clientId))) throw new ConvexError("That company isn't here.");
     if (dealId && !(await ctx.db.get(dealId))) throw new ConvexError("That lead isn't here.");
-    if ((clientId && clientId !== p.clientId) || (dealId && dealId !== p.dealId)) await requireAll(ctx, "clients");
+    if (!picks && ((clientId && clientId !== p.clientId) || (dealId && dealId !== p.dealId))) throw new ConvexError("Not allowed. Someone with Clients and leads has to pick who it's for.");
     return { ...out, ...(clientId ? { clientId } : {}), ...(dealId ? { dealId } : {}) };
   }
-  await requireAll(ctx, "clients");
+  if (!picks) throw new ConvexError("Not allowed. This adds a new client or lead, so someone with Clients and leads has to finish it.");
   const now = Date.now();
   if (c.saveAs === "company") {
     if (!out.company) throw new ConvexError("Add the company name (step 1).");
@@ -726,7 +761,8 @@ async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email
 async function fillKit(ctx: MutationCtx, clientId: Id<"clients">, qn: Questionnaire, a: Answers, own: Set<string>) {
   const c = await ctx.db.get(clientId);
   if (!c) return;
-  const kit: Kit = { ...EMPTY_KIT, ...((c.brandKit as Partial<Kit> | undefined) ?? {}) };
+  const had: Kit = { ...EMPTY_KIT, ...((c.brandKit as Partial<Kit> | undefined) ?? {}) };
+  const kit: Kit = { ...had, colors: [...had.colors], links: [...had.links], tone: [...had.tone], files: [...had.files] }; // its own lists: adding to EMPTY_KIT's would put them in every empty kit
   const colors = (bound(qn, a, "brand.colors") as string[] | undefined) ?? [];
   for (const hex of colors) if (/^#[0-9a-f]{6}$/i.test(hex) && !kit.colors.some((x) => x.hex.toLowerCase() === hex.toLowerCase())) kit.colors.push({ hex: hex.toUpperCase() });
   const font = (b: string) => { const f = bound(qn, a, b); return typeof f === "string" && f.trim() && f !== "Not sure" ? f.trim().slice(0, 80) : undefined; };
@@ -758,6 +794,7 @@ export const finish = mutation({
     const ans = (p.answers ?? {}) as Answers;
     for (const s of qn.steps) for (const qq of s.questions) {
       const v0 = ans[qq.id];
+      if (qq.bind === "pricing.level" && !seesRates(me)) continue; // the levels come with the rates: not theirs to pick
       if (qq.required && (v0 === undefined || v0 === null || v0 === "" || (Array.isArray(v0) && !v0.length))) throw new ConvexError(`Answer "${qq.label}" (${s.title}).`);
     }
     const title = String(bound(qn, ans, "project.title") ?? "").trim().slice(0, 120);
@@ -765,9 +802,11 @@ export const finish = mutation({
     // Review fix: finishing again (Edit answers) reuses the lead or company the first finish made.
     if (cAns?.mode === "new" && (p.dealId || p.clientId)) cAns = { ...cAns, mode: "existing", ...(p.clientId ? { clientId: p.clientId } : {}), ...(p.dealId ? { dealId: p.dealId } : {}) };
     const who = await resolveClient(ctx, me, cAns, title, p);
-    const clientQ = qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
+    const clientQ = clientQuestion(qn);
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
-    const clientId = who.clientId ?? p.clientId;
+    // A different client or lead replaces both; "No client yet" leaves what the proposal is on (a Move may have put it there).
+    const moved = !!(who.clientId || who.dealId);
+    const clientId = who.clientId ?? (!moved || who.dealId === p.dealId ? p.clientId : undefined), dealId = who.dealId ?? (moved ? await sameLead(ctx, p, who.clientId) : p.dealId);
     // Without the Clients switch the brand answers stay on the proposal, as they do for a lead.
     if (clientId && (!me.team || me.team.perms.clients)) await fillKit(ctx, clientId, qn, ans, await ownFiles(ctx, p._id));
     const f = build.fields as Fields;
@@ -776,7 +815,7 @@ export const finish = mutation({
     await ctx.db.patch(build._id, { title: title || build.title, fields, ...(fresh ? { blocks: outlineFromAnswers(qn, ans) } : {}), updatedAt: Date.now() });
     const now = Date.now();
     await ctx.db.patch(p._id, {
-      filling: false, answers: newAnswers, status: a.how === "claude" ? "waiting" : p.status === "waiting" ? "draft" : p.status, ...(clientId ? { clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}), updatedAt: now,
+      filling: false, answers: newAnswers, status: a.how === "claude" ? "waiting" : p.status === "waiting" ? "draft" : p.status, clientId, dealId, updatedAt: now,
       history: [...p.history, { kind: a.how === "claude" ? "asked_claude" : "filled_in", at: now, by: by(me) }].slice(-60),
     });
     return null;

@@ -54,7 +54,7 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
     if (/Invalid code|Could not verify code|expired/i.test(msg)) return "That code didn't match, or it's older than 10 minutes. Ask for a new one.";
     if (/Resend|Email isn't set up/i.test(msg)) return "The code email couldn't be sent. Try again in a minute.";
     if (f === "signIn" && !known) return "Something went wrong on our side, not with your password. Wait a minute and try again.";
-    if (f === "signIn") return "That email and password don't match. First time here? Choose Create your account.";
+    if (f === "signIn") return "That email and password don't match. First time here? Choose Set your password.";
     if (f === "signUp") return "Couldn't create the account. If you already made one, sign in instead.";
     if (f === "reset") return "Couldn't start the reset. Check the email and try again.";
     return "Something went wrong. Try again.";
