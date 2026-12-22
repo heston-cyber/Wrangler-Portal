@@ -10,6 +10,7 @@ import { Button, ButtonLink, DialogHeader, PageHeader, PillTabs, SkeletonRows } 
 import { Icon } from "../../../ui/Icon";
 import { Modal, useIsNarrow } from "../../../ui/kit";
 import { errLine } from "../../../ui/hold";
+import { DateInput, TimeInput } from "../../../ui/pickers";
 import { useActToast, type ActToast } from "../../../ui/holdDrag";
 import { Sep, TopBar } from "../../../shell/Shell";
 import { linkProps } from "../../../lib/router";
@@ -201,8 +202,8 @@ function PickDate({ post, first, onClose, onPick }: { post: Row; first: string; 
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); if (no) return; onClose(); onPick(day, time); }}>
         <DialogHeader title="Pick a date" body={`${nameOf(post)} goes on the schedule for this day and time, Central.`} onClose={onClose} />
         <div className="mkp-when">
-          <input className="input" type="date" aria-label="Day" value={day} min={now.date} onChange={(e) => setDay(e.target.value)} required />
-          <input className="input" type="time" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} required />
+          <DateInput className="input" aria-label="Day" value={day} min={now.date} onChange={(e) => setDay(e.target.value)} required />
+          <TimeInput className="input" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} required />
         </div>
         {no && day && time && <p className="error" role="alert">{no}</p>}
         <div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" disabled={!!no}>Schedule it</Button></div>
