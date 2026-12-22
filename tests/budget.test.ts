@@ -267,6 +267,24 @@ describe("Budget (D241)", () => {
     expect(stretches([pay("2026-06-10"), ...Array.from({ length: 20 }, (_, i) => ({ day: "2026-06-11", cents: i + 1, text: "x" })), pay("2026-06-12")], 5).map((s) => [s.rows.length, s.others])).toEqual([[21, [{ day: "2026-06-12", cents: 80000 }]], [1, [{ day: "2026-06-10", cents: 80000 }]]]);
   });
 
+  test("review, Dec 22: steps and stretches don't count a typed line twice, and a line that's already here can be the payment too", async () => {
+    // A typed $20 of gas: Target asks about it in the first stretch, Shell in the second still fills it in.
+    const w = await world(), acct = await account(w.heston);
+    await add(w.heston, "2026-06-10", -2000, "Shell", "car");
+    await w.heston.mutation(api.budgetImport.saveRule, { match: "shell", category: "car", tz: TZ });
+    const one: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-08", cents: -2000, text: "TARGET" }], tz: TZ });
+    const two: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-11", cents: -2000, text: "SHELL OIL" }], tz: TZ, importId: one.importId });
+    expect([one.added, two.added, two.filled]).toEqual([1, 0, 1]);
+    // An $800 deposit from Harbor waits on one account; another that fits the same payment comes in later, on another.
+    const v = await world(), a = await account(v.heston), b = await account(v.heston, "Savings"), pay = (day: string) => [{ day, cents: 80000, text: "ZELLE FROM HARBOR" }];
+    await bring(v.heston, a, pay("2026-06-09"));
+    await invoice(v, { title: "A", at: Date.UTC(2026, 5, 10, 18), cents: 80000, outside: true });
+    expect(await bring(v.heston, b, pay("2026-06-11"))).toMatchObject({ added: 1, paired: 0, sorted: 0 });
+    // What earlier stretches skipped is on the import's own record too.
+    const c: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "g", rows: [{ day: "2026-07-08", cents: -1, text: "X" }], tz: TZ, skipped: 300 });
+    expect((await w.t.run(async (ctx) => await ctx.db.get(c.importId as Id<"moneyImports">)))!.skipped).toBe(300);
+  });
+
   test("rules file what's waiting and what comes next; a payment WP already counts is paired first", async () => {
     const w = await world(), acct = await account(w.heston);
     await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 80000, outside: true });

@@ -269,7 +269,7 @@ export const sort = mutation({
   args: { items: v.array(v.object({ id: v.string(), category: v.union(v.string(), v.null()) })) },
   handler: async (ctx, { items }) => {
     await requireAll(ctx, "budget");
-    if (items.length > 500) throw new ConvexError("That's more than 500 at once. Do them in two goes.");
+    if (items.length > 100) throw new ConvexError("That's more than 100 at once. Do them in a few goes.");
     const { map } = await catsOf(ctx), now = Date.now();
     let n = 0;
     for (const x of items) {

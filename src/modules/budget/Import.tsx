@@ -72,7 +72,7 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
   const read = useMemo(() => found ?? (layout ? csvRows(layout, flip) : null), [found, layout, flip]);
   const [from, setFrom] = useState(""), [to, setTo] = useState(""), [columns, setColumns] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const rows = useMemo(() => (read?.rows ?? []).filter((r) => (!from || r.day >= from) && (!to || r.day <= to)), [read, from, to]);
-  const going = useRef<{ key: string; part: number; importId: string | null; t: Omit<Done, "from" | "to"> } | null>(null), [soFar, setSoFar] = useState(0);
+  const going = useRef<{ id: string; parts: ReturnType<typeof stretches>; part: number; importId: string | null; t: Omit<Done, "from" | "to"> } | null>(null), [soFar, setSoFar] = useState(0);
   const saveAccount = useMutation(api.budget.saveAccount), bringIn = useMutation(api.budgetImport.bringIn);
   const tooMany = rows.length > MAX_IMPORT, parts = useMemo(() => (tooMany ? [] : stretches(rows)), [rows, tooMany]);
   const looks = useQueries(useMemo(() => Object.fromEntries(pick && pick !== NEW ? parts.map((p, n) => [String(n), { query: api.budgetImport.preview, args: { accountId: pick, rows: p.rows } }]) : []), [parts, pick])), plan = together(Object.values(looks));
@@ -91,9 +91,9 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
       let id = pick;
       if (id === NEW) { id = await saveAccount({ name, kind, last4: found?.last4 ?? null }); setPick(id); } // kept if the next step fails: the retry uses it
       // A step at a time (lib/bankFile.ts WRITES). If one fails, pressing again goes on from there.
-      const key = `${id} ${rows.length} ${days[0]} ${days[days.length - 1]}`, g = going.current?.key === key ? going.current : (going.current = { key, part: 0, importId: null, t: { added: 0, filled: 0, skipped: 0, sorted: 0, paired: 0 } });
+      const g = going.current?.id === id && going.current.parts === parts ? going.current : (going.current = { id, parts, part: 0, importId: null, t: { added: 0, filled: 0, skipped: 0, sorted: 0, paired: 0 } });
       for (; g.part < parts.length; g.part++) for (let more = true; more;) {
-        const r = await bringIn({ accountId: id, fileName: file.name, ...parts[g.part], tz: TZ, ...(g.importId ? { importId: g.importId } : {}) });
+        const r = await bringIn({ accountId: id, fileName: file.name, ...parts[g.part], tz: TZ, ...(g.importId ? { importId: g.importId } : { skipped: g.t.skipped }) });
         g.importId = r.importId; more = r.more;
         for (const k of ["added", "filled", "skipped", "sorted", "paired"] as const) g.t[k] += r[k];
         setSoFar(g.t.added + g.t.filled);

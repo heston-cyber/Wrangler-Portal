@@ -31,7 +31,7 @@ function queriesInSource(): Map<string, Set<string>> {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) { walk(p); continue; }
       if (!/\.tsx?$/.test(name)) continue;
-      for (const m of readFileSync(p, "utf8").matchAll(/useQuery\(api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
+      for (const m of readFileSync(p, "utf8").matchAll(/(?:useQuery\(|\bquery: )api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
         const key = `${m[1]}.${m[2]}`;
         if (!out.has(key)) out.set(key, new Set());
         out.get(key)!.add(p.replace(/^.*\/src\//, "src/"));
