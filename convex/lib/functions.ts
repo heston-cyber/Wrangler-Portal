@@ -203,7 +203,9 @@ const emptyScope = (): Scope => ({ owner: null, members: new Set(), pin: null, o
 // Step 4: trusted server code (crons, the Claude connectors, signing links) says which business it's acting for by
 // passing `asBusiness`. Every internal function accepts it; inside, that function then sees only that business, and
 // anything it runs or schedules carries the business along.
-const asBusinessArg = { asBusiness: v.optional(v.union(v.id("businesses"), v.literal(NO_BIZ))) };
+// Exported for the few plain internal functions (from _generated/server) that business-scoped code runs: the business
+// comes along in their arguments, and Convex refuses an argument a function doesn't name.
+export const asBusinessArg = { asBusiness: v.optional(v.union(v.id("businesses"), v.literal(NO_BIZ))) };
 // A carried business wins over one the call names (code acting for one business can't name another), except NO_BIZ:
 // code acting for no business that names one (a fan-out, a record it was handed) acts for that one.
 const withBiz = (args: unknown, biz: Id<"businesses"> | typeof NO_BIZ | null | undefined) => {

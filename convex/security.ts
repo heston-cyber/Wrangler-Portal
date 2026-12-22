@@ -5,7 +5,7 @@
 // D159 (the owner may change theirs; MT1: the platform admin's email, PLATFORM_ADMINS, is Heston's to update).
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
-import { action } from "./_generated/server";
+import { action, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
@@ -47,7 +47,9 @@ async function whoAmI(ctx: Ctx) {
   // MT1 review: the platform admin's login has its devices, password, sign-in alerts and device sign-out like any other.
   const kind = v.kind !== "nobody" ? v.kind : (await platformAdminOf(ctx)) ? "admin" as const : null;
   if (!kind) throw new ConvexError("Not allowed.");
-  return { userId, email, name: (u.name as string | undefined) ?? null, kind, user: u };
+  // The business an owner or team member acts for (their Activity line names it).
+  const businessId = v.kind === "owner" || v.kind === "team" ? v.businessId : null;
+  return { userId, email, name: (u.name as string | undefined) ?? null, kind, user: u, businessId };
 }
 
 // ---------- the page ----------
@@ -183,7 +185,9 @@ export const startEmailChange = action({
     return ctx.runMutation(internal.security.startEmailChangeCore, { newEmail });
   },
 });
-export const startEmailChangeCore = internalMutation({
+// rawInternalMutation, like confirmEmailChange below: a login isn't any one business's, and a client of two has no single
+// business its code email could act for.
+export const startEmailChangeCore = rawInternalMutation({
   args: { newEmail: v.string() },
   handler: async (ctx, { newEmail }) => {
     const me = await whoAmI(ctx);
@@ -224,8 +228,11 @@ async function emailTaken(ctx: Ctx, e: string) {
   return (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", e)).collect()).some((m) => !m.revokedAt);
 }
 
-/** Change email, step 2: the code. Five wrong codes and the change is cancelled. On the right one the login moves (D158). */
-export const confirmEmailChange = mutation({
+/** Change email, step 2: the code. Five wrong codes and the change is cancelled. On the right one the login moves (D158).
+ *  rawMutation, like accountDeletion.deleteMine: the jobs it starts are trusted code that reaches every business the login
+ *  is in (MT1 re-review: scheduled through the guard, a vendor's ran for no business and moved nothing, which left their
+ *  records under the old address). It only ever acts on the caller's own login, found from their sign-in. */
+export const confirmEmailChange = rawMutation({
   args: { code: v.string() },
   handler: async (ctx, { code }): Promise<{ ok: true; email: string } | { error: "expired" | "wrong" | "tooMany" | "taken" }> => {
     const me = await whoAmI(ctx);
@@ -259,7 +266,7 @@ export const confirmEmailChange = mutation({
     }
     // The person's rows in each business (trusted code: every business, not only the caller's), and email 50 to the old address.
     await ctx.scheduler.runAfter(0, internal.security.moveContacts, { old, next });
-    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security" });
+    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
     await ctx.scheduler.runAfter(0, internal.security.changedMail, { userId: me.userId, old, next, at: now });
     return { ok: true, email: next };
   },
