@@ -53,25 +53,25 @@ export async function portalPeople(ctx: QueryCtx | MutationCtx, p: Doc<"projects
 }
 /** The same for many projects of one business: its shares, and each one's people, are read once (MT2). */
 export async function portalPeopleOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">) {
+  const on = await invitedPeople(ctx, biz);
+  return (p: Doc<"projects">) => on((s) => coversProject(s, p));
+}
+/** The people on a business's live project and client shares (with a live invite), for the shares asked about. */
+export async function invitedPeople(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">) {
   const shares = (await ctx.db.query("shares").withIndex("by_business", (q) => q.eq("businessId", biz)).collect()).filter((s) => s.who === "invited" && s.kind !== "video" && !shareState(s));
-  const on = new Map<string, Promise<string[]>>();
-  const invited = (s: Doc<"shares">) => {
-    const known = on.get(s._id);
-    if (known) return known;
-    const found = (async () => {
-      const out: string[] = [];
-      for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) if (await hasAccess(ctx, biz, m.email)) out.push(m.email);
-      return out;
-    })();
-    on.set(s._id, found);
-    return found;
-  };
-  return async (p: Doc<"projects">) => {
+  const known = new Map<string, string[]>();
+  return async (which: (s: Doc<"shares">) => boolean) => {
     const seen = new Set<string>();
     const out: Array<{ email: string }> = [];
-    for (const s of shares) if (coversProject(s, p)) for (const email of await invited(s)) {
-      const e = email.toLowerCase();
-      if (!seen.has(e)) { seen.add(e); out.push({ email }); }
+    for (const s of shares) {
+      if (!which(s)) continue;
+      let emails = known.get(s._id);
+      if (!emails) {
+        emails = [];
+        for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) if (await hasAccess(ctx, biz, m.email)) emails.push(m.email);
+        known.set(s._id, emails);
+      }
+      for (const email of emails) if (!seen.has(email.toLowerCase())) { seen.add(email.toLowerCase()); out.push({ email }); }
     }
     return out;
   };

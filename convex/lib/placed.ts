@@ -3,9 +3,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { businessOf, hasAccess } from "./inbox";
-import { sameBusiness, shareState } from "./shareAccess";
+import { coversProject, sameBusiness } from "./shareAccess";
 import { label } from "./bookingRows";
-import { myProjects, portalPeople } from "../projects";
+import { invitedPeople, myProjects, portalPeople } from "../projects";
 
 type Ctx = QueryCtx | MutationCtx;
 export type Placed = {
@@ -37,22 +37,19 @@ export async function placeOf(ctx: Ctx, r: { projectId?: Id<"projects">; clientI
 export async function clientPeople(ctx: Ctx, c: Doc<"clients">) {
   const biz = await businessOf(ctx, c);
   if (!biz) return [];
-  const seen = new Set<string>();
-  const out: Array<{ email: string }> = [];
-  for (const s of await ctx.db.query("shares").collect()) {
-    if (s.kind !== "client" || s.who !== "invited" || s.clientId !== c._id || shareState(s) || !sameBusiness(s, c)) continue;
-    for (const m of await ctx.db.query("shareMembers").withIndex("by_share", (q) => q.eq("shareId", s._id)).collect()) {
-      const e = m.email.toLowerCase();
-      if (seen.has(e) || !(await hasAccess(ctx, biz, m.email))) continue;
-      seen.add(e); out.push({ email: m.email });
-    }
-  }
-  return out;
+  return await (await invitedPeople(ctx, biz))(onClient(c));
 }
+const onClient = (c: Doc<"clients">) => (s: Doc<"shares">) => s.kind === "client" && s.clientId === c._id && sameBusiness(s, c);
 
 /** Who it goes to where it is: the project's portal people, or the client's people. */
 export async function peopleAt(ctx: Ctx, w: Placed) {
   return w.p ? await portalPeople(ctx, w.p) : w.c ? await clientPeople(ctx, w.c) : [];
+}
+
+/** The same for many places in one business, reading its shares once (MT2). */
+export async function peopleAtOf(ctx: Ctx, biz: Id<"businesses">) {
+  const on = await invitedPeople(ctx, biz);
+  return async (w: Placed) => (w.p ? await on((s) => coversProject(s, w.p!)) : w.c ? await on(onClient(w.c)) : []);
 }
 
 /** May this signed-in client open a brief or request placed at `w`? The same people it goes to. */

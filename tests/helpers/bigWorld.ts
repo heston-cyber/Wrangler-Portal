@@ -38,11 +38,18 @@ export class BigDb {
   start() { this.reads = zero(); }
 
   private undo: Array<[table: string, before: Row | undefined, after: Row | undefined]> | null = null;
+  /** What the last `trying` changed: the table, the record, and the fields it came to have. */
+  changed: string[] = [];
   /** Runs something and then puts every record back as it was. */
   async trying<T>(f: () => Promise<T>): Promise<T> {
     const log: NonNullable<typeof this.undo> = (this.undo = []);
+    this.made = 0;
     try { return await f(); }
-    finally { this.undo = null; for (const [t, before, after] of log.reverse()) this.swap(t, after, before); }
+    finally {
+      this.undo = null;
+      this.changed = log.map(([t, before, after]) => `${t} ${(after ?? before)!._id} ${after ? `${after.businessId ?? ""} ${Object.keys(after).sort().join()}` : "deleted"}`);
+      for (const [t, before, after] of log.reverse()) this.swap(t, after, before);
+    }
   }
   put(table: string, d: Row) { this.swap(table, this.docs.get(d._id), d); }
   /** One record out and/or one in, keeping every list already made in order. */
@@ -248,9 +255,9 @@ const ADDRESS = /^[^\s@]+@[^\s@]+$/;
 /**
  * `seed`: one business's records, by table (tests/matrix.ts makes one of nearly everything). Each business gets copies of
  * them: `size(table, business)` of each, tied to each other as the originals are (the 7th video is in the 7th project).
- * `vary` changes a copy (some invoices paid, some documents signed). Business 0 is the original one, and its first copy is the original itself, so ids and links from the seed still work.
+ * `samePerson`: an email that stays as it is there, for someone in two businesses. `vary` changes a copy (some invoices paid, some documents signed). Business 0 is the original one, and its first copy is the original itself, so ids and links from the seed still work.
  */
-export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: number, size: (table: string, business: number) => number, vary: (table: string, i: number) => object = () => ({})): { db: BigDb; ids: string[] } {
+export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: number, size: (table: string, business: number) => number, vary: (table: string, i: number) => object = () => ({}), samePerson: (email: string, k: number, i: number) => boolean = () => false): { db: BigDb; ids: string[] } {
   const db = new BigDb();
   const mine: Array<[string, Row]> = [];
   const tableOf = new Map<string, string>();
@@ -268,19 +275,22 @@ export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: 
     db.put("users", { _id: `boss${k};users`, _creationTime: k, email, name: `Boss ${k}`, role: "owner" });
     db.put("memberships", { _id: `ms${k};memberships`, _creationTime: k, businessId: id, email, userId: `boss${k};users`, role: "owner", createdAt: k });
   }
+  const people = new Set(seed.users.map((u) => u._id));
   const idFor = (orig: string, k: number, i: number) => {
     const j = i % n(tableOf.get(orig)!, k);
     return k === 0 && j === 0 ? orig : `${orig}~${k}~${j}`;
   };
+  let table = ""; // the one being copied: only a document's and a video's number count up (a version's is its own)
   const copy = (x: any, k: number, i: number, field = ""): any => {
     if (typeof x === "string") {
       if (x === home) return ids[k];
       if (tableOf.has(x)) return idFor(x, k, i);
+      if (k && people.has(x)) return `boss${k};users`; // "by" someone: another business's own person
       if (k === 0 && i === 0) return x;
-      if (ADDRESS.test(x)) return `${k}.${i}.${x}`;
+      if (ADDRESS.test(x)) return samePerson(x, k, i) ? x : `${k}.${i}.${x}`;
       return UNIQUE.test(field) ? `${x}~${k}~${i}` : x;
     }
-    if (typeof x === "number") return field === "number" || field === "order" ? x + i : x;
+    if (typeof x === "number") return field === "order" || (field === "number" && /^(wsDocuments|videos)$/.test(table)) ? x + i : x;
     if (Array.isArray(x)) return x.map((y) => copy(y, k, i, field));
     if (x && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype) return Object.fromEntries(Object.entries(x).map(([f, y]) => [f, copy(y, k, i, f)]));
     return x;
@@ -290,6 +300,7 @@ export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: 
   // Every business's records arrive mixed together, as they would: the first of each, then the second of each…
   for (let i = 0; i < most; i++) for (let k = 0; k < businesses; k++) for (const [t, d] of mine) {
     if (i >= n(t, k)) continue;
+    table = t;
     const { _creationTime: _c, ...rest } = d;
     db.put(t, { ...copy(rest, k, i), ...vary(t, i), _id: idFor(d._id, k, i), _creationTime: k === 0 && i === 0 ? d._creationTime : ++clock });
   }

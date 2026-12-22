@@ -17,7 +17,7 @@ import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
 import { businessOf, postToInbox } from "./lib/inbox";
 import { myProjects, portalPeople } from "./projects";
-import { clientMayOpen, peopleAt, placeOf, type Placed } from "./lib/placed";
+import { clientMayOpen, peopleAt, peopleAtOf, placeOf, type Placed } from "./lib/placed";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
 import { businessContact } from "./lib/business";
@@ -531,9 +531,10 @@ export const dueTomorrow = internalQuery({
     const rows = (await ctx.db.query("fileRequests").withIndex("by_status_due", (q) => q.eq("status", "open").eq("due", tomorrow)).collect())
       .filter((r) => r.remind && !r.remindedAt && !r.files.length && Date.now() - r.createdAt > 12 * 3_600_000); // not hours after email 31
     const out = [];
+    const peopleOf = rows[0]?.businessId ? await peopleAtOf(ctx, rows[0].businessId) : null; // MT2: this runs for one business
     for (const r of rows) {
       const w = await placeOf(ctx, r);
-      if (w) out.push({ requestId: r._id, emails: (await peopleAt(ctx, w)).map((x) => x.email) });
+      if (w) out.push({ requestId: r._id, emails: (await (peopleOf && r.businessId === rows[0].businessId ? peopleOf(w) : peopleAt(ctx, w))).map((x) => x.email) });
     }
     return out;
   },
