@@ -4715,3 +4715,31 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .wp-inviteacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .wp-placeask { display: grid; gap: 14px; }
 .wp-moved { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface-base); }
+/* Dec 22 · Admin › Mac download (Figma DL1 1370:189) */
+.md-label { margin: 10px 0 0; font-size: 15px; font-weight: 500; }
+.md-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.md-mode { display: flex; gap: 12px; padding: 16px; border: 1px solid var(--border-faint); border-radius: 12px; cursor: pointer; }
+.md-mode.on { border-color: var(--accent); background: var(--tag-red-bg); }
+.md-mode:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-mode input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); outline: none; }
+.md-mode > span { display: grid; gap: 4px; align-content: start; }
+.md-mode b { font-weight: 500; }
+.md-table { margin-top: 12px; }
+.md-row { display: grid; grid-template-columns: 1.6fr 1.3fr .8fr 1.2fr auto; gap: 16px; align-items: center; min-height: 50px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); color: var(--text-secondary); font-size: 14px; }
+.md-row:last-child { border-bottom: 0; }
+.md-row.head { min-height: 0; font-size: 13px; }
+.md-row > * { min-width: 0; overflow-wrap: anywhere; }
+.md-row > :last-child { min-width: 150px; }
+.md-row .who { display: grid; gap: 2px; }
+.md-row .who b { color: var(--text-primary); font-weight: 500; font-size: 15px; }
+.md-row .acts { display: flex; justify-content: flex-end; gap: 14px; overflow-wrap: normal; }
+.md-row .acts .linkbtn { color: var(--text-danger); text-decoration: none; }
+.md-row .acts .linkbtn:hover { text-decoration: underline; }
+@media (max-width: 720px) {
+  .md-modes { grid-template-columns: 1fr; gap: 10px; }
+  .md-row.head { display: none; }
+  .md-row { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 14px 0; }
+  .md-row > :nth-child(1) { grid-area: 1 / 1; } .md-row > :nth-child(3) { grid-area: 1 / 2; }
+  .md-row > :nth-child(2), .md-row > :nth-child(4), .md-row > :nth-child(5) { grid-column: 1 / -1; }
+  .md-row .acts { justify-content: flex-start; min-height: 32px; align-items: center; }
+}
