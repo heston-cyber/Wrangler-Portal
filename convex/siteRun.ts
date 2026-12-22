@@ -51,7 +51,7 @@ async function locked(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, a: unk
   if (!mine.size) return false;
   const now = Date.now();
   // Second re-review L2: newest first, and only this business's, so no pile of old rows hides a send going out now.
-  const rows = (await ctx.db.query("pendingActions").withIndex("by_status", (q) => q.eq("status", "running").gt("requestedAt", now - 2 * 86_400_000)).order("desc").take(500))
+  const rows = (await ctx.db.query("pendingActions").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", "running").gt("requestedAt", now - 2 * 86_400_000)).order("desc").take(500))
     .filter((r) => r.businessId === biz && (r.claimedAt ? r.claimedAt > now - 60 * 60_000 : (r.doneAt ?? 0) > now - 2 * 60_000));
   // L3: a change naming more records than can be compared waits while anything is going out.
   if (rows.length && mine.size > MAX_IDS) return true;

@@ -14,6 +14,7 @@
 import { focusBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
@@ -445,7 +446,7 @@ export async function storageDropped(ctx: MutationCtx, i: Doc<"invoices">, how: 
 type Due = { id: Id<"footageStorage">; biz: Id<"businesses"> | null };
 export const due = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ ended: Due[]; renew: Due[]; unpaid: Due[] }> => {
     const today = todayCentral();
     const ended: Due[] = [], renew: Due[] = [], unpaid: Due[] = [];
     const item = (r: Doc<"footageStorage">) => ({ id: r._id, biz: r.businessId ?? null });
@@ -525,12 +526,14 @@ export const runDue = internalAction({
   handler: async (ctx): Promise<{ ended: number; renewed: number; unpaid: number }> => {
     const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
     if (hour < 9) return { ended: 0, renewed: 0, unpaid: 0 };
-    const d: { ended: Due[]; renew: Due[]; unpaid: Due[] } = await ctx.runQuery(internal.footage.due, {});
     const as = (x: Due) => ({ storageId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) });
     let ended = 0, renewed = 0, unpaid = 0;
-    for (const x of d.ended) try { if (await ctx.runMutation(internal.footage.endOne, as(x))) ended++; } catch (e) { console.error("footage end", String((e as Error).message).slice(0, 120)); }
-    for (const x of d.unpaid) try { if (await ctx.runMutation(internal.footage.unpaidOne, as(x))) unpaid++; } catch (e) { console.error("footage unpaid", String((e as Error).message).slice(0, 120)); }
-    for (const x of d.renew) try { if (await ctx.runMutation(internal.footage.renewOne, as(x))) renewed++; } catch (e) { console.error("footage renew", String((e as Error).message).slice(0, 120)); }
+    await eachBusiness(ctx, "footage.runDue", ctx.asBusiness, async (asBusiness) => {
+      const d: { ended: Due[]; renew: Due[]; unpaid: Due[] } = await ctx.runQuery(internal.footage.due, { asBusiness });
+      for (const x of d.ended) try { if (await ctx.runMutation(internal.footage.endOne, as(x))) ended++; } catch (e) { console.error("footage end", String((e as Error).message).slice(0, 120)); }
+      for (const x of d.unpaid) try { if (await ctx.runMutation(internal.footage.unpaidOne, as(x))) unpaid++; } catch (e) { console.error("footage unpaid", String((e as Error).message).slice(0, 120)); }
+      for (const x of d.renew) try { if (await ctx.runMutation(internal.footage.renewOne, as(x))) renewed++; } catch (e) { console.error("footage renew", String((e as Error).message).slice(0, 120)); }
+    });
     return { ended, renewed, unpaid };
   },
 });

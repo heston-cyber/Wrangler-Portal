@@ -390,7 +390,7 @@ export const reviewUntil = (end: string) => Date.parse(`${end}T23:59:59-06:00`) 
 async function editorShare(ctx: MutationCtx, x: Doc<"vendorBookings">) {
   const biz = x.businessId;
   if (!biz || !(await ctx.db.get(x.projectId))) return null;
-  const owner = (await ctx.db.query("memberships").collect()).filter((m) => m.businessId === biz && m.role === "owner" && !m.revokedAt && m.userId).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const owner = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "owner" && !m.revokedAt && m.userId).sort((a, b) => a.createdAt - b.createdAt)[0];
   if (!owner?.userId) return null;
   let token = randomToken(16);
   while (await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique()) token = randomToken(16);

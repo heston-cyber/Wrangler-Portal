@@ -482,7 +482,8 @@ export const startDeletion = internalMutation({
       if (now < d.deleteAt) return null;
       await ctx.db.patch(deletionId, { status: "running", startedAt: now, step: "export", heartbeat: now, attempts: 1 });
     } else if (resume && (d.status === "running" || d.status === "failed")) {
-      await ctx.db.patch(deletionId, { status: "running", heartbeat: now, attempts: (d.attempts ?? 1) + 1, error: undefined });
+      // MT2: from the table's start again. What was deleted is gone, and a cursor kept from before an index change is refused.
+      await ctx.db.patch(deletionId, { cursor: null, status: "running", heartbeat: now, attempts: (d.attempts ?? 1) + 1, error: undefined });
     } else return null;
     return { name: d.name, needExport: !d.finalExportId };
   },

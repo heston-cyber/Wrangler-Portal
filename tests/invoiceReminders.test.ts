@@ -83,10 +83,10 @@ describe("reminders in the portal", () => {
     const { id } = await sent(w); // due in 14 days
     // Make it due in two days, sent a week ago: the "3 days before" reminder is due now.
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { dueDate: iso(Date.now() + 2 * DAY), sentAt: Date.now() - 7 * DAY }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 }); // off
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 }); // off
     await w.heston.mutation(api.invoiceReminders.setReminders, { ...ON });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
     await w.t.finishAllScheduledFunctions(vi.runAllTimers);
     let inv = await w.heston.query(api.invoices.get, { invoiceId: id });
     expect(inv.history.filter((h: { kind: string }) => h.kind === "reminder").map((h: { detail: string }) => h.detail)).toEqual(["3 days before due · automatic"]);
@@ -94,14 +94,14 @@ describe("reminders in the portal", () => {
 
     // Overdue by 2 days: the overdue reminder goes; paid, nothing more.
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { dueDate: iso(Date.now() - 2 * DAY) }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 }); // the first overdue one
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 }); // the next is 7 days later
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 }); // the first overdue one
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 }); // the next is 7 days later
     // A week on (the due date and the reminders all 8 days earlier): the second.
     await w.t.run(async (ctx) => { const i = (await ctx.db.get(id))!; await ctx.db.patch(id, { dueDate: iso(Date.now() - 10 * DAY), reminders: i.reminders!.map((r) => ({ ...r, at: r.at - 8 * DAY })) }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 }); // the second
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 1 }); // the second
     await w.t.run(async (ctx) => { await ctx.db.patch(id, { status: "paid", amountRemainingCents: 0 }); });
     await w.t.run(async (ctx) => { const i = (await ctx.db.get(id))!; await ctx.db.patch(id, { reminders: i.reminders!.map((r) => ({ ...r, at: r.at - 30 * DAY })) }); });
-    expect(await w.t.mutation(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
+    expect(await w.t.action(internal.invoiceReminders.runDue, {})).toEqual({ sent: 0 });
     inv = await w.heston.query(api.invoices.get, { invoiceId: id });
     expect(inv.reminders.canSend).toBe(false);
   });

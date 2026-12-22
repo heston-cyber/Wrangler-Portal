@@ -133,7 +133,7 @@ describe("R9: the third review of step 7", () => {
     await w.heston.mutation(api.library.moveVideo, { videoId: ids.vid, projectId: ids.p3 });
     expect((await w.maya.query(api.delivery.forClient, {}))[0]).toMatchObject({ items: [], offer: null });
     await expect(w.maya.mutation(api.delivery.clientAnswer, { deliveryId, keep: true })).rejects.toThrow(/nothing to answer/);
-    expect(await w.t.mutation(internal.delivery.runDue, {})).toBe(0);
+    expect(await w.t.action(internal.delivery.runDue, {})).toBe(0);
     expect((await w.t.run((ctx) => ctx.db.query("invoices").collect())).filter((i: any) => i.deliveryId === deliveryId)).toEqual([]);
   }, 60_000);
 

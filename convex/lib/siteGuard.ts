@@ -91,7 +91,7 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
   if (!s) return [];
   // Re-review Med-3: this business's own calendar connection, never the first in the deployment.
   const biz = s.businessId ?? null;
-  const c = biz ? (await ctx.db.query("calendars").collect()).find((x) => x.businessId === biz) : undefined;
+  const c = biz ? await ctx.db.query("calendars").withIndex("by_business", (q) => q.eq("businessId", biz)).first() : null;
   const p = s.projectId ? await ctx.db.get(s.projectId) : null;
   // Re-review L6: a shoot coming off the calendar (cancelled, unticked) emails its guests a cancellation too.
   if (!c?.calendarId || !p || (!s.calendar && !s.calendarEvent)) return [];
@@ -177,7 +177,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
  * memberships only). Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
  */
 export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">): Promise<Id<"users">> {
-  const ms = (await ctx.db.query("memberships").collect()).filter((m) => m.businessId === biz && m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
+  const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
   const emails = ms.map((m) => m.email.toLowerCase());
   for (const e of emails) {
     const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first();
