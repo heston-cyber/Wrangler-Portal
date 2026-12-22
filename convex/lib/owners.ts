@@ -6,3 +6,11 @@ export function allowedEmails(): string[] {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
 }
+
+// MT1: the platform admin's own login (PLATFORM_ADMINS). Only the MT1 migration reads it until the second half ships.
+export function platformAdmins(): string[] {
+  return (process.env.PLATFORM_ADMINS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}

@@ -2,6 +2,7 @@
 // Internal only, run by hand through the "Convex run" workflow (practice on the dev copy first, then live on
 // Heston's OK). Output is counts only: the repo and its CI logs are public. Safe to run again: rows that already
 // have a business are left alone, and nothing else on a row changes.
+import { platformAdmins } from "./lib/owners";
 import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
@@ -260,7 +261,8 @@ export const stripW9s = internalMutation({
 // and its email look until MT6 gives every business its own. Nothing else on any record changes. Safe to run again.
 // This is the one place that names the slug "wrangler" (T1.2 checks the rest of the code doesn't).
 const MT1_SLUG = "wrangler";
-const mt1Owners = () => (process.env.ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+// MT1 review: never the platform admin's login (it stays its own, reaching no business).
+const mt1Owners = () => { const admins = new Set(platformAdmins()); return (process.env.ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter((e) => e && !admins.has(e)); };
 const MT1_LEGACY = { slack: true, leads: true, signStripe: true, payouts: true, starter: true, noPoweredBy: true } as const;
 
 export const mt1Wrangler = internalMutation({
@@ -286,12 +288,13 @@ export const mt1Wrangler = internalMutation({
     if (!b.ownerName?.trim()) { patch.ownerName = "Heston Hill"; filled.push("ownerName"); }
     await ctx.db.patch(b._id, { ...patch, updatedAt: now } as never);
     let ownersAdded = 0;
-    for (const email of mt1Owners()) {
+    // In ALLOWED_EMAILS order, a millisecond apart: the first stays the business's main owner (its alerts and reply-to), as before.
+    for (const [i, email] of mt1Owners().entries()) {
       const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).first();
       const rows = await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id).eq("email", email)).collect();
       const live = rows.find((m) => !m.revokedAt && m.role === "owner");
       if (live) { if (user && !live.userId) await ctx.db.patch(live._id, { userId: user._id }); continue; }
-      await ctx.db.insert("memberships", { businessId: b._id, email, role: "owner", createdAt: now, ...(user ? { userId: user._id } : {}) });
+      await ctx.db.insert("memberships", { businessId: b._id, email, role: "owner", createdAt: now + i, ...(user ? { userId: user._id } : {}) });
       ownersAdded++;
     }
     return { found: true, filled, ownersAdded };
@@ -310,13 +313,16 @@ export const mt1SelfTest = internalQuery({
     const ownersIn = w ? listed.filter((e) => ms.some((m) => m.role === "owner" && m.businessId === w._id && m.email === e)).length : 0;
     const legacyAll = !!w && Object.keys(MT1_LEGACY).every((k) => (w.legacy as Record<string, boolean | undefined> | undefined)?.[k] === true);
     const admins = (process.env.PLATFORM_ADMINS ?? "").split(",").map((e) => e.trim()).filter(Boolean).length;
+    // MT1 review: a platform admin email that is also a business's owner or team member would blur the two logins.
+    const adminList = new Set(platformAdmins());
+    const adminInBusiness = ms.filter((m) => adminList.has(m.email) && (m.role === "owner" || m.role === "team")).length;
     let adminLogins = 0;
     for await (const u of ctx.db.query("users")) if (u.role === "admin") adminLogins++;
     const wrangler = w ? {
       protected: !!w.protected, legacyAll, setupDone: !!w.setupDoneAt, footage: !!w.footage, delivery: !!(w as { delivery?: unknown }).delivery,
       rates: !!w.estimateRates, ownerName: !!w.ownerName?.trim(), ownersListed: listed.length, ownersIn,
     } : null;
-    const ok = !!wrangler && wrangler.protected && legacyAll && wrangler.setupDone && wrangler.footage && wrangler.delivery && wrangler.rates && ownersIn === listed.length;
-    return { businesses: businesses.length, businessesWithoutOwner: businesses.filter((x) => !ownerOf.has(x._id) && !x.demo).length, wrangler, platformAdmins: admins, adminLogins, ok };
+    const ok = !!wrangler && wrangler.protected && legacyAll && wrangler.setupDone && wrangler.footage && wrangler.delivery && wrangler.rates && ownersIn === listed.length && adminInBusiness === 0;
+    return { businesses: businesses.length, businessesWithoutOwner: businesses.filter((x) => !ownerOf.has(x._id) && !x.demo).length, wrangler, platformAdmins: admins, adminLogins, adminInBusiness, ok };
   },
 });
