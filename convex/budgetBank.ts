@@ -109,7 +109,7 @@ export const connect = action({
     const me: { businessId: Biz; by: string } = await ctx.runQuery(internal.budgetBank.ownerHere, {}), as = { asBusiness: me.businessId };
     if (!plaidReady()) throw new ConvexError("Connecting a bank isn't set up yet.");
     const b: { id: Id<"moneyBanks">; sealed: string | null } = await ctx.runMutation(internal.budgetBank.begin, { ...as, by: me.by, tz: a.tz.slice(0, 64), ...(a.bankId ? { bankId: a.bankId } : {}) });
-    const again = !!b.sealed, key = b.sealed ? await open(b.sealed, bind(b.id), bankLock()) : null;
+    const again = !!b.sealed, key = b.sealed ? await open(b.sealed, bind(b.id), "bank", bankLock()) : null;
     if (again && !key) throw new ConvexError(SHUT);
     let r: { link_token?: string; hosted_link_url?: string };
     try {
@@ -190,7 +190,7 @@ export const settle = internalAction({
   handler: async (ctx, { bankId, last }): Promise<Settled> => {
     const c: { linkToken: string; sealed: string | null } | null = await ctx.runMutation(internal.budgetBank.claim, { bankId });
     if (!c) return "nothing";
-    let key = c.sealed ? await open(c.sealed, bind(bankId), bankLock()) : null;
+    let key = c.sealed ? await open(c.sealed, bind(bankId), "bank", bankLock()) : null;
     try {
       if (!key) {
         const s = await plaid<LinkState>("/link/token/get", { link_token: c.linkToken });
@@ -200,7 +200,7 @@ export const settle = internalAction({
         if (!t.access_token) throw new PlaidError("NO_KEY", "WP");
         key = t.access_token;
         // Kept at once: the code works one time, and a key nobody has is access nobody can end.
-        if (!(await ctx.runMutation(internal.budgetBank.traded, { bankId, sealed: await seal(key, bind(bankId), bankLock()) }))) throw new PlaidError("GIVEN_UP", "WP");
+        if (!(await ctx.runMutation(internal.budgetBank.traded, { bankId, sealed: await seal(key, bind(bankId), "bank", bankLock()) }))) throw new PlaidError("GIVEN_UP", "WP");
       }
       const { item } = await plaid<{ item?: { item_id?: string; institution_id?: string | null; institution_name?: string | null } }>("/item/get", { access_token: key });
       const { accounts } = await plaid<{ accounts?: PlaidAccount[] }>("/accounts/get", { access_token: key });
@@ -369,7 +369,7 @@ export const pull = internalAction({
     if (!b) return "busy";
     const end = (x: { status?: "login" | "gone"; error?: string; cursor?: string; history?: boolean; foreign?: number; stopped?: boolean }) => ctx.runMutation(internal.budgetBank.end, { bankId, run: b.run, ...x });
     try {
-      const key = await open(b.sealed, bind(bankId), bankLock());
+      const key = await open(b.sealed, bind(bankId), "bank", bankLock());
       if (!key) { await end(b.env === "production" ? { error: "WP can't open this connection's key right now. It tries again in a few hours." } : { status: "gone" }); return "failed"; } // a lock that's wrong can be put right; a test bank is just connected again
       // Everything is read before anything is written, so pages that change while they're read leave nothing behind.
       let got = await readAll(key, b.cursor, bankId);
@@ -508,7 +508,7 @@ export const disconnect = action({
     const b: { id: Id<"moneyBanks">; sealed: string | null; env: string } | null = await ctx.runQuery(internal.budgetBank.keyOf, { ...as, bankId: a.id });
     if (!b) throw new ConvexError(GONE);
     if (b.env === "production" && (plaidEnv() !== "production" || !plaidReady())) throw new ConvexError(OFF);
-    const key = b.sealed && b.env === plaidEnv() ? await open(b.sealed, bind(b.id), bankLock()) : null;
+    const key = b.sealed && b.env === plaidEnv() ? await open(b.sealed, bind(b.id), "bank", bankLock()) : null;
     if (!key && b.env === "production") throw new ConvexError(SHUT);
     if (key) try { await plaid("/item/remove", { access_token: key }); }
     catch (e) { if (troubleOf(e) !== "gone") throw new ConvexError("Plaid didn't answer, so the bank is still connected. Try again in a minute."); }
@@ -559,7 +559,7 @@ export async function endBanks(ctx: MutationCtx) { for (const b of await ctx.db.
 export const forget = internalAction({
   args: { bankId: v.string(), sealed: v.string(), env: v.string(), tries: v.optional(v.number()) },
   handler: async (ctx, a): Promise<void> => {
-    const n = a.tries ?? 0, on = a.env === plaidEnv() && plaidReady(), key = on ? await open(a.sealed, bind(a.bankId), bankLock()) : null;
+    const n = a.tries ?? 0, on = a.env === plaidEnv() && plaidReady(), key = on ? await open(a.sealed, bind(a.bankId), "bank", bankLock()) : null;
     if (key) try { await plaid("/item/remove", { access_token: key }); return; } catch (e) { if (troubleOf(e) === "gone") return; }
     else if (a.env === "sandbox") return; // a made-up bank: nothing to end
     if (n < 8) await ctx.scheduler.runAfter(4 ** n * 60_000, internal.budgetBank.forget, { ...a, tries: n + 1 });
