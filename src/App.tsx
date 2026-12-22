@@ -568,6 +568,7 @@ function ShareForMember({ video, page }: { video: boolean; page: (inShell: boole
   // Signed in on a share link: this browser says which device it is too (security review, Dec 17: else the owner is told
   // of a sign-in that "didn't say which device").
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null);
+  useDesktopBridge(me); // the Mac app's alerts and unread number go on while a client watches a cut or reads an invoice
   if (me === undefined) return <Loading />;
   if (me && !me.allowed && me.role === "client") return <ClientShell me={me} overlay={video}>{page(true)}</ClientShell>;
   return <>{page(false)}</>;

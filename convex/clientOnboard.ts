@@ -32,12 +32,14 @@ const STEPS = ["about", "company", "prefs", "tour"] as const;
 /** The signed-in client's person row (and company) in the business they're looking at. */
 async function mine(ctx: QueryCtx | MutationCtx) {
   const v = await viewerOf(ctx);
-  if (v.kind !== "client") return null;
+  // Review (Dec 22): a client whose access was taken back, or who left, still has their login but no business. Their row on
+  // the company stays, so it must not let them read or change that company any more.
+  if (v.kind !== "client" || !v.businessId) return null;
   const rows = (await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", v.email.toLowerCase())).collect()).filter((p) => !p.removedAt);
   for (const p of rows) {
     const c = await ctx.db.get(p.clientId);
     // Phase 7 reviews (L5): act for that company's business, so a client of two businesses can save (and ask) here too.
-    if (c && (!v.businessId || (c.businessId ?? null) === v.businessId)) { focusBusiness(ctx, c.businessId ?? null); return { v, p, c }; }
+    if (c && (c.businessId ?? null) === v.businessId) { focusBusiness(ctx, c.businessId ?? null); return { v, p, c }; }
   }
   return null;
 }

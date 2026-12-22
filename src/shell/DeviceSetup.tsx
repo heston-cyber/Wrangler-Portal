@@ -115,7 +115,7 @@ export function SetUpAgainRow({ plain }: { plain?: boolean }) {
   const me = useQuery(api.users.me);
   if (!stepsFor(desktop(), me).length) return null;
   const go = <Button size="sm" onClick={setUpAgain}>Set up again</Button>;
-  const sub = getsAlerts(me) ? "Alerts, and opening WP at login." : "Opening WP at login.";
+  const sub = getsAlerts(me) ? "Alerts, and opening WP at login. To stop opening at login, use the WP menu." : "Opening WP at login. To stop it, use the WP menu.";
   return plain ? <div className="r"><span className="l"><b>This Mac</b><span>{sub}</span></span><span className="v">{go}</span></div>
     : <ListRow lead={{ icon: "laptop" }} title="This Mac" meta={sub} action={go} />;
 }

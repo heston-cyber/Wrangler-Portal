@@ -2,7 +2,7 @@
 // window.wranglerDesktop on the portal's own pages only. When it is there, the portal keeps the app's unread number up to
 // date, hands it new bell items to show as the computer's own alerts, and follows its navigation; the website's "install on
 // your phone" prompt hides. Without the app nothing here does anything.
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { navigate } from "./router";
@@ -39,10 +39,19 @@ export function returnApp(): { app?: (typeof RETURNS)[number] } {
   return app ? { app } : {};
 }
 
-type Me = { role?: string | null; allowed?: boolean } | null | undefined;
+type Me = { id?: string; role?: string | null; allowed?: boolean } | null | undefined;
 /** Who the desktop app alerts: the owner and team from the bell, a client from their Inbox. Vendors get none yet. */
 const isBack = (me: Me) => !!me && (me.allowed === true || me.role === "owner" || me.role === "team");
 export const getsAlerts = (me: Me) => isBack(me) || me?.role === "client";
+
+/** Per login, since they were first seen here: what's newer than that alerts, once. Kept outside the page, because a client's
+ *  shared video, invoice or subscription page is another part of the site: moving between them must not lose an alert. */
+const since = new Map<string, { at: number; shown: Set<string> }>();
+function sinceFor(id: string) {
+  let s = since.get(id);
+  if (!s) since.set(id, s = { at: Date.now(), shown: new Set() });
+  return s;
+}
 
 /** Unread number, alerts and navigation for the desktop app. `me`: the signed-in login (null signed out). */
 export function useDesktopBridge(me: Me) {
@@ -53,8 +62,7 @@ export function useDesktopBridge(me: Me) {
   const inboxUnread = useQuery(api.inbox.unreadCount, client ? {} : "skip");
   const feed = useQuery(api.bell.feed, back ? { limit: 20 } : "skip");
   const inbox = useQuery(api.inbox.mine, client ? { limit: 20 } : "skip");
-  const loadedAt = useRef(Date.now());
-  const shown = useRef(new Set<string>());
+  const { at: loadedAt, shown } = sinceFor(me?.id ?? "");
 
   // Navigation from the app (a tapped alert, the menu): this site's own pages only.
   useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -67,20 +75,20 @@ export function useDesktopBridge(me: Me) {
   useEffect(() => {
     if (!d || !feed) return;
     for (const r of feed.rows) {
-      if (!r.unread || r.at <= loadedAt.current || shown.current.has(r._id)) continue;
-      shown.current.add(r._id);
+      if (!r.unread || r.at <= loadedAt || shown.has(r._id)) continue;
+      shown.add(r._id);
       try { d.alert({ id: r._id, title: r.title, ...(r.link ? { link: safeAppPath(r.link) } : {}) }); } catch { /* the app went away */ }
     }
-  }, [d, feed]);
+  }, [d, feed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The same for a client's new Inbox items (first-time setup, Dec 22). Like their iPhone alerts, one opens the item in
   // the Inbox, never the item's own link: those can hold a signing, invoice or share link's token.
   useEffect(() => {
     if (!d || !inbox) return;
     for (const i of inbox.items) {
-      if (i.read || i.createdAt <= loadedAt.current || shown.current.has(i._id)) continue;
-      shown.current.add(i._id);
+      if (i.read || i.createdAt <= loadedAt || shown.has(i._id)) continue;
+      shown.add(i._id);
       try { d.alert({ id: i._id, title: i.title, link: `/inbox?item=${i._id}` }); } catch { /* the app went away */ }
     }
-  }, [d, inbox]);
+  }, [d, inbox]); // eslint-disable-line react-hooks/exhaustive-deps
 }

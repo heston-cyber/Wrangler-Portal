@@ -168,6 +168,17 @@ describe("F5 a client's Inbox on the Mac", () => {
     await act(async () => { root.render(<Bridge me={{ ...me }} />); });
     expect(b.alert.mock.calls).toEqual([[{ id: "new", title: "Item new", link: "/inbox?item=new" }]]);
   });
+  it("still alerts for an item that came while they were on another part of the site (review, Dec 22)", async () => {
+    const b = mac(), me = person("client");
+    q.data["inbox:mine"] = { items: [], unread: 0 };
+    await act(async () => { root.render(<Bridge key="home" me={me} />); });
+    const came = Date.now() + 5;
+    await new Promise((r) => setTimeout(r, 20));
+    q.data["inbox:mine"] = { items: [item("came", came)], unread: 1 };
+    await act(async () => { root.render(<Bridge key="shared video" me={me} />); }); // a new mount, after the item
+    await act(async () => { root.render(<Bridge key="home again" me={me} />); });
+    expect(b.alert.mock.calls.map(([a]: [{ id: string }]) => a.id)).toEqual(["came"]);
+  });
   it("asks nothing for a vendor, a guest, or a browser", async () => {
     mac(); await act(async () => { root.render(<Bridge me={person("vendor")} />); }); await act(async () => { root.render(<Bridge me={person("guest")} />); });
     delete (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop;
