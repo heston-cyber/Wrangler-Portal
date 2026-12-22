@@ -40,6 +40,12 @@ export function appBottom(safe = 0): number {
   if (typeof b.menu === "function") return safe;
   return Math.max(safe, num(b.bottom, 0, 400) ?? APP_TABBAR);
 }
+/** What the app's own bars take from the height of a dialog: its top bar and its tab bar, as it says in the CSS vars. */
+export function appBars(): number {
+  if (!bridge()) return 0;
+  const css = getComputedStyle(document.documentElement), px = (k: string, or: number) => num(parseFloat(css.getPropertyValue(k)), 0, 400) ?? or;
+  return px("--wr-app-top", 0) + px("--wr-app-bottom", 94);
+}
 /** How long a hold takes: the app's (Apple's) when it says, else 500 ms. */
 export function holdMs(): number { return num(bridge()?.holdMs, 150, 1500) ?? 500; }
 /** Tell the app a glass menu opened or closed (it hides its tab bar meanwhile). Always paired by the menu. */

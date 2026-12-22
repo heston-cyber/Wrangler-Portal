@@ -110,7 +110,7 @@ function GearDialog({ item, onClose, onDone }: { item?: Item; onClose: () => voi
       <div className="crm-dialog">
         <DialogHeader eyebrow="Gear" title={item ? "Edit details." : "Add gear."} body={item ? undefined : "Only a name is needed. Fill in the rest when you have it."} onClose={onClose} />
         <div className="qz-grid sh-grid">
-          <label className="wp-field qz-q wide"><span className="wp-field-label">Name</span><input className="input" value={name} maxLength={120} placeholder="Sony FX3" onChange={(e) => setName(e.target.value)} autoFocus /></label>
+          <label className="wp-field qz-q wide"><span className="wp-field-label">Name</span><input className="input" value={name} maxLength={120} placeholder="Sony FX3" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim() && !busy) { e.preventDefault(); void save(); } }} autoFocus /></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Kind</span>
             <select className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
           <label className="wp-field qz-q"><span className="wp-field-label">Serial number (optional)</span>
