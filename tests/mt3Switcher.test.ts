@@ -1,0 +1,245 @@
+// MT3 (Heston, Dec 22: "Approved, all recommendations"): one login, many businesses. T3.1 one login with four roles in four
+// businesses; T3.2 someone in two businesses gets nothing of the one they're not in; T3.3 a save from a page of another
+// business is refused; T3.5 invites wait for a yes (and can be declined, sent again, left); T3.7 "new" counts, and each
+// device keeps its own place. The website's own switching is checked in the browser.
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { anyApi } from "convex/server";
+import type { Id } from "../convex/_generated/dataModel";
+import { argsFor, call, modules, publicFunctions, setup } from "./matrix";
+import { SUGGESTED } from "../convex/lib/perms";
+import { NO_PLACE } from "../src/lib/place";
+import { BUSINESS_TABLES } from "../convex/lib/tenancy";
+
+const api = anyApi;
+beforeAll(() => {
+  process.env.SITE_URL = "https://app.wranglerportal.com";
+  process.env.CONVEX_SITE_URL = "https://x.convex.site";
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_ONLY_TO = "";
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+type T = Awaited<ReturnType<typeof setup>>["t"];
+type Biz = Id<"businesses">;
+type Role = "owner" | "team" | "client" | "vendor";
+const stubMail = (to: string[] = []) => { vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => { if (String(url) === "https://api.resend.com/emails") { to.push(JSON.parse(String(init?.body)).to[0]); return new Response(JSON.stringify({ id: "em" })); } return new Response("{}", { status: 500 }); })); return to; };
+
+/** A business with one project, named after it. */
+async function business(t: T, name: string) {
+  return await t.run(async (ctx) => {
+    const biz = await ctx.db.insert("businesses", { slug: name.toLowerCase().replace(/\W+/g, "-"), name, createdAt: 1 });
+    const boss = await ctx.db.insert("users", { email: `boss@${name.split(" ")[0].toLowerCase()}.example`, name: `${name} boss`, role: "owner", emailVerificationTime: 1 });
+    await ctx.db.insert("memberships", { businessId: biz, email: `boss@${name.split(" ")[0].toLowerCase()}.example`, userId: boss, role: "owner", createdAt: 1 });
+    const client = await ctx.db.insert("clients", { businessId: biz, name: `${name} client`, createdAt: 0 });
+    const project = await ctx.db.insert("projects", { businessId: biz, name: `${name} project`, client: `${name} client`, clientId: client, createdAt: 0 });
+    return { biz, project, client, bossSub: `${boss}|${await ctx.db.insert("authSessions", { userId: boss, expirationTime: Date.now() + 3_600_000 })}` };
+  });
+}
+/** One login in the named places, oldest first, with `devices` signed-in devices. */
+async function person(t: T, email: string, places: Array<[Biz, Role]>, devices = 1) {
+  return await t.run(async (ctx) => {
+    const role = places.some(([, r]) => r === "owner") ? "owner" : places[0]?.[1] ?? "client";
+    const user = await ctx.db.insert("users", { email, name: "Robin Reyes", role, emailVerificationTime: 1 });
+    const ids: Array<Id<"memberships">> = [];
+    let at = 10;
+    for (const [businessId, r] of places) {
+      ids.push(await ctx.db.insert("memberships", { businessId, email, userId: user, role: r, ...(r === "team" ? { teamRole: "producer" as const, perms: SUGGESTED.producer } : {}), createdAt: at++ } as never));
+      if (r === "client") {
+        await ctx.db.insert("invites", { businessId, email, createdAt: 0, acceptedAt: 1, userId: user });
+        const c = (await ctx.db.query("clients").collect()).find((x) => x.businessId === businessId);
+        if (c) await ctx.db.insert("clientPeople", { businessId, clientId: c._id, email, role: "contact", createdAt: 0 });
+      }
+      if (r === "vendor") await ctx.db.insert("vendors", { businessId, name: "Robin Reyes", email, roles: [], rates: [], invitedAt: 1, joinedAt: 1, createdAt: 0, updatedAt: 0 });
+    }
+    const subs: string[] = [];
+    for (let i = 0; i < devices; i++) subs.push(`${user}|${await ctx.db.insert("authSessions", { userId: user, expirationTime: Date.now() + 3_600_000 })}`);
+    return { user, ids, subs };
+  });
+}
+const names = (o: { projects?: Array<{ name: string }> } | null) => (o?.projects ?? []).map((p) => p.name);
+const MOVED = /another business now/;
+
+describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
+  test("T3.1 one login owns a business, works on a second's team, and is a client and a vendor of others: each place shows only itself", async () => {
+    const { t } = await setup();
+    const [a, b, c, d] = [await business(t, "Alpha Films"), await business(t, "Beta Films"), await business(t, "Gamma Films"), await business(t, "Delta Films")];
+    const { ids, subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"], [b.biz, "team"], [c.biz, "client"], [d.biz, "vendor"]]);
+    const me = t.withIdentity({ subject: subs[0] });
+    const sw = await me.query(api.switcher.mine, {});
+    expect(sw.places.map((p: { name: string; role: string; here: boolean }) => [p.name, p.role, p.here])).toEqual([["Alpha Films", "Owner", true], ["Beta Films", "Producer", false], ["Gamma Films", "Client", false], ["Delta Films", "Vendor", false]]);
+    // The owner of Alpha.
+    expect(names(await me.query(api.library.overview, {}))).toEqual(["Alpha Films project"]);
+    // Beta's producer: its projects, not its owner's pages.
+    await me.mutation(api.switcher.go, { to: ids[1] });
+    expect(names(await me.query(api.library.overview, {}))).toEqual(["Beta Films project"]);
+    await expect(me.query(api.team.page, {})).rejects.toThrow(/Not allowed/);
+    await expect(me.query(api.auditLog.list, {})).rejects.toThrow(/Not allowed/);
+    // Gamma's client: no owner's or team's page at all.
+    await me.mutation(api.switcher.go, { to: ids[2] });
+    expect((await me.query(api.users.me, {})).role).toBe("client");
+    await expect(me.query(api.library.overview, {})).rejects.toThrow(/Not allowed/);
+    await expect(me.query(api.vendorPortal.home, {})).rejects.toThrow(/Not allowed/);
+    await me.query(api.inbox.mine, {});
+    // Delta's vendor.
+    await me.mutation(api.switcher.go, { to: ids[3] });
+    expect(JSON.stringify(await me.query(api.vendorPortal.home, {}))).not.toMatch(/Alpha|Beta|Gamma/);
+    await expect(me.query(api.inbox.mine, {})).rejects.toThrow(/Not allowed/);
+    // A link that names a business goes there too; a business they aren't in, or another person's place, goes nowhere.
+    expect(await me.mutation(api.switcher.go, { to: a.biz })).toMatchObject({ here: ids[0], kind: "owner" });
+    const other = await person(t, "sasha@else.example", [[b.biz, "client"]]);
+    for (const to of [other.ids[0], (await business(t, "Omega Films")).biz, "nope"]) await expect(me.mutation(api.switcher.go, { to })).rejects.toThrow(/isn't on your login/);
+    // What they make belongs to the business they're in.
+    await me.mutation(api.switcher.go, { to: ids[1] });
+    const p = await me.mutation(api.library.createProject, { name: "Made in Beta" });
+    expect((await t.run((ctx) => ctx.db.get(p as Id<"projects">)))!.businessId).toBe(b.biz);
+  });
+
+  test("T3.2 in two businesses at once: from one of them, no function gives or changes anything of the other", async () => {
+    for (const inA of ["owner", "client", "vendor"] as const) for (const inB of ["owner", "client"] as const) {
+      const { t, ids } = await setup();
+      stubMail();
+      const a = ids.businessId;
+      // The matrix's records are A's; the person is in A as well as in B, and is on B now.
+      const b = await business(t, "Beta Films");
+      const { ids: places, subs } = await person(t, "robin@reyes.example", [[a, inA], [b.biz, inB]]);
+      await t.run(async (ctx) => { for (const table of BUSINESS_TABLES) for (const r of await ctx.db.query(table as never).collect() as Array<{ _id: never; businessId?: Biz }>) if (!r.businessId) await ctx.db.patch(r._id, { businessId: a } as never); });
+      const me = t.withIdentity({ subject: subs[0] });
+      await me.mutation(api.switcher.go, { to: places[1] });
+      const rows = () => t.run(async (ctx) => {
+        const m = new Map<string, string>();
+        for (const table of BUSINESS_TABLES) for (const r of await ctx.db.query(table as never).collect() as Array<{ _id: string; businessId?: Biz }>) if (r.businessId === a) m.set(`${table}:${r._id}`, JSON.stringify(r));
+        return [...m];
+      }).then((m) => new Map(m));
+      const before = await rows();
+      const aIds = [...Object.entries(ids).filter(([k]) => !/Sub$/.test(k) && k !== "storageId").map(([, v]) => String(v))];
+      const table = argsFor(ids), leaks: string[] = [];
+      for (const f of publicFunctions()) {
+        if (/^(switcher|accountDeletion|yourData)\./.test(f.key)) continue; // the switcher lists their businesses; deleting has its own tests
+        let out: unknown;
+        try { out = await call(me, f.ref, table[f.key], ""); } catch { continue; }
+        const json = JSON.stringify(out ?? null), hit = aIds.find((id) => json.includes(id));
+        if (hit) leaks.push(`${inA} of A, on B as its ${inB}: ${f.key} returned A's ${hit}`);
+        if (f.key === "users.switchSide") await me.mutation(api.switcher.go, { to: places[1] });
+      }
+      expect(leaks).toEqual([]);
+      const after = await rows();
+      expect([...before.keys()].filter((k) => before.get(k) !== after.get(k)).map((k) => `${inA}/${inB} ${k}`)).toEqual([]);
+      expect([...after.keys()].filter((k) => !before.has(k)).map((k) => `${inA}/${inB} new ${k}`)).toEqual([]);
+    }
+  });
+
+  test("T3.3 a save or an action sent by a page of another business is refused, and changes nothing", async () => {
+    const { t } = await setup();
+    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
+    const { ids, subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"], [b.biz, "owner"]]);
+    const me = t.withIdentity({ subject: subs[0] });
+    await me.mutation(api.library.createProject, { name: "Fine", place: ids[0] });
+    await me.mutation(api.switcher.go, { to: ids[1] }); // in another tab
+    const count = () => t.run(async (ctx) => (await ctx.db.query("projects").collect()).length);
+    const n = await count();
+    await expect(me.mutation(api.library.createProject, { name: "Wrong place", place: ids[0] })).rejects.toThrow(MOVED);
+    await expect(me.mutation(api.library.createProject, { name: "Wrong place", place: "nope" })).rejects.toThrow(MOVED);
+    await expect(me.action(api.portalKeys.createKey, { place: ids[0] })).rejects.toThrow(MOVED);
+    expect(await count()).toBe(n);
+    expect(await t.run(async (ctx) => (await ctx.db.query("portalKeys").collect()).filter((k) => k.businessId === a.biz || k.businessId === b.biz).length)).toBe(0);
+    // From the page that's right, both go through, to the business it shows.
+    await me.action(api.portalKeys.createKey, { place: ids[1] });
+    expect(await t.run(async (ctx) => (await ctx.db.query("portalKeys").collect()).filter((k) => k.businessId === b.biz).length)).toBe(1);
+  });
+
+  test("T3.3 every public save and action takes the page's place; the few that don't are about the person, not a business", async () => {
+    const without: string[] = [];
+    for (const [path, load] of Object.entries(modules)) {
+      const file = path.replace("../convex/", "").replace(/\.ts$/, "");
+      if (file.includes("_generated") || file.includes(".test")) continue;
+      for (const [name, f] of Object.entries((await load()) as Record<string, { isPublic?: boolean; isMutation?: boolean; isAction?: boolean; exportArgs?: () => string }>)) {
+        if (!f?.isPublic || !(f.isMutation || f.isAction)) continue;
+        const args = JSON.parse(f.exportArgs!()) as { type: string; value?: Record<string, unknown> };
+        if (args.type !== "object" || !("place" in (args.value ?? {}))) without.push(`${file}.${name}`);
+      }
+    }
+    // The website leaves `place` off exactly these (src/lib/place.ts), so a new one has to be put there on purpose.
+    expect(without.filter((k) => !k.startsWith("auth.")).sort()).toEqual([...NO_PLACE].sort());
+  });
+
+  test("T3.5 an invite waits for a yes: nothing opens before it, only the person invited can answer, no is remembered until it's sent again", async () => {
+    const { t } = await setup();
+    const sentTo = stubMail();
+    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films"), c = await business(t, "Gamma Films");
+    const { ids, subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"]], 2);
+    const [me, phone] = subs.map((s) => t.withIdentity({ subject: s }));
+    const beta = t.withIdentity({ subject: b.bossSub }), gamma = t.withIdentity({ subject: c.bossSub });
+    await beta.mutation(api.team.invite, { email: "Robin@Reyes.example", role: "producer" });
+    await gamma.mutation(api.clients.invite, { email: "robin@reyes.example" });
+    const waiting = (await me.query(api.switcher.mine, {})).invites;
+    expect(waiting.map((i: { name: string; kind: string; role: string }) => [i.name, i.kind, i.role])).toEqual([["Beta Films", "team", "Producer"], ["Gamma Films", "client", "Client"]]);
+    expect((await me.query(api.switcher.mine, {})).places).toHaveLength(1);
+    await expect(me.mutation(api.switcher.go, { to: b.biz })).rejects.toThrow(/isn't on your login/);
+    // Someone else holding the id gets nowhere.
+    const sasha = t.withIdentity({ subject: (await person(t, "sasha@else.example", [[a.biz, "client"]])).subs[0] });
+    for (const f of [api.switcher.accept, api.switcher.decline]) await expect(sasha.mutation(f, { invite: waiting[0].id })).rejects.toThrow(/isn't open any more/);
+    // Yes: this device goes there; the phone stays where it was; it can't be answered twice.
+    expect(await me.mutation(api.switcher.accept, { invite: waiting[0].id })).toMatchObject({ kind: "team" });
+    expect(names(await me.query(api.library.overview, {}))).toEqual(["Beta Films project"]);
+    expect(names(await phone.query(api.library.overview, {}))).toEqual(["Alpha Films project"]);
+    await expect(me.mutation(api.switcher.accept, { invite: waiting[0].id })).rejects.toThrow(/isn't open any more/);
+    // No: gone here, seen as declined there, and back when it's sent again.
+    await me.mutation(api.switcher.decline, { invite: waiting[1].id });
+    expect((await me.query(api.switcher.mine, {})).invites).toEqual([]);
+    await expect(me.mutation(api.switcher.accept, { invite: waiting[1].id })).rejects.toThrow(/isn't open any more/);
+    await gamma.mutation(api.clients.invite, { email: "robin@reyes.example" });
+    expect((await me.query(api.switcher.mine, {})).invites).toHaveLength(1);
+    // An invite that ran out isn't offered.
+    await t.run((ctx) => ctx.db.patch(waiting[1].id as Id<"invites">, { expiresAt: Date.now() - 1 }));
+    expect((await me.query(api.switcher.mine, {})).invites).toEqual([]);
+    // Leaving: the place goes, the device lands in one they still have, and the only owner can't leave.
+    await t.run(async (ctx) => { for (const m of await ctx.db.query("memberships").collect()) if (m.businessId === a.biz && m.email.startsWith("boss@")) await ctx.db.patch(m._id, { revokedAt: 1 }); });
+    const here = (await me.query(api.switcher.mine, {})).places;
+    await expect(me.mutation(api.switcher.leave, { from: ids[0] })).rejects.toThrow(/only owner/);
+    await expect(sasha.mutation(api.switcher.leave, { from: here[1].id })).rejects.toThrow(/isn't on your login/);
+    await me.mutation(api.switcher.leave, { from: here[1].id });
+    expect(names(await me.query(api.library.overview, {}))).toEqual(["Alpha Films project"]);
+    await expect(me.mutation(api.switcher.go, { to: here[1].id })).rejects.toThrow(/isn't on your login/);
+    expect(sentTo).toBeDefined();
+  });
+
+  test("T3.5 a review link shared with a login that hasn't joined asks them to join, then opens; its business is told nothing", async () => {
+    const { t } = await setup();
+    stubMail();
+    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
+    const { subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"]]);
+    const me = t.withIdentity({ subject: subs[0] }), beta = t.withIdentity({ subject: b.bossSub });
+    const made = await beta.mutation(api.shares.create, { target: { kind: "project", projectId: b.project }, access: "view", who: "invited", emails: ["robin@reyes.example"], allVersions: true, downloads: false, emailNewVersions: false });
+    const token = made.token as string;
+    const gate = await me.query(api.shares.open, { token });
+    expect(gate).toMatchObject({ state: "join", from: "Beta Films" });
+    expect(JSON.stringify(gate)).not.toContain("Beta Films project"); // not what was shared, before they join
+    const list = (await beta.query(api.clients.listInvites, {})) as Array<{ email: string; acceptedAt: number | null; lastSignInAt: number | null }>;
+    expect(list.find((i) => i.email === "robin@reyes.example")).toMatchObject({ acceptedAt: null, lastSignInAt: null, name: null });
+    await me.mutation(api.switcher.accept, { invite: (gate as { invite: string }).invite });
+    expect(await me.query(api.shares.open, { token })).toMatchObject({ state: "ok", label: expect.any(String) });
+  });
+
+  test("T3.7 the other businesses show how much is new; each device keeps its own place; a removed place lets go", async () => {
+    const { t } = await setup();
+    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
+    const { user, ids, subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"], [b.biz, "client"]], 2);
+    const [laptop, phone] = subs.map((s) => t.withIdentity({ subject: s }));
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 3; i++) await ctx.db.insert("bellItems", { businessId: a.biz, userId: user, kind: "notes", title: "x", key: `k${i}`, at: i, ...(i ? {} : { readAt: 1 }) });
+      await ctx.db.insert("inboxItems", { businessId: b.biz, clientId: b.client, email: "robin@reyes.example", kind: "note", title: "Hello", text: "x", source: { module: "inbox", id: "n" }, key: "n", createdAt: 0 });
+    });
+    const fresh = async (who: typeof laptop) => Object.fromEntries((await who.query(api.switcher.mine, {})).places.map((p: { name: string; fresh: number }) => [p.name, p.fresh]));
+    expect(await fresh(laptop)).toEqual({ "Alpha Films": 0, "Beta Films": 1 }); // the one they're in has its own bell
+    await laptop.mutation(api.switcher.go, { to: ids[1] });
+    expect(await fresh(laptop)).toEqual({ "Alpha Films": 2, "Beta Films": 0 });
+    expect(await fresh(phone)).toEqual({ "Alpha Films": 0, "Beta Films": 1 });
+    // Beta takes them off: the laptop is back in Alpha, by itself.
+    await t.run((ctx) => ctx.db.patch(ids[1], { revokedAt: Date.now() }));
+    expect((await laptop.query(api.switcher.mine, {})).here).toBe(ids[0]);
+    expect(names(await laptop.query(api.library.overview, {}))).toEqual(["Alpha Films project"]);
+    // Nobody signed out has a switcher.
+    expect(await t.query(api.switcher.mine, {})).toBeNull();
+    await expect(t.mutation(api.switcher.go, { to: ids[0] })).rejects.toThrow(/Sign in first/);
+  });
+});

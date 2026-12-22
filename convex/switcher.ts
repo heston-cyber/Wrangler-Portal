@@ -122,10 +122,10 @@ async function mayLeave(ctx: Ctx, m: Place): Promise<boolean> {
 
 /** Leaves one of their businesses. What they did there stays the business's; coming back takes a new invite. */
 export const leave = rawMutation({
-  args: { place: v.string() },
-  handler: async (ctx, { place }) => {
+  args: { from: v.string() },
+  handler: async (ctx, { from }) => {
     const me = await needMe(ctx);
-    const m = (await placesOf(ctx, me.email)).find((x) => x._id === place);
+    const m = (await placesOf(ctx, me.email)).find((x) => x._id === from);
     if (!m) throw new ConvexError("That business isn't on your login any more.");
     if (!(await mayLeave(ctx, m))) throw new ConvexError("You're this business's only owner, so you can't leave it. You can delete it in Settings.");
     const now = Date.now(), here = <T extends { businessId?: Id<"businesses"> }>(rows: T[]) => rows.filter((r) => r.businessId === m.businessId);

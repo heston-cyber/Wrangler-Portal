@@ -154,7 +154,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "lists.addItem": { listId: ids.todoListId, text: "Gaff" }, "lists.updateItem": { listId: ids.todoListId, itemId: "i1", flagged: true }, "lists.completeItem": { listId: ids.todoListId, itemId: "i1", done: true },
     "lists.reorderItems": { listId: ids.todoListId, itemIds: ["i1"] }, "lists.removeItem": { listId: ids.todoListId, itemId: "nope" }, "lists.autoCategorize": { listId: ids.todoListId },
     "fileRequests.forProject": { projectId: "nope" }, "fileRequests.create": { projectId: ids.projectId, title: "X", due: "2030-01-02", remind: false }, "fileRequests.setStatus": { requestId: ids.fileRequestId, status: "closed" },
-    "switcher.mine": {}, "switcher.go": { to: "nope" }, "switcher.accept": { invite: "nope" }, "switcher.decline": { invite: "nope" }, "switcher.leave": { place: "nope" },
+    "switcher.mine": {}, "switcher.go": { to: "nope" }, "switcher.accept": { invite: "nope" }, "switcher.decline": { invite: "nope" }, "switcher.leave": { from: "nope" },
     "users.switchSide": { side: "vendor" }, "users.setTools": { tools: {} }, "briefs.settings": {}, "briefs.saveSettings": { questionnaire: { steps: [] } }, "briefs.resetSettings": {}, "briefs.forProject": { projectId: "nope" }, "briefs.send": { projectId: ids.projectId }, "briefs.create": {}, "briefs.sendDraft": { briefId: "nope" }, "fileRequests.sendDraft": { requestId: "nope" },
     "briefs.remind": { briefId: ids.briefId }, "briefs.forEstimate": { briefId: "nope" }, "briefs.forClientProject": { projectId: "nope" }, "briefs.page": { briefId: "nope" },
     "briefs.save": { briefId: ids.briefId, changes: {}, step: 0 }, "briefs.submit": { briefId: ids.briefId, changes: {} },
