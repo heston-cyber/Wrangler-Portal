@@ -215,6 +215,8 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     // Call-sheet passes in their businesses are locked (a deleted login would otherwise let an old link sign in as a guest).
     for (const r of await ctx.db.query("guestPasses").withIndex("by_email", (q) => q.eq("email", e)).collect())
       if (inScope(r.businessId) && r._creationTime <= x.until && !r.lockedAt) await ctx.db.patch(r._id, { lockedAt: now, codeHash: undefined, codeExpiresAt: undefined });
+    // Their place on the Mac download list (the platform's own).
+    for (const r of await ctx.db.query("macDownloadPeople").withIndex("by_email", (q) => q.eq("email", e)).collect()) if (r._creationTime <= x.until) await ctx.db.delete(r._id);
     // A platform invite to start a business, not yet used.
     for (const r of await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", e)).collect())
       if (!r.acceptedAt && !r.revokedAt && r._creationTime <= x.until) await ctx.db.patch(r._id, { revokedAt: now });

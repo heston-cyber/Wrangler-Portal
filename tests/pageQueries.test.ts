@@ -179,6 +179,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
+  "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications
   "bell.unread": { pages: ["owner"], args: () => ({}) },

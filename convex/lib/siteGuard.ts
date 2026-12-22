@@ -35,7 +35,7 @@ const JOB_NAMES: Record<string, string> = {
 /** Tables whose new rows reach someone: their Inbox, an invite, a link with access. */
 const REACHING_TABLES: Record<string, string> = {
   inboxItems: "Inbox post", shareMembers: "Review access", shares: "Review link", invites: "Portal invite", teamInvites: "Team invite",
-  businessInvites: "Business invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
+  businessInvites: "Business invite", macDownloadPeople: "Mac download invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
   briefingRecipients: "Briefing sent", guestPasses: "Call sheet guest login", messages: "Message", deliveryLinks: "Delivery link",
 };
 

@@ -269,6 +269,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
     "platform.resend": { inviteId: "nope" }, "platform.revoke": { inviteId: "nope" }, "platform.otherInvites": { email: "sam@northline.example" }, // Q4 (Nov 18): admin only
+    // WP for Mac's download (Dec 22): the person's own answer, and the list, which is the platform admin's only (macDownload.test.ts)
+    "macDownload.state": {}, "macDownload.invited": { token: "0".repeat(64) }, "macDownload.newest": {}, "macDownload.start": {}, "macDownload.emailMe": {},
+    "macDownload.people": {}, "macDownload.lookup": { email: "sam@northline.example" }, "macDownload.setMode": { mode: "accounts" }, "macDownload.resend": { id: "nope" }, "macDownload.remove": { id: "nope" },
+    "macDownload.invite": { email: "sam@northline.example", business: "Northline Creative" },
     "siteWatch.report": {}, "siteWatch.run": { id: "nope" }, "siteWatch.summary": {}, "siteWatch.markDone": { id: "nope" },
     "siteWatch.finding": { id: "nope" }, "siteWatch.setPaused": { paused: true }, // Phase 5c screens (Nov 4)
     "testimonials.list": {}, "testimonials.markRead": { testimonialId: ids.testimonialId }, "testimonials.saveAgain": { testimonialId: ids.testimonialId },
