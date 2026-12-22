@@ -122,6 +122,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   gear: { action: "keep", why: "a piece of gear's name" },
   workNotes: { action: "rename", why: "WP Notes: their private notes are deleted with their files; the team's notes they wrote stay, with their name replaced" },
   workNoteBodies: { action: "rename", why: "the words of the same notes: deleted with a private one; a team one loses the login id" },
+  posts: { action: "keep", why: "Marketing posts: the business's own record of who made, approved and posted each one (names only, no login or email), like a board's Activity" },
+  postBodies: { action: "keep", why: "the words and Activity of the same posts (names only)" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
