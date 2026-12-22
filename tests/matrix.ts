@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 export const modules = import.meta.glob("../convex/**/*.ts");
 
-export type Ids = { portalKeyId: Id<"portalKeys">; pendingId: Id<"pendingActions">; requestId: Id<"wsRequests">; buildId: Id<"wsBuilds">; templateId: Id<"wsTemplates">; clauseId: Id<"wsClauses">; styleId: Id<"wsStyles">; docId: Id<"wsDocuments">; wsVersionId: Id<"wsVersions">; projectId: Id<"projects">; videoId: Id<"videos">; shareId: Id<"shares">; replyId: Id<"replies">; versionId: Id<"versions">; noteId: Id<"notes">; fileId: Id<"dropFiles">; inviteId: Id<"invites">; keyId: Id<"connectorKeys">; storageId: Id<"_storage">; clientRecId: Id<"clients">; personId: Id<"clientPeople">; inboxItemId: Id<"inboxItems">; inboxNoteId: Id<"inboxNotes">; deliveryFileId: Id<"deliveryFiles">; invoiceId: Id<"invoices">; planId: Id<"plans">; productId: Id<"products">; subscriptionId: Id<"subscriptions">; dealId: Id<"deals">; followUpId: Id<"followUps">; estimateId: Id<"estimates">; entryId: Id<"ledgerEntries">; quoteId: Id<"quotes">; proposalId: Id<"proposals">; offerPersonId: Id<"offerRecipients">; vendorId: Id<"vendors">; bookingId: Id<"vendorBookings">; briefingId: Id<"briefings">; businessId: Id<"businesses">; vendorInvoiceId: Id<"vendorInvoices">; shootId: Id<"shoots">; fileRequestId: Id<"fileRequests">; fileUploadId: Id<"fileUploads">; briefId: Id<"briefs">; testimonialId: Id<"testimonials">; callSheetId: Id<"callSheets">; calendarEventId: Id<"calendarEvents">; gearId: Id<"gear">; callId: Id<"calls">; callToken: string; threadId: Id<"msgThreads">; guestToken: string; guestInvitedSub: string; teamInviteId: Id<"teamInvites">; teamMemberId: Id<"memberships">; bellItemId: Id<"bellItems">; dataExportId: Id<"dataExports">; deletionId: Id<"businessDeletions">; shotListId: Id<"shotLists">; shotSetupId: Id<"shotSetups">; shotId: Id<"shots">; producerSub: string; editorSub: string; bookkeeperSub: string };
+export type Ids = { portalKeyId: Id<"portalKeys">; pendingId: Id<"pendingActions">; requestId: Id<"wsRequests">; buildId: Id<"wsBuilds">; templateId: Id<"wsTemplates">; clauseId: Id<"wsClauses">; styleId: Id<"wsStyles">; docId: Id<"wsDocuments">; wsVersionId: Id<"wsVersions">; projectId: Id<"projects">; videoId: Id<"videos">; shareId: Id<"shares">; replyId: Id<"replies">; versionId: Id<"versions">; noteId: Id<"notes">; fileId: Id<"dropFiles">; inviteId: Id<"invites">; keyId: Id<"connectorKeys">; storageId: Id<"_storage">; clientRecId: Id<"clients">; personId: Id<"clientPeople">; inboxItemId: Id<"inboxItems">; inboxNoteId: Id<"inboxNotes">; deliveryFileId: Id<"deliveryFiles">; invoiceId: Id<"invoices">; planId: Id<"plans">; productId: Id<"products">; subscriptionId: Id<"subscriptions">; dealId: Id<"deals">; followUpId: Id<"followUps">; estimateId: Id<"estimates">; entryId: Id<"ledgerEntries">; quoteId: Id<"quotes">; proposalId: Id<"proposals">; offerPersonId: Id<"offerRecipients">; vendorId: Id<"vendors">; bookingId: Id<"vendorBookings">; briefingId: Id<"briefings">; businessId: Id<"businesses">; vendorInvoiceId: Id<"vendorInvoices">; shootId: Id<"shoots">; fileRequestId: Id<"fileRequests">; fileUploadId: Id<"fileUploads">; briefId: Id<"briefs">; testimonialId: Id<"testimonials">; callSheetId: Id<"callSheets">; calendarEventId: Id<"calendarEvents">; gearId: Id<"gear">; callId: Id<"calls">; callToken: string; threadId: Id<"msgThreads">; guestToken: string; guestInvitedSub: string; teamInviteId: Id<"teamInvites">; teamMemberId: Id<"memberships">; bellItemId: Id<"bellItems">; dataExportId: Id<"dataExports">; deletionId: Id<"businessDeletions">; shotListId: Id<"shotLists">; shotSetupId: Id<"shotSetups">; shotId: Id<"shots">; channelId: Id<"channels">; vendorMemberId: Id<"memberships">; producerSub: string; editorSub: string; bookkeeperSub: string };
 
 // Minimal valid arguments for each function, so the access check (not argument validation) is what refuses.
 export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
@@ -208,6 +208,16 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "delivery.downloaded": { assetId: ids.deliveryAssetId }, "downloads.forVideo": { videoId: ids.videoId }, "downloads.forProject": { projectId: ids.projectId },
     "delivery.assetUrl": { assetId: ids.deliveryAssetId }, "delivery.forClient": {}, "delivery.clientAnswer": { deliveryId: ids.deliveryId, keep: false }, "delivery.makeLink": { deliveryId: ids.deliveryId, downloads: true },
     "delivery.setLink": { linkId: ids.deliveryLinkId, on: true }, "delivery.shared": { token: "nope-nope-nope-nope" },
+    // C-095 to C-099 (Dec 22): moving files, the page's look, the business's own links, comments through them, uploads and pictures
+    "delivery.cuts": { videoIds: [ids.videoId] },
+    "delivery.addClient": { clientId: ids.clientRecId }, "delivery.dropClient": { clientId: ids.clientRecId }, "delivery.addProject": { name: "X", clientId: ids.clientRecId },
+    "delivery.moveAssets": { assetIds: [ids.deliveryAssetId], to: ids.deliveryItemId }, "delivery.setLook": { deliveryId: ids.deliveryId, title: "Launch" },
+    "deliveryLinks.list": { deliveryId: ids.deliveryId }, "deliveryLinks.create": { deliveryId: ids.deliveryId }, "deliveryLinks.update": { linkId: ids.deliveryPageLinkId, downloads: false }, "deliveryLinks.remove": { linkId: ids.deliveryPageLinkId },
+    "deliveryLinks.allComments": { deliveryId: ids.deliveryId }, "deliveryLinks.reply": { linkId: ids.deliveryPageLinkId, assetId: ids.deliveryAssetId, text: "Thanks" }, "deliveryLinks.removeComment": { commentId: ids.deliveryCommentId },
+    "deliveryLinks.unlock": { token: "nope-nope-nope-nope", passcode: "x" }, "deliveryLinks.opened": { token: "nope-nope-nope-nope" }, "deliveryLinks.comments": { token: "nope-nope-nope-nope", assetId: ids.deliveryAssetId },
+    "deliveryLinks.comment": { token: "nope-nope-nope-nope", assetId: ids.deliveryAssetId, name: "N", text: "x" },
+    "deliveryMedia.start": { itemId: ids.deliveryItemId, name: "a.jpg", size: 10 }, "deliveryMedia.finishDirect": { uploadId: ids.deliveryUploadId }, "deliveryMedia.finishPortal": { uploadId: ids.deliveryUploadId, storageId: ids.storageId },
+    "deliveryMedia.pictureUrl": { deliveryId: ids.deliveryId }, "deliveryMedia.setPicture": { deliveryId: ids.deliveryId, storageId: ids.storageId, as: "cover" },
     // 5m Work
     "work.mine": {}, "work.all": {}, "work.forProject": { projectId: ids.projectId }, "work.get": { taskId: ids.taskId }, "work.people": { taskId: ids.taskId },
     "work.create": { title: "T" }, "work.update": { taskId: ids.taskId, title: "Call the venue" }, "work.done": { taskId: ids.taskId, done: false }, "work.place": { taskId: ids.taskId, status: "doing" },
@@ -225,6 +235,24 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "workNotes.create": { title: "N" }, "workNotes.save": { noteId: ids.workNoteId, rev: 1, title: "Lighting", body: "{\"type\":\"doc\",\"content\":[]}" }, "workNotes.update": { noteId: ids.workNoteId, pinned: true },
     "workNotes.makeTask": { noteId: ids.workNoteId, text: "Rent a dome" }, "workNotes.attachUrl": { noteId: ids.workNoteId }, "workNotes.attach": { noteId: ids.workNoteId, storageId: ids.storageId, name: "x.txt", inline: false },
     "workNotes.detach": { noteId: ids.workNoteId, fileId: "nope" }, "workNotes.remove": { noteId: "nope" },
+    // Marketing › Planner (MK2, Dec 22)
+    "posts.list": {}, "posts.get": { postId: ids.postId }, "posts.create": { title: "P" }, "posts.saveWords": { postId: ids.postId, rev: 1, caption: "Words" }, "posts.update": { postId: ids.postId, title: "Launch" },
+    "posts.setStatus": { postId: ids.postId, status: "drafting" }, "posts.markPosted": { postId: ids.postId, places: [] }, "posts.unmarkPosted": { postId: ids.postId }, "posts.duplicate": { postId: ids.postId }, "posts.remove": { postId: "nope" },
+    "posts.setApproval": { skip: false }, "posts.addMedia": { postId: ids.postId, items: [] }, "posts.attachUrl": { postId: ids.postId }, "posts.attach": { postId: ids.postId, storageId: ids.storageId, as: { kind: "media", name: "x.jpg" } },
+    "posts.setCover": { postId: ids.postId, cover: null }, "posts.arrangeMedia": { postId: ids.postId, ids: ["m1"] }, "posts.useNewest": { postId: ids.postId, mediaId: "m1" }, "posts.sources": {}, "posts.reviewVideos": { projectId: ids.projectId },
+    "posts.range": { from: "2026-12-01", to: "2026-12-31" }, "posts.schedule": { postId: ids.postId, day: "2099-01-05", time: "09:00" }, "posts.dropboxThumbs": { projectId: ids.projectId, paths: [] }, "posts.fileUrl": { postId: ids.postId, mediaId: "m1" },
+    // Marketing: connected accounts and posting (MK4, Dec 22)
+    "social.accounts": {}, "social.saveKeys": { platform: "instagram", appId: "123456789012345", secret: "0123456789abcdef0123456789abcdef" }, "social.authUrl": { platform: "youtube" }, "social.finish": { platform: "youtube", code: "c", state: "s" }, "social.disconnect": { platform: "youtube", keys: true },
+    "publish.tryAgain": { postId: ids.postId, platform: "instagram" }, "publish.notThere": { postId: ids.postId, platform: "instagram" }, "publish.remindLater": { postId: ids.postId }, "publish.saveLink": { postId: ids.postId, mediaId: "m1" },
+    // Budget (D241, Dec 22): a line on the project, its account, a rule, an import and a drive.
+    "budget.setup": {}, "budget.projectChoices": {}, "budget.overview": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.transactions": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.entry": { id: ids.moneyEntryId, tz: "America/Chicago" },
+    "budget.budgets": { month: "2026-03", tz: "America/Chicago" }, "budget.save": { id: ids.moneyEntryId, day: "2026-06-10", cents: -5999, payee: "Adobe" }, "budget.sort": { items: [{ id: ids.moneyEntryId, category: "software" }] }, "budget.remove": { id: "nope" },
+    "budget.pair": { id: ids.moneyEntryId, keys: ["inv:nope:x"], tz: "America/Chicago" }, "budget.unpair": { id: ids.moneyEntryId }, "budget.notSame": { id: ids.moneyEntryId, what: "payments", tz: "America/Chicago" }, "budget.merge": { id: ids.moneyEntryId }, "budget.attachUrl": { id: ids.moneyEntryId }, "budget.attach": { id: ids.moneyEntryId, storageId: ids.storageId, name: "r.pdf" }, "budget.detach": { id: ids.moneyEntryId, fileId: "nope" },
+    "budget.saveAccount": { id: ids.moneyAccountId, name: "Checking", kind: "checking" }, "budget.saveCategory": { key: "software", name: "Software" }, "budget.saveSettings": { setAsidePct: 25 }, "budget.saveBudget": { category: "software", month: "2026-06", cents: 10000 },
+    "budgetImport.preview": { accountId: ids.moneyAccountId, rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }] }, "budgetImport.bringIn": { accountId: ids.moneyAccountId, fileName: "june.csv", rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }], tz: "America/Chicago" },
+    "budgetImport.imports": {}, "budgetImport.undo": { id: "nope" }, "budgetImport.rules": {}, "budgetImport.saveRule": { id: ids.moneyRuleId, match: "adobe", category: "software", tz: "America/Chicago" }, "budgetImport.removeRule": { id: "nope" },
+    "budgetTax.taxes": { year: 2026, tz: "America/Chicago" }, "budgetTax.saveTrip": { id: ids.moneyTripId, day: "2026-06-12", miles: 12, purpose: "Scout" }, "budgetTax.removeTrip": { id: "nope" }, "budgetTax.forAccountant": { year: 2026, tz: "America/Chicago" }, "budgetTax.logExport": { year: 2026 },
+    "budgetTax.recurring": { tz: "America/Chicago" }, "budgetTax.setBill": { key: "nobody", bill: true },
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
     "meetings.forEvent": { eventId: ids.calendarEventId }, "meetings.startFrom": { eventId: ids.calendarEventId }, "meetings.addEvent": { meetingId: ids.meetingId, calendar: { invite: false } },
@@ -275,6 +303,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
     "platform.resend": { inviteId: "nope" }, "platform.revoke": { inviteId: "nope" }, "platform.otherInvites": { email: "sam@northline.example" }, // Q4 (Nov 18): admin only
+    // WP for Mac's download (Dec 22): the person's own answer, and the list, which is the platform admin's only (macDownload.test.ts)
+    "macDownload.state": {}, "macDownload.invited": { token: "0".repeat(64) }, "macDownload.newest": {}, "macDownload.start": {}, "macDownload.emailMe": {},
+    "macDownload.people": {}, "macDownload.lookup": { email: "sam@northline.example" }, "macDownload.setMode": { mode: "accounts" }, "macDownload.resend": { id: "nope" }, "macDownload.remove": { id: "nope" },
+    "macDownload.invite": { email: "sam@northline.example", business: "Northline Creative" },
     "siteWatch.report": {}, "siteWatch.run": { id: "nope" }, "siteWatch.summary": {}, "siteWatch.markDone": { id: "nope" },
     "siteWatch.finding": { id: "nope" }, "siteWatch.setPaused": { paused: true }, // Phase 5c screens (Nov 4)
     "testimonials.list": {}, "testimonials.markRead": { testimonialId: ids.testimonialId }, "testimonials.saveAgain": { testimonialId: ids.testimonialId },
@@ -331,6 +363,11 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "security.state": {}, "security.changePassword": { current: "x", next: "yyyyyyyyyyyy" }, "security.signInLocked": { email: "x@example.com" },
     "security.startEmailChange": { newEmail: "brand.new@example.com", current: "x" }, "security.confirmEmailChange": { code: "000000" }, "security.cancelEmailChange": {},
     "security.seenDevice": { deviceKey: "matrixdevicekey0000000", label: "Test" }, "security.signOutDevice": { sessionId: ids.ownerSub.split("|")[1] },
+    // Channels (Dec 22): the team channel of the setup, its message, and the vendor who was added to it.
+    "channels.list": { businessId: ids.businessId }, "channels.unread": {}, "channels.get": { channelId: ids.channelId }, "channels.info": { channelId: ids.channelId }, "channels.files": { channelId: ids.channelId }, "channels.people": {},
+    "channels.openProject": { projectId: ids.projectId }, "channels.openDirect": { person: ids.teamMemberId }, "channels.createTeam": { name: "Edit room", people: [ids.vendorMemberId] },
+    "channels.update": { channelId: ids.channelId, name: "Changed" }, "channels.addPeople": { channelId: ids.channelId, people: [ids.vendorMemberId] }, "channels.removePerson": { channelId: ids.channelId, person: ids.vendorMemberId }, "channels.leave": { channelId: ids.channelId },
+    "channels.read": { channelId: ids.channelId }, "channels.setAlerts": { channelId: ids.channelId, alerts: "none" }, "channels.uploadUrl": { channelId: ids.channelId }, "channels.post": { channelId: ids.channelId, text: "Hello", mentions: [ids.vendorMemberId] },
         "team.resetRoles": {}, "team.projectPeople": { projectId: ids.projectId }, "team.assign": { projectId: ids.projectId, userIds: [] }, "team.joinPage": { token: "nope" },
   };
 }
@@ -426,6 +463,10 @@ export async function setup() {
     const deliveryItemId = await ctx.db.insert("deliveryItems", { deliveryId, kind: "videos", title: "Video", order: 0, published: false, createdAt: 0 });
     const deliveryAssetId = await ctx.db.insert("deliveryAssets", { deliveryId, itemId: deliveryItemId, name: "Final.mp4", source: "dropbox", dropboxPath: "/x/final.mp4", order: 1, published: false, createdAt: 0 });
     const deliveryLinkId = await ctx.db.insert("deliveryLinks", { deliveryId, token: "matrixdeliverylink012345", downloads: true, on: true, by: "client@example.com", createdAt: 0 });
+    // C-097 (Dec 22): the business's own link with a comment, and an upload on its way.
+    const deliveryPageLinkId = await ctx.db.insert("deliveryLinks", { deliveryId, token: "matrixdeliverypage012345", downloads: true, comments: true, on: true, by: "business", createdAt: 0 });
+    const deliveryCommentId = await ctx.db.insert("deliveryComments", { deliveryId, linkId: deliveryPageLinkId, assetId: deliveryAssetId, side: "guest", name: "Pat", text: "Nice", at: 0 });
+    const deliveryUploadId = await ctx.db.insert("deliveryUploads", { deliveryId, itemId: deliveryItemId, name: "b.jpg", size: 1, path: "", mode: "portal", offset: 0, status: "uploading", expiresAt: Date.now() + 86_400_000, createdAt: 0 });
     const taskId = await ctx.db.insert("tasks", { title: "Call the venue", status: "todo", priority: "normal", projectId, audience: "team", order: 1, createdAt: 0, updatedAt: 0 });
     const taskCommentId = await ctx.db.insert("taskComments", { taskId, by: { email: "crew@studio.example" }, text: "Booked.", createdAt: 0 });
     const todoListId = await ctx.db.insert("todoLists", { name: "Packing", items: [{ id: "i1", text: "Tape", done: false }], projectId, createdAt: 0, updatedAt: 0 });
@@ -433,9 +474,23 @@ export async function setup() {
     // WP Notes (M1): a team note on the project, by the owner.
     const workNoteId = await ctx.db.insert("workNotes", { authorId: owner, authorName: "Heston", title: "Lighting", snippet: "Lighting plan", private: false, projectId, clientId: clientRecId, rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("workNoteBodies", { noteId: workNoteId, authorId: owner, private: false, body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", text: "Lighting plan" });
+    // Budget (D241): one of each of its records.
+    const moneyAccountId = await ctx.db.insert("moneyAccounts", { name: "Checking", kind: "checking", last4: "4321", createdAt: 0 });
+    const moneyImportId = await ctx.db.insert("moneyImports", { accountId: moneyAccountId, fileName: "may.csv", from: "2026-05-01", to: "2026-05-31", added: 1, filled: 0, skipped: 0, createdBy: "Heston", createdAt: 0 });
+    const moneyEntryId = await ctx.db.insert("moneyEntries", { accountId: moneyAccountId, day: "2026-06-10", cents: -5999, payee: "Adobe", category: "software", projectId, tagged: "yes", source: "hand", createdBy: "Heston", createdAt: 0, updatedAt: 0 });
+    const moneyRuleId = await ctx.db.insert("moneyRules", { match: "adobe", category: "software", createdAt: 0 });
+    const moneyTripId = await ctx.db.insert("moneyTrips", { day: "2026-06-12", miles10: 120, purpose: "Scout", projectId, createdBy: "Heston", createdAt: 0 });
+    await ctx.db.insert("moneyCategories", { key: "meals", name: "Meals" });
+    await ctx.db.insert("moneyBudgets", { category: "meals", from: "2026-01", cents: 20000 });
+    await ctx.db.insert("moneySettings", { setAsidePct: 25 });
     // WP Meetings (M2): a team meeting on the project, by the owner.
     const meetingId = await ctx.db.insert("meetings", { authorId: owner, authorName: "Heston", title: "Kickoff", snippet: "Kickoff plan", private: false, date: "2030-01-02", endDate: "2030-01-02", start: "09:00", end: "10:00", people: [{ name: "Gail", email: "g@x.example" }], projectId, clientId: clientRecId, rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("meetingBodies", { meetingId, authorId: owner, private: false, body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", text: "Kickoff plan" });
+    // Marketing (MK2): a post for the client, with a cut from Review.
+    const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", day: "2026-12-10", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
+    await ctx.db.insert("postBodies", { postId, caption: "Launch day", log: [] });
+    await ctx.db.insert("socialAccounts", { platform: "youtube", appId: "matrix.apps.googleusercontent.com", appSecret: "v1.sealed.box", keysAt: 1, accountId: "UCmatrix", accountName: "Launch channel", accessToken: "v1.sealed.access", refreshToken: "v1.sealed.refresh", accessExpiresAt: 4_000_000_000_000, connectedAt: 1, connectedBy: "Heston" });
+    await ctx.db.insert("postSends", { postId, platform: "youtube", format: "video", step: "upload", run: 0, nextAt: 4_000_000_000_000, tries: 0, startedAt: 1, accountId: "UCmatrix" });
     // Phase 5d step 1: booking calls: the settings and one booked call (its private link's token).
     await ctx.db.insert("callSettings", { lengthMin: 30, bufferMin: 10, aheadDays: 30, noticeHours: 4, hours: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ on: d < 5, start: "09:00", end: "17:00" })), updatedAt: 0 });
     const callToken = "matrixcalltoken0123456789";
@@ -455,7 +510,7 @@ export async function setup() {
     // fourth caller. It proves a vendor is refused everything outside the vendor side; vendor-against-vendor checks are in
     // vendorPortal.test.ts.
     const vendorUser = await ctx.db.insert("users", { email: "vee@x.example", name: "Vee", role: "vendor" });
-    await ctx.db.insert("memberships", { businessId, email: "vee@x.example", userId: vendorUser, role: "vendor", createdAt: 0 });
+    const vendorMemberId = await ctx.db.insert("memberships", { businessId, email: "vee@x.example", userId: vendorUser, role: "vendor", createdAt: 0 });
     await ctx.db.insert("vendors", { businessId, name: "Vee", email: "vee@x.example", roles: [], rates: [], createdAt: 0, updatedAt: 0 });
     // Phase 5b step 3: a call sheet for the shoot, sent to the invited client (who isn't on the project's shares, so the
     // client reader still answers null for them: the matrix proves nobody else gets it; callSheets.test.ts proves who does).
@@ -497,11 +552,17 @@ export async function setup() {
     const producer = await teamUser("team-producer@x.example", "producer");
     const editor = await teamUser("team-editor@x.example", "editor");
     const bookkeeper = await teamUser("team-bookkeeper@x.example", "bookkeeper");
+    // Channels (Dec 22): a team channel the producer made, with the vendor in it and one message; and the project's channel.
+    const channelId = await ctx.db.insert("channels", { businessId: teamBiz, kind: "team", name: "Gear", makerId: producer.m, seq: 1, lastAt: 1, lastText: "Batteries", lastName: "producer", createdAt: 0 });
+    for (const memberId of [producer.m, vendorMemberId]) await ctx.db.insert("channelMembers", { businessId: teamBiz, channelId, memberId, fromSeq: 0, addedAt: 0 });
+    await ctx.db.insert("channelMessages", { businessId: teamBiz, channelId, seq: 1, memberId: producer.m, role: "team", name: "producer", text: "Batteries", files: [], shared: false, createdAt: 1 });
+    await ctx.db.insert("channelReads", { businessId: teamBiz, channelId, memberId: producer.m, readSeq: 1, readAt: 1 });
+    await ctx.db.insert("channels", { businessId: teamBiz, kind: "project", projectId, seq: 0, lastAt: 0, lastText: "", createdAt: 0 });
     const bellItemId = await ctx.db.insert("bellItems", { businessId: teamBiz, userId: owner, kind: "notes", title: "Matrix", key: "matrix", at: 0 });
     // Phase 5e step 6: an export ready to download, and a finished deletion whose safety-net export the admins keep
     const dataExportId = await ctx.db.insert("dataExports", { businessId: teamBiz, status: "ready", requestedAt: 0, requestedBy: owner, fileId: storageId, bytes: 1, readyAt: 0, expiresAt: Date.now() + 86_400_000 });
     const deletionId = await ctx.db.insert("businessDeletions", { businessId: teamBiz, name: "Gone Films", ownerEmail: "gone@x.example", requestedBy: "Gone", requestedAt: 0, deleteAt: 0, status: "done", finalExportId: storageId, finalBytes: 1, purgeAt: Date.now() + 86_400_000 });
-    return { workNoteId, meetingId, shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
+    return { channelId, vendorMemberId, moneyAccountId, moneyImportId, moneyEntryId, moneyRuleId, moneyTripId, workNoteId, meetingId, shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, deliveryPageLinkId, deliveryCommentId, deliveryUploadId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client), postId };
   });
   return { t, ids };
 }

@@ -1,6 +1,7 @@
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
 import { homesQuery, meetingsMutation, meetingsQuery, notesMutation, notesQuery } from "./notesFixtures";
+import { postsAction, postsMutation, postsQuery, socialAction, socialQuery } from "./postsFixtures";
 import { mediaUrl } from "../src/config";
 import { builderMutation, builderQuery } from "./builderFixtures";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -272,6 +273,8 @@ export const store = {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
+    if (name.startsWith("posts:")) return postsQuery(name, args);
+    if (name.startsWith("social:")) return socialQuery(name);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
       case "users:me": return new URLSearchParams(location.search).has("asclient")
@@ -318,7 +321,7 @@ export const store = {
       case "lists:mine": return { smart: { today: 1, scheduled: 1, all: 3, flagged: 1, urgent: 0, completed: 1 }, lists: [], archived: [] };
       case "lists:smart": return args?.kind === "flagged" || args?.kind === "today" ? [{ id: "i1", text: "Charge batteries", done: false, due: new Date().toISOString().slice(0, 10), flagged: true, listId: "l1", listName: "Shoot day packing", listColor: 0 }] : [];
       case "business:brand": return [{ businessId: "b1", name: "Wrangler Productions", accent: null, background: null, logoUrl: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#111"/><text x="20" y="27" font-size="18" font-family="Arial" font-weight="700" fill="#e10600" text-anchor="middle">WP</text></svg>') }];
-      case "home:needs": return [{ kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
+      case "home:needs": return [{ kind: "post", at: Date.now() - 7200e3, postId: "po10", title: "Behind the lens, day two", what: "failed", on: "Instagram" }, { kind: "post", at: Date.now() - 3600e3, postId: "po11", title: "Harbor Coffee, 15 seconds", what: "remind", on: "TikTok" }, { kind: "social", at: Date.now() - 3600e3, platform: "instagram", name: "Instagram", text: "Instagram ended the sign-in." }, { kind: "notes", at: Date.now() - 3600e3, who: "Dana Lee", count: 3, videoId: "v1", video: "Spring Promo", version: 2 }, { kind: "draft", at: Date.now() - 7200e3, noteId: "n1", title: "Shoot recap", client: "Grace Church" }];
       case "prefs:mine": return { ...prefs };
       case "register:sheetKey": return sheet;
       case "register:nextName": { const v = videos.find((x) => x._id === args.videoId); return v?.number ? { number: pad5(v.number), shortTitle: v.shortTitle, fileName: nextName(v) } : null; }
@@ -377,6 +380,7 @@ export const store = {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
     if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
+    if (name.startsWith("posts:") || name.startsWith("publish:")) { const out = postsMutation(name, args); bump(); return out; }
     if (name === "notes:create" && args.share) {
       const sh = demoShare(args.share.token)!;
       const id = "n" + Date.now();
@@ -467,6 +471,8 @@ export const store = {
     bump();
   },
   async action(name: string, args: any): Promise<any> {
+    if (name.startsWith("social:") || name === "publish:saveLink") { const out = await socialAction(name, args); bump(); return out; }
+    { const out = postsAction(name); if (out !== undefined) return out; }
     if (name === "stills:upload") return `data:${args.contentType};base64,${args.dataBase64}`;
     if (name === "uploads:startUpload") throw new Error("Uploads are off in this demo.");
     if (name === "dropbox:authUrl") throw new Error("Connecting Dropbox is off in this demo.");

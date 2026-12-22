@@ -97,21 +97,28 @@ export const otherInvites = rawQuery({
  *  switcher). Only the platform admin's own can't. */
 const adminOnly = (email: string) => isPlatformAdmin(email);
 
+/** Makes (or renews) the invite row, with the checks. Sends nothing: Invite a business sends email 38, and a Mac
+ *  download invite for someone new to WP (macDownload.ts, Dec 22) sends its own. The caller checks it's the platform admin. */
+export async function openBusinessInvite(ctx: MutationCtx, a: { business: string; email: string; note?: string }): Promise<{ inviteId: Id<"businessInvites">; now: number }> {
+  const business = clean(a.business, 80), email = a.email.trim().toLowerCase(), note = a.note ? clean(a.note, 600) : "";
+  if (business.length < 2) throw new ConvexError("Type the business's name.");
+  if (!EMAIL.test(email) || email.length > 254) throw new ConvexError("Type the owner's email.");
+  if (adminOnly(email)) throw new ConvexError("That's the platform admin's own email. Use another address for the business's owner.");
+  await bump(ctx, "businessInvite", "platform"); // at most 200 an hour
+  const now = Date.now();
+  const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt);
+  let inviteId: Id<"businessInvites">;
+  if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined }); }
+  else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
+  return { inviteId, now };
+}
+
 /** Invite a business (854:10912): Business name, Owner's email, a note. Nothing is sent until this is pressed. */
 export const invite = mutation({
   args: { business: v.string(), email: v.string(), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
     await platformAdmin(ctx);
-    const business = clean(a.business, 80), email = a.email.trim().toLowerCase(), note = a.note ? clean(a.note, 600) : "";
-    if (business.length < 2) throw new ConvexError("Type the business's name.");
-    if (!EMAIL.test(email) || email.length > 254) throw new ConvexError("Type the owner's email.");
-    if (adminOnly(email)) throw new ConvexError("That's the platform admin's own email. Use another address for the business's owner.");
-    await bump(ctx, "businessInvite", "platform"); // at most 200 an hour
-    const now = Date.now();
-    const open = (await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()).find((i) => !i.acceptedAt && !i.revokedAt);
-    let inviteId: Id<"businessInvites">;
-    if (open) { inviteId = open._id; await ctx.db.patch(open._id, { business, ...(note ? { note } : { note: undefined }), sentAt: now, expiresAt: now + INVITE_MS, declinedAt: undefined }); }
-    else inviteId = await ctx.db.insert("businessInvites", { email, business, ...(note ? { note } : {}), createdAt: now, sentAt: now, expiresAt: now + INVITE_MS });
+    const { inviteId, now } = await openBusinessInvite(ctx, a);
     // MT1 (Dec 21): the platform admin belongs to no business, so this isn't in any business's Activity; the invite row
     // itself keeps when it was sent (sentAt), resent and cancelled.
     await ctx.scheduler.runAfter(0, internal.platform.mailInvite, { inviteId, at: now });

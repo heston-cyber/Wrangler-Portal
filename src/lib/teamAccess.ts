@@ -67,7 +67,9 @@ export function pathNeeds(path: string): Perm[] | "any" | "owner" {
   if (starts(path, "/pre-pro/docs")) return ["projects"]; // Phase 9: the doc maker, as in Creative planning
   if (starts(path, "/pre-pro")) return ["production", "shoots", "projects"]; // Phase 9 landing pages: whoever can open one page inside
   if (starts(path, "/sales")) return ["docs", "clients"];
-  if (starts(path, "/finances")) return ["payments", "reports", "vendorPayments"]; // /budget and /marketing fall to "owner" below
+  if (starts(path, "/finances")) return ["payments", "reports", "vendorPayments"];
+  if (starts(path, "/marketing")) return ["marketing"]; // off for every role until the owner turns it on
+  if (starts(path, "/budget")) return ["budget"]; // D241
   if (starts(path, "/projects")) return ["projects", "review"];
   if (starts(path, "/activity")) return "owner";
   if (starts(path, "/delivery")) return ["projects"]; // 5n
@@ -82,7 +84,8 @@ export function pathNeeds(path: string): Perm[] | "any" | "owner" {
   if (starts(path, "/vendors/payments")) return ["vendorPayments"];
   if (starts(path, "/vendors")) return ["production"];
   if (starts(path, "/clients/pipeline", "/clients/deals", "/clients/estimates")) return ["clients"]; // the server also wants project value
-  if (starts(path, "/clients", "/messages", "/sent")) return ["clients"];
+  if (starts(path, "/messages")) return "any"; // Channels: everyone on the team; earlier conversations and leads still ask for Clients
+  if (starts(path, "/clients", "/sent")) return ["clients"];
   if (starts(path, "/sign/signature", "/sign/connector")) return "owner";
   if (starts(path, "/sign", "/proposals")) return ["docs"];
   if (starts(path, "/payments/reports")) return ["reports"]; // Phase 5e step 5
@@ -98,7 +101,8 @@ export function canOpen(path: string, perms: Perms, team: boolean, role?: string
   const n = pathNeeds(path);
   if (n === "any") return true;
   if (n === "owner") return false;
-  // An Editor (D157: Review on assigned projects only) gets Review's own page and the videos there, nothing else.
+  // An Editor (D157: Review on assigned projects only) gets Review's own page and the videos there, nothing else
+  // but what every team member has.
   if (role === "editor") return perms.review && (path === "/review" || path === "/review/" || starts(path, "/v"));
   return n.some((p) => perms[p]);
 }

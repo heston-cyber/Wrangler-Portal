@@ -213,6 +213,7 @@ async function build(ctx: QueryCtx, a: { from: string; to: string; tz: string },
   if (withValue && biz) {
     const rates = await ratesOf(ctx, biz);
     for (const e of await ctx.db.query("ledgerEntries").collect()) if (!e.draft && inRange(e.date)) touched.add(e.projectId);
+    for (const e of await ctx.db.query("moneyEntries").withIndex("by_tagged", (q) => q.eq("tagged", "yes")).collect()) if (e.projectId && inRange(e.day)) touched.add(e.projectId); // D241: an expense put on it in Budget
     byProject = [];
     const looks = await ledgerLooks(ctx, touched.size); // MT2
     for (const id of touched) {

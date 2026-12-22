@@ -61,6 +61,7 @@ const OPEN: Record<string, string> = {
   "messages.leadSend": "the same link: writes in that conversation only; rate-limited",
   "messages.leadRead": "the same link: marks that conversation read; a missing token does nothing",
   "messages.leadUploadUrl": "the same link: an upload address for a file to attach there; rate-limited",
+  "channels.unread": "the caller's own count of channels with something new; 0 for anyone with no place in a business (channels.test.ts)",
   "messages.unread": "the caller's own unread count (owner or client); 0 for anyone else",
   // Phase 5d step 1: booking calls. The page answers by the business's slug (closed unless Google Calendar is connected
   // and the settings are saved); the private link (/call/<token>) only for that call's own long random token. Booking,
@@ -78,7 +79,12 @@ const OPEN: Record<string, string> = {
   "briefings.page": "a briefing link: answers only for a shared briefing's own long random token (a person's own, or the copied link); a turned-off or expired link answers Withdrawn with the business and title only",
   "briefings.opened": "the same link: counts an open of that briefing only; a missing token, a draft or a turned-off link does nothing; rate-limited",
   // 5l (D191, D183): Creative planning's view-only links, signed out. Tested in creative.test.ts.
-  "delivery.shared": "a client's Delivery link (/dl/<token>): answers only for that link's own long random token while it's on and the delivery is published, with only what was shared (published files)",
+  "delivery.shared": "a Delivery link (/dl/<token>), a client's or the business's own: answers only for that link's own long random token while it's on and the delivery is published, with only what was shared (published files); one with a password says only that it needs one until it's typed (tested in deliveryPage.test.ts)",
+  // C-097, C-098 (Dec 22): the business's own Delivery links. Tested in deliveryPage.test.ts.
+  "deliveryLinks.unlock": "the password box on a Delivery link: five wrong tries lock that link for a while; a missing or ended token answers 'missing'",
+  "deliveryLinks.opened": "the same link: counts an open of that link only; a missing, locked or turned-off one records nothing",
+  "deliveryLinks.comments": "the same link: the comments left through it on one of its files, while comments are on; otherwise refused",
+  "deliveryLinks.comment": "the same link: writes a comment on one of its files, while comments are on; rate-limited",
   "creative.sharedDoc":"a creative doc's link (/cd/<token>): answers only for a doc's own long random token while its link is on, with the title and the PDF made at Share (team notes left out)",
   "creative.sharedKit": "a brand kit's link (/kit/<token>): answers only for a kit's own long random token while its link is on, with the kit as it is now",
   "canvas.shared": "a board's link (/cv/<token>): answers only for a shared person's own long random token, or the board's view-only link while it's on",
@@ -95,6 +101,8 @@ const OPEN: Record<string, string> = {
   "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",
   "demo.notices": "D212: a demo copy's \"would have\" notices, for its own logins; [] for anyone else (demo.test.ts)",
   "platform.me": "Phase 7: only whether the caller is the platform admin (ALLOWED_EMAILS, Heston); nothing else, tested in platform.test.ts",
+  "macDownload.state": "Dec 22: whether WP for Mac is open for downloads, and the caller's own answer; nobody else's email or place on the list (macDownload.test.ts)",
+  "macDownload.invited": "Dec 22: the emailed download link: answers only for that invite's own long random token (its hash is stored), with the invited email and whether it has a login; opens nothing by itself (macDownload.test.ts)",
   "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",
   // Phase 5b step 4 (D127): a call-sheet guest's link (/guest/<token>, email 41), signed out.
@@ -645,12 +653,21 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
 };
 // Phase 5e step 4: every team role has its own bell.
 for (const r of ["producer", "editor", "bookkeeper"] as const) for (const f of BELL_FNS) TEAM[r][f] = BELL;
+// Channels, phase 3: the few emails that go to a team member by name (channelAlerts.test.ts CH3.10; one of the owner's is refused).
+for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["notifications.owner"] = "their own emails' switches only (channelAlerts.test.ts CH3.10)";
 // 5m Work: My tasks is everyone's own (tasks given to them); the rest of Work is Projects' (work.test.ts).
 const WORK_OWN = "Work › My tasks: the tasks given to them (open, change the status, notes and checklist of their own; quick add for themselves), tested in work.test.ts";
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.mine"] = WORK_OWN;
 for (const f of ["all", "forProject", "get", "people", "create", "update", "done", "place", "remove", "comment", "removeComment", "attachUrl", "attach", "detach", "lists", "createList", "saveList", "duplicateList", "removeList", "itemToTask", "moveItem", "templates", "saveTemplate", "removeTemplate", "useTemplate", "todoistProjects", "todoistImport"]) TEAM.producer[`work.${f}`] = PROJECTS;
 // 5n Delivery: Projects'; its term and price (Settings › Payments) and Renewed are Payments' (delivery.test.ts).
 for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", "addFiles", "editAsset", "removeAsset", "publish", "assetUrl", "downloaded"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
+// C-095 to C-099 (Dec 22): the page's look, moving files, the business's links and the comments on them, uploads and pictures.
+for (const f of ["delivery.moveAssets", "delivery.setLook", "deliveryLinks.list", "deliveryLinks.create", "deliveryLinks.update", "deliveryLinks.remove", "deliveryLinks.allComments", "deliveryLinks.reply", "deliveryLinks.removeComment",
+  "deliveryMedia.start", "deliveryMedia.finishDirect", "deliveryMedia.finishPortal", "deliveryMedia.pictureUrl", "deliveryMedia.setPicture"]) TEAM.producer[f] = PROJECTS;
+// Dec 22: adding clients and projects from Delivery's menu needs the Projects and Clients switches both (deliveryPage.test.ts).
+for (const f of ["addClient", "dropClient", "addProject"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
+// Which cuts are in Delivery, for Review's own pages: an Editor only for the projects they're assigned to (deliveryPage.test.ts).
+for (const r of ["producer", "editor"] as const) TEAM[r]["delivery.cuts"] = REVIEW;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;
@@ -671,6 +688,24 @@ const SWITCH = "the business switcher: their own login's businesses and invites 
 for (const f of ["go", "accept", "decline", "leave"]) {
   SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
+}
+
+// Channels (Dec 22): anyone with a place in a business may call these, and each looks at the channel itself: one they can't
+// open is nothing (a page) or "isn't here any more" (a change), the same as one that doesn't exist (channels.test.ts).
+// Making a team channel, and changing one's name or people, is never a client's, crew's or an Editor's.
+const CHANNELS = "Channels: only the ones they can open (channels.test.ts)";
+for (const f of ["list", "get", "info", "files", "people", "openProject", "openDirect", "leave", "read", "setAlerts", "uploadUrl", "post"]) {
+  SIGNED_IN.add(`channels.${f}`); VENDOR.add(`channels.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+}
+for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (const r of ["producer", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+
+// Dec 22: WP for Mac's download. Anyone with a login may ask for it, on any side; the answer is the platform admin's setting
+// and list, and it's no in this matrix (nothing is open). Tested in macDownload.test.ts.
+const MAC = "WP for Mac: their own login only, and only when the platform admin's setting and list say so (macDownload.test.ts)";
+for (const f of ["newest", "start", "emailMe"]) {
+  SIGNED_IN.add(`macDownload.${f}`); VENDOR.add(`macDownload.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`macDownload.${f}`] = MAC;
 }
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";

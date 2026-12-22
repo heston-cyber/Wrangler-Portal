@@ -1,12 +1,13 @@
 // Dec 5 (Phase 9, D240–D243): the four landing pages of the new menu (Pre pro, Sales, Finances, Marketing: a card for each
-// page inside it) and the "Coming soon" pages (Budget, and Marketing's eight). The wording is Claude's (Heston: "Just
-// make something"). A team member sees only the cards for pages their role opens; Marketing and Budget are owner only.
+// page inside it) and the "Coming soon" pages (what isn't built yet of Marketing's eight). The wording is Claude's (Heston: "Just
+// make something"). A team member sees only the cards for pages their role opens.
 import { Icon, type IconName } from "../../ui/Icon";
 import { PageHeader, EmptyState } from "../../ui/wp";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { canOpen, usePerms } from "../../lib/teamAccess";
 import { MARKETING_PAGES } from "../../shell/Shell";
+import { marketingLive } from "../marketing/live";
 
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -130,7 +131,7 @@ export function FinancesLanding() {
     { to: "/payments", title: "Payments", line: "", icon: "wallet" },
     { to: "/vendors/payments", title: "Vendor payments", line: "", icon: "wallet" },
     { to: "/payments/reports", title: "Reports", line: "", icon: "chart" },
-    { to: "/budget", title: "Budget", line: "", icon: "chart", soon: true },
+    { to: "/budget", title: "Budget", line: "", icon: "chart" },
   ]}>
     <div className="pov-stats ov-tiles">
       <Tile label="Due" n={m(o?.due.cents)} sub={o ? `${o.due.n} invoice${o.due.n === 1 ? "" : "s"}` : ""} to="/payments/invoices" link="View due" />
@@ -162,10 +163,10 @@ export function FinancesLanding() {
   </Landing>;
 }
 export function MarketingLanding() {
-  return <Landing flat section="marketing" title="Marketing" sub="Plan, make and send your content. These pages are on the way." cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: true }))} />;
+  return <Landing flat section="marketing" title="Marketing" sub={MARKETING_PAGES.every(([k]) => marketingLive(k)) ? "Plan, make and send your content." : "Plan, make and send your content. More pages are on the way."} cards={MARKETING_PAGES.map(([k, title, line]) => ({ to: `/marketing/${k}`, title, line, icon: "layers" as IconName, soon: !marketingLive(k) }))} />;
 }
 
-/** One "Coming soon" page: Budget, or one of Marketing's eight. */
+/** One "Coming soon" page: one of Marketing's eight. */
 export function ComingSoon({ section, sectionTo, title, body, icon = "layers" }: { section: string; sectionTo: string; title: string; body: string; icon?: IconName }) {
   return (
     <>
@@ -181,7 +182,4 @@ export function MarketingSoon({ page }: { page: string }) {
   const p = MARKETING_PAGES.find((x) => x[0] === page);
   if (!p) return <MarketingLanding />;
   return <ComingSoon section="Marketing" sectionTo="/marketing" title={p[1]} body={p[2]} />;
-}
-export function BudgetSoon() {
-  return <ComingSoon section="Finances" sectionTo="/finances" title="Budget" icon="chart" body="Connect your bank and see your spending, income, expenses, write-offs and taxes in one place." />;
 }

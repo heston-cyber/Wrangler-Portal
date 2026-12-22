@@ -18,6 +18,7 @@ import { bytesText, copiesText, downloadZip, zipProblem } from "../../lib/downlo
 import { FILTERS, SORTS, passes, sorter as sortBy, useLibrarySettings, type FilterKey, type SortKey } from "../../lib/details";
 import { ShowDetails } from "./ShowDetails";
 import { ApproveFinal } from "./ApproveFinal";
+import { DeliveryWarning } from "../delivery/FromReview";
 import { ShareDialog, type ShareTarget } from "./Share";
 import { Icon } from "../../ui/Icon";
 import { useHold, type ItemSpec } from "../../ui/hold";
@@ -301,6 +302,7 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
               <button className="icon-btn" onClick={() => setConfirmDelete(false)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>{picked.map((x) => x.title).join(", ")} — their {counts(picked)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
+            <DeliveryWarning videoIds={picked.map((x) => x._id)} />
             <div className="dfoot"><button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="btn primary" onClick={() => void deleteSelected()}><Icon name="trash" size={16} />Delete {plural(picked.length, "video")}</button></div>
           </div>
         </Modal>
@@ -369,7 +371,7 @@ function DeleteProject({ p, vids, onClose, onDone }: { p: Overview["projects"][n
           <h2 className="headline">Delete {projectLabel(p)}? <span className="rest">This can't be undone.</span></h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
         </div>
-        <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {counts(vids)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</p>
+        <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {counts(vids)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. Its Delivery page goes too, with the links to it and any files uploaded there that aren't in Dropbox.</p>
         {error && <p className="error">{error}</p>}
         <div className="dfoot">
           <button className="btn" onClick={onClose}>Cancel</button>
@@ -406,7 +408,7 @@ function DeleteClient({ client, projects, vids, onClose, onDone }: { client: str
         </div>
         <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>
           {projects.length
-            ? <>Its {plural(projects.length, "project")} ({projects.map((p) => projectLabel(p)).join(", ")}) and their {counts(theirs)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.</>
+            ? <>Its {plural(projects.length, "project")} ({projects.map((p) => projectLabel(p)).join(", ")}) and their {counts(theirs)} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched. Their Delivery pages go too, with the links to them and any files uploaded there that aren't in Dropbox.</>
             : <>It has no projects, so only the client is removed.</>}
         </p>
         <label className="field">

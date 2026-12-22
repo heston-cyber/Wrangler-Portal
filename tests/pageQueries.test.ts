@@ -179,6 +179,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
+  "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications
   "bell.unread": { pages: ["owner"], args: () => ({}) },
@@ -191,6 +193,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "team.projectPeople": { pages: ["owner"], args: () => "skip" },
   "team.joinPage": { pages: ["share", "signin"], args: () => ({ token: "x".repeat(32) }) }, // /team/join/<token>
   "messages.thread": { pages: ["owner"], args: () => "skip" }, // a conversation
+  // Channels (Dec 22): Messages for the team, a client and crew, and the side menu's count (crew's calls: channels.test.ts)
+  "channels.list": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.unread": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.people": { pages: ["owner", "clientHome"], args: () => ({}) },
+  "channels.get": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) }, "channels.info": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope" }) }, "channels.files": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) },
   "messages.startOptions": { pages: ["owner"], args: () => "skip" }, // New message
   "messages.mine": { pages: ["clientHome"], args: () => ({}) }, // the client's Messages
   "messages.clientThreadPage": { pages: ["clientHome"], args: () => "skip" }, // a client's conversation
@@ -244,6 +249,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // 5n Delivery
   "delivery.list": { pages: ["owner"], args: () => ({}) },
   "delivery.get": { pages: ["owner"], args: () => "skip" },
+  "delivery.cuts": { pages: ["owner"], args: () => "skip" }, // VideoPage skips it unless the owner's side is looking
+  "deliveryLinks.list": { pages: ["owner"], args: () => "skip" }, "deliveryLinks.allComments": { pages: ["owner"], args: () => "skip" },
+  "deliveryLinks.comments": { pages: ["owner"], args: () => "skip" }, // only on a link with comments on, for one open file (deliveryPage.test.ts)
   "delivery.settings": { pages: ["owner"], args: () => ({}) },
   "delivery.forClient": { pages: ["client"], args: () => ({}) },
   "delivery.shared": { pages: ["share"], args: () => ({ token: "x".repeat(24) }) }, // /dl/<token>
@@ -263,6 +271,19 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
+  // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
+  "budget.setup": { pages: ["owner"], args: () => ({}) },
+  "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
+  "budget.overview": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }) },
+  "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
+  "budget.entry": { pages: ["owner"], args: () => "skip" },
+  "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
+  "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
+  "budgetImport.rules": { pages: ["owner"], args: () => ({}) },
+  "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
+  "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
+  "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
   // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
   "meetings.list": { pages: ["owner"], args: () => ({}) },
   "meetings.search": { pages: ["owner"], args: () => "skip" },
@@ -270,6 +291,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "meetings.linked": { pages: ["owner"], args: () => "skip" },
   "meetings.choices": { pages: ["owner"], args: () => "skip" },
   "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
+  "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
+  "posts.get": { pages: ["owner"], args: () => "skip" },
+  "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
+  "posts.sources": { pages: ["owner"], args: () => "skip" },
+  "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
+  "social.accounts": { pages: ["owner"], args: () => ({}) }, // Settings › Integrations › Social posting (MK4)
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

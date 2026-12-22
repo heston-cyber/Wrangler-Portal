@@ -40,6 +40,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   vendors: { action: "unlink", why: "the business's vendor record (W-9, rates, history) stays; its portal invite and joined date go" },
   vendorBookings: { action: "unlink", why: "bookings stay; a booked editor's Review link is switched off (as archiving the vendor does); who booked is the team's name" },
   guestPasses: { action: "unlink", why: "call-sheet passes for their email in their businesses are locked (AD-D6: guest logins later)" },
+  macDownloadPeople: { action: "delete", why: "their place on the list of people who may download WP for Mac" },
   businessInvites: { action: "unlink", why: "an unused invite to start a business is revoked; used ones are the platform's record" },
   deliveryLinks: { action: "unlink", why: "download links they made: switched off and their email taken off" },
   // ---- what they wrote: kept, with the name replaced (AD-D2) ----
@@ -111,6 +112,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   fileTickets: { action: "keep", why: "an upload's file name" },
   deliveryFiles: { action: "keep", why: "a file's name" },
   deliveryAssets: { action: "keep", why: "a file's name" },
+  deliveryUploads: { action: "keep", why: "a file's name (C-096)" },
+  deliveryComments: { action: "keep", why: "a name someone without a login typed on a shared link, or the business's own name (C-097)" },
   wsDocuments: { action: "keep", why: "a document's file name (rule 9)" },
   wsTemplates: { action: "keep", why: "a template's name" },
   wsStyles: { action: "keep", why: "a style's name" },
@@ -122,8 +125,17 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   gear: { action: "keep", why: "a piece of gear's name" },
   workNotes: { action: "rename", why: "WP Notes: their private notes are deleted with their files; the team's notes they wrote stay, with their name replaced" },
   workNoteBodies: { action: "rename", why: "the words of the same notes: deleted with a private one; a team one loses the login id" },
+  moneyAccounts: { action: "keep", why: "Budget: an account's name (\"Business checking\")" },
+  moneyEntries: { action: "keep", why: "Budget: who added a line, and its receipts (the business's money record, kept for its taxes)" },
+  moneyCategories: { action: "keep", why: "Budget: a category's name" },
+  moneyImports: { action: "keep", why: "Budget: who brought a bank file in, and its name (money record)" },
+  moneyTrips: { action: "keep", why: "Budget: who logged a drive (tax record)" },
   meetings: { action: "rename", why: "WP Meetings: their private meetings are deleted with their files; the team's they wrote stay, with their name replaced, there and among the people who were at a meeting" },
   meetingBodies: { action: "rename", why: "the words of the same meetings: deleted with a private one; a team one loses the login id" },
+  posts: { action: "keep", why: "Marketing posts: the business's own record of who made, approved and posted each one (names only, no login or email), like a board's Activity" },
+  postBodies: { action: "keep", why: "the words and Activity of the same posts (names only)" },
+  socialAccounts: { action: "keep", why: "the business's own Instagram and YouTube connections, with the name of who signed in" },
+  postSends: { action: "keep", why: "a post on its way to a platform: no person in it" },
   todoLists: { action: "keep", why: "a list's name" },
   listTemplates: { action: "keep", why: "a list template's name" },
   boards: { action: "keep", why: "a project board's groups and columns (names of sections, not people)" },
@@ -132,6 +144,11 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   brandKits: { action: "keep", why: "a brand kit's name" },
   packLists: { action: "keep", why: "a kit list's name" },
   places: { action: "keep", why: "a location's name and its photos' names" },
+  // ---- Channels (Dec 22) ----
+  channelMembers: { action: "delete", why: "the channels they were added to" },
+  channelReads: { action: "delete", why: "what they had read, and their alerts, in each channel" },
+  channelMessages: { action: "rename", why: "messages they sent in channels: the words and files stay, their name and login id go" },
+  channels: { action: "rename", why: "a channel's \"last from\" name, when their message is the latest" },
   // ---- an email field that isn't a person's login ----
   dropbox: { action: "keep", why: "the business's Dropbox account" },
   wsDropbox: { action: "keep", why: "the business's Dropbox account" },
@@ -145,4 +162,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings", "channelMembers", "channelReads", "channelMessages"] as const;

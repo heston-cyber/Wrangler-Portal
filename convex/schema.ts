@@ -563,6 +563,7 @@ export default defineSchema({
     fromProjects: v.optional(v.boolean()),
     rounds: v.optional(v.number()),          // Phase 2: rounds per video for this client's projects (missing: the business's)
     watermarkOff: v.optional(v.boolean()),   // Phase 2 (D24): review copies are watermarked unless switched off here
+    onDelivery: v.optional(v.number()),      // Dec 22 (Heston): added to Delivery's menu by hand, so it shows there before it has a project
     subFailRule: v.optional(v.union(v.literal("past_due"), v.literal("cancel"))), // Phase 2b (D64): overrides the business's choice
     brandKit: v.optional(v.any()),           // Phase 3b (D71): the company's brand kit (convex/brandKit.ts)
     about: v.optional(noteBlocksV),          // Dec 17 (Heston): the owner's description of the client, like a project's notes (never shown to the client)
@@ -916,12 +917,29 @@ export default defineSchema({
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
+  // WP for Mac's download (Heston, Dec 22): one row, who may have it. No row means nobody.
+  macDownload: defineTable({ key: v.literal("mac"), mode: v.union(v.literal("closed"), v.literal("invited"), v.literal("accounts")), updatedAt: v.number() }).index("by_key", ["key"]),
+  // The people the platform admin invited to it. A platform list, not a business's: an email address, never whose client it is.
+  macDownloadPeople: defineTable({
+    email: v.string(),                 // lower-case
+    note: v.optional(v.string()),      // the note in the email
+    inviteId: v.optional(v.id("businessInvites")), // the business invite that came with it, for someone new to WP
+    inviteSentAt: v.optional(v.number()), // that invite's sentAt then: once it's sent again from Businesses, it's no longer this one's to renew or cancel
+    createdAt: v.number(),
+    sentAt: v.number(),
+    expiresAt: v.number(),             // the invite's 14 days; once they've downloaded, access stays until it's removed
+    linkHash: v.optional(v.string()),  // sha256 of the emailed link's token (the token is only in the email)
+    linkFor: v.optional(v.string()),   // the address it went to: after an email change, the old email's link says nothing of the new one
+    revokedAt: v.optional(v.number()),
+    firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
+  }).index("by_email", ["email"]).index("by_link", ["linkHash"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
     // replaced it; it's being cleared in the background and nobody can sign in to it.
     demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
+    marketing: v.optional(v.object({ skipApproval: v.optional(v.boolean()) })), // MK2 (Dec 22): posts don't need the owner's approval; only the owner sets it
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
@@ -1950,13 +1968,22 @@ export default defineSchema({
     renewalInvoiceId: v.optional(v.id("invoices")), // Q6: the drafted invoice another year waits on (paid: a year added)
     renewalsPaid: v.optional(v.array(v.id("invoices"))), // review M1: renewal invoices already credited (each adds a year once)
     endedAt: v.optional(v.number()),
+    // C-095 and C-097 (Dec 22): how its page looks (everyone who opens it sees the same). Changed at once, not by Publish.
+    look: v.optional(v.object({
+      title: v.optional(v.string()), description: v.optional(v.string()),
+      coverFileId: v.optional(v.id("_storage")), coverAssetId: v.optional(v.id("deliveryAssets")), noCover: v.optional(v.boolean()), logoFileId: v.optional(v.id("_storage")),
+      layout: v.optional(v.union(v.literal("fit"), v.literal("fill"))), display: v.optional(v.union(v.literal("grid"), v.literal("list"))), size: v.optional(v.union(v.literal("s"), v.literal("m"), v.literal("l"))),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): every item is a folder that holds any kind of file and other folders ("videos" and "album" are the
+  // two kinds from before; both work the same now).
   deliveryItems: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    kind: v.union(v.literal("videos"), v.literal("album")),
+    kind: v.union(v.literal("videos"), v.literal("album"), v.literal("folder")),
+    parentId: v.optional(v.id("deliveryItems")), // the folder it's in; none: the top of the page
     title: v.string(),
     shootId: v.optional(v.id("shoots")),         // an album's shoot-day tag
     coverId: v.optional(v.id("deliveryAssets")),
@@ -1970,24 +1997,56 @@ export default defineSchema({
     itemId: v.id("deliveryItems"),
     name: v.string(),
     size: v.optional(v.number()),
-    source: v.union(v.literal("dropbox"), v.literal("version")),
+    source: v.union(v.literal("dropbox"), v.literal("version"), v.literal("file")), // file: kept in the portal (no Dropbox connected)
+    fileId: v.optional(v.id("_storage")),
+    previewId: v.optional(v.id("_storage")), largeId: v.optional(v.id("_storage")), // a small and a screen-size picture of it
+    previewTried: v.optional(v.number()),        // looked at in Dropbox (its id kept; a picture made when it could be)
+    dbxId: v.optional(v.string()),               // Dropbox's own id: finds the file after it's moved or renamed there
     dropboxPath: v.optional(v.string()),
     versionId: v.optional(v.id("versions")),
     shootId: v.optional(v.id("shoots")),         // a video's shoot-day tag
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: as deliveryFiles
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]) // Dec 14: as deliveryFiles
+    .index("by_version", ["versionId"]), // Dec 22: is this cut in Delivery?
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
-    itemId: v.optional(v.id("deliveryItems")),   // one folder or album; none: everything
+    itemId: v.optional(v.id("deliveryItems")),   // one folder with everything inside it; none: everything
     token: v.string(),
     downloads: v.boolean(),
     on: v.boolean(),
-    by: v.string(),                              // the client who made it (lower-case email)
+    by: v.string(),                              // the client who made it (lower-case email); "business": the owner's side
+    // C-097 (Dec 22), on the business's own links: what people can do, when it ends, its password and its watermark.
+    name: v.optional(v.string()),
+    comments: v.optional(v.boolean()), details: v.optional(v.boolean()), versions: v.optional(v.boolean()),
+    expiresAt: v.optional(v.number()),
+    passcodeHash: v.optional(v.string()), passFails: v.optional(v.number()), passLockedUntil: v.optional(v.number()),
+    watermark: v.optional(v.object({ text: v.string(), position: v.union(v.literal("tile"), v.literal("center"), v.literal("tl"), v.literal("tr"), v.literal("bl"), v.literal("br")), size: v.number() })),
+    opens: v.optional(v.number()), openedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_delivery", ["deliveryId"]).index("by_token", ["token"]).index("by_business", ["businessId"]),
+  // C-096 (Dec 22): a file on its way into a delivery (as fileUploads, for the owner's side).
+  deliveryUploads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), itemId: v.id("deliveryItems"),
+    name: v.string(), size: v.number(),
+    path: v.string(),                            // in Dropbox; "" while it has none, and for a file kept in the portal
+    mode: v.union(v.literal("direct"), v.literal("chunks"), v.literal("portal")),
+    token: v.optional(v.string()), sessionId: v.optional(v.string()), offset: v.number(),
+    status: v.union(v.literal("uploading"), v.literal("done"), v.literal("failed")),
+    assetId: v.optional(v.id("deliveryAssets")),
+    email: v.optional(v.string()),               // who started it: a piece is taken only while they still run deliveries
+    expiresAt: v.number(), createdAt: v.number(),
+  }).index("by_token", ["token"]).index("by_delivery", ["deliveryId"]).index("by_business", ["businessId"]),
+  // C-097 (Dec 22): comments people with a link leave on a file, and the business's answers. Each link's are its own.
+  deliveryComments: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    deliveryId: v.id("deliveries"), linkId: v.id("deliveryLinks"), assetId: v.id("deliveryAssets"),
+    side: v.union(v.literal("business"), v.literal("guest")),
+    name: v.string(), text: v.string(), at: v.number(),
+  }).index("by_delivery", ["deliveryId"]).index("by_link_asset", ["linkId", "assetId"]).index("by_asset", ["assetId"]).index("by_business", ["businessId"]),
   // 5m Work (D197–D200): tasks. On a client, project, shoot day or lead, or on nothing (D204). audience: who sees it
   // (the team; the client's people, in their portal with Done; or one vendor, in theirs). Subtasks have a parentId.
   tasks: defineTable({
@@ -2110,6 +2169,69 @@ export default defineSchema({
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Budget (D241; plan approved Dec 22). Money is whole cents: more than zero came in, less than zero went out. Invoice
+  // and vendor payments are never copied here: they're read from their own records (lib/budgetRead.ts).
+  moneyAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    name: v.string(), kind: v.union(v.literal("checking"), v.literal("savings"), v.literal("card"), v.literal("cash"), v.literal("other")),
+    last4: v.optional(v.string()),               // the only part of an account number ever kept
+    closed: v.optional(v.boolean()),             // out of the menus; its lines stay
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  moneyEntries: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    accountId: v.optional(v.id("moneyAccounts")),
+    day: v.string(), cents: v.number(),
+    payee: v.string(),
+    bankText: v.optional(v.string()),            // the bank's own words, as they came
+    category: v.optional(v.string()),            // a key in lib/money.ts, or one of moneyCategories. None: not sorted, so not counted
+    projectId: v.optional(v.id("projects")),
+    tagged: v.optional(v.literal("yes")),        // set with projectId: finds a business's project costs without the rest
+    note: v.optional(v.string()),
+    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), at: v.number() }))),
+    source: v.union(v.literal("hand"), v.literal("file"), v.literal("bank")),
+    importId: v.optional(v.id("moneyImports")), importKey: v.optional(v.string()), // which file, and which line of it (a second import skips it)
+    pair: v.optional(v.object({ keys: v.array(v.string()), feeCents: v.number() })), // the payments WP already counts that this line is
+    apart: v.optional(v.array(v.string())),      // what a person said this line isn't: payments, other lines, "ledger"
+    twin: v.optional(v.id("moneyEntries")),      // may be the same money as this other line: WP asks
+    absorbed: v.optional(v.array(v.id("moneyEntries"))), // lines a person said were this one, kept out of sight; back if this one's import is undone
+    bankDay: v.optional(v.string()),             // a typed line the bank's filled in: the bank's day, which the next import knows it by
+    wasLoose: v.optional(v.boolean()),           // a typed line on no account until the bank's filled it in (undoing the import puts that back)
+    taxYear: v.optional(v.number()),             // an income tax payment: the year it's for
+    gone: v.optional(v.boolean()),               // an imported line taken out: kept so the next import doesn't bring it back
+    createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_day", ["businessId", "day"]).index("by_account", ["accountId", "day"]).index("by_import", ["importId"])
+    .index("by_project", ["projectId"]).index("by_tagged", ["tagged"]).index("by_business_tagged", ["businessId", "tagged"]).index("by_business_tax", ["businessId", "taxYear"]),
+  moneyCategories: defineTable({                 // a business's changes to the list: a built-in one's name, line or hiding, and its own
+    businessId: v.optional(v.id("businesses")),
+    key: v.string(), name: v.optional(v.string()), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))),
+    line: v.optional(v.union(v.string(), v.null())), pct: v.optional(v.number()), hidden: v.optional(v.boolean()),
+    car: v.optional(v.boolean()),                // part of what the car costs: not written off beside miles
+  }).index("by_business", ["businessId"]),
+  moneyBudgets: defineTable({                    // an amount a month from a month on, until the next one (0: no budget from then)
+    businessId: v.optional(v.id("businesses")),
+    category: v.string(), from: v.string(), cents: v.number(),
+  }).index("by_business", ["businessId"]),
+  moneyRules: defineTable({                      // "always file Adobe under Software"
+    businessId: v.optional(v.id("businesses")),
+    match: v.string(), category: v.string(), payee: v.optional(v.string()), createdAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  moneyImports: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    accountId: v.id("moneyAccounts"), fileName: v.string(), from: v.string(), to: v.string(),
+    added: v.number(), filled: v.number(), skipped: v.number(),
+    createdBy: v.string(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  moneyTrips: defineTable({                      // business miles, in tenths of a mile
+    businessId: v.optional(v.id("businesses")),
+    day: v.string(), miles10: v.number(), purpose: v.string(), from: v.optional(v.string()), to: v.optional(v.string()),
+    projectId: v.optional(v.id("projects")), createdBy: v.string(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_day", ["businessId", "day"]),
+  moneySettings: defineTable({                   // one per business
+    businessId: v.optional(v.id("businesses")),
+    setAsidePct: v.optional(v.number()), car: v.optional(v.union(v.literal("miles"), v.literal("actual"))),
+    notBills: v.optional(v.array(v.string())),   // payees the owner said aren't recurring bills
+  }).index("by_business", ["businessId"]),
   // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
   // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
   // and go (lib/meetingLink.ts). Private is as in workNotes: its author's alone.
@@ -2137,6 +2259,79 @@ export default defineSchema({
     meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
+  // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
+  // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
+  // no query gives them to a page.
+  socialAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    platform: v.union(v.literal("instagram"), v.literal("youtube")),
+    appId: v.string(), appSecret: v.optional(v.string()), keysAt: v.number(), // Meta's app ID / Google's client ID
+    accountId: v.optional(v.string()), scopedId: v.optional(v.string()), // scopedId: Instagram's id for the account inside this app
+    accountName: v.optional(v.string()), accountKind: v.optional(v.string()),
+    accessToken: v.optional(v.string()), accessExpiresAt: v.optional(v.number()), refreshToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()), connectedBy: v.optional(v.string()), refreshedAt: v.optional(v.number()),
+    trouble: v.optional(v.object({ at: v.number(), text: v.string() })), // it stopped working: "Needs attention"
+  }).index("by_business", ["businessId"]).index("by_business_platform", ["businessId", "platform"]),
+  // One post on its way to one platform (publish.ts). Deleted when it's done; the outcome is on the post.
+  postSends: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"), platform: v.union(v.literal("instagram"), v.literal("youtube")), format: v.string(),
+    step: v.string(),                            // where it's up to: files, make, wait, publish; start, upload, finish
+    run: v.number(), leaseUntil: v.optional(v.number()), // the run holding it: a late answer from an older one is dropped
+    nextAt: v.number(), tries: v.number(), startedAt: v.number(), accountId: v.string(), // accountId: the account it started with
+    files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
+    children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
+    session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
+    checks: v.optional(v.number()), redone: v.optional(v.number()), cuts: v.optional(v.number()), // cuts: runs in a row that never said how they ended
+  }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
@@ -2615,6 +2810,8 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), // MT3: one set per business; the row without one is from before, and counts until they change a switch there
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
+    channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
+    posts: v.optional(v.boolean()), // the same, for Marketing posts (MK4)
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({
@@ -2746,4 +2943,58 @@ export default defineSchema({
     userId: v.id("users"),
     createdAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_user", ["userId"]).index("by_business", ["businessId"]),
+
+  // Channels (Heston, Dec 20 and Dec 22; channels.ts). A person here is one membership (one business, one role), never a
+  // bare login or email: someone removed and invited back is a new member and starts with nothing.
+  //   project  the business, the client's people who can open the project, and booked crew who were added
+  //   team     the owners and the people added; never a client
+  //   direct   two people of the team or crew
+  //   client   one client person and the business
+  channels: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    kind: v.union(v.literal("project"), v.literal("team"), v.literal("direct"), v.literal("client")),
+    projectId: v.optional(v.id("projects")),
+    clientMemberId: v.optional(v.id("memberships")),        // client: whose it is
+    pair: v.optional(v.string()),                           // direct: the two members' ids, sorted, so there is only one
+    name: v.optional(v.string()),                           // team
+    makerId: v.optional(v.id("memberships")),               // team: who made it (and so may change it, as an owner may)
+    archivedAt: v.optional(v.number()),                     // team; a project's channel is archived while the project is done
+    clientFromSeq: v.optional(v.number()),                  // project: its client's people read on from here (set when it moves to another client)
+    seq: v.number(),                                        // its last message's number; what's unread is counted from it
+    lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()), lastBy: v.optional(v.id("memberships")), // who wrote it: the list says "You"
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_kind_last", ["businessId", "kind", "lastAt"]).index("by_business_pair", ["businessId", "pair"])
+    .index("by_project", ["projectId"]).index("by_client_member", ["clientMemberId"]),
+  // Who was added: a team channel's people, a direct message's two, a project channel's crew. The only rows that let
+  // anyone in; owners, the project's team and the client's people are worked out on every call instead.
+  channelMembers: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    fromSeq: v.number(),                                    // crew on a project channel read from here on, not what came before
+    addedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]).index("by_business_member", ["businessId", "memberId"]),
+  channelMessages: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    seq: v.number(),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")), // userId missing: they deleted their account
+    role: v.union(v.literal("owner"), v.literal("team"), v.literal("client"), v.literal("vendor")), // as they were when they wrote it
+    name: v.string(),
+    text: v.string(),
+    files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string() })),
+    link: v.optional(v.object({ label: v.string(), path: v.string() })), // a page of the portal; it opens only for who may open that page
+    mentions: v.optional(v.array(v.id("memberships"))),
+    shared: v.boolean(),                                    // carries a file or a link (the channel's Files list)
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "seq"]).index("by_channel_shared", ["channelId", "shared", "seq"]),
+  // One person's place in one channel: what they've read, their last mention, which alerts they want. Lets nobody in.
+  channelReads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    readSeq: v.number(), readAt: v.number(),
+    mentionSeq: v.optional(v.number()),
+    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: the usual (channelAlerts.ts hears)
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]),
 });
