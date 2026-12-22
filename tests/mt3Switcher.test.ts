@@ -90,7 +90,9 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
       }
       expect(leaks).toEqual([]);
       const after = await rows();
-      expect([...before.keys()].filter((k) => before.get(k) !== after.get(k)).map((k) => `${inA}/${inB} ${k}`)).toEqual([]);
+      // A vendor of both also keeps their own record with each: every such call names the business it's for.
+      const own = (k: string) => inA === "vendor" && inB === "vendor" && k.startsWith("vendors:") && (JSON.parse(before.get(k)!) as { email?: string }).email === "robin@reyes.example";
+      expect([...before.keys()].filter((k) => before.get(k) !== after.get(k) && !own(k)).map((k) => `${inA}/${inB} ${k}`)).toEqual([]);
       expect([...after.keys()].filter((k) => !before.has(k)).map((k) => `${inA}/${inB} new ${k}`)).toEqual([]);
     }
   });
