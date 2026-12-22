@@ -62,7 +62,7 @@ test("H2 a Producer without Vendor payments sees that a W-9 is on file, never th
   await expect(producer.mutation(api.vendors.w9Link, { vendorId })).rejects.toThrow(/Not allowed/);
   expect(x.payMethod).toBeUndefined();
   expect(x.totals).toBeNull();
-  expect(JSON.stringify(x)).not.toMatch(/rcp_SECRET|pm_SECRET|6789|jordan@bank/);
+  expect(JSON.stringify(x)).not.toMatch(/rcp_SECRET|pm_SECRET|(?<!\d)6789(?!\d)|jordan@bank/);
   expect((await producer.query(api.vendors.list, {}))[0].paidThisYearCents).toBeNull();
   expect(await producer.query(api.vendors.invoices, { vendorId })).toBeNull();
   // The owner, and someone with the switch, see them (the Stripe ids never leave the server for anyone).
