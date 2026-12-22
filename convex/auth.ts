@@ -13,6 +13,7 @@ import { resetMail, signInCodeMail } from "./lib/mails";
 import { SUPPORT, sendEmail, sixDigits } from "./lib/email";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { SITE_HOST } from "./lib/site";
+import { passwordCrypto, passwordKey, saysNo } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
 
@@ -42,7 +43,10 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
   });
 }
 
-const WranglerPassword = Password({
+/** What the page says for a wrong password, an email with no login, or too many tries (the same words for each). */
+export const NO_MATCH = "That email and password don't match.";
+const longEnough = (password: string) => { if (password.length < 10) throw new ConvexError("Use at least 10 characters."); };
+const LibraryPassword = Password({
   profile(params) {
     const email = String(params.email ?? "").trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("Enter a valid email.");
@@ -50,11 +54,30 @@ const WranglerPassword = Password({
     if (typeof params.name === "string" && params.name.trim()) profile.name = params.name.trim().slice(0, 60);
     return profile;
   },
-  validatePasswordRequirements(password: string) {
-    if (password.length < 10) throw new ConvexError("Use at least 10 characters.");
-  },
+  validatePasswordRequirements: longEnough,
   verify: codeByEmail("resend-verify", "verify"),
   reset: codeByEmail("resend-reset", "reset"),
+  crypto: passwordCrypto,
+});
+// Dec 22: the library's own password sign-in, with the slow key worked out here first (lib/passwordKey.ts says why).
+const library = (LibraryPassword as unknown as { options: Parameters<typeof ConvexCredentials>[0] }).options;
+const WranglerPassword = ConvexCredentials({
+  ...library,
+  authorize: async (params, ctx) => {
+    const p = { ...params };
+    const email = String(p.email ?? "").trim().toLowerCase();
+    if ((p.flow === "signIn" || p.flow === "signUp") && typeof p.password === "string") {
+      if (p.flow === "signUp") longEnough(p.password);
+      p.password = await passwordKey(ctx as unknown as ActionCtx, email, p.password);
+    } else delete p.password;
+    if (p.flow === "reset-verification" && typeof p.newPassword === "string") {
+      longEnough(p.newPassword);
+      p.newPassword = await passwordKey(ctx as unknown as ActionCtx, email, p.newPassword, true);
+    } else delete p.newPassword;
+    try { return await library.authorize(p, ctx); }
+    // Said in words the page gets: every other failure reaches it as "Server Error", and is ours, not a wrong password.
+    catch (e) { if (p.flow === "signIn" && saysNo(e)) throw new ConvexError(NO_MATCH); throw e; }
+  },
 });
 
 // Phase 5b step 4 (D127): a call-sheet guest's light sign-in: the link's token and the 6-digit code emailed by

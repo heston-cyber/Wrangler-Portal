@@ -273,8 +273,9 @@ export const openUpload = internalMutation({
     const mine = (await ctx.db.query("fileUploads").withIndex("by_request", (q) => q.eq("requestId", a.requestId)).collect()).filter((u) => u.email === c.me.email);
     if (mine.filter((u) => u.status === "uploading" && u.expiresAt > now).length >= MAX_OPEN) throw new ConvexError(`Wait for some of your uploads to finish first (up to ${MAX_OPEN} at once).`);
     if (mine.filter((u) => u.createdAt > now - 86_400_000).length >= MAX_PER_DAY) throw new ConvexError("That's a lot of uploads for one day. Zip the rest together, or try again tomorrow.");
+    // The request's own business (the guard can't pick one for a client of two).
     const uploadId = await ctx.db.insert("fileUploads", {
-      requestId: a.requestId, email: c.me.email, name: a.name, size: a.size, path: "", mode: a.mode, ...(a.token ? { token: a.token } : {}),
+      ...(c.w.businessId ? { businessId: c.w.businessId } : {}), requestId: a.requestId, email: c.me.email, name: a.name, size: a.size, path: "", mode: a.mode, ...(a.token ? { token: a.token } : {}),
       offset: 0, status: "uploading", expiresAt: now + UPLOAD_HOURS * 3_600_000, createdAt: now,
     });
     return { uploadId, folder: c.r.folder, businessId: c.w.businessId };

@@ -5,9 +5,9 @@
 // Every client email carries an unsubscribe link for that kind; each email is logged by key so it goes out once.
 // Bodies name the video and its project only, never other clients; links carry the share token, never a key.
 import { isClientLogin } from "./lib/roles";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { asBusinessArg, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { requireSignedIn } from "./lib/access";
-import { httpAction } from "./_generated/server";
+import { httpAction, internalMutation as rawInternalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
@@ -101,8 +101,9 @@ export const sent = internalMutation({
   },
 });
 
-export const unclaim = internalMutation({
-  args: { key: v.string(), error: v.optional(v.string()) },
+// Plain: the email log and Site watch belong to no business, and a client of two has none this could act for.
+export const unclaim = rawInternalMutation({
+  args: { ...asBusinessArg, key: v.string(), error: v.optional(v.string()) },
   handler: async (ctx, { key, error }) => {
     const row = await ctx.db.query("emailLog").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (row && !row.resendId) {
