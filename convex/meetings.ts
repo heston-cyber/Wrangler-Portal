@@ -20,7 +20,7 @@ import { DAY, attachArgs, cans, fileTaken, filesKept, filesShown, filesWithout, 
 import { MAX_NOTE_SEARCH, MAX_NOTE_TITLE, cleanBody, snippetOf, tidyName, whole } from "./lib/noteBody";
 import { heldBack, spanError, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
-import { meetingsOf } from "./lib/meetingLink";
+import { meetingsOf, onAccount } from "./lib/meetingLink";
 import { createEvent, listedOf, zoomIn } from "./calendarSync";
 import { calKey, sees } from "./calendarAccounts";
 import { nextOrder } from "./work";
@@ -212,6 +212,8 @@ function cleanSpan(a: { date: string; endDate?: string; start?: string; end?: st
   if (err) throw new ConvexError(err.replace("Keep an event", "Keep a meeting"));
   return s;
 }
+const or = <T,>(f: () => T): T | null => { try { return f(); } catch { return null; } };
+const samePerson = (a: Person, b: Person) => (a.email || b.email ? a.email === b.email : a.name.toLowerCase() === b.name.toLowerCase());
 /** Names and email addresses, each person once. Someone typed as an address alone is named by it. */
 function cleanPeople(list: Person[]): Person[] {
   const out: Person[] = [];
@@ -220,8 +222,8 @@ function cleanPeople(list: Person[]): Person[] {
     const typed = tidyName(p.name, 120), email = (p.email ?? (EMAIL.test(typed) ? typed : "")).trim().toLowerCase();
     if (email && (!EMAIL.test(email) || email.length > 200)) throw new ConvexError(`“${tidyName(email, 80)}” isn't an email address.`);
     const name = typed || email;
-    if (!name || out.some((x) => (email ? x.email === email : !x.email && x.name.toLowerCase() === name.toLowerCase()))) continue;
-    out.push({ name, ...(email ? { email } : {}) });
+    const one = { name, ...(email ? { email } : {}) };
+    if (name && !out.some((x) => samePerson(x, one))) out.push(one);
   }
   if (out.length > MAX_PEOPLE) throw new ConvexError(`Up to ${MAX_PEOPLE} people.`);
   return out;
@@ -246,14 +248,18 @@ async function putOnCalendar(ctx: MutationCtx, m: { title: string; people: Perso
 
 /** New meetings are the team's unless made private. */
 export const create = mutation({
-  args: { title: v.string(), ...spanArgs, people: v.array(personV), clientId: v.optional(v.string()), projectId: v.optional(v.string()), private: v.optional(v.boolean()), calendar: v.optional(calendarV), body: v.optional(v.string()) },
+  args: { title: v.string(), ...spanArgs, people: v.array(personV), clientId: v.optional(v.string()), projectId: v.optional(v.string()), private: v.optional(v.boolean()), calendar: v.optional(calendarV), body: v.optional(v.string()), keep: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "meetings");
     // Words to start with ("Keep mine as a new meeting"), in the same step, so words that can't be kept leave nothing behind.
     const words = a.body === undefined ? undefined : cleanBody(a.body, new Set());
     const title = tidyName(a.title, MAX_NOTE_TITLE);
     if (!title) throw new ConvexError("Give the meeting a title.");
-    const m = { title, ...cleanSpan(a), people: cleanPeople(a.people), ...(await linksOf(ctx, a)) };
+    // `keep`: words that would be lost otherwise. Its time, people and links come from a meeting (an event's time can be one a
+    // meeting made here can't have), so what can't come along is left out instead of refusing the words.
+    const m = a.keep && words
+      ? { title, ...(or(() => cleanSpan(a)) ?? or(() => cleanSpan({ date: a.date })) ?? { date: todayCentral(), endDate: todayCentral() }), people: or(() => cleanPeople(a.people)) ?? [], ...(await linksOf(ctx, a).catch(() => ({}))) }
+      : { title, ...cleanSpan(a), people: cleanPeople(a.people), ...(await linksOf(ctx, a)) };
     const event = a.calendar ? await putOnCalendar(ctx, m, a.calendar) : undefined;
     return await insert(ctx, me, { ...m, private: !!a.private, ...(event ? { event } : {}) }, words && { body: words.body, text: words.text });
   },
@@ -328,7 +334,10 @@ export const dropGone = internalMutation({
 /** When, who was there, the client and project it's on, and who sees it (the author's choice alone). */
 export const update = mutation({
   args: {
-    meetingId: v.string(), when: v.optional(v.object(spanArgs)), people: v.optional(v.array(personV)),
+    meetingId: v.string(), when: v.optional(v.object(spanArgs)),
+    // People one change at a time, so two people (or two quick clicks) never undo each other.
+    addPeople: v.optional(v.array(personV)), dropPerson: v.optional(personV),
+    offCalendar: v.optional(v.literal(true)), // stop following its event; the event stays where it is
     clientId: v.optional(v.union(v.string(), v.null())), projectId: v.optional(v.union(v.string(), v.null())), private: v.optional(v.boolean()),
   },
   handler: async (ctx, a) => {
@@ -336,11 +345,12 @@ export const update = mutation({
     const m = await mustOpen(ctx, me, a.meetingId);
     const p: Partial<Meeting> = { ...(await relink(ctx, m, a)) };
     if (a.when) {
-      if (await rowOf(ctx, m)) throw new ConvexError("This meeting is on the calendar. Change its time on the event, and the meeting moves with it.");
+      if (!a.offCalendar && (await rowOf(ctx, m))) throw new ConvexError("This meeting is on the calendar. Change its time on the event, and the meeting moves with it.");
       const s = cleanSpan(a.when);
       Object.assign(p, { date: s.date, endDate: s.endDate, start: s.start, end: s.end });
     }
-    if (a.people) p.people = cleanPeople(a.people);
+    if (a.dropPerson || a.addPeople) { const gone = a.dropPerson; p.people = cleanPeople([...m.people.filter((x) => !gone || !samePerson(x, gone)), ...(a.addPeople ?? [])]); }
+    if (a.offCalendar) p.event = undefined;
     if (a.private !== undefined && a.private !== m.private) {
       if (m.authorId !== me.userId) throw new ConvexError("Only the person who wrote it can change who sees it.");
       p.private = a.private;
@@ -348,6 +358,20 @@ export const update = mutation({
       if (b) await ctx.db.patch(b._id, { private: a.private });
     }
     await ctx.db.patch(m._id, p);
+    return null;
+  },
+});
+
+/** An added calendar account was removed, or its person stopped showing it to the team: meetings on it stand alone from here
+ *  (their time stays). Its person's own meetings keep following it while it's still theirs. */
+export const leaveAccount = internalMutation({
+  args: { accountId: v.id("calendarAccounts"), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { accountId, cursor }) => {
+    const biz = businessInScope(ctx), a = await ctx.db.get(accountId);
+    if (!biz || a?.team) return null; // shown to the team again meanwhile
+    const page = await onAccount(ctx, biz, accountId, cursor ?? null);
+    for (const m of page.page) if (!a || m.authorId !== a.addedBy) await ctx.db.patch(m._id, { event: undefined });
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { accountId, cursor: page.continueCursor });
     return null;
   },
 });

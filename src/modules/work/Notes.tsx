@@ -15,7 +15,7 @@ import { errLine } from "../../ui/hold";
 import { changedAt, sections, uniqueNames, viewName, type NoteRow, type NoteView } from "../../lib/noteList";
 import { NoteEditor } from "./NoteEditor";
 import { held, useAutosave } from "./autosave";
-import { FileList, LinkFacts, Pick, SaveWarning, TitleBox, isWide, useFiles, type Option } from "./sheet";
+import { FileList, HeldWords, LinkFacts, Pick, SaveWarning, TitleBox, isWide, useFiles, type Option } from "./sheet";
 import { useNewNote } from "./NoteRows";
 
 type Full = NonNullable<FunctionReturnType<typeof api.workNotes.get>>;
@@ -94,9 +94,9 @@ export function NotesPage({ noteId }: { noteId: string | null }) {
 }
 
 function OpenNote({ noteId, folders, tags, show, onGone }: { noteId: string; folders: string[]; tags: string[]; show: Show; onGone: () => void }) {
-  const note = useQuery(api.workNotes.get, { noteId });
+  const note = useQuery(api.workNotes.get, { noteId }), create = useMutation(api.workNotes.create);
   if (note === undefined) return <section className="nt-open" aria-label="Loading"><SkeletonRows n={5} /></section>;
-  if (note === null) return <section className="nt-open"><EmptyState icon="note" title="This note isn't here." body="It may have been deleted, or it's someone's own." actions={<Button onClick={onGone}>All notes</Button>} /></section>;
+  if (note === null) return <section className="nt-open"><HeldWords id={noteId} what="note" show={show} copy={(title, body) => create({ title, body })} kept={(id) => navigate(noteLink(id))} /><EmptyState icon="note" title="This note isn't here." body="It may have been deleted, or it's someone's own." actions={<Button onClick={onGone}>All notes</Button>} /></section>;
   return <NoteSheet note={note} folders={folders} tags={tags} show={show} onGone={onGone} />;
 }
 

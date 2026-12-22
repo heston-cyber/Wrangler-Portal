@@ -202,6 +202,8 @@ export const range = query({
     }
     return {
       today: todayCentral(), tasks, projects,
+      // Whether an event here can have a Zoom call. zoom.settings is the owner's alone; everyone who makes events needs only this.
+      zoomOn: await (async () => { const z = await ctx.db.query("zoomConnections").first(); return !!z && !z.disconnectedAt; })(),
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
         calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },

@@ -147,7 +147,8 @@ describe("WP Meetings (M2)", () => {
   });
 
   test("M2-T5 each date of a repeating event has its own meeting; the series moved to another hour takes them along", async () => {
-    expect([seriesDay("abc_20301203T160000Z"), seriesDay("abc_20301203"), seriesDay("abc"), seriesDay("u1#2030-12-03T09:00"), seriesDay("u1")]).toEqual(["abc_20301203", "abc_20301203", null, "u1#2030-12-03", null]);
+    expect(["abc_20301203T160000Z", "abc_20301203", "abc", "u1#2030-12-03T09:00", "u1", "abc_R20301201T160000_20301203T160000Z"].map((x) => seriesDay(x)?.days ?? null))
+      .toEqual([["abc_20301203"], ["abc_20301203"], null, ["u1#2030-12-03"], null, ["abc_R20301201T160000_20301203", "abc_20301203"]]);
     const w = await world();
     const ymd = (d: string) => d.replaceAll("-", ""), one = `ser_${ymd(day(3))}T160000Z`, two = `ser_${ymd(day(10))}T160000Z`;
     const a = await event(w, { googleId: one, recurring: true }), b = await event(w, { googleId: two, recurring: true, date: day(10), endDate: day(10) });
@@ -306,5 +307,91 @@ describe("WP Meetings (M2)", () => {
     const before = await w.t.run(async (ctx) => (await ctx.db.query("meetings").collect()).length);
     await expect(meet(w.heston, "Broken", { body: "not a page" })).rejects.toThrow();
     expect(await w.t.run(async (ctx) => (await ctx.db.query("meetings").collect()).length)).toBe(before);
+  });
+
+  test("M2-T12 the calendars a team member can use say whether Zoom is on, without the owner's Zoom settings", async () => {
+    const w = await world(), pat = await teamUser(w, "pat@x.example", ["meetings", "production", "shoots"]);
+    const range = () => pat.query(api.calendarSync.range, { from: day(0), to: day(0) }) as Promise<any>;
+    expect((await range()).zoomOn).toBe(false);
+    await expect(pat.query(api.zoom.settings, {})).rejects.toThrow();
+    const z = await w.t.run(async (ctx) => await ctx.db.insert("zoomConnections", { businessId: w.A, email: "zoom@wrangler.example", refreshToken: "zrt-secret", connectedAt: 0 } as never));
+    const on = await range();
+    expect(on.zoomOn).toBe(true); expect(JSON.stringify(on)).not.toMatch(/zoom@wrangler|zrt-secret/);
+    await w.t.run(async (ctx) => { await ctx.db.patch(z as Id<"zoomConnections">, { disconnectedAt: 5 } as never); });
+    expect((await range()).zoomOn).toBe(false);
+  });
+
+  test("M2-T13 words kept from a meeting are never refused over its time, people or links; the words themselves still are", async () => {
+    const w = await world(), pat = await teamUser(w, "pat@x.example", ["meetings"]);
+    const bad = { start: "10:00", end: "10:00", people: [{ name: "A", email: "nope" }], projectId: w.p, body: doc(p("mine")), private: true };
+    await expect(meet(pat, "Kept", bad)).rejects.toThrow();
+    const kept = await get(pat, await meet(pat, "Kept", { ...bad, keep: true }));
+    expect(kept).toMatchObject({ date: day(3), start: null, people: [], project: null, private: true, snippet: "mine" });
+    expect(await get(pat, await meet(pat, "Long", { ...bad, endDate: day(200), keep: true }))).toMatchObject({ date: day(3), endDate: day(3) });
+    expect(await get(pat, await meet(pat, "Good", { keep: true, body: doc(p("x")), people: [{ name: "Jo" }] }))).toMatchObject({ start: "10:00", end: "11:00", people: [{ name: "Jo" }] });
+    await expect(meet(pat, "Broken", { ...bad, keep: true, body: "not a page" })).rejects.toThrow();
+  });
+
+  test("M2-T14 a calendar account removed, or no longer shown to the team: others' meetings on it stand alone, and nothing says whose calendar it was", async () => {
+    const w = await world();
+    const pat = await teamUser(w, "pat@x.example", ["meetings", "production", "shoots"]);
+    const a = await w.t.run(async (ctx) => await ctx.db.insert("calendarAccounts", { businessId: w.A, provider: "google", email: "pat@x.example", addedBy: pat.uid, team: true, list: [cal("pat@x.example")], connectedAt: 0 } as never)) as Id<"calendarAccounts">;
+    const calendarId = `acct:${a}:pat@x.example`, e1 = await event(w, { accountId: a, calendarId, googleId: "a1" }), e2 = await event(w, { accountId: a, calendarId, googleId: "a2" });
+    const boss = await w.heston.mutation(api.meetings.startFrom, { eventId: e1 }), mine = await pat.mutation(api.meetings.startFrom, { eventId: e2 });
+    const main = await w.heston.mutation(api.meetings.startFrom, { eventId: await event(w) });
+    const rows = async () => await w.t.run(async (ctx) => await ctx.db.query("meetings").collect());
+    const page = async () => JSON.stringify(((await w.t.query(internal.yourData.exportPage, { asBusiness: w.A, table: "meetings", cursor: null } as never)) as { docs: unknown[] }).docs);
+    expect(await page()).toContain(calendarId);
+    const run = async (f: () => Promise<unknown>) => { vi.useFakeTimers(); await f(); await w.t.finishAllScheduledFunctions(vi.runAllTimers); vi.useRealTimers(); };
+    // Not shown any more: Heston's meeting keeps its time and stops following; Pat's own still follows Pat's own calendar.
+    await run(() => pat.mutation(api.calendarAccounts.setShare, { accountId: a, team: false }));
+    expect(await get(w.heston, boss)).toMatchObject({ onCalendar: false, eventRemoved: false, date: day(3), start: "10:00", timeFromEvent: false });
+    await w.t.mutation(internal.meetings.leaveAccount, { asBusiness: w.A, accountId: a } as never);
+    expect(await get(pat, mine)).toMatchObject({ onCalendar: true, timeFromEvent: true });
+    await w.t.run(async (ctx) => { await ctx.db.patch(mine as Id<"meetings">, { private: false } as never); });
+    expect(await page()).not.toContain("pat@x.example"); expect(await page()).toContain(MAIN);
+    // Pat's account is deleted: Pat's team meeting stays, on no calendar.
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
+    await run(() => pat.mutation(api.accountDeletion.deleteMine, { typed: "DELETE" }));
+    expect((await rows()).map((m) => String(m._id)).sort()).toEqual([boss, mine, main].sort());
+    expect(JSON.stringify((await rows()).map((m) => m.event ?? null))).not.toContain("acct:");
+    expect(await get(w.heston, main)).toMatchObject({ onCalendar: true });
+  });
+
+  test("M2-T15 a meeting can stop following its event: the event stays, and the meeting has its own time again", async () => {
+    const w = await world(), pat = await teamUser(w, "pat@x.example", ["meetings"]);
+    const e = await event(w), id = await w.heston.mutation(api.meetings.startFrom, { eventId: e });
+    await pat.mutation(api.meetings.update, { meetingId: id, offCalendar: true }); // a teammate without the Calendar isn't stuck
+    expect(await get(w.heston, id)).toMatchObject({ onCalendar: false, eventRemoved: false, timeFromEvent: false, date: day(3) });
+    await pat.mutation(api.meetings.update, { meetingId: id, when: { date: day(9) } });
+    await read(w, [{ id: "ev1", summary: "x", ...google(day(5), "14:00", "15:00"), updated: later() }]);
+    expect(await get(w.heston, id)).toMatchObject({ date: day(9) });
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(e))?.date)).toBe(day(5));
+  });
+
+  test("M2-T16 a series cut in two (This and following), and an event made to repeat, keep their dates' meetings", async () => {
+    const w = await world();
+    const ymd = (d: string) => d.replaceAll("-", ""), old = `ser_${ymd(day(10))}T160000Z`, cut = `ser_R${ymd(day(10))}T160000_${ymd(day(10))}T200000Z`;
+    for (const order of [0, 1]) {
+      const id = await w.heston.mutation(api.meetings.startFrom, { eventId: await event(w, { googleId: old, recurring: true, date: day(10), endDate: day(10) }) });
+      const items = [{ id: old, status: "cancelled" }, { id: cut, summary: "S", recurring: true, ...google(day(10), "14:00", "15:00"), updated: later() }];
+      await read(w, order ? items.reverse() : items);
+      expect(await get(w.heston, id)).toMatchObject({ start: "14:00", eventRemoved: false, timeFromEvent: true });
+      await w.heston.mutation(api.meetings.remove, { meetingId: id });
+      await w.t.run(async (ctx) => { for (const r of await ctx.db.query("calendarEvents").collect()) await ctx.db.delete(r._id); });
+    }
+    // One event, then made to repeat: the portal's row makes way for the dates Google sends back.
+    const e = await event(w, { googleId: "solo" }), id = await w.heston.mutation(api.meetings.startFrom, { eventId: e });
+    await w.t.run(async (ctx) => { await ctx.db.delete(e); });
+    await read(w, [day(3), day(10)].map((d) => ({ id: `solo_${ymd(d)}T160000Z`, summary: "S", recurring: true, ...google(d, "10:00", "11:00"), updated: later() })));
+    expect(await get(w.heston, id)).toMatchObject({ date: day(3), timeFromEvent: true, eventRemoved: false });
+  });
+
+  test("M2-T17 people are added and taken off one at a time, so two people at once never undo each other", async () => {
+    const w = await world(), id = await meet(w.heston, "Kickoff", { people: [{ name: "Maya", email: "maya@harbor.example" }, { name: "Jo" }] });
+    const up = (o: Record<string, unknown>) => w.heston.mutation(api.meetings.update, { meetingId: id, ...o });
+    await up({ addPeople: [{ name: "Sam" }] }); await up({ addPeople: [{ name: "sam" }, { name: "new@x.example" }] }); await up({ dropPerson: { name: "jo" } }); await up({ dropPerson: { name: "Someone else", email: "maya@harbor.example" } });
+    expect((await get(w.heston, id)).people).toEqual([{ name: "Sam" }, { name: "new@x.example", email: "new@x.example" }]);
+    await expect(up({ addPeople: [{ name: "A", email: "nope" }] })).rejects.toThrow(/isn't an email/);
   });
 });

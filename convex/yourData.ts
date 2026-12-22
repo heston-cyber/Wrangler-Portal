@@ -262,7 +262,14 @@ async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; t
 /** WP Notes (M1) and Meetings (M2): a private note or meeting is its author's alone, so neither it, its words, its files nor a task's pointer to it
  *  goes into the business's export (which the owner opens). The team's notes do. */
 const privateNote = (table: string, d: { private?: boolean }) => ["workNotes", "workNoteBodies", "meetings", "meetingBodies"].includes(table) && d.private !== false;
-async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
+async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unknown>, team: Map<string, boolean>) {
+  // A team meeting on a calendar only its person sees: which calendar that is (often their address) is theirs.
+  const on = table === "meetings" ? /^acct:([^:]+):/.exec((d.event as { calendarId: string } | undefined)?.calendarId ?? "")?.[1] : undefined;
+  if (on) {
+    const id = ctx.db.normalizeId("calendarAccounts", on);
+    if (!team.has(on)) team.set(on, !!(id && (await ctx.db.get(id))?.team));
+    if (!team.get(on)) { const { event, ...rest } = d; void event; return rest; }
+  }
   // C-091: a person's own reminders before a project's key dates are nobody else's to see.
   if (table === "projects") { const { dateReminders, remindAt, ...rest } = d; void dateReminders; void remindAt; return rest; }
   if (table !== "tasks") return d;
@@ -285,7 +292,7 @@ export const exportPage = internalQuery({
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
-      docs.push(clean(table, await hidePrivate(ctx, table, d), secrets));
+      docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };

@@ -369,6 +369,7 @@ export const setShare = mutation({
     const a = await accountFor(ctx, me, accountId);
     if (a.addedBy !== me.userId) throw new ConvexError("Only the person who added this account can change who sees it.");
     await ctx.db.patch(a._id, { team });
+    if (!team) await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { accountId: a._id });
     await audit(ctx, { kind: "settings", text: `${team ? "showed" : "stopped showing"} the calendar account ${a.email} to the team`, where: "Settings › Calendar", link: "/settings/calendar" }); // review L10
     return null;
   },
@@ -410,6 +411,7 @@ export const beginRemove = internalMutation({
     if (a.addedBy !== userId && !owner) throw new ConvexError("Only the person who added this account (or the owner) can remove it.");
     await ctx.db.delete(a._id);
     await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: a._id, before: Date.now() + 1 });
+    await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { accountId: a._id });
     await audit(ctx, { kind: "settings", text: a.team ? `removed the calendar account ${a.email}` : "removed a private calendar account", where: "Settings › Calendar", link: "/settings/calendar" });
     return null;
   },

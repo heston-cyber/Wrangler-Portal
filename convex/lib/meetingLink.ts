@@ -18,9 +18,17 @@ export const calendarHasMeetings = async (ctx: QueryCtx | MutationCtx, biz: Biz,
   !!(await ctx.db.query("meetings").withIndex("by_event", (q) => q.eq("businessId", biz).eq("event.calendarId", calendarId)).first());
 
 /** One date of a repeating event is named after the series and the time it was first planned for, so moving the whole series
- *  to another hour gives every date a new id. This is the part that stays: the series and the day. Null: not a repeat. */
-export function seriesDay(id: string): string | null {
-  return (/^(.+_\d{8})(T\d{6}Z)?$/.exec(id) ?? /^([\s\S]+#\d{4}-\d{2}-\d{2})(T\d{2}:\d{2})?$/.exec(id))?.[1] ?? null; // Google's, Apple's (lib/ics.ts)
+ *  to another hour gives every date a new id, and Google's "This and following" gives the rest a new series ("<id>_R<when>").
+ *  What stays is the series and the day. Null: not one date of a repeat.
+ *  - `days`: how an id for that date can start. `bases`: the series' own id. `split`: how a later part of the series starts. */
+export function seriesDay(id: string): { day: string; days: string[]; bases: string[]; split: string | null } | null {
+  const g = /^(.+)_(\d{8})(T\d{6}Z)?$/.exec(id); // Google's
+  if (g) {
+    const base = g[1], root = base.replace(/_R\d{8}(T\d{6}Z?)?$/, ""), bases = [...new Set([base, root])];
+    return { day: g[2], days: bases.map((b) => `${b}_${g[2]}`), bases, split: `${root}_R` };
+  }
+  const a = /^([\s\S]+)#(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2})?$/.exec(id); // Apple's (lib/ics.ts)
+  return a ? { day: a[2], days: [`${a[1]}#${a[2]}`], bases: [a[1]], split: null } : null;
 }
 const sameDay = (day: string) => ({ from: day, to: `${day}\uffff` });
 
@@ -34,11 +42,14 @@ async function moveTo(ctx: MutationCtx, m: Meeting, e: EventTime) {
 export async function followEvent(ctx: MutationCtx, biz: Biz, e: EventTime) {
   const own = await meetingsOf(ctx, biz, e);
   for (const m of own) await moveTo(ctx, m, e);
-  const day = own.length ? null : seriesDay(e.googleId);
-  if (!day) return;
+  const s = own.length ? null : seriesDay(e.googleId);
+  if (!s) return;
   // The same date of the same series under an older id: its meeting comes along, once that id's event is gone.
-  const { from, to } = sameDay(day);
-  for (const m of await ctx.db.query("meetings").withIndex("by_event", (q) => q.eq("businessId", biz).eq("event.calendarId", e.calendarId).gte("event.googleId", from).lt("event.googleId", to)).collect()) {
+  const older: Meeting[] = [];
+  for (const { from, to } of s.days.map(sameDay)) older.push(...(await ctx.db.query("meetings").withIndex("by_event", (q) => q.eq("businessId", biz).eq("event.calendarId", e.calendarId).gte("event.googleId", from).lt("event.googleId", to)).collect()));
+  // A single event that was made to repeat: its meeting goes to that day's date of the series.
+  for (const googleId of s.bases) older.push(...(await meetingsOf(ctx, biz, { calendarId: e.calendarId, googleId })).filter((m) => m.date === e.date));
+  for (const m of older) {
     const old = await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", e.calendarId).eq("googleId", m.event!.googleId)).first();
     if (!old || old.pending === "delete") await moveTo(ctx, m, e);
   }
@@ -48,11 +59,13 @@ export async function followEvent(ctx: MutationCtx, biz: Biz, e: EventTime) {
 export async function eventDeleted(ctx: MutationCtx, biz: Biz, e: { calendarId: string; googleId: string }) {
   const own = await meetingsOf(ctx, biz, e);
   if (!own.length) return;
-  const day = seriesDay(e.googleId);
-  if (day) {
-    const { from, to } = sameDay(day);
-    const next = (await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", e.calendarId).gte("googleId", from).lt("googleId", to)).take(10))
-      .find((r) => r.googleId !== e.googleId && r.pending !== "delete");
+  const s = seriesDay(e.googleId);
+  if (s) {
+    const events = (from: string, to: string, n: number) => ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", e.calendarId).gte("googleId", from).lt("googleId", to)).take(n);
+    const rows: Doc<"calendarEvents">[] = [];
+    for (const { from, to } of s.days.map(sameDay)) rows.push(...(await events(from, to, 10)));
+    if (s.split) rows.push(...(await events(s.split, `${s.split}\uffff`, 400)).filter((r) => seriesDay(r.googleId)?.day === s.day));
+    const next = rows.find((r) => r.googleId !== e.googleId && r.pending !== "delete");
     if (next) { for (const m of own) await moveTo(ctx, m, next); return; }
   }
   for (const m of own) if (!m.event!.removedAt) await ctx.db.patch(m._id, { event: { ...m.event!, removedAt: Date.now() } });
@@ -66,3 +79,6 @@ export async function eventRenamed(ctx: MutationCtx, biz: Biz, e: { calendarId: 
 export async function eventNeverMade(ctx: MutationCtx, biz: Biz, e: { calendarId: string; googleId: string }) {
   for (const m of await meetingsOf(ctx, biz, e)) await ctx.db.patch(m._id, { event: undefined });
 }
+/** Every meeting on an added account's calendars (their ids start with it, calendarAccounts.calKey), a page at a time. */
+export const onAccount = (ctx: MutationCtx, biz: Biz, accountId: Id<"calendarAccounts">, cursor: string | null) =>
+  ctx.db.query("meetings").withIndex("by_event", (q) => q.eq("businessId", biz).gte("event.calendarId", `acct:${accountId}:`).lt("event.calendarId", `acct:${accountId}:\uffff`)).paginate({ cursor, numItems: 100 });

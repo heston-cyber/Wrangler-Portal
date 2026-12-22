@@ -952,8 +952,7 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page }: { data: Dat
   const [busyFree, setBusyFree] = useState(ev ? (ev.busy ?? true) : (init?.busy ?? true));
   const [visibility, setVisibility] = useState<string>(ev?.visibility ?? init?.visibility ?? "default");
   const [reminder, setReminder] = useState<number>(ev ? (ev.reminders ? (ev.reminders.length ? ev.reminders[0] : -1) : 10) : (init?.reminder ?? 10));
-  const zoom = useQuery(api.zoom.settings, {});
-  const zoomOn = !!zoom?.connection && !zoom.connection.disconnected;
+  const zoomOn = !!data?.zoomOn; // not zoom.settings: that's the owner's alone, and a team member makes events too
   const acct = (id: string | null | undefined) => (id ? data?.extra.find((a) => a.calendars.some((c) => c.id === id)) : undefined);
   const kind = acct(ev ? ev.calendarId : calendarId)?.provider ?? "main";
   const confs = kind === "apple" ? [] : kind === "google" ? ["meet"] : ["meet", ...(zoomOn && repeat === REPEATS[0] ? ["zoom"] : [])];

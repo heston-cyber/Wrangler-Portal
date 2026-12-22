@@ -227,7 +227,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
     "meetings.forEvent": { eventId: ids.calendarEventId }, "meetings.startFrom": { eventId: ids.calendarEventId }, "meetings.addEvent": { meetingId: ids.meetingId, calendar: { invite: false } },
-    "meetings.create": { title: "M", date: "2030-01-02", people: [] }, "meetings.save": { meetingId: ids.meetingId, rev: 1, title: "Kickoff", body: "{\"type\":\"doc\",\"content\":[]}" }, "meetings.update": { meetingId: ids.meetingId, people: [] },
+    "meetings.create": { title: "M", date: "2030-01-02", people: [] }, "meetings.save": { meetingId: ids.meetingId, rev: 1, title: "Kickoff", body: "{\"type\":\"doc\",\"content\":[]}" }, "meetings.update": { meetingId: ids.meetingId, addPeople: [{ name: "Jo" }] },
     "meetings.makeTask": { meetingId: ids.meetingId, text: "Rent a dome" }, "meetings.attachUrl": { meetingId: ids.meetingId }, "meetings.attach": { meetingId: ids.meetingId, storageId: ids.storageId, name: "x.txt", inline: false },
     "meetings.detach": { meetingId: ids.meetingId, fileId: "nope" }, "meetings.remove": { meetingId: "nope" },
     "canvas.shared": { token: "matrixcanvaslink01234567" }, "canvas.sharedSave": { token: "matrixcanvaslink01234567", items: [], rev: 0 }, "canvas.opened": { token: "nope-nope-nope-nope-nope" }, // a real person's link only stamps when they opened it (creative.test.ts)

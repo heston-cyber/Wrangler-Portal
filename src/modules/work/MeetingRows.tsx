@@ -68,10 +68,9 @@ function useCalendars(on: boolean) {
   const today = useMemo(() => nowLocal().date, []);
   const d = useQuery(api.calendarSync.range, on ? { from: today, to: today } : "skip");
   const prefs = useQuery(api.prefs.mine, on ? {} : "skip") as Record<string, unknown> | undefined;
-  const zoom = useQuery(api.zoom.settings, on ? {} : "skip");
   if (!on) return [];
   if (!d || prefs === undefined) return null;
-  const zoomOn = !!zoom?.connection && !zoom.connection.disconnected;
+  const zoomOn = d.zoomOn;
   const mine = prefs?.calendar && typeof prefs.calendar === "object" ? (prefs.calendar as { calendar?: unknown }).calendar : undefined;
   const all = [
     ...(d.conn.state === "ok" ? d.conn.calendars.filter((c) => c.writable).map((c) => ({ id: c.id, name: c.name, calls: zoomOn ? ["meet", "zoom"] : ["meet"], invites: true })) : []),

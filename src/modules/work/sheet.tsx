@@ -1,14 +1,14 @@
 // WP Notes (M1) and Meetings (M2): the parts of the page that both have: the title, what to do when a save didn't work,
 // the menus under the title, and the files. Moved out of Notes.tsx as they were.
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { MAX_NOTE_FILE_BYTES, MAX_NOTE_TITLE } from "../../../convex/lib/noteBody";
+import { MAX_NOTE_FILE_BYTES, MAX_NOTE_TITLE, whole } from "../../../convex/lib/noteBody";
 import { Menu, MenuItem, useMenuClose } from "../../ui/kit";
 import { Button } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { linkProps } from "../../lib/router";
-import type { useAutosave } from "./autosave";
+import { held, type useAutosave } from "./autosave";
 
 type Show = (m: string) => void;
 type Ask = (q: { title: string; body: string; yes: string; danger?: boolean }) => Promise<boolean>;
@@ -26,6 +26,17 @@ export function SaveWarning({ s, what, ask, show, kept }: { s: Saving; what: "no
       <Button size="sm" loading={s.copying} onClick={() => void s.mineAsNew().then((id) => { if (id) kept(id); }, (e) => show(errLine(e)))}>Keep mine as a new {what}</Button>
       <Button size="sm" variant="ghost" onClick={async () => { if (await ask({ title: "Use their version?", body: "What you wrote since your last save is thrown away.", yes: "Use theirs", danger: true })) s.useTheirs(); }}>Use theirs</Button></div>
   );
+}
+
+/** On a page that's gone (deleted, or made private by its author while someone else was typing): their unsaved words, which
+ *  can still be kept as a new one. */
+export function HeldWords({ id, what, copy, show, kept }: { id: string; what: "note" | "meeting"; copy: (title: string, body: string) => Promise<string>; show: Show; kept: (id: string) => void }) {
+  useSyncExternalStore(held.subscribe, () => held.ids);
+  const [busy, setBusy] = useState(false);
+  const h = held.notes.get(id);
+  if (!h) return null;
+  const keep = async () => { setBusy(true); try { const made = await copy(`${whole(h.title || "Untitled", MAX_NOTE_TITLE - 13)} (my version)`, h.body); held.set(id, null); kept(made); } catch (e) { show(errLine(e)); setBusy(false); } };
+  return <div className="nt-warn" role="alert"><p>What you wrote in “{h.title || "Untitled"}” isn't saved.</p><Button size="sm" loading={busy} onClick={() => void keep()}>Keep mine as a new {what}</Button></div>;
 }
 
 export function TitleBox({ s, focus }: { s: Saving; focus: boolean }) {

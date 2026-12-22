@@ -18,7 +18,7 @@ import { VIEW_NAME, groups, invitable, only, peopleText, personKey, readPeople, 
 import { nowLocal } from "../production/calendarModel";
 import { NoteEditor } from "./NoteEditor";
 import { held, useAutosave } from "./autosave";
-import { FileList, LinkFacts, Pick, SaveWarning, TitleBox, isWide, useFiles, type Option } from "./sheet";
+import { FileList, HeldWords, LinkFacts, Pick, SaveWarning, TitleBox, isWide, useFiles, type Option } from "./sheet";
 import { CalendarDialog, NewMeeting, WhenDialog, meetingLink } from "./MeetingRows";
 
 type Full = NonNullable<FunctionReturnType<typeof api.meetings.get>>;
@@ -87,9 +87,9 @@ export function MeetingsPage({ meetingId }: { meetingId: string | null }) {
 
 type SheetProps = { today: string; known: Person[]; show: Show; onGone: () => void };
 function OpenMeeting({ meetingId, ...rest }: { meetingId: string } & SheetProps) {
-  const m = useQuery(api.meetings.get, { meetingId });
+  const m = useQuery(api.meetings.get, { meetingId }), create = useMutation(api.meetings.create);
   if (m === undefined) return <section className="nt-open" aria-label="Loading"><SkeletonRows n={5} /></section>;
-  if (m === null) return <section className="nt-open"><EmptyState icon="users" title="This meeting isn't here." body="It may have been deleted, or it's someone's own." actions={<Button onClick={rest.onGone}>All meetings</Button>} /></section>;
+  if (m === null) return <section className="nt-open"><HeldWords id={meetingId} what="meeting" show={rest.show} copy={(title, body) => create({ title, body, date: rest.today, people: [], private: true, keep: true })} kept={(id) => navigate(meetingLink(id))} /><EmptyState icon="users" title="This meeting isn't here." body="It may have been deleted, or it's someone's own." actions={<Button onClick={rest.onGone}>All meetings</Button>} /></section>;
   return <MeetingSheet m={m} {...rest} />;
 }
 
@@ -99,7 +99,7 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
   const meetingId = m._id as string;
   const latest = useRef(m); latest.current = m;
   // "Keep mine as a new meeting": the same time and people, never on the calendar twice, and only theirs until they share it.
-  const copy = (title: string, body: string) => { const n = latest.current; return create({ title, body, date: n.date, endDate: n.endDate, ...(n.start ? { start: n.start, end: n.end ?? undefined } : {}), people: n.people, private: true, ...(n.client ? { clientId: n.client._id } : {}), ...(n.project ? { projectId: n.project._id } : {}) }); };
+  const copy = (title: string, body: string) => { const n = latest.current; return create({ title, body, date: n.date, endDate: n.endDate, ...(n.start ? { start: n.start, end: n.end ?? undefined } : {}), people: n.people, private: true, keep: true, ...(n.client ? { clientId: n.client._id } : {}), ...(n.project ? { projectId: n.project._id } : {}) }); };
   const s = useAutosave(m, { what: "meeting", save: (rev, title, body) => save({ meetingId, rev, title, body }), copy }, show);
   const f = useFiles({ s, what: "meeting", list: m.fileList, show, attachUrl: () => attachUrl({ meetingId }), attach: (x) => attach({ meetingId, ...x }) });
   const [ask, confirmNode] = useConfirm();
@@ -136,6 +136,7 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
           <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void navigator.clipboard.writeText(`${location.origin}${meetingLink(meetingId)}`).then(() => show(m.private ? "Copied. Only you can open it while the meeting is private." : "Copied. It opens for your team."), () => show("The link couldn't be copied."))}>Copy link</MenuItem>
           {m.event?.url && <MenuItem icon={<Icon name="external" size={16} />} onSelect={() => window.open(m.event!.url!, "_blank", "noopener")}>Open the event in Google</MenuItem>}
           {m.canCalendar && !m.onCalendar && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setDialog("calendar")}>Add to calendar</MenuItem>}
+          {m.onCalendar && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => up({ offCalendar: true }, "It no longer follows the event. The event is still on the calendar.")}>Stop following the event</MenuItem>}
           {m.canDelete && <><hr className="sep" /><MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={() => void remove()}>Delete</MenuItem></>}
         </Menu>
       </header>
@@ -155,19 +156,19 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
 
 const useMeetingChoices = () => useQuery(api.meetings.choices, {});
 /** Under the title: when it is, who's in it, the client and project, and its calendar. */
-function MeetingFacts({ m, today, known, up, open }: { m: Full; today: string; known: Person[]; up: (p: { people?: Person[]; clientId?: string | null; projectId?: string | null }) => void; open: (d: "when" | "calendar") => void }) {
+function MeetingFacts({ m, today, known, up, open }: { m: Full; today: string; known: Person[]; up: (p: { addPeople?: Person[]; dropPerson?: Person; clientId?: string | null; projectId?: string | null }) => void; open: (d: "when" | "calendar") => void }) {
   const { perms } = usePerms();
   const has = new Set(m.people.map(personKey));
   const everyone = [...m.people, ...known.filter((p) => !has.has(personKey(p)))];
   const options: Option[] = everyone.map((p) => ({ id: personKey(p), name: p.email && p.email !== p.name ? `${p.name} · ${p.email}` : p.name }));
-  const flip = (id: string) => { const p = everyone.find((x) => personKey(x) === id); if (p) up({ people: has.has(id) ? m.people.filter((x) => personKey(x) !== id) : [...m.people, p] }); };
+  const flip = (id: string) => { const p = everyone.find((x) => personKey(x) === id); if (p) up(has.has(id) ? { dropPerson: p } : { addPeople: [p] }); };
   const when = <><Icon name="clock" size={14} /><span>{whenText(m, today)}</span></>;
   return (
     <div className="nt-facts" role="group" aria-label="About this meeting">
       {m.timeFromEvent ? perms.shoots && m.event ? <a className="nt-fact set" {...linkProps(`/production/calendar?day=${m.date}`)} title="The time comes from the event. Change it on the calendar.">{when}</a>
         : <span className="nt-fact set still" title="The time comes from the event on the calendar.">{when}</span>
         : <button type="button" className="nt-fact set" onClick={() => open("when")}>{when}</button>}
-      <Pick label="People" icon="users" on={m.people.length > 0} keepOpen options={options} picked={(o) => has.has(o.id)} onPick={(o) => flip(o.id)} make={{ say: "Find or add a person", max: 200, go: (n) => up({ people: [...m.people, ...readPeople(n)] }) }}>{m.people.length ? peopleText(m.people) : "People"}</Pick>
+      <Pick label="People" icon="users" on={m.people.length > 0} keepOpen options={options} picked={(o) => has.has(o.id)} onPick={(o) => flip(o.id)} make={{ say: "Find or add a person", max: 200, go: (n) => up({ addPeople: readPeople(n) }) }}>{m.people.length ? peopleText(m.people) : "People"}</Pick>
       <LinkFacts on={m} choices={useMeetingChoices} tab="meetings" set={up} />
       {m.event ? <span className="nt-fact set still"><Icon name="calendar" size={14} /><span>{m.event.saving ? "Saving to the calendar…" : m.event.calendar}</span></span>
         : m.onCalendar ? <span className="nt-fact set still"><Icon name="calendar" size={14} /><span>On a calendar</span></span>

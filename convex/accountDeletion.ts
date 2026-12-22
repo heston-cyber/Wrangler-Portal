@@ -189,7 +189,9 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
   // C-058: calendar accounts they added (their own Google or Apple sign-in), and the copies of those events.
   for (const r of await ctx.db.query("calendarAccounts").withIndex("by_user", (q) => q.eq("addedBy", userId)).collect()) {
     await ctx.db.delete(r._id);
-    if (r.businessId) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { asBusiness: r.businessId, accountId: r._id, before: Date.now() + 1 });
+    if (!r.businessId) continue;
+    await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { asBusiness: r.businessId, accountId: r._id, before: Date.now() + 1 });
+    await ctx.scheduler.runAfter(0, internal.meetings.leaveAccount, { asBusiness: r.businessId, accountId: r._id }); // a calendar's id is often its person's address
   }
   // 3. What lets them in, in the businesses they were in (so coming back needs a new invite). Another business's invite
   //    to the same address is that business's own, and stays. The vendor record stays the business's.
