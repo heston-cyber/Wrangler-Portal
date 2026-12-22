@@ -8,7 +8,7 @@ describe("CN1 Calendar's New event", () => {
     const cal = readFileSync("src/modules/production/Calendar.tsx", "utf8");
     const btn = cal.slice(cal.indexOf("const cantAdd = () =>"), cal.indexOf(">New event</Button>;"));
     expect(btn).not.toContain("disabled=");
-    expect(btn).toContain("canAdd ? setForm({ init: {} }) : cantAdd()");
+    expect(btn).toContain("canAdd ? startForm({ init: {} }) : cantAdd()");
     expect(btn).toContain("Connect Google Calendar in Settings › Calendar to add events.");
     expect(btn).toContain("Reconnect Google Calendar to add events");
   });
