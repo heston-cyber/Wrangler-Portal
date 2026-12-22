@@ -399,6 +399,8 @@ async function oldClientActivity(ctx: Ctx, p: Doc<"projects">) {
   let messages = 0, notes = 0;
   const th = await ctx.db.query("msgThreads").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
   if (th) messages = (await ctx.db.query("messages").withIndex("by_thread", (q) => q.eq("threadId", th._id)).collect()).filter((m) => m.side === "client").length;
+  const ch = await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
+  if (ch) messages += (await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", ch._id)).collect()).filter((m) => m.role === "client").length;
   for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())
     notes += (await ctx.db.query("notes").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).filter((n) => n.authorKind === "client").length;
   return messages || notes ? { name: p.client ?? null, messages, notes } : null;

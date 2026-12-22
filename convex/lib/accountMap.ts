@@ -130,6 +130,11 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   brandKits: { action: "keep", why: "a brand kit's name" },
   packLists: { action: "keep", why: "a kit list's name" },
   places: { action: "keep", why: "a location's name and its photos' names" },
+  // ---- Channels (Dec 22) ----
+  channelMembers: { action: "delete", why: "the channels they were added to" },
+  channelReads: { action: "delete", why: "what they had read, and their alerts, in each channel" },
+  channelMessages: { action: "rename", why: "messages they sent in channels: the words and files stay, their name and login id go" },
+  channels: { action: "rename", why: "a channel's \"last from\" name, when their message is the latest" },
   // ---- an email field that isn't a person's login ----
   dropbox: { action: "keep", why: "the business's Dropbox account" },
   wsDropbox: { action: "keep", why: "the business's Dropbox account" },
@@ -143,4 +148,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "channelMembers", "channelReads", "channelMessages"] as const;

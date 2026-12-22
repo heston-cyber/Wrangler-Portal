@@ -270,12 +270,23 @@ async function hideNote(ctx: QueryCtx, table: string, d: Record<string, unknown>
   return rest;
 }
 
+/** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
+ *  channel is the business's. `known` keeps each channel's answer for the page. */
+const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads"]);
+async function directMessage(ctx: QueryCtx, table: string, d: { kind?: string; channelId?: Id<"channels"> }, known: Map<string, boolean>) {
+  if (!CHANNEL_TABLES.has(table)) return false;
+  if (table === "channels") return d.kind === "direct";
+  const id = d.channelId!;
+  if (!known.has(id)) known.set(id, ((await ctx.db.get(id))?.kind ?? "direct") === "direct");
+  return known.get(id)!;
+}
+
 export const exportPage = internalQuery({
   args: { table: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { table, cursor }) => {
     const biz = businessInScope(ctx);
     if (!biz || !BUSINESS_TABLES.includes(table)) throw new Error("No business.");
-    const team = new Map<string, boolean>();
+    const team = new Map<string, boolean>(), direct = new Map<string, boolean>();
     const r = await ctx.db.query(table as "projects").paginate({ cursor, numItems: PAGE, maximumBytesRead: PAGE_BYTES } as { cursor: string | null; numItems: number });
     const files: Array<{ table: string; record: string; field: string; storageId: Id<"_storage"> }> = [];
     const docs: unknown[] = [];
@@ -284,6 +295,7 @@ export const exportPage = internalQuery({
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
+      if (await directMessage(ctx, table, d as never, direct)) continue;
       docs.push(clean(table, await hideNote(ctx, table, d), secrets));
       for (const f of filesOf(table, d)) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
@@ -392,7 +404,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: notes someone keeps private (only they can open those), connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes someone keeps private and direct messages between two people of your team or crew (only they can open those), connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));

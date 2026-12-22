@@ -61,6 +61,7 @@ const OPEN: Record<string, string> = {
   "messages.leadSend": "the same link: writes in that conversation only; rate-limited",
   "messages.leadRead": "the same link: marks that conversation read; a missing token does nothing",
   "messages.leadUploadUrl": "the same link: an upload address for a file to attach there; rate-limited",
+  "channels.unread": "the caller's own count of channels with something new; 0 for anyone with no place in a business (channels.test.ts)",
   "messages.unread": "the caller's own unread count (owner or client); 0 for anyone else",
   // Phase 5d step 1: booking calls. The page answers by the business's slug (closed unless Google Calendar is connected
   // and the settings are saved); the private link (/call/<token>) only for that call's own long random token. Booking,
@@ -671,6 +672,16 @@ for (const f of ["go", "accept", "decline", "leave"]) {
   SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
 }
+
+// Channels (Dec 22): anyone with a place in a business may call these, and each looks at the channel itself: one they can't
+// open is nothing (a page) or "isn't here any more" (a change), the same as one that doesn't exist (channels.test.ts).
+// Making a team channel, and changing one's name or people, is never a client's, crew's or an Editor's.
+const CHANNELS = "Channels: only the ones they can open (channels.test.ts)";
+for (const f of ["list", "get", "info", "files", "people", "openProject", "openDirect", "leave", "read", "setAlerts", "uploadUrl", "post"]) {
+  SIGNED_IN.add(`channels.${f}`); VENDOR.add(`channels.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+}
+for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (const r of ["producer", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));

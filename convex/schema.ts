@@ -2709,4 +2709,57 @@ export default defineSchema({
     userId: v.id("users"),
     createdAt: v.number(),
   }).index("by_project", ["projectId"]).index("by_user", ["userId"]).index("by_business", ["businessId"]),
+
+  // Channels (Heston, Dec 20 and Dec 22; channels.ts). A person here is one membership (one business, one role), never a
+  // bare login or email: someone removed and invited back is a new member and starts with nothing.
+  //   project  the business, the client's people who can open the project, and booked crew who were added
+  //   team     the owners and the people added; never a client
+  //   direct   two people of the team or crew
+  //   client   one client person and the business
+  channels: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    kind: v.union(v.literal("project"), v.literal("team"), v.literal("direct"), v.literal("client")),
+    projectId: v.optional(v.id("projects")),
+    clientMemberId: v.optional(v.id("memberships")),        // client: whose it is
+    pair: v.optional(v.string()),                           // direct: the two members' ids, sorted, so there is only one
+    name: v.optional(v.string()),                           // team
+    makerId: v.optional(v.id("memberships")),               // team: who made it (and so may change it, as an owner may)
+    archivedAt: v.optional(v.number()),                     // team; a project's channel is archived while the project is done
+    seq: v.number(),                                        // its last message's number; what's unread is counted from it
+    lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_kind_last", ["businessId", "kind", "lastAt"]).index("by_business_pair", ["businessId", "pair"])
+    .index("by_project", ["projectId"]).index("by_client_member", ["clientMemberId"]),
+  // Who was added: a team channel's people, a direct message's two, a project channel's crew. The only rows that let
+  // anyone in; owners, the project's team and the client's people are worked out on every call instead.
+  channelMembers: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    fromSeq: v.number(),                                    // crew on a project channel read from here on, not what came before
+    addedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]).index("by_business_member", ["businessId", "memberId"]),
+  channelMessages: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    seq: v.number(),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")), // userId missing: they deleted their account
+    role: v.union(v.literal("owner"), v.literal("team"), v.literal("client"), v.literal("vendor")), // as they were when they wrote it
+    name: v.string(),
+    text: v.string(),
+    files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string() })),
+    link: v.optional(v.object({ label: v.string(), path: v.string() })), // a page of the portal; it opens only for who may open that page
+    mentions: v.optional(v.array(v.id("memberships"))),
+    shared: v.boolean(),                                    // carries a file or a link (the channel's Files list)
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "seq"]).index("by_channel_shared", ["channelId", "shared", "seq"]),
+  // One person's place in one channel: what they've read, their last mention, which alerts they want. Lets nobody in.
+  channelReads: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    channelId: v.id("channels"),
+    memberId: v.id("memberships"), userId: v.optional(v.id("users")),
+    readSeq: v.number(), readAt: v.number(),
+    mentionSeq: v.optional(v.number()),
+    alerts: v.optional(v.union(v.literal("all"), v.literal("mentions"), v.literal("none"))), // missing: all in a direct message, mentions elsewhere
+  }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "memberId"]),
 });

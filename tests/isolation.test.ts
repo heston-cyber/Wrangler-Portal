@@ -171,7 +171,7 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
     // Review (Nov 17): V carries the details a leak would show without an id (name, email, pay note, address, bank).
     await t.run(async (ctx) => { await ctx.db.patch(ids.vendorId, { name: "Vincent Vendore", payMethod: { method: "zelle", note: "Zelle to vincent-secret" }, address: "77 Hidden Lane", payout: { recipientId: "acct_vsecret", mode: "test", ready: true, payoutMethodId: "pm_vsecret", last4: "9876", bankName: "Secret Bank", checkedAt: 0 } } as never); });
     const vDetails = ["Vincent Vendore", "v@x.example", "vincent-secret", "77 Hidden Lane", "acct_vsecret", "pm_vsecret", "Secret Bank"];
-    const mineVee = (r: Record<string, unknown>) => r.email === "vee@x.example";
+    const mineVee = (r: Record<string, unknown>) => r.email === "vee@x.example" || r.memberId === ids.vendorMemberId; // their own place in a channel they were added to (leaving it is theirs to do)
     const rowsOf = async () => { const s = await snapshot(t, a, true); const m = new Map<string, string>(); for (const [table, rows] of Object.entries(s)) for (const r of rows as Array<Record<string, unknown>>) if (!mineVee(r)) m.set(`${table}:${String(r._id)}`, JSON.stringify(r)); return m; };
     const before = await rowsOf();
     const table = argsFor(ids);

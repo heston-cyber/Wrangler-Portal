@@ -372,6 +372,14 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       // The business's own side reads as one; a team member's name on it is replaced.
       else if (row.who === "owner" && name && row.name === name && (row.readAt as number) <= at && inScopeRun(d, row.businessId) && ["team", "owner"].includes(kindInRun(d, row.businessId))) { await ctx.db.patch(id, { name: former(row) } as never); n++; }
     } else if (table === "opens") { if (row.userId === uid) { await ctx.db.delete(id); n++; } }
+    else if (table === "channelMembers" || table === "channelReads") { if (row.userId === uid) { await ctx.db.delete(id); n++; } }
+    else if (table === "channelMessages") {
+      if (row.userId === uid) {
+        await ctx.db.patch(id, { userId: undefined, name: former(row) } as never); n++;
+        const c = await ctx.db.get(row.channelId as Id<"channels">);
+        if (c && c.seq === row.seq) await ctx.db.patch(c._id, { lastName: former(row) });
+      }
+    }
     else if (table === "auditLog") {
       if (row.userId === uid) {
         // Team members and owners keep their name: the business's own record of who did what (Heston's call, Dec 17).
