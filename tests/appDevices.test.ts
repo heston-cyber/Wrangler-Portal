@@ -81,7 +81,8 @@ describe("app devices and alerts", () => {
     expect(await scheduledSends(t)).toEqual([]); // no device yet: nothing to send to
     await t.withIdentity({ subject: ids.owner.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("e"), appVersion: "1.0" });
     await t.mutation(internal.bell.post, { businessId: ids.biz, kind: "payments", title: "Northline paid $500", link: "/payments", key: "k2" });
-    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.owner.u, body: "Northline paid $500", url: "/payments", tag: "k2", badge: 2 }]);
+    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.owner.u, body: "Northline paid $500", url: "/payments", tag: "k2", business: ids.biz }]);
+    expect(await t.query(internal.appDevices.alertFor, { userId: ids.owner.u })).toEqual({ badge: 2, several: false }); // the icon's number, counted when it goes out
     // A kind with its phone switch off sends nothing (Files uploaded is off by default).
     await t.mutation(internal.bell.post, { businessId: ids.biz, kind: "uploads", title: "Files", key: "k3" });
     expect(await scheduledSends(t)).toHaveLength(1);
@@ -99,7 +100,8 @@ describe("app devices and alerts", () => {
     await t.withIdentity({ subject: ids.maya.sub }).mutation(api.appDevices.registerDevice, { platform: "ios", token: tok("f"), appVersion: "1.0" });
     await post("maya@harbor.example", "n2");
     await post("priya@northline.example", "n3"); // Priya has no app: nothing for her, and nothing of hers to Maya
-    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.maya.u, head: "Wrangler Productions", body: "v2 is up", url: "/inbox", badge: 2, appOnly: true }]);
+    expect(await scheduledSends(t)).toMatchObject([{ userId: ids.maya.u, head: "Wrangler Productions", body: "v2 is up", url: "/inbox", business: ids.biz, appOnly: true }]);
+    expect(await t.query(internal.appDevices.alertFor, { userId: ids.maya.u })).toEqual({ badge: 2, several: false });
     // Fable M4: the alert opens the Inbox, never the item's own link (which can hold a review or signing token Apple would see).
     expect(JSON.stringify(await scheduledSends(t))).not.toContain("/review/x");
     // A Mac app device gets no Apple alert (the desktop app shows its own).

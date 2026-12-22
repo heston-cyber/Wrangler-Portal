@@ -406,7 +406,7 @@ describe("independent review fixes (Oct 29)", () => {
     expect(await w.mayaC.query(api.inbox.unreadCount, {}).catch(() => 0)).toBe(0);
   });
 
-  test("R3: the email switch works for a client of two businesses and sets both", async () => {
+  test("R3 (MT3 D2): the email switch of a client of two businesses is for the one they are in", async () => {
     const w = await world();
     // Bob (a client of B) is also invited by A.
     await w.t.run(async (ctx) => {
@@ -417,7 +417,7 @@ describe("independent review fixes (Oct 29)", () => {
     await w.bobC.mutation(api.emails.setMine, { on: false });
     expect(await w.bobC.query(api.emails.myPrefs, {})).toEqual({ on: false });
     const rows = await w.t.run(async (ctx) => (await ctx.db.query("emailPrefs").collect()).filter((p) => p.email === "bob@juniper.example").map((p) => [p.businessId === w.A ? "A" : p.businessId === w.B ? "B" : "?", p.versionsOff, p.repliesOff, p.notesOff]).sort());
-    expect(rows).toEqual([["A", true, true, true], ["B", true, true, true]]);
+    expect(rows).toEqual([["B", true, true, true]]); // B is where Bob started; A's emails keep coming
     await w.bobC.mutation(api.emails.setMine, { on: true });
     expect(await w.bobC.query(api.emails.myPrefs, {})).toEqual({ on: true });
   });

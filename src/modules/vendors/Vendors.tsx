@@ -153,7 +153,7 @@ export function VendorPage({ vendorId }: { vendorId: string }) {
             onUpload={async (f) => (await setPicture({ vendorId: x._id, storageId: (await putFile(await picUrl({ vendorId: x._id }), f)) as Id<"_storage"> })).error}
             onRemove={() => removePicture({ vendorId: x._id })} />
           <div className="txt"><h1 className="wp-h2">{x.name}</h1>
-            <div className="tags">{x.roles.map((r) => <span key={r} className="wp-tag">{r}</span>)}<span className="wp-tag">{x.portal === "in the portal" ? "In the portal" : x.portal === "not invited" ? "Not invited" : x.portal.replace(/^invited/, "Invited")}</span></div></div>
+            <div className="tags">{x.roles.map((r) => <span key={r} className="wp-tag">{r}</span>)}<span className="wp-tag">{x.portal === "in the portal" ? "In the portal" : x.portal === "not invited" ? "Not invited" : x.portal.replace(/^invited/, "Invited").replace(/^declined/, "Declined")}</span></div></div>
           <div className="acts">
             {x.portal !== "in the portal" && <Button variant="ghost" onClick={async () => { try { await invite({ vendorId: x._id }); show(x.portal === "not invited" ? `Invited ${first} to the vendor portal.` : `Sent ${first} the invite again.`); } catch (e) { show(errText(e)); } }}>{x.portal === "not invited" ? "Invite to the portal" : "Resend invite"}</Button>}
             <Button onClick={() => setBriefing(true)}>Send briefing</Button>

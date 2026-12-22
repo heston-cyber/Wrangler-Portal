@@ -3,8 +3,7 @@
 // Stripe account. Products already made in Stripe's dashboard are brought in. Picked into an invoice or quote as a
 // line; unchanged, the invoice bills Stripe's price (so Stripe's product reports count it). Plans (recurring prices)
 // stay on Payments › Plans. Built like plans.ts.
-import { action } from "./_generated/server";
-import { internalMutation, internalQuery, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";

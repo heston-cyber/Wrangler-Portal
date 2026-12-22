@@ -20,6 +20,7 @@ import "./type.css";
 import "./newlook.css"; // Phase 9: the new look, loaded last
 import { applyTheme } from "./lib/theme";
 import { installChunkReload } from "./lib/chunkReload";
+import { carryPlace } from "./lib/place";
 import { inDesktopApp, markInApp } from "./lib/inApp";
 
 applyTheme();
@@ -29,6 +30,7 @@ installChunkReload(); // H4: a tab left open across a deploy reloads once instea
 
 const url = import.meta.env.VITE_CONVEX_URL as string | undefined;
 const convex = new ConvexReactClient(url || "https://handsome-hummingbird-11.convex.cloud");
+carryPlace(convex); // MT3: for someone in several businesses, every save says which one its page is showing
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

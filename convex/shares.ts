@@ -6,6 +6,7 @@ import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { hasLogin } from "./lib/joining";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewsForShare } from "./views";
 import { downloadsForShare, removeShareDownloads } from "./lib/downloadRows";
@@ -20,7 +21,7 @@ import { downloadInfo, downloadName, signedThumbUrl } from "./lib/media";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { shareInviteMail } from "./lib/mails";
 import { publicBrand } from "./lib/business";
-import { clientKey, coveredProjects, coveredVideos, gateShare, sameBusiness, shareCovers, labelOf, notifiesDownloads, MIN_PASSCODE, passProof, passcodeHash, shareState, showsAllVersions, type Share } from "./lib/shareAccess";
+import { clientKey, coveredProjects, coveredVideos, gateShare, sameBusiness, shareCovers, labelOf, notifiesDownloads, MIN_PASSCODE, passProof, passcodeHash, shareState, showsAllVersions, type Share, shareByToken } from "./lib/shareAccess";
 
 const target = v.object({ kind: v.union(v.literal("client"), v.literal("project"), v.literal("video")), client: v.optional(v.string()), projectId: v.optional(v.id("projects")), videoId: v.optional(v.id("videos")) });
 const settings = { access: v.union(v.literal("view"), v.literal("comment")), allVersions: v.boolean(), downloads: v.boolean(), emailNewVersions: v.boolean(), expiresAt: v.optional(v.number()), passcode: v.optional(v.string()),
@@ -287,6 +288,8 @@ export const open = query({
     // Step 6b: who shared it (name and logo) goes only where the label already does: a switched-off or expired link, and an open one.
     if (!g.ok) {
       const told = g.share && (g.reason === "off" || g.reason === "expired") ? g.share : null;
+      // MT3 (D3): shared with them, but they haven't said yes to this business yet. One tap on Join answers its invite.
+      if (g.reason === "join") return { state: "join" as const, invite: g.invite, label: null, ...(await publicBrand(ctx, g.share.businessId ?? null)) };
       return { state: g.reason, label: told ? (await labelOf(ctx, told)).label : null, ...(told ? await publicBrand(ctx, told.businessId ?? null) : { from: null, logo: null }) };
     }
     const s = g.share;
@@ -324,7 +327,7 @@ export const open = query({
 export const unlock = mutation({
   args: { token: v.string(), passcode: v.string() },
   handler: async (ctx, { token, passcode }) => {
-    const s = await ctx.db.query("shares").withIndex("by_token", (q) => q.eq("token", token)).unique();
+    const s = await shareByToken(ctx, token);
     if (!s || shareState(s)) return { state: "missing" as const };
     if (!s.passcodeHash) return { state: "none" as const };
     const now = Date.now();
@@ -350,7 +353,9 @@ export const touch = mutation({
     const s = g.share;
     if (a.videoId && !(await coveredVideos(ctx, s)).some((x) => x._id === a.videoId)) return { recorded: false, state: "notCovered" };
     const viewer = g.viewer;
-    const who = viewer.kind === "owner" ? `${viewer.name?.trim().split(/\s+/)[0] || "Owner"} (owner)` : viewer.kind === "client" ? `${viewer.name} · ${viewer.email}` : `${(a.guestName ?? "").trim().slice(0, 60) || "Someone"} (guest)`;
+    // MT3 (T3.6): signed in for another business, on a plain link: a guest, as they'd be signed out (lib/viewer.ts seenAs).
+    const stranger = viewer.kind === "client" && viewer.businessId === null && s.who !== "invited";
+    const who = stranger ? "Someone (guest)" : viewer.kind === "owner" ? `${viewer.name?.trim().split(/\s+/)[0] || "Owner"} (owner)` : viewer.kind === "client" ? `${viewer.name} · ${viewer.email}` : `${(a.guestName ?? "").trim().slice(0, 60) || "Someone"} (guest)`;
     // One row per person, kind and video per half hour; guests are told apart by their browser key, not the name they type.
     const whoKey = viewer.kind === "nobody" ? `g:${(a.guestKey ?? "").slice(0, 80)}` : viewer.kind === "client" ? `u:${viewer.userId}` : "owner";
     const now = Date.now();
@@ -425,7 +430,7 @@ export const inviteEmailData = internalQuery({
     const l = await labelOf(ctx, s);
     const videos = await coveredVideos(ctx, s);
     const user = invite.userId ? await ctx.db.get(invite.userId) : null;
-    return { token: s.token, kind: s.kind, label: l.label, sub: l.sub, access: s.access, hasAccount: invite.acceptedAt !== undefined, name: user?.name ?? invite.name ?? null, videoCount: videos.length, memberId: member._id, brand: await mailBrandOf(ctx, s.businessId) };
+    return { token: s.token, kind: s.kind, label: l.label, sub: l.sub, access: s.access, hasAccount: invite.acceptedAt !== undefined || (await hasLogin(ctx, email)), name: user?.name ?? invite.name ?? null, videoCount: videos.length, memberId: member._id, brand: await mailBrandOf(ctx, s.businessId) };
   },
 });
 

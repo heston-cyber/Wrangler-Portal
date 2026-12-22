@@ -3,7 +3,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { liveBusinesses } from "./inbox";
+import { placesOf, type Place } from "./place";
 import { familyLock } from "./sessionLock";
 import { sha256Hex } from "./hash";
 
@@ -33,16 +33,17 @@ export async function canPush(ctx: QueryCtx | MutationCtx, userId: Id<"users">) 
   return !!(await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).first()) || (await hasAppPhone(ctx, userId));
 }
 
-/** The app icon's number for the owner or a team member: their unread bell. */
-export async function bellBadge(ctx: QueryCtx | MutationCtx, userId: Id<"users">) {
-  return (await ctx.db.query("bellItems").withIndex("by_user_at", (q) => q.eq("userId", userId)).order("desc").take(200)).filter((r) => !r.readAt).length;
-}
-
-/** The app icon's number for a client: their unread Inbox (a message to them is an Inbox item too). */
-export async function inboxBadge(ctx: QueryCtx | MutationCtx, email: string) {
-  const live = await liveBusinesses(ctx, email);
-  return (await ctx.db.query("inboxItems").withIndex("by_email", (q) => q.eq("email", email)).order("desc").take(300))
-    .filter((i) => !i.readAt && !!i.businessId && live.has(String(i.businessId))).length;
+/** The app icon's number: everything unread in every business on this login (MT3), whichever one the phone is in: the bell
+ *  where they're an owner or on the team, the Inbox where they're a client. Reads across businesses, so only
+ *  appDevices.alertFor (plain access) calls it, when the alert goes out. */
+export async function appBadge(ctx: QueryCtx, user: { _id: Id<"users">; email?: string }, places: Place[]) {
+  const back = new Set<string>(), client = new Set<string>();
+  for (const m of places) if (m.role === "client") client.add(m.businessId); else if (m.role !== "vendor") back.add(m.businessId);
+  const unread = (rows: Array<{ readAt?: number; businessId?: Id<"businesses"> }>, of: Set<string>) => rows.filter((r) => !r.readAt && !!r.businessId && of.has(r.businessId)).length;
+  let n = 0;
+  if (back.size) n += unread(await ctx.db.query("bellItems").withIndex("by_user_at", (q) => q.eq("userId", user._id)).order("desc").take(300), back);
+  if (client.size) n += unread(await ctx.db.query("inboxItems").withIndex("by_email", (q) => q.eq("email", (user.email ?? "").toLowerCase())).order("desc").take(300), client);
+  return n;
 }
 
 /** A client's own Inbox item (a note, a document, a message to them) as an alert on their iPhone app. The alert opens the
@@ -52,8 +53,10 @@ export async function inboxBadge(ctx: QueryCtx | MutationCtx, email: string) {
 export async function alertClientApp(ctx: MutationCtx, a: { email: string; businessId: Id<"businesses">; title: string; text: string; link?: string; key: string }) {
   const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", a.email)).first();
   if (!user || user.role === "guest" || !(await hasAppPhone(ctx, user._id))) return;
+  // MT3: only once they've joined that business. An invite still waiting for their answer puts nothing on their phone.
+  if (!(await placesOf(ctx, a.email)).some((m) => m.role === "client" && m.businessId === a.businessId)) return;
   const head = (await ctx.db.get(a.businessId))?.name ?? "WranglerPortal";
   await ctx.scheduler.runAfter(0, internal.push.send, {
-    userId: user._id, head, body: a.title.slice(0, 160), url: "/inbox", tag: (await sha256Hex(`thread:${a.key}`)).slice(0, 32), badge: await inboxBadge(ctx, a.email), appOnly: true,
+    userId: user._id, head, body: a.title.slice(0, 160), url: "/inbox", tag: (await sha256Hex(`thread:${a.key}`)).slice(0, 32), business: a.businessId, appOnly: true,
   });
 }

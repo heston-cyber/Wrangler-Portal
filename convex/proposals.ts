@@ -7,9 +7,9 @@
 // "Also move to Quoted" box is unticked by default, and an accepted proposal asks "Start the contract?" (D75).
 import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
-import { action, httpAction } from "./_generated/server";
+import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";

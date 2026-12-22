@@ -1,4 +1,5 @@
 import { sidesOf } from "./lib/roles";
+import { placesOf } from "./lib/place";
 import { acceptBusinessInvite, inviteFor } from "./lib/invites";
 import { convexAuth } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
@@ -16,11 +17,15 @@ import { SITE_HOST } from "./lib/site";
 import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
+import { nameKey } from "./lib/names";
 
 // Who may have an account: someone a business invited (as its owner, a client, a vendor or a team member), and the
 // platform's admin (PLATFORM_ADMINS; MT1, Dec 21). Nobody is an owner for being on a list (C1, Oct 23; MT1).
 /** Names a client may not use, lower-case (security review, Oct 23): OWNER_NAMES, else the portal's own list. */
 export const ownerNames = () => new Set((process.env.OWNER_NAMES || "Heston,Heston Hill,Wrangler,Wrangler Productions,Claude").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+/** Is this one of them, compared the way company names are: spacing, invisible characters and lookalike letters don't get
+ *  around it (review, Dec 22, L2). */
+export const reservedName = (name: string) => { const k = nameKey(name); return [...ownerNames()].some((n) => nameKey(n) === k); };
 
 const CODE_MINUTES = 10;
 
@@ -186,12 +191,16 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         const patch: Record<string, unknown> = { lastSignInAt: Date.now() };
         if (verified) patch.emailVerificationTime = Date.now();
         // MT1: nobody takes one of the reserved names through the sign-up form (a name already on a login stays as it is).
-        if (typeof args.profile.name === "string" && args.profile.name && !ownerNames().has(args.profile.name.trim().toLowerCase())) patch.name = args.profile.name;
+        if (typeof args.profile.name === "string" && args.profile.name && !reservedName(args.profile.name)) patch.name = args.profile.name;
         await ctx.db.patch(uid, patch);
         {
           const u = await ctx.db.get(uid);
           // MT1: the platform admin's login joins no business (lib/access.ts platformAdminOf).
           if (u?.role === "admin") return uid;
+          // MT3 (D3): a login that already has a business is asked before another is added (lib/joining.ts): nothing joins by
+          // itself at a sign-in. The first time the email is confirmed, everything it was invited to joins, as before.
+          const first = cur?.role === "guest" || !cur?.emailVerificationTime;
+          if (!first && (await placesOf(ctx, email)).length) return uid;
           // Phase 5e: a team login joins its business once its email is proved (the code at sign-up), never before.
           if (u?.role === "team") { if (verified || u.emailVerificationTime) await syncTeamMembership(ctx, email, uid); return uid; }
           // Phase 7: an invited business's owner gets the business once the email is confirmed (made only once).
@@ -219,7 +228,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       if (guestRow) return guestRow._id;
       const userId = await ctx.db.insert("users", {
         email, role: admin ? "admin" : bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
-        name: (typeof args.profile.name === "string" && args.profile.name && !ownerNames().has(args.profile.name.trim().toLowerCase()) ? args.profile.name : undefined) || invite?.name || vendor?.name || team?.name || undefined,
+        name: (typeof args.profile.name === "string" && args.profile.name && !reservedName(args.profile.name) ? args.profile.name : undefined) || [invite?.name, vendor?.name, team?.name].find((n) => n && !reservedName(n)) || undefined,
         emailVerificationTime: verified ? Date.now() : undefined, lastSignInAt: Date.now(),
       });
       if (invite) await ctx.db.patch(invite._id, { acceptedAt: Date.now(), userId });

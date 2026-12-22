@@ -45,7 +45,7 @@ export function shareInviteMail(b: MailBrand, d: { kind: string; label: string; 
     { t: "p", text: `${byline(b)} shared ${what} with you on WranglerPortal${d.access === "comment" ? ", and you can leave notes on it" : ""}.` },
     { t: "p", text: "Open it here:", tone: "muted" },
     { t: "button", label: `Open ${d.label}`, href: d.link }, { t: "link", href: d.link },
-    { t: "p", text: d.hasAccount ? "Sign in with your WranglerPortal account to see it." : "It's for this email address only. The first time, you'll create your account (a password, then a six-digit code we send you); after that, just sign in." },
+    { t: "p", text: d.hasAccount ? `Sign in with your WranglerPortal account to see it. If it asks, press Join to add ${b.name}.` : "It's for this email address only. The first time, you'll create your account (a password, then a six-digit code we send you); after that, just sign in." },
     { t: "p", text: "Reply to this email if anything doesn't work.", tone: "muted" },
   ], clientFooter(b));
 }
@@ -58,7 +58,7 @@ export function portalInviteMail(b: MailBrand, d: { name: string | null; email: 
     { t: "p", text: `${who} invited you to WranglerPortal. It's where you'll find the cuts, documents and notes ${b.name} shares with you.` },
     { t: "p", text: "Open it here:", tone: "muted" },
     { t: "button", label: d.hasAccount ? "Sign in to WranglerPortal" : "Open WranglerPortal", href: link }, { t: "link", href: link, full: true },
-    { t: "p", text: d.hasAccount ? `Sign in with your WranglerPortal account (${d.email}). Your email is filled in for you.` : "The first time, you'll create your account: a password, then a six-digit code we send you. After that, just sign in.", tone: "muted" },
+    { t: "p", text: d.hasAccount ? `Sign in with your WranglerPortal account (${d.email}). Your email is filled in for you. If it asks, press Accept to add ${b.name}.` : "The first time, you'll create your account: a password, then a six-digit code we send you. After that, just sign in.", tone: "muted" },
     { t: "p", text: "Reply to this email if anything doesn't work.", tone: "muted" },
   ], b.noPoweredBy ? [{ t: "small", text: "— WranglerPortal" }] : [{ t: "small", text: "Powered by WranglerPortal" }]);
 }
@@ -468,9 +468,9 @@ export function vendorInviteMail(b: MailBrand, d: { name: string; email: string;
     ] },
     { t: "p", text: "You’ll accept bookings, read briefs and send invoices there." },
     { t: "p", text: d.vendorElsewhere
-      ? `You already have a WranglerPortal login (${d.email}). Sign in, then add ${poss(b.name)} own W-9 and how you like to be paid. Your profile is already done, and ${poss(b.name)} work stays separate from the other businesses you work for.`
+      ? `You already have a WranglerPortal login (${d.email}). Sign in and press Accept, then add ${poss(b.name)} own W-9 and how you like to be paid. Your profile is already done, and ${poss(b.name)} work stays separate from the other businesses you work for.`
       : d.hasAccount
-        ? `Set up takes about 5 minutes. Sign in with your WranglerPortal login (${d.email}); your vendor side is added to it.`
+        ? `Set up takes about 5 minutes. Sign in with your WranglerPortal login (${d.email}) and press Accept; your vendor side is added to it.`
         : "Set up takes about 5 minutes. You’ll create a password, then confirm your email with a code." },
     ...(d.until ? [{ t: "p", text: `The link works until ${d.until}.`, tone: "muted" } as Block] : []),
     { t: "button", label: d.hasAccount ? "Sign in to WranglerPortal" : "Set up my vendor portal", href: link }, { t: "link", href: link, full: true },
@@ -999,11 +999,11 @@ export function businessInviteMail(b: MailBrand, d: { business: string; note: st
 }
 
 // ---------- 46: team invite (Phase 5e, frame 816:12391) ----------
-export function teamInviteMail(b: MailBrand, d: { invitedBy: string; role: string; until: string; link: string }): Mail {
+export function teamInviteMail(b: MailBrand, d: { invitedBy: string; role: string; until: string; link: string; have?: boolean }): Mail {
   return mk(b, "review", `${d.invitedBy} invited you to join ${b.name} on the portal`, [
     { t: "p", text: `${d.invitedBy} invited you to join ${b.name} on the portal. The link works until ${d.until}.` },
     { t: "sums", rows: [{ label: "Business", value: b.name }, { label: "Your role", value: d.role }, { label: "Invited by", value: d.invitedBy }] },
-    { t: "p", text: "The first time, you'll create your account: a password, then a six-digit code we send once to confirm your email. After that, you sign in with your email and password." },
+    { t: "p", text: d.have ? "You already have a WranglerPortal login with this email. Open the link, sign in and press Join. It's added to your login, separate from the other businesses you're in." : "The first time, you'll create your account: a password, then a six-digit code we send once to confirm your email. After that, you sign in with your email and password." },
     { t: "button", label: "Join the team", href: d.link }, { t: "link", href: d.link },
   ], clientFooter(b), `The link works until ${d.until}.`);
 }

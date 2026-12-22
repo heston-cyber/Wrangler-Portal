@@ -8,8 +8,7 @@
 //   - Send (the owner's confirm) emails the invoice (email 08) and posts "Invoice to pay" to the person's Inbox.
 import { viewerOf, requireAll, ownerSideLooking } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
-import { action } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, forBusiness } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit, forBusiness } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -33,7 +32,7 @@ export const payLink = (token: string) => `${SITE()}/i/${token}`;
 
 async function byToken(ctx: QueryCtx | MutationCtx, token: string) {
   if (!TOKEN.test(token)) return null;
-  const i = await ctx.db.query("invoices").withIndex("by_pay_token", (q) => q.eq("payToken", token)).first();
+  const i = await visit(ctx, (db) => db.query("invoices").withIndex("by_pay_token", (q) => q.eq("payToken", token)).first());
   // Drafts never reach a client, and an invoice still being made in Stripe isn't theirs yet.
   return i && i.status !== "draft" && i.status !== "sending" ? i : null;
 }
@@ -170,7 +169,7 @@ export const start = action({
     if (!/^pk_(test|live)_/.test(publishableKey)) throw new ConvexError("Paying in the portal isn't switched on yet. Use \"Pay on Stripe instead\".");
     // A business connected before this was added: register the portal's address now, so Apple Pay, Google Pay and
     // Link can show. It never throws; card and bank payments work either way.
-    if (!t.walletsReady && t.businessId) await ctx.runAction(internal.payments.ensureDomain, { businessId: t.businessId, accountId: t.accountId });
+    if (!t.walletsReady && t.businessId) await forBusiness(ctx, t.businessId).runAction(internal.payments.ensureDomain, { businessId: t.businessId, accountId: t.accountId });
     try {
       const inv = await stripeCall("GET", `invoices/${t.stripeId}`, { account: t.accountId, form: { expand: ["confirmation_secret"] } });
       if (inv.status !== "open") throw new ConvexError("There's nothing to pay on this invoice.");
