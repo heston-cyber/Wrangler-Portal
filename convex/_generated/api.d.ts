@@ -15,6 +15,14 @@ import type * as footage from "../footage.js";
 import type * as lib_meetingLink from "../lib/meetingLink.js";
 import type * as lib_noteShared from "../lib/noteShared.js";
 import type * as meetings from "../meetings.js";
+import type * as lib_postHow from "../lib/postHow.js";
+import type * as lib_postMedia from "../lib/postMedia.js";
+import type * as lib_postRows from "../lib/postRows.js";
+import type * as lib_social from "../lib/social.js";
+import type * as lib_socialUse from "../lib/socialUse.js";
+import type * as publish from "../publish.js";
+import type * as publishRun from "../publishRun.js";
+import type * as social from "../social.js";
 import type * as testimonials from "../testimonials.js";
 import type * as help from "../help.js";
 import type * as home from "../home.js";
@@ -227,6 +235,8 @@ import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_todo from "../lib/todo.js";
 import type * as lib_board from "../lib/board.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
+import type * as lib_posts from "../lib/posts.js";
+import type * as posts from "../posts.js";
 
 import type {
   ApiFromModules,
@@ -242,6 +252,14 @@ declare const fullApi: ApiFromModules<{
   "lib/meetingLink": typeof lib_meetingLink;
   "lib/noteShared": typeof lib_noteShared;
   meetings: typeof meetings;
+  "lib/postHow": typeof lib_postHow;
+  "lib/postMedia": typeof lib_postMedia;
+  "lib/postRows": typeof lib_postRows;
+  "lib/social": typeof lib_social;
+  "lib/socialUse": typeof lib_socialUse;
+  publish: typeof publish;
+  publishRun: typeof publishRun;
+  social: typeof social;
   testimonials: typeof testimonials;
   help: typeof help;
   home: typeof home;
@@ -428,6 +446,8 @@ declare const fullApi: ApiFromModules<{
   "lib/todo": typeof lib_todo;
   "lib/board": typeof lib_board;
   "lib/fileOwners": typeof lib_fileOwners;
+  "lib/posts": typeof lib_posts;
+  posts: typeof posts;
   users: typeof users;
   views: typeof views;
   waveform: typeof waveform;

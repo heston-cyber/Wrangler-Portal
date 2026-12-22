@@ -12,7 +12,7 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "guests.sendCode", // a call-sheet guest's link
   "macDownload.emailMe", "macDownload.invite", "macDownload.newest", "macDownload.remove", "macDownload.resend", "macDownload.setMode", "macDownload.start", // the platform's list for WP for Mac, and the person's own email
   "security.changePassword", "security.confirmEmailChange", "security.startEmailChange", // their login
-  "twoStep.adminReset", "twoStep.adminStop", "twoStep.confirmApp", "twoStep.enter", "twoStep.newCodes", "twoStep.removeApp", "twoStep.removeKey", "twoStep.startApp", "twoStep.stopReset", "twoStep.turnOff", // two-step sign-in: their login; the admin
+  "twoStep.adminReset", "twoStep.adminStop", "twoStep.confirmApp", "twoStep.enter", "twoStep.keptCodes", "twoStep.newCodes", "twoStep.removeApp", "twoStep.removeKey", "twoStep.startApp", "twoStep.stopReset", "twoStep.turnOff", // two-step sign-in: their login; the admin
   "switcher.accept", "switcher.decline", "switcher.go", "switcher.leave",
 ]);
 

@@ -69,7 +69,7 @@ function PasswordDialog({ onClose, show }: { onClose: () => void; show: (m: stri
 
 function EmailDialog({ pending, onClose, show }: { pending: string | null; onClose: () => void; show: (m: string) => void }) {
   const start = useStepUp(useAction(api.security.startEmailChange));
-  const confirm = useMutation(api.security.confirmEmailChange);
+  const confirm = useStepUp(useMutation(api.security.confirmEmailChange));
   const cancel = useMutation(api.security.cancelEmailChange);
   const [step, setStep] = useState<"address" | "code">(pending ? "code" : "address");
   const [email, setEmail] = useState(pending ?? ""), [code, setCode] = useState(""), [pw, setPw] = useState("");

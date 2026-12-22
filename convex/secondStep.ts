@@ -10,12 +10,12 @@ import { internalAction, internalMutation, internalQuery, mutation, placeArg, qu
 import { sha256Hex } from "./lib/hash";
 import { secondStepMail } from "./lib/mails";
 import { bumpDay } from "./lib/rate";
-import { hasStrong, loginRow, mayChange, strongKeys } from "./lib/twoStep";
+import { hasStrong, loginRow, mayChange, siteKeys, strongKeys } from "./lib/twoStep";
 import { STEP_MS, passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
 
 const CODE_MIN = 10, CODE_TRIES = 5, GAP_MS = 30_000, CHALLENGE_MS = 5 * 60_000;
 const NO_CODE = "pending"; // the email's job hasn't made it yet; no hash equals this
-const hashOf = (rowId: string, code: string) => sha256Hex(`second-step:${rowId}:${code}`);
+const hashOf = async (rowId: string, code: string) => sha256Hex(`second-step:${await sha256Hex(siteKeys()[0] ?? "")}:${rowId}:${code}`);
 
 /** What the page needs to ask for it: passed a moment ago (and until when that counts), and what they have set up to pass it with. */
 export const state = query({

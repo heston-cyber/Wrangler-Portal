@@ -57,7 +57,7 @@ function Pass({ step, onPassed, onCancel, cancel }: { step: Step; onPassed: () =
       const r = await enter({ code });
       if (!r.ok) {
         setCode("");
-        throw new Error("until" in r ? `That's too many wrong codes. Wait until ${clock(r.until)}, then try again.${step.passkey ? " Your passkey still works." : ""}` : "form" in r ? "A recovery code is 12 letters and numbers, like ABCD-EFGH-JKMN." : way === "app" ? `That isn't the code showing now. Wait for the next one and try again. ${left(r.left)}` : `That isn't one of your unused codes. ${left(r.left)}`);
+        throw new Error("lost" in r ? `WP can't check that any more, and it isn't your doing.${step.passkey ? " Use your passkey, then set this up again." : " Write to support@wranglerproductions.com to get back in."}` : "until" in r ? `That's too many wrong codes. Wait until ${clock(r.until)}, then try again.${step.passkey ? " Your passkey still works." : ""}` : "form" in r ? "A recovery code is 12 letters and numbers, like ABCD-EFGH-JKMN." : way === "app" ? `That isn't the code showing now. Wait for the next one and try again. ${left(r.left)}` : `That isn't one of your unused codes. ${left(r.left)}`);
       }
     }
     await onPassed();
@@ -90,8 +90,9 @@ export function FirstWay({ email, proved: was, onDone, onCancel, cancel = "Cance
   const guard = async <R,>(f: () => Promise<R>) => {
     try { return await f(); } catch (e) {
       if (!errSaid(e).includes(STEP_NEEDED)) throw e;
-      setProved(false);
-      throw new Error("That took over ten minutes, so we need to check it's you again.");
+      const why = "That took over ten minutes, so we need to check it's you again.";
+      setProved(false); setSent(false); setError(why); // here: the authenticator's own page is gone by now
+      throw new Error(why);
     }
   };
   if (proved && app) return <AppSetUp guard={guard} onDone={onDone} onCancel={onCancel} cancel={cancel} other={canPasskey() && !inIphoneApp() ? { label: `Use ${unlock()} instead`, go: () => setApp(false) } : undefined} />;

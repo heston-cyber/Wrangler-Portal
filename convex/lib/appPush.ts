@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { placesOf, type Place } from "./place";
 import { familyLock } from "./sessionLock";
+import { owedBy } from "./twoStep";
 import { sha256Hex } from "./hash";
 
 const APNS_BAD_LIMIT = 3; // the same as appDevices.APNS_BAD_LIMIT (kept here so this file imports no function module)
@@ -19,6 +20,7 @@ export async function liveIosDevices(ctx: QueryCtx | MutationCtx, userId: Id<"us
     const s = await ctx.db.get(d.sessionId);
     if (!s || s.userId !== userId || s.expirationTime < Date.now()) continue;
     if (await familyLock(ctx, d.sessionId)) continue;
+    if (await owedBy(ctx, userId, d.sessionId)) continue; // back at the door (a reset, a lost phone): it shows nothing, so it hears nothing
     out.push({ _id: d._id, token: d.token });
   }
   return out;

@@ -1,5 +1,7 @@
 // Two-step sign-in (MF, Dec 22): the tests of the plan Heston approved (MF-T1 … T10). T1's list is every function of the
 // access matrix. What a second step is, passkeys and the emailed first code: secondStep.test.ts.
+import { liveIosDevices } from "../convex/lib/appPush";
+import { sha256Hex } from "../convex/lib/hash";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -29,7 +31,7 @@ beforeEach(() => {
   });
   process.env.SECOND_STEP_FROM = FROM; delete process.env.SECOND_STEP_OFF;
 });
-afterEach(() => { delete process.env.SECOND_STEP_FROM; delete process.env.SECOND_STEP_OFF; vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { delete process.env.SECOND_STEP_FROM; delete process.env.SECOND_STEP_OFF; vi.useRealTimers(); }); // fetch stays stubbed: an email still on its way must not go looking for the real one
 
 type T = ReturnType<typeof convexTest>;
 /** Two businesses. Olive owns the first and is a client of the second; Omar owns the second; Tess works for the first only,
@@ -69,7 +71,7 @@ const later = (ms: number) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSy
 
 describe("MF-T1: a password alone opens nothing", () => {
   // What a sign-in that owes its second step may still use: finding that out, passing it, leaving, and the page the app opens for it.
-  const DOOR = new Set(["users.me", "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step", "passkeys.registerOptions", "passkeys.register", "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.enter",
+  const DOOR = new Set(["users.me", "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step", "passkeys.registerOptions", "passkeys.register", "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.keptCodes", "twoStep.enter",
     "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff", "appHandoff.start", "appHandoff.endPages", "appDevices.unregisterDevice"]);
   for (const who of ["ownerSub", "producerSub", "editorSub", "bookkeeperSub"] as const) test(`${who}: every function answers as it does signed out`, async () => {
     const one = await setup(), two = await setup();
@@ -293,6 +295,56 @@ describe("the app and its pages (MF-T6), and asking again (MF-T9)", () => {
     expect(await me.action(api.portalKeys.createKey, {})).toHaveProperty("key");
     delete process.env.SECOND_STEP_FROM;
     expect(await as(w.omar).action(api.portalKeys.createKey, {})).toHaveProperty("key");
+  });
+
+  test("review 9, 10: putting someone on a project, and finishing an email change, ask again too", async () => {
+    const { t, w, as } = await world();
+    await turnOn(t, w.olive);
+    const projectId = await t.run(async (ctx) => ctx.db.insert("projects", { businessId: w.one, name: "P", createdAt: 0 } as never));
+    later(11 * 60_000);
+    await expect(as(w.olive).mutation(api.team.assign, { projectId, userIds: [w.tess.u] })).rejects.toThrow(/Confirm it's you first/);
+    await expect(as(w.olive).mutation(api.security.confirmEmailChange, { code: "123456" })).rejects.toThrow(/Confirm it's you first/);
+  });
+
+  test("review 3: a secret of its own; replacing the sign-in key then changes nothing, and losing both is said, not counted as wrong codes", async () => {
+    const { t, w, as, again } = await world(), was = process.env.JWT_PRIVATE_KEY;
+    try {
+      const old = await turnOn(t, w.olive); // before the site had one
+      process.env.TWO_STEP_KEY = "k".repeat(40);
+      const now = await turnOn(t, w.tess);
+      expect(await as(await again(w.olive)).mutation(api.twoStep.enter, { code: await next(old.key) })).toEqual({ ok: true });
+      expect(await as(await again(w.olive)).mutation(api.twoStep.enter, { code: old.codes[0]! })).toEqual({ ok: true, left: 9 });
+      process.env.JWT_PRIVATE_KEY = "z".repeat(40);
+      expect(await as(await again(w.tess)).mutation(api.twoStep.enter, { code: await next(now.key) })).toEqual({ ok: true });
+      expect(await as(await again(w.tess)).mutation(api.twoStep.enter, { code: now.codes[0]! })).toEqual({ ok: true, left: 9 });
+      const lost = await again(w.olive);
+      for (let i = 0; i < 6; i++) expect(await as(lost).mutation(api.twoStep.enter, { code: i % 2 ? old.codes[1]! : "123456" })).toEqual({ ok: false, lost: true });
+      expect((await as(lost).query(api.twoStep.mine, {})).waitUntil).toBeNull();
+    } finally { process.env.JWT_PRIVATE_KEY = was; delete process.env.TWO_STEP_KEY; }
+    await settle(t);
+  });
+
+  test("review 1, 2, 4, 5: the join link sees nobody at the door; codes are asked about until kept; a phone at the door hears nothing; a half set-up member can be reset", async () => {
+    const { t, w, as, again } = await world();
+    const { key } = await turnOn(t, w.olive);
+    expect((await as(w.olive).query(api.twoStep.mine, {})).codes).toMatchObject({ kept: false });
+    await as(w.olive).mutation(api.twoStep.keptCodes, {});
+    expect((await as(w.olive).query(api.twoStep.mine, {})).codes).toMatchObject({ kept: true });
+    const token = "j".repeat(43);
+    await t.run(async (ctx) => { await ctx.db.insert("teamInvites", { businessId: w.two, email: w.olive.email, teamRole: "editor", tokenHash: await sha256Hex(`team-invite:${token}`), invitedBy: "Omar", createdAt: Date.now(), sentAt: Date.now(), expiresAt: Date.now() + DAY } as never); });
+    const phone = await again(w.olive), sessionId = phone.sub.split("|")[1] as Id<"authSessions">;
+    await t.run(async (ctx) => { await ctx.db.insert("appDevices", { userId: w.olive.u, sessionId, platform: "ios", token: "t", lastSeenAt: 0, appVersion: "1" }); });
+    const hears = () => t.run(async (ctx) => (await liveIosDevices(ctx as never, w.olive.u)).length);
+    expect((await as(phone).query(api.team.joinPage, { token }) as { invite: unknown }).invite).toBeNull();
+    expect(await hears()).toBe(0);
+    await as(phone).mutation(api.twoStep.enter, { code: await next(key) });
+    expect((await as(phone).query(api.team.joinPage, { token }) as { invite: unknown }).invite).toBeTruthy();
+    expect(await hears()).toBe(1);
+    await proveByEmail(t, w.tess);
+    const half = await as(w.tess).mutation(api.twoStep.startApp, {});
+    await as(w.tess).mutation(api.twoStep.confirmApp, { code: await totpCode(half.key, counterAt(Date.now())) }); // and left before the codes
+    expect(await as(w.olive).query(api.team.member, { membershipId: w.tess.m[0]! })).toMatchObject({ twoStep: true });
+    await settle(t);
   });
 
   test("signing out ends the pass with the sign-in, and the daily sweep clears passes older than a sign-in can be", async () => {

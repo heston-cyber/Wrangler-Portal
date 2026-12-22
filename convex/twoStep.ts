@@ -20,7 +20,7 @@ import { open, seal } from "./lib/secretBox";
 import { requireSecondStep, stepLogin, stepPassed } from "./lib/secondStep";
 import { SITE } from "./lib/site";
 import { RECOVERY_CODES, cleanRecovery, newRecoveryCode, newTotpKey, otpauth, totpMatch } from "./lib/totp";
-import { closeDoors, freshStep, hasStrong, isStaff, loginRow, mustStep, recoveryHash, requireChange, requiredFrom, siteKey, stepOff, strongKeys } from "./lib/twoStep";
+import { closeDoors, freshStep, hasStrong, isStaff, loginRow, mustStep, keyTag, recoveryHash, requireChange, requiredFrom, siteKey, siteKeys, stepOff, strongKeys } from "./lib/twoStep";
 import { TZ } from "./lib/gcal";
 
 const PENDING_MS = 15 * 60_000;      // to scan the square and type the first code
@@ -29,6 +29,11 @@ const WAIT_MS = 15 * 60_000, LONG_WAIT_MS = 2 * 3_600_000, MANY = 25; // after 2
 export const RESET_WAIT_MS = 24 * 3_600_000;
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const boxFor = (userId: Id<"users">) => `two-step:${userId}`;
+/** The authenticator's key out of its box, whichever of the site's secrets locked it. Null: neither did. */
+async function unbox(box: string, userId: Id<"users">) {
+  for (const k of siteKeys()) { const key = await open(box, boxFor(userId), "step", k); if (key) return key; }
+  return null;
+}
 
 async function rowFor(ctx: MutationCtx, userId: Id<"users">): Promise<Doc<"twoStep">> {
   const r = await loginRow(ctx, userId);
@@ -71,7 +76,7 @@ export const mine = rawQuery({
       // Who has to and from when, so a notice can say so before it starts (nobody else is told a date).
       required: staff && from !== null ? { from, now: from <= Date.now() } : null,
       app: r?.app ? { at: r.app.at } : null, passkeys: keys.map((k) => ({ id: k.id, device: k.device, at: k.at })),
-      codes: r?.codesAt ? { left: r.codes?.length ?? 0, at: r.codesAt } : null,
+      codes: r?.codesAt ? { left: r.codes?.length ?? 0, at: r.codesAt, kept: !!r.codesKept } : null,
       waitUntil: r?.waitUntil && r.waitUntil > Date.now() ? r.waitUntil : null,
       resetDue: r?.resetDue ?? null,
     };
@@ -97,7 +102,7 @@ export const confirmApp = rawMutation({
     await requireChange(ctx, me);
     const r = await loginRow(ctx, me.userId), now = Date.now();
     if (!r?.pending || now - r.pending.at > PENDING_MS) return { error: "expired" };
-    const key = await open(r.pending.box, boxFor(me.userId), "step", siteKey());
+    const key = await unbox(r.pending.box, me.userId);
     if (!key) return { error: "expired" };
     const at = await totpMatch(key, code, now);
     if (at === null) return { error: "wrong" };
@@ -119,9 +124,19 @@ export const newCodes = rawMutation({
     if (!(await hasStrong(ctx, me.userId))) throw new ConvexError("Set up an authenticator app or a passkey first.");
     await requireSecondStep(ctx);
     const r = await rowFor(ctx, me.userId), now = Date.now(), codes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
-    await ctx.db.patch(r._id, { codes: await Promise.all(codes.map((c) => recoveryHash(me.userId, cleanRecovery(c)!))), codesAt: now, onAt: r.onAt ?? now, updatedAt: now });
+    await ctx.db.patch(r._id, { codes: await Promise.all(codes.map((c) => recoveryHash(me.userId, cleanRecovery(c)!))), codesAt: now, codesKey: await keyTag(), codesKept: undefined, onAt: r.onAt ?? now, updatedAt: now });
     await tell(ctx, me.userId, r.onAt ? "made new recovery codes" : "turned on two-step sign-in");
     return { codes };
+  },
+});
+/** "I've kept them." Until then the page goes on asking them to make a set: these may never have been seen (a closed tab). */
+export const keptCodes = rawMutation({
+  args: {},
+  handler: async (ctx) => {
+    const r = await loginRow(ctx, (await stepLogin(ctx)).userId);
+    await requireSecondStep(ctx, 3_600_000);
+    if (r?.codesAt) await ctx.db.patch(r._id, { codesKept: true, updatedAt: Date.now() });
+    return null;
   },
 });
 
@@ -132,7 +147,7 @@ async function takeOff(ctx: MutationCtx, me: { userId: Id<"users">; root: Id<"au
   if (!left) {
     const user = (await ctx.db.get(me.userId))!, from = requiredFrom();
     if (from !== null && from <= now && (await isStaff(ctx, user))) throw new ConvexError("You need at least one. Add another first, then take this one off.");
-    if (r) await ctx.db.patch(r._id, { onAt: undefined, app: undefined, pending: undefined, codes: undefined, codesAt: undefined, updatedAt: now });
+    if (r) await ctx.db.patch(r._id, { onAt: undefined, app: undefined, pending: undefined, codes: undefined, codesAt: undefined, codesKey: undefined, codesKept: undefined, updatedAt: now });
   }
   await closeDoors(ctx, me.userId, me.root);
   await tell(ctx, me.userId, left || !r?.onAt ? did : "turned off two-step sign-in");
@@ -181,7 +196,7 @@ export const turnOff = rawMutation({
  *  (their passkey still works). Answers instead of throwing, or the count would be undone with the rest. */
 export const enter = rawMutation({
   args: { code: v.string() },
-  handler: async (ctx, { code }): Promise<{ ok: true; left?: number } | { ok: false; left: number } | { ok: false; until: number } | { ok: false; form: true }> => {
+  handler: async (ctx, { code }): Promise<{ ok: true; left?: number } | { ok: false; left: number } | { ok: false; until: number } | { ok: false; form: true } | { ok: false; lost: true }> => {
     const me = await stepLogin(ctx), r = await loginRow(ctx, me.userId), now = Date.now();
     const digits = code.replace(/[\s-]/g, ""), recovery = cleanRecovery(code), isApp = /^\d{6}$/.test(digits);
     if (!isApp && !recovery) return { ok: false, form: true };
@@ -189,7 +204,8 @@ export const enter = rawMutation({
     if (r.waitUntil && r.waitUntil > now) return { ok: false, until: r.waitUntil };
     const clear = { fails: 0, waitUntil: undefined, updatedAt: now };
     if (isApp) {
-      const key = r.app ? await open(r.app.box, boxFor(me.userId), "step", siteKey()) : null;
+      const key = r.app ? await unbox(r.app.box, me.userId) : null;
+      if (r.app && !key) return { ok: false, lost: true }; // the site's secret was replaced: not their mistake, so not counted
       const at = key ? await totpMatch(key, digits, now, r.app!.last) : null;
       if (at !== null) {
         await ctx.db.patch(r._id, { ...clear, app: { ...r.app!, last: at } });
@@ -197,7 +213,9 @@ export const enter = rawMutation({
         return { ok: true };
       }
     } else {
-      const h = await recoveryHash(me.userId, recovery!);
+      const tags = await Promise.all(siteKeys().map((k) => keyTag(k))), at = tags.indexOf(r.codesKey ?? "");
+      if (r.codes?.length && at < 0) return { ok: false, lost: true };
+      const h = await recoveryHash(me.userId, recovery!, siteKeys()[Math.max(0, at)]);
       if (r.codes?.includes(h)) {
         const codes = r.codes.filter((c) => c !== h);
         await ctx.db.patch(r._id, { ...clear, codes });
@@ -221,7 +239,7 @@ export const enter = rawMutation({
  *  afresh, starting with a code to their email. */
 async function clearLogin(ctx: MutationCtx, userId: Id<"users">) {
   const r = await loginRow(ctx, userId), now = Date.now();
-  if (r) await ctx.db.patch(r._id, { app: undefined, pending: undefined, codes: undefined, codesAt: undefined, fails: 0, waitUntil: undefined, resetDue: undefined, resetHash: undefined, updatedAt: now });
+  if (r) await ctx.db.patch(r._id, { app: undefined, pending: undefined, codes: undefined, codesAt: undefined, codesKey: undefined, codesKept: undefined, fails: 0, waitUntil: undefined, resetDue: undefined, resetHash: undefined, updatedAt: now });
   for (const h of await ctx.db.query("handBack").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.patch(h._id, { passkeys: h.passkeys.filter((k) => !k.proved), updatedAt: now });
   await closeDoors(ctx, userId);
 }
@@ -313,7 +331,8 @@ export const resetMail = internalAction({
     if (!d) return;
     try {
       const brand = await ctx.runQuery(internal.security.brand, {});
-      await deliverOnce(ctx, `two-step-reset:${a.userId}:${a.due}`, "two_step", d.to, stepResetMail(brand, { name: d.name, when: when(a.due), link: `${SITE()}/?keep=${token}` }), brand.replyTo, null);
+      const went = await deliverOnce(ctx, `two-step-reset:${a.userId}:${a.due}`, "two_step", d.to, stepResetMail(brand, { name: d.name, when: when(a.due), link: `${SITE()}/?keep=${token}` }), brand.replyTo, null);
+      if (went === "held" || went === "off") await ctx.runMutation(internal.twoStep.setReset, { ...a, hash: null });
     } catch (e) { await ctx.runMutation(internal.twoStep.setReset, { ...a, hash: null }); throw e; }
   },
 });

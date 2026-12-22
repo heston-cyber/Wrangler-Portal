@@ -24,7 +24,7 @@ import { deliverOnce } from "./invoiceReminders";
 import { isPlatformAdmin } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
-import { freshStep } from "./lib/twoStep";
+import { freshStep, owedBy } from "./lib/twoStep";
 import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
@@ -244,6 +244,7 @@ export const confirmEmailChange = rawMutation({
   args: { code: v.string() },
   handler: async (ctx, { code }): Promise<{ ok: true; email: string } | { error: "expired" | "wrong" | "tooMany" | "taken" }> => {
     const me = await whoAmI(ctx);
+    await freshStep(ctx);
     const row = await ctx.db.query("emailChanges").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
     const now = Date.now();
     if (!row || row.until <= now) { if (row) await ctx.db.delete(row._id); return { error: "expired" }; }
@@ -434,6 +435,12 @@ export const silentClaim = internalMutation({
   handler: async (ctx, { rowId }): Promise<null> => {
     const r = await ctx.db.get(rowId);
     if (!r) return null;
+    // At two-step sign-in's door the page can't say which device it is yet, and a first set-up takes longer than this: look
+    // again for up to an hour. One that never gets past it is told then, since that's someone with the right password.
+    if (!r.cleared && !r.told && Date.now() - r._creationTime < 3_600_000) {
+      const s = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", r.userId).gte("_creationTime", r._creationTime)).first();
+      if (s && (await owedBy(ctx, r.userId, s._id))) { await ctx.scheduler.runAfter(10 * 60_000, internal.security.silentClaim, { rowId }); return null; }
+    }
     if (!r.cleared && !r.told) await tellSilent(ctx, r);
     // Re-check L4/N4: a row lasts only until its own two-minute check.
     await ctx.db.delete(r._id);

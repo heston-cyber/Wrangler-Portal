@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, Card, Checkbox, DialogHeader, ListRow, SectionHead, StatusChip } from "../../ui/wp";
 import { Modal } from "../../ui/kit";
+import { useStepUp } from "../../ui/StepUp";
 import { errText } from "../docs/pages/common";
 import { ROLE_NAMES, type TeamRole } from "../../../convex/lib/perms";
 
@@ -24,7 +25,7 @@ export function AssignedCard({ projectId }: { projectId: Id<"projects"> }) {
 }
 
 export function AssignDialog({ projectId, people, candidates, onClose }: { projectId: Id<"projects">; people: Id<"users">[]; candidates: Array<{ userId: Id<"users">; name: string; role: string }>; onClose: () => void }) {
-  const assign = useMutation(api.team.assign);
+  const assign = useStepUp(useMutation(api.team.assign));
   const [picked, setPicked] = useState<Set<string>>(new Set(people));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

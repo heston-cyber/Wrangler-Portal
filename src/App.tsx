@@ -34,7 +34,7 @@ import ActivityPage from "./modules/review/ActivityPage";
 import Settings from "./modules/settings/Settings";
 import VideoPage from "./modules/review/VideoPage";
 import SharePage from "./modules/review/SharePage";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { lazy } from "./lib/lazy";
 import { MorePage, Shell } from "./shell/Shell";
 import type { ShootTab } from "./modules/production/ShootPage";
@@ -43,8 +43,9 @@ import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
 import { useDesktopBridge } from "./lib/desktop";
-import { StepPage, StopReset, TwoStepNotice } from "./modules/security/TwoStep";
+import { SettingUp, StepPage, StopReset, TwoStepNotice, useSettingUp } from "./modules/security/TwoStep";
 import { StepUpHost } from "./ui/StepUp";
+import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -202,6 +203,7 @@ function kitSide(): KitSide | null {
     return KIT_SIDES.includes(s as KitSide) ? (s as KitSide) : null;
   } catch { return null; }
 }
+const SocialReturn = lazy(() => import("./modules/settings/SocialReturn")); // MK4: back from Instagram's or Google's sign-in
 const isSignHost = () => /^sign\./i.test(location.hostname);
 
 export const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
@@ -244,7 +246,7 @@ export default function App() {
 function Links() {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const { path, search } = useLocation();
-  const kit = kitSide();
+  const kit = kitSide(), setting = useSettingUp();
   if (KitApp && kit) {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
     if (guestKit && (kit === "guest" || kit === "guestout")) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><GuestApp key={guestKit[1] ?? "home"} token={guestKit[1] ?? null} /></Suspense></KitApp></Suspense>;
@@ -277,6 +279,7 @@ function Links() {
   if ((isSignHost() && /^\/verify\/?$/.test(path)) || /^\/x\/verify\/?$/.test(path)) return <Suspense fallback={<Loading />}><VerifyPage /></Suspense>;
   if (signer) return <Suspense fallback={<Loading />}><SignerApp key={signer[1]} token={signer[1]} /></Suspense>;
   if (isSignHost()) return <SignHostHome />;
+  if (setting && isAuthenticated) return <SettingUp />; // two-step sign-in, being set up at the door: nothing else until its codes are kept
   // A share link (C3) works signed in or out; the page decides what the link shows.
   const share = /^\/s\/([^/]+)(?:\/v\/([^/]+))?\/?$/.exec(path);
   if (share) {
@@ -330,6 +333,8 @@ function Links() {
   // Phase 5b step 4: a call-sheet guest's link (email 41), signed in or out; the page decides.
   const guestLink = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
   if (guestLink) return <Suspense fallback={<Loading />}><GuestApp key={guestLink[1] ?? "home"} token={guestLink[1] ?? null} /></Suspense>;
+  // MK4: the page Meta gives someone who asked it to have their Instagram data deleted. Signed in or out; it asks nothing.
+  if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number. Posts already on Instagram stay there until you delete them on Instagram." />;
   if (isLoading) return <Loading />;
   if (!isAuthenticated) return <SignIn invitedEmail={new URLSearchParams(location.search).get("invited")} owner={new URLSearchParams(location.search).get("side") === "owner"} vendor={new URLSearchParams(location.search).get("side") === "vendor"} have={new URLSearchParams(location.search).get("have") === "1"} resetEmail={new URLSearchParams(location.search).get("reset")} />;
   return <SignedIn />;
@@ -354,7 +359,6 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
   useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // App build N2: the Mac and Windows app's unread number, alerts and navigation
-  const [setting, setSetting] = useState(false); // two-step sign-in: being set up at the door, until its codes are kept
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
   const signer = (isSignHost() ? /^\/(?:x\/)?([A-Za-z0-9_-]{16,64})\/?$/ : /^\/x\/([A-Za-z0-9_-]{16,64})\/?$/).exec(path);
@@ -371,7 +375,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   if (me && "ended" in me && me.ended) return <LockedOut ended onSignOut={() => void signOut()} />; // second review L1
   // Two-step sign-in (Dec 22): only the password so far. The server answers nothing else until it's passed.
   const step = me && "step" in me ? me.step : null;
-  if (step || (setting && me)) return <StepPage key={String(me!.id)} ask={step === "ask"} onSetting={setSetting} onSignOut={() => void signOut()} />;
+  if (step) return <StepPage key={`${String(me!.id)}:${step}`} ask={step === "ask"} />;
   if (wait && !me?.locked) return <Loading />; // MT3: which business first, then its pages
   if (me?.locked) return <Suspense fallback={<Loading />}><ReleaseSigning key={me.locked.releaseId} releaseId={me.locked.releaseId} /></Suspense>;
   // Phase 5b step 4 (D127): a call-sheet guest sees their call sheets and nothing else, whatever address they open.
@@ -408,7 +412,9 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   let page: React.ReactNode;
   const overview = /^\/(clients|review|sign|proposals|vendors)\/overview\/?$/.exec(path); // Phase 5b step 2: a tool's overview, before the pages that would read "overview" as an id
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
-  if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
+  const back = /^\/connect\/(instagram|youtube)\/?$/.exec(path);
+  if (back) page = <Suspense fallback={<Loading />}><SocialReturn platform={back[1] as "instagram" | "youtube"} /></Suspense>;
+  else if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
   else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "notes", "meetings", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects
@@ -446,6 +452,10 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
   else if (/^\/budget(?:\/(?:transactions|budgets|recurring|taxes|setup))?\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetPages /></Suspense>;
   else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+(\/[^/]+)?\/?$/.test(path) && marketingLive(path.split("/")[2])) { // a finished Marketing page, or one thing on it (modules/marketing/live.ts)
+    const [, , k, id] = path.split("/"); const Page = MARKETING_LIVE[k as keyof typeof MARKETING_LIVE]!;
+    page = <Suspense fallback={<Loading />}><Page key={k} id={id || null} params={params} /></Suspense>;
+  }
   else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16

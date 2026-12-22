@@ -11,6 +11,7 @@ import SignIn, { CodeBoxes } from "../../shell/SignIn";
 import { errText } from "../../lib/errText";
 import { navigate } from "../../lib/router";
 import { Curtain } from "../../shell/Curtain";
+import { AtDoor } from "../security/TwoStep";
 
 function JoinWithLogin({ business, role, by, invite }: { business: string; role: string; by: string; invite: string }) {
   const accept = useMutation(api.switcher.accept), decline = useMutation(api.switcher.decline);
@@ -61,7 +62,7 @@ export default function JoinTeam({ token }: { token: string }) {
   // MT3 (D3): this email has a login already: sign in with it, then one tap adds the business.
   if (p.have) return p.invite
     ? <Curtain legal={legal}><JoinWithLogin business={p.business} role={p.role} by={p.invitedBy} invite={p.invite} /></Curtain>
-    : <SignIn invitedEmail={p.email} have note={<>{p.invitedBy} invited you to join {p.business}. You already have a login with this email: sign in, then press Join.</>} />;
+    : <AtDoor><SignIn invitedEmail={p.email} have note={<>{p.invitedBy} invited you to join {p.business}. You already have a login with this email: sign in, then press Join.</>} /></AtDoor>;
   const explain = (m: string) => /10 characters/.test(m) ? "Use at least 10 characters for the password."
     : /Invalid code|Could not verify|expired/i.test(m) ? "That code didn't match, or it's older than 10 minutes. Ask for a new one."
     : /invited/i.test(m) ? "This invite can't be used any more. Ask for a new one."

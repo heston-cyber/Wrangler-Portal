@@ -35,6 +35,8 @@ export function needLine(n: any): string {
     case "shootMoved": return `A shoot for ${n.project} moved`;
     case "call": return `${n.who} ${n.what} a call`;
     case "weatherChanged": return `Forecast changed for ${n.title}`;
+    case "post": return n.what === "failed" ? `${n.on} didn't take ${n.title}` : `Time to post ${n.title} on ${n.on}`;
+    case "social": return `Sign in to ${n.name} again`;
     default: return "Needs you";
   }
 }

@@ -57,7 +57,11 @@ export async function mustStep(ctx: Ctx, user: Doc<"users">, row: Doc<"twoStep">
 export async function owedStep(ctx: Ctx): Promise<Owed> {
   if (stepOff()) return null;
   const here = await getAuthSessionId(ctx), userId = here ? await getAuthUserId(ctx) : null;
-  if (!here || !userId) return null;
+  return here && userId ? await owedBy(ctx, userId, here) : null;
+}
+/** The same for a sign-in that isn't the caller's (a phone about to get an alert). */
+export async function owedBy(ctx: Ctx, userId: Id<"users">, here: Id<"authSessions">): Promise<Owed> {
+  if (stepOff()) return null;
   const user = await ctx.db.get(userId), row = user ? await loginRow(ctx, userId) : null;
   if (!user || !(await mustStep(ctx, user, row))) return null;
   const { root } = await familyOf(ctx, here);
@@ -92,5 +96,10 @@ export async function closeDoors(ctx: MutationCtx, userId: Id<"users">, except?:
 }
 
 /** Codes are kept as a hash keyed with the site's own secret, so a copy of the database alone can't be guessed through. */
-export const siteKey = () => { const s = process.env.JWT_PRIVATE_KEY ?? ""; if (s.length < 32) throw new ConvexError("Authenticator apps aren't set up on this site yet."); return s; };
-export const recoveryHash = async (userId: string, code: string) => sha256Hex(`wp-recovery:${await sha256Hex(siteKey())}:${userId}:${code}`);
+export const siteKey = () => { const s = siteKeys()[0]; if (!s) throw new ConvexError("Two-step sign-in isn't set up on this site yet."); return s; };
+/** TWO_STEP_KEY is its own secret (Convex settings, 32 characters or more), so replacing the sign-in key can't take everyone's
+ *  authenticator and codes with it. Until it's set the sign-in key does, and what was made with that goes on working after. */
+export const siteKeys = () => [process.env.TWO_STEP_KEY, process.env.JWT_PRIVATE_KEY].filter((s): s is string => !!s && s.length >= 32);
+export const recoveryHash = async (userId: string, code: string, key = siteKey()) => sha256Hex(`wp-recovery:${await sha256Hex(key)}:${userId}:${code}`);
+/** Which secret the codes were made with: a short tag, so a replaced one is noticed rather than counted as wrong codes. */
+export const keyTag = async (key = siteKey()) => (await sha256Hex(`wp-recovery-key:${key}`)).slice(0, 12);

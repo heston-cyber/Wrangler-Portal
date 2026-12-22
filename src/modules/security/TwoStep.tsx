@@ -1,7 +1,8 @@
 // Two-step sign-in (MF, Heston approved Dec 22): its card in Settings › Security (owner, team, the admin), the same on a
 // client's and vendor's own account page, the page that asks at sign-in, the notice before it's required, and the ways back in
 // (the owner's reset is on the team member's page). Built from the kit.
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -22,7 +23,7 @@ const dayTime = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday: 
 // ---------- recovery codes, shown once ----------
 
 function Codes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const [kept, setKept] = useState(false), [copied, setCopied] = useState(false);
+  const say = useMutation(api.twoStep.keptCodes), [kept, setKept] = useState(false), [copied, setCopied] = useState(false);
   const text = `WP recovery codes, made ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}\nEach one works once, in place of your phone, after your password.\n\n${codes.join("\n")}\n`;
   const save = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = "WP recovery codes.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   return (
@@ -31,7 +32,7 @@ function Codes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
       <ol className="codes" aria-label="Your recovery codes">{codes.map((c) => <li key={c}>{c}</li>)}</ol>
       <div className="ways"><Button size="sm" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}>{copied ? "Copied" : "Copy"}</Button><Button size="sm" onClick={save}>Save as a file</Button><Button size="sm" onClick={() => window.print()}>Print</Button></div>
       <label className="kept wp-small"><input type="checkbox" checked={kept} onChange={(e) => setKept(e.target.checked)} /> I've kept them somewhere safe</label>
-      <div className="dfoot"><Button variant="primary" disabled={!kept} onClick={onDone}>Done</Button></div>
+      <div className="dfoot"><Button variant="primary" disabled={!kept} onClick={() => { void say({}).catch(() => undefined); onDone(); }}>Done</Button></div>
     </div>
   );
 }
@@ -63,7 +64,7 @@ function Rows({ show }: { show: (m: string) => void }) {
           action={<Button size="sm" onClick={() => setOpen("app")}>{st.app ? "Change" : "Add"}</Button>} />
         {st.passkeys.map((k) => <ListRow key={k.id} lead={{ icon: "check-circle" }} title={`Passkey on your ${k.device}`} meta={`Added ${day(k.at)}`} action={<Button size="sm" disabled={busy} onClick={() => void sure(`Take the passkey on your ${k.device} off?`, "It stops working here, and your other devices are asked again.", "Take off", () => removeKey({ id: k.id }), "That passkey is off.")}>Take off</Button>} />)}
         {canPasskey() && <ListRow lead={{ icon: "plus" }} title={`Add a passkey on this ${deviceName()}`} meta="Face ID, Touch ID or this device's own lock." action={<Button size="sm" disabled={busy} onClick={() => void passkey()}>Add</Button>} />}
-        {st.codes && <ListRow lead={{ icon: "document" }} title="Recovery codes" meta={`${st.codes.left} of 10 left. Made ${day(st.codes.at)}.`} chip={st.codes.left < 3 ? <StatusChip tone="warning">{st.codes.left ? "Running out" : "None left"}</StatusChip> : undefined}
+        {st.codes && <ListRow lead={{ icon: "document" }} title="Recovery codes" meta={`${st.codes.left} of 10 left. Made ${day(st.codes.at)}.`} chip={!st.codes.kept || st.codes.left < 3 ? <StatusChip tone="warning">{!st.codes.kept ? "Not saved" : st.codes.left ? "Running out" : "None left"}</StatusChip> : undefined}
           action={<Button size="sm" disabled={busy} onClick={() => void sure("Make new recovery codes?", "The ones you have now stop working.", "Make new ones", makeCodes, "")}>Make new ones</Button>} />}
       </>}
       {open === "on" && <TurnOn email={st.email} proved={step.proved} onClose={() => setOpen(null)} />}
@@ -94,7 +95,7 @@ export function TwoStepCard({ show }: { show: (m: string) => void }) {
 export function TwoStepRow({ show, rows }: { show: (m: string) => void; rows?: boolean }) {
   const st = useQuery(api.twoStep.mine, {}), [open, setOpen] = useState(false);
   if (!st) return null;
-  const sub = st.on ? "On. After your password, WP asks for your phone too." : "Off. Ask for your phone as well as your password.", button = <Button size="sm" onClick={() => setOpen(true)}>{st.on ? "Manage" : "Set up"}</Button>;
+  const sub = st.on && (!st.codes?.kept || !st.codes.left) ? "On, but you have no recovery codes saved. Make new ones." : st.on ? "On. After your password, WP asks for your phone too." : "Off. Ask for your phone as well as your password.", button = <Button size="sm" onClick={() => setOpen(true)}>{st.on ? "Manage" : "Set up"}</Button>;
   return (
     <>
       {rows ? <div className="r"><span className="l"><b>Two-step sign-in</b><span>{sub}</span></span><span className="v">{button}</span></div> : <ListRow lead={{ icon: "phone" }} title="Two-step sign-in" meta={sub} action={button} />}
@@ -107,8 +108,16 @@ export function TwoStepRow({ show, rows }: { show: (m: string) => void; rows?: b
 export function TwoStepNotice() {
   const st = useQuery(api.twoStep.mine, {});
   const today = new Date().toDateString(), [hidden, setHidden] = useState(() => { try { return localStorage.getItem("wr.twostep.later") === today; } catch { return false; } });
+  // Pages open when the day comes don't hear of it (nothing in the database changes): they open again, at the door.
+  const from = st && !st.on && st.required && !st.required.now ? st.required.from : null;
+  useEffect(() => {
+    const wait = from === null ? null : Math.max(0, from - Date.now()) + 1000 + Math.random() * 20_000;
+    if (wait === null || wait > 2 ** 31 - 1) return;
+    const t = window.setTimeout(() => window.location.reload(), wait);
+    return () => window.clearTimeout(t);
+  }, [from]);
   if (!st || hidden || /^\/settings\/security/.test(location.pathname)) return null;
-  const soon = !!st.required && !st.on, out = st.on && st.codes?.left === 0, half = !st.on && st.must && !st.codes; // half: set up at the door, and left before the codes
+  const soon = !!st.required && !st.on, out = st.on && st.codes?.left === 0, half = (st.on && !!st.codes && !st.codes.kept) || (!st.on && st.must && !st.codes); // half: left before the codes were made, or kept
   if (!soon && !out && !half) return null;
   const later = () => { try { localStorage.setItem("wr.twostep.later", today); } catch { /* shown again */ } setHidden(true); };
   return (
@@ -121,12 +130,30 @@ export function TwoStepNotice() {
 
 // ---------- at sign-in ----------
 
+// Being set up at the door: App.tsx shows only that, whatever page it began on, until it's finished. It outlives the page
+// because the server opens the door (and pages change under it) before the recovery codes are shown.
+let holding = false;
+const holders = new Set<() => void>();
+const holdSetUp = (on: boolean) => { holding = on; for (const f of holders) f(); };
+export const useSettingUp = () => useSyncExternalStore((f) => { holders.add(f); return () => { holders.delete(f); }; }, () => holding);
+export function SettingUp() {
+  const me = useQuery(api.users.me), step = me && "step" in me ? me.step : null, over = me === null || step === "ask"; // ask: another device of theirs finished it first
+  useEffect(() => { if (over) holdSetUp(false); }, [over]);
+  return over ? null : <StepPage ask={false} />;
+}
+/** On a link's own page, where someone would sign in or press Join: signed in already and owing the step, they're asked for it. */
+export function AtDoor({ children }: { children: React.ReactNode }) {
+  const me = useQuery(api.users.me), step = me && "step" in me ? me.step : null;
+  return step ? <StepPage key={step} ask={step === "ask"} /> : <>{children}</>;
+}
+
 /** Signed in with a password, and a second step is due. Stays up through setting it up, until the recovery codes are kept
  *  (the server lets them in as soon as the first way is set up). */
-export function StepPage({ ask, onSetting, onSignOut }: { ask: boolean; onSetting: (on: boolean) => void; onSignOut: () => void }) {
-  const step = useSecondStep(), newCodes = useMutation(api.twoStep.newCodes);
+export function StepPage({ ask }: { ask: boolean }) {
+  const step = useSecondStep(), newCodes = useMutation(api.twoStep.newCodes), { signOut } = useAuthActions();
   const [setup] = useState(!ask), [codes, setCodes] = useState<string[] | null>(null), [help, setHelp] = useState(false);
-  useEffect(() => { if (setup) onSetting(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onSignOut = () => { holdSetUp(false); void signOut(); };
+  useEffect(() => { if (setup) holdSetUp(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <CenterCard>
       <div className="stack">
@@ -134,7 +161,7 @@ export function StepPage({ ask, onSetting, onSignOut }: { ask: boolean; onSettin
         <span className="wp-eyebrow">Two-step sign-in</span>
         <h1 className="wp-h3">{codes ? "Keep these codes." : setup ? "One more step, from now on." : "Confirm it's you."}</h1>
         {setup && !codes && <p className="wp-body">A password alone doesn't open WP any more. Set this up once, and each of your devices asks once.</p>}
-        {codes ? <Codes codes={codes} onDone={() => onSetting(false)} />
+        {codes ? <Codes codes={codes} onDone={() => holdSetUp(false)} />
           : !step ? <SkeletonRows n={2} label="Loading" />
             : setup ? <FirstWay email={step.email} proved={step.proved} onCancel={onSignOut} cancel="Sign out" onDone={async () => setCodes((await newCodes({})).codes)} />
               : <SecondStep step={step} onPassed={async () => undefined} onCancel={onSignOut} cancel="Sign out" />}

@@ -149,10 +149,9 @@ export const saveChallenge = internalMutation({
 export const takeChallenge = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const me = await mayAdd(ctx);
+    const c = (await rowOf(ctx, (await stepLogin(ctx)).userId))?.challenge;
+    const me = await mayAdd(ctx, c?.step); // step: says so when the proof ran out while the device was asking
     const r = await rowOf(ctx, me.userId);
-    const c = r?.challenge;
-    if (c?.step) await mayAdd(ctx, true); // the proof ran out while the device was asking
     if (r) await ctx.db.patch(r._id, { challenge: undefined });
     return c && Date.now() - c.at < CHALLENGE_MS ? c.value : null;
   },

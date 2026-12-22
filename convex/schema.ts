@@ -939,6 +939,7 @@ export default defineSchema({
     // replaced it; it's being cleared in the background and nobody can sign in to it.
     demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
+    marketing: v.optional(v.object({ skipApproval: v.optional(v.boolean()) })), // MK2 (Dec 22): posts don't need the owner's approval; only the owner sets it
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
@@ -2278,6 +2279,79 @@ export default defineSchema({
     meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
+  // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
+  // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
+  // no query gives them to a page.
+  socialAccounts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    platform: v.union(v.literal("instagram"), v.literal("youtube")),
+    appId: v.string(), appSecret: v.optional(v.string()), keysAt: v.number(), // Meta's app ID / Google's client ID
+    accountId: v.optional(v.string()), scopedId: v.optional(v.string()), // scopedId: Instagram's id for the account inside this app
+    accountName: v.optional(v.string()), accountKind: v.optional(v.string()),
+    accessToken: v.optional(v.string()), accessExpiresAt: v.optional(v.number()), refreshToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()), connectedBy: v.optional(v.string()), refreshedAt: v.optional(v.number()),
+    trouble: v.optional(v.object({ at: v.number(), text: v.string() })), // it stopped working: "Needs attention"
+  }).index("by_business", ["businessId"]).index("by_business_platform", ["businessId", "platform"]),
+  // One post on its way to one platform (publish.ts). Deleted when it's done; the outcome is on the post.
+  postSends: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"), platform: v.union(v.literal("instagram"), v.literal("youtube")), format: v.string(),
+    step: v.string(),                            // where it's up to: files, make, wait, publish; start, upload, finish
+    run: v.number(), leaseUntil: v.optional(v.number()), // the run holding it: a late answer from an older one is dropped
+    nextAt: v.number(), tries: v.number(), startedAt: v.number(), accountId: v.string(), // accountId: the account it started with
+    files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
+    children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
+    session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
+    checks: v.optional(v.number()), redone: v.optional(v.number()), cuts: v.optional(v.number()), // cuts: runs in a row that never said how they ended
+  }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),
@@ -2757,6 +2831,7 @@ export default defineSchema({
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
     channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
+    posts: v.optional(v.boolean()), // the same, for Marketing posts (MK4)
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({
@@ -2843,7 +2918,7 @@ export default defineSchema({
     onAt: v.optional(v.number()),               // they turned it on: every sign-in of theirs is asked
     app: v.optional(v.object({ box: v.string(), at: v.number(), last: v.number() })), // the authenticator's key, locked (lib/secretBox.ts); last: the newest 30-second window used, never taken twice
     pending: v.optional(v.object({ box: v.string(), at: v.number() })),               // one being set up, not proved yet
-    codes: v.optional(v.array(v.string())), codesAt: v.optional(v.number()),          // recovery codes left, as hashes
+    codes: v.optional(v.array(v.string())), codesAt: v.optional(v.number()), codesKey: v.optional(v.string()), codesKept: v.optional(v.boolean()), // recovery codes left, as hashes; which secret made them (a tag); they said they kept them
     fails: v.number(), waitUntil: v.optional(v.number()),                             // wrong codes in a row, and the wait after five
     resetDue: v.optional(v.number()), resetHash: v.optional(v.string()), // the admin's reset, a day away; resetHash: the emailed link that stops it
     updatedAt: v.number(),

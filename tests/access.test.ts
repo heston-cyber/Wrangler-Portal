@@ -153,7 +153,7 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Dec 22: a second step on their own sign-in (secondStep.test.ts)
   "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
-  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
+  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
   // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
   "accountDeletion.deleteMine",
   // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company of their business (their
@@ -178,7 +178,7 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   // Dec 22: a second step on their own sign-in (secondStep.test.ts)
   "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
-  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
+  "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.newCodes", "twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
 
@@ -503,7 +503,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "shares.create": SHARES,
     "shares.update": SHARES,
     "shares.setOff": SHARES,
@@ -575,7 +575,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "users.setName": ACCOUNT,
   },
   bookkeeper: {
@@ -631,7 +631,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.newCodes": ACCOUNT, "twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "subscriptions.start": PAYMENTS,
     "subscriptions.list": PAYMENTS,
     "subscriptions.get": PAYMENTS,
