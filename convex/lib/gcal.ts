@@ -110,7 +110,10 @@ export function listItem(x: any) {
     writable: x.accessRole === "owner" || x.accessRole === "writer", busyOnly: x.accessRole === "freeBusyReader",
   };
 }
+/** Does this event say anything besides when it is? */
+export const hasDetails = (r: { title: string; location?: string; description?: string; guests?: unknown[]; meet?: string }) =>
+  r.title !== NO_TITLE || !!r.location || !!r.description || !!r.guests?.length || !!r.meet;
 /** Did Google hold this event's details back? Either the whole calendar shares only busy times, or it's someone else's
  *  private event on a calendar this account can only read. */
-export const heldBack = (r: { title: string; readOnly?: boolean; visibility?: string }, busyOnly: boolean) =>
-  r.title === NO_TITLE && (busyOnly || (!!r.readOnly && r.visibility === "private"));
+export const heldBack = (r: Parameters<typeof hasDetails>[0] & { readOnly?: boolean; visibility?: string }, busyOnly: boolean) =>
+  busyOnly || (!hasDetails(r) && !!r.readOnly && r.visibility === "private");

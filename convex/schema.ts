@@ -471,6 +471,7 @@ export default defineSchema({
     userId: v.string(),
     kind: v.optional(v.string()),              // Phase 4: "calendar" (Google); Dropbox's have none
     app: v.optional(v.string()),               // C-082 (Dec 21): started in the iPhone app; Google's answer goes back to it
+    verifier: v.optional(v.string()),          // Dec 22: the Google sign-in's PKCE secret (never sent to a browser or the app)
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
