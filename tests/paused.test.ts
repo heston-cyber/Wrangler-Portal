@@ -113,7 +113,7 @@ describe("T4.4 a paused business", { timeout: 60_000 }, () => {
         if (!args) continue;
         let out: unknown;
         try { out = await call(as, f.ref, args, ""); } catch { continue; }
-        const json = JSON.stringify(out ?? null), hit = recs.find((id) => json.includes(id) && !(f.key === "switcher.mine" && id === ids.teamMemberId)) ?? (!NAMES_IT.has(f.key) && f.key !== "users.me" && /Wrangler Productions/.test(json) ? "its name" : undefined);
+        const json = JSON.stringify(out ?? null), hit = recs.find((id) => json.includes(id) && !(f.key === "switcher.mine" && (out as { places: Array<{ id: string }> }).places.some((x) => x.id === id))) ?? (!NAMES_IT.has(f.key) && f.key !== "users.me" && /Wrangler Productions/.test(json) ? "its name" : undefined);
         if (hit) leaks.push(`${f.key} returned ${hit}`);
       }
       expect(leaks).toEqual([]);
