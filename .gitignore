@@ -10,3 +10,4 @@ smoke-*.png
 public/__mail/
 *.log
 .wrangler/
+.vitest/

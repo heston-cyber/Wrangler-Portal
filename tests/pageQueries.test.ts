@@ -450,9 +450,9 @@ function callOf(as: ReturnType<typeof convexTest>, key: string) {
 
 describe("every query the pages fire answers for everyone who can see the page", () => {
   test("every useQuery in src/ is classified here", () => {
-    const found = [...queriesInSource().keys()].sort();
-    const missing = found.filter((k) => !(k in PAGES));
-    const stale = Object.keys(PAGES).filter((k) => !queriesInSource().has(k));
+    const inSource = queriesInSource(); // read once: it opens every file in src/
+    const missing = [...inSource.keys()].sort().filter((k) => !(k in PAGES));
+    const stale = Object.keys(PAGES).filter((k) => !inSource.has(k));
     expect({ missing, stale }).toEqual({ missing: [], stale: [] });
   });
 

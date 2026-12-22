@@ -149,7 +149,7 @@ describe("DC6 week", () => {
     const { container, onOpen, onDay } = week([at("edit", WEEK[2], "16:00", "17:00"), at("early", WEEK[2], "09:00", "10:00"), it0("trip", WEEK[1], { endDate: WEEK[3] })]);
     expect(container.querySelector(".cdw-dh.today")!.textContent).toBe("Tue22");
     expect(container.querySelector(".cdw-hours em")!.textContent).toBe("3:44 PM");
-    expect(container.querySelector<HTMLElement>(".cdw-now")!.style.top).toBe(`${((15 * 60 + 44) / 60) * 50}px`);
+    expect(parseFloat(container.querySelector<HTMLElement>(".cdw-now")!.style.top)).toBeCloseTo(((15 * 60 + 44) / 60) * 50, 2); // jsdom rounds to a thousandth
     const ev = titled("edit"); expect(ev.style.top).toBe("801px"); expect(ev.style.height).toBe("48px"); expect(ev.textContent).toBe("edit4 – 5 PM");
     expect(titled("early").className).toContain("past"); expect(ev.className).not.toContain("past");
     click(ev); expect(onOpen.mock.calls[0][0].key).toBe("edit");
