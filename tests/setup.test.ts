@@ -110,4 +110,20 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     await nora.mutation(api.setup.hide, { hidden: true });
     expect((await nora.query(api.setup.state, {})).hidden).toBe(true);
   });
+
+  test("first-time setup (Dec 22): a client who left the business gets no page to open, and can't reach that company's onboarding", async () => {
+    const w = await world();
+    stub([]);
+    const m = await w.t.run(async (ctx) => { // Maya as a new client who hasn't begun
+      const rows = (await ctx.db.query("memberships").collect()).filter((x) => x.role === "client" && !x.revokedAt && x.businessId === w.A);
+      const maya = rows.find((x) => /maya/i.test(x.email))!;
+      for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", maya.email)).collect()) await ctx.db.patch(i._id, { expiresAt: Date.now() + 86_400_000 });
+      return maya;
+    });
+    expect(await w.maya.query(api.setup.next, {})).toBe("/welcome");
+    await w.maya.mutation(api.switcher.leave, { from: m._id });
+    expect(await w.maya.query(api.setup.next, {})).toBeNull();
+    expect(await w.maya.query(api.clientOnboard.state, {})).toBeNull();
+    await expect(w.maya.mutation(api.clientOnboard.company, { billingEmail: "someone@else.example" })).rejects.toThrow(/Not allowed/);
+  });
 });

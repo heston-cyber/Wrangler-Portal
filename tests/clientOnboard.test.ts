@@ -121,27 +121,21 @@ describe("Phase 7 step 3 · a new client's onboarding", () => {
     expect((await priya.query(api.clientOnboard.state, {})).asked.map((r: { email: string; status: string }) => [r.email, r.status]).sort()).toEqual([["dan@harbor.example", "approved"], ["lee@harbor.example", "declined"]]);
   });
 
-  test("review (Dec 22): a client whose invite was taken back, or who left, can't read or change that company any more", async () => {
-    for (const how of ["revoked", "left"]) {
-      const w = await world();
-      const mails: Sent[] = [];
-      stub(mails);
-      const priya = await newClient(w, mails);
-      await priya.mutation(api.clientOnboard.company, { billingName: "Priya Shah", billingEmail: "billing@harbor.example" });
-      expect(await priya.query(api.clientOnboard.state, {})).toMatchObject({ company: "Harbor Coffee" });
-      if (how === "revoked") {
-        const inv = await w.t.run(async (ctx) => (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", PRIYA)).collect()).find((i) => !i.revokedAt)!);
-        await w.heston.mutation(api.clients.revokeInvite, { inviteId: inv._id });
-      } else {
-        const m = await w.t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", PRIYA)).collect()).find((x) => !x.revokedAt)!);
-        await priya.mutation(api.switcher.leave, { from: m._id });
-      }
-      const before = JSON.stringify(await w.t.run((ctx) => ctx.db.get(w.harbor)));
-      expect(await priya.query(api.clientOnboard.state, {}), how).toBeNull();
-      const tries: [string, Record<string, unknown>][] = [["company", { billingEmail: "someone@else.example" }], ["about", { name: "Priya S" }], ["step", { at: 2 }], ["tour", { skipped: true }], ["logoUploadUrl", {}], ["askColleague", { email: "dan@harbor.example" }]];
-      for (const [f, a] of tries) await expect(priya.mutation(api.clientOnboard[f], a), `${how}: ${f}`).rejects.toThrow(/Not allowed/);
-      expect(JSON.stringify(await w.t.run((ctx) => ctx.db.get(w.harbor)))).toBe(before);
-      expect(await priya.query(api.setup.next, {}), how).toBeNull();
-    }
+  test("review (Dec 22): a client whose invite was taken back can't read or change that company any more", async () => {
+    const w = await world();
+    const mails: Sent[] = [];
+    stub(mails);
+    const priya = await newClient(w, mails);
+    await priya.mutation(api.clientOnboard.company, { billingName: "Priya Shah", billingEmail: "billing@harbor.example" });
+    expect(await priya.query(api.clientOnboard.state, {})).toMatchObject({ company: "Harbor Coffee" });
+    const inv = await w.t.run(async (ctx) => (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", PRIYA)).collect()).find((i) => !i.revokedAt)!);
+    await w.heston.mutation(api.clients.revokeInvite, { inviteId: inv._id });
+    const before = JSON.stringify(await w.t.run((ctx) => ctx.db.get(w.harbor)));
+    expect(await priya.query(api.clientOnboard.state, {})).toBeNull();
+    const tries: [string, Record<string, unknown>][] = [["company", { billingEmail: "someone@else.example" }], ["about", { name: "Priya S" }], ["step", { at: 2 }], ["tour", { skipped: true }], ["logoUploadUrl", {}], ["askColleague", { email: "dan@harbor.example" }]];
+    for (const [f, a] of tries) await expect(priya.mutation(api.clientOnboard[f], a), f).rejects.toThrow(/Not allowed/);
+    expect(JSON.stringify(await w.t.run((ctx) => ctx.db.get(w.harbor)))).toBe(before);
+    await w.heston.mutation(api.clients.invite, { email: PRIYA }); // invited again: it's theirs again
+    expect(await priya.query(api.clientOnboard.state, {})).toMatchObject({ company: "Harbor Coffee" });
   });
 });

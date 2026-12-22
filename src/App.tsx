@@ -42,7 +42,7 @@ import { UploadProvider } from "./shell/UploadDialog";
 import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
-import { useDesktopBridge } from "./lib/desktop";
+import { clearUnread, useDesktopBridge } from "./lib/desktop";
 import { keepsPage, useDeviceSetup } from "./lib/deviceSetup";
 import DeviceSetup from "./shell/DeviceSetup";
 
@@ -212,7 +212,7 @@ export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  useEffect(() => { if (!isLoading && !isAuthenticated) setSentryUser(null); }, [isLoading, isAuthenticated]); // cleared on sign-out
+  useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
   if (Kit && path.startsWith("/__kit")) return <Suspense fallback={<Loading />}><Kit /></Suspense>;
@@ -568,7 +568,7 @@ function ShareForMember({ video, page }: { video: boolean; page: (inShell: boole
   // Signed in on a share link: this browser says which device it is too (security review, Dec 17: else the owner is told
   // of a sign-in that "didn't say which device").
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null);
-  useDesktopBridge(me); // the Mac app's alerts and unread number go on while a client watches a cut or reads an invoice
+  useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // the Mac app's alerts and unread number go on while a client watches a cut or reads an invoice
   if (me === undefined) return <Loading />;
   if (me && !me.allowed && me.role === "client") return <ClientShell me={me} overlay={video}>{page(true)}</ClientShell>;
   return <>{page(false)}</>;

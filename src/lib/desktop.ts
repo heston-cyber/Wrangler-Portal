@@ -53,6 +53,9 @@ function sinceFor(id: string) {
   return s;
 }
 
+/** Signed out: the app icon keeps no number for the next person at this computer (review, Dec 22). */
+export function clearUnread() { try { desktop()?.setUnread(0); } catch { /* the app went away */ } }
+
 /** Unread number, alerts and navigation for the desktop app. `me`: the signed-in login (null signed out). */
 export function useDesktopBridge(me: Me) {
   const d = desktop();

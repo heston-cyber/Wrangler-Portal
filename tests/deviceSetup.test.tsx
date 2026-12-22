@@ -18,7 +18,7 @@ vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n =
 
 import { dueSteps, keepsPage, setUpAgain, stepsFor, useDeviceSetup, type SetupMe } from "../src/lib/deviceSetup";
 import DeviceSetup, { ANSWER_MS, LOGIN_CHECK_MS, SetUpAgainRow } from "../src/shell/DeviceSetup";
-import { useDesktopBridge } from "../src/lib/desktop";
+import { clearUnread, useDesktopBridge } from "../src/lib/desktop";
 
 type Answer = "on" | "off" | "unknown";
 let n = 0;
@@ -178,6 +178,11 @@ describe("F5 a client's Inbox on the Mac", () => {
     await act(async () => { root.render(<Bridge key="shared video" me={me} />); }); // a new mount, after the item
     await act(async () => { root.render(<Bridge key="home again" me={me} />); });
     expect(b.alert.mock.calls.map(([a]: [{ id: string }]) => a.id)).toEqual(["came"]);
+  });
+  it("signed out, the app icon's number is cleared, and a browser is left alone (review, Dec 22)", () => {
+    expect(() => clearUnread()).not.toThrow();
+    const b = mac(); clearUnread();
+    expect(b.setUnread.mock.calls).toEqual([[0]]);
   });
   it("asks nothing for a vendor, a guest, or a browser", async () => {
     mac(); await act(async () => { root.render(<Bridge me={person("vendor")} />); }); await act(async () => { root.render(<Bridge me={person("guest")} />); });
