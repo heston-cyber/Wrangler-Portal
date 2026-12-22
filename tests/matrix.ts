@@ -234,7 +234,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "budgetImport.imports": {}, "budgetImport.undo": { id: "nope" }, "budgetImport.rules": {}, "budgetImport.saveRule": { id: ids.moneyRuleId, match: "adobe", category: "software", tz: "America/Chicago" }, "budgetImport.removeRule": { id: "nope" },
     "budgetTax.taxes": { year: 2026, tz: "America/Chicago" }, "budgetTax.saveTrip": { id: ids.moneyTripId, day: "2026-06-12", miles: 12, purpose: "Scout" }, "budgetTax.removeTrip": { id: "nope" }, "budgetTax.forAccountant": { year: 2026, tz: "America/Chicago" }, "budgetTax.logExport": { year: 2026 },
     // B4: a real connection's id, tried by every kind of login, is budgetBank.test.ts's.
-    "budgetBank.banks": {}, "budgetBank.connect": { tz: "America/Chicago" }, "budgetBank.finish": { bankId: "nope" }, "budgetBank.check": { id: "nope" }, "budgetBank.disconnect": { id: "nope", lines: "keep" },
+    "budgetBank.banks": {}, "budgetBank.connect": { tz: "America/Chicago" }, "budgetBank.finish": { bankId: "nope" }, "budgetBank.check": { id: "nope" }, "budgetBank.choose": { id: "nope", picks: [] },"budgetBank.disconnect": { id: "nope", lines: "keep" },
     "budgetTax.recurring": { tz: "America/Chicago" }, "budgetTax.setBill": { key: "nobody", bill: true },
     "canvas.shared": { token: "matrixcanvaslink01234567" }, "canvas.sharedSave": { token: "matrixcanvaslink01234567", items: [], rev: 0 }, "canvas.opened": { token: "nope-nope-nope-nope-nope" }, // a real person's link only stamps when they opened it (creative.test.ts)
     "gear.forShoot": { shootId: "nope" }, "gear.addToShoot": { shootId: ids.shootId, gearId: ids.gearId }, "gear.removeFromShoot": { shootId: ids.shootId, gearId: ids.gearId },

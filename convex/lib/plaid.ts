@@ -1,5 +1,5 @@
 // Budget (B4): talking to Plaid, the service that connects a bank (BG-D1). Only actions call it. The keys are Convex settings:
-// PLAID_CLIENT_ID, PLAID_SECRET and PLAID_ENV. Without PLAID_ENV=production it's Plaid's sandbox, whose banks and money are
+// PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV and BANK_SECRET_KEY. Without PLAID_ENV=production it's Plaid's sandbox, whose banks and money are
 // made up, so no real bank can be reached until Heston sets that.
 //
 // Read-only: "transactions" is the only product asked for, so no key here can move money. The person signs in on Plaid's own
@@ -11,7 +11,10 @@ import type { FileRow } from "./bankFile";
 export type PlaidEnv = "sandbox" | "production";
 const HOST: Record<PlaidEnv, string> = { sandbox: "https://sandbox.plaid.com", production: "https://production.plaid.com" };
 export const plaidEnv = (): PlaidEnv => (process.env.PLAID_ENV === "production" ? "production" : "sandbox");
-export const plaidReady = () => !!process.env.PLAID_CLIENT_ID && !!process.env.PLAID_SECRET && canSeal();
+/** What the banks' access keys are locked with: BANK_SECRET_KEY, which nothing else uses, so changing another key can't strand a
+ *  bank's access where nobody can end it. Real banks need it; without it, test ones use what the calendars do. */
+export const bankLock = () => (process.env.BANK_SECRET_KEY ?? "").length >= 32 ? process.env.BANK_SECRET_KEY : undefined;
+export const plaidReady = () => !!process.env.PLAID_CLIENT_ID && !!process.env.PLAID_SECRET && (!!bankLock() || (plaidEnv() === "sandbox" && canSeal()));
 
 /** What Plaid refused, by its code only: its own words can quote what was sent. */
 export class PlaidError extends Error {

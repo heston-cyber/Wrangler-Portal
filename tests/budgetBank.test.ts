@@ -52,8 +52,11 @@ beforeEach(() => {
   Object.assign(process.env, { SITE_URL: "https://app.wranglerportal.com", PLAID_CLIENT_ID: "plaid-client", PLAID_SECRET: "plaid-secret-value", CALENDAR_SECRET_KEY: "test-calendar-secret-key-0123456789abcdef" });
   delete process.env.PLAID_ENV;
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); for (const k of ["PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ENV"]) delete process.env[k]; });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); for (const k of ["PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ENV", "BANK_SECRET_KEY"]) delete process.env[k]; });
 
+const LOCK = "test-bank-secret-key-0123456789abcdefgh";
+const real = async (w: W, limit: number) => { Object.assign(process.env, { PLAID_ENV: "production", BANK_SECRET_KEY: LOCK }); await w.t.mutation((await import("../convex/_generated/api")).internal.budgetBank.allow, { limit, asBusiness: w.A as never }); };
+const file = async (w: W, name: string, kind: string, rows: Array<{ day: string; cents: number; text: string }>, last4?: string) => { const accountId = await w.heston.mutation(api.budget.saveAccount, { name, kind, ...(last4 ? { last4 } : {}) }); return { accountId, importId: (await w.heston.mutation(api.budgetImport.bringIn, { accountId, fileName: "june.csv", tz: TZ, rows })).importId }; };
 const settle = (w: W) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
 const list = async (w: W) => (await w.heston.query(api.budget.transactions, YEAR)).rows.map((x: any) => [x.day, x.cents, x.payee]);
 const banks = (w: W, who = w.heston) => who.query(api.budgetBank.banks, {});
@@ -188,7 +191,7 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     p.finished = false;
     await start(w);
     expect((await banks(w)).banks).toEqual([]);
-    for (let m = 0; m < 40; m++) { vi.advanceTimersByTime(60_000); await w.t.finishInProgressScheduledFunctions(); } // every look finds nothing
+    for (let m = 0; m < 62; m++) { vi.advanceTimersByTime(60_000); await w.t.finishInProgressScheduledFunctions(); } // every look finds nothing
     expect(await w.t.run(async (ctx) => (await ctx.db.query("moneyBanks").collect()).length)).toBe(0);
     p.finished = true;
     await start(w);
@@ -198,10 +201,17 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect((await connect(w)).r).toBe("twice");
     expect([...p.live]).toEqual(["access-item-1"]);
     expect((await banks(w)).banks).toHaveLength(1);
-    // The key was traded for, then something broke: it's ended at Plaid, not lost.
+    // The key was traded for, then something broke: it's kept, and the next look finishes (here: the same bank again, so it's ended).
     p.codes.add("public-3"); p.item = "item-3"; p.fail = { path: "/accounts/get", code: "INTERNAL_SERVER_ERROR", type: "API_ERROR", times: 1 };
-    await expect(connect(w)).rejects.toThrow(/couldn't finish/);
+    expect((await connect(w)).r).toBe("soon");
     expect([...p.live]).toEqual(["access-item-1"]);
+    // Broken until the last look: given up on, and ended at Plaid too.
+    p.codes.add("public-4"); p.item = "item-4"; p.fail = { path: "/accounts/get", code: "INTERNAL_SERVER_ERROR", type: "API_ERROR", times: 99 };
+    await start(w);
+    const row = await w.t.run(async (ctx) => (await ctx.db.query("moneyBanks").collect()).find((b) => b.status === "linking")!);
+    expect(await w.heston.action(api.budgetBank.finish, { bankId: row._id })).toBe("soon");
+    for (let m = 0; m < 62; m++) { vi.advanceTimersByTime(60_000); await w.t.finishInProgressScheduledFunctions(); }
+    expect([[...p.live], await w.t.run(async (ctx) => (await ctx.db.query("moneyBanks").collect()).length)]).toEqual([["access-item-1"], 1]);
   });
 
   test("Plaid not answering a disconnect keeps the connection, so the access isn't left open", async () => {
@@ -263,6 +273,8 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     const p = stand(), w = await world();
     expect(await banks(w)).toMatchObject({ ready: true, test: true, owner: true, left: 10 });
     process.env.PLAID_ENV = "production";
+    expect(await banks(w)).toMatchObject({ ready: false }); // real banks need their own lock
+    process.env.BANK_SECRET_KEY = LOCK;
     expect(await banks(w)).toMatchObject({ test: false, left: 0 });
     await expect(w.heston.action(api.budgetBank.connect, { tz: TZ })).rejects.toThrow(/every bank login/);
     const biz = await w.t.run(async (ctx) => (await ctx.db.query("moneyBanks").collect()).length || (await ctx.db.query("businesses").collect())[0]._id);
@@ -274,5 +286,105 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect(p.live.size).toBe(0);
     delete process.env.PLAID_CLIENT_ID;
     expect(await banks(w)).toMatchObject({ ready: false, left: 0 });
+  });
+
+  test("security review H1: an account from a bank file with no last four digits: nothing is read until the owner says which it is", async () => {
+    const p = stand(), w = await world(), june = [{ day: "2026-06-02", cents: -500, text: "Blue Bottle" }, { day: "2026-06-04", cents: -2000, text: "Fedex Office" }];
+    const f = await file(w, "Checking", "checking", june);
+    p.log.push({ added: [tx("b", "2026-06-02", 5, "BLUE BOTTLE"), tx("fx", "2026-06-04", 20, "FEDEX OFFICE"), tx("n", "2026-06-20", 9, "ZOOM")] });
+    const { r, id } = await connect(w);
+    expect(r).toBe("ask");
+    let [b] = (await banks(w)).banks;
+    expect(b).toMatchObject({ ask: true, waiting: [{ id: "chk", name: "Plaid Checking", last4: "0000", fits: [{ name: "Checking" }] }] });
+    expect([(await list(w)).length, p.calls.some((c) => c.path === "/transactions/sync")]).toEqual([2, false]);
+    await expect(w.heston.mutation(api.budgetBank.check, { id })).rejects.toThrow(/which account/);
+    await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: [] })).rejects.toThrow(/Pick one/);
+    await expect(w.boss.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: null }] })).rejects.toThrow(/isn't connected/);
+    await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: b.accounts[0]._id }] })).rejects.toThrow(/different account/); // the card
+    await w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: f.accountId }] });
+    await settle(w);
+    expect((await list(w)).map((x: any) => x[1])).toEqual([-900, -2000, -500]);
+    [b] = (await banks(w)).banks;
+    expect([b.ask, b.waiting, (await w.heston.query(api.budget.setup, {})).accounts.map((a: any) => [a.name, a.last4])]).toEqual([false, [], [["Checking", "0000"], ["Plaid Credit Card", "3333"]]]);
+    // An account added at the bank later that could be one here is asked about too, and what it holds waits for the answer.
+    await file(w, "Savings", "savings", [{ day: "2026-06-10", cents: 100, text: "Interest" }]);
+    p.accounts.push({ account_id: "sav", name: "Plaid Saving", mask: "1111", type: "depository", subtype: "savings", balances: { current: 200, iso_currency_code: "USD" } });
+    p.log.push({ added: [tx("i", "2026-06-10", -1, "INTEREST", { account_id: "sav" })] });
+    await check(w, id);
+    [b] = (await banks(w)).banks;
+    expect([b.ask, b.busy, b.waiting[0].name, (await list(w)).length]).toEqual([true, false, "Plaid Saving", 4]);
+    await w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "sav", accountId: null }] });
+    await settle(w);
+    expect((await list(w)).length).toBe(5); // a new account, as the owner said
+  });
+
+  test("security review M1, M2: the login limit counts links still open; a mistyped PLAID_ENV pauses real banks and never drops their key", async () => {
+    const p = stand(), w = await world();
+    await real(w, 1);
+    await start(w);
+    await expect(start(w)).rejects.toThrow(/started connecting/);
+    await settle(w);
+    const [b] = (await banks(w)).banks, { internal } = await import("../convex/_generated/api");
+    process.env.PLAID_ENV = "Production";
+    await w.t.action(internal.budgetBank.pullAll, {});
+    await settle(w);
+    expect((await banks(w)).banks[0].status).toBe("ok");
+    await expect(w.heston.action(api.budgetBank.disconnect, { id: b._id, lines: "keep" })).rejects.toThrow(/switched off/);
+    expect(p.live.size).toBe(1);
+    process.env.PLAID_ENV = "production";
+    // The calendars' key changing doesn't matter to it.
+    process.env.CALENDAR_SECRET_KEY = "another-calendar-secret-key-0123456789abc";
+    expect(await w.heston.action(api.budgetBank.disconnect, { id: b._id, lines: "keep" })).toEqual({ ended: true });
+    expect(p.live.size).toBe(0);
+  });
+
+  test("security review M3: a bank whose access ended, connected again without disconnecting: the new one takes its place", async () => {
+    const p = stand(), w = await world();
+    p.log.push({ added: [tx("a", "2026-06-01", 54.99, "ADOBE")] });
+    const { id } = await connect(w);
+    p.live.clear();
+    await check(w, id);
+    expect((await banks(w)).banks[0].status).toBe("gone");
+    p.codes.add("public-2"); p.item = "item-2"; p.log = [{ added: [tx("a2", "2026-06-01", 54.99, "ADOBE"), tx("z", "2026-06-20", 9, "ZOOM")] }];
+    expect((await connect(w)).r).toBe("ok");
+    expect((await banks(w)).banks.map((x: any) => x.status)).toEqual(["ok"]);
+    expect([(await list(w)).length, [...p.live], (await w.heston.query(api.budget.setup, {})).accounts.length]).toEqual([2, ["access-item-2"], 2]);
+  });
+
+  test("security review M4: the file undone, then disconnected with its lines taken out: nothing is left behind", async () => {
+    const p = stand(), w = await world(), f = await file(w, "Checking", "checking", [{ day: "2026-06-02", cents: -500, text: "Blue Bottle" }, { day: "2026-06-04", cents: -2000, text: "Fedex" }], "0000");
+    p.log.push({ added: [tx("b", "2026-06-02", 5, "BLUE BOTTLE"), tx("fx", "2026-06-04", 20, "FEDEX")] });
+    const { id } = await connect(w);
+    await w.heston.mutation(api.budgetImport.undo, { id: f.importId });
+    expect(await list(w)).toHaveLength(2);
+    await w.heston.action(api.budgetBank.disconnect, { id, lines: "delete" });
+    await settle(w);
+    expect(await list(w)).toEqual([]);
+  });
+
+  test("security review L3: one transaction read by itself, a day off the file's: the same one", async () => {
+    const p = stand(), w = await world();
+    await file(w, "Checking", "checking", [{ day: "2026-06-02", cents: -500, text: "Blue Bottle" }, { day: "2026-06-20", cents: -2000, text: "Fedex Office" }], "0000");
+    p.log.push({ added: [tx("b", "2026-06-02", 5, "BLUE BOTTLE")] });
+    const { id } = await connect(w);
+    p.log.push({ added: [tx("fx", "2026-06-21", 20, "FEDEX OFFICE")] });
+    await check(w, id);
+    expect(await list(w)).toHaveLength(2);
+  });
+
+  test("security review L1, L4: a failed read writes nothing, and reading it again leaves a file's line on its own day", async () => {
+    const p = stand(), w = await world();
+    await file(w, "Checking", "checking", [{ day: "2025-12-31", cents: -2000, text: "Fedex Office" }, { day: "2026-01-03", cents: -100, text: "Parking" }], "0000");
+    p.log.push({ added: [tx("dec", "2025-12-30", 2, "PARKING"), tx("fx", "2026-01-02", 20, "FEDEX OFFICE"), tx("pk", "2026-01-03", 1, "PARKING"), tx("gone", "2026-01-04", 7, "MISTAKE")] }, { added: [tx("n", "2026-01-05", 3, "TOLL")] });
+    const was = fetch as any; let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: any, init: any) => String(u).endsWith("/transactions/sync") && ++n === 2 ? new Response(JSON.stringify({ error_code: "INTERNAL_SERVER_ERROR", error_type: "API_ERROR" }), { status: 500 }) : was(u, init)));
+    const { id } = await connect(w), days = async () => (await w.heston.query(api.budget.transactions, { ...YEAR, from: "2025-12-01" })).rows.map((x: any) => [x.day, x.cents]);
+    expect(await days()).toEqual([["2026-01-03", -100], ["2025-12-31", -2000]]);
+    p.log[0].added!.pop(); // the bank dropped it between the two reads, without a word
+    await check(w, id);
+    expect(await days()).toEqual([["2026-01-05", -300], ["2026-01-03", -100], ["2025-12-31", -2000], ["2025-12-30", -200]]);
+    await w.t.run(async (ctx) => { const b = (await ctx.db.query("moneyBanks").collect())[0]; await ctx.db.patch(b._id, { cursor: undefined }); });
+    await check(w, id); // all of it again
+    expect(await days()).toEqual([["2026-01-05", -300], ["2026-01-03", -100], ["2025-12-31", -2000], ["2025-12-30", -200]]);
   });
 });

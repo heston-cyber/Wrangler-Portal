@@ -50,7 +50,7 @@ export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcod
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
 export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
   // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
-  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], moneyBanks: ["sealed", "cursor", "run", "itemId", "accounts.id"], emailPrefs: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], moneyBanks: ["sealed", "cursor", "run", "itemId", "accounts.id", "waiting.id"], emailPrefs: ["key"], fileUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export

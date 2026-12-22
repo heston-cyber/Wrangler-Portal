@@ -212,12 +212,13 @@ export const typedOff = (typed: string, bank: string) => { const n = daysBetween
  *      file covers. On a day it doesn't, the file can't say, so it comes in and WP asks;
  *   4. one typed in by hand, the same amount within five days and a word in common: the bank's line fills it in. With no
  *      word in common, or further apart, it comes in and WP asks: $20 cash and $20 of gas are two things.
+ *  since: the bank connection reads a few days at a time, and covers every day from its first one on.
  *  The last two go to the closest pair first, whatever order the file is in: June's rent isn't July's.
  */
-export function planImport(rows: readonly FileRow[], have: readonly Have[]): Plan {
+export function planImport(rows: readonly FileRow[], have: readonly Have[], since?: string): Plan {
   const keys = importKeys(rows), free = new Map(have.map((h) => [h.id, h])), byKey = new Map<string, Have>(), byCents = new Map<number, Have[]>();
   for (const h of have) { if (h.key) byKey.set(h.key, h); (byCents.get(h.cents) ?? byCents.set(h.cents, []).get(h.cents)!).push(h); }
-  const plan: Plan = { add: [], dup: [], had: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
+  const plan: Plan = { add: [], dup: [], had: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = since && since < days[0] ? since : days[0], last = days[days.length - 1];
   let left: number[] = [];
   const isDup = (i: number, h: Have) => { plan.dup.push(i); plan.had.push({ row: i, id: h.id }); };
   keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); isDup(i, h); } else left.push(i); });
