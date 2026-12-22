@@ -83,21 +83,14 @@ export function HoverGlow() {
     const ask = () => { if (!frame) frame = requestAnimationFrame(place); };
     const move = (e: PointerEvent) => { if (e.pointerType !== "mouse" && e.pointerType !== "pen") return; lastX = e.clientX; lastY = e.clientY; ask(); };
     const leave = () => { target = null; b.dataset.on = ""; };
-    // Dec 22: a click that closes a menu or a dialog took the button away and left its gray box behind until the mouse moved.
-    // Look again once what was clicked has had time to go (the closing fades take under 0.3 s).
-    const looks = new Set<ReturnType<typeof setTimeout>>();
-    const again = () => { for (const ms of [50, 350]) { const id = setTimeout(() => { looks.delete(id); if (target) ask(); }, ms); looks.add(id); } };
     const follow = () => { if (target) ask(); }; // scrolling or resizing moves what's under the mouse
     window.addEventListener("pointermove", move, { passive: true });
-    window.addEventListener("click", again, { capture: true });
     window.addEventListener("scroll", follow, { passive: true, capture: true });
     window.addEventListener("resize", follow, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     window.addEventListener("blur", leave);
     return () => {
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("click", again, { capture: true });
-      looks.forEach(clearTimeout);
       window.removeEventListener("scroll", follow, { capture: true });
       window.removeEventListener("resize", follow);
       document.documentElement.removeEventListener("pointerleave", leave);
