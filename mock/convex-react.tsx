@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { getFunctionName } from "convex/server";
 import { store } from "./fixtures";
 
-export class ConvexReactClient { constructor(_url: string) {} }
+export class ConvexReactClient { constructor(_url: string) {} async mutation() {} async action() {} async query() {} }
 export function ConvexProvider({ children }: { children: React.ReactNode }) { return <>{children}</>; }
 export function useConvexAuth() {
   const out = new URLSearchParams(location.search).has("signedout");

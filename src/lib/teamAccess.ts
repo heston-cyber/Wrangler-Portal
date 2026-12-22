@@ -67,7 +67,8 @@ export function pathNeeds(path: string): Perm[] | "any" | "owner" {
   if (starts(path, "/pre-pro/docs")) return ["projects"]; // Phase 9: the doc maker, as in Creative planning
   if (starts(path, "/pre-pro")) return ["production", "shoots", "projects"]; // Phase 9 landing pages: whoever can open one page inside
   if (starts(path, "/sales")) return ["docs", "clients"];
-  if (starts(path, "/finances")) return ["payments", "reports", "vendorPayments"]; // /budget and /marketing fall to "owner" below
+  if (starts(path, "/finances")) return ["payments", "reports", "vendorPayments"]; // /budget falls to "owner" below
+  if (starts(path, "/marketing")) return ["marketing"]; // off for every role until the owner turns it on
   if (starts(path, "/projects")) return ["projects", "review"];
   if (starts(path, "/activity")) return "owner";
   if (starts(path, "/delivery")) return ["projects"]; // 5n

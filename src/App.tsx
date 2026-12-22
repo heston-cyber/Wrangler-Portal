@@ -43,6 +43,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
 import { useDesktopBridge } from "./lib/desktop";
+import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -125,6 +126,7 @@ const CreativeDocPage = lazy(() => import("./modules/creative/Creative").then((m
 const BrandKits = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.BrandKits })));
 const KitPage = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.KitPage })));
 const SharedCreativeDoc = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedCreativeDoc })));
+const SharedPacket = lazy(() => import("./modules/marketing/packets/SharedPacket")); // Marketing › Packets: /pk/<token>
 const SharedKit = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedKit })));
 const OwnerDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.OwnerDelivery }))); // 5n Delivery
 const ClientDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.ClientDelivery })));
@@ -204,8 +206,8 @@ const isSignHost = () => /^sign\./i.test(location.hostname);
 
 export const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
 
-/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board. */
-export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv)\/[A-Za-z0-9_-]{16,64})\/?$/;
+/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board, a packet. */
+export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv|pk)\/[A-Za-z0-9_-]{16,64})\/?$/;
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -258,6 +260,8 @@ function Links() {
     if (brief) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><BriefingLink token={brief[1]} /></Suspense></KitApp></Suspense>;
     const dlk = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link
     if (dlk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedDelivery token={dlk[1]} /></Suspense></KitApp></Suspense>;
+    const pkk = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's link
+    if (pkk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedPacket token={pkk[1]} /></Suspense></KitApp></Suspense>;
     const cpub = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5l: a creative doc, kit or board's link
     if (cpub) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}>{cpub[1] === "cd" ? <SharedCreativeDoc token={cpub[2]} /> : cpub[1] === "kit" ? <SharedKit token={cpub[2]} /> : <SharedCanvas token={cpub[2]} />}</Suspense></KitApp></Suspense>;
     const inv = /^\/i\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
@@ -308,6 +312,8 @@ function Links() {
   // 5l (D191, D183): a creative doc's, brand kit's or board's view-only link (/cd, /kit, /cv), no account needed.
   const deliveryLink = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link, no account
   if (deliveryLink) return <Suspense fallback={<Loading />}><SharedDelivery key={deliveryLink[1]} token={deliveryLink[1]} /></Suspense>;
+  const packetLink = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's view-only link, no account
+  if (packetLink) return <Suspense fallback={<Loading />}><SharedPacket key={packetLink[1]} token={packetLink[1]} /></Suspense>;
   const creativeLink = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
   if (creativeLink) {
     const [, k, tok] = creativeLink;
@@ -438,6 +444,10 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
   else if (/^\/budget\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetSoon /></Suspense>;
   else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+(\/[^/]+)?\/?$/.test(path) && marketingLive(path.split("/")[2])) { // a finished Marketing page, or one thing on it (modules/marketing/live.ts)
+    const [, , k, id] = path.split("/"); const Page = MARKETING_LIVE[k as keyof typeof MARKETING_LIVE]!;
+    page = <Suspense fallback={<Loading />}><Page key={k} id={id || null} params={params} /></Suspense>;
+  }
   else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16

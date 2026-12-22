@@ -384,6 +384,8 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
     for (const c of (await ctx.db.query("creativeDocs").collect()).filter(on)) sharesOff += await creativeLinksOff(ctx, "creativeDoc", c._id);
     for (const c of (await ctx.db.query("brandKits").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())) sharesOff += await creativeLinksOff(ctx, "kit", c._id);
   }
+  // Marketing: a packet for this project is on a link the old client has, so it goes off (as mktPackets.setHome does).
+  if (p.clientId) for (const pk of await ctx.db.query("mktPackets").collect()) if (pk.projectId === p._id && pk.share) { await ctx.db.patch(pk._id, { share: undefined }); sharesOff++; }
   // 5n: links the old client's people made to its Delivery stop working too.
   if (p.clientId) for (const dl of await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())
     for (const l of await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", dl._id)).collect()) if (l.on) { await ctx.db.patch(l._id, { on: false }); sharesOff++; }

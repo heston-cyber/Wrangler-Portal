@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { scrub, scrubCrumb, scrubText, scrubUrl } from "../src/lib/sentryScrub";
 import { clean } from "../convex/siteWatch";
 
-const KINDS = ["s", "q", "p", "b", "i", "m", "dl", "sub", "call", "x", "join", "cd", "kit", "cv"];
+const KINDS = ["s", "q", "p", "b", "i", "m", "dl", "sub", "call", "x", "join", "cd", "kit", "cv", "pk"];
 const TOKEN = "nNhd2kkMd5O7FEDNOpgdpg";
 
 describe("path tokens", () => {

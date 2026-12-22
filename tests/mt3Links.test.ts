@@ -45,7 +45,7 @@ describe("MT3: private links", { timeout: 30_000 }, () => {
     const { subs } = await t.run(async (ctx) => {
       const a = ids.businessId, now = Date.now();
       // Everything the matrix made is this one business's, sent and shared.
-      for (const table of ["shares", "videos", "versions", "projects", "wsBuilds", "quotes", "proposals", "invoices", "subscriptions", "plans", "briefings", "creativeDocs", "brandKits", "canvases", "canvasPeople", "deliveries", "deliveryItems", "deliveryAssets", "deliveryLinks", "msgThreads", "messages", "calls", "callSettings", "callSheets", "shoots", "guestPasses", "wsDocuments", "wsVersions", "clients", "clientPeople", "invites", "offerRecipients", "deals"] as const)
+      for (const table of ["shares", "videos", "versions", "projects", "wsBuilds", "quotes", "proposals", "invoices", "subscriptions", "plans", "briefings", "creativeDocs", "brandKits", "canvases", "canvasPeople", "deliveries", "deliveryItems", "deliveryAssets", "deliveryLinks", "msgThreads", "messages", "calls", "callSettings", "callSheets", "shoots", "guestPasses", "wsDocuments", "wsVersions", "clients", "clientPeople", "invites", "offerRecipients", "deals", "mktPackets"] as const)
         for (const r of await ctx.db.query(table).collect()) await ctx.db.patch(r._id as Id<"shares">, { businessId: a });
       await ctx.db.patch(a, { name: "Alpha Films", replyTo: "hello@alpha.example" });
       await ctx.db.patch(ids.quoteId, { status: "sent", linkToken: T("quote") } as never);
@@ -79,6 +79,7 @@ describe("MT3: private links", { timeout: 30_000 }, () => {
       ["invoice", api.invoicePay.page, { token: T("invoice") }], ["subscription", api.subscriptions.page, { token: "subtokensubtoken01" }],
       ["briefing", api.briefings.page, { token: T("briefing") }], ["briefing, a person's own link", api.briefings.page, { token: T("briefperson") }],
       ["creative doc", api.creative.sharedDoc, { token: T("creative") }], ["brand kit", api.creative.sharedKit, { token: "matrixkittoken0123456789" }],
+      ["marketing packet", api.mktPackets.shared, { token: "matrixpacketlink01234567" }],
       ["board", api.canvas.shared, { token: "matrixcanvaslink01234567" }], ["board, a person's own link", api.canvas.shared, { token: "matrixcanvasperson012345" }],
       ["signed copy", api.signCopies.page, { token: T("copy") }], ["booked call", api.calls.manage, { token: ids.callToken }], ["booking page", api.calls.page, { slug: "SLUG" }],
       ["lead's messages", api.messages.leadPage, { token: T("lead") }], ["call sheet", api.guests.intro, { token: "matrixinvitedtoken01234567" }], ["team invite", api.team.joinPage, { token: T("team") }],

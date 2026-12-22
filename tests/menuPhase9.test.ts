@@ -1,8 +1,9 @@
 // Phase 9 step 3 (Dec 5, D240–D243): the new sidebar, its Coming soon pages, old addresses and who can open what.
 import { describe, expect, it } from "vitest";
 import { ownerItems, MARKETING_PAGES } from "../src/shell/Shell";
+import { marketingLive } from "../src/modules/marketing/live";
 import { canOpen, pathNeeds } from "../src/lib/teamAccess";
-import { PERMS, type Perms } from "../convex/lib/perms";
+import { PERMS, SUGGESTED, TEAM_ROLES, cleanPerms, type Perms } from "../convex/lib/perms";
 import { readFileSync } from "node:fs";
 
 const owner = ownerItems(true);
@@ -25,7 +26,8 @@ describe("Phase 9 step 3: the new menu", () => {
     expect(sub("Sales")).toEqual(["Pipeline", "Follow-ups", "Proposals", "Quotes", "Contracts"]);
     expect(sub("Finances")).toEqual(["Payments", "Invoices", "Subscriptions", "Plans", "Products", "Vendor payments", "Reports", "Budget"]);
     expect(sub("Marketing")).toEqual(["Planner", "Calendar", "Flow", "Ideas", "Creative kit", "Threads", "Journal", "Packets"]);
-    expect(owner.main.find((i) => i.label === "Marketing")!.layer!.every((s) => s.soon)).toBe(true);
+    // "Soon" on each page that isn't finished, and only on those (modules/marketing/live.ts)
+    expect(owner.main.find((i) => i.label === "Marketing")!.layer!.filter((s) => !s.soon).map((s) => s.to)).toEqual(MARKETING_PAGES.map((m) => m[0]).filter(marketingLive).map((k) => `/marketing/${k}`));
     // Pre pro › Docs is its own address (the same doc maker as Creative planning › Docs)
     expect(owner.main.find((i) => i.label === "Pre pro")!.layer![0].to).toBe("/pre-pro/docs");
   });
@@ -53,8 +55,16 @@ describe("Phase 9 step 3: the new menu", () => {
   it("T3b the new addresses are routed", () => {
     for (const frag of ["pre-pro", "sales", "finances", "budget", "marketing"]) expect(app).toContain(`\\/${frag}`);
   });
-  it("T6 Marketing and Budget are owner only; the landing pages open for whoever can open a page inside", () => {
-    for (const p of ["/marketing", ...MARKETING_PAGES.map((m) => `/marketing/${m[0]}`), "/budget"]) {
+  it("T6 Budget is owner only, Marketing has its own switch; the landing pages open for whoever can open a page inside", () => {
+    for (const p of ["/marketing", ...MARKETING_PAGES.map((m) => `/marketing/${m[0]}`), "/marketing/planner/abc123"]) {
+      expect(pathNeeds(p), p).toEqual(["marketing"]);
+      expect(canOpen(p, { ...all, marketing: false }, true, "producer"), p).toBe(false); // every other switch isn't enough
+      expect(canOpen(p, { ...none, marketing: true }, true, "producer"), p).toBe(true);
+      expect(canOpen(p, none, false), p).toBe(true); // the owner
+    }
+    for (const role of TEAM_ROLES) expect(SUGGESTED[role].marketing, role).toBe(false); // off until the owner turns it on
+    expect(cleanPerms("editor", all).marketing).toBe(false); // and never for an Editor
+    for (const p of ["/budget"]) {
       expect(pathNeeds(p), p).toBe("owner");
       expect(canOpen(p, all, true, "producer"), p).toBe(false); // a team member with every switch on still can't
       expect(canOpen(p, none, false), p).toBe(true); // the owner

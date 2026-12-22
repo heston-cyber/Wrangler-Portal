@@ -16,6 +16,7 @@ import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, typ
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { noteRecent } from "../lib/recent";
+import { marketingLive } from "../modules/marketing/live";
 import { placeKey } from "../lib/place";
 import { useUploads } from "../lib/uploads";
 import { canAskClientsMenu, canOpen, treeKindHere, treeKindsFor, usePerms, type TreeKind } from "../lib/teamAccess";
@@ -224,7 +225,7 @@ const financesLayer = (payments: boolean): Sub[] => [
   { to: "/budget", label: "Budget", match: (p) => starts(p, "/budget"), soon: true },
 ];
 const inFinances = (p: string) => starts(p, "/finances", "/budget", "/vendors/payments") || (starts(p, "/payments") && !starts(p, "/payments/quotes"));
-// Dec 5 (D242): Marketing is eight "Coming soon" pages for now, owner only.
+// Dec 5 (D242): Marketing's eight pages, for the owner and whoever has the Marketing switch. The ones not finished yet say "Coming soon" (modules/marketing/live.ts).
 export const MARKETING_PAGES = [
   ["planner", "Planner", "Plan and schedule posts, with captions and the details each one needs."],
   ["calendar", "Calendar", "See your content on the calendar and drag it to a new date and time."],
@@ -235,7 +236,7 @@ export const MARKETING_PAGES = [
   ["journal", "Journal", "Write blog posts and put them on your website or elsewhere."],
   ["packets", "Packets", "A client's or project's finished brand work and assets, ready to reuse in Flow."],
 ] as const;
-const MARKETING: Sub[] = MARKETING_PAGES.map(([k, label]) => ({ to: `/marketing/${k}`, label, match: (p: string) => starts(p, `/marketing/${k}`), soon: true }));
+const MARKETING: Sub[] = MARKETING_PAGES.map(([k, label]) => ({ to: `/marketing/${k}`, label, match: (p: string) => starts(p, `/marketing/${k}`), soon: !marketingLive(k) }));
 const inMarketing = (p: string) => starts(p, "/marketing");
 
 const TAB_ORDER = ["/", "/messages", "/work", "/production/calendar"]; // D243: Dashboard, Messages, Manager (it opens Tasks; D248), Calendar
