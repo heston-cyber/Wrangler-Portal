@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvex } from "convex/react";
+import { ConvexError } from "convex/values";
 import { Curtain } from "./Curtain";
 import { api } from "../../convex/_generated/api";
 import { Icon } from "../ui/Icon";
@@ -43,13 +44,15 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
 
   const [locked, setLocked] = useState<number | null>(null); // Phase 5e step 2: Too many tries (minutes to wait)
   const [expired, setExpired] = useState(false); // Phase 7 (D134, frame 753:1687): the invite ran out
-  const explain = (msg: string, f: Flow) => {
+  const explain = (msg: string, f: Flow, known = true) => {
     if (/invite has expired/i.test(msg)) { setExpired(true); return "This invite has expired."; }
     if (/invited/i.test(msg)) return "This email hasn't been invited to WranglerPortal. Ask the person who shared with you to invite it.";
     if (/valid email/i.test(msg)) return "Enter a valid email.";
+    if (/1,000 characters/.test(msg)) return "Use a password under 1,000 characters.";
     if (/10 characters/.test(msg)) return "Use at least 10 characters for the password.";
     if (/Invalid code|Could not verify code|expired/i.test(msg)) return "That code didn't match, or it's older than 10 minutes. Ask for a new one.";
     if (/Resend|Email isn't set up/i.test(msg)) return "The code email couldn't be sent. Try again in a minute.";
+    if (f === "signIn" && !known) return "Something went wrong on our side, not with your password. Wait a minute and try again.";
     if (f === "signIn") return "That email and password don't match. First time here? Choose Create your account.";
     if (f === "signUp") return "Couldn't create the account. If you already made one, sign in instead.";
     if (f === "reset") return "Couldn't start the reset. Check the email and try again.";
@@ -85,11 +88,12 @@ export default function SignIn({ invitedEmail, note: lead, owner, vendor, have, 
       }
     } catch (err) {
       // D146: after 5 wrong tries the sign-in rests; say so rather than "doesn't match".
-      if (flow === "signIn" || flow === "code") {
+      const known = err instanceof ConvexError; // Dec 22: only the site's own "no" is a wrong password; a fault isn't, and isn't counted as a try
+      if ((flow === "signIn" && known) || flow === "code") {
         const l = await convex.mutation(api.security.signInLocked, { email: mail }).catch(() => null); // counts this failed try (5e review)
         if (l?.locked) { setLocked(l.minutes); return; }
       }
-      setError(explain((err as Error).message || "", flow));
+      setError(explain((err as Error).message || "", flow, known));
     } finally {
       setBusy(false);
     }

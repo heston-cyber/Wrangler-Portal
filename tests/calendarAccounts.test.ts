@@ -707,4 +707,21 @@ describe("C-083 busy-only calendars", () => {
     for (const x of [{ guests: [{ email: "a@b.example" }] }, { location: "Room 2" }, { description: "Notes" }]) expect(heldBack({ title: "(No title)", readOnly: true, visibility: "private", ...x }, false)).toBe(false);
     expect(heldBack({ title: "Edit review", location: "Room 2" }, true)).toBe(true); // busy-only: never shown, whatever is saved
   });
+
+  // Dec 22 review (M1): one changed iCloud event used to read every row of its calendar in one step.
+  test("a changed iCloud event's old rows go a page at a time; the rest, and an edit on its way, stay", async () => {
+    const w = await world();
+    const accountId = await w.t.run(async (ctx) => {
+      const u = (await ctx.db.query("users").collect())[0]!;
+      const id = await ctx.db.insert("calendarAccounts", { businessId: w.A, provider: "apple", email: "a@icloud.com", addedBy: u._id, team: false, list: [{ id: "cal", name: "Home", color: 1, on: true, writable: true }], connectedAt: 1 } as never);
+      for (let n = 0; n < 250; n++) await ctx.db.insert("calendarEvents", { businessId: w.A, kind: "google", accountId: id, calendarId: `acct:${id}:cal`, googleId: `k${String(n).padStart(3, "0")}`, title: `E${n}`, date: "2027-01-01", endDate: "2027-01-01", guests: [], gUpdated: 1, createdAt: 1, syncedAt: 1, href: n % 50 === 0 ? "changed.ics" : `other${n}.ics`, ...(n === 200 ? { pending: "update", pendingAt: 1 } : {}) } as never);
+      return id;
+    });
+    let cursor: string | null = null, steps = 0;
+    for (let done = false; !done; steps++) { const r: { cursor: string; done: boolean } = await w.t.mutation(anyApi.calendarAccounts!.dropHrefs!, { asBusiness: w.A, accountId, calendar: "cal", hrefs: ["changed.ics"], keepKeys: ["k050"], cursor } as never); cursor = r.cursor; done = r.done; }
+    expect(steps).toBeGreaterThan(1);
+    const left = await w.t.run(async (ctx) => (await ctx.db.query("calendarEvents").collect()).filter((r) => r.accountId === accountId));
+    expect(left.length).toBe(247); // 0, 100 and 150 went; 50 is written again and 200 is on its way
+    expect(left.filter((r) => r.href === "changed.ics").map((r) => r.googleId).sort()).toEqual(["k050", "k200"]);
+  });
 });
