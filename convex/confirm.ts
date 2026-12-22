@@ -100,6 +100,9 @@ const labelOf = async (ctx: Ctx, d: Record<string, unknown> | null, table: strin
   const t = [d.name, d.title, d.heading, d.label, d.description, d.date && `${TABLE_NAMES[table] ?? "the one"} on ${d.date}`].find((x) => typeof x === "string" && x.trim());
   return clip(String(t ?? TABLE_NAMES[table] ?? "(untitled)"), 120);
 };
+/** WP Notes (M1 review): never looked up from an id in some other text. No action takes a note, and naming one here would
+ *  show a private note's title to whoever holds its id. */
+const UNNAMED = new Set(["workNotes", "workNoteBodies"]);
 /** Never cut silently (re-review High-1): a long value says how much more there is. The whole of it is bound by the hash. */
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}… (and ${t.length - n} more characters; open it to see all)` : t);
 const shown = (x: unknown) => (typeof x === "string" ? cut(body(x, 100_000), 1500) : cut(clip(JSON.stringify(x), 100_000), 1500));
@@ -114,7 +117,7 @@ async function sitePreview(ctx: Ctx, target: string, payload: string | undefined
   const ids = idPaths(v, args);
   const textIds = (x: unknown, depth = 0): void => {
     if (depth > 4 || ids.length > 40) return;
-    if (typeof x === "string") { if (!ids.some((i) => i.id === x)) for (const t of BUSINESS_TABLES) if (ctx.db.normalizeId(t as never, x)) { ids.push({ table: t, id: x }); break; } return; }
+    if (typeof x === "string") { if (!ids.some((i) => i.id === x)) for (const t of BUSINESS_TABLES) if (!UNNAMED.has(t) && ctx.db.normalizeId(t as never, x)) { ids.push({ table: t, id: x }); break; } return; }
     if (Array.isArray(x)) x.forEach((y) => textIds(y, depth + 1));
     else if (x && typeof x === "object") Object.values(x).forEach((y) => textIds(y, depth + 1));
   };

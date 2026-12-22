@@ -24,6 +24,7 @@ export const BUSINESS_TABLES = [
   "colleagueRequests", // Phase 7 step 3 (D112)
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
   "downloads", // Dec 14 (step 9): who downloaded what
+  "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

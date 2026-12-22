@@ -9,6 +9,8 @@ import { appBottom, appMenu } from "../lib/inApp";
 // ---------- Menu: a button that opens a popover list ----------
 type MenuCtx = { close: () => void };
 const MenuContext = createContext<MenuCtx>({ close: () => {} });
+/** For a field inside a menu that finishes the job itself (a link typed and added). */
+export const useMenuClose = () => useContext(MenuContext).close;
 
 export function Menu({ trigger, children, align = "start", side = "bottom", label, className }: {
   trigger: (props: { onClick: (e: React.MouseEvent) => void; "aria-expanded": boolean; "aria-haspopup": "menu"; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;

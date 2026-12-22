@@ -746,6 +746,7 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
                 </Menu>
               ); })()}
             </span>)}
+            {t.fromNote && row("From note", <a className="mg-val set" {...linkProps(`/work/notes?note=${t.fromNote._id}`)}><Icon name="note" size={14} />{t.fromNote.title || "Untitled"}</a>)}
             {!t.parentId && row("Who sees it", <span className="mg-stack"><label className="mg-val sel"><Icon name="users" size={14} />
               <select disabled={!canEdit} aria-label="Who sees it" value={t.audience} onChange={(e) => { const v = e.target.value as "team" | "client" | "vendor"; if (v === "vendor" && !t.vendor) { const first = people?.vendors[0]; if (!first) { show("Add a vendor first."); return; } up({ audience: v, vendorId: first._id as Id<"vendors"> }); } else up({ audience: v }); }}>
                 <option value="team">Only your team</option><option value="client">For the client</option><option value="vendor">For a vendor</option>

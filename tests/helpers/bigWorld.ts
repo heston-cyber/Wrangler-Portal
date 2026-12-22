@@ -117,6 +117,7 @@ export class BigDb {
     }
     const rest = one ? steps.slice(1) : steps;
     const meets = (d: Row) => rest.every(([op, f, v]) => {
+      if (op === "search") return String(v).toLowerCase().split(/\s+/).filter(Boolean).some((w) => String(at(d, f) ?? "").toLowerCase().split(/\s+/).some((x) => x.startsWith(w)));
       const c = compareValues(at(d, f) as Value, v as Value);
       return op === "eq" ? c === 0 : op === "gt" ? c > 0 : op === "gte" ? c >= 0 : op === "lt" ? c < 0 : c <= 0;
     });
@@ -145,7 +146,14 @@ export class BigDb {
         range?.(b);
         return make({ index: index === "by_creation_time" ? null : index, steps });
       },
-      withSearchIndex: () => { throw new Error("no search here"); },
+      // As convex-test does it: any word that starts with one of those typed, in the order they were made (Convex ranks them),
+      // and only what matches is read.
+      withSearchIndex: (_index: string, search: (b: any) => any) => {
+        const steps: Step[] = [];
+        const b: any = { search: (f: string, v: string) => { steps.push(["search", f, v]); return b; }, eq: (f: string, v: unknown) => { steps.push(["eq", f, v]); return b; } };
+        search(b);
+        return make({ index: null, steps });
+      },
       fullTableScan: () => make({}),
       order: (order: "asc" | "desc") => make({ order }),
       filter: (f: (q: unknown) => unknown) => make({ filters: [...s.filters, f] }),
