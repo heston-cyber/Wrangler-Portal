@@ -11,12 +11,15 @@
 //   CH1.9  done and archived channels are read-only; a message with nobody left to read it is refused
 //   CH1.10 files and links
 //   CH1.11 paging, opening at a message
+//   CH1.14 a project moved to another client; crew cancelled and booked again; taking out someone who wasn't added (review)
 //   CH1.12 one business's people never reach the other's
 //   CH1.13 deleting an account, a business's export, and the Confirm page
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { SUGGESTED, type TeamRole } from "../convex/lib/perms";
+import { BUSINESS_TABLES } from "../convex/lib/tenancy";
+import { OMIT_TABLES } from "../convex/yourData";
 import { setup } from "./matrix";
 import { business, person, type Biz, type T } from "./helpers/places";
 
@@ -148,6 +151,13 @@ describe("a project's channel", () => {
     await shutOut(crew, c); // the booking is off
     await t.run(async (ctx) => { await ctx.db.patch(booking, { status: "accepted" }); });
     expect(await texts(crew, c)).toHaveLength(2);
+    // Numbers count from where they start: nothing says how much was said before.
+    expect(await see(crew, c)).toMatchObject({ seq: 2, readSeq: 2, messages: [{ seq: 1 }, { seq: 2 }] });
+    expect((await say(crew, c, "On my way")).seq).toBe(3);
+    await say(producer, c, "Great");
+    await crew.as.mutation(api.channels.read, { channelId: c, seq: 3 });
+    expect((await listed(crew))[0]).toMatchObject({ unread: 1 });
+    expect((await see(crew, c, { before: 3 }))?.messages.map((m) => m.seq)).toEqual([1, 2]);
     await producer.as.mutation(api.channels.removePerson, { channelId: c, person: crew.id });
     await shutOut(crew, c);
   });
@@ -318,6 +328,62 @@ test("CH1.11: paging, and opening at a message", async () => {
   expect(await see(client, "nonsense")).toBeNull();
 });
 
+describe("CH1.14 (review)", () => {
+  test("a project moved to another client starts afresh for the new one's people", async () => {
+    const c = await open(boss, north.project);
+    await say(boss, c, "Your budget is 40k"); await say(client, c, "Thanks", { mentions: [client2.id] });
+    const dana = await t.run(async (ctx) => {
+      const id = (await ctx.db.query("clientPeople").collect()).find((x) => x.email === client2.email)!.clientId;
+      const shareId = await ctx.db.insert("shares", { businessId: north.biz, token: "danashare", kind: "client", clientId: id, client: "Dana Co", access: "view", who: "invited", allVersions: true, downloads: false, emailNewVersions: false, createdAt: 0, createdBy: boss.user } as never);
+      await ctx.db.insert("shareMembers", { businessId: north.biz, shareId, email: client2.email, addedAt: 0 });
+      return id;
+    });
+    await shutOut(client2, c);
+    await boss.as.mutation(api.homes.moveProject, { projectId: north.project, clientId: dana });
+    await shutOut(client, c); // no longer theirs
+    expect(JSON.stringify([await see(client2, c), await listed(client2), await client2.as.query(api.channels.info, { channelId: c })])).not.toMatch(/40k|Thanks|cass/);
+    await say(client2, c, "Hello");
+    expect(await texts(client2, c)).toEqual(["Hello"]);
+    expect(await texts(boss, c)).toHaveLength(3); // the business keeps all of it
+    expect((await boss.as.query(api.channels.info, { channelId: c }))?.people.map((p) => p.name)).toContain("dana");
+  });
+
+  test("crew cancelled and booked again have to be added again, and start from there", async () => {
+    const c = await open(boss, north.project), first = await book(north.biz, north.project, crew.email);
+    await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [crew.id] });
+    await t.run(async (ctx) => { await ctx.db.patch(first, { status: "cancelled" }); });
+    await say(boss, c, "Don't tell Vic");
+    const again = await book(north.biz, north.project, crew.email);
+    await t.run(async (ctx) => { await ctx.db.patch(again, { answeredAt: Date.now() + 1000 }); });
+    await shutOut(crew, c);
+    expect((await boss.as.query(api.channels.people, { channelId: c })).people.map((p) => p.id)).toEqual([crew.id]);
+    await t.run(async (ctx) => { await ctx.db.patch(again, { answeredAt: Date.now() }); for (const r of await ctx.db.query("channelMembers").collect()) if (r.memberId === crew.id) await ctx.db.patch(r._id, { addedAt: 1 }); });
+    await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [crew.id] });
+    expect(await texts(crew, c)).toEqual([]);
+    await say(boss, c, "Welcome back");
+    expect(await texts(crew, c)).toEqual(["Welcome back"]);
+  });
+
+  test("only someone who was added can be taken out, and nobody else loses their marks", async () => {
+    const c = await open(boss, north.project);
+    await say(boss, c, "One");
+    await client.as.mutation(api.channels.setAlerts, { channelId: c, alerts: "none" });
+    for (const id of [client.id, boss.id]) await expect(producer.as.mutation(api.channels.removePerson, { channelId: c, person: id })).rejects.toThrow(/weren't added/);
+    expect((await see(client, c))?.alerts).toBe("none");
+  });
+
+  test("the menu's count is 0 for crew no business has any more; a file's link runs out; a nameless person shows no email", async () => {
+    const c = await boss.as.mutation(api.channels.createTeam, { name: "Core", people: [crew.id] });
+    const file = await t.run(async (ctx) => await ctx.storage.store(new Blob(["x"], { type: "application/pdf" })));
+    await say(boss, c, "", { files: [{ storageId: file, name: "a.pdf" }] });
+    expect((await see(crew, c))?.messages[0].files[0].url).toMatch(/\/fl\/\w+\/\d+\//);
+    await t.run(async (ctx) => { await ctx.db.patch(crew.user, { name: undefined }); });
+    expect((await boss.as.query(api.channels.info, { channelId: c }))?.people.map((p) => p.name)).toEqual(["North Films boss", "Crew"]);
+    await t.run(async (ctx) => { await ctx.db.patch(crew.id, { revokedAt: 5 }); });
+    expect(await crew.as.query(api.channels.unread, {})).toEqual({ channels: 0, mentions: 0 });
+  });
+});
+
 test("CH1.12: someone in two businesses is two people", async () => {
   const both = await person(t, "robin@x.example", [[north.biz, "vendor"], [south.biz, "vendor"]]);
   const robin = t.withIdentity({ subject: both.subs[0] });
@@ -336,12 +402,13 @@ test("CH1.12: someone in two businesses is two people", async () => {
 test("CH1.13: a deleted account leaves its words without its name; an export leaves direct messages out", async () => {
   const team = await boss.as.mutation(api.channels.createTeam, { name: "Core", people: [producer.id] });
   const dm = await producer.as.mutation(api.channels.openDirect, { person: editor.id });
-  await say(producer, team, "Team words"); await say(producer, dm, "Private words");
+  const secret = await t.run(async (ctx) => await ctx.storage.store(new Blob(["x"], { type: "application/pdf" })));
+  await say(producer, team, "Team words"); await say(producer, dm, "Private words", { files: [{ storageId: secret, name: "Resignation.pdf" }] });
   const out: string[] = [];
-  for (const table of ["channels", "channelMembers", "channelMessages", "channelReads"]) out.push(JSON.stringify(await t.query(internal.yourData.exportPage, { asBusiness: north.biz, table, cursor: null } as never)));
+  for (const table of BUSINESS_TABLES.filter((x) => !OMIT_TABLES.has(x))) out.push(JSON.stringify(await t.query(internal.yourData.exportPage, { asBusiness: north.biz, table, cursor: null } as never)));
   expect(out.join()).toContain("Team words");
   expect(out.join()).not.toContain("Private words");
-  expect(out.join()).not.toContain(dm);
+  for (const x of [dm, secret, "Resignation"]) expect(out.join()).not.toContain(x);
   vi.useFakeTimers();
   vi.advanceTimersByTime(1000); // the run takes what was made before it started
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));

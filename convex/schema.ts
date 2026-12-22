@@ -2725,6 +2725,7 @@ export default defineSchema({
     name: v.optional(v.string()),                           // team
     makerId: v.optional(v.id("memberships")),               // team: who made it (and so may change it, as an owner may)
     archivedAt: v.optional(v.number()),                     // team; a project's channel is archived while the project is done
+    clientFromSeq: v.optional(v.number()),                  // project: its client's people read on from here (set when it moves to another client)
     seq: v.number(),                                        // its last message's number; what's unread is counted from it
     lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()),
     createdAt: v.number(),

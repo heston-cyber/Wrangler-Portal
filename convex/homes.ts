@@ -348,6 +348,8 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
   await ctx.db.patch(p._id, { client: to?.name, clientId: to?._id }); // D56 review: by id together, so a same-named company is never picked by name
   if (((await ctx.db.get(p._id))?.clientId ?? null) !== (to?._id ?? null)) throw new ConvexError("The project didn't take its new client. Nothing was moved.");
   await takeBackFromOthers(ctx, p, to?._id); // third review T-L1
+  // Channels: what was said before was said to the old client (or to nobody's client): the new one's people start here.
+  for (const ch of await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) await ctx.db.patch(ch._id, { clientFromSeq: ch.seq });
   // Dec 9 (Heston): its Dropbox folder moves with it (under the new client's folder, or to Projects/). A move that
   // came from Dropbox finds the folder already there and does nothing.
   if (p.dropboxMoveAsk) await ctx.db.patch(p._id, { dropboxMoveAsk: undefined });
@@ -399,8 +401,6 @@ async function oldClientActivity(ctx: Ctx, p: Doc<"projects">) {
   let messages = 0, notes = 0;
   const th = await ctx.db.query("msgThreads").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
   if (th) messages = (await ctx.db.query("messages").withIndex("by_thread", (q) => q.eq("threadId", th._id)).collect()).filter((m) => m.side === "client").length;
-  const ch = await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
-  if (ch) messages += (await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", ch._id)).collect()).filter((m) => m.role === "client").length;
   for (const vid of await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect())
     notes += (await ctx.db.query("notes").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect()).filter((n) => n.authorKind === "client").length;
   return messages || notes ? { name: p.client ?? null, messages, notes } : null;

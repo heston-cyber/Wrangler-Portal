@@ -5,8 +5,8 @@
 //
 // Who may open a channel is worked out on every call by `opens`, and nowhere else:
 //   project  an owner; a team member with Projects on (an Editor only on projects they're assigned to); the client's
-//            people who can open the project in the portal; crew who were added and have an accepted booking on it, from
-//            the moment they were added
+//            people who can open the project in the portal (after a move to another client, from the move on); crew who
+//            were added while booked on it and still are, from the moment they were added
 //   team     an owner; the team and crew who were added. Never a client
 //   direct   its two people, both of the team or crew
 //   client   that one client person; an owner; a team member with Clients and leads on (not an Editor)
@@ -23,6 +23,9 @@ import { projectsFor, viewerOf } from "./lib/access";
 import { placesOf, type Place } from "./lib/place";
 import { ROLE_NAMES, assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { bump } from "./lib/rate";
+import { fileLink } from "./lib/fileLinks";
+import { hasAccess } from "./lib/inbox";
+import { coversProject, shareState } from "./lib/shareAccess";
 import { checkFiles, tidy } from "./messages";
 import { myProjects, portalPeople } from "./projects";
 import { asVendor } from "./vendorPortal";
@@ -41,8 +44,7 @@ const biz = v.optional(v.id("businesses")); // which of the businesses they work
 
 async function person(ctx: Ctx, m: Place): Promise<Person> {
   const u = m.userId ? await ctx.db.get(m.userId) : await ctx.db.query("users").withIndex("email", (q) => q.eq("email", m.email)).first();
-  const local = m.email.split("@")[0] ?? "";
-  return { m, userId: u?._id ?? null, name: (u?.name as string | undefined)?.trim() || (local ? local[0].toUpperCase() + local.slice(1) : "Someone") };
+  return { m, userId: u?._id ?? null, name: (u?.name as string | undefined)?.trim() || roleName(m) }; // never a piece of their email
 }
 /** Who is calling, as a member of the business they're in now (a vendor: of the one they name). */
 async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> {
@@ -51,7 +53,7 @@ async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> 
   const b = me.kind === "vendor" ? (await asVendor(ctx, businessId)).biz : me.businessId;
   const m = b && (!businessId || businessId === b) ? (await placesOf(ctx, me.email)).find((x) => x.businessId === b && x.role === me.kind) : null;
   if (!m) throw new ConvexError("Not allowed.");
-  return { m, userId: me.userId, name: me.name };
+  return await person(ctx, m);
 }
 /** Someone else, by their member id: only a live member of the caller's own business. */
 async function memberIn(ctx: Ctx, me: Person, id: string): Promise<Person | null> {
@@ -66,8 +68,8 @@ const can = (p: Person, perm: Perm) => p.m.role === "owner" || !!permsOf(p)?.[pe
 /** The owner, or a team member who isn't held to assigned projects (not an Editor). */
 const seesAll = (p: Person) => p.m.role === "owner" || (p.m.role === "team" && isTeamRole(p.m.teamRole) && !assignedOnly(p.m.teamRole));
 const servesClients = (p: Person) => seesAll(p) && can(p, "clients");
-const roleName = (p: Person) => (p.m.role === "team" && isTeamRole(p.m.teamRole) ? ROLE_NAMES[p.m.teamRole] : p.m.role === "owner" ? "Owner" : p.m.role === "client" ? "Client" : "Crew");
-const shown = (p: Person) => ({ id: p.m._id, name: p.name, role: roleName(p) });
+const roleName = (m: Place) => (m.role === "team" && isTeamRole(m.teamRole) ? ROLE_NAMES[m.teamRole] : m.role === "owner" ? "Owner" : m.role === "client" ? "Client" : "Crew");
+const shown = (p: Person) => ({ id: p.m._id, name: p.name, role: roleName(p.m) });
 /** The projects a team member may open: null for all of them, none without the Projects switch. */
 async function projectSet(ctx: Ctx, p: Person): Promise<Set<string> | null> {
   if (p.m.role === "owner") return null;
@@ -75,11 +77,21 @@ async function projectSet(ctx: Ctx, p: Person): Promise<Set<string> | null> {
   if (!perms?.projects || !p.userId || !isTeamRole(p.m.teamRole)) return new Set();
   return await projectsFor(ctx, { userId: p.userId, name: p.name, email: p.m.email, team: { businessId: p.m.businessId, role: p.m.teamRole, perms, membershipId: p.m._id } });
 }
-/** The emails of the crew with an accepted booking on this project. */
+/** The crew with an accepted booking on this project, by email, and since when. */
 async function crewOn(ctx: Ctx, projectId: Id<"projects">) {
-  const ids = new Set((await ctx.db.query("vendorBookings").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()).filter((k) => k.status === "accepted").map((k) => k.vendorId));
-  const vendors = await Promise.all([...ids].map((id) => ctx.db.get(id)));
-  return new Set(vendors.flatMap((x) => (x?.email && !x.archivedAt ? [x.email.trim().toLowerCase()] : [])));
+  const since = new Map<Id<"vendors">, number>(), out = new Map<string, number>();
+  for (const k of await ctx.db.query("vendorBookings").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect())
+    if (k.status === "accepted") since.set(k.vendorId, Math.min(since.get(k.vendorId) ?? Infinity, k.answeredAt ?? k.createdAt));
+  for (const [id, at] of since) { const x = await ctx.db.get(id); if (x?.email && !x.archivedAt) out.set(x.email.trim().toLowerCase(), at); }
+  return out;
+}
+/** Whether a client's person can open this project in the portal: myProjects' rule, asked about one project. */
+async function clientOpens(ctx: Ctx, p: Person, project: Doc<"projects">) {
+  for (const m of await ctx.db.query("shareMembers").withIndex("by_email", (q) => q.eq("email", p.m.email)).collect()) {
+    const s = await ctx.db.get(m.shareId);
+    if (s && !shareState(s) && coversProject(s, project)) return await hasAccess(ctx, p.m.businessId, p.m.email);
+  }
+  return false;
 }
 
 // ---------- who may open a channel ----------
@@ -87,17 +99,25 @@ async function crewOn(ctx: Ctx, projectId: Id<"projects">) {
 const rowOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channelMembers").withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", p.m._id)).first();
 const readOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", p.m._id)).first();
 
+/** What a caller asking about many channels, or many people, has already read: the projects this one person may open
+ *  (null: all), or who is on this one channel's project. */
+type Known = { projects?: Set<string> | null; crew?: Map<string, number>; clients?: Set<string> };
+
 /** The one rule: whether this person may open this channel, and the message number they read from (0: all of it). */
-async function opens(ctx: Ctx, p: Person, c: Channel): Promise<{ from: number } | null> {
+async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}): Promise<{ from: number } | null> {
   if (c.businessId !== p.m.businessId || !live(p.m)) return null;
   const all = { from: 0 };
   if (c.kind === "project") {
     const project = c.projectId ? await ctx.db.get(c.projectId) : null;
     if (!project) return null;
-    if (isStaff(p)) { const only = await projectSet(ctx, p); return !only || only.has(project._id) ? all : null; }
-    if (p.m.role === "client") return (await myProjects(ctx as QueryCtx, p.m.email)).has(project._id) ? all : null;
+    if (isStaff(p)) { const only = known.projects !== undefined ? known.projects : await projectSet(ctx, p); return !only || only.has(project._id) ? all : null; }
+    if (p.m.role === "client") {
+      const theirs = known.projects ? known.projects.has(project._id) : known.clients ? known.clients.has(p.m.email) : await clientOpens(ctx, p, project);
+      return theirs ? { from: c.clientFromSeq ?? 0 } : null;
+    }
+    // Booked since before they were added: someone cancelled and booked again has to be added again, and starts there.
     const row = await rowOf(ctx, c, p);
-    return row && (await crewOn(ctx, project._id)).has(p.m.email) ? { from: row.fromSeq } : null;
+    return row && ((known.crew ?? (await crewOn(ctx, project._id))).get(p.m.email) ?? Infinity) <= row.addedAt ? { from: row.fromSeq } : null;
   }
   if (c.kind === "client") return p.m.role === "client" ? (c.clientMemberId === p.m._id ? all : null) : servesClients(p) ? all : null;
   if (p.m.role === "client") return null;
@@ -143,11 +163,12 @@ async function shut(ctx: Ctx, c: Channel, me: Person): Promise<"archived" | "lef
 /** Everyone who can open it now. */
 async function peopleOf(ctx: Ctx, c: Channel): Promise<Person[]> {
   const team = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", c.businessId!)).collect()).filter(live);
-  const emails = c.kind === "project" && c.projectId ? new Set((await portalPeople(ctx, (await ctx.db.get(c.projectId))!)).map((x) => x.email.toLowerCase())) : null;
+  const project = c.kind === "project" && c.projectId ? await ctx.db.get(c.projectId) : null;
+  const known: Known = project ? { clients: new Set((await portalPeople(ctx, project)).map((x) => x.email.toLowerCase())), crew: await crewOn(ctx, project._id) } : {};
   const added = new Set((await ctx.db.query("channelMembers").withIndex("by_channel", (q) => q.eq("channelId", c._id)).collect()).map((r) => r.memberId));
-  const maybe = team.filter((m) => m.role === "owner" || m.role === "team" || added.has(m._id) || m._id === c.clientMemberId || (m.role === "client" && emails?.has(m.email)));
+  const maybe = team.filter((m) => m.role === "owner" || m.role === "team" || added.has(m._id) || m._id === c.clientMemberId || (m.role === "client" && known.clients?.has(m.email)));
   const out: Person[] = [];
-  for (const m of maybe) { const p = await person(ctx, m); if (await opens(ctx, p, c)) out.push(p); }
+  for (const m of maybe) { const p = await person(ctx, m); if (await opens(ctx, p, c, known)) out.push(p); }
   const order = { owner: 0, team: 1, client: 2, vendor: 3 };
   return out.sort((a, b) => order[a.m.role] - order[b.m.role] || a.name.localeCompare(b.name));
 }
@@ -168,7 +189,7 @@ async function headOf(ctx: Ctx, c: Channel, me: Person): Promise<{ title: string
     return { title: m ? (await person(ctx, m)).name : LEFT, sub: "Client" };
   }
   const o = await other(ctx, c, me);
-  return { title: o?.name ?? LEFT, sub: o ? roleName(o) : "" };
+  return { title: o?.name ?? LEFT, sub: o ? roleName(o.m) : "" };
 }
 const alertsOf = (c: Channel, r: Doc<"channelReads"> | null) => r?.alerts ?? (c.kind === "direct" || c.kind === "client" ? "all" as const : "mentions" as const);
 function unreadOf(c: Channel, r: Doc<"channelReads"> | null, from: number) {
@@ -181,29 +202,33 @@ async function openTo(ctx: Ctx, me: Person): Promise<Array<{ c: Channel; from: n
   const found = new Map<string, Channel>();
   const keep = (c: Channel | null) => { if (c) found.set(c._id, c); };
   const latest = async (kind: Channel["kind"]) => { for (const c of await ctx.db.query("channels").withIndex("by_business_kind_last", (q) => q.eq("businessId", me.m.businessId).eq("kind", kind)).order("desc").take(LISTED)) keep(c); };
-  const onProject = async (id: Id<"projects">) => keep(await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", id)).first());
+  const newest = (cs: Channel[]) => cs.sort((a, b) => b.lastAt - a.lastAt).slice(0, LISTED).forEach(keep);
+  const onProjects = async (ids: Iterable<string>) => {
+    const cs: Channel[] = [];
+    for (const id of ids) { const c = await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", id as Id<"projects">)).first(); if (c) cs.push(c); }
+    newest(cs);
+  };
+  const known: Known = {};
   if (isStaff(me)) {
-    const only = await projectSet(ctx, me);
-    if (only) for (const id of only) await onProject(id as Id<"projects">); else await latest("project");
+    const only = known.projects = await projectSet(ctx, me);
+    if (only) await onProjects(only); else await latest("project");
     if (me.m.role === "owner") await latest("team");
     if (servesClients(me)) await latest("client");
   }
   if (me.m.role === "client") {
-    const projects = [...(await myProjects(ctx as QueryCtx, me.m.email)).values()].filter((x) => x.project.businessId === me.m.businessId);
     keep(await ctx.db.query("channels").withIndex("by_client_member", (q) => q.eq("clientMemberId", me.m._id)).first());
-    const out = [...found.values()].map((c) => ({ c, from: 0 }));
-    for (const x of projects) { const c = await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", x.project._id)).first(); if (c) out.push({ c, from: 0 }); }
-    return out.sort((a, b) => b.c.lastAt - a.c.lastAt);
+    known.projects = new Set((await myProjects(ctx as QueryCtx, me.m.email)).keys());
+    await onProjects(known.projects);
   }
   const added: Channel[] = [];
   for (const r of await ctx.db.query("channelMembers").withIndex("by_business_member", (q) => q.eq("businessId", me.m.businessId).eq("memberId", me.m._id)).order("desc").take(LISTED * 2)) { const c = await ctx.db.get(r.channelId); if (c) added.push(c); }
-  added.sort((a, b) => b.lastAt - a.lastAt).slice(0, LISTED).forEach(keep);
+  newest(added);
   const out = [];
-  for (const c of found.values()) {
-    const way = await opens(ctx, me, c); // however it was found, the one rule decides
+  for (const c of [...found.values()].sort((a, b) => b.lastAt - a.lastAt)) {
+    const way = await opens(ctx, me, c, known); // however it was found, the one rule decides
     if (way) out.push({ c, from: way.from });
   }
-  return out.sort((a, b) => b.c.lastAt - a.c.lastAt);
+  return out;
 }
 
 /** The list (CH1, CH9): the pages split it by kind into Projects, Team channels and Direct messages. */
@@ -231,7 +256,8 @@ export const unread = query({
     const none = { channels: 0, mentions: 0 };
     const v0 = await viewerOf(ctx);
     if (v0.kind === "nobody" || (v0.kind !== "vendor" && !v0.businessId)) return none; // the menu asks for everyone
-    const me = await caller(ctx, businessId);
+    const me = await caller(ctx, businessId).catch((e) => { if (e instanceof ConvexError) return null; throw e; }); // crew no business has any more
+    if (!me) return none;
     for (const { c, from } of await openTo(ctx, me)) {
       const r = await readOf(ctx, c, me);
       const u = unreadOf(c, r, from);
@@ -242,34 +268,36 @@ export const unread = query({
   },
 });
 
-const fileView = async (ctx: Ctx, f: Doc<"channelMessages">["files"][number]) => ({ name: f.name, size: f.size, type: f.type, url: await ctx.storage.getUrl(f.storageId) });
+const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({ name: f.name, size: f.size, type: f.type, url: await fileLink(f.storageId, f.name) }); // a 10 to 20 minute link: someone taken out keeps none that works
 
+// Message numbers go out, and come back in, counted from where this person starts: crew aren't told how much was said before.
 /** One channel (CH2, CH4, CH7, CH12). `before`: earlier messages. `at`: the page around one message (an alert opens it there). */
 export const get = query({
   args: { channelId: v.string(), before: v.optional(v.number()), at: v.optional(v.number()) },
   handler: async (ctx, a) => {
     const { me, c, from } = await mine(ctx, a.channelId);
     if (!c) return null;
-    const top = Math.min(c.seq + 1, a.at !== undefined ? a.at + PAGE / 2 : a.before ?? Infinity);
+    const top = Math.min(c.seq + 1, from + (a.at !== undefined ? a.at + PAGE / 2 : a.before ?? Infinity));
     const rows = await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", c._id).gt("seq", from).lt("seq", top)).order("desc").take(PAGE + 1);
     const page = rows.slice(0, PAGE).reverse();
     const messages = [];
     for (const m of page) messages.push({
-      _id: m._id, seq: m.seq, mine: m.memberId === me.m._id, by: { id: m.memberId, name: m.name, role: m.role }, text: m.text, at: m.createdAt,
-      files: await Promise.all(m.files.map((f) => fileView(ctx, f))), link: m.link ?? null, mentions: m.mentions ?? [], mentionsMe: !!m.mentions?.includes(me.m._id),
+      _id: m._id, seq: m.seq - from, mine: m.memberId === me.m._id, by: { id: m.memberId, name: m.name, role: m.role }, text: m.text, at: m.createdAt,
+      files: await Promise.all(m.files.map(fileView)), link: m.link ?? null, mentions: m.mentions ?? [], mentionsMe: !!m.mentions?.includes(me.m._id),
     });
     // "Seen by": who else has read the channel's last message.
     const last = page.at(-1);
     const seenBy: string[] = [];
+    const known: Known = last && c.kind === "project" && c.projectId ? { crew: await crewOn(ctx, c.projectId) } : {};
     if (last && last.seq === c.seq) for (const r of await ctx.db.query("channelReads").withIndex("by_channel", (q) => q.eq("channelId", c._id)).collect()) {
       if (r.readSeq < last.seq || r.memberId === me.m._id || r.memberId === last.memberId) continue;
       const p = await memberIn(ctx, me, r.memberId);
-      if (p) seenBy.push(p.name);
+      if (p && (await opens(ctx, p, c, known))) seenBy.push(p.name);
     }
     const r = await readOf(ctx, c, me), why = await shut(ctx, c, me);
     return {
       _id: c._id, kind: c.kind, ...(await headOf(ctx, c, me)), projectId: c.projectId ?? null, me: me.m._id, canWrite: !why, shut: why, alerts: alertsOf(c, r),
-      readSeq: Math.max(r?.readSeq ?? 0, from), seq: c.seq, messages, more: rows.length > PAGE, newer: !!last && last.seq < c.seq, seenBy,
+      readSeq: Math.max(r?.readSeq ?? 0, from) - from, seq: c.seq - from, messages, more: rows.length > PAGE, newer: !!last && last.seq < c.seq, seenBy,
     };
   },
 });
@@ -299,7 +327,7 @@ export const files = query({
     if (!c) return null;
     const out = [];
     for (const m of await ctx.db.query("channelMessages").withIndex("by_channel_shared", (q) => q.eq("channelId", c._id).eq("shared", true).gt("seq", from)).order("desc").take(100))
-      out.push({ seq: m.seq, name: m.name, at: m.createdAt, files: await Promise.all(m.files.map((f) => fileView(ctx, f))), link: m.link ?? null });
+      out.push({ seq: m.seq - from, name: m.name, at: m.createdAt, files: await Promise.all(m.files.map(fileView)), link: m.link ?? null });
     return out;
   },
 });
@@ -356,15 +384,18 @@ async function everyone(ctx: Ctx, me: Person, ok: (m: Place) => boolean) {
 /** Who this person may add to this channel. */
 async function mayAdd(ctx: Ctx, me: Person, c: Channel): Promise<(m: Place) => boolean> {
   if (runs(me, c)) return (m) => addable(me, m);
-  const crew = crewsIt(me, c) && c.projectId ? await crewOn(ctx, c.projectId) : new Set<string>();
+  const crew = crewsIt(me, c) && c.projectId ? await crewOn(ctx, c.projectId) : new Map<string, number>();
   return (m) => m.role === "vendor" && crew.has(m.email);
 }
 
 // ---------- opening and making channels ----------
 
 const blank = (now: number) => ({ seq: 0, lastAt: now, lastText: "", createdAt: now });
-async function add(ctx: MutationCtx, c: Channel, p: Person, fromSeq: number) {
-  if (await rowOf(ctx, c, p)) return;
+async function add(ctx: MutationCtx, c: Channel, p: Person, fromSeq: number, known?: Known) {
+  if (await rowOf(ctx, c, p)) {
+    if (await opens(ctx, p, c, known)) return;
+    await drop(ctx, c, p.m._id); // crew booked again since: they start from now
+  }
   const who = { channelId: c._id, memberId: p.m._id, ...(p.userId ? { userId: p.userId } : {}) };
   await ctx.db.insert("channelMembers", { ...who, fromSeq, addedAt: Date.now() });
   if (!(await readOf(ctx, c, p))) await ctx.db.insert("channelReads", { ...who, readSeq: c.seq, readAt: Date.now() }); // what came before isn't "new" to them
@@ -458,8 +489,9 @@ export const addPeople = mutation({
   handler: async (ctx, a) => {
     const { me, c } = await toRun(ctx, a.channelId);
     if ((await shut(ctx, c, me)) === "archived") throw new ConvexError("This channel is archived.");
+    const known: Known = c.kind === "project" && c.projectId ? { crew: await crewOn(ctx, c.projectId) } : {};
     // Crew on a project's channel read from here on: what the client and the team said before isn't theirs.
-    for (const p of await picked(ctx, me, a.people, await mayAdd(ctx, me, c))) if (p.m.role !== "owner") await add(ctx, c, p, c.kind === "project" ? c.seq : 0);
+    for (const p of await picked(ctx, me, a.people, await mayAdd(ctx, me, c))) if (p.m.role !== "owner") await add(ctx, c, p, c.kind === "project" ? c.seq : 0, known);
   },
 });
 
@@ -471,7 +503,9 @@ async function drop(ctx: MutationCtx, c: Channel, memberId: Id<"memberships">) {
 export const removePerson = mutation({
   args: { channelId: v.id("channels"), person: v.id("memberships") },
   handler: async (ctx, a) => {
-    const { c } = await toRun(ctx, a.channelId);
+    const { me, c } = await toRun(ctx, a.channelId);
+    const p = await memberIn(ctx, me, a.person);
+    if (!p || p.m.role === "owner" || !(await rowOf(ctx, c, p))) throw new ConvexError("They weren't added to this channel, so they can't be taken out here.");
     await drop(ctx, c, a.person);
   },
 });
@@ -497,8 +531,8 @@ async function mark(ctx: MutationCtx, c: Channel, p: Person, set: Partial<Pick<D
 export const read = mutation({
   args: { channelId: v.id("channels"), seq: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    const { me, c } = await must(ctx, a.channelId);
-    const to = Math.min(a.seq ?? c.seq, c.seq), r = await readOf(ctx, c, me);
+    const { me, c, from } = await must(ctx, a.channelId);
+    const to = Math.min(from + (a.seq ?? Infinity), c.seq), r = await readOf(ctx, c, me);
     if (to > (r?.readSeq ?? 0)) await mark(ctx, c, me, { readSeq: to, readAt: Date.now() });
   },
 });
@@ -529,7 +563,7 @@ export const post = mutation({
     link: v.optional(v.object({ label: v.string(), path: v.string() })), mentions: v.optional(v.array(v.id("memberships"))),
   },
   handler: async (ctx, a): Promise<{ error: string | null; seq: number | null }> => {
-    const { me, c } = await must(ctx, a.channelId);
+    const { me, c, from } = await must(ctx, a.channelId);
     const why = await shut(ctx, c, me);
     if (why) throw new ConvexError(why === "archived" ? "This channel is archived, so nobody can write in it." : "They aren't here any more, so nobody can write in this one.");
     const text = tidy(a.text);
@@ -552,6 +586,6 @@ export const post = mutation({
     await ctx.db.patch(c._id, { seq, lastAt: now, lastName: me.name, lastText: text ? text.replace(/\s+/g, " ").slice(0, 140) : n ? `${n} ${n === 1 ? "file" : "files"}` : link!.label });
     await mark(ctx, c, me, { readSeq: seq, readAt: now }); // writing reads it
     for (const p of named) await mark(ctx, c, p, { mentionSeq: seq });
-    return { error: null, seq };
+    return { error: null, seq: seq - from };
   },
 });
