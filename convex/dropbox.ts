@@ -20,6 +20,7 @@ import { mayMoveProject, moveProjectByName, moveProjectCore } from "./homes";
 import { pushFolder } from "./dropboxOut";
 import { refolder, repathStored, repather } from "./lib/dropboxRepath";
 import { sameAudience } from "./lib/audience";
+import { eachBusiness } from "./lib/eachBusiness";
 import { audit } from "./lib/audit";
 import { carriesText, moveVideoCore, videoCarries } from "./library";
 import { SITE, SITE_SLASH } from "./lib/site";
@@ -843,9 +844,8 @@ export const sync = internalAction({
   handler: async (ctx): Promise<{ connected: boolean; changes?: number; due?: number; error?: string; businesses?: number }> => {
     if (!ctx.asBusiness) {
       const bizs: Id<"businesses">[] = await ctx.runQuery(internal.dropbox.connectedBusinesses, {});
-      let changes = 0;
-      for (const b of bizs) { const r: { changes?: number } = await ctx.runAction(internal.dropbox.sync, { asBusiness: b }); changes += r.changes ?? 0; }
-      return { connected: bizs.length > 0, changes, businesses: bizs.length };
+      const each: number[] = await eachBusiness(ctx, "dropbox.sync", bizs, async (asBusiness) => ((await ctx.runAction(internal.dropbox.sync, { asBusiness })) as { changes?: number }).changes ?? 0); // MT2: one business's failure doesn't stop the others
+      return { connected: bizs.length > 0, changes: each.reduce((a, b) => a + b, 0), businesses: bizs.length };
     }
     const conn = await ctx.runQuery(internal.dropbox.getConnection, {});
     if (!conn) return { connected: false };

@@ -2,7 +2,7 @@
 // tests/setup.ts puts it under every Convex function the tests run, below the guard, so it sees what is really asked of
 // the database: a list the guard narrowed to one business is fine, the same list with nothing to narrow it is not.
 import schema from "../../convex/schema";
-import { BUSINESS_TABLES } from "../../convex/lib/tenancy";
+import { BUSINESS_TABLES, BUSINESS_TWINS } from "../../convex/lib/tenancy";
 
 export type WideRead = { table: string; how: string; at: string };
 const TABLES = new Set([...BUSINESS_TABLES, "wsEvents", "memberships", "users"]);
@@ -38,12 +38,14 @@ function watchQuery(q: Any, table: string, how: string | null): Any {
       const f = v.bind(target) as (...a: unknown[]) => unknown;
       if (prop === "withIndex") return (name: string, range?: (b: unknown) => unknown) => {
         let kind: string | null = `every record, by ${name}`;
+        // An index that has a twin spans businesses, whatever its field is called (counters by key).
+        const onePersons = (field: string) => narrows(table, field) && !BUSINESS_TWINS[table]?.[name];
         // eq on the index's first field is one person's or record's rows when that field names one; on anything else (a
         // status, a date), and for a range, it runs across every business.
         const spy = (b: Any): Any => new Proxy(b, { get: (t, p) => {
           const step = t[p] as (...x: unknown[]) => Any;
           if (typeof step !== "function" || !["eq", "gt", "gte", "lt", "lte"].includes(String(p))) return typeof step === "function" ? step.bind(t) : step;
-          return (...x: unknown[]) => { if (kind?.startsWith("every")) kind = p === "eq" && narrows(table, String(x[0])) ? null : p === "eq" ? `${name} = ${String(x[1])}` : `a range of ${name}`; return spy(step.apply(t, x)); };
+          return (...x: unknown[]) => { if (kind?.startsWith("every")) kind = p === "eq" && onePersons(String(x[0])) ? null : p === "eq" ? `${name} = ${String(x[1])}` : `a range of ${name}`; return spy(step.apply(t, x)); };
         } });
         const own = range ? (b: Any) => range(spy(b)) : undefined;
         const next = f(name, own) as Any; // runs the range, which settles `kind`

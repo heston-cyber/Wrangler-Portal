@@ -514,12 +514,14 @@ export const remindDue = internalAction({
     const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
     let n = 0;
     await eachBusiness(ctx, "fileRequests.remindDue", ctx.asBusiness, async (asBusiness) => {
-      if (hour >= 9) for (const d of await ctx.runQuery(internal.fileRequests.dueTomorrow, { asBusiness })) {
+      let failed: unknown = null; // MT2: one request's email failing doesn't hold up the rest
+      if (hour >= 9) for (const d of await ctx.runQuery(internal.fileRequests.dueTomorrow, { asBusiness })) try {
         await ctx.runMutation(internal.fileRequests.markReminded, { requestId: d.requestId });
         if (d.emails.length) await ctx.runAction(internal.fileRequests.mail, { requestId: d.requestId, kind: "tomorrow", emails: d.emails });
         n++;
-      }
+      } catch (e) { failed ??= e; }
       await ctx.runMutation(internal.fileRequests.expireUploads, { asBusiness });
+      if (failed) throw failed;
     });
     return n;
   },

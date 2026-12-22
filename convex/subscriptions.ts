@@ -1032,12 +1032,16 @@ export const runUpcoming = internalAction({
     let sent = 0;
     await eachBusiness(ctx, "subscriptions.runUpcoming", ctx.asBusiness, async (asBusiness) => {
       const due: Array<{ id: Id<"subscriptions">; at: number }> = await ctx.runQuery(internal.subscriptions.upcomingDue, { asBusiness });
-      for (const u of due) {
+      let failed: unknown = null;
+      // MT2: an address that is refused doesn't hold up the clients after it (this email has one day to go out). It is
+      // tried again each hour, and the job still reports it.
+      for (const u of due) try {
         const d = await ctx.runQuery(internal.subscriptions.upcomingData, { subscriptionId: u.id });
         if (!d) continue;
         const r = await deliverOnce(ctx, `sub-upcoming:${u.id}:${Math.round(u.at / 60_000)}`, "subscription-upcoming", d.to, upcomingChargeMail(d.brand, { ...d, on: dateWords(u.at) }), d.brand.replyTo, d.businessId);
         if (r !== "already" && r !== "off") { sent++; await ctx.runMutation(internal.subscriptions.note, { subscriptionId: u.id, kind: r === "held" ? "email_held" : "upcoming_emailed", detail: dateWords(u.at) }); }
-      }
+      } catch (e) { failed ??= e; }
+      if (failed) throw failed;
     });
     return sent;
   },

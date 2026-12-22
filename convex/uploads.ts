@@ -312,7 +312,7 @@ export const refreshStorage = internalAction({
           }
         } catch { failed++; }
       }
-    });
+    }, { all });
     return { checked, updated, failed };
   },
 });
