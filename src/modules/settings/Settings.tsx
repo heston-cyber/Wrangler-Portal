@@ -1,5 +1,6 @@
 // Settings (Phase 1 look, Oct 29: page "S5 · Settings"): a section menu and one section at a time. Business, Account,
 // Register, Dropbox drop folder, Claude connectors, Google Sheet copy, Clients and Shares. Appearance (Light, Dark or System) is back (Phase 9).
+import { StartingLimits } from "../../shell/Limits";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useSignOutAsk } from "../../shell/SignOut";
@@ -280,6 +281,7 @@ function BusinessSection({ show }: { show: (m: string) => void }) {
           </div>
         </div>
       </div>
+      <StartingLimits />
       <RoundsAndWatermark cur={cur} show={show} />
     </>
   );

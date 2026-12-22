@@ -4714,6 +4714,29 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .wp-invitetext { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
 .wp-inviteacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .wp-placeask { display: grid; gap: 14px; }
+
+/* MT4 (Dec 22): Request an invite, Create your account, a paused business, starting limits, the admin's Requests tab */
+.su-does { display: flex; flex-wrap: wrap; gap: 8px; }
+.su-chip { background: none; cursor: pointer; }
+.su-chip[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent-ring); color: var(--text-primary); }
+.su-chip:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.su-sent { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--status-success-tint); color: var(--text-primary); }
+.su-sent > span { display: grid; gap: 2px; }
+.wp-botcheck:has(> div:empty:only-child) { display: none; }
+.wp-papers { display: grid; gap: 8px; }
+.wp-papers ul { list-style: none; margin: 0; padding: 0; display: grid; max-height: 46vh; overflow-y: auto; }
+.wp-papers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-hairline); }
+.wp-papers li .btn { flex: 0 0 auto; }
+.wp-limitnote { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--surface-block); font: 400 var(--fs-text-small)/var(--lh-small) var(--font-body); color: var(--text-primary); }
+.wp-limits { display: grid; gap: 6px; margin-top: 20px; }
+.wp-limits p { margin: 0; }
+.pa-req { display: flex; gap: 14px; align-items: flex-start; padding: 16px 20px; }
+.pa-req + .pa-req { border-top: 1px solid var(--border-hairline); }
+.pa-req .who { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; }
+.pa-req .who > b { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 500; }
+.pa-req .who > span, .pa-req .who > p { margin: 0; overflow-wrap: anywhere; }
+.pa-req .acts { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+@media (max-width: 720px) { .pa-req { flex-wrap: wrap; } .pa-req .who { flex-basis: calc(100% - 60px); } .pa-req .acts { padding-left: 46px; } }
 .wp-moved { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface-base); }
 /* Dec 22 · Admin › Mac download (Figma DL1 1370:189) */
 .md-label { margin: 10px 0 0; font-size: 15px; font-weight: 500; }

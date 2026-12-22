@@ -3,6 +3,8 @@ import { Component, type ReactNode } from "react";
 import { SystemPage } from "./shell/SignIn";
 import { Button } from "./ui/wp";
 import { errSaid } from "./lib/errText";
+import { PausedLink } from "./shell/Paused";
+import { PAUSED } from "../convex/lib/pausedText";
 import { captureError } from "./lib/sentry";
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null; ref: string | null }> {
@@ -10,6 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(error: Error, info: { componentStack?: string }) {
     console.error("Page error", error, info.componentStack);
+    if (errSaid(error).includes(PAUSED)) return; // MT4: not a fault
     // H3-D3 (Dec 16): the page shows a short reference to the report, not the error's own text, which can hold a client's data.
     const id = captureError(error, info.componentStack);
     if (id) this.setState({ ref: id.slice(0, 8) });
@@ -17,6 +20,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   render() {
     if (!this.state.error) return this.props.children;
     const e = this.state.error;
+    if (errSaid(e).includes(PAUSED)) return <PausedLink />; // MT4: a link page (a share, a quote…) of a paused business
     return (
       <SystemPage icon="alert" eyebrow="WranglerPortal" title="Something broke on this page." body={this.state.ref ? "Reloading usually fixes it. If it keeps happening, send this reference to whoever runs your portal:" : "Reloading usually fixes it. If it keeps happening, send this line to whoever runs your portal:"}>
         {this.state.ref

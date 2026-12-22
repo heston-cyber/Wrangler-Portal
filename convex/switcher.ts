@@ -73,7 +73,9 @@ export const mine = rawQuery({
       if (w.businessId && !b) continue;
       invites.push({ id: w.row._id as string, kind: w.kind, name: b?.name ?? (w.kind === "business" ? w.row.business : ""), role: w.kind === "team" ? ROLE_NAMES[w.row.teamRole] : w.kind === "business" ? "Owner" : w.kind === "client" ? "Client" : "Vendor", by: w.kind === "team" ? w.row.invitedBy : null, logo: await logo(b) });
     }
-    return { here: place?._id ?? null, places: out, invites };
+    // MT4 step 4: "Start a business" shows while anyone may sign up (signup.ts startMine checks it all again).
+    const canStart = !!(await ctx.db.query("signupMode").withIndex("by_key", (q) => q.eq("key", "signup")).unique())?.open;
+    return { here: place?._id ?? null, places: out, invites, canStart };
   },
 });
 

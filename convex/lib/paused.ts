@@ -11,8 +11,8 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
-/** What everyone is told: the pages, the apps and the connector. src/shell/Paused.tsx and the iPhone app look for it. */
-export const PAUSED = "This business is paused on WranglerPortal right now.";
+import { PAUSED } from "./pausedText";
+export { PAUSED };
 export const pausedError = () => new ConvexError(PAUSED);
 
 type Db = Pick<QueryCtx["db"] | MutationCtx["db"], "query">;
