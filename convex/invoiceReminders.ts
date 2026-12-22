@@ -115,7 +115,7 @@ export const sendReminder = mutation({
 export const runDue = internalAction({
   args: {},
   handler: async (ctx): Promise<{ sent: number }> => {
-    const sent = await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.invoiceReminders.runOne, { asBusiness }));
+    const sent = await eachBusiness(ctx, "invoiceReminders.runDue", ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.invoiceReminders.runOne, { asBusiness }));
     return { sent: sent.reduce((a, b) => a + b, 0) };
   },
 });

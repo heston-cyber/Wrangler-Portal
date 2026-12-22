@@ -11,6 +11,7 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["lists.ts", 'q.gt("completedAt", 0).lt("completedAt", cut)', "archives finished lists, 200 at a time"],
   ["taskReminders.ts", 'q.gt("remindAt", 0).lte("remindAt", now)', "reminders due now, 200 at a time"],
   ["yourData.ts", 'q.gt("expiresAt", 0).lt("expiresAt", now)', "clears expired downloads, 200 at a time"],
+  ["transcripts.ts", 'q.eq("status", "running").lte("updatedAt", now - STUCK_AFTER_MS)', "stuck ones, 100 at a time"],
   // A row or a few per business: finding which businesses have the job to do.
   ["calendarAccounts.ts", 'for (const a of await ctx.db.query("calendarAccounts").collect())', "a few connected accounts per business"],
   ["calendarSync.ts", 'query("calendars").collect()).filter((c) => !c.disconnectedAt)', "one connected calendar per business"],
@@ -27,6 +28,10 @@ export const ALLOWED: ReadonlyArray<readonly [file: string, line: string, why: s
   ["guests.ts", 'for (const cs of await ctx.db.query("callSheets").collect())', "a finished one-off move"],
   ["migrations.ts", "", "one-off moves and their checks"],
   // Always run for one business on the site (the guard narrows them); only tests call them with none.
+  ["dropbox.ts", 'q.eq("status", "waiting")', "tests only"],
+  ["dropbox.ts", 'q.eq("status", "importing")', "tests only"],
+  ["dropbox.ts", 'q.eq("dropboxFolder", pf.folder)', "tests only"],
+  ["lib/register.ts", 'q.eq("number", number)', "tests only"],
   ["connector.ts", 'const projects = new Map((await ctx.db.query("projects").collect())', "tests only"],
   ["connector.ts", 'const all = await ctx.db.query("videos").collect()', "tests only"],
   ["dropboxOut.ts", 'query("dropbox").first())?.twoWay', "tests only"],

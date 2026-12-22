@@ -38,7 +38,7 @@ export class BigDb {
   start() { this.reads = zero(); }
 
   private undo: Array<[table: string, before: Row | undefined, after: Row | undefined]> | null = null;
-  /** What the last `trying` changed: the table, the record, and the fields it came to have. */
+  /** What the last `trying` changed: the table, the record, and everything it came to hold. */
   changed: string[] = [];
   /** Runs something and then puts every record back as it was. */
   async trying<T>(f: () => Promise<T>): Promise<T> {
@@ -47,7 +47,7 @@ export class BigDb {
     try { return await f(); }
     finally {
       this.undo = null;
-      this.changed = log.map(([t, before, after]) => `${t} ${(after ?? before)!._id} ${after ? `${after.businessId ?? ""} ${Object.keys(after).sort().join()}` : "deleted"}`);
+      this.changed = log.map(([t, before, after]) => `${t} ${(after ?? before)!._id} ${after ? JSON.stringify(Object.fromEntries(Object.entries(after).filter(([f]) => f !== "_creationTime").sort(([a], [b]) => (a < b ? -1 : 1)))) : "deleted"}`);
       for (const [t, before, after] of log.reverse()) this.swap(t, after, before);
     }
   }
@@ -221,8 +221,9 @@ const modules = import.meta.glob("../../convex/**/*.ts") as Record<string, () =>
 export type CallNote = { name: string; reads: Reads };
 type Args = Record<string, unknown>;
 
-/** Calls functions as this login (or as nobody). Every query and mutation, nested ones too, is counted on its own. */
-export function caller(db: BigDb, sub: string | null) {
+/** Calls functions as this login (or as nobody). Every query and mutation, nested ones too, is counted on its own.
+ *  `breaks`: the calls that fail, for seeing what a job does then. */
+export function caller(db: BigDb, sub: string | null, breaks: (name: string, args: Args) => boolean = () => false) {
   const notes: CallNote[] = [];
   const jobs: Array<{ name: string; args: Args }> = [];
   const auth = { getUserIdentity: async () => (sub ? { subject: sub, issuer: "test", tokenIdentifier: `test|${sub}` } : null) };
@@ -233,6 +234,7 @@ export function caller(db: BigDb, sub: string | null) {
     const [mod, fn] = name.split(":");
     const def = (await modules[`../../convex/${mod}.ts`]())[fn ?? "default"];
     if (!def?._handler) throw new Error(`${name} isn't a function`);
+    if (breaks(name, args)) throw new Error(`${name} broke`);
     const nested = (ref: unknown, a?: Args) => run(getFunctionName(ref as never), a);
     const ctx = { auth, storage, scheduler, runQuery: nested, runMutation: nested, runAction: nested };
     if (def.isAction) return def._handler(ctx, args);

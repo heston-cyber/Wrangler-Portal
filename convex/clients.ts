@@ -348,7 +348,7 @@ export const setBilling = mutation({
  *  latest ready version) that nobody outside the business has watched yet. */
 async function waitingFor(ctx: Pick<QueryCtx, "db">, rows: { people: number; projects: number }) {
   const now = Date.now();
-  const signingsOf = await belonging(ctx, "wsSignings", "by_email", "email", rows.people);
+  const signingsOf = await belonging(ctx, "wsSignings", "by_email", "email", rows.people, { index: "by_status", field: "status", is: "sent" });
   const videosOf = await belonging(ctx, "videos", "by_project", "projectId", rows.projects);
   const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", rows.projects);
   const doc = (await recalling(ctx, [], 0)).db;

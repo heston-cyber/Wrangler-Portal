@@ -526,13 +526,14 @@ export const runDue = internalAction({
   handler: async (ctx): Promise<{ ended: number; renewed: number; unpaid: number }> => {
     const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
     if (hour < 9) return { ended: 0, renewed: 0, unpaid: 0 };
-    const each: Array<{ ended: Due[]; renew: Due[]; unpaid: Due[] }> = await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.footage.due, { asBusiness }));
-    const d = { ended: each.flatMap((x) => x.ended), renew: each.flatMap((x) => x.renew), unpaid: each.flatMap((x) => x.unpaid) };
     const as = (x: Due) => ({ storageId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) });
     let ended = 0, renewed = 0, unpaid = 0;
-    for (const x of d.ended) try { if (await ctx.runMutation(internal.footage.endOne, as(x))) ended++; } catch (e) { console.error("footage end", String((e as Error).message).slice(0, 120)); }
-    for (const x of d.unpaid) try { if (await ctx.runMutation(internal.footage.unpaidOne, as(x))) unpaid++; } catch (e) { console.error("footage unpaid", String((e as Error).message).slice(0, 120)); }
-    for (const x of d.renew) try { if (await ctx.runMutation(internal.footage.renewOne, as(x))) renewed++; } catch (e) { console.error("footage renew", String((e as Error).message).slice(0, 120)); }
+    await eachBusiness(ctx, "footage.runDue", ctx.asBusiness, async (asBusiness) => {
+      const d: { ended: Due[]; renew: Due[]; unpaid: Due[] } = await ctx.runQuery(internal.footage.due, { asBusiness });
+      for (const x of d.ended) try { if (await ctx.runMutation(internal.footage.endOne, as(x))) ended++; } catch (e) { console.error("footage end", String((e as Error).message).slice(0, 120)); }
+      for (const x of d.unpaid) try { if (await ctx.runMutation(internal.footage.unpaidOne, as(x))) unpaid++; } catch (e) { console.error("footage unpaid", String((e as Error).message).slice(0, 120)); }
+      for (const x of d.renew) try { if (await ctx.runMutation(internal.footage.renewOne, as(x))) renewed++; } catch (e) { console.error("footage renew", String((e as Error).message).slice(0, 120)); }
+    });
     return { ended, renewed, unpaid };
   },
 });

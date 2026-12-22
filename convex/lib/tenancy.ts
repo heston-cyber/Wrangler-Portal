@@ -91,4 +91,5 @@ export const BUSINESS_TWINS: Record<string, Record<string, string>> = {
   wsRequests: { by_status: "by_business_status" },
   wsStyles: { by_updated: "by_business_updated" },
   wsTemplates: { by_updated: "by_business_updated" },
+  wsSignings: { by_status: "by_business_status" },
 };

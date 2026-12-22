@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, expect, test } from "vitest";
 import schema from "../convex/schema";
 import { BUSINESS_TABLES, BUSINESS_TWINS, businessIndexOf } from "../convex/lib/tenancy";
-import { forgetWideReads, watchDb, wideReads } from "./helpers/readWatch";
+import { forgetWideReads, narrows, watchDb, wideReads } from "./helpers/readWatch";
 import { ALLOWED, notAllowed } from "./helpers/wideReads";
 
 type Table = { tableName: string; indexes: Array<{ indexDescriptor: string; fields: string[] }>; documentType: { value: Record<string, { fieldType: { type: string } }> } };
@@ -24,32 +24,32 @@ test("every twin is its index with the business in front, so the same records co
   }
 });
 
-// Indexes with no twin are ones that find one person's or one record's rows (an email, a token, an outside id), or a job's
+// Indexes with no twin are ones that find one person's or one record's rows (readWatch.ts `narrows`), or a job's
 // batch of what's due. Anything else (a date, a status, a name) spans every business and needs a twin.
-const ONE_PERSONS_OR_RECORDS = /^(email|assigneeEmail|billTo\.email|token|tokenHash|linkToken|payToken|share\.token|link\.token|hash|key|who|kind|dropboxId|dbxId|bunnyGuid|final\.sha256|stripe\.\w+)$/;
 const FOR_JOBS = ["tasks.by_remind", "todoLists.by_completed", "dataExports.by_expires", "bellItems.by_at", "transcripts.by_status"];
 test("an index that spans every business has a twin", () => {
   const missing = tables.flatMap((t) => t.indexes.filter((i) => {
-    const first = i.fields[0], type = t.documentType.value[first]?.fieldType.type;
-    return first !== "businessId" && type !== "id" && !BUSINESS_TWINS[t.tableName]?.[i.indexDescriptor] && !ONE_PERSONS_OR_RECORDS.test(first) && !FOR_JOBS.includes(`${t.tableName}.${i.indexDescriptor}`);
+    return !narrows(t.tableName, i.fields[0]) && !BUSINESS_TWINS[t.tableName]?.[i.indexDescriptor] && !FOR_JOBS.includes(`${t.tableName}.${i.indexDescriptor}`);
   }).map((i) => `${t.tableName}.${i.indexDescriptor}`));
   expect(missing).toEqual([]);
 });
 
 test("the check catches a read across every business, and lets one business's through", async () => {
   const q = { withIndex: (_: string, r?: (b: unknown) => unknown) => { r?.(b); return q; }, order: () => q, collect: async () => [], take: async () => [], first: async () => null, paginate: async () => ({}) };
-  const b = { eq: () => b, gt: () => b, lt: () => b };
-  type Q = { withIndex(n: string, r?: (x: typeof b) => unknown): Q; order(o: string): Q; collect(): Promise<unknown>; take(n: number): Promise<unknown>; paginate(o: object): Promise<unknown> };
+  type B = { eq(f?: string, v?: unknown): B; gt(): B; lt(): B };
+  const b: B = { eq: () => b, gt: () => b, lt: () => b };
+  type Q = { withIndex(n: string, r?: (x: B) => unknown): Q; order(o: string): Q; collect(): Promise<unknown>; take(n: number): Promise<unknown>; paginate(o: object): Promise<unknown> };
   const db = watchDb({ query: () => q }) as unknown as { query(t: string): Q };
-  await db.query("tasks").withIndex("by_business", (x) => x.eq()).collect();
-  await db.query("tasks").withIndex("by_project", (x) => x.eq().gt()).order("desc").take(5);
+  await db.query("tasks").withIndex("by_business", (x) => x.eq("businessId", "b")).collect();
+  await db.query("tasks").withIndex("by_project", (x) => x.eq("projectId", "p").gt()).order("desc").take(5);
   await db.query("tasks").paginate({}); // a job walking the table page by page
   await db.query("businesses").collect(); // not one business's
   expect(wideReads()).toEqual([]);
   await db.query("tasks").collect();
   await db.query("tasks").withIndex("by_order").collect();
   await db.query("tasks").withIndex("by_remind", (x) => x.lt()).order("desc").take(5);
-  expect(wideReads().map((r) => [r.table, r.how])).toEqual([["tasks", "every record"], ["tasks", "every record, by by_order"], ["tasks", "a range of by_remind"]]);
+  await db.query("pendingActions").withIndex("by_status", (x) => x.eq("status", "running").gt()).collect();
+  expect(wideReads().map((r) => [r.table, r.how])).toEqual([["tasks", "every record"], ["tasks", "every record, by by_order"], ["tasks", "a range of by_remind"], ["pendingActions", "by_status = running"]]);
 });
 
 test("a read is allowed only by its own line on the list, and every line on the list is still in the code", () => {

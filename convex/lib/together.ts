@@ -19,14 +19,15 @@ type AnyQuery = { withIndex: (i: string, r: (q: { eq: (f: string, v: unknown) =>
 
 /**
  * The records of `table` that belong to a row: `index` starts with `field`, the row's id (or email). In the order they
- * were made. `rows` is how many rows the page will ask for.
+ * were made. `rows` is how many rows the page will ask for. `only`: a long list's read of just the part of the table the
+ * page can use (the ones in one status, say), when the rest of it would only be dropped.
  */
-export async function belonging<T extends Table>(ctx: Ctx, table: T, index: string, field: string, rows: number): Promise<(key: string) => Promise<Doc<T>[]>> {
+export async function belonging<T extends Table>(ctx: Ctx, table: T, index: string, field: string, rows: number, only?: { index: string; field: string; is: string }): Promise<(key: string) => Promise<Doc<T>[]>> {
   const q = () => ctx.db.query(table as never) as unknown as AnyQuery;
   const inOrder = (l: Doc<T>[]) => l.sort((a, b) => a._creationTime - b._creationTime);
   if (rows <= MANY || !BUSINESS_TABLES.includes(table as never)) return async (key) => inOrder(await q().withIndex(index, (r) => r.eq(field, key)).collect() as unknown as Doc<T>[]);
   const by = new Map<unknown, Doc<T>[]>();
-  for (const d of await q().collect() as unknown as Doc<T>[]) {
+  for (const d of await (only ? q().withIndex(only.index, (r) => r.eq(only.field, only.is)) : q()).collect() as unknown as Doc<T>[]) {
     const k = (d as Record<string, unknown>)[field], l = by.get(k);
     if (l) l.push(d); else by.set(k, [d]);
   }

@@ -66,15 +66,21 @@ test("T2.1 and T2.2: every change and action, and what each sets going", async (
   expect(ran).toBeGreaterThan(1500);
 }, 300_000);
 
-test("T2.5: every timed job, with something due in every business", async () => {
+/** Every business with something due, and the jobs that are run by the clock. */
+function dueWorld(businesses: number, size: typeof big) {
   Object.assign(process.env, { STRIPE_PAYOUTS_KEY: "sk_test_x", STRIPE_PLATFORM_KEY: "sk_test_x", GOOGLE_CLIENT_ID: "x", GOOGLE_CLIENT_SECRET: "x" });
   const from = busySeed();
   Object.assign(from.businesses[0], { reminders: { on: true, beforeDays: 3, afterDays: 1, everyDays: 7, stopAfter: 3 }, stripe: { accountId: "acct_x", status: "connected", livemode: false } });
   from.dropbox = [{ _id: "dbx;dropbox", _creationTime: 1, businessId: home, accountId: "a", refreshToken: "r", cursor: "c", idsAt: 1, connectedAt: 1 }];
-  const { db, ids } = bigWorld(from, home, 50, big, due);
+  return bigWorld(from, home, businesses, size, due);
+}
+const timed = () => [...readFileSync("convex/crons.ts", "utf8").matchAll(/internal\.(\w+)\.(\w+)/g)].map((m) => `${m[1]}:${m[2]}`);
+
+test("T2.5: every timed job, with something due in every business", async () => {
+  const { db, ids } = dueWorld(50, big);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  const names = [...readFileSync("convex/crons.ts", "utf8").matchAll(/internal\.(\w+)\.(\w+)/g)].map((m) => `${m[1]}:${m[2]}`);
+  const names = timed();
   expect(names.length).toBeGreaterThan(20);
   const tooMuch: string[] = [], failed: string[] = [];
   const times: Record<string, number> = {};
@@ -101,3 +107,31 @@ test("T2.5: every timed job, with something due in every business", async () => 
   const all = 100 + 49 * 5; // one of each in every business: the owner's has 100, the other 49 have 5
   expect(times).toMatchObject({ "fileRequests:markReminded": all, "calls:purge": all, "vendorPayouts:payoutOf": all });
 }, 300_000);
+
+test("T2.5: when one business's part of a timed job fails, every other business's work is still done, and Site watch hears of it", async () => {
+  const { db, ids } = dueWorld(4, () => 4);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  const bad = ids[1], others = (list: string[]) => list.filter((x) => !x.includes(bad) && !x.includes("~1~") && !x.startsWith("siteWatch")).map((x) => x.replace(/new\d+;/g, "new;"));
+  const told: string[] = [];
+  for (const [job, part] of Object.entries({
+    "uploads:refreshStorage": "library:versionsForStorage", "subscriptions:runUpcoming": "subscriptions:upcomingDue", "fileRequests:remindDue": "fileRequests:dueTomorrow",
+    "footage:runDue": "footage:due", "vendorPayouts:poll": "vendorPayouts:inFlight", "callSheets:weatherAll": "callSheets:weatherDue", "calls:purgeLapsed": "calls:lapsedDue",
+    "invoiceReminders:runDue": "invoiceReminders:runOne", "delivery:runDue": "delivery:runOne",
+  })) {
+    expect(timed()).toContain(job);
+    const go = async (broken: boolean) => {
+      const c = caller(db, null, (name, args) => broken && name === part && args.asBusiness === bad);
+      let error = "";
+      await db.trying(async () => { await c.run(job, {}).catch((e) => { error = (e as Error).message; }); });
+      if (broken) told.push(...db.changed.filter((x) => x.startsWith("siteWatchFindings") && x.includes(`job:${job.replace(":", ".")}`)).map(() => job));
+      return { error, did: others([...db.changed, ...c.jobs.map((j) => `${j.name} ${JSON.stringify(j.args)}`)]), calls: c.notes.length };
+    };
+    const well = await go(false), broken = await go(true);
+    expect([job, well.error, broken.error]).toEqual([job, "", expect.stringContaining("Failed for 1 of 4 businesses")]);
+    expect([job, broken.did]).toEqual([job, well.did]);
+    expect(broken.calls, job).toBeGreaterThan(4); // it went on past the one that failed
+  }
+  vi.useRealTimers();
+  expect(new Set(told).size).toBe(9);
+}, 60_000);

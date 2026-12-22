@@ -243,7 +243,8 @@ export const apply = internalMutation({
     const seen = new Set(jobs.map((j) => j.key));
     for (const st of OPEN) {
       for (const r of await ctx.db.query("siteWatchFindings").withIndex("by_status", (q) => q.eq("status", st)).collect()) {
-        if (r.area === "job" && !seen.has(r.key)) tally(await noteState(ctx, { key: r.key, area: r.area, title: r.title, count: 0 }));
+        // A job that told us itself (jobFailed) isn't in Convex's list: it closes after a day with no new failure.
+        if (r.area === "job" && !seen.has(r.key) && (r.lastAt < now - DAY || !r.byItself)) tally(await noteState(ctx, { key: r.key, area: r.area, title: r.title, count: 0 }));
         // Emails: no new failure in 7 days closes it (a fix waiting for Heston stays).
         if (r.area === "email" && r.status !== "fix_ready" && r.lastAt < now - 7 * DAY) { await ctx.db.patch(r._id, { status: "cleared", updatedAt: now }); await syncAlert(ctx, r.key); cleared++; }
       }
@@ -318,6 +319,17 @@ export const check = internalAction({
       await ctx.runMutation(internal.siteWatch.checkFailed, { error: String((e as Error)?.message ?? e).slice(0, 2000) });
       return { failed: true };
     }
+  },
+});
+
+/** A job that covers every business failed for some of them (lib/eachBusiness.ts). */
+export const jobFailed = internalMutation({
+  args: { name: v.string(), error: v.string() },
+  handler: async (ctx, { name, error }) => {
+    const key = `job:${name}`;
+    await noteEvent(ctx, { key, area: "job", title: `Background job failed: ${name}`, detail: error });
+    const r = await ctx.db.query("siteWatchFindings").withIndex("by_key", (q) => q.eq("key", key)).unique();
+    if (r) await ctx.db.patch(r._id, { byItself: true });
   },
 });
 

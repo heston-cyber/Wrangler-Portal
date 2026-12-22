@@ -10,6 +10,8 @@
 //     lib/tenancy.ts): its twin, the same fields after businessId, so again the same order.
 // It only makes reads smaller. The guard's record-by-record check stays on top of it and decides what is visible.
 import type { GenericDatabaseReader } from "convex/server";
+import { compareValues, type Value } from "convex/values";
+import schema from "../schema";
 import type { DataModel, Id } from "../_generated/dataModel";
 import { BUSINESS_TABLES, BUSINESS_TWINS, businessIndexOf } from "./tenancy";
 import { allowed, type Scope } from "./scope";
@@ -39,6 +41,13 @@ function twinOf(table: string, index: string | undefined): string | null {
   if (!index) return businessIndexOf(table);
   return BUSINESS_TWINS[table]?.[index] ?? null;
 }
+
+/** An index's fields, from the schema. */
+function fieldsOf(table: string, index: string): string[] {
+  const t = (schema.tables as unknown as Record<string, { " indexes"(): Array<{ indexDescriptor: string; fields: string[] }> }>)[table];
+  return t[" indexes"]().find((i) => i.indexDescriptor === index)?.fields ?? [];
+}
+const valueAt = (row: Row, path: string) => path.split(".").reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], row) as Value | undefined;
 
 /** The businesses a read can be narrowed to, or null when the caller hasn't reached one yet. */
 function reach(scope: Scope): Biz[] | null {
@@ -81,14 +90,12 @@ class NarrowQuery implements Q {
       return range ? range(own) : own;
     }) as (q: never) => unknown));
   }
-  /** One query per business this read covers, or null to run it as written. */
+  /** One query per business this read covers, or null to run it as written. A lookup by a person or a record (an email,
+   *  a token) has no twin, so it stays as written: it may be how a client reaches another business. */
   private parts(): Q[] | null {
     const twin = twinOf(this.table, this.s.index);
     const biz = twin && reach(this.scope);
     if (!twin || !biz) return null;
-    // An index lookup by a client of businesses stays as written: it may be how they reach another one (an invite or
-    // share to their email), and several businesses' results can't be put back in an index's own order here.
-    if (this.s.index && !(this.scope.isOwner || this.scope.isTeam || this.scope.none || this.scope.only)) return null;
     return biz.map((b) => this.of(twin, b));
   }
   /** Someone who hasn't reached a business yet acts for the one of the first record they read (the guard's rule), so
@@ -97,7 +104,12 @@ class NarrowQuery implements Q {
     if (this.s.index || reach(this.scope)) return;
     for await (const row of this.asWritten() as AsyncIterable<Row>) if (allowed(this.scope, row.businessId)) return;
   }
-  private before = (a: Row, b: Row) => (a._creationTime - b._creationTime || (a._id < b._id ? -1 : 1)) * (this.s.order === "desc" ? -1 : 1);
+  /** The index's own order: its fields, then when the record was made. */
+  private before = (a: Row, b: Row) => {
+    let c = 0;
+    for (const f of this.s.index ? fieldsOf(this.table, this.s.index) : []) if ((c = compareValues(valueAt(a, f), valueAt(b, f)))) break;
+    return (c || a._creationTime - b._creationTime || (a._id < b._id ? -1 : 1)) * (this.s.order === "desc" ? -1 : 1);
+  };
 
   async collect(): Promise<Row[]> {
     if (!reach(this.scope)) await this.settle();

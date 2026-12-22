@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { argsFor, publicFunctions, setup } from "../matrix";
 import type { Row } from "./bigWorld";
 import schema from "../../convex/schema";
+import { BUSINESS_TABLES } from "../../convex/lib/tenancy";
 
 export type World = Awaited<ReturnType<typeof setup>>;
 export let w: World;
@@ -45,6 +46,26 @@ export async function functions(): Promise<Array<{ name: string; key: string; re
   }));
 }
 
+type Kind = { type: string; tableName?: string; value?: any };
+/** A record of a kind the matrix makes none of: what its schema asks for, tied to the records that are there. */
+function made(s: Record<string, Row[]>, table: string, email: string): Row {
+  const value = (k: Kind, field: string): unknown => {
+    switch (k.type) {
+      case "string": return /email/i.test(field) ? email : "x";
+      case "number": return 1;
+      case "boolean": return false;
+      case "id": return k.tableName === "businesses" ? home : s[k.tableName!]?.[0]?._id ?? `auto;${k.tableName}`;
+      case "literal": return k.value;
+      case "union": return value(k.value[0], field);
+      case "array": return [];
+      case "object": return Object.fromEntries(Object.entries(k.value as Record<string, { fieldType: Kind; optional: boolean }>).filter(([, f]) => !f.optional || f.fieldType.type === "id").map(([f, x]) => [f, value(x.fieldType, f)]));
+      default: return k.type === "record" ? {} : null;
+    }
+  };
+  return { ...value(shape.get(table)!, table) as object, _id: `auto;${table}`, _creationTime: 1 };
+}
+const shape = new Map((JSON.parse((schema as any).export()).tables as Array<{ tableName: string; documentType: Kind }>).map((t) => [t.tableName, t.documentType]));
+
 /** One business holding everything the matrix makes, with its client and its vendor really on the work. */
 export function busySeed(): Record<string, Row[]> {
   const other = String(w.ids.businessId);
@@ -64,6 +85,14 @@ export function busySeed(): Record<string, Row[]> {
   s.shareMembers.push({ _id: "sm;shareMembers", _creationTime: 1, businessId: home, shareId: share._id, email: client.email, addedAt: 0 });
   s.shareActivity.push({ _id: "sa;shareActivity", _creationTime: 1, businessId: home, shareId: share._id, kind: "opened", who: "Client", at: 1 } as Row);
   s.views.push({ _id: "vw;views", _creationTime: 1, businessId: home, videoId: one("videos")._id, versionId: one("versions")._id, projectId: one("projects")._id, session: "s", kind: "client", who: "Client", whoKey: "k", startedAt: 1, lastAt: 1, watchedSec: 5, maxSec: 5, lengthSec: 9, completed: false } as unknown as Row);
+  // Working links, for the pages people open without a login.
+  const put = (t: string, field: string, v: unknown) => { if (s[t].length) Object.assign(one(t), { [field]: v }); };
+  Object.assign(share, { who: "link", token: LINK.shares });
+  put("subscriptions", "payToken", LINK.subscriptions); put("invoices", "payToken", LINK.invoicePay); put("briefings", "linkToken", LINK.briefings);
+  put("creativeDocs", "share", { token: LINK.creative, at: 1 }); put("canvases", "link", { token: LINK.canvas, at: 1 });
+  // And one of everything the matrix doesn't make, so no page is measured over an empty table.
+  for (const t of [...BUSINESS_TABLES, "wsEvents"]) if (!s[t].length) s[t].push(made(s, t, client.email));
+  put("wsCopies", "token", LINK.signCopies); put("deliveryLinks", "token", LINK.delivery);
   return s;
 }
 const BUSIEST = new Set(["projects", "clients", "shares", "versions", "videos"]);
@@ -97,6 +126,9 @@ export function realArgs() {
   const real: Record<string, string> = { projectId: i.projectId, vendorId: i.vendorId, bookingId: i.bookingId, briefingId: i.briefingId, quoteId: i.quoteId, proposalId: i.proposalId, subscriptionId: i.subscriptionId, requestId: i.fileRequestId, briefId: i.briefId, dealId: i.dealId, gearId: i.gearId, shootId: i.shootId, clientId: i.clientRecId, personId: i.personId, estimateId: i.estimateId, noteId: i.inboxNoteId, invoiceId: i.invoiceId };
   const args = argsFor(w.ids as never) as Record<string, Record<string, unknown>>;
   for (const [key, a] of Object.entries(args)) for (const [f, v] of Object.entries(a)) if (typeof v === "string" && v.startsWith("nope") && real[f]) a[f] = /^vendor/.test(key) && f === "invoiceId" ? i.vendorInvoiceId : real[f];
-  return args;
+  // The links people without a login open, and the vendor pages' own business (busySeed made the matrix's two into one).
+  for (const [key, a] of Object.entries(args)) if (typeof a.token === "string" && a.token.startsWith("nope") && LINK[key.split(".")[0]]) a.token = LINK[key.split(".")[0]];
+  return JSON.parse(JSON.stringify(args), (_k, v) => (v === String(w.ids.businessId) ? home : v)) as typeof args;
 }
+const LINK: Record<string, string> = Object.fromEntries(["shares", "guests", "subscriptions", "invoicePay", "briefings", "signCopies", "creative", "canvas", "delivery"].map((m) => [m, `${m}-link-token-0001`]));
 

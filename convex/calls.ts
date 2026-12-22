@@ -595,9 +595,9 @@ export const purgeLapsed = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     let n = 0;
-    for (const x of (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.calls.lapsedDue, { asBusiness }))).flat()) {
-      try { await ctx.runMutation(internal.calls.purge, { callId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) }); n++; } catch (e) { console.error("call purge", String((e as Error).message).slice(0, 120)); }
-    }
+    await eachBusiness(ctx, "calls.purgeLapsed", ctx.asBusiness, async (asBusiness) => {
+      for (const x of await ctx.runQuery(internal.calls.lapsedDue, { asBusiness })) try { await ctx.runMutation(internal.calls.purge, { callId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) }); n++; } catch (e) { console.error("call purge", String((e as Error).message).slice(0, 120)); }
+    });
     return n;
   },
 });

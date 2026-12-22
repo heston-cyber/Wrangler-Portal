@@ -608,7 +608,7 @@ export const shared = query({
 
 export const runDue = internalAction({
   args: {},
-  handler: async (ctx): Promise<number> => (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.delivery.runOne, { asBusiness }))).reduce((a, b) => a + b, 0),
+  handler: async (ctx): Promise<number> => (await eachBusiness(ctx, "delivery.runDue", ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.delivery.runOne, { asBusiness }))).reduce((a, b) => a + b, 0),
 });
 /** One business's day. */
 export const runOne = internalMutation({

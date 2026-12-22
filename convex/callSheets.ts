@@ -864,9 +864,12 @@ export const weatherOne = internalAction({
 export const weatherAll = internalAction({
   args: {},
   handler: async (ctx) => {
-    const due: Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }> = (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.callSheets.weatherDue, { asBusiness }))).flat();
-    for (const d of due) await ctx.scheduler.runAfter(0, internal.callSheets.weatherOne, { callSheetId: d.callSheetId, ...(d.biz ? { asBusiness: d.biz } : {}) });
-    return due.length;
+    let n = 0;
+    await eachBusiness(ctx, "callSheets.weatherAll", ctx.asBusiness, async (asBusiness) => {
+      const due: Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }> = await ctx.runQuery(internal.callSheets.weatherDue, { asBusiness });
+      for (const d of due) { await ctx.scheduler.runAfter(0, internal.callSheets.weatherOne, { callSheetId: d.callSheetId, ...(d.biz ? { asBusiness: d.biz } : {}) }); n++; }
+    });
+    return n;
   },
 });
 

@@ -162,7 +162,7 @@ export const recent = query({
       if (at > (touched.get(s.documentId) ?? 0)) touched.set(s.documentId, at);
     }
     const newest = [...touched].sort((a, b) => b[1] - a[1]).slice(0, max);
-    const events = (await Promise.all(newest.map(([id]) => ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", id)).order("desc").take(max)))).flat();
+    const events = (await Promise.all(newest.map(([id]) => ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", id)).order("desc").filter((q) => q.or(...Object.keys(SIGN_KINDS).map((k) => q.eq(q.field("kind"), k)))).take(max)))).flat();
     for (const e of events.sort((a, b) => b._creationTime - a._creationTime).slice(0, 400)) {
       const what = SIGN_KINDS[e.kind];
       if (!what) continue;

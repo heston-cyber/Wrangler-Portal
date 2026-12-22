@@ -5,6 +5,7 @@
 // The world is tests/helpers/bigWorld.ts; the first test checks that it answers as convex-test does.
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { argsFor, call } from "./matrix";
+import { BUSINESS_TABLES } from "../convex/lib/tenancy";
 import { bigWorld, caller, over } from "./helpers/bigWorld";
 import { apart, big, busySeed, functions, home, logins, makeSeed, mixed, plain, realArgs, said, seed, w } from "./helpers/busyWorld";
 
@@ -37,6 +38,8 @@ describe("50 businesses, 2,000 records each", () => {
     const args = realArgs();
     const { db } = bigWorld(busySeed(), home, 50, big, mixed), alone = bigWorld(busySeed(), home, 1, big, mixed).db;
     expect(db.count("projects")).toBe(100_000);
+    expect(BUSINESS_TABLES.filter((t) => !db.count(t))).toEqual([]); // a page over an empty table proves nothing
+    expect(db.all("wsSignings").filter((s) => s.businessId === home)).toHaveLength(2000);
     const tooMuch: string[] = [], grew: string[] = [], broke: string[] = [];
     let ran = 0;
     for (const { name, kind } of await functions()) {

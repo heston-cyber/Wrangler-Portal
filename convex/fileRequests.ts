@@ -511,15 +511,17 @@ export const ownerMailed = internalMutation({
 export const remindDue = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
-    await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.fileRequests.expireUploads, { asBusiness }));
     const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
-    if (hour < 9) return 0;
-    const due: Array<{ requestId: Id<"fileRequests">; emails: string[] }> = (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.fileRequests.dueTomorrow, { asBusiness }))).flat();
-    for (const d of due) {
-      await ctx.runMutation(internal.fileRequests.markReminded, { requestId: d.requestId });
-      if (d.emails.length) await ctx.runAction(internal.fileRequests.mail, { requestId: d.requestId, kind: "tomorrow", emails: d.emails });
-    }
-    return due.length;
+    let n = 0;
+    await eachBusiness(ctx, "fileRequests.remindDue", ctx.asBusiness, async (asBusiness) => {
+      if (hour >= 9) for (const d of await ctx.runQuery(internal.fileRequests.dueTomorrow, { asBusiness })) {
+        await ctx.runMutation(internal.fileRequests.markReminded, { requestId: d.requestId });
+        if (d.emails.length) await ctx.runAction(internal.fileRequests.mail, { requestId: d.requestId, kind: "tomorrow", emails: d.emails });
+        n++;
+      }
+      await ctx.runMutation(internal.fileRequests.expireUploads, { asBusiness });
+    });
+    return n;
   },
 });
 export const dueTomorrow = internalQuery({

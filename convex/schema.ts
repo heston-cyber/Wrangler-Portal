@@ -741,7 +741,7 @@ export default defineSchema({
     signedDate: v.optional(v.string()),           // the date written into date boxes, Central time
     signIp: v.optional(v.string()),
     signUserAgent: v.optional(v.string()),
-  }).index("by_token", ["token"]).index("by_document", ["documentId", "versionNumber"]).index("by_email", ["email"]).index("by_business", ["businessId"]), // by_email: Phase 1, the client's Documents
+  }).index("by_token", ["token"]).index("by_document", ["documentId", "versionNumber"]).index("by_email", ["email"]).index("by_status", ["status"]).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status"]), // by_email: Phase 1, the client's Documents; by_status: MT2, what waits for a signature
   wsVersions: defineTable({
     businessId: v.optional(v.id("businesses")), // Phase 0.5d step 2; required from step 3
     documentId: v.id("wsDocuments"),
@@ -1489,6 +1489,7 @@ export default defineSchema({
     doneAt: v.optional(v.number()),        // Heston marked it done; reopens only if it gets worse or fails again (L1)
     doneCount: v.optional(v.number()),
     note: v.optional(v.string()),
+    byItself: v.optional(v.boolean()),     // MT2: told by the job (lib/eachBusiness.ts), not found in Convex's list of failed jobs
     alertedAt: v.optional(v.number()),     // D151: when its urgent email went to the support address (once per opening)
     updatedAt: v.number(),
   }).index("by_key", ["key"]).index("by_status", ["status"]),
