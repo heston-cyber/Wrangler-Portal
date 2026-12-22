@@ -49,7 +49,10 @@ const MIN = 60_000;
 const FULL_BACK_DAYS = 90;
 const FULL_AHEAD_DAYS = 395;     // review fix M6: about 13 months ahead
 const PAGES = 40;                // pages per calendar per pull; a longer read carries on next time
-const BATCH = 200;               // rows per scheduled delete batch (review fix M7)
+const BATCH = 100;               // rows per scheduled delete batch (review fix M7)
+/** Events written in one step. Convex stops a step after a second of work, and 250 at once (one page of Google's) ran out
+ *  of time on the live site on Dec 22. The sync token is only saved after the last one, so a failure is read again. */
+export const APPLY = 40;
 const UNDO_MS = 60_000;          // an event's Undo: the toast offers it for about 8 seconds; the server allows a minute
 const SHOOT_MAIL_DELAY = 12_000; // a dragged shoot's email 30 waits out the Undo
 const SHOOT_UNDO_MS = 10_000;    // review fix L1: a shoot's Undo only while its email 30 is still held
@@ -729,7 +732,8 @@ async function pullCalendar(ctx: { runMutation: any }, call: Google, cal: ToPull
       }
       if (r.status === 404) { await ctx.runMutation(internal.calendarSync.calendarGone, { calendarId: cal.id }); return "gone"; }
       if (r.status !== 200) throw new Error(`events ${r.status}: ${r.json?.error?.message ?? ""}`);
-      await ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: (r.json?.items ?? []).map(slim), run: full ? run : undefined });
+      const items: Slim[] = (r.json?.items ?? []).map(slim);
+      for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarSync.apply, { calendarId: cal.id, items: items.slice(i, i + APPLY), run: full ? run : undefined });
       page = r.json?.nextPageToken;
       if (page) continue;
       if (full) await ctx.runMutation(internal.calendarSync.sweep, { calendarId: cal.id, run });
