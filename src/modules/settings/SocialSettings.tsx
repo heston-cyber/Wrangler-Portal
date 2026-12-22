@@ -50,7 +50,7 @@ export function SocialSettings({ show }: { show: (m: string) => void }) {
         </section>
         <section className="soc-why"><div><h2>Each business uses its own developer apps</h2><p>Instagram needs a Meta app and YouTube needs a Google Cloud app. Setting both up takes about an hour, once.</p></div><Button size="sm" icon="document" onClick={() => setGuide("instagram")}>Open setup guide</Button></section>
       </div>
-      {open && chosen && !guide && <Connect key={open.platform} a={chosen} from={open.step} onGuide={() => setGuide(open.platform)} onClose={() => setOpen(null)} />}
+      {open && chosen && <Connect key={open.platform} a={chosen} from={open.step} onGuide={() => setGuide(open.platform)} onClose={() => setOpen(null)} />}
       {guide && <SocialGuide at={guide} accounts={accounts ?? []} onClose={() => setGuide(null)} back={!!open} />}
     </>
   );

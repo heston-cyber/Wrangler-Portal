@@ -7,7 +7,7 @@ import { linkProps } from "../../../lib/router";
 import { addDays, clock, dayNum, dayShort, layoutDay, markOn, nowLocal, onDay, tiny, toHHMM, toMin, weekday, type Item } from "../../production/calendarModel";
 import { colorVar } from "../../production/Calendar";
 import { Mark, Marks, Pic, StatusTag, nameOf, needs, nowOf, overdue, postHref, timeText, whenText, type Row } from "../planner/parts";
-import { inMonth, linesOf, onThisDay, shownPlaces, spot, toneOf, weeksOf, type Shown } from "./model";
+import { inMonth, linesOf, onOne, onThisDay, shownPlaces, spot, toneOf, weeksOf, type Shown } from "./model";
 import type { Dragging } from "./drag";
 
 type Grab = (post: Row, tray?: boolean) => (e: React.PointerEvent<HTMLElement>) => void;
@@ -39,8 +39,8 @@ export function Month({ anchor, today, posts, items, shown, dr, grab, opens, onA
           const target = dr?.over?.day === day, here = target && canGo(dr);
           const lines = [
             ...onThisDay(posts, day).flatMap((p) => linesOf(p, shown).map((on) => ({ key: `${p._id}:${on}`, node: (
-              <a key={`${p._id}:${on}`} {...linkProps(postHref(p._id))} className={`mcal-chip t-${toneOf(p)}${dr?.post._id === p._id ? " ghost" : ""}${p.status === "posted" ? "" : " grab"}`} title={said(p)} draggable={false} onPointerDown={grab(p)} onDragStart={(e) => e.preventDefault()}>
-                {p.status === "posted" ? <Icon name="check" size={14} /> : overdue(p) ? <Icon name="alert" size={14} /> : null}
+              <a key={`${p._id}:${on}`} {...linkProps(postHref(p._id))} className={`mcal-chip t-${toneOf(onOne(p, on))}${dr?.post._id === p._id ? " ghost" : ""}${p.status === "posted" ? "" : " grab"}`} title={said(p)} draggable={false} onPointerDown={grab(p)} onDragStart={(e) => e.preventDefault()}>
+                {onOne(p, on).status === "posted" ? <Icon name="check" size={14} /> : overdue(onOne(p, on)) ? <Icon name="alert" size={14} /> : null}
                 {on && <Mark platform={on} size={12} />}{spot(p).time && <span className="tm">{tiny(spot(p).time!)}</span>}<span className="tt">{nameOf(p)}</span>
               </a>) }))),
             ...items.filter((x) => onDay(x, day)).map((x) => ({ key: x.key, node: <ItemChip key={x.key} x={x} day={day} opens={opens} /> })),

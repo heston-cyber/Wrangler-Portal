@@ -35,7 +35,7 @@ const acct = (platform: string, more: any) => ({ platform, appId: null, hasSecre
 const hooks = { deauthorize: "https://sample.convex.site/social/instagram/deauthorize?k=sample", deletion: "https://sample.convex.site/social/instagram/delete?k=sample" };
 let accounts: any[] = flag("social") === "none" ? [acct("instagram", {}), acct("youtube", {})] : [
   acct("instagram", { appId: "1234567890", hasSecret: true, connected: true, name: "@wranglerproductions", kind: "business account", connectedAt: Date.now() - 480 * H, connectedBy: "Heston Hill", scheduled: 1, ...hooks, ...(flag("social") === "trouble" ? { trouble: { text: "Instagram ended the sign-in.", at: Date.now() - 3 * H } } : {}) }),
-  acct("youtube", { appId: "0000-sample.apps.googleusercontent.com", hasSecret: true, connected: true, name: "Wrangler Productions", kind: "channel", connectedAt: Date.now() - 480 * H, connectedBy: "Heston Hill", scheduled: 2 }),
+  acct("youtube", { appId: "0000-sample.apps.googleusercontent.com", hasSecret: true, connected: true, name: "Wrangler Productions", kind: null, connectedAt: Date.now() - 480 * H, connectedBy: "Heston Hill", scheduled: 2 }),
 ];
 const on = (platform: string) => accounts.some((a) => a.platform === platform && a.connected && !a.trouble);
 export const socialQuery = (name: string) => (name === "social:accounts" ? accounts : null);
@@ -44,7 +44,7 @@ export async function socialAction(name: string, a: any): Promise<any> {
   const put = (x: any) => { accounts = accounts.map((y) => (y.platform === a.platform ? { ...y, ...x } : y)); };
   switch (name) {
     case "social:saveKeys": if (a.secret === "wrong") return { ok: false, field: "secret", text: "That isn't an app secret. It's 32 letters and numbers." }; put({ appId: a.appId, hasSecret: true, ...(a.platform === "instagram" ? hooks : {}) }); return { ok: true };
-    case "social:authUrl": put({ connected: true, trouble: null, name: a.platform === "instagram" ? "@wranglerproductions" : "Wrangler Productions", kind: a.platform === "instagram" ? "business account" : "channel", connectedAt: Date.now() }); return `/settings/social?connected=${a.platform}`;
+    case "social:authUrl": put({ connected: true, trouble: null, name: a.platform === "instagram" ? "@wranglerproductions" : "Wrangler Productions", kind: a.platform === "instagram" ? "business account" : null, connectedAt: Date.now() }); return `/settings/social?connected=${a.platform}`;
     case "social:finish": throw new Error("That sign-in link is too old. Press Sign in again.");
     case "social:disconnect": put({ connected: false, trouble: null, name: null, kind: null, connectedAt: null, ...(a.keys ? { appId: null, hasSecret: false } : {}) }); return null;
     case "publish:saveLink": return { url: "/mock/video.mp4", name: "sample.mp4", attachment: true };

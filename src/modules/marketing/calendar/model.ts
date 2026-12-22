@@ -42,6 +42,10 @@ export function onThisDay<P extends PostLike>(posts: readonly P[], day: string):
 /** The month view's lines for a post: one for each platform it goes to. */
 export const linesOf = (p: Pick<PostLike, "places">, s: Shown): (Platform | null)[] => { const on = shownPlaces(p, s); return on.length ? on : [null]; };
 
+/** A post as its line for one platform stands (MK4): up there already, or waiting there, whatever the others do. */
+export const onOne = <P extends { status: Status; posted?: readonly Platform[]; sends?: readonly { platform: Platform; state: "sending" | "failed" | "reminder" }[] }>(p: P, on: Platform | null): P =>
+  on && p.status === "scheduled" ? { ...p, ...(p.posted?.includes(on) ? { status: "posted" as const } : {}), sends: p.sends?.filter((s) => s.platform === on) } : p;
+
 export type Tone = "gray" | "orange" | "green" | "blue" | "red";
 const TONE: Record<Status, Tone> = { idea: "gray", drafting: "gray", review: "orange", approved: "green", scheduled: "blue", posted: "gray" };
 /** Its colour. Red: its time has come and it's waiting for a person, to post it or to look at what went wrong. */

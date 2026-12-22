@@ -440,8 +440,8 @@ describe("Marketing: posting on time (MK4)", () => {
     platforms();
     await connect(w);
     const stripped = await w.t.query(internal.yourData.exportPage, { table: "socialAccounts", cursor: null, asBusiness: w.A });
-    expect(JSON.stringify(stripped)).toContain("harborfilms");
-    expect(JSON.stringify(stripped)).not.toMatch(/v1\./);
+    expect(JSON.stringify(stripped.docs)).toContain("harborfilms");
+    expect(JSON.stringify(stripped.docs)).not.toMatch(/v1\./);
     expect(OMIT_TABLES.has("postSends")).toBe(true);
   });
 
