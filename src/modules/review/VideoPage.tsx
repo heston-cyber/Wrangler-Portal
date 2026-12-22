@@ -684,7 +684,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
     setDl({ pct: 0 });
     try {
       const r = await saveCut({
-        get: async (attach) => { const l = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick, ...(attach ? { attach: true } : {}) }); got = l.fallback ? null : l; return l; },
+        get: async (how) => { const l = await downloadLink({ versionId: v._id as Id<"versions">, ...shareArgs, ...pick, ...how }); got = l.fallback ? null : l; return l; },
         name, bytes, onProgress: progress, ask: confirmDel,
       });
       if (!r) return;

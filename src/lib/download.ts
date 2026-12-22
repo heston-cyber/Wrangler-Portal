@@ -83,18 +83,24 @@ export const copySize = (name: string) => /_(\d{3,4}p)\.mp4$/.exec(name)?.[1] ??
 export const copyAsk = (name: string): Ask => ({ title: "Save the smaller copy?", body: `The original isn't available any more. There's a ${copySize(name)} copy you can save instead.`, yes: "Save the copy", danger: false });
 const READY: Ask = { title: "Ready to save", body: "Choose where to save the file.", yes: "Save", danger: false };
 type CutLink = { url: string; name: string; fallback: boolean; attachment?: boolean };
+/** `attach`: marked as a download, for a browser with no save box. `note`: when it goes on the owner's download list. */
+export type GetHow = { attach?: true; note?: "later" | "original" };
 /**
- * Saves one cut. `get` asks for its link (`attach`: marked as a download, for a browser with no save box). When only
+ * Saves one cut. `get` asks for its link. When only
  * the copy is left, `ask` is put to the person before anything is saved, and it's saved under the copy's own name.
- * The save box opens after that: picking a file there empties it at once, so a No must come before it. If the link took
- * so long that the browser no longer counts the click, one more click is asked for. Null: they said no, or closed the
+ * The save box opens after that: picking a file there empties it at once, so a No must come before it; the link that's
+ * used is made once a place is picked (a box that's closed isn't a download). If the first look took so long that the browser no longer counts the click, one more click is asked for. Null: they said no, or closed the
  * save box. `copy`: the size of the copy that was saved ("1080p"), or null for the original.
  */
-export async function saveCut(o: { get: (attach: boolean) => Promise<CutLink>; name: string; bytes: number | null; onProgress: (p: Progress) => void; ask: (q: Ask) => Promise<boolean> }): Promise<{ how: "browser" | "saved" | "opened"; copy: string | null } | null> {
+export async function saveCut(o: { get: (how: GetHow) => Promise<CutLink>; name: string; bytes: number | null; onProgress: (p: Progress) => void; ask: (q: Ask) => Promise<boolean> }): Promise<{ how: "browser" | "saved" | "opened"; copy: string | null } | null> {
   if (canStreamToDisk()) {
-    const r = await o.get(false);
+    const r = await o.get({ note: "later" });
     if (r.fallback && !(await o.ask(copyAsk(r.name)))) return null;
-    const save = () => downloadOne(r.url, r.fallback ? r.name : o.name, r.fallback ? null : o.bytes, o.onProgress);
+    const save = () => downloadOne(async () => {
+      const now = await o.get({});
+      if (now.fallback !== r.fallback) throw new Error("The file changed just now. Try the download again.");
+      return now.url;
+    }, r.fallback ? r.name : o.name, r.fallback ? null : o.bytes, o.onProgress);
     let ok: boolean;
     try { ok = await save(); }
     catch (e) { if ((e as Error).name !== "SecurityError") throw e; ok = (await o.ask(READY)) && await save(); }
@@ -102,7 +108,7 @@ export async function saveCut(o: { get: (attach: boolean) => Promise<CutLink>; n
   }
   let copyName: string | null = null;
   const run = (name: string, bytes: number | null) => downloadWithoutSaveBox(async () => {
-    const r = await o.get(true);
+    const r = await o.get({ attach: true, ...(copyName ? {} : { note: "original" as const }) });
     if (r.fallback && !copyName) { copyName = r.name; throw new CopyOnly(); }
     return r;
   }, name, bytes, o.onProgress);

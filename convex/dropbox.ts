@@ -393,17 +393,26 @@ export const temporaryLink = internalAction({
 /** Dropbox saying "there's no file there" (and nothing else: a passing error is not a missing file). */
 const notThere = (e: unknown) => e instanceof DropboxError && e.status === 409 && /^path\/not_found/.test(e.summary);
 
-type Clues = { path: string; number: number; size: number | null; hash: string | null; dbxId: string | null; createdAt: number; folders: string[] };
-type Meta = { id?: string; name?: string; size?: number; content_hash?: string; path_display?: string; path_lower?: string; client_modified?: string };
+type Clues = { path: string; number: number; size: number | null; hash: string | null; rev: string | null; dbxId: string | null; shared: boolean; createdAt: number; folders: string[] };
+type Meta = { id?: string; rev?: string; name?: string; size?: number; content_hash?: string; path_display?: string; path_lower?: string; client_modified?: string };
 /** Known to be something else than what the version was made from (review H1): a path or a Dropbox id says which file it
- *  is, not what's in it, and a later render may have been saved over it. */
-const differs = (k: Clues, m: Meta) => (k.size !== null && m.size !== undefined && m.size !== k.size) || (!!k.hash && !!m.content_hash && m.content_hash !== k.hash);
+ *  is, not what's in it, and a later render may have been saved over it. The very revision that was imported is always
+ *  it, whatever else was kept (second review H-A: a hash kept while the file was still uploading can be out of date). */
+const differs = (k: Clues, m: Meta) => !(k.rev && m.rev === k.rev) && ((k.size !== null && m.size !== undefined && m.size !== k.size) || (!!k.hash && !!m.content_hash && m.content_hash !== k.hash));
+/** The same, for the path kept: where a newer version was saved over it too, only the imported revision will do. */
+const notHere = (k: Clues, m: Meta) => differs(k, m) || (k.shared && m.rev !== k.rev);
+/** Do two file names name the same video? The register number when either has one, else the name before its version. */
+function sameName(a: string, b: string): boolean {
+  const num = (s: string) => /^(\d{5})(?!\d)/.exec(s)?.[1] ?? null;
+  const stem = (s: string) => s.replace(/\.[^.]+$/, "").replace(/[_\s-]v\d{1,4}$/i, "").trim().toLowerCase();
+  return num(a) || num(b) ? num(a) === num(b) : stem(a) === stem(b);
+}
 
 export type Master = { state: "found"; path: string; how: "path" | "id" | "size"; id?: string; hash?: string } | { state: "gone"; changed?: boolean };
 /** Dec 22 (Heston: "I don't think it's downloading the original"): where a version's master is now. The path kept for it
  *  first; then Dropbox's own id for the file (the same through a rename or a move). Only for a file renamed before ids
- *  were kept (Dec 9): the one file in its old folder or its video's folder with exactly its size, its type and its
- *  version number in the name, that was there before the version was made and isn't another version's or on its way in.
+ *  were kept (Dec 9): the one file in its old folder or its video's folder with exactly its size and its type, named
+ *  for the same video and version number, that was there before the version was made and isn't another version's or on its way in.
  *  A file that now holds something else is not the master. Throws for anything but "not there" (not connected, Dropbox
  *  down), so nobody takes that for a missing file. */
 async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Master> {
@@ -415,7 +424,7 @@ async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Ma
     try { m = await dbx(ctx, "/files/get_metadata", { path }); }
     catch (e) { if (notThere(e)) return null; throw e; }
     if (!m || m[".tag"] === "folder") return null;
-    if (differs(k, m)) { changed = true; return null; }
+    if (path === k.path ? notHere(k, m) : differs(k, m)) { changed = true; return null; }
     return m;
   };
   if (await at(k.path)) return { state: "found", path: k.path, how: "path" };
@@ -424,7 +433,7 @@ async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Ma
     const m = await at(k.dbxId);
     const path = m?.path_display ?? m?.path_lower;
     // Its size or its hash has to say it's the same: an id alone never does.
-    const sure = !!m && ((k.size !== null && m.size === k.size) || (!!k.hash && m.content_hash === k.hash));
+    const sure = !!m && ((!!k.rev && m.rev === k.rev) || (k.size !== null && m.size === k.size) || (!!k.hash && m.content_hash === k.hash));
     return path && sure ? { state: "found", path, how: "id" } : { state: "gone", changed };
   }
   if (!k.size) return gone;
@@ -438,7 +447,7 @@ async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Ma
     for (;;) {
       for (const e of r.entries ?? []) {
         if (e[".tag"] !== "file" || !e.id || !e.path_display || e.size !== k.size || differs(k, e)) continue;
-        if (!String(e.name).toLowerCase().endsWith(`.${ext}`) || versionInName(String(e.name)) !== k.number) continue;
+        if (!String(e.name).toLowerCase().endsWith(`.${ext}`) || versionInName(String(e.name)) !== k.number || !sameName(String(e.name), k.path.split("/").pop()!)) continue;
         if (!(Date.parse(e.client_modified) <= k.createdAt)) continue;
         same.set(e.path_lower, { path: e.path_display, id: e.id, ...(e.content_hash ? { hash: e.content_hash } : {}) });
       }
@@ -446,9 +455,11 @@ async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Ma
       r = await dbx(ctx, "/files/list_folder/continue", { cursor: r.cursor });
     }
   }
-  if (same.size !== 1) return gone; // never a guess between two
-  const one = [...same.values()][0];
-  return await ctx.runQuery(internal.dropbox.nobodyElses, { versionId, path: one.path, id: one.id }) ? { state: "found", how: "size", ...one } : gone;
+  // Another version's file is never it; of what's left, never a guess between two.
+  const free: Array<{ path: string; id: string; hash?: string }> = [];
+  if (same.size > 20) return gone;
+  for (const f of same.values()) if (await ctx.runQuery(internal.dropbox.nobodyElses, { versionId, path: f.path, id: f.id })) free.push(f);
+  return free.length === 1 ? { state: "found", how: "size", ...free[0] } : gone;
 }
 
 export const masterClues = internalQuery({
@@ -459,8 +470,14 @@ export const masterClues = internalQuery({
     const vid = await ctx.db.get(x.videoId);
     const rows = await ctx.db.query("dropFiles").withIndex("by_version", (q) => q.eq("versionId", versionId)).take(10);
     const row = rows.find((f) => f.dbxId) ?? rows[0];
+    // Second review M-B: a newer version saved over the same path before hashes were kept. Both rows were then given the
+    // id and hash of the file that was there that day, so neither says anything about this version.
+    const near = row ? [...await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", row.pathLower)).take(50), ...(row.dbxId ? await ctx.db.query("dropFiles").withIndex("by_dbx_id", (q) => q.eq("dbxId", row.dbxId)).take(50) : [])] : [];
+    const newer = near.filter((f) => f._id !== row!._id && f.versionId && f.versionId !== versionId && f.firstSeenAt > row!.firstSeenAt && (!f.contentHash || !row!.contentHash || f.contentHash === row!.contentHash));
+    const ownId = !newer.some((f) => f.dbxId === row!.dbxId);
+    const shared = newer.some((f) => f.pathLower === x.dropboxPath!.toLowerCase());
     const parent = x.dropboxPath.slice(0, x.dropboxPath.lastIndexOf("/"));
-    return { path: x.dropboxPath, number: x.number, size: x.fileSize ?? null, hash: row?.contentHash ?? null, dbxId: row?.dbxId ?? null, createdAt: x.createdAt,
+    return { path: x.dropboxPath, number: x.number, size: x.fileSize ?? null, hash: ownId ? row?.contentHash ?? null : null, rev: row?.rev ?? null, dbxId: ownId ? row?.dbxId ?? null : null, shared, createdAt: x.createdAt,
       folders: [...new Set([parent.toLowerCase(), (vid?.dropboxFolder ?? "").toLowerCase()])].filter(Boolean) };
   },
 });
@@ -492,20 +509,26 @@ export const masterMoved = internalMutation({
     if (!x || x.dropboxPath !== was) return;
     await ctx.db.patch(versionId, { dropboxPath: path });
     const row = id ? await ctx.db.query("dropFiles").withIndex("by_version", (q) => q.eq("versionId", versionId)).first() : null;
-    if (row && !row.dbxId) await ctx.db.patch(row._id, { dbxId: id, ...(hash ? { contentHash: hash } : {}) });
+    if (row) await ctx.db.patch(row._id, { dbxId: id, ...(hash ? { contentHash: hash } : { contentHash: undefined }) });
   },
 });
 
 /** A short-lived link to a version's master, or that it isn't in Dropbox any more. Throws when Dropbox can't be asked. */
 export const masterLink = internalAction({
   args: { versionId: v.id("versions"), path: v.string() },
-  handler: async (ctx, { versionId, path }): Promise<{ url: string | null }> => {
+  handler: async (ctx, { versionId, path }): Promise<{ url: string | null; off?: boolean }> => {
+    if (!(await ctx.runQuery(internal.dropbox.getConnection, {}))) return { url: null, off: true };
     const k: Clues | null = await ctx.runQuery(internal.dropbox.masterClues, { versionId });
     if (!k) return { url: null };
     // The link comes with what the file is now, so it's checked against what the version was made from.
-    const link = async (p: string): Promise<string | null> => {
-      try { const r = await dbx(ctx, "/files/get_temporary_link", { path: p }); return r.metadata && differs(k, r.metadata) ? null : r.link as string; }
-      catch (e) { if (notThere(e)) return null; throw e; }
+    const link = async (p: string, again = true): Promise<string | null> => {
+      try { const r = await dbx(ctx, "/files/get_temporary_link", { path: p }); return r.metadata && (p === k.path ? notHere(k, r.metadata) : differs(k, r.metadata)) ? null : r.link as string; }
+      catch (e) {
+        if (notThere(e)) return null;
+        // One more try when Dropbox is busy or stumbles: one passing error shouldn't end a whole zip.
+        if (again && e instanceof DropboxError && (e.status === 429 || e.status >= 500)) { await new Promise((r) => setTimeout(r, 1000)); return await link(p, false); }
+        throw e;
+      }
     };
     const here = await link(path);
     if (here) return { url: here };
@@ -1093,7 +1116,7 @@ export const claim = internalMutation({
 export const patchFile = internalMutation({
   args: { fileId: v.id("dropFiles"), patch: v.any() },
   handler: async (ctx, { fileId, patch }) => {
-    const allowed = ["status", "reason", "rev", "size", "lastChangeAt", "checks", "shareUrl", "linkRevokedAt", "folderRule"];
+    const allowed = ["status", "reason", "rev", "size", "lastChangeAt", "checks", "shareUrl", "linkRevokedAt", "folderRule", "dbxId", "contentHash"];
     const p: Record<string, unknown> = {};
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     await ctx.db.patch(fileId, p);
@@ -1363,7 +1386,7 @@ export const importFile = internalAction({
       const meta = await dbx(ctx, "/files/get_metadata", { path: f.pathLower });
       if (meta[".tag"] !== "file") throw new Error("It's no longer a file.");
       if (meta.rev !== f.rev) {
-        await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "waiting", rev: meta.rev, size: meta.size, lastChangeAt: Date.now(), checks: 0 } });
+        await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "waiting", rev: meta.rev, size: meta.size, ...(typeof meta.id === "string" ? { dbxId: meta.id } : {}), ...(typeof meta.content_hash === "string" ? { contentHash: meta.content_hash } : {}), lastChangeAt: Date.now(), checks: 0 } });
         return { result: "changed again; waiting" };
       }
       // R3: the name decides the video. Anything that doesn't match is flagged, never guessed.

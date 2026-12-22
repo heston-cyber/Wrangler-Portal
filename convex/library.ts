@@ -856,8 +856,8 @@ export const downloadSource = internalQuery({
 // browser now asks with `attach`: the link is marked as a download, and the answer says whether the file really comes
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
-  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()) },
-  handler: async (ctx, { attach, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()), note: v.optional(v.union(v.literal("later"), v.literal("original"))) },
+  handler: async (ctx, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string } = await ctx.runQuery(api.library.downloadCheck, a);
     const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
     let r: { url: string; name: string; fallback: boolean };
@@ -868,7 +868,9 @@ export const downloadLink = action({
       r = { url, name: c.name, fallback: false };
     } else { const d = await resolveDownload(ctx, a.versionId, c.name, until, attach); r = { url: d.url, name: d.name, fallback: d.fallback }; }
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
-    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
+    // Dec 22: `note`, from a page that asks before it saves: "later" writes nothing yet (it asks again once the person has
+    // picked where to save), "original" writes nothing when it's only the copy (they may still say no).
+    if (note !== "later" && !(note === "original" && r.fallback)) try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
     catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
@@ -902,13 +904,14 @@ export async function resolveDownload(ctx: { runQuery: any; runAction: any }, ve
   const s: { from: string; url: string | null; copyUrl: string | null; copyHeight: number; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}), ...(attach ? { attach } : {}) });
   if (!s) throw new ConvexError("That file isn't available.");
   if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false, ...(s.from === "copy" ? { copy: true } : {}) }; }
-  let url: string | null = null;
-  try { url = (await ctx.runAction(internal.dropbox.masterLink, { versionId, path: s.path!, ...(s.businessId ? { asBusiness: s.businessId } : {}) })).url; }
+  let url: string | null = null, off = false;
+  try { ({ url, off = false } = await ctx.runAction(internal.dropbox.masterLink, { versionId, path: s.path!, ...(s.businessId ? { asBusiness: s.businessId } : {}) }) as { url: string | null; off?: boolean }); }
   catch (e) {
     console.error("master not reached", String((e as Error).message).slice(0, 120));
     if (!watch || !s.copyUrl) throw new ConvexError("The original can't be reached right now. Try again in a few minutes.");
   }
   if (url) return { url, name, fallback: false };
+  if (off && !(watch && s.copyUrl)) throw new ConvexError("The original can't be downloaded: the storage it's kept in isn't connected.");
   if (!s.copyUrl) throw new ConvexError("The original isn't available any more, and there's no copy to download.");
   return { url: s.copyUrl, name: `${name.replace(/\.[A-Za-z0-9]{2,5}$/, "")}_${s.copyHeight}p.mp4`, fallback: true };
 }

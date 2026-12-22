@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, copiesText, downloadZip, saveCut, savedText, zipProblem, type Progress } from "../../lib/download";
+import { bytesText, copiesText, downloadZip, saveCut, savedText, zipProblem, type GetHow, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -48,12 +48,13 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const pct = (p: Progress) => (p.total ? `${Math.round((100 * p.done) / p.total)}%` : bytesText(p.done));
   // D152 fix (H1): the link is made per click, after the save box, by a check of this share (never sent with the page).
   const downloadLink = useAction(api.library.downloadLink);
-  const linkFor = (versionId: string, attach?: boolean) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...(attach ? { attach: true } : {}) });
+  const linkFor = (versionId: string, how: GetHow = {}) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...how });
   const [confirmCopy, confirmCopyNode] = useConfirm();
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
+    setBusy({ done: 0, total: f.bytes ?? 0, file: f.name, files: 1, ofFiles: 1 }); // at once: a second click isn't a second download
     try {
-      const r = await saveCut({ get: (attach) => linkFor(f.versionId, attach)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: confirmCopy });
+      const r = await saveCut({ get: (how) => linkFor(f.versionId, how)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: confirmCopy });
       if (r) show(savedText(r));
     }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
