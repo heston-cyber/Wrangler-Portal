@@ -166,10 +166,20 @@ export const get = query({
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
       ...(await row(ctx, t, subs)), notes: t.notes ?? "", checklist: t.checklist ?? [], parentId: t.parentId ?? null, subs: await Promise.all(subs.sort((a, b) => a.order - b.order).map((s) => row(ctx, s, []))),
-      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments,
+      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments, note: await noteOf(ctx, t),
     };
   },
 });
+
+/** WP Notes (M1): the note a task was made from, only for someone who may open that note. Anyone else (a teammate without
+ *  Notes, a private note that isn't theirs, the Claude connector) isn't told there is one. */
+async function noteOf(ctx: Ctx, t: Doc<"tasks">) {
+  if (!t.noteId || (ctx as unknown as { viaClaude?: boolean }).viaClaude) return null;
+  let me;
+  try { me = await requireAll(ctx, "notes"); } catch { return null; }
+  const n = await ctx.db.get(t.noteId);
+  return n && (!n.private || n.authorId === me.userId) ? { _id: n._id, title: n.title } : null;
+}
 
 /** A team member without Projects opens only tasks given to them. */
 async function mayOpen(ctx: Ctx, t: Doc<"tasks">) {

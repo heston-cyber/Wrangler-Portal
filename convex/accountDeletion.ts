@@ -39,6 +39,7 @@ import { FORMER, SCAN_TABLES, type FormerKind } from "./lib/accountMap";
 import { platformBrand } from "./lib/mail";
 import { accountDeletedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
+import { clearNote } from "./workNotes";
 import { TZ } from "./lib/gcal";
 
 const PAGE = 100;
@@ -403,6 +404,21 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
       const files = row.files as Array<{ by: string; at: number }>;
       const mine = (f: { by: string; at: number }) => mineByEmail(d, f.by, { businessId: row.businessId, _creationTime: f.at });
       if (files.some(mine)) { await ctx.db.patch(id, { files: files.map((f) => (mine(f) ? { ...f, by: "" } : f)) } as never); n++; }
+    } else if (table === "workNotes") { // WP Notes (M1): matched by login. A private note was only ever theirs, so it goes.
+      const n0 = row as unknown as Doc<"workNotes">;
+      if (n0.authorId === uid && n0.private) { await clearNote(ctx, n0); n++; }
+      else {
+        const files = (n0.files ?? []).map((f) => { if (f.byId !== uid) return f; const { byId, ...rest } = f; void byId; return { ...rest, by: former(row) }; });
+        const patch = {
+          ...(n0.authorId === uid ? { authorId: undefined, authorName: former(row) } : {}), ...(n0.editedById === uid ? { editedById: undefined, editedBy: former(row) } : {}),
+          ...((n0.files ?? []).some((f) => f.byId === uid) ? { files } : {}),
+        };
+        if (Object.keys(patch).length) {
+          await ctx.db.patch(n0._id, patch);
+          if (n0.authorId === uid) for (const b of await ctx.db.query("workNoteBodies").withIndex("by_note", (q) => q.eq("noteId", n0._id)).collect()) await ctx.db.patch(b._id, { authorId: undefined });
+          n++;
+        }
+      }
     } else if (table === "emailLog") {
       // Re-check M4: the address is also inside some keys ("msg44:<thread>:<email>:<time>"). A past address nobody else has
       // now counts up to the deletion (the "email changed" notice went to it just after the change).
