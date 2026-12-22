@@ -7,7 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, Card, DialogHeader, EmptyState, PageHeader, SkeletonRows, TextArea, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Menu, MenuItem, Modal, useToast } from "../../ui/kit";
+import { Menu, MenuGroup, MenuItem, Modal, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { errLine, type ItemSpec } from "../../ui/hold";
@@ -299,7 +299,9 @@ export default function ProjectsHub() {
               <MenuItem checked={client === ""} onSelect={() => setClient("")}>Every client</MenuItem>
               <MenuItem checked={client === "own"} onSelect={() => setClient("own")}>Not attached to a client</MenuItem>
               {clients.length > 0 && <hr className="sep" />}
-              {clients.map(([id, name]) => <MenuItem key={id} checked={client === id} onSelect={() => setClient(id)}>{name}</MenuItem>)}
+              {clients.length > 0 && <MenuGroup icon={<Icon name="building" size={16} />} label="Client" value={clients.find(([id]) => id === client)?.[1]}>
+                {clients.map(([id, name]) => <MenuItem key={id} checked={client === id} onSelect={() => setClient(id)}>{name}</MenuItem>)}
+              </MenuGroup>}
               <hr className="sep" />
               <MenuItem icon={<Icon name="attach" size={16} />} kbd={board ? String(board.loose) : undefined} onSelect={() => navigate("/projects/not-attached")}>Things not attached yet</MenuItem>
             </Menu>

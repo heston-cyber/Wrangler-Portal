@@ -101,12 +101,20 @@ describe("C-057 project board", () => {
     await expect(w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "person", value: ["maya@harbor.example"] })).rejects.toThrow(/from the team/); // a client
     await expect(w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "person", value: ["ed@crew.example", "heston@wranglerproductions.com"] })).rejects.toThrow(/one person/);
     expect((await w.heston.query(api.boards.people, {})).map((p: any) => p.email).sort()).toEqual(["ed@crew.example", "heston@wranglerproductions.com"]);
-    // Date: the task's date; a time is kept on the board
+    // Date: the task's date and time
     await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "date", value: "2027-01-08 14:30" });
     expect((await task(w, id)).due).toBe("2027-01-08");
     expect(item(await board(w), "Grade").cells.date).toBe("2027-01-08 14:30");
-    // moved elsewhere (Tasks' calendar), the old time doesn't stick to the new day
+    // C-091: the time is the task's own, so it goes along when the task is moved to another day (Tasks' calendar)
+    expect((await w.heston.query(api.work.get, { taskId: id }))!.dueTime).toBe("14:30");
     await w.heston.mutation(api.work.place, { taskId: id, due: "2027-01-09" });
+    expect(item(await board(w), "Grade").cells.date).toBe("2027-01-09 14:30");
+    await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "date", value: "2027-01-09" });
+    expect((await w.heston.query(api.work.get, { taskId: id }))!.dueTime).toBeNull();
+    // a time kept in the cell from before C-091 still shows, and goes once the task's own time is set or taken off
+    await w.t.run(async (ctx) => { const t = (await ctx.db.get(id))!; await ctx.db.patch(id, { cells: { ...(t.cells ?? {}), date: "2027-01-09 09:15" } }); });
+    expect(item(await board(w), "Grade").cells.date).toBe("2027-01-09 09:15");
+    await w.heston.mutation(api.work.update, { taskId: id, dueTime: null });
     expect(item(await board(w), "Grade").cells.date).toBe("2027-01-09");
     await expect(w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "date", value: "Friday" })).rejects.toThrow(/Pick a date/);
     await w.heston.mutation(api.boards.setCell, { taskId: id, columnId: "date", value: null });

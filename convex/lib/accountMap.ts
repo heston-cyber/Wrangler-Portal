@@ -97,7 +97,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   accountDeletions: { action: "keep", why: "this run's own record: its name and emails are cleared when it ends; the login id stays (opaque) for replay after a restore" },
   demoLinks: { action: "keep", why: "the demo deployment's sample logins" },
   // ---- a person's name on the business's own work (team and owner names: the business's record of who did it) ----
-  projects: { action: "keep", why: "who finished a project (the team's name) and the project's own name" },
+  projects: { action: "keep", why: "who finished a project (the team's name) and the project's own name; their own reminders before its key dates still to come go" },
   versions: { action: "keep", why: "who uploaded a cut (the team's name) and its file name" },
   canvases: { action: "keep", why: "who last edited a board (the team's name) and its name" },
   vendorInvoices: { action: "keep", why: "who approved and paid a vendor invoice (tax and money record)" },

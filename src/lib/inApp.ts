@@ -13,6 +13,11 @@ export function inAppShell(): boolean {
   return w.wranglerApp?.v === 1 || w.wranglerDesktop?.v === 1;
 }
 
+/** The Mac (or Windows) app. Its menus open on hover and are glass (C-093, C-094); it lists downloads (C-088). */
+export function inDesktopApp(): boolean {
+  return typeof window !== "undefined" && (window as unknown as { wranglerDesktop?: { v?: number } }).wranglerDesktop?.v === 1;
+}
+
 /** The iPhone app's own bridge (the only app that uses the hand-off page; the Mac and Windows app signs in itself). */
 export function inIphoneApp(): boolean {
   return (window as unknown as { wranglerApp?: { v?: number } }).wranglerApp?.v === 1;
@@ -34,6 +39,12 @@ export function appBottom(safe = 0): number {
   if (!b) return safe;
   if (typeof b.menu === "function") return safe;
   return Math.max(safe, num(b.bottom, 0, 400) ?? APP_TABBAR);
+}
+/** What the app's own bars take from the height of a dialog: its top bar and its tab bar, as it says in the CSS vars. */
+export function appBars(): number {
+  if (!bridge()) return 0;
+  const css = getComputedStyle(document.documentElement), px = (k: string, or: number) => num(parseFloat(css.getPropertyValue(k)), 0, 400) ?? or;
+  return px("--wr-app-top", 0) + px("--wr-app-bottom", 94);
 }
 /** How long a hold takes: the app's (Apple's) when it says, else 500 ms. */
 export function holdMs(): number { return num(bridge()?.holdMs, 150, 1500) ?? 500; }
