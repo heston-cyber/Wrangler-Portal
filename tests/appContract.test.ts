@@ -142,7 +142,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "lists:removeItem": { kind: "mutation", args: { listId: { type: "string" }, itemId: { type: "string" } } },
   "lists:autoCategorize": { kind: "mutation", args: { listId: { type: "string" } } },
   "calendarAccounts:list": { kind: "query", args: {} },
-  "calendarAccounts:addGoogle": { kind: "action", args: { app: { type: "oneOf:wranglerportal,wranglerportal-practice", optional: true } } }, // C-082 (Dec 21): Google's answer comes back to <app>://calendar-added
+  "calendarAccounts:addGoogle": { kind: "action", args: { app: { type: "oneOf:wranglerportal,wranglerportal-practice,wranglerportal-mac,wranglerportal-mac-preview", optional: true } } }, // C-082 (Dec 21): Google's answer comes back to <app>://calendar-added
   "calendar:finish": { kind: "action", args: { code: { type: "string" }, state: { type: "string" } } }, // C-082: the app finishes it itself
   "calendarAccounts:addApple": { kind: "action", args: { appleId: { type: "string" }, appPassword: { type: "string" } } },
   "calendarAccounts:remove": { kind: "action", args: { accountId: { type: "string" } } },
