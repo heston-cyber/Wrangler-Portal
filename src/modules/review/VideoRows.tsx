@@ -16,6 +16,7 @@ import { RenameVideo } from "./RenameVideo";
 import { DEFAULT_FIELDS, fieldText, pad5, statusText, type FieldKey } from "../../lib/details";
 import { REGISTER_ON } from "../../../convex/lib/register";
 import { errText } from "../../lib/errText";
+import { DeliveryWarning } from "../delivery/FromReview";
 
 export type Overview = FunctionReturnType<typeof api.library.overview>;
 export type VideoItem = Overview["videos"][number];
@@ -126,6 +127,7 @@ export function useVideoOptions(x: VideoItem) {
               <button className="icon-btn" onClick={() => setDialog(null)} aria-label="Close"><Icon name="close" size={20} /></button>
             </div>
             <p className="caption" style={{ margin: 0, lineHeight: 1.5 }}>Its {x.versionCount} {x.versionCount === 1 ? "version" : "versions"} and {x.noteCount} {x.noteCount === 1 ? "note" : "notes"} are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched{REGISTER_ON && x.number ? `; the register keeps number ${pad5(x.number)} as used` : ""}.</p>
+            <DeliveryWarning videoIds={[x._id]} />
             {error && <p className="error">{error}</p>}
             <div className="dfoot">
               <button className="btn" onClick={() => setDialog(null)}>Cancel</button>

@@ -85,6 +85,8 @@ import type * as lists from "../lists.js";
 import type * as work from "../work.js";
 import type * as workNotes from "../workNotes.js";
 import type * as delivery from "../delivery.js";
+import type * as deliveryLinks from "../deliveryLinks.js";
+import type * as deliveryMedia from "../deliveryMedia.js";
 import type * as demo from "../demo.js";
 import type * as demoAdmin from "../demoAdmin.js";
 import type * as demoAssets from "../demoAssets.js";
@@ -299,6 +301,8 @@ declare const fullApi: ApiFromModules<{
   work: typeof work;
   workNotes: typeof workNotes;
   delivery: typeof delivery;
+  deliveryLinks: typeof deliveryLinks;
+  deliveryMedia: typeof deliveryMedia;
   demo: typeof demo;
   demoAdmin: typeof demoAdmin;
   demoAssets: typeof demoAssets;

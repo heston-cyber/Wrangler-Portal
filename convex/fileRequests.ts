@@ -205,18 +205,18 @@ export const page = query({
 // ---------- uploads ----------
 
 /** Dropbox wants its argument header in plain ASCII. */
-const headerJson = (x: unknown) => JSON.stringify(x).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-async function dropboxToken(ctx: ActionCtx, biz: Id<"businesses"> | null) {
+export const headerJson = (x: unknown) => JSON.stringify(x).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+export async function dropboxToken(ctx: ActionCtx, biz: Id<"businesses"> | null) {
   return await forBusiness(ctx, biz).runAction(internal.dropbox.freshToken, {});
 }
-async function rpc(token: string, path: string, body: unknown) {
+export async function rpc(token: string, path: string, body: unknown) {
   const r = await fetch(`https://api.dropboxapi.com/2${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   let json: any = null;
   try { json = JSON.parse(text); } catch { /* not JSON */ }
   return { status: r.status, json, text };
 }
-async function content(token: string, path: string, arg: unknown, body: ArrayBuffer | null) {
+export async function content(token: string, path: string, arg: unknown, body: ArrayBuffer | null) {
   const r = await fetch(`https://content.dropboxapi.com/2${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Dropbox-API-Arg": headerJson(arg), "content-type": "application/octet-stream" }, body: body ?? new ArrayBuffer(0) });
   const text = await r.text();
   let json: any = null;

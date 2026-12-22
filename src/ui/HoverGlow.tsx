@@ -84,12 +84,21 @@ export function HoverGlow() {
     const move = (e: PointerEvent) => { if (e.pointerType !== "mouse" && e.pointerType !== "pen") return; lastX = e.clientX; lastY = e.clientY; ask(); };
     const leave = () => { target = null; b.dataset.on = ""; };
     const follow = () => { if (target) ask(); }; // scrolling or resizing moves what's under the mouse
+    // A press or a key can take away what's under a mouse that hasn't moved (a dialog closes, a video opens over the
+    // page): look again once that's done, so the highlight isn't left on its own.
+    let looks: number[] = [];
+    const again = () => { looks.forEach(clearTimeout); looks = target ? [120, 450].map((ms) => window.setTimeout(follow, ms)) : []; };
+    window.addEventListener("click", again, { passive: true, capture: true });
+    window.addEventListener("keyup", again, { passive: true, capture: true });
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("scroll", follow, { passive: true, capture: true });
     window.addEventListener("resize", follow, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     window.addEventListener("blur", leave);
     return () => {
+      looks.forEach(clearTimeout);
+      window.removeEventListener("click", again, { capture: true });
+      window.removeEventListener("keyup", again, { capture: true });
       window.removeEventListener("pointermove", move);
       window.removeEventListener("scroll", follow, { capture: true });
       window.removeEventListener("resize", follow);
