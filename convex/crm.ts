@@ -348,9 +348,9 @@ export async function leadTarget(ctx: QueryCtx | MutationCtx, lead: { email: str
   const key = nameKey;
   // D56 re-review N1: when the caller's database isn't already walled to one business (the connector's Confirm check
   // runs unguarded), only that business's companies and people count (MT1: a record of no business is nobody's).
-  const mine = <T extends { businessId?: Id<"businesses"> }>(rows: T[]) => businessId ? rows.filter((r) => r.businessId === businessId) : rows;
-  const clients = mine(await ctx.db.query("clients").collect());
-  const onCompanies = [...new Set(mine(await ctx.db.query("clientPeople").collect())
+  const clients = businessId ? await ctx.db.query("clients").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect() : await ctx.db.query("clients").collect();
+  const people = businessId ? await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect() : await ctx.db.query("clientPeople").collect();
+  const onCompanies = [...new Set(people
     .filter((x) => !x.removedAt && x.email.trim().toLowerCase() === email).map((x) => x.clientId as Id<"clients">))]
     .map((id) => clients.find((c) => c._id === id)).filter((c): c is Doc<"clients"> => !!c);
   if (onCompanies.length === 1) return { clientId: onCompanies[0]._id, newName: null, name: onCompanies[0].name, why: `${email} is already one of ${onCompanies[0].name}'s people` };

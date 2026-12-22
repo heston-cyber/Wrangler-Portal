@@ -8,9 +8,10 @@
 // sends; paid, it adds the year: nothing is charged automatically). The client can share a view-only link (one token per link, off any time).
 import { shownName } from "./lib/names";
 import { action } from "./_generated/server";
-import { internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireSignedIn, viewerOf } from "./lib/access";
@@ -605,9 +606,14 @@ export const shared = query({
 
 // ---------- the daily job: reminders 30 and 7 days before; ended deliveries leave Delivery ----------
 
-export const runDue = internalMutation({
+export const runDue = internalAction({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<number> => (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.delivery.runOne, { asBusiness }))).reduce((a, b) => a + b, 0),
+});
+/** One business's day. */
+export const runOne = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
     const today = todayCentral();
     let n = 0;
     for (const d of await ctx.db.query("deliveries").collect()) {

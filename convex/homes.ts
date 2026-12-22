@@ -250,7 +250,7 @@ function crewAndClients(ctx: MutationCtx) {
       }
       for (const x of await ctx.db.query("clientPeople").collect()) theirs.add(x.email.toLowerCase());
       const biz = businessInScope(ctx);
-      for (const m of await ctx.db.query("memberships").collect()) if (m.role === "client" && !m.revokedAt && (!biz || m.businessId === biz)) theirs.add(m.email.toLowerCase());
+      for (const m of biz ? await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect() : []) if (m.role === "client" && !m.revokedAt) theirs.add(m.email.toLowerCase());
       for (const i of await ctx.db.query("invites").collect()) if (!i.revokedAt && (!biz || i.businessId === biz)) theirs.add(String(i.email ?? "").toLowerCase());
       return { crew, theirs };
     })();

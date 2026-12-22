@@ -207,15 +207,17 @@ export const scan = internalQuery({
   },
 });
 
-/** Scheduled jobs that failed in the last day, grouped by function (only the last two days of jobs are read). */
+type FailedJob = { name: string; n: number; last: number; err?: string };
+/** Scheduled jobs that failed in the last day, grouped by function (only the last two days of jobs are read). One page:
+ *  every business adds its own jobs each minute, so all of them don't fit in one read (MT2). `since` is the same for
+ *  every page. */
 export const failedJobs = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const now = Date.now();
+  args: { since: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { since, cursor }) => {
     const failed = new Map<string, { n: number; err?: string; last: number }>();
-    const recent = await ctx.db.system.query("_scheduled_functions").withIndex("by_creation_time", (q) => q.gt("_creationTime", now - 2 * DAY)).collect();
-    for (const j of recent) {
-      if (j.state.kind !== "failed" || j.scheduledTime < now - DAY) continue;
+    const page = await ctx.db.system.query("_scheduled_functions").withIndex("by_creation_time", (q) => q.gt("_creationTime", since - DAY)).paginate({ cursor, numItems: 1000 });
+    for (const j of page.page) {
+      if (j.state.kind !== "failed" || j.scheduledTime < since) continue;
       const name = String(j.name).replace(/\.js:/, ".").replace(/:/, ".").slice(0, 100);
       const f = failed.get(name) ?? { n: 0, last: 0 };
       f.n++;
@@ -223,7 +225,7 @@ export const failedJobs = internalQuery({
       f.err ??= (j.state as { error?: string }).error;
       failed.set(name, f);
     }
-    return [...failed.entries()].map(([name, f]) => ({ name, n: f.n, last: f.last, ...(f.err ? { err: clean(f.err) } : {}) }));
+    return { jobs: [...failed.entries()].map(([name, f]) => ({ name, n: f.n, last: f.last, ...(f.err ? { err: clean(f.err) } : {}) })), cursor: page.continueCursor, done: page.isDone };
   },
 });
 
@@ -299,7 +301,17 @@ export const check = internalAction({
         }
         stored.push({ key: `stored:${key}`, area: "stored", title: c.title, count, hits: biz.size });
       }
-      const jobs = (await ctx.runQuery(internal.siteWatch.failedJobs, {})).map((j: { name: string; n: number; last: number; err?: string }) =>
+      const failed = new Map<string, FailedJob>();
+      const since = Date.now() - DAY;
+      for (let cursor: string | null = null, done = false; !done;) {
+        const p: { jobs: FailedJob[]; cursor: string; done: boolean } = await ctx.runQuery(internal.siteWatch.failedJobs, { since, cursor });
+        for (const j of p.jobs) {
+          const f = failed.get(j.name);
+          failed.set(j.name, f ? { ...f, n: f.n + j.n, last: Math.max(f.last, j.last), err: f.err ?? j.err } : j);
+        }
+        cursor = p.cursor; done = p.done;
+      }
+      const jobs = [...failed.values()].map((j) =>
         ({ key: `job:${j.name}`, area: "job", title: `Background job failed: ${j.name}`, count: j.n, lastAt: j.last, ...(j.err ? { detail: j.err } : {}) }));
       return await ctx.runMutation(internal.siteWatch.apply, { stored, jobs });
     } catch (e) {

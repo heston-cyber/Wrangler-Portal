@@ -154,7 +154,16 @@ export const recent = query({
       groups.set(k, row); rows.push(row);
     }
     const docClients = new Map<string, string | null>();
-    for (const e of await ctx.db.query("wsEvents").order("desc").take(400)) {
+    // MT2: the audit trail names a document, not a business, so it is read through this business's own documents: the
+    // ones a signer last touched (each of the newest `max` events is in one of the newest `max` of them).
+    const touched = new Map<Id<"wsDocuments">, number>();
+    for (const s of await ctx.db.query("wsSignings").collect()) {
+      const at = Math.max(s.lastOpenEventAt ?? 0, s.openedAt ?? 0, s.signedAt ?? 0);
+      if (at > (touched.get(s.documentId) ?? 0)) touched.set(s.documentId, at);
+    }
+    const newest = [...touched].sort((a, b) => b[1] - a[1]).slice(0, max);
+    const events = (await Promise.all(newest.map(([id]) => ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", id)).order("desc").take(max)))).flat();
+    for (const e of events.sort((a, b) => b._creationTime - a._creationTime).slice(0, 400)) {
       const what = SIGN_KINDS[e.kind];
       if (!what) continue;
       const d = await ctx.db.get(e.documentId);

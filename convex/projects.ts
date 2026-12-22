@@ -49,7 +49,7 @@ async function ownedProject(ctx: QueryCtx | MutationCtx, raw: string) {
 export async function portalPeople(ctx: QueryCtx | MutationCtx, p: Doc<"projects">) {
   const biz = await businessOf(ctx, p);
   if (!biz) return [];
-  const shares = (await ctx.db.query("shares").collect()).filter((s) => s.who === "invited" && s.kind !== "video" && !shareState(s) && sameBusiness(s, p));
+  const shares = (await ctx.db.query("shares").withIndex("by_business", (q) => q.eq("businessId", biz)).collect()).filter((s) => s.who === "invited" && s.kind !== "video" && !shareState(s) && sameBusiness(s, p));
   const seen = new Set<string>();
   const out: Array<{ email: string }> = [];
   for (const s of shares) {

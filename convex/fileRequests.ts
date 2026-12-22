@@ -11,6 +11,7 @@ import { action, httpAction } from "./_generated/server";
 import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
@@ -432,7 +433,7 @@ export const advance = internalMutation({
 /** Uploads past their 24 hours are marked failed (the browser gave up, or was closed). */
 export const expireUploads = internalMutation({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<number> => {
     let n = 0;
     for (const r of await ctx.db.query("fileRequests").withIndex("by_status_due", (q) => q.eq("status", "open")).collect()) {
       for (const u of await ctx.db.query("fileUploads").withIndex("by_request", (q) => q.eq("requestId", r._id)).collect()) {
@@ -510,10 +511,10 @@ export const ownerMailed = internalMutation({
 export const remindDue = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
-    await ctx.runMutation(internal.fileRequests.expireUploads, {});
+    await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.fileRequests.expireUploads, { asBusiness }));
     const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
     if (hour < 9) return 0;
-    const due: Array<{ requestId: Id<"fileRequests">; emails: string[] }> = await ctx.runQuery(internal.fileRequests.dueTomorrow, {});
+    const due: Array<{ requestId: Id<"fileRequests">; emails: string[] }> = (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.fileRequests.dueTomorrow, { asBusiness }))).flat();
     for (const d of due) {
       await ctx.runMutation(internal.fileRequests.markReminded, { requestId: d.requestId });
       if (d.emails.length) await ctx.runAction(internal.fileRequests.mail, { requestId: d.requestId, kind: "tomorrow", emails: d.emails });
@@ -523,7 +524,7 @@ export const remindDue = internalAction({
 });
 export const dueTomorrow = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<Array<{ requestId: Id<"fileRequests">; emails: string[] }>> => {
     const t = new Date(`${todayCentral()}T12:00:00Z`);
     t.setUTCDate(t.getUTCDate() + 1);
     const tomorrow = t.toISOString().slice(0, 10);

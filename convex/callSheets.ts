@@ -16,6 +16,7 @@ import { focusBusiness, internalAction, internalMutation, internalQuery, mutatio
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
@@ -786,11 +787,11 @@ function needsForecast(cs: Sheet, page: Page, s: Doc<"shoots">, today: string, f
   return days <= 1 && !w.dayBefore;
 }
 
-/** The cron's list: every business's sheets that need a forecast now. Trusted server code (it sees every business, and
- *  reads nothing but which sheets); each sheet's lookup then runs as its own business (weatherOne with asBusiness). */
+/** The cron's list for one business: its sheets that need a forecast now. Each sheet's lookup then runs as that business
+ *  too (weatherOne with asBusiness). */
 export const weatherDue = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }>> => {
     const today = todayCentral();
     const out: Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }> = [];
     for (const s of await ctx.db.query("shoots").withIndex("by_date", (q) => q.gte("date", today).lte("date", addDay(today, WEATHER_DAYS))).collect()) {
@@ -863,7 +864,7 @@ export const weatherOne = internalAction({
 export const weatherAll = internalAction({
   args: {},
   handler: async (ctx) => {
-    const due: Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }> = await ctx.runQuery(internal.callSheets.weatherDue, {});
+    const due: Array<{ callSheetId: Id<"callSheets">; biz: Id<"businesses"> | null }> = (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.callSheets.weatherDue, { asBusiness }))).flat();
     for (const d of due) await ctx.scheduler.runAfter(0, internal.callSheets.weatherOne, { callSheetId: d.callSheetId, ...(d.biz ? { asBusiness: d.biz } : {}) });
     return due.length;
   },

@@ -15,6 +15,7 @@ import { focusBusiness, internalAction, internalMutation, internalQuery, mutatio
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll } from "./lib/access";
@@ -584,7 +585,7 @@ export const expire = internalMutation({
 /** Review L5: once a day, picks never confirmed are deleted a week after they were let go (each in its own business). */
 export const lapsedDue = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("calls").collect()).filter((c) => c.status === "lapsed" && c.updatedAt < Date.now() - PURGE_AFTER).slice(0, 500).map((c) => ({ id: c._id, biz: c.businessId ?? null })),
+  handler: async (ctx): Promise<Array<{ id: Id<"calls">; biz: Id<"businesses"> | null }>> => (await ctx.db.query("calls").collect()).filter((c) => c.status === "lapsed" && c.updatedAt < Date.now() - PURGE_AFTER).slice(0, 500).map((c) => ({ id: c._id, biz: c.businessId ?? null })),
 });
 export const purge = internalMutation({
   args: { callId: v.id("calls") },
@@ -594,7 +595,7 @@ export const purgeLapsed = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     let n = 0;
-    for (const x of await ctx.runQuery(internal.calls.lapsedDue, {})) {
+    for (const x of (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.calls.lapsedDue, { asBusiness }))).flat()) {
       try { await ctx.runMutation(internal.calls.purge, { callId: x.id, ...(x.biz ? { asBusiness: x.biz } : {}) }); n++; } catch (e) { console.error("call purge", String((e as Error).message).slice(0, 120)); }
     }
     return n;

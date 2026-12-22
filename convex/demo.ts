@@ -12,7 +12,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { DAY, DEMO_DAYS, DEMO_SIDES, VISIT_GAP, isDemoDeployment, newToken, secretOk, type DemoSide } from "./lib/demo";
-import { BUSINESS_TABLES } from "./lib/tenancy";
+import { BUSINESS_TABLES, businessIndexOf } from "./lib/tenancy";
 import { forBusiness, internalMutation as scopedInternalMutation } from "./lib/functions";
 import { businessInScope } from "./lib/business";
 import { demoPeople, seedSample, type SampleCut, type SampleDocs, type SampleFiles } from "./lib/demoSeed";
@@ -255,13 +255,12 @@ export const clearStep = internalMutation({
     const b = await ctx.db.get(businessId);
     if (!b?.demo?.retiredAt) return; // only ever a retired demo copy
     // Several tables a run (most are empty in a copy), up to PAGE rows deleted; then the next run carries on from the
-    // same table (what it deleted is gone, so it picks up the rest). The demo deployment only holds demo copies, so a
-    // table scan stays small.
+    // same table (what it deleted is gone, so it picks up the rest).
     void cursor;
     let i = table, done = 0;
     while (BUSINESS_TABLES[i] && done < PAGE) {
       const name = BUSINESS_TABLES[i];
-      const rows = await ctx.db.query(name as "projects").filter((q) => q.eq(q.field("businessId"), businessId)).take(PAGE - done);
+      const rows = await ctx.db.query(name as "projects").withIndex(businessIndexOf(name) as "by_business", (q) => q.eq("businessId", businessId)).take(PAGE - done);
       for (const row of rows) {
         if (name === "wsDocuments") for (const e of await ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", row._id as unknown as Id<"wsDocuments">)).collect()) await ctx.db.delete(e._id);
         await ctx.db.delete(row._id);

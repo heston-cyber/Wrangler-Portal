@@ -3,6 +3,7 @@
 import { action } from "./_generated/server";
 import { forBusiness, internalAction, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import { v, ConvexError } from "convex/values";
 import { bunnyCall, bunnyEnv, getBunnyVideo, type BunnyVideo } from "./bunny";
 import { fpsFromFloat } from "./lib/frames";
@@ -292,7 +293,7 @@ async function scrubSize(guid: string): Promise<number | null> {
 export const refreshStorage = internalAction({
   args: { all: v.optional(v.boolean()) },
   handler: async (ctx, { all }): Promise<{ checked: number; updated: number; failed: number }> => {
-    const due: Array<{ _id: Id<"versions">; bunnyGuid: string; scrubGuid: string | null; fileSize: number }> = await ctx.runQuery(internal.library.versionsForStorage, { all: all ?? false });
+    const due: Array<{ _id: Id<"versions">; bunnyGuid: string; scrubGuid: string | null; fileSize: number }> = (await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runQuery(internal.library.versionsForStorage, { all: all ?? false, asBusiness }))).flat() as never;
     let updated = 0, failed = 0;
     for (const ver of due) {
       try {

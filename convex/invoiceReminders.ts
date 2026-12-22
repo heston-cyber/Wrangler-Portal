@@ -9,6 +9,7 @@ import { requireAll } from "./lib/access";
 import { internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -110,29 +111,33 @@ export const sendReminder = mutation({
   },
 });
 
-/** Every hour: automatic reminders that are due, for the businesses that turned them on. */
-export const runDue = internalMutation({
+/** Every hour: automatic reminders that are due, for the businesses that turned them on (each in its own run). */
+export const runDue = internalAction({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ sent: number }> => {
+    const sent = await eachBusiness(ctx, ctx.asBusiness, (asBusiness) => ctx.runMutation(internal.invoiceReminders.runOne, { asBusiness }));
+    return { sent: sent.reduce((a, b) => a + b, 0) };
+  },
+});
+/** One business's reminders that are due now. */
+export const runOne = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
     const now = Date.now();
     let sent = 0;
     const live = keyMode(platformKey()) === "live";
-    const on = (await ctx.db.query("businesses").collect()).filter((b) => b.reminders?.on && b.stripe?.status === "connected"); // they couldn't pay otherwise
-    if (!on.length) return { sent };
+    const b = ctx.asBusiness ? await ctx.db.get(ctx.asBusiness) : null;
+    if (!b?.reminders?.on || b.stripe?.status !== "connected") return sent; // they couldn't pay otherwise
     const open = (await ctx.db.query("invoices").collect()).filter((i) => i.status === "open" && i.payToken && !i.quiet && i.kind !== "subscription"); // 2b: Stripe charges those itself
-    for (const b of on) {
-      if (!b.reminders) continue;
-      for (const i of open) {
-        if ((i.businessId ?? null) !== b._id) continue;
-        if (!!i.stripe?.livemode !== live) continue; // a test-mode invoice never gets reminders once the portal is live (or the reverse)
-        const next = nextReminder(i, b.reminders, now);
-        if (!next || next.at > now) continue;
-        const detail = next.kind === "before" ? `${b.reminders.beforeDays} day${b.reminders.beforeDays === 1 ? "" : "s"} before due · automatic` : "overdue · automatic";
-        await logReminder(ctx, i, next.kind, true, detail);
-        sent++;
-      }
+    for (const i of open) {
+      if (!!i.stripe?.livemode !== live) continue; // a test-mode invoice never gets reminders once the portal is live (or the reverse)
+      const next = nextReminder(i, b.reminders, now);
+      if (!next || next.at > now) continue;
+      const detail = next.kind === "before" ? `${b.reminders.beforeDays} day${b.reminders.beforeDays === 1 ? "" : "s"} before due · automatic` : "overdue · automatic";
+      await logReminder(ctx, i, next.kind, true, detail);
+      sent++;
     }
-    return { sent };
+    return sent;
   },
 });
 

@@ -187,8 +187,8 @@ export const people = query({
     await requireAll(ctx, "projects");
     const team: Array<{ email: string; name: string }> = [];
     const biz = businessInScope(ctx);
-    for (const m of biz ? await ctx.db.query("memberships").collect() : []) {
-      if (m.revokedAt || (m.role !== "owner" && m.role !== "team") || m.businessId !== biz) continue;
+    for (const m of biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).sort((x, y) => x._creationTime - y._creationTime) : []) {
+      if (m.revokedAt || (m.role !== "owner" && m.role !== "team")) continue;
       const u = m.userId ? await ctx.db.get(m.userId) : null;
       if (!team.some((x) => x.email === m.email)) team.push({ email: m.email, name: u?.name?.trim() || m.email });
     }
