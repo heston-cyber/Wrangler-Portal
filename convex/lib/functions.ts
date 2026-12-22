@@ -33,6 +33,7 @@ export type Scope = {
   only: Id<"businesses"> | null;          // step 6: set once a share or link is resolved; then only its business
   isOwner: boolean;
   isTeam?: boolean;                       // Phase 5e: a team member: exactly `owner`'s business, like the owner (not an owner)
+  none?: boolean;                         // MT1: a job that acts for no business: it reaches none, ever (it never pins)
 };
 
 /** Who is calling and which businesses they may see. Reads only global tables (users, memberships, businesses). */
@@ -44,6 +45,8 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
   if (!email) return scope;
   // Phase 5b step 4 (D127): a call-sheet guest gets no owner or client reach, like someone signed out (lib/guests.ts).
   if (user?.role === "guest") return scope;
+  // MT1 review: the platform admin's login reaches no business's records, whatever memberships its email may carry.
+  if (user?.role === "admin") { scope.none = true; return scope; }
   // Second review A (Nov 17): a blocked session keeps its own business here (an action already running can't spill into
   // another business); refusing it is viewerOf's and the sign-in helpers' job (lib/sessionLock.ts).
   const ms = (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((m) => !m.revokedAt);
@@ -61,6 +64,7 @@ export async function scopeFor(ctx: QueryCtx | MutationCtx): Promise<Scope> {
 export function allowed(scope: Scope, businessId: Id<"businesses"> | undefined | null): boolean {
   const b = businessId ?? null;
   if (!b) return false; // MT1: a record of no business is nobody's
+  if (scope.none) return false; // MT1 review: a job acting for no business reaches none (it doesn't pin the first it reads)
   if (scope.isOwner || scope.isTeam) return b === scope.owner;
   if (scope.only) return b === scope.only;
   if (b && scope.members.has(b)) return true;
@@ -72,6 +76,7 @@ export function allowed(scope: Scope, businessId: Id<"businesses"> | undefined |
 // Step 6: a non-owner's new record belongs to the share or link they're acting through. With none resolved yet,
 // a client of exactly one business stamps that one; anything else is ambiguous and refused.
 export function stampFor(scope: Scope): Id<"businesses"> | null {
+  if (scope.none) return null;
   if (scope.isOwner || scope.isTeam) return scope.owner;
   if (scope.only) return scope.only;
   if (scope.pin) return scope.pin;
@@ -123,13 +128,13 @@ function rulesFor(scope: Scope, raw: QueryCtx["db"]): Rules<unknown, DataModel> 
  */
 export async function linkClient(db: MutationCtx["db"], businessId: Id<"businesses"> | null | undefined, name: string): Promise<Id<"clients"> | undefined> {
   const n = name.trim();
-  if (!n) return undefined;
-  const rows = (await db.query("clients").collect()).filter((c) => !businessId || c.businessId === undefined || c.businessId === businessId);
+  if (!n || !businessId) return undefined; // MT1 review: no business, no client to link (never another business's or nobody's)
+  const rows = (await db.query("clients").collect()).filter((c) => c.businessId === businessId);
   const found = rows.filter((c) => nameKey(c.name) === nameKey(n)); // review L4: lookalikes count as the same name
   // D56 review H1 (Nov 19): never take the first of two same-named clients; a share or project would reach the wrong one.
   if (found.length > 1) throw new ConvexError(`Two clients are called ${n}. Rename one in Clients first, then try again.`);
   if (found.length === 1) return found[0]._id;
-  return await db.insert("clients", { name: n, createdAt: Date.now(), fromProjects: true, ...(businessId ? { businessId } : {}) });
+  return await db.insert("clients", { name: n, createdAt: Date.now(), fromProjects: true, businessId });
 }
 
 /** Wraps a writer so new business records get a businessId, and projects and shares stay linked to their client. */
@@ -141,7 +146,7 @@ export function stampingDb(db: MutationCtx["db"], businessId: () => Promise<Id<"
     // D56 review: a company picked by id (moving a project to the one Heston chose) wins over looking it up by name,
     // as long as it really has that name; two same-named companies are never resolved by name alone.
     const picked = explicit ? ((await db.get(explicit)) as { name?: string; businessId?: Id<"businesses"> } | null) : null;
-    const sameBiz = !picked?.businessId || !biz || picked.businessId === biz; // D56 re-review L-c: never another business's
+    const sameBiz = !!biz && picked?.businessId === biz; // D56 re-review L-c: never another business's (MT1: nor nobody's)
     if (picked && sameBiz && name.trim() && (picked.name ?? "").trim().toLowerCase() === name.trim().toLowerCase()) return { ...doc, clientId: explicit };
     return { ...doc, clientId: name.trim() ? await linkClient(db, biz, name) : undefined };
   };
@@ -193,14 +198,20 @@ function ownerScope(biz: Id<"businesses">): Scope {
 /** MT1: what a job scheduled by someone who reached no business acts for: an empty scope (sees and writes nothing of any
  *  business), carried in `asBusiness` as this marker so the job can't fall back to plain access. */
 export const NO_BIZ = "none" as const;
-const emptyScope = (): Scope => ({ owner: null, members: new Set(), pin: null, only: null, isOwner: false });
+const emptyScope = (): Scope => ({ owner: null, members: new Set(), pin: null, only: null, isOwner: false, none: true });
 
 // Step 4: trusted server code (crons, the Claude connectors, signing links) says which business it's acting for by
 // passing `asBusiness`. Every internal function accepts it; inside, that function then sees only that business, and
 // anything it runs or schedules carries the business along.
 const asBusinessArg = { asBusiness: v.optional(v.union(v.id("businesses"), v.literal(NO_BIZ))) };
-const withBiz = (args: unknown, biz: Id<"businesses"> | typeof NO_BIZ | null | undefined) =>
-  biz ? { ...((args as Record<string, unknown>) ?? {}), asBusiness: biz } : args;
+// A carried business wins over one the call names (code acting for one business can't name another), except NO_BIZ:
+// code acting for no business that names one (a fan-out, a record it was handed) acts for that one.
+const withBiz = (args: unknown, biz: Id<"businesses"> | typeof NO_BIZ | null | undefined) => {
+  if (!biz) return args;
+  const a = (args as Record<string, unknown>) ?? {};
+  if (biz === NO_BIZ && a.asBusiness) return args;
+  return { ...a, asBusiness: biz };
+};
 
 type Scheduler = MutationCtx["scheduler"];
 // Step 6: the business can be decided when the job is scheduled (a function), not when the call starts, so a guest's
@@ -229,8 +240,12 @@ function carryingRuns(ctx: MutationCtx, src: () => Id<"businesses"> | typeof NO_
   };
 }
 
-/** An action context whose runQuery / runMutation / runAction / scheduler all act for this business. */
+/** An action context whose runQuery / runMutation / runAction / scheduler all act for this business. MT1 review: no
+ *  business (a token or record that names none) acts for none (NO_BIZ), never with plain access. */
 export function forBusiness<C extends ActionCtx>(ctx: C, biz: Id<"businesses"> | typeof NO_BIZ | null | undefined): C {
+  return carrying(ctx, biz ?? NO_BIZ);
+}
+function carrying<C extends ActionCtx>(ctx: C, biz: Id<"businesses"> | typeof NO_BIZ | undefined): C {
   if (!biz) return ctx;
   return new Proxy(ctx, {
     get(target, prop, receiver) {
@@ -295,7 +310,7 @@ export const internalMutation = customMutation(rawInternalMutation, {
 export const internalAction = customAction(rawInternalAction, {
   args: asBusinessArg,
   input: async (ctx: ActionCtx, { asBusiness }: { asBusiness?: Id<"businesses"> | typeof NO_BIZ }) => {
-    const s = forBusiness(ctx, asBusiness); // no business: the same context, unchanged; NO_BIZ is carried on to what it runs
+    const s = carrying(ctx, asBusiness); // no business named (a cron): the same context, unchanged; NO_BIZ is carried on to what it runs
     // ctx.asBusiness: the business this run acts for (undefined when it acts for none in particular).
     return { ctx: { runQuery: s.runQuery, runMutation: s.runMutation, runAction: s.runAction, scheduler: s.scheduler, asBusiness: asBusiness === NO_BIZ ? undefined : asBusiness }, args: {} };
   },

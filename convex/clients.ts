@@ -104,7 +104,8 @@ export const canSignUp = rawQuery({
     // Phase 7 (D134): the same check the sign-up makes (client, vendor, team and business invites, 14 days each), so a
     // vendor or an invited business owner isn't told they weren't invited, and a lapsed invite says so.
     const c = await inviteFor(ctx, e);
-    if (c.kind === "admin" || c.kind === "owner") return { ok: true, reason: "owner" as const }; // MT1: the platform admin's login, or a business's owner (membership)
+    // MT1 review: one answer for every login that may be made (the admin's, an owner's, an invite), so a stranger can't
+    // learn from it who owns a business here.
     if (c.kind) return { ok: true, reason: "invited" as const };
     return { ok: false, reason: c.expired ? "expired" as const : "notInvited" as const };
   },

@@ -11,7 +11,7 @@ import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCrede
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { viewerOf } from "./lib/access";
+import { platformAdminOf, viewerOf } from "./lib/access";
 import { sha256Hex } from "./lib/hash";
 import { sixDigits } from "./lib/email";
 import { bumpDay } from "./lib/rate";
@@ -35,7 +35,8 @@ const codeHash = (userId: string, code: string) => sha256Hex(`email-change:${use
 /** A change whose email job hasn't made its code yet. No hash (64 hex characters) ever equals it. */
 const NO_CODE = "pending";
 
-/** The signed-in person (owner, team member, client or vendor). A call-sheet guest or a removed team member is refused. */
+/** The signed-in person (owner, team member, client, vendor or, MT1 review, the platform admin). A call-sheet guest or a
+ *  removed team member is refused. */
 async function whoAmI(ctx: Ctx) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Sign in first.");
@@ -43,8 +44,10 @@ async function whoAmI(ctx: Ctx) {
   const email = (u?.email ?? "").toLowerCase();
   if (!u || !email || u.role === "guest") throw new ConvexError("Not allowed.");
   const v = await viewerOf(ctx);
-  if (v.kind === "nobody") throw new ConvexError("Not allowed.");
-  return { userId, email, name: (u.name as string | undefined) ?? null, kind: v.kind, user: u };
+  // MT1 review: the platform admin's login has its devices, password, sign-in alerts and device sign-out like any other.
+  const kind = v.kind !== "nobody" ? v.kind : (await platformAdminOf(ctx)) ? "admin" as const : null;
+  if (!kind) throw new ConvexError("Not allowed.");
+  return { userId, email, name: (u.name as string | undefined) ?? null, kind, user: u };
 }
 
 // ---------- the page ----------
@@ -184,6 +187,8 @@ export const startEmailChangeCore = internalMutation({
   args: { newEmail: v.string() },
   handler: async (ctx, { newEmail }) => {
     const me = await whoAmI(ctx);
+    // The admin's address is the one in PLATFORM_ADMINS: a new one would be a login that isn't the admin.
+    if (me.kind === "admin") throw new ConvexError("The platform admin's email is set in PLATFORM_ADMINS. Change it there, then sign up with the new one.");
     const e = newEmail.trim().toLowerCase();
     if (!EMAIL.test(e) || e.length > 200) throw new ConvexError("Enter a valid email.");
     if (e === me.email) throw new ConvexError("That's the email you use now.");
@@ -366,8 +371,8 @@ export const seenDevice = mutation({
         await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
         const seen = mine.length > 0 || !!me.user.seenDeviceAt;
         if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
-        if (seen && (me.kind === "owner" || me.kind === "team")) {
-          await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+        if (seen && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+        if (seen && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) {
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
         }
         return null;
@@ -384,7 +389,7 @@ export const seenDevice = mutation({
     await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
-    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
+    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
   },
 });
@@ -433,7 +438,9 @@ async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<bo
   const u = await ctx.db.get(userId);
   if (!u || !u.email) return false;
   const scope = await staffScope(ctx, u); // re-check M1: decided as viewerOf decides, not by users.role
-  if (!scope) return false; // clients, vendors, guests, removed team members: no email 47 either
+  // MT1 review: the platform admin is told too (email only: it has no business's Activity).
+  const admin = !scope && u.role === "admin" && isPlatformAdmin(u.email.toLowerCase());
+  if (!scope && !admin) return false; // clients, vendors, guests, removed team members: no email 47 either
   const rows = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
   if (!u.seenDeviceAt && rows.length === 0) return false; // a first-ever sign-in isn't news (as in seenDevice)
   // Its session: the first one made after the row and before the next sign-in's row (creation order, re-check L1).
@@ -450,7 +457,7 @@ async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<bo
   const ended = !sess || sess.expirationTime < now;
   const email = u.email.toLowerCase();
   const who = (u.name as string | undefined) || (email.split("@")[0] ? email[0].toUpperCase() + email.split("@")[0].slice(1) : "Someone");
-  await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
+  if (scope) await ctx.db.insert("auditLog", { at: r.since, kind: "signin", who, role: scope.role, text: ended ? "signed in and out from a device that didn't say which it is" : "signed in from a device that didn't say which it is", where: "Settings › Security", userId, device: SILENT_DEVICE, businessId: scope.businessId });
   // Re-check L2/N3: at most one email per ten minutes, counted from the last email sent (a fixed window, so a stream of
   // sign-ins still mails every ten minutes). A live one is always mailed after an "already ended" one. Each sign-in
   // keeps its Activity line.

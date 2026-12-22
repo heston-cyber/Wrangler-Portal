@@ -56,7 +56,7 @@ export const fromWebsite = internalMutation({
     // MT1: the website form is one business's (the one whose record keeps it, legacy.leads: Wrangler's, until MT6 gives
     // each business its own form). With none, the lead is dropped (noted in the log), never given to anyone else.
     const biz = (await ctx.db.query("businesses").collect()).find((b) => b.legacy?.leads) ?? null;
-    if (!biz) { console.warn("leads: no business takes website leads; not saved"); return null; }
+    if (!biz) { console.warn("leads: no business takes website leads; not saved"); return "noBusiness" as const; }
     const all = (await ctx.db.query("deals").collect()).filter((x) => x.businessId === biz._id);
     if (submissionId && all.some((x) => x.history.some((h) => h.kind === "website" && h.detail === submissionId))) return null;
     const recent = all.find((x) => x.lead?.email === email && (x.lead?.message ?? "") === message && now - x.createdAt < 10 * 60_000);
@@ -86,6 +86,8 @@ export const webflow = httpAction(async (ctx, req) => {
   if (j.triggerType && j.triggerType !== "form_submission") return new Response("ignored", { status: 200 });
   const only = process.env.WEBFLOW_FORM_NAME; // when set, other forms on the site are ignored
   if (only && j.payload?.name !== only) return new Response("ignored", { status: 200 });
-  await ctx.runMutation(internal.leads.fromWebsite, { data: j.payload?.data ?? {}, submissionId: j.payload?.id });
+  const r = await ctx.runMutation(internal.leads.fromWebsite, { data: j.payload?.data ?? {}, submissionId: j.payload?.id });
+  // MT1 review: a lead no business takes isn't answered "ok", so Webflow keeps it and tries again (never silently lost).
+  if (r === "noBusiness") return new Response("no business takes these leads", { status: 503 });
   return new Response("ok", { status: 200 });
 });
