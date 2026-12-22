@@ -2123,14 +2123,19 @@ export default defineSchema({
     source: v.union(v.literal("hand"), v.literal("file"), v.literal("bank")),
     importId: v.optional(v.id("moneyImports")), importKey: v.optional(v.string()), // which file, and which line of it (a second import skips it)
     pair: v.optional(v.object({ keys: v.array(v.string()), feeCents: v.number() })), // the payments WP already counts that this line is
+    apart: v.optional(v.array(v.string())),      // payments a person said this line isn't
+    twin: v.optional(v.id("moneyEntries")),      // may be the same money as this other line: WP asks
+    wasLoose: v.optional(v.boolean()),           // a typed line on no account until the bank's filled it in (undoing the import puts that back)
+    taxYear: v.optional(v.number()),             // an income tax payment: the year it's for
     gone: v.optional(v.boolean()),               // an imported line taken out: kept so the next import doesn't bring it back
     createdBy: v.string(), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_business_day", ["businessId", "day"]).index("by_account", ["accountId", "day"]).index("by_import", ["importId"])
-    .index("by_project", ["projectId"]).index("by_tagged", ["tagged"]).index("by_business_tagged", ["businessId", "tagged"]),
+    .index("by_project", ["projectId"]).index("by_tagged", ["tagged"]).index("by_business_tagged", ["businessId", "tagged"]).index("by_business_tax", ["businessId", "taxYear"]),
   moneyCategories: defineTable({                 // a business's changes to the list: a built-in one's name, line or hiding, and its own
     businessId: v.optional(v.id("businesses")),
     key: v.string(), name: v.optional(v.string()), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))),
     line: v.optional(v.union(v.string(), v.null())), pct: v.optional(v.number()), hidden: v.optional(v.boolean()),
+    car: v.optional(v.boolean()),                // part of what the car costs: not written off beside miles
   }).index("by_business", ["businessId"]),
   moneyBudgets: defineTable({                    // an amount a month from a month on, until the next one (0: no budget from then)
     businessId: v.optional(v.id("businesses")),

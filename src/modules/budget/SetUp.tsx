@@ -6,7 +6,7 @@ import type { Category } from "../../../convex/lib/money";
 import { Button, Card, Checkbox, DialogHeader, IconButton, SectionHead, Segmented, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { errText } from "../../lib/errText";
-import { CatSelect, Cancel, Frame, day, plural, type Setup, type Show } from "./common";
+import { CatSelect, Cancel, Frame, TZ, day, plural, type Setup, type Show } from "./common";
 import { ImportDialog, KINDS } from "./Import";
 
 type Account = Setup["accounts"][number];
@@ -18,7 +18,7 @@ export default function SetUp() {
   const undo = useMutation(api.budgetImport.undo), removeRule = useMutation(api.budgetImport.removeRule);
   const [open, setOpen] = useState<Open>(null), [toast, show] = useToast(), [ask, confirmNode] = useConfirm(), [hidden, setHidden] = useState(false);
   if (!s) return <Frame tab="setup" sub={SUB}><Card label="Loading"><SkeletonRows n={5} /></Card></Frame>;
-  const close = () => setOpen(null), lineOf = (c: Category) => (c.line ? `Line ${c.line}${c.pct !== 100 ? `, ${c.pct}% written off` : ""}` : "Not on Schedule C");
+  const close = () => setOpen(null), lineOf = (c: Category) => (c.line ? `Line ${c.line}${c.pct !== 100 ? `, ${c.pct}% written off` : ""}${c.car ? ", a car cost" : ""}` : "Not on Schedule C");
   const takeBack = async (i: NonNullable<typeof imports>[number]) => {
     if (await ask({ title: `Undo ${i.fileName}?`, body: `The ${plural(i.added, "transaction")} it brought into ${i.account} are taken out, with any sorting, notes and receipts you've added to them. ${i.filled ? "Ones you typed in stay." : ""}`, yes: "Undo it" })) {
       try { show(`Undone. ${plural(await undo({ id: i._id }), "transaction")} taken out.`); } catch (e) { show(errText(e)); }
@@ -87,7 +87,7 @@ function RuleDialog({ r, setup, onClose, show }: { r: Rule | null; setup: Setup;
   const save = useMutation(api.budgetImport.saveRule), [match, setMatch] = useState(r?.match ?? ""), [category, setCategory] = useState<string | null>(r?.category ?? null), [payee, setPayee] = useState(r?.payee ?? "");
   return (
     <Dialog title={r ? "Change this rule" : "Add a rule"} body="It also sorts the ones already waiting." onClose={onClose} ready={match.trim().length >= 2 && !!category} label={r ? "Save" : "Add it"}
-      go={async () => { const n = await save({ ...(r ? { id: r._id } : {}), match, category: category!, payee: payee || null }); show(n ? `Saved. ${plural(n, "transaction")} sorted.` : "Saved."); }}>
+      go={async () => { const n = await save({ ...(r ? { id: r._id } : {}), match, category: category!, payee: payee || null, tz: TZ }); show(n ? `Saved. ${plural(n, "transaction")} sorted.` : "Saved."); }}>
       <TextField label="When the bank's words include" value={match} maxLength={80} placeholder="adobe" autoFocus={!r} onChange={(e) => setMatch(e.target.value)} />
       <label className="wp-field"><span className="wp-field-label">Put it under</span><CatSelect label="Category" cats={setup.categories} value={category} onChange={setCategory} empty="Pick one" /></label>
       <TextField label="Show it as (optional)" value={payee} maxLength={80} placeholder="Adobe" onChange={(e) => setPayee(e.target.value)} />
@@ -95,17 +95,18 @@ function RuleDialog({ r, setup, onClose, show }: { r: Rule | null; setup: Setup;
   );
 }
 function CategoryDialog({ c, setup, onClose, show }: { c: Category | null; setup: Setup; onClose: () => void; show: Show }) {
-  const save = useMutation(api.budget.saveCategory), [name, setName] = useState(c?.name ?? ""), [group, setGroup] = useState<Category["group"]>(c?.group ?? "expense"), [line, setLine] = useState<string | null>(c ? c.line : "27b"), [pct, setPct] = useState(String(c?.pct ?? 100)), [hidden, setHidden] = useState(!!c?.hidden);
+  const save = useMutation(api.budget.saveCategory), [name, setName] = useState(c?.name ?? ""), [group, setGroup] = useState<Category["group"]>(c?.group ?? "expense"), [line, setLine] = useState<string | null>(c ? c.line : "27b"), [pct, setPct] = useState(String(c?.pct ?? 100)), [hidden, setHidden] = useState(!!c?.hidden), [car, setCar] = useState(!!c?.car);
   const income = (l: string) => l === "1" || l === "6", lines = setup.taxLines.filter((l) => income(l.line) === (group === "income")), own = !c || c.custom;
   return (
     <Dialog title={c ? c.name : "Add a category"} body={c?.hint} onClose={onClose} ready={!!name.trim() && +pct >= 0 && +pct <= 100} label={c ? "Save" : "Add it"}
-      go={async () => { await save({ ...(c ? { key: c.key } : { group }), name, line: group === "neutral" ? null : line, ...(own && group !== "neutral" ? { pct: +pct } : {}), hidden }); show(c ? "Saved." : "Added."); }}>
+      go={async () => { await save({ ...(c ? { key: c.key } : { group }), name, line: group === "neutral" ? null : line, ...(own && group === "expense" ? { pct: +pct } : {}), ...(group === "expense" ? { car } : {}), hidden }); show(c ? "Saved." : "Added."); }}>
       <TextField label="Name" value={name} maxLength={50} autoFocus={!c} onChange={(e) => setName(e.target.value)} />
       {!c && <Segmented label="What kind" value={group} onChange={(g) => { setGroup(g); setLine(g === "income" ? "6" : "27b"); }} items={[{ key: "expense", label: "Money out" }, { key: "income", label: "Money in" }, { key: "neutral", label: "Doesn't count" }]} />}
       {group !== "neutral" && <div className="crm-grid2">
         <label className="wp-field"><span className="wp-field-label">Schedule C line</span><select className="input" value={line ?? ""} onChange={(e) => setLine(e.target.value || null)}>{group === "expense" && <option value="">Not a write-off</option>}{lines.map((l) => <option key={l.line} value={l.line}>{l.line} · {l.name}</option>)}</select></label>
         {own && group === "expense" && line && <TextField label="Share written off, %" inputMode="numeric" value={pct} onChange={(e) => setPct(e.target.value.replace(/\D/g, "").slice(0, 3))} />}
       </div>}
+      {group === "expense" && <Checkbox checked={car} onChange={setCar} label="It's part of what the car costs" hint="Gas, repairs, insurance, lease. Not written off in a year you write off miles." />}
       {c && <Checkbox checked={hidden} onChange={setHidden} label="Leave it out of the menus" hint="Anything already under it stays there and still counts." />}
     </Dialog>
   );

@@ -14,8 +14,9 @@ import { audit } from "./lib/audit";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { canRun, tidyName } from "./lib/noteBody";
 import { label } from "./lib/bookingRows";
-import { catsOf, dayIn, entriesIn, has, liveByKey, liveLines, moneyIn, namer, rangeOk, settingsOf, stands, type Entry, type Row } from "./lib/budgetRead";
-import { TAX_LINES, addDays, addMonths, budgetsFor, counts, daysBetween, feeBetween, guessCategory, isDay, isMonth, isUnsorted, matchesFor, monthEnd, monthsOf, paceOf, ruleWords, totalsOf, type Category } from "./lib/money";
+import { PAIR_DAYS, asBank, catsOf, dayIn, entriesIn, has, heldBy, liveByKey, liveLines, moneyIn, namer, rangeOk, settingsOf, stands, twiceIn, type Entry, type Row } from "./lib/budgetRead";
+import { TYPED_EARLY, TYPED_LATE, typedNear } from "./lib/bankFile";
+import { TAX_LINES, addDays, addMonths, atBank, budgetsFor, counts, daysBetween, feeBetween, guessCategory, isDay, isMonth, isUnsorted, matchesFor, monthEnd, monthsOf, paceOf, ruleWords, taxYearOf, totalsOf, type Category } from "./lib/money";
 
 export const MAX_CENTS = 1_000_000_000; // $10,000,000 on one line
 export const MAX_FILES = 5, MAX_FILE = 15 * 1024 * 1024;
@@ -35,6 +36,8 @@ export async function mustCategory(ctx: MutationCtx, key: string): Promise<Categ
   if (!c) throw new ConvexError("That category isn't here any more.");
   return c;
 }
+/** What filing a line under a category sets. An income tax payment also says which year it's for. */
+export const filed = (category: string | undefined, day: string, taxYear?: number) => ({ category, taxYear: category === "income_tax" ? taxYear ?? taxYearOf(day) : undefined });
 /** Putting a line on a project needs Projects, as everything filed on one does. */
 export async function projectFor(ctx: MutationCtx, id: string): Promise<Id<"projects">> {
   await requireAll(ctx, "projects");
@@ -76,7 +79,7 @@ export const overview = query({
     // A range that runs past today ("This year") is compared up to this month, not to months that haven't come.
     const today = dayIn(Date.now(), a.tz), month = (today >= a.from && today < a.to ? today : a.to).slice(0, 7);
     const sixBack = `${addMonths(month, -5)}-01`, from = sixBack < a.from ? sixBack : a.from;
-    const { rows } = await moneyIn(ctx, from, a.to, a.tz);
+    const got = await moneyIn(ctx, from, a.to, a.tz), { rows } = got;
     const lines = rows.map((r) => r.line), t = totalsOf(lines, map, a.from, a.to);
     const months = new Map(monthsOf(from, `${month}-01`).slice(-12).map((m) => [m, { month: m, inCents: 0, outCents: 0 }]));
     let invoiceCents = 0;
@@ -86,9 +89,12 @@ export const overview = query({
       if (live && live.kind !== "vendor" && line.day >= a.from) invoiceCents += line.cents;
     }
     const budgets = budgetsFor(await ctx.db.query("moneyBudgets").collect(), month), used = totalsOf(lines, map, `${month}-01`, monthEnd(month) < a.to ? monthEnd(month) : a.to);
+    // Counted, but maybe counted twice. Ones still to sort aren't counted at all, so they aren't in this.
+    const flags = await twiceIn(ctx, got, got.entries, map, { entries: got.entries, from }, a.from, a.to), twice = { count: 0, cents: 0 };
+    for (const { line, entry } of rows) if (entry && flags.has(entry._id) && !isUnsorted(line, map)) { twice.count++; twice.cents += Math.abs(line.cents); }
     const byCategory = list.filter((c) => t.byCategory[c.key]).map((c) => ({ key: c.key, name: c.name, group: c.group, cents: t.byCategory[c.key] })).sort((x, y) => y.cents - x.cents);
     return {
-      from: a.from, to: a.to, inCents: t.inCents, outCents: t.outCents, leftCents: t.leftCents, invoiceCents, byCategory, unsorted: t.unsorted, months: [...months.values()], month,
+      from: a.from, to: a.to, inCents: t.inCents, outCents: t.outCents, leftCents: t.leftCents, invoiceCents, byCategory, unsorted: t.unsorted, twice, months: [...months.values()], month,
       budgets: list.filter((c) => budgets.has(c.key)).map((c) => { const b = budgets.get(c.key)!, spent = used.byCategory[c.key] ?? 0; return { key: c.key, name: c.name, budgetCents: b, spentCents: spent, pace: paceOf(spent, b, month, today) }; })
         .sort((x, y) => y.spentCents / y.budgetCents - x.spentCents / x.budgetCents),
       empty: !rows.length,
@@ -97,7 +103,7 @@ export const overview = query({
 });
 
 // ---------- the list ----------
-const SHOW = v.union(v.literal("all"), v.literal("unsorted"), v.literal("in"), v.literal("out"), v.literal("receipt"));
+const SHOW = v.union(v.literal("all"), v.literal("unsorted"), v.literal("in"), v.literal("out"), v.literal("receipt"), v.literal("twice"));
 const day0 = (a: Row, b: Row) => (a.line.day < b.line.day ? 1 : a.line.day > b.line.day ? -1 : (b.entry?.createdAt ?? 0) - (a.entry?.createdAt ?? 0));
 
 export const transactions = query({
@@ -105,18 +111,18 @@ export const transactions = query({
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
     rangeOk(a.from, a.to);
-    const { map } = await catsOf(ctx), { rows, live } = await moneyIn(ctx, a.from, a.to, a.tz);
-    const taken = new Set<string>();
+    const { map } = await catsOf(ctx), got = await moneyIn(ctx, a.from, a.to, a.tz), { rows } = got;
+    const flags = await twiceIn(ctx, got, got.entries, map, { entries: got.entries, from: a.from }, a.from, a.to), inLedger = ledgerTwins(ctx);
     const show = a.show ?? "all", text = (a.text ?? "").trim().toLowerCase().slice(0, 100), limit = Math.min(Math.max(Math.round(a.limit ?? 200), 1), 1000);
     const names = await namer(ctx, text ? rows.length : Math.min(rows.length, limit));
     const accounts = new Map((await ctx.db.query("moneyAccounts").collect()).map((x) => [x._id as string, x.name]));
-    for (const r of rows) for (const k of r.entry?.pair?.keys ?? []) taken.add(k);
     const wanted: Array<Row & { found?: Awaited<ReturnType<typeof names.payee>> }> = [];
     for (const r of rows.sort(day0)) {
       const { line, entry } = r;
       if (a.accountId && entry?.accountId !== a.accountId) continue;
       if (a.category && line.category !== a.category && !(line.paired && a.category === "fees" && line.feeCents)) continue;
       if (show === "unsorted" && !isUnsorted(line, map)) continue;
+      if (show === "twice" && !(entry && flags.has(entry._id))) continue;
       if (show === "in" && line.cents < 0) continue;
       if (show === "out" && line.cents > 0) continue;
       if (show === "receipt" && !(entry && !entry.files?.length && map.get(line.category ?? "")?.group === "expense")) continue;
@@ -127,15 +133,16 @@ export const transactions = query({
         wanted.push({ ...r, found });
       } else wanted.push(r);
     }
-    const out = [], free = live.filter((x) => x.cents && !taken.has(x.key));
+    const out = [];
     for (const { line, entry: e, live: l, found } of wanted.slice(0, limit)) {
       const unsorted = isUnsorted(line, map), n = l ? found ?? await names.payee(l) : null;
-      const guess = e && unsorted ? guessCategory(`${e.bankText ?? ""} ${e.payee}`, e.cents) : null;
+      const guess = e && unsorted ? guessCategory(asBank(e).text, e.cents) : null;
       out.push({
         key: l ? l.key : (e!._id as string), id: e?._id ?? null, day: line.day, cents: line.cents, payee: n ? n.payee : e!.payee, detail: n ? n.detail : e!.note ?? null, to: n?.to ?? null,
         category: line.category, unsorted, guess: guess && map.has(guess) && !map.get(guess)!.hidden ? guess : null, paired: !!line.paired, feeCents: line.feeCents ?? 0, broken: !!e?.pair && !line.paired,
-        // Worth a look before it's sorted: a payment WP already counted could be this same money.
-        match: !!e && unsorted && matchesFor({ day: e.day, cents: e.cents, text: `${e.bankText ?? ""} ${e.payee}` }, free).length > 0,
+        // Worth a look: this could be a payment WP already counted ("paid"), or another line here ("twin"). Or it's a cost the
+        // project's ledger has too.
+        twice: (e && flags.get(e._id)) ?? null, inLedger: !!e && !!(await inLedger(e, map)),
         account: e?.accountId ? accounts.get(e.accountId) ?? null : null, project: await names.project(e?.projectId ?? l?.projectId), files: e?.files?.length ?? 0, live: l?.kind ?? null, source: e?.source ?? null,
         words: e && unsorted ? ruleWords(e.bankText ?? e.payee, e.payee) : null, // what "always file this way" would look for
       });
@@ -155,40 +162,52 @@ export const entry = query({
     const { map } = await catsOf(ctx), names = await namer(ctx, 1);
     const files = [];
     for (const f of e.files ?? []) files.push({ id: f.id, name: f.name, size: f.size, type: f.type, url: await ctx.storage.getUrl(f.storageId) });
-    const shown = async (key: string) => { const l = await liveByKey(ctx, key, a.tz); return l ? { key, day: l.day, cents: l.cents, ...(await names.payee(l)) } : null; };
+    const shown = async (key: string) => { const l = await liveByKey(ctx, key, a.tz); return l ? { key, day: l.day, cents: atBank(l), ...(await names.payee(l)) } : null; };
     const paid = e.pair ? await Promise.all(e.pair.keys.map(shown)) : [], keys = new Set(paid.flatMap((p) => (p ? [p.key] : [])));
     const options = [];
-    if (!stands(e, keys)) for (const m of matchesFor({ day: e.day, cents: e.cents, text: `${e.bankText ?? ""} ${e.payee}` }, await freeLive(ctx, e, a.tz)).slice(0, 3)) {
+    if (!stands(e, keys)) for (const m of matchesFor(asBank(e), await freeLive(ctx, e, a.tz), new Set(e.apart)).slice(0, 3)) {
       options.push({ keys: m.keys, feeCents: m.feeCents, lines: (await Promise.all(m.keys.map(shown))).filter((x) => x !== null) });
     }
-    const guess = guessCategory(`${e.bankText ?? ""} ${e.payee}`, e.cents);
+    const guess = guessCategory(asBank(e).text, e.cents), other = e.twin ? await ctx.db.get(e.twin) : null, at = other?.accountId ? await ctx.db.get(other.accountId) : null;
     return {
       _id: e._id, day: e.day, cents: e.cents, payee: e.payee, bankText: e.bankText ?? null, category: e.category && map.has(e.category) ? e.category : null, note: e.note ?? null, accountId: e.accountId ?? null,
       project: await names.project(e.projectId), source: e.source, fromFile: !!e.importKey, files, createdBy: e.createdBy, guess: guess && !map.get(guess)?.hidden ? guess : null,
       words: ruleWords(e.bankText ?? e.payee, e.payee),
       pair: stands(e, keys) ? { feeCents: e.pair!.feeCents, lines: paid.filter((x) => x !== null) } : null, broken: !!e.pair && !stands(e, keys), options,
-      double: await inLedger(ctx, e),
+      twin: other && !other.gone ? { day: other.day, cents: other.cents, payee: other.payee, typed: !other.importKey, account: at?.name ?? null } : null,
+      taxYear: e.taxYear ?? null, inLedger: await ledgerTwins(ctx)(e, map),
     };
   },
 });
-/** A line and the payment it's paired with are never further apart than this, so what holds a payment is near it. */
-export const PAIR_DAYS = 60;
 /** The payments that lines on these days are paired with. */
 export async function takenIn(ctx: Parameters<typeof liveLines>[0], from: string, to: string, not?: Entry["_id"]) {
-  return new Set((await entriesIn(ctx, from, to)).flatMap((x) => (x._id === not ? [] : x.pair?.keys ?? [])));
+  return heldBy(await entriesIn(ctx, from, to), not);
 }
 /** The payments near this line's day that no other line is paired with. */
 async function freeLive(ctx: Parameters<typeof liveLines>[0], e: Entry, tz: string) {
-  const near = (await liveLines(ctx, tz)).filter((l) => l.cents && Math.abs(daysBetween(l.day, e.day)) <= 15);
+  const near = (await liveLines(ctx, tz)).filter((l) => atBank(l) && Math.abs(daysBetween(l.day, e.day)) <= 15);
   if (!near.length) return [];
   const taken = await takenIn(ctx, addDays(e.day, -15 - PAIR_DAYS), addDays(e.day, 15 + PAIR_DAYS), e._id);
   return near.filter((l) => !taken.has(l.key));
 }
-/** The same cost typed into the project's ledger by hand: it would count twice in that project's profit. */
-async function inLedger(ctx: Parameters<typeof liveLines>[0], e: Entry): Promise<boolean> {
-  if (!e.projectId || e.cents >= 0) return false;
-  const near = (d: string) => Math.abs(daysBetween(d, e.day)) <= 14;
-  return (await ctx.db.query("ledgerEntries").withIndex("by_project", (q) => q.eq("projectId", e.projectId!)).collect()).some((x) => x.kind === "cost" && !x.draft && !x.vendorInvoiceId && x.cents === -e.cents && near(x.date));
+/** Whether a project's ledger already has this cost: "typed" there by hand, or a "vendor"'s approved invoice that isn't marked
+ *  paid yet (once it is, WP asks about the payment instead). Either way it's in that project's profit twice. */
+function ledgerTwins(ctx: Parameters<typeof liveLines>[0]) {
+  const by = new Map<string, Array<{ cents: number; date: string; kind: "typed" | "vendor" }>>();
+  const costs = async (id: Id<"projects">) => {
+    const out: Array<{ cents: number; date: string; kind: "typed" | "vendor" }> = [];
+    for (const x of await ctx.db.query("ledgerEntries").withIndex("by_project", (q) => q.eq("projectId", id)).collect()) {
+      if (x.kind !== "cost" || x.draft || !x.cents) continue;
+      if (x.vendorInvoiceId && (await ctx.db.get(x.vendorInvoiceId))?.status === "paid") continue;
+      out.push({ cents: x.cents, date: x.date, kind: x.vendorInvoiceId ? "vendor" : "typed" });
+    }
+    return out;
+  };
+  return async (e: Entry, cats: ReadonlyMap<string, Category>): Promise<"typed" | "vendor" | null> => {
+    if (!e.projectId || e.cents >= 0 || e.pair || cats.get(e.category ?? "")?.group === "neutral") return null;
+    if (!by.has(e.projectId)) by.set(e.projectId, await costs(e.projectId));
+    return by.get(e.projectId)!.find((x) => x.cents === -e.cents && Math.abs(daysBetween(x.date, e.day)) <= (x.kind === "vendor" ? 60 : 14))?.kind ?? null;
+  };
 }
 
 // ---------- writing ----------
@@ -197,7 +216,7 @@ async function inLedger(ctx: Parameters<typeof liveLines>[0], e: Entry): Promise
 export const save = mutation({
   args: {
     id: v.optional(v.string()), day: v.string(), cents: v.number(), payee: v.string(), category: v.optional(v.union(v.string(), v.null())),
-    accountId: v.optional(v.union(v.string(), v.null())), projectId: v.optional(v.union(v.string(), v.null())), note: v.optional(v.union(v.string(), v.null())),
+    accountId: v.optional(v.union(v.string(), v.null())), projectId: v.optional(v.union(v.string(), v.null())), note: v.optional(v.union(v.string(), v.null())), taxYear: v.optional(v.number()),
   },
   handler: async (ctx, a): Promise<Id<"moneyEntries">> => {
     const me = await requireAll(ctx, "budget");
@@ -210,18 +229,34 @@ export const save = mutation({
       if (!Number.isInteger(a.cents) || !a.cents || Math.abs(a.cents) > MAX_CENTS) throw new ConvexError("Type the amount.");
       if (cur?.pair && (cur.cents !== a.cents || cur.day !== a.day)) throw new ConvexError("This is paired with a payment. Unpair it first, then change the amount or day.");
       p.day = a.day; p.cents = a.cents;
+      if (cur && cur.cents !== a.cents) { p.twin = undefined; p.apart = undefined; } // another amount: what was asked about it no longer holds
       if (a.accountId !== undefined) p.accountId = a.accountId ? (await mustAccount(ctx, a.accountId))._id : undefined;
     }
-    if (a.category !== undefined) p.category = a.category ? (await mustCategory(ctx, a.category)).key : undefined;
+    const day = p.day ?? cur!.day;
+    if (a.taxYear !== undefined && !(Number.isInteger(a.taxYear) && Math.abs(a.taxYear - +day.slice(0, 4)) <= 10)) throw new ConvexError("Pick the year that payment is for.");
+    if (a.category !== undefined && !(cur?.pair && await pairHolds(ctx, cur))) { // one that's paired is counted by its payment
+      Object.assign(p, filed(a.category ? (await mustCategory(ctx, a.category)).key : undefined, day, a.taxYear ?? (a.category === cur?.category && day === cur?.day ? cur?.taxYear : undefined)));
+      // Its payment is gone and it has a category now: from here on it's a line like any other, and it counts.
+      if (p.category && cur?.pair) p.pair = undefined;
+    }
     if (a.projectId !== undefined && (a.projectId ?? null) !== (cur?.projectId ?? null)) {
       if (!a.projectId) await requireAll(ctx, "projects");
       p.projectId = a.projectId ? await projectFor(ctx, a.projectId) : undefined; p.tagged = a.projectId ? "yes" : undefined;
     }
     if (a.note !== undefined) p.note = one(a.note, 500) || undefined;
     if (cur) { await ctx.db.patch(cur._id, p); return cur._id; }
+    p.twin = await twinFor(ctx, { day: p.day!, cents: p.cents!, accountId: p.accountId });
     return await ctx.db.insert("moneyEntries", { source: "hand", createdBy: who(me), createdAt: Date.now(), ...p } as never);
   },
 });
+
+const pairHolds = async (ctx: MutationCtx, e: Entry) => (await Promise.all((e.pair?.keys ?? []).map((k) => liveByKey(ctx, k, "America/Chicago")))).every(Boolean);
+/** The bank's own copy of a line being typed, if it looks like it's already here. Cash never reaches a bank. */
+async function twinFor(ctx: MutationCtx, x: { day: string; cents: number; accountId?: Id<"moneyAccounts"> }) {
+  if (x.accountId && (await ctx.db.get(x.accountId))?.kind === "cash") return undefined;
+  const near = (await entriesIn(ctx, addDays(x.day, -TYPED_EARLY), addDays(x.day, TYPED_LATE))).filter((e) => e.importKey && e.source !== "hand" && e.cents === x.cents && typedNear(x.day, e.day) && (!x.accountId || e.accountId === x.accountId));
+  return near.sort((a, b) => Math.abs(daysBetween(a.day, x.day)) - Math.abs(daysBetween(b.day, x.day)))[0]?._id;
+}
 
 /** One category for up to 500 lines at once ("Accept all" sends each its own). Lines paired with a payment stay as they are. */
 export const sort = mutation({
@@ -236,8 +271,8 @@ export const sort = mutation({
       const id = ctx.db.normalizeId("moneyEntries", x.id), e = id ? await ctx.db.get(id) : null;
       if (!e || e.gone) continue;
       // Sorting a line whose payment has gone settles it: from here on it's a line like any other.
-      if (e.pair) { const live = await Promise.all(e.pair.keys.map((k) => liveByKey(ctx, k, "America/Chicago"))); if (live.every(Boolean)) continue; }
-      await ctx.db.patch(e._id, { category: x.category ?? undefined, pair: undefined, updatedAt: now });
+      if (e.pair && await pairHolds(ctx, e)) continue;
+      await ctx.db.patch(e._id, { ...filed(x.category ?? undefined, e.day, e.taxYear), pair: undefined, updatedAt: now });
       n++;
     }
     return n;
@@ -267,19 +302,52 @@ export const pair = mutation({
     const e = await mustHave(ctx, a.id), keys = [...new Set(a.keys)];
     if (!keys.length || keys.length > 40) throw new ConvexError("Pick the payment it goes with.");
     const live = await Promise.all(keys.map((k) => liveByKey(ctx, k, a.tz)));
-    if (live.some((l) => !l || !l.cents)) throw new ConvexError("That payment isn't here any more.");
-    const fee = feeBetween(e.cents, live.map((l) => l!.cents));
+    if (live.some((l) => !l || !atBank(l))) throw new ConvexError("That payment isn't here any more.");
+    const fee = feeBetween(e.cents, live.map((l) => atBank(l!)));
     if (fee === null) throw new ConvexError("The amounts are too far apart to be the same money.");
     if (live.some((l) => Math.abs(daysBetween(l!.day, e.day)) > PAIR_DAYS)) throw new ConvexError("Those are more than two months apart, so they can't be the same money.");
     const taken = await takenIn(ctx, addDays(e.day, -2 * PAIR_DAYS), addDays(e.day, 2 * PAIR_DAYS), e._id);
     if (keys.some((k) => taken.has(k))) throw new ConvexError("Another transaction is already paired with that payment.");
-    await ctx.db.patch(e._id, { pair: { keys, feeCents: fee }, category: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
+    await ctx.db.patch(e._id, { pair: { keys, feeCents: fee }, ...filed(undefined, e.day), twin: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
     return { feeCents: fee };
   },
 });
 export const unpair = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => { await requireAll(ctx, "budget"); await ctx.db.patch((await mustHave(ctx, a.id))._id, { pair: undefined, updatedAt: Date.now() }); return null; },
+});
+
+/** "No, it's separate": this line isn't those payments, or isn't the other line. WP doesn't ask about them again. */
+export const notSame = mutation({
+  args: { id: v.string(), keys: v.optional(v.array(v.string())) },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "budget");
+    const e = await mustHave(ctx, a.id);
+    if (a.keys && (a.keys.length > 200 || a.keys.some((k) => k.length > 200))) throw new ConvexError("That's too many at once.");
+    await ctx.db.patch(e._id, { ...(a.keys ? { apart: [...new Set([...(e.apart ?? []), ...a.keys])].slice(-200) } : { twin: undefined }), updatedAt: Date.now() });
+    return null;
+  },
+});
+/** "Yes, keep one": two lines that are one piece of money. A typed one is filled in by the bank's and keeps what was written on
+ *  it. Of two from the bank, the older stays and the newer is kept out of sight, so no later import brings it back. */
+export const merge = mutation({
+  args: { id: v.string() },
+  handler: async (ctx, a): Promise<Id<"moneyEntries">> => {
+    await requireAll(ctx, "budget");
+    const e = await mustHave(ctx, a.id), t = e.twin ? await ctx.db.get(e.twin) : null;
+    if (!t || t.gone) throw new ConvexError("The other one isn't here any more.");
+    if (t.cents !== e.cents) throw new ConvexError("Those two aren't for the same amount any more.");
+    const typed = !t.importKey ? t : !e.importKey ? e : null, keep = typed ?? t, drop = keep._id === t._id ? e : t, now = Date.now();
+    if (typed && !drop.importKey) throw new ConvexError("Both of those were typed in. Take one of them out instead.");
+    const pair = keep.pair ?? drop.pair, category = pair ? undefined : keep.category ?? drop.category, project = pair ? undefined : keep.projectId ?? drop.projectId, files = [...(keep.files ?? []), ...(drop.files ?? [])];
+    if (typed) await ctx.db.delete(drop._id);
+    else await ctx.db.patch(drop._id, { gone: true, files: undefined, pair: undefined, projectId: undefined, tagged: undefined, twin: undefined, updatedAt: now });
+    await ctx.db.patch(keep._id, {
+      pair, ...filed(category, keep.day, keep.taxYear ?? drop.taxYear), projectId: project, tagged: project ? "yes" : undefined, note: keep.note ?? drop.note, files: files.length ? files : undefined, twin: undefined, updatedAt: now,
+      ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, importId: drop.importId, importKey: drop.importKey } : {}),
+    });
+    return keep._id;
+  },
 });
 
 // ---------- receipts ----------
@@ -345,7 +413,7 @@ export const saveAccount = mutation({
 
 /** Rename, move to another tax line, or hide a category; or add one. Never deleted: lines filed under it keep it. */
 export const saveCategory = mutation({
-  args: { key: v.optional(v.string()), name: v.string(), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))), line: v.optional(v.union(v.string(), v.null())), pct: v.optional(v.number()), hidden: v.optional(v.boolean()) },
+  args: { key: v.optional(v.string()), name: v.string(), group: v.optional(v.union(v.literal("income"), v.literal("expense"), v.literal("neutral"))), line: v.optional(v.union(v.string(), v.null())), pct: v.optional(v.number()), hidden: v.optional(v.boolean()), car: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<string> => {
     await requireAll(ctx, "budget");
     const { list, map } = await catsOf(ctx), cur = a.key ? map.get(a.key) : undefined;
@@ -357,11 +425,11 @@ export const saveCategory = mutation({
     const income = line === "1" || line === "6";
     if (line !== null && (!TAX_LINES.some((l) => l.line === line) || income !== (group === "income"))) throw new ConvexError("Pick a tax line for that kind of category.");
     if (group === "income" && line === null) throw new ConvexError("Income always has a tax line.");
-    const pct = Math.round(a.pct ?? cur?.pct ?? 100);
+    const pct = group === "income" ? 100 : Math.round(a.pct ?? cur?.pct ?? 100); // income counts whole, always
     if (!(pct >= 0 && pct <= 100)) throw new ConvexError("The share written off is between 0 and 100%.");
     const row = cur ? (await ctx.db.query("moneyCategories").collect()).find((r) => r.key === cur.key) : null;
     if (!cur && list.length >= 150) throw new ConvexError("That's the most categories a business can have.");
-    const p = { name, line, hidden: a.hidden || undefined, ...(cur && !cur.custom ? {} : { group, pct: group === "neutral" ? 0 : pct }) };
+    const p = { name, line, hidden: a.hidden || undefined, ...(group === "expense" ? { car: a.car ?? cur?.car ?? false } : {}), ...(cur && !cur.custom ? {} : { group, pct: group === "neutral" ? 0 : pct }) };
     if (row) { await ctx.db.patch(row._id, p); return row.key; }
     const key = cur?.key ?? `own_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     await ctx.db.insert("moneyCategories", { key, ...p });
@@ -396,8 +464,9 @@ export const budgets = query({
       const spent = now.byCategory[c.key] ?? 0, b = set.get(c.key) ?? 0;
       return { key: c.key, name: c.name, budgetCents: b, spentCents: spent, usualCents: Math.max(0, Math.round((before.byCategory[c.key] ?? 0) / 3)), pace: b ? paceOf(spent, b, a.month, today) : null };
     });
-    const total = cats.filter((c) => c.budgetCents);
-    return { month: a.month, cats, budgetCents: total.reduce((t, c) => t + c.budgetCents, 0), spentCents: total.reduce((t, c) => t + c.spentCents, 0), otherCents: cats.reduce((t, c) => t + (c.budgetCents ? 0 : c.spentCents), 0), unsorted: now.unsorted, inCents: now.inCents };
+    const total = cats.filter((c) => c.budgetCents), spent = total.reduce((t, c) => t + c.spentCents, 0);
+    return { month: a.month, cats, budgetCents: total.reduce((t, c) => t + c.budgetCents, 0), spentCents: spent, otherCents: now.outCents - spent, // hidden categories too: their spending still counts
+      unsorted: now.unsorted, inCents: now.inCents };
   },
 });
 /** An amount from this month on. Months before keep what they had; an amount set later on stays too. */

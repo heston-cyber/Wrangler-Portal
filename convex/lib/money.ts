@@ -10,18 +10,21 @@
 //     paired with it and doesn't count again; only what Stripe or the bank kept in between counts, as a fee.
 
 export type Group = "income" | "expense" | "neutral";
-export type Category = { key: string; name: string; group: Group; line: string | null; pct: number; hint?: string; hidden?: boolean; custom?: boolean };
+export type Category = { key: string; name: string; group: Group; line: string | null; pct: number; hint?: string; hidden?: boolean; custom?: boolean; car?: boolean }; // car: part of what the car costs, so it isn't written off beside miles
 
-/** Schedule C lines Budget uses (the 2026 form: 27b is "Other expenses", 27a is energy efficient buildings). */
+/** Schedule C lines Budget uses, as the 2026 form numbers them (irs.gov, checked Dec 22, 2026). lineIn has the older forms'. */
 export const TAX_LINES: Array<{ line: string; name: string }> = [
   { line: "1", name: "Gross receipts" }, { line: "6", name: "Other income" },
   { line: "8", name: "Advertising" }, { line: "9", name: "Car and truck expenses" }, { line: "10", name: "Commissions and fees" }, { line: "11", name: "Contract labor" },
-  { line: "13", name: "Depreciation and section 179" }, { line: "15", name: "Insurance (other than health)" }, { line: "16b", name: "Interest, other" }, { line: "17", name: "Legal and professional services" },
+  { line: "13", name: "Depreciation and section 179" }, { line: "15", name: "Insurance (other than health)" }, { line: "16c", name: "Interest, other" }, { line: "17", name: "Legal and professional services" },
   { line: "18", name: "Office expense" }, { line: "20a", name: "Rent: vehicles, machinery, equipment" }, { line: "20b", name: "Rent: other business property" }, { line: "21", name: "Repairs and maintenance" },
   { line: "22", name: "Supplies" }, { line: "23", name: "Taxes and licenses" }, { line: "24a", name: "Travel" }, { line: "24b", name: "Deductible meals" }, { line: "25", name: "Utilities" },
   { line: "26", name: "Wages" }, { line: "27b", name: "Other expenses" },
 ];
 export const lineName = (line: string) => TAX_LINES.find((l) => l.line === line)?.name ?? line;
+/** A line's number on that year's form: other interest was 16b until 2026 (16b is now a vehicle loan's), and other expenses
+ *  were 27a until 2025 (27a is now energy efficient buildings). */
+export const lineIn = (line: string, year: number) => (line === "16c" && year < 2026 ? "16b" : line === "27b" && year < 2025 ? "27a" : line);
 const LINE_ORDER = new Map(TAX_LINES.map((l, i) => [l.line, i]));
 
 const inc = (key: string, name: string, line: string, hint?: string): Category => ({ key, name, group: "income", line, pct: 100, ...(hint ? { hint } : {}) });
@@ -39,18 +42,18 @@ export const CATEGORIES: Category[] = [
   exp("music", "Music and stock footage", "27b"),
   exp("meals", "Business meals", "24b", "Half is written off", 50),
   exp("travel", "Travel", "24a", "Flights, hotels, rental cars, rideshares away from home"),
-  exp("car", "Gas and car costs", "9", "Written off only if you use actual car costs instead of miles"),
+  { ...exp("car", "Gas and car costs", "9", "Gas, repairs and insurance for the car. Written off only if you use actual car costs instead of miles"), car: true },
   exp("parking", "Parking and tolls", "9"),
   exp("advertising", "Advertising", "8"),
-  exp("insurance", "Business insurance", "15"),
+  exp("insurance", "Business insurance", "15", "Not the car's: that's a car cost"),
   exp("legal", "Legal and accounting", "17"),
   exp("office", "Office costs", "18"),
   exp("rent", "Studio or office rent", "20b"),
   exp("utilities", "Phone, internet and utilities", "25"),
-  exp("repairs", "Repairs", "21"),
+  exp("repairs", "Repairs", "21", "Gear and studio. The car's are a car cost"),
   exp("fees", "Payment processing fees", "10", "What Stripe keeps from a payment"),
   exp("bank_fees", "Bank fees", "27b"),
-  exp("interest", "Interest", "16b"),
+  exp("interest", "Interest", "16c"),
   exp("licenses", "Licenses and business taxes", "23"),
   exp("wages", "Wages", "26"),
   exp("education", "Training and education", "27b"),
@@ -63,16 +66,16 @@ export const CATEGORIES: Category[] = [
 ];
 
 /** A business's own changes to the list: a built-in one renamed, moved to another line or hidden, and ones it added. */
-export type CategoryRow = { key: string; name?: string; group?: Group; line?: string | null; pct?: number; hidden?: boolean };
+export type CategoryRow = { key: string; name?: string; group?: Group; line?: string | null; pct?: number; hidden?: boolean; car?: boolean };
 export function categoriesOf(rows: readonly CategoryRow[]): Category[] {
   const by = new Map(rows.map((r) => [r.key, r]));
   const built = CATEGORIES.map((c) => {
     const r = by.get(c.key);
-    return r ? { ...c, name: r.name ?? c.name, line: r.line !== undefined && c.group !== "neutral" ? r.line : c.line, ...(r.hidden ? { hidden: true } : {}) } : c;
+    return r ? { ...c, name: r.name ?? c.name, line: r.line !== undefined && c.group !== "neutral" ? r.line : c.line, ...(c.group === "expense" ? { car: r.car ?? c.car } : {}), ...(r.hidden ? { hidden: true } : {}) } : c;
   });
   const keys = new Set(CATEGORIES.map((c) => c.key));
   const own = rows.filter((r) => !keys.has(r.key) && r.name && r.group).map((r): Category => ({
-    key: r.key, name: r.name!, group: r.group!, line: r.group === "neutral" ? null : r.line ?? (r.group === "income" ? "6" : "27b"), pct: r.group === "neutral" ? 0 : r.pct ?? 100, custom: true, ...(r.hidden ? { hidden: true } : {}),
+    key: r.key, name: r.name!, group: r.group!, line: r.group === "neutral" ? null : r.line ?? (r.group === "income" ? "6" : "27b"), pct: r.group === "neutral" ? 0 : r.group === "income" ? 100 : r.pct ?? 100, custom: true, ...(r.group === "expense" && r.car ? { car: true } : {}), ...(r.hidden ? { hidden: true } : {}),
   }));
   const rank: Record<Group, number> = { income: 0, expense: 1, neutral: 2 };
   return [...built, ...own].sort((a, b) => rank[a.group] - rank[b.group]);
@@ -83,7 +86,9 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isDay = (d: unknown): d is string => typeof d === "string" && DAY_RE.test(d) && !Number.isNaN(Date.parse(`${d}T12:00:00Z`)) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d && d >= "1990-01-01" && d <= "2100-12-31";
 export const isMonth = (m: unknown): m is string => typeof m === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) && m >= "1990-01" && m <= "2100-12";
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
+/** Days since 1970. Without reading a date each time: pairing asks it for thousands of lines in one call. */
+export const dayNum = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000;
+export const daysBetween = (a: string, b: string) => dayNum(b) - dayNum(a);
 export const addMonths = (month: string, n: number) => { const t = +month.slice(0, 4) * 12 + (+month.slice(5, 7) - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
 export const monthEnd = (month: string) => addDays(`${addMonths(month, 1)}-01`, -1);
 export function monthsOf(from: string, to: string): string[] {
@@ -167,6 +172,9 @@ export function cleanPayee(raw: string): string {
 export const payeeKey = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}]+/gu, " ").trim().split(" ").slice(0, 3).join(" ");
 
 const GUESS: Array<[RegExp, string]> = [
+  [/\b(uber eats|doordash|grubhub)\b/, "meals"],
+  [/\bstripe\b.*\bfees?\b/, "fees"],
+  [/\b(geico|progressive|(?:auto|car) insurance)\b/, "car"],
   [/\b(adobe|frame ?io|dropbox|google (?:workspace|one|storage|cloud)|gsuite|microsoft|openai|chatgpt|anthropic|claude|notion|slack|zoom|figma|canva|squarespace|webflow|godaddy|namecheap|cloudflare|github|icloud|apple com bill|setapp|1password|todoist|elevenlabs|blackmagic|topaz|maxon|boris|later|calendly|honeybook|quickbooks|intuit)\b/, "software"],
   [/\b(artlist|musicbed|epidemic sound|soundstripe|motion array|envato|storyblocks|shutterstock|getty|splice|filmsupply|pond5)\b/, "music"],
   [/\b(b h photo|bhphoto|adorama|kessler|sweetwater|moment inc|dji|best buy|apple store|small ?rig|aputure|sigma|mpb)\b/, "gear"],
@@ -174,32 +182,39 @@ const GUESS: Array<[RegExp, string]> = [
   [/\b(delta air|american air|southwest|united air|expedia|airbnb|vrbo|marriott|hilton|hyatt|holiday inn|hampton|booking com|hertz|enterprise rent|avis|budget rent|uber|lyft|frontier air|allegiant)\b/, "travel"],
   [/\b(shell|exxon|chevron|conoco|phillips|quiktrip|qt|oncue|loves|valero|bp|circle k|7 eleven|jiffy lube|autozone|oreilly|discount tire|car wash)\b/, "car"],
   [/\b(parking|parkmobile|paybyphone|pikepass|ez ?pass|toll|turnpike)\b/, "parking"],
-  [/\b(starbucks|coffee|cafe|restaurant|grill|pizza|chipotle|chick fil|mcdonald|taco|bbq|sushi|doordash|grubhub|uber eats|diner|bistro|bakery|panera|whataburger|braums)\b/, "meals"],
+  [/\b(starbucks|coffee|cafe|restaurant|grill|pizza|chipotle|chick fil|mcdonald|taco|bbq|sushi|diner|bistro|bakery|panera|whataburger|braums)\b/, "meals"],
   [/\b(facebk|facebook ads|meta ads|google ads|linkedin|instagram|tiktok ads|vistaprint|moo print)\b/, "advertising"],
-  [/\b(state farm|geico|progressive|hiscox|next insur|the hartford|insurance|allstate|thimble)\b/, "insurance"],
-  [/\b(verizon|t mobile|tmobile|cox comm|spectrum|comcast|xfinity|at t|att|psoklahoma|electric|utility|internet)\b/, "utilities"],
+  [/\b(state farm|hiscox|next insur|the hartford|insurance|allstate|thimble)\b/, "insurance"],
+  [/\b(verizon|t mobile|tmobile|cox comm|spectrum|comcast|xfinity|at t|att|psoklahoma|electric|utility|natural gas|internet)\b/, "utilities"],
+  [/\b(gusto|payroll)\b/, "wages"],
   [/\b(staples|office depot|fedex|ups store|usps|stamps com)\b/, "office"],
   [/\b(irs|usataxpymt|eftps|tax commission)\b/, "income_tax"],
   [/\b(interest (?:paid|payment|earned)|cash ?back|cashback|rebate)\b/, "other_income"],
   [/\b(monthly (?:service|maintenance) fee|overdraft|wire fee|atm fee|service charge|foreign transaction)\b/, "bank_fees"],
-  [/\b(online transfer|transfer (?:to|from)|payment thank you|autopay|automatic payment|credit card payment|card payment|epay|zelle to self|stripe)\b/, "transfer"],
+  [/\b(online transfer|transfer (?:to|from)|payment thank you|credit card payment|credit crd|crd autopay|card autopay|epay|zelle to self)\b/, "transfer"],
 ];
 /** A first guess at a category from the bank's words. Only ever a suggestion: it counts once somebody accepts it. */
 export function guessCategory(text: string, cents: number): string | null {
   const s = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  // "Autopay" on money in is a card being paid off, and Stripe's is a payout. On money out either could be any bill.
+  if (cents > 0 && /\b(stripe|autopay|automatic payment|card payment)\b/.test(s)) return "transfer";
   for (const [re, key] of GUESS) if (re.test(s)) {
     if (cents > 0 && (key === "other_income" || key === "transfer")) return key;
     if (cents < 0 && key !== "other_income") return key;
   }
   return null;
 }
-export type Rule = { match: string; category: string; payee?: string };
-/** Whether a rule's words are in a bank's text. Two letters ("qt", "bp") have to be a word of their own. */
+/** way: 1 files only money in, -1 only money out. Without it, both. */
+export type Rule = { match: string; category: string; payee?: string; way?: 1 | -1 };
+/** A rule works the way its category goes: "venmo is Contractors" is about money out, so money in from Venmo waits. */
+export const wayOf = (c: Category | undefined): { way?: 1 | -1 } => (c?.group === "income" ? { way: 1 } : c?.group === "expense" ? { way: -1 } : {});
+/** Whether a rule's words are in a bank's text (lower case, single spaces). Two letters ("qt", "bp") have to be a word of their own. */
 const fits = (s: string, match: string) => (match.length > 2 ? s.includes(match) : match.length === 2 && ` ${s.replace(/[^a-z0-9]+/g, " ")} `.includes(` ${match} `));
+export const hasWords = (text: string, match: string) => fits(text.toLowerCase().replace(/\s+/g, " "), match);
 /** The rule for a line: the longest words that appear in it, so "adobe stock" beats "adobe". */
-export function ruleFor<R extends Rule>(text: string, rules: readonly R[]): R | null {
+export function ruleFor<R extends Rule>(text: string, rules: readonly R[], cents = 0): R | null {
   const s = text.toLowerCase().replace(/\s+/g, " ");
-  return rules.filter((r) => fits(s, r.match)).sort((a, b) => b.match.length - a.match.length)[0] ?? null;
+  return rules.filter((r) => (!r.way || !cents || Math.sign(cents) === r.way) && fits(s, r.match)).sort((a, b) => b.match.length - a.match.length)[0] ?? null;
 }
 /** The words a new rule for this payee looks for: as much of its name as the bank's own text has in it. Null when none is. */
 export function ruleWords(text: string, payee: string): string | null {
@@ -209,44 +224,66 @@ export function ruleWords(text: string, payee: string): string | null {
 }
 
 // ---------- pairing the bank's lines with payments WP already counted ----------
-/** An invoice payment (cents above zero) or a vendor payment (below), as WP knows it. stripe: it went through Stripe. */
-export type Live = { key: string; day: string; cents: number; stripe?: boolean };
+/** An invoice payment (above zero), a refund of one or a vendor payment (below), as WP knows it. cents: what it counts for.
+ *  bankCents: what the bank saw, where that isn't the same (a payment later refunded in part still arrived whole).
+ *  stripe: it went through Stripe. */
+export type Live = { key: string; day: string; cents: number; bankCents?: number; stripe?: boolean };
 export type BankLine = { day: string; cents: number; text: string };
+export const atBank = (l: Live) => l.bankCents ?? l.cents;
 
 const EARLY = 3, LATE = 10; // a payment reaches the bank up to ten days after its day; a day written down late, three before
 /** The most that can go missing between payments and their deposit and still be the fee: 10% and $1. */
 export const maxFee = (gross: number) => Math.round(Math.abs(gross) * 0.1) + 100;
-/** What was kept between the payments and the bank's line, or null when the two can't be the same money. */
+/** What was kept between the payments and the bank's line, or null when the two can't be the same money. A deposit may be
+ *  payments less a refund that Stripe took out of it. */
 export function feeBetween(bank: number, live: readonly number[]): number | null {
   const sum = live.reduce((t, c) => t + c, 0);
-  if (!live.length || !bank || live.some((c) => Math.sign(c) !== Math.sign(bank))) return null;
+  if (!live.length || !bank || Math.sign(sum) !== Math.sign(bank) || (bank < 0 && live.some((c) => c > 0))) return null;
   const fee = sum - bank; // in: 1,000 paid, 971 arrives, 29 kept. out: -500 owed, -515 left the bank, 15 for sending it
-  return fee >= 0 && fee <= maxFee(sum) ? fee : null;
+  return fee >= 0 && fee <= maxFee(bank > 0 ? live.reduce((t, c) => t + Math.max(0, c), 0) : sum) ? fee : null;
 }
-/** Payments that could be this bank line, best first: the same amount near the same day; for a Stripe deposit also the
- *  run of payments whose total less Stripe's fee gives it. `exact` is safe to pair by itself when it's the only one. */
-export function matchesFor(b: BankLine, live: readonly Live[]): Array<{ keys: string[]; feeCents: number; exact: boolean }> {
-  const near = live.filter((l) => Math.sign(l.cents) === Math.sign(b.cents) && l.cents && daysBetween(l.day, b.day) >= -EARLY && daysBetween(l.day, b.day) <= LATE);
-  const found: Array<{ keys: string[]; feeCents: number; exact: boolean; off: number }> = near.filter((l) => l.cents === b.cents).map((l) => ({ keys: [l.key], feeCents: 0, exact: true, off: Math.abs(daysBetween(l.day, b.day)) }));
-  if (b.cents > 0 && /stripe/i.test(b.text)) {
-    // Stripe pays out every payment of a stretch of days together, so the ones behind a deposit follow each other.
-    const s = near.filter((l) => l.stripe).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
-    for (let i = 0; i < s.length; i++) for (let j = i, gross = 0, least = 0, most = 0; j < s.length && j < i + 40; j++) {
-      gross += s[j].cents;
-      least += Math.min(500, Math.floor(s[j].cents * 0.008)); most += Math.ceil(s[j].cents * 0.06) + 60;
-      const fee = gross - b.cents;
-      if (fee > 0 && fee >= least && fee <= most) found.push({ keys: s.slice(i, j + 1).map((l) => l.key), feeCents: fee, exact: false, off: Math.abs(fee / gross - 0.029) * 100 });
+export type Match = { keys: string[]; feeCents: number; exact: boolean };
+/** Finds the payments that could be a bank line, best first: the same amount near the same day; for a Stripe deposit also
+ *  the run of payments whose total less Stripe's fee gives it. Built once for many lines. `not`: payments a person said
+ *  aren't this line. `exact` is the same amount to the cent. */
+export function matcher(live: readonly Live[]): (b: BankLine, not?: ReadonlySet<string>) => Match[] {
+  const all = live.filter((l) => atBank(l)).map((l) => ({ ...l, bank: atBank(l), n: dayNum(l.day) })), byCents = new Map<number, typeof all>();
+  for (const l of all) (byCents.get(l.bank) ?? byCents.set(l.bank, []).get(l.bank)!).push(l);
+  const stripe = all.filter((l) => l.stripe).sort((x, y) => x.n - y.n || y.bank - x.bank);
+  return (b, not) => {
+    const n = dayNum(b.day), near = (l: { key: string; n: number }) => n - l.n >= -EARLY && n - l.n <= LATE && !not?.has(l.key);
+    const found: Array<Match & { off: number }> = (byCents.get(b.cents) ?? []).filter(near).map((l) => ({ keys: [l.key], feeCents: 0, exact: true, off: Math.abs(n - l.n) }));
+    if (b.cents > 0 && /stripe/i.test(b.text)) {
+      // Stripe pays out everything of a stretch of days together, so what's behind a deposit follows each other.
+      const s = stripe.filter(near);
+      for (let i = 0; i < s.length; i++) for (let j = i, gross = 0, least = 0, most = 0; j < s.length && j < i + 40; j++) {
+        gross += s[j].bank;
+        if (s[j].bank > 0) { least += Math.min(500, Math.floor(s[j].bank * 0.008)); most += Math.ceil(s[j].bank * 0.06) + 60; }
+        const fee = gross - b.cents;
+        if (fee > 0 && fee >= least && fee <= most) found.push({ keys: s.slice(i, j + 1).map((l) => l.key), feeCents: fee, exact: false, off: Math.abs(fee / gross - 0.029) * 100 });
+      }
     }
-  }
-  return found.sort((x, y) => Number(y.exact) - Number(x.exact) || x.off - y.off).slice(0, 5).map(({ keys, feeCents, exact }) => ({ keys, feeCents, exact }));
+    return found.sort((x, y) => Number(y.exact) - Number(x.exact) || x.off - y.off).slice(0, 5).map(({ keys, feeCents, exact }) => ({ keys, feeCents, exact }));
+  };
 }
-/** Which bank lines to pair without asking: the amount is exact, only one payment fits it, and no other line fits that payment. */
-export function surePairs<B extends BankLine & { id: string }>(lines: readonly B[], live: readonly Live[]): Map<string, string> {
-  const mine = new Map(lines.map((b) => [b.id, matchesFor({ ...b, text: "" }, live).filter((m) => m.exact)]));
+export const matchesFor = (b: BankLine, live: readonly Live[], not?: ReadonlySet<string>) => matcher(live)(b, not);
+
+const PAYS = /\b(?:zelle|venmo|cash app|paypal|ach|wire|bill ?pay|transfer|check|e?check|direct dep|xfer|payment to)\b/i, SHOP = /\b(?:purchase|pos|check ?card|debit card)\b/i;
+/** Whether a line looks like the payment itself. The amount alone isn't enough: a $300 lens bought the day after a $300
+ *  shooter was paid is another $300. A card never pays a vendor's invoice here by itself, and what a rule or the bank's
+ *  own words put somewhere else is left for a person. */
+export function plainlyPaid(b: BankLine, kind: string, ruled: string | null): boolean {
+  const its = b.cents > 0 ? "client_income" : "contractors", guess = guessCategory(b.text, b.cents);
+  return kind !== "card" && (!ruled || ruled === its) && (!guess || guess === its || guess === "transfer") && (b.cents > 0 || (PAYS.test(b.text) && !SHOP.test(b.text)));
+}
+/** Which bank lines to pair without asking: the amount is exact, only one payment fits it, no other line fits that payment,
+ *  and the line is plainly a payment. */
+export function surePairs<B extends BankLine & { id: string; plain: boolean }>(lines: readonly B[], find: ReturnType<typeof matcher>): Map<string, string> {
+  const mine = new Map(lines.map((b) => [b.id, find({ ...b, text: "" }).filter((m) => m.exact)]));
   const wanted = new Map<string, number>();
   for (const l of mine.values()) for (const m of l) wanted.set(m.keys[0], (wanted.get(m.keys[0]) ?? 0) + 1);
   const sure = new Map<string, string>();
-  for (const [id, l] of mine) if (l.length === 1 && wanted.get(l[0].keys[0]) === 1) sure.set(id, l[0].keys[0]);
+  for (const b of lines) { const l = mine.get(b.id)!; if (b.plain && l.length === 1 && wanted.get(l[0].keys[0]) === 1) sure.set(b.id, l[0].keys[0]); }
   return sure;
 }
 
@@ -320,13 +357,15 @@ export function milesOf(trips: Iterable<Trip>): { rows: Array<{ from: string; ra
 export type CarMethod = "miles" | "actual";
 export type TaxLine = { line: string; name: string; cents: number; spentCents: number; parts: Array<{ key: string; name: string; spentCents: number; cents: number; note?: string }> };
 export type Taxes = { income: TaxLine[]; deductions: TaxLine[]; incomeCents: number; deductionCents: number; netCents: number; taxPaidCents: number; setAsideCents: number; setAsideLeftCents: number };
+/** The year an income tax payment is for, until someone says: one made in January is last year's fourth quarter. */
+export const taxYearOf = (day: string) => +day.slice(0, 4) - (day.slice(5, 7) === "01" ? 1 : 0);
+/** Whether a category's spending is left out of the write-offs because miles are written off instead. */
+export const byMiles = (c: Category, car: CarMethod) => !!c.car && car === "miles";
 /** A year's lines and miles as Schedule C sees them: what's written off, not what was spent (half of meals; miles or the
- *  car's costs, never both). A category's own percent and line are the business's to change. */
-export function taxesOf(lines: Iterable<Line>, trips: Iterable<Trip>, cats: Category[], o: { car: CarMethod; setAsidePct: number }): Taxes {
-  const by = catMap(cats), t = blank();
-  let taxPaid = 0;
-  for (const l of lines) { addLine(t, l, by); if (!l.paired && l.category === "income_tax") taxPaid -= l.cents; }
-  const rows = new Map<string, TaxLine>();
+ *  car's costs, never both). A category's own percent and line are the business's to change. taxPaidCents: what was paid
+ *  toward this year's income tax, whenever it was paid. */
+export function taxesOf(lines: Iterable<Line>, trips: Iterable<Trip>, cats: Category[], o: { year: number; car: CarMethod; setAsidePct: number; taxPaidCents: number }): Taxes {
+  const t = totalsOf(lines, catMap(cats)), rows = new Map<string, TaxLine>();
   const put = (line: string, part: TaxLine["parts"][number]) => {
     const r = rows.get(line) ?? { line, name: lineName(line), cents: 0, spentCents: 0, parts: [] };
     r.parts.push(part); r.cents += part.cents; r.spentCents += part.spentCents; rows.set(line, r);
@@ -334,15 +373,15 @@ export function taxesOf(lines: Iterable<Line>, trips: Iterable<Trip>, cats: Cate
   for (const c of cats) {
     const spent = t.byCategory[c.key];
     if (!spent || !c.line) continue;
-    const off = c.key === "car" && o.car === "miles";
+    const off = byMiles(c, o.car);
     put(c.line, { key: c.key, name: c.name, spentCents: spent, cents: off ? 0 : Math.round((spent * c.pct) / 100), ...(off ? { note: "Covered by your miles" } : c.pct !== 100 ? { note: `${c.pct}% written off` } : {}) });
   }
   const miles = milesOf(trips);
   if (o.car === "miles" && miles.cents) put("9", { key: "miles", name: `Business miles (${(miles.miles10 / 10).toLocaleString("en-US")})`, spentCents: 0, cents: miles.cents });
-  const all = [...rows.values()].sort((a, b) => (LINE_ORDER.get(a.line) ?? 99) - (LINE_ORDER.get(b.line) ?? 99));
+  const all = [...rows.values()].sort((a, b) => (LINE_ORDER.get(a.line) ?? 99) - (LINE_ORDER.get(b.line) ?? 99)).map((r) => ({ ...r, line: lineIn(r.line, o.year) }));
   const isIncome = (l: TaxLine) => l.line === "1" || l.line === "6";
   const income = all.filter(isIncome), deductions = all.filter((l) => !isIncome(l));
   const sum = (l: TaxLine[]) => l.reduce((n, x) => n + x.cents, 0);
   const net = sum(income) - sum(deductions), aside = net > 0 ? Math.round((net * o.setAsidePct) / 100) : 0;
-  return { income, deductions, incomeCents: sum(income), deductionCents: sum(deductions), netCents: net, taxPaidCents: taxPaid, setAsideCents: aside, setAsideLeftCents: Math.max(0, aside - taxPaid) };
+  return { income, deductions, incomeCents: sum(income), deductionCents: sum(deductions), netCents: net, taxPaidCents: o.taxPaidCents, setAsideCents: aside, setAsideLeftCents: Math.max(0, aside - o.taxPaidCents) };
 }

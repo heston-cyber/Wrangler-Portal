@@ -44,11 +44,12 @@ function Year({ year, show }: { year: number; show: Show }) {
   const [pct, setPct] = useState<string | null>(null);
   if (!t) return <Card label="Adding up the year"><SkeletonRows n={7} label="Adding up the year" /></Card>;
   const list = (more: string) => linkProps(`/budget/transactions?from=${year}-01-01&to=${year}-12-31${more}`);
-  const savePct = async () => { const n = Number(pct); if (pct === null || n === t.setAsidePct) { setPct(null); return; } try { await set({ setAsidePct: n }); show("Saved."); } catch (e) { show(errText(e)); } setPct(null); };
-  const setCar = async (car: "miles" | "actual") => { try { await set({ car }); show(car === "miles" ? "Your miles count, and gas and repairs don't." : "Gas and repairs count, and your miles don't."); } catch (e) { show(errText(e)); } };
+  const savePct = async () => { const n = Number(pct); if (!pct?.trim() || n === t.setAsidePct) { setPct(null); return; } try { await set({ setAsidePct: n }); show("Saved."); } catch (e) { show(errText(e)); } setPct(null); };
+  const setCar = async (car: "miles" | "actual") => { try { await set({ car }); show(car === "miles" ? "Your miles count, and car costs don't." : "Car costs count, and your miles don't."); } catch (e) { show(errText(e)); } };
   const drop = async (x: Trip) => { if (await ask({ title: "Remove this drive?", body: `${x.miles10 / 10} miles on ${day(x.day)}: ${x.purpose}.`, yes: "Remove" })) void removeTrip({ id: x._id }).then(() => show("Removed."), (e) => show(errText(e))); };
   const checks = [
     t.unsorted.count > 0 && { key: "u", to: "&show=unsorted", text: `${plural(t.unsorted.count, "transaction")} not sorted yet`, sub: `${[t.unsorted.outCents ? `${exact(t.unsorted.outCents)} out` : "", t.unsorted.inCents ? `${exact(t.unsorted.inCents)} in` : ""].filter(Boolean).join(" and ")}, not in these totals` },
+    t.twice.count > 0 && { key: "t", to: "&show=twice", text: `${plural(t.twice.count, "transaction")} may be counted twice`, sub: `${exact(t.twice.cents)}. Say whether ${t.twice.count === 1 ? "it's" : "they're"} money WP already has` },
     t.noReceipt.count > 0 && { key: "r", to: "&show=receipt", text: `${plural(t.noReceipt.count, "expense")} without a receipt`, sub: t.noReceipt.over75 ? `${t.noReceipt.over75} of them ${t.noReceipt.over75 === 1 ? "is" : "are"} $75 or more, where the IRS wants one` : "None is $75 or more" },
   ].filter((x) => x !== false);
   const trips = all ? t.trips : t.trips.slice(0, 8);

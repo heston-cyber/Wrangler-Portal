@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { accountantZip, type AccountantData } from "../src/lib/budgetCsv";
 import { describe, expect, test } from "vitest";
 import { csvRows, looksFlipped, planImport, importKeys, readBankFile, readCents, readDay, type CsvLayout } from "../convex/lib/bankFile";
-import { CATEGORIES, TAX_LINES, budgetsFor, categoriesOf, catMap, cleanPayee, feeBetween, findRecurring, guessCategory, isDay, matchesFor, mileRate, milesOf, paceOf, ruleFor, ruleWords, surePairs, taxesOf } from "../convex/lib/money";
+import { CATEGORIES, TAX_LINES, budgetsFor, categoriesOf, catMap, cleanPayee, feeBetween, findRecurring, guessCategory, isDay, matcher, matchesFor, mileRate, milesOf, paceOf, plainlyPaid, ruleFor, ruleWords, surePairs, taxesOf, wayOf } from "../convex/lib/money";
 
 const csv = (text: string, name = "a.csv") => { const r = readBankFile(name, text); if (!r.ok || r.format !== "csv") throw new Error(JSON.stringify(r)); return r.layout; };
 const rows = (l: CsvLayout, flip = false) => csvRows(l, flip).rows.map((r) => [r.day, r.cents, r.text]);
@@ -62,9 +62,19 @@ describe("bank files", () => {
 
   test("the bank's words changed for the same day and amount: the same line. Two new ones the same day: both new", () => {
     const have = [{ id: "1", day: "2026-06-10", cents: -550, key: importKeys([{ day: "2026-06-10", cents: -550, text: "JOES" }])[0], hand: false }];
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toEqual({ add: [], dup: [0], fill: [] });
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toEqual({ add: [1], dup: [0], fill: [] });
-    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toEqual({ add: [0], dup: [], fill: [] }); // the next day's coffee
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toEqual({ add: [], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toEqual({ add: [1], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toEqual({ add: [0], dup: [], fill: [], ask: [] }); // the next day's coffee
+  });
+  test("review M2, M3: another kind of file that doesn't cover the day can't say it's the same line; a typed one needs a word in common", () => {
+    const csvLine = { id: "1", day: "2026-06-10", cents: -550, key: "csv:x#1", hand: false }, q = (day: string, fit: string) => ({ day, cents: -550, text: "Joe's", fit });
+    expect(planImport([q("2026-06-11", "1"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [0, 1], dup: [], fill: [], ask: [{ row: 0, id: "1" }] });
+    expect(planImport([q("2026-06-09", "0"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [1], dup: [0], fill: [], ask: [] }); // this file covers the 10th
+    const typed = (day: string, cents: number, text: string) => ({ id: "t", day, cents, text, hand: true });
+    expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Cash tip")])).toMatchObject({ add: [0], fill: [], ask: [{ row: 0, id: "t" }] });
+    expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Shell")])).toMatchObject({ add: [], fill: [{ row: 0, id: "t" }], ask: [] });
+    expect(planImport([{ day: "2026-06-29", cents: -120000, text: "CHECK 1042" }], [typed("2026-06-01", -120000, "Studio rent")])).toMatchObject({ add: [0], ask: [{ row: 0, id: "t" }] });
+    expect(planImport([{ day: "2026-07-09", cents: -120000, text: "CHECK 1042" }], [typed("2026-06-01", -120000, "Studio rent")]).ask).toEqual([]);
   });
 });
 
@@ -76,7 +86,7 @@ describe("sums", () => {
     expect(mine.get("meals")).toMatchObject({ name: "Food", line: "24b", pct: 50 }); expect(mine.get("own_1")).toMatchObject({ pct: 100, custom: true }); expect(mine.has("own_2")).toBe(false);
   });
   test("a loss sets nothing aside; a rate that isn't out yet is marked; a year before the table has none", () => {
-    const t = taxesOf([{ day: "2026-01-01", cents: -100, category: "software" }], [], CATEGORIES, { car: "miles", setAsidePct: 25 });
+    const t = taxesOf([{ day: "2026-01-01", cents: -100, category: "software" }], [], CATEGORIES, { year: 2026, car: "miles", setAsidePct: 25, taxPaidCents: 0 });
     expect([t.netCents, t.setAsideCents, t.setAsideLeftCents]).toEqual([-100, 0, 0]);
     expect(mileRate("2027-02-01")).toEqual({ rate: 760, from: "2027-01-01", final: false }); expect(mileRate("2025-12-31")!.rate).toBe(700); expect(mileRate("2021-05-01")).toBeNull();
     expect(milesOf([{ day: "2021-05-01", miles10: 50 }, { day: "2024-05-01", miles10: 100 }])).toMatchObject({ miles10: 150, noRate10: 50, cents: 670 });
@@ -100,8 +110,44 @@ describe("sums", () => {
     expect(matchesFor({ day: "2026-06-04", cents: 145590, text: "STRIPE TRANSFER" }, live)[0]).toEqual({ keys: ["a", "b"], feeCents: 4410, exact: false });
     expect(matchesFor({ day: "2026-06-04", cents: 145590, text: "DEPOSIT" }, live)).toEqual([]);
     expect(matchesFor({ day: "2026-06-20", cents: 100000, text: "" }, live)).toEqual([]); // too late to be it
-    expect(surePairs([{ id: "1", day: "2026-06-03", cents: 100000, text: "" }, { id: "2", day: "2026-06-03", cents: 50000, text: "" }], live)).toEqual(new Map([["1", "a"]]));
-    expect(surePairs([{ id: "1", day: "2026-06-03", cents: 100000, text: "" }, { id: "2", day: "2026-06-04", cents: 100000, text: "" }], live)).toEqual(new Map());
+    const find = matcher(live), l = (id: string, day: string, cents: number, plain = true) => ({ id, day, cents, text: "", plain });
+    expect(surePairs([l("1", "2026-06-03", 100000), l("2", "2026-06-03", 50000)], find)).toEqual(new Map([["1", "a"]]));
+    expect(surePairs([l("1", "2026-06-03", 100000), l("2", "2026-06-04", 100000)], find)).toEqual(new Map());
+    // One of the two doesn't read as a payment: it still could be, so the other isn't sure either.
+    expect(surePairs([l("1", "2026-06-03", 100000), l("2", "2026-06-04", 100000, false)], find)).toEqual(new Map());
+    expect(surePairs([l("1", "2026-06-03", 100000, false)], find)).toEqual(new Map());
+    // Said not to be this one: not asked again.
+    expect(matchesFor({ day: "2026-06-03", cents: 100000, text: "" }, live, new Set(["a"]))).toEqual([]);
+  });
+  test("review M1: what reads as a payment, and what doesn't", () => {
+    const p = (text: string, cents: number, kind = "checking", ruled: string | null = null) => plainlyPaid({ day: "2026-06-03", cents, text }, kind, ruled);
+    expect([p("ZELLE TO JORDAN", -30000), p("CHECK 1042", -30000), p("ACH DEBIT JORDAN ELLIS", -30000), p("MOBILE DEPOSIT", 50000), p("ZELLE FROM HARBOR", 50000, "checking", "client_income"), p("STRIPE TRANSFER", 50000)]).toEqual([true, true, true, true, true, true]);
+    expect([p("ADORAMA CAMERA", -30000), p("BOBS CAMERAS", -30000), p("CHECK CARD PURCHASE BOBS", -30000), p("ZELLE TO JORDAN", -30000, "card"), p("ZELLE TO JORDAN", -30000, "checking", "rent"), p("INTEREST PAYMENT", 500)]).toEqual([false, false, false, false, false, false]);
+  });
+  test("review M4: a refund is paired against what the bank saw, alone or inside a Stripe deposit", () => {
+    // $1,000 paid Jun 1, $200 of it refunded Jun 3; $500 paid Jun 2. The bank: 970.70 for the first, or one deposit of
+    // 1,000 + 500 - 200 less 29.30 + 14.80 = 1,255.90 for all three.
+    const live = [{ key: "a", day: "2026-06-01", cents: 80000, bankCents: 100000, stripe: true }, { key: "b", day: "2026-06-02", cents: 50000, stripe: true }, { key: "a:back", day: "2026-06-03", cents: 0, bankCents: -20000, stripe: true }];
+    expect(matchesFor({ day: "2026-06-03", cents: 97070, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a"], feeCents: 2930, exact: false });
+    expect(matchesFor({ day: "2026-06-05", cents: 125590, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a", "b", "a:back"], feeCents: 4410, exact: false });
+    expect(matchesFor({ day: "2026-06-05", cents: -20000, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a:back"], feeCents: 0, exact: true });
+    expect([feeBetween(125590, [100000, 50000, -20000]), feeBetween(-20000, [-20000]), feeBetween(-100, [200, -300]), feeBetween(100, [-100])]).toEqual([4410, 0, null, null]);
+  });
+  test("review L6: a year of a busy business is matched in a blink", () => {
+    const d = (i: number) => new Date(Date.UTC(2026, 0, 1 + (i % 365))).toISOString().slice(0, 10), live = Array.from({ length: 1000 }, (_, i) => ({ key: `k${i}`, day: d(i), cents: 100000 + i, stripe: true }));
+    const at = performance.now(), find = matcher(live);
+    for (let i = 0; i < 6000; i++) find({ day: d(i), cents: i % 2 ? 100000 + (i % 1000) : -i, text: i % 20 ? "SHOP" : "STRIPE" });
+    expect(performance.now() - at).toBeLessThan(400);
+  });
+  test("review M5: the tax lines as each year's form numbers them", () => {
+    const t = (year: number) => taxesOf([{ day: `${year}-02-01`, cents: -100, category: "interest" }, { day: `${year}-02-01`, cents: -100, category: "software" }], [], CATEGORIES, { year, car: "miles", setAsidePct: 25, taxPaidCents: 0 }).deductions.map((l) => l.line);
+    expect([t(2026), t(2025), t(2024), t(2022)]).toEqual([["16c", "27b"], ["16b", "27b"], ["16b", "27a"], ["16b", "27a"]]);
+  });
+  test("review M8, M9, M10: income counts whole; a rule works one way; guesses that hide a cost aren't made", () => {
+    expect(catMap(categoriesOf([{ key: "own_1", name: "Rentals", group: "income", line: "6", pct: 50 }])).get("own_1")!.pct).toBe(100);
+    const venmo = [{ match: "venmo", category: "contractors", ...wayOf(catMap(CATEGORIES).get("contractors")) }];
+    expect([!!ruleFor("VENMO PAYMENT", venmo, -80000), !!ruleFor("VENMO CASHOUT", venmo, 80000)]).toEqual([true, false]);
+    expect([["UBER *EATS", -100], ["UBER TRIP", -100], ["OKLAHOMA NATURAL GAS AUTOPAY", -100], ["GUSTO AUTOMATIC PAYMENT", -100], ["STRIPE FEE", -100], ["COX AUTOPAY 12", -100], ["AUTOPAY THANK YOU", 100], ["CHASE CREDIT CRD AUTOPAY", -100], ["GEICO AUTO", -100]].map(([t, c]) => guessCategory(t as string, c as number))).toEqual(["meals", "travel", "utilities", "wages", "fees", null, "transfer", "transfer", "car"]);
   });
   test("recurring: monthly, yearly and weekly bills with their next day; groceries and one-offs aren't", () => {
     const m = (payee: string, days: string[], cents: number | number[]) => days.map((day, i) => ({ day, cents: -(Array.isArray(cents) ? cents[i] : cents), payee, category: "software" }));

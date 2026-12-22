@@ -1,22 +1,23 @@
 // Budget (B2): bringing a bank's file in. The browser reads the file (lib/bankFile.ts) and sends only its lines; each is
 // checked again here. One import is one step: every line of it, or none.
 //
-//   - A line that's already there is skipped (planImport says how it knows). One typed in by hand is filled in.
-//   - A line for exactly the amount of one payment WP already counts, near its day, is paired with it, when nothing else
-//     fits either of them. Everything less certain is only suggested.
-//   - A rule files a line that isn't paired. Anything else waits to be sorted, and counts nowhere until it is.
-//   - An import can be undone, which takes out exactly what it brought in.
+//   - A line that's already there is skipped (planImport says how it knows). One plainly typed in by hand is filled in.
+//   - A line for exactly the amount of one payment WP already counts, near its day, that reads as a payment, is paired with
+//     it when nothing else fits either of them. Everything less certain is only suggested.
+//   - A line that could be counted already, or here already, waits for a person: no rule files it.
+//   - A rule files the rest it fits. Anything else waits to be sorted, and counts nowhere until it is.
+//   - An import can be undone, which takes out exactly what it brought in and gives typed lines back as they were.
 import { v, ConvexError } from "convex/values";
 import { mutation, query } from "./lib/functions";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
 import { audit } from "./lib/audit";
 import { deleteFile } from "./lib/fileOwners";
-import { MAX_CENTS, mustAccount, mustCategory, one, takenIn, PAIR_DAYS } from "./budget";
-import { catsOf, entriesIn, liveLines, type Entry } from "./lib/budgetRead";
+import { MAX_CENTS, filed, mustAccount, mustCategory, one } from "./budget";
+import { PAIR_DAYS, asBank, catsOf, heldBy, liveLines, newestIn, rawIn, type Entry } from "./lib/budgetRead";
 import { MAX_IMPORT, importKeys, planImport, windowOf, type FileRow, type Have } from "./lib/bankFile";
-import { addDays, cleanPayee, isDay, isUnsorted, ruleFor, surePairs } from "./lib/money";
+import { addDays, atBank, cleanPayee, hasWords, isDay, isUnsorted, matcher, plainlyPaid, ruleFor, surePairs, wayOf } from "./lib/money";
 
 const rowV = v.object({ day: v.string(), cents: v.number(), text: v.string(), fit: v.optional(v.string()) });
 
@@ -31,13 +32,9 @@ function checked(rows: Array<{ day: string; cents: number; text: string; fit?: s
     return { day: r.day, cents: r.cents, text: one(r.text, 200) || "No description", ...(fit ? { fit } : {}) };
   });
 }
-/** This account's lines on those days (taken-out ones too: they stay out), and typed ones on no account. */
-async function haves(ctx: MutationCtx | Parameters<typeof entriesIn>[0], accountId: Id<"moneyAccounts">, rows: FileRow[]): Promise<Have[]> {
-  const w = windowOf(rows);
-  const mine = await ctx.db.query("moneyEntries").withIndex("by_account", (q) => q.eq("accountId", accountId).gte("day", w.from).lte("day", w.to)).collect();
-  const loose = (await entriesIn(ctx, w.from, w.to)).filter((e) => !e.accountId && e.source === "hand" && !e.importKey);
-  return [...mine, ...loose].map((e: Entry) => ({ id: e._id, day: e.day, cents: e.cents, hand: e.source === "hand" && !e.gone, ...(e.importKey ? { key: e.importKey } : {}) }));
-}
+/** This account's lines (taken-out ones too: they stay out), and typed ones on no account. */
+const haves = (near: Entry[], accountId: Id<"moneyAccounts">): Have[] => near.filter((e) => e.accountId === accountId || (!e.accountId && e.source === "hand" && !e.importKey))
+  .map((e) => ({ id: e._id, day: e.day, cents: e.cents, text: e.payee, hand: e.source === "hand" && !e.gone, ...(e.importKey ? { key: e.importKey } : {}) }));
 
 /** What an import would do, before it's done. */
 export const preview = query({
@@ -46,8 +43,8 @@ export const preview = query({
     await requireAll(ctx, "budget");
     const id = ctx.db.normalizeId("moneyAccounts", a.accountId);
     if (!id || !(await ctx.db.get(id))) return null;
-    const rows = checked(a.rows), plan = planImport(rows, await haves(ctx, id, rows));
-    return { add: plan.add.length, fill: plan.fill.length, skip: plan.dup.length };
+    const rows = checked(a.rows), w = windowOf(rows), plan = planImport(rows, haves(await rawIn(ctx, w.from, w.to), id));
+    return { add: plan.add.length, fill: plan.fill.length, skip: plan.dup.length, ask: plan.ask.length };
   },
 });
 
@@ -56,28 +53,29 @@ export const bringIn = mutation({
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "budget");
     const account = await mustAccount(ctx, a.accountId), rows = checked(a.rows), keys = importKeys(rows);
-    const plan = planImport(rows, await haves(ctx, account._id, rows));
+    const w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS)), plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to), account._id));
     const days = rows.map((r) => r.day).sort(), now = Date.now(), by = me.name?.trim() || me.email;
     if (!plan.add.length && !plan.fill.length) return { added: 0, filled: 0, skipped: plan.dup.length, sorted: 0, paired: 0, importId: null };
     const importId = await ctx.db.insert("moneyImports", { accountId: account._id, fileName: one(a.fileName, 120) || "Bank file", from: days[0], to: days[days.length - 1], added: plan.add.length, filled: plan.fill.length, skipped: plan.dup.length, createdBy: by, createdAt: now });
-    const { map } = await catsOf(ctx), rules = (await ctx.db.query("moneyRules").collect()).filter((r) => map.has(r.category));
+    const { map } = await catsOf(ctx), rules = (await ctx.db.query("moneyRules").collect()).filter((r) => map.has(r.category)).map((r) => ({ ...r, ...wayOf(map.get(r.category)) }));
 
-    // Payments near these days that no line is paired with yet (a pair is never more than PAIR_DAYS apart). A sure match
-    // goes before a rule: a rule that files "Zelle" under income would count an invoice's payment a second time.
-    const w = windowOf(rows), taken = await takenIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS));
-    const free = (await liveLines(ctx, a.tz)).filter((l) => l.cents && l.day >= addDays(w.from, -10) && l.day <= w.to && !taken.has(l.key));
-    const pairs = surePairs(plan.add.map((i) => ({ id: String(i), ...rows[i] })), free);
+    // Payments near these days that no line is paired with yet (a pair is never more than PAIR_DAYS apart). They go before the
+    // rules: a rule that files "Zelle" under income would count an invoice's payment a second time.
+    const taken = heldBy(near), find = matcher((await liveLines(ctx, a.tz)).filter((l) => atBank(l) && l.day >= addDays(days[0], -15) && l.day <= addDays(days[days.length - 1], 15) && !taken.has(l.key)));
+    const twins = new Map(plan.ask.map((x) => [x.row, x.id as Id<"moneyEntries">])), ruled = new Map(plan.add.map((i) => [i, ruleFor(rows[i].text, rules, rows[i].cents)]));
+    const pairs = surePairs(plan.add.map((i) => ({ id: String(i), ...rows[i], plain: !twins.has(i) && plainlyPaid(rows[i], account.kind, ruled.get(i)?.category ?? null) })), find);
 
     let sorted = 0;
     for (const i of plan.add) {
-      const r = rows[i], key = pairs.get(String(i)), u = key ? null : ruleFor(r.text, rules);
+      const r = rows[i], key = pairs.get(String(i)), twin = twins.get(i), u = key || twin || find(r).length ? null : ruled.get(i);
       if (u) sorted++;
       await ctx.db.insert("moneyEntries", {
         accountId: account._id, day: r.day, cents: r.cents, payee: u?.payee ?? cleanPayee(r.text), bankText: r.text, source: "file", importId, importKey: keys[i], createdBy: by, createdAt: now - i, updatedAt: now,
-        ...(u ? { category: u.category } : key ? { pair: { keys: [key], feeCents: 0 } } : {}),
+        ...(twin ? { twin } : {}), ...(u ? filed(u.category, r.day) : key ? { pair: { keys: [key], feeCents: 0 } } : {}),
       });
     }
-    for (const f of plan.fill) await ctx.db.patch(f.id as Id<"moneyEntries">, { accountId: account._id, bankText: rows[f.row].text, importId, importKey: keys[f.row], updatedAt: now });
+    const loose = new Set(near.filter((e) => !e.accountId).map((e) => e._id as string));
+    for (const f of plan.fill) await ctx.db.patch(f.id as Id<"moneyEntries">, { accountId: account._id, ...(loose.has(f.id) ? { wasLoose: true } : {}), twin: undefined, bankText: rows[f.row].text, importId, importKey: keys[f.row], updatedAt: now });
     await audit(ctx, { kind: "settings", text: `brought in ${plan.add.length + plan.fill.length} transactions for ${account.name}`, where: "Budget", link: "/budget/transactions" });
     return { added: plan.add.length, filled: plan.fill.length, skipped: plan.dup.length, sorted, paired: pairs.size, importId };
   },
@@ -101,7 +99,7 @@ export const undo = mutation({
     if (!m || !id) return 0;
     let n = 0;
     for (const e of await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", id)).collect()) {
-      if (e.source === "hand" && !e.gone) await ctx.db.patch(e._id, { importId: undefined, importKey: undefined, bankText: undefined, updatedAt: Date.now() });
+      if (e.source === "hand" && !e.gone) await ctx.db.patch(e._id, { ...(e.wasLoose ? { accountId: undefined, wasLoose: undefined } : {}), importId: undefined, importKey: undefined, bankText: undefined, updatedAt: Date.now() });
       else { for (const f of e.files ?? []) await deleteFile(ctx, f.storageId, e.businessId ?? null); await ctx.db.delete(e._id); n++; }
     }
     await ctx.db.delete(id);
@@ -120,9 +118,10 @@ export const rules = query({
   },
 });
 const words = (s: string) => one(s, 80).toLowerCase();
-/** "Always file Adobe under Software". Also files the unsorted lines it fits that are already here (the last two years). */
+/** "Always file Adobe under Software". Also files the unsorted lines it fits that are already here (the last two years, or the
+ *  newest ones when that's more than one step can read), but for any that could be counted or here already. */
 export const saveRule = mutation({
-  args: { id: v.optional(v.string()), match: v.string(), category: v.string(), payee: v.optional(v.union(v.string(), v.null())) },
+  args: { id: v.optional(v.string()), match: v.string(), category: v.string(), payee: v.optional(v.union(v.string(), v.null())), tz: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
     const match = words(a.match);
@@ -135,13 +134,16 @@ export const saveRule = mutation({
     if (!id && !same && all.length >= 300) throw new ConvexError("That's the most rules a business can have.");
     const p = { match, category: c.key, payee: one(a.payee, 80) || undefined }, at = id ?? same?._id ?? null;
     if (at) await ctx.db.patch(at, p); else await ctx.db.insert("moneyRules", { ...p, createdAt: Date.now() });
-    const now = await ctx.db.query("moneyRules").collect(), today = new Date().toISOString().slice(0, 10);
+    const now = (await ctx.db.query("moneyRules").collect()).map((r) => ({ ...r, ...wayOf(map.get(r.category)) })), today = new Date().toISOString().slice(0, 10);
+    const recent = await newestIn(ctx, `${+today.slice(0, 4) - 2}${today.slice(4, 8)}01`, "2100-12-31");
+    const fit = recent.filter((e) => !e.pair && !e.twin && isUnsorted({ day: e.day, cents: e.cents, category: e.category ?? null }, map) && hasWords(e.bankText ?? e.payee, match) && ruleFor(e.bankText ?? e.payee, now, e.cents)?.match === match);
+    if (!fit.length) return 0;
+    const taken = heldBy(recent), find = matcher((await liveLines(ctx, a.tz)).filter((l) => atBank(l) && !taken.has(l.key)));
     let n = 0;
-    for (const e of await entriesIn(ctx, `${+today.slice(0, 4) - 2}${today.slice(4, 8)}01`, "2100-12-31")) {
-      if (e.pair || !isUnsorted({ day: e.day, cents: e.cents, category: e.category ?? null }, map)) continue;
-      const r = ruleFor(e.bankText ?? e.payee, now);
-      if (r?.match !== match || n >= 1000) continue;
-      await ctx.db.patch(e._id, { category: c.key, ...(p.payee ? { payee: p.payee } : {}), updatedAt: Date.now() } as Partial<Doc<"moneyEntries">>);
+    for (const e of fit) {
+      if (n >= 1000) break;
+      if (find(asBank(e), new Set(e.apart)).length) continue;
+      await ctx.db.patch(e._id, { ...filed(c.key, e.day), ...(p.payee ? { payee: p.payee } : {}), updatedAt: Date.now() });
       n++;
     }
     return n;

@@ -10,7 +10,7 @@ import { recalling } from "./together";
 import { dayOf } from "./days";
 import { label } from "./bookingRows";
 import { outsidePayment } from "../invoices";
-import { addDays, catMap, categoriesOf, isDay, type Category, type Line, type Live } from "./money";
+import { addDays, atBank, catMap, categoriesOf, isDay, isUnsorted, matcher, type Category, type Line, type Live } from "./money";
 
 export type Ctx = QueryCtx | MutationCtx;
 export type Entry = Doc<"moneyEntries">;
@@ -26,7 +26,7 @@ export function rangeOk(from: string, to: string) {
 export const has = async (ctx: Ctx, perm: Parameters<typeof requireAll>[1]) => { try { await requireAll(ctx, perm); return true; } catch { return false; } };
 
 /** What a line of WP's own is: the key a bank line is paired with, and where it opens. */
-export type LiveLine = Live & { kind: "invoice" | "past" | "vendor"; title: string; ref: string; clientId?: Id<"clients">; vendorId?: Id<"vendors">; projectId?: Id<"projects">; method?: string; company?: string | null };
+export type LiveLine = Live & { kind: "invoice" | "past" | "vendor"; title: string; ref: string; clientId?: Id<"clients">; vendorId?: Id<"vendors">; projectId?: Id<"projects">; method?: string; company?: string | null; refund?: boolean };
 
 /** Each payment on an invoice, on the day it was paid, less what was refunded from it (as Reports counts it). */
 export function invoiceLines(i: Doc<"invoices">, tz: string): LiveLine[] {
@@ -34,10 +34,15 @@ export function invoiceLines(i: Doc<"invoices">, tz: string): LiveLine[] {
   const base = { kind: "invoice" as const, title: i.number ?? i.stripe?.number ?? i.title, ref: i._id as string, clientId: i.clientId, projectId: i.projectId, company: i.billTo.company ?? i.billTo.name ?? null };
   const outside = outsidePayment(i);
   const paid = (i.payments ?? []).filter((p) => p.status === "paid");
-  const rows = [...paid.map((p) => ({ id: p.id, at: p.at, cents: p.cents - (p.refundedCents ?? 0), stripe: true, method: p.method as string | undefined })), ...(outside ? [{ id: outside.id, at: outside.at, cents: outside.cents, stripe: false, method: outside.method as string | undefined }] : [])];
-  if (!rows.length && i.amountPaidCents > 0) rows.push({ id: "paid", at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents - (i.refundedCents ?? 0), stripe: true, method: undefined });
-  // One refunded in full stays, at zero: its bank line is still that payment. It adds nothing and no page lists it.
-  return rows.map((r) => ({ ...base, key: `inv:${i._id}:${r.id}`, day: dayIn(r.at, tz), cents: r.cents, stripe: r.stripe, ...(r.method ? { method: r.method } : {}) }));
+  const rows = [...paid.map((p) => ({ id: p.id, at: p.at, cents: p.cents, back: p.refundedCents ?? 0, stripe: true, method: p.method as string | undefined })), ...(outside ? [{ id: outside.id, at: outside.at, cents: outside.cents, back: 0, stripe: false, method: outside.method as string | undefined }] : [])];
+  if (!rows.length && i.amountPaidCents > 0) rows.push({ id: "paid", at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents, back: i.refundedCents ?? 0, stripe: true, method: undefined });
+  // The bank sees a refunded payment arrive whole and the refund leave later. The payment counts for what's left of it, so
+  // the refund is a line too, worth nothing, for the bank's copy of it to be paired with. No page lists a line worth nothing.
+  const sent = Math.max(0, ...i.history.filter((h) => h.kind === "refunded").map((h) => h.at));
+  return rows.flatMap((r): LiveLine[] => {
+    const line = { ...base, key: `inv:${i._id}:${r.id}`, day: dayIn(r.at, tz), stripe: r.stripe, ...(r.method ? { method: r.method } : {}) };
+    return r.back ? [{ ...line, cents: r.cents - r.back, bankCents: r.cents }, { ...line, key: `${line.key}:back`, day: dayIn(Math.max(r.at, sent), tz), cents: 0, bankCents: -r.back, refund: true }] : [{ ...line, cents: r.cents }];
+  });
 }
 export const pastLines = (r: Doc<"pastInvoices">): LiveLine[] => (r.paidOn && r.paidCents > 0 ? [{ kind: "past", key: `past:${r._id}`, day: r.paidOn, cents: r.paidCents, title: r.number ?? r.title, ref: r.clientId, clientId: r.clientId, projectId: r.projectId }] : []);
 export function vendorLines(x: Doc<"vendorInvoices">, tz: string): LiveLine[] {
@@ -65,13 +70,26 @@ export async function liveByKey(ctx: Ctx, key: string, tz: string): Promise<Live
   return (await rows()).find((l) => l.key === key) ?? null;
 }
 
-/** This business's lines on these days, oldest first. Ones taken out (`gone`) never come back from here. */
-export async function entriesIn(ctx: Ctx, from: string, to: string): Promise<Entry[]> {
+/** This business's lines on these days, oldest first, with the ones taken out (`gone`). */
+export async function rawIn(ctx: Ctx, from: string, to: string): Promise<Entry[]> {
   const biz = businessInScope(ctx);
   if (!biz) return [];
   const rows = await ctx.db.query("moneyEntries").withIndex("by_business_day", (q) => q.eq("businessId", biz).gte("day", from).lte("day", to)).take(MAX_LINES + 1);
   if (rows.length > MAX_LINES) throw new ConvexError(TOO_MANY);
-  return rows.filter((e) => !e.gone);
+  return rows;
+}
+/** The same, without the ones taken out. */
+export const entriesIn = async (ctx: Ctx, from: string, to: string) => (await rawIn(ctx, from, to)).filter((e) => !e.gone);
+/** The newest lines on these days, up to what one step can read: for work that has no range to shorten. */
+export async function newestIn(ctx: Ctx, from: string, to: string): Promise<Entry[]> {
+  const biz = businessInScope(ctx);
+  return biz ? (await ctx.db.query("moneyEntries").withIndex("by_business_day", (q) => q.eq("businessId", biz).gte("day", from).lte("day", to)).order("desc").take(MAX_LINES)).filter((e) => !e.gone) : [];
+}
+/** What was paid toward a year's income tax, whenever it was paid: the last quarter's is due the January after. */
+export async function taxPaidFor(ctx: Ctx, year: number): Promise<number> {
+  const biz = businessInScope(ctx);
+  const rows = biz ? await ctx.db.query("moneyEntries").withIndex("by_business_tax", (q) => q.eq("businessId", biz).eq("taxYear", year)).take(500) : [];
+  return rows.reduce((t, e) => t - (e.gone || e.pair || e.category !== "income_tax" ? 0 : e.cents), 0);
 }
 export async function catsOf(ctx: Ctx): Promise<{ list: Category[]; map: Map<string, Category> }> {
   const list = categoriesOf(await ctx.db.query("moneyCategories").collect());
@@ -105,6 +123,26 @@ export async function moneyIn(ctx: Ctx, from: string, to: string, tz: string): P
   return { rows, live, keys, entries };
 }
 
+export const asBank = (e: Entry) => ({ day: e.day, cents: e.cents, text: `${e.bankText ?? ""} ${e.payee}` });
+/** A line and the payment it's paired with are never further apart than this, so what holds a payment is near it. */
+export const PAIR_DAYS = 60;
+export const heldBy = (entries: readonly Entry[], not?: Entry["_id"]) => new Set(entries.flatMap((x) => (x._id === not || x.gone ? [] : x.pair?.keys ?? [])));
+
+/** Which lines may be money that's counted somewhere else: "paid", a payment WP already has that no line is paired with;
+ *  "twin", another line (a typed one and the bank's). Asked of lines already sorted too, because a payment is often marked
+ *  paid after its bank line was filed. Not of what never counts (transfers, personal). */
+export async function twiceIn(ctx: Ctx, m: { live: LiveLine[]; keys: ReadonlySet<string> }, entries: readonly Entry[], cats: ReadonlyMap<string, Category>, near: { entries: readonly Entry[]; from: string }, from: string, to: string): Promise<Map<string, "paid" | "twin">> {
+  const flags = new Map<string, "paid" | "twin">(), asked = entries.filter((e) => e.day >= from && e.day <= to && !stands(e, m.keys) && (isUnsorted(lineOf(e, m.keys), cats) || cats.get(e.category ?? "")?.group !== "neutral"));
+  const could = m.live.filter((l) => atBank(l) && l.day >= addDays(from, -15) && l.day <= addDays(to, 15));
+  if (could.length && asked.length) {
+    // What holds a payment may be outside the days already read.
+    const held = heldBy([...near.entries, ...(addDays(from, -PAIR_DAYS - 15) < near.from ? await entriesIn(ctx, addDays(from, -PAIR_DAYS - 15), addDays(near.from, -1)) : []), ...await entriesIn(ctx, addDays(to, 1), addDays(to, PAIR_DAYS + 15))]);
+    const find = matcher(could.filter((l) => !held.has(l.key)));
+    for (const e of asked) if (find(asBank(e), e.apart ? new Set(e.apart) : undefined).length) flags.set(e._id, "paid");
+  }
+  for (const e of asked) if (e.twin && !flags.has(e._id)) { const t = await ctx.db.get(e.twin); if (t && !t.gone) flags.set(e._id, "twin"); }
+  return flags;
+}
 /** Names for WP's own lines and for projects, for someone who may see them: a client's name needs Payments or Reports, a
  *  vendor's needs Vendor payments, a project's needs Projects. */
 export async function namer(ctx: Ctx, many: number) {
@@ -117,9 +155,9 @@ export async function namer(ctx: Ctx, many: number) {
         if (!can.vendor) return { payee: "Vendor payment", detail: null, to: null };
         return { payee: (l.vendorId && (await db.get(l.vendorId))?.name) || "A vendor", detail: `Vendor invoice ${l.title}`, to: `/vendors/${l.vendorId}` };
       }
-      if (!can.pay) return { payee: "Invoice payment", detail: null, to: null };
+      if (!can.pay) return { payee: l.refund ? "Invoice refund" : "Invoice payment", detail: null, to: null };
       const name = (l.clientId && (await db.get(l.clientId))?.name) || l.company || "A client";
-      return l.kind === "past" ? { payee: name, detail: `${l.title} · recorded from outside WP`, to: `/clients/${l.ref}` } : { payee: name, detail: `${l.title}${l.method ? ` · ${l.method}` : ""}`, to: `/payments/invoices/${l.ref}` };
+      return l.kind === "past" ? { payee: name, detail: `${l.title} · recorded from outside WP`, to: `/clients/${l.ref}` } : { payee: name, detail: `${l.title}${l.refund ? " · refunded" : l.method ? ` · ${l.method}` : ""}`, to: `/payments/invoices/${l.ref}` };
     },
     async project(id: Id<"projects"> | undefined) { const p = id && can.projects ? await db.get(id) : null; return p ? { _id: p._id, name: label(p) } : null; },
   };

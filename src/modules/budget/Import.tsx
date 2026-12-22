@@ -54,7 +54,7 @@ const NEW = "new";
 function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup: Setup; onClose: () => void; again: () => void; accountId?: string }) {
   const [at, setAt] = useState(0), [done, setDone] = useState<Done[]>([]), [layout, setLayout] = useState(file.layout ?? null), found = file.accounts?.[at] ?? null;
   const open = setup.accounts.filter((a) => !a.closed), sameEnd = found?.last4 ? open.find((a) => a.last4 === found.last4) : undefined;
-  const [pick, setPick] = useState(accountId ?? sameEnd?._id ?? (open.length === 1 && !found?.last4 ? open[0]._id : open.length ? "" : NEW));
+  const [pick, setPick] = useState(accountId ?? sameEnd?._id ?? (open.length ? "" : NEW));
   const [name, setName] = useState(""), [kind, setKind] = useState<Kind>(found?.kind ?? "checking"), theKind = pick === NEW ? kind : open.find((a) => a._id === pick)?.kind ?? "checking";
   const [flipped, setFlipped] = useState<boolean | null>(null), flip = flipped ?? (layout ? looksFlipped(layout, theKind) : false);
   const read = useMemo(() => found ?? (layout ? csvRows(layout, flip) : null), [found, layout, flip]);
@@ -116,7 +116,7 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
       </div>
       {tooMany && <p className="error" role="alert">WP brings in up to {MAX_IMPORT.toLocaleString("en-US")} at a time. Pick a shorter range above, then bring in the rest.</p>}
       {read && read.bad.length > 0 && <p className="wp-small bgt-warn"><Icon name="alert" size={14} /> {plural(read.bad.length, "line")} couldn't be read and will be left out: {read.bad.slice(0, 5).map((b) => `line ${b.line} has ${b.why}`).join(", ")}{read.bad.length > 5 ? ` and ${read.bad.length - 5} more` : ""}.</p>}
-      {plan && <p className="wp-small" role="status">{plan.add ? `${plural(plan.add, "is", "are")} new` : "None are new"}{plan.fill ? `, ${plan.fill} match${plan.fill === 1 ? "es" : ""} one you typed in` : ""}{plan.skip ? `, ${plan.skip} already here and skipped` : ""}.</p>}
+      {plan && <p className="wp-small" role="status">{plan.add ? `${plural(plan.add, "is", "are")} new` : "None are new"}{plan.fill ? `, ${plan.fill} match${plan.fill === 1 ? "es" : ""} one you typed in` : ""}{plan.ask ? `, ${plan.ask} may be here already, so WP asks you` : ""}{plan.skip ? `, ${plan.skip} already here and skipped` : ""}.</p>}
       {plan === undefined && pick && pick !== NEW && rows.length > 0 && !tooMany && <SkeletonRows n={1} label="Checking what's new" />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dfoot">

@@ -59,6 +59,7 @@ function OverviewBody({ range, importFile }: { range: Range; importFile: () => v
         <Stat label="What's left" n={usd(o.leftCents)} sub={o.leftCents < 0 ? "More went out than came in" : "Before taxes"} />
         <Stat label="To sort" n={n} sub={n ? "Not counted until you do" : "Everything is sorted"} {...(n ? { to: listAt(range, "&show=unsorted"), link: "Sort them" } : {})} />
       </div>
+      {o.twice.count > 0 && <a className="nl-bar" {...linkProps(listAt(range, "&show=twice"))}><Icon name="alert" size={16} /><span>{plural(o.twice.count, "transaction")} may be counted twice, {exact(o.twice.cents)} in all. Have a look.</span><span className="sp" /><Icon name="chevron-right" size={14} /></a>}
       <div className="rp-grid">
         <div className="rp-main">
           <Card label="Money in and out by month" head={<SectionHead label="In and out by month" action={<ViewAs table={table} set={setTable} />} />}>

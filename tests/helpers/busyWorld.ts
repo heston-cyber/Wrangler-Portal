@@ -115,7 +115,7 @@ const state = (table: string, i: number): object => {
     case "notes": return { authorKind: i % 2 ? "client" : "owner", status: i % 3 ? "open" : "done", createdAt: i * 1000 };
     case "deals": return { stage: ["lead", "quoted", "contract_sent", "signed", "in_production", "delivered", "paid"][i % 7] };
     case "vendorInvoices": return i % 2 ? { status: "paid", paidAt: paid, paidOn: day } : {};
-    // Budget (D241, TB.8): a year of a business's bank, a third of it on projects and a tenth not sorted yet.
+    // Budget (D241, TB.8): 2,000 lines from January to March (the days the matrix asks Budget for), a third of it on projects and a tenth not sorted yet.
     case "moneyEntries": return { day, cents: i % 9 ? -1000 - i : 5000 + i, payee: `Payee ${i % 80}`, bankText: `CARD PURCHASE PAYEE ${i % 80} STORE ${i}`, category: i % 10 ? ["software", "meals", "travel", "gear", "other_income"][i % 5] : undefined, ...(i % 3 ? { projectId: undefined, tagged: undefined } : { tagged: "yes" }), pair: undefined, gone: undefined, files: undefined };
     case "moneyTrips": return { day };
     default: return {};

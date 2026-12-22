@@ -12,8 +12,8 @@ import { CatSelect, Frame, PickRange, RangeBar, RangeBoundary, TZ, amountClass, 
 import { EntryDialog } from "./Entry";
 import { ImportDialog } from "./Import";
 
-type ShowKey = "all" | "unsorted" | "in" | "out" | "receipt";
-const SHOWS: Array<{ key: ShowKey; label: string }> = [{ key: "all", label: "Everything" }, { key: "unsorted", label: "To sort" }, { key: "in", label: "Money in" }, { key: "out", label: "Money out" }, { key: "receipt", label: "No receipt" }];
+type ShowKey = "all" | "unsorted" | "twice" | "in" | "out" | "receipt";
+const SHOWS: Array<{ key: ShowKey; label: string }> = [{ key: "all", label: "Everything" }, { key: "unsorted", label: "To sort" }, { key: "twice", label: "Maybe counted twice" }, { key: "in", label: "Money in" }, { key: "out", label: "Money out" }, { key: "receipt", label: "No receipt" }];
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.budget.transactions>>>;
 type Row = Data["rows"][number];
 type Filters = { show: ShowKey; accountId: string; category: string; text: string };
@@ -60,8 +60,10 @@ function List({ range, f, setup, show, open, clear, importFile }: { range: Range
       setOffer(category && x.words && !rules?.some((u) => x.words!.includes(u.match)) ? { words: x.words, payee: x.payee, category, name: nameOf(category) } : null);
     } catch (e) { show(errText(e)); }
   };
-  // Only lines with a suggestion and no payment they may already be: that question is for a person.
-  const ready = t.rows.filter((x) => x.id && x.unsorted && x.guess && !x.match);
+  // Not a line that may be counted or here already, and not money out that WP takes for a transfer: a wrong guess there
+  // hides a cost. Those are for a person, one at a time.
+  const neutral = (k: string) => setup.categories.find((c) => c.key === k)?.group === "neutral";
+  const ready = t.rows.filter((x) => x.id && x.unsorted && x.guess && !x.twice && !(x.cents < 0 && neutral(x.guess)));
   const acceptAll = async () => {
     setBusy(true);
     try { const n = await sort({ items: ready.slice(0, 500).map((x) => ({ id: x.id!, category: x.guess })) }); show(`Sorted ${plural(n, "transaction")}.`); } catch (e) { show(errText(e)); }
@@ -70,12 +72,13 @@ function List({ range, f, setup, show, open, clear, importFile }: { range: Range
   const always = async () => {
     if (!offer) return;
     setBusy(true);
-    try { const n = await makeRule({ match: offer.words, category: offer.category }); show(n ? `Done. ${plural(n, "more transaction")} sorted too.` : "Done. New ones sort themselves from now on."); setOffer(null); } catch (e) { show(errText(e)); }
+    try { const n = await makeRule({ match: offer.words, category: offer.category, tz: TZ }); show(n ? `Done. ${plural(n, "more transaction")} sorted too.` : "Done. New ones sort themselves from now on."); setOffer(null); } catch (e) { show(errText(e)); }
     setBusy(false);
   };
   const filtered = f.show !== "all" || !!f.accountId || !!f.category || !!f.text.trim();
   if (!t.total) return f.show === "unsorted" && !f.accountId && !f.category && !f.text.trim()
     ? <EmptyState title="Everything is sorted." body="New transactions wait here until you say what they were for." actions={<Button onClick={clear}>See them all</Button>} />
+    : f.show === "twice" && !f.accountId && !f.category && !f.text.trim() ? <EmptyState title="Nothing looks counted twice." body="WP checks the bank's lines against your invoices, vendor payments and what you've typed in." actions={<Button onClick={clear}>See them all</Button>} />
     : filtered ? <EmptyState icon="search" title="Nothing matches." body="Try another range, or clear the filters." actions={<Button onClick={clear}>Clear the filters</Button>} />
     : <EmptyState icon="wallet" title="No transactions in this range." body="Bring in a file from your bank, or add one yourself. Paid invoices and vendor payments show up on their own." actions={<Button variant="primary" onClick={importFile}>Bring in a bank file</Button>} />;
   return (
@@ -106,7 +109,7 @@ function Line({ x, setup, file, open }: { x: Row; setup: Setup; file: (x: Row, c
       <span className="c">
         {!x.id ? <span className="secondary">{cat?.name}</span>
           : x.paired ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="neutral">Already counted</StatusChip>{x.feeCents > 0 && <span className="wp-small secondary">{exact(x.feeCents)} fee</span>}</button>
-          : x.match || x.broken ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="warning">{x.broken ? "Payment is gone" : "Counted already?"}</StatusChip></button>
+          : x.twice || x.broken || x.inLedger ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="warning">{x.twice === "paid" ? "Counted already?" : x.twice ? "Here twice?" : x.broken ? "Payment is gone" : "In the Ledger too?"}</StatusChip>{cat && <span className="wp-small secondary">{cat.name}</span>}</button>
           : <><CatSelect label={`Category for ${x.payee}`} cats={setup.categories} cents={x.cents} value={x.unsorted ? null : x.category} onChange={(k) => void file(x, k)} />
             {x.guess && <button type="button" className="nl-pill bgt-guess" onClick={() => void file(x, x.guess)}>{setup.categories.find((c) => c.key === x.guess)?.name}?</button>}</>}
       </span>
