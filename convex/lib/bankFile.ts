@@ -1,10 +1,13 @@
 // Budget (B2): reading a file downloaded from a bank. Runs in the browser, so the file itself never leaves it: only the
 // lines picked to bring in are sent, and the server checks each of those again (convex/budgetImport.ts).
 // Kept from an account: its kind and last four digits. Never the full number.
-import { addDays, cleanPayee, daysBetween, isDay } from "./money";
+import { NEAR_DAYS, addDays, cleanPayee, daysBetween, isDay } from "./money";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-export const MAX_IMPORT = 1500; // lines in one go: one step on the server, all of them or none
+export const MAX_IMPORT = 1500; // lines in one go
+/** Convex stops a step after one second, and writing a line takes about 5 ms of it (measured Dec 22: 200 lines, 1.0 s). So
+ *  lines are written this many at a time, and a file is looked at a stretch of days at a time. */
+export const WRITES = 40, STRETCH = 300;
 export type FileRow = { day: string; cents: number; text: string; fit?: string; key?: string }; // key: the bank connection's own (lib/plaid.ts)
 export type FileAccount = { kind: "checking" | "savings" | "card" | "other"; last4: string | null; rows: FileRow[]; bad: Array<{ line: number; why: string }> };
 export type CsvLayout = { header: string[] | null; rows: string[][]; firstLine: number; date: number; amount: number; debit: number; credit: number; text: number[]; type: number; status: number; dayFirst: boolean };
@@ -236,6 +239,25 @@ export function planImport(rows: readonly FileRow[], have: readonly Have[], sinc
   plan.add = left;
   plan.dup.sort((a, b) => a - b); plan.fill.sort((a, b) => a.row - b.row); plan.ask.sort((a, b) => a.row - b.row);
   return plan;
+}
+/** What's wrong with a line, if one is. The page looks at the whole file first, so one bad line keeps all of it out. */
+export function notRight(rows: ReadonlyArray<{ day: string; cents: number }>, most = 1_000_000_000): string | null {
+  const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  if (rows.some((r) => !isDay(r.day) || r.day > soon)) return "One of the dates in that file isn't right, so nothing was brought in.";
+  return rows.some((r) => !Number.isInteger(r.cents) || !r.cents || Math.abs(r.cents) > most) ? "One of the amounts in that file isn't right, so nothing was brought in." : null;
+}
+/** A file in stretches of days, in day order. A day is never cut in two: same-day lines are told apart by counting them.
+ *  others: lines outside a stretch for an amount in it, close enough that one payment could be either. */
+export function stretches(rows: readonly FileRow[], size = STRETCH): Array<{ rows: FileRow[]; others: Array<{ day: string; cents: number }> }> {
+  const all = [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), out: FileRow[][] = [];
+  for (const r of all) { const l = out[out.length - 1]; if (!l || (l.length >= size && l[l.length - 1].day !== r.day)) out.push([r]); else l.push(r); }
+  return out.map((s) => ({ rows: s, others: rivalsOf(s, all) }));
+}
+/** The lines of `all` outside `some` that a payment for one of `some` could be too. */
+export function rivalsOf(some: ReadonlyArray<{ day: string; cents: number }>, all: ReadonlyArray<{ day: string; cents: number }>): Array<{ day: string; cents: number }> {
+  if (!some.length || some.length === all.length) return [];
+  const mine = new Set(some), cents = new Set(some.map((r) => r.cents)), days = some.map((r) => r.day).sort(), from = addDays(days[0], -2 * NEAR_DAYS), to = addDays(days[days.length - 1], 2 * NEAR_DAYS);
+  return all.filter((r) => !mine.has(r) && cents.has(r.cents) && r.day >= from && r.day <= to).slice(0, 300).map((r) => ({ day: r.day, cents: r.cents }));
 }
 /** The days an import has to look at: a line it filled in or WP asked about keeps the day it was typed with. */
 export const windowOf = (rows: readonly FileRow[]) => { const d = rows.map((r) => r.day).sort(); return { from: addDays(d[0], -TYPED_LATE - 7), to: addDays(d[d.length - 1], TYPED_EARLY + 7) }; };

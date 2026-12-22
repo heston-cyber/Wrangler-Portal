@@ -14,6 +14,8 @@ import { errText } from "../../lib/errText";
 import { DateInput } from "../../ui/pickers";
 import { TZ, iso, monthLabel, rangeText, usd } from "../payments/ReportsWidgets";
 
+/** Work the server does a step at a time: again until there's no more. How many it did in all. */
+export const everyStep = async (step: () => Promise<{ n: number; more: boolean }>) => { let n = 0; for (let more = true; more;) { const r = await step(); n += r.n; more = r.more; } return n; };
 export { TZ, iso, usd };
 export type Setup = NonNullable<ReturnType<typeof useQuery<typeof api.budget.setup>>>;
 export type Show = (m: string) => void;

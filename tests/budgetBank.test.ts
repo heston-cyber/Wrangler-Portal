@@ -139,6 +139,17 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect(await w.t.run(async (ctx) => (await ctx.db.query("moneyImports").collect()).length)).toBe(0);
   });
 
+  test("a long history comes in and is taken out in steps small enough for Convex's one second", async () => {
+    const p = stand(), w = await world(), n = 150;
+    p.log.push({ added: Array.from({ length: n }, (_, i) => tx(`t${i}`, `2026-0${1 + Math.floor(i / 28)}-${String(1 + (i % 28)).padStart(2, "0")}`, 10 + i, "SHOP")) });
+    const { id } = await connect(w);
+    expect(await list(w)).toHaveLength(n);
+    await w.heston.action(api.budgetBank.disconnect, { id, lines: "delete" });
+    expect((await list(w)).length).toBeGreaterThan(0); // the rest goes in the steps that follow
+    await settle(w);
+    expect([await list(w), await w.t.run(async (ctx) => (await ctx.db.query("moneyImports").collect()).length)]).toEqual([[], 0]);
+  });
+
   test("disconnected with its lines kept, then connected again under new names: nothing twice", async () => {
     const p = stand(), w = await world(), june = (n: string) => ({ added: [tx(`a${n}`, "2026-06-01", 54.99, "ADOBE"), tx(`b${n}`, "2026-06-02", 5, "BLUE BOTTLE"), tx(`c${n}`, "2026-06-02", 5, "BLUE BOTTLE")] });
     p.log.push(june("1"));

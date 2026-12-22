@@ -6,7 +6,7 @@ import type { Category } from "../../../convex/lib/money";
 import { Button, Card, Checkbox, DialogHeader, IconButton, SectionHead, Segmented, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { errText } from "../../lib/errText";
-import { CatSelect, Cancel, Frame, TZ, day, plural, type Setup, type Show } from "./common";
+import { CatSelect, Cancel, Frame, TZ, day, everyStep, plural, type Setup, type Show } from "./common";
 import { ImportDialog, KINDS } from "./Import";
 import { Banks } from "./Banks";
 
@@ -23,8 +23,7 @@ export default function SetUp() {
   const takeBack = async (i: NonNullable<typeof imports>[number]) => {
     if (await ask({ title: `Undo ${i.fileName}?`, body: `The ${plural(i.added, "transaction")} it brought into ${i.account} are taken out, with any sorting, notes and receipts you've added to them. ${i.filled ? "Ones you typed in stay." : ""}`, yes: "Undo it" })) {
       try {
-        let n = 0;
-        for (let more = true; more;) { const r = await undo({ id: i._id }); n += r.n; more = r.more; } // a connected bank's can be thousands
+        const n = await everyStep(() => undo({ id: i._id })); // a connected bank's can be thousands
         show(`Undone. ${plural(n, "transaction")} taken out.`);
       } catch (e) { show(errText(e)); }
     }
@@ -94,7 +93,7 @@ function RuleDialog({ r, setup, onClose, show }: { r: Rule | null; setup: Setup;
   const save = useMutation(api.budgetImport.saveRule), [match, setMatch] = useState(r?.match ?? ""), [category, setCategory] = useState<string | null>(r?.category ?? null), [payee, setPayee] = useState(r?.payee ?? "");
   return (
     <Dialog title={r ? "Change this rule" : "Add a rule"} body="It also sorts the ones already waiting." onClose={onClose} ready={match.trim().length >= 2 && !!category} label={r ? "Save" : "Add it"}
-      go={async () => { const n = await save({ ...(r ? { id: r._id } : {}), match, category: category!, payee: payee || null, tz: TZ }); show(n ? `Saved. ${plural(n, "transaction")} sorted.` : "Saved."); }}>
+      go={async () => { const n = await everyStep(() => save({ ...(r ? { id: r._id } : {}), match, category: category!, payee: payee || null, tz: TZ })); show(n ? `Saved. ${plural(n, "transaction")} sorted.` : "Saved."); }}>
       <TextField label="When the bank's words include" value={match} maxLength={80} placeholder="adobe" autoFocus={!r} onChange={(e) => setMatch(e.target.value)} />
       <label className="wp-field"><span className="wp-field-label">Put it under</span><CatSelect label="Category" cats={setup.categories} value={category} onChange={setCategory} empty="Pick one" /></label>
       <TextField label="Show it as (optional)" value={payee} maxLength={80} placeholder="Adobe" onChange={(e) => setPayee(e.target.value)} />
