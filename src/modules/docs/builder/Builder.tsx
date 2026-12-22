@@ -856,6 +856,7 @@ function SendProposal({ p, doc, onClose, onSend, onPdf }: { p: ProposalInfo; doc
   const c = doc.fields.client;
   const [message, setMessage] = useState("");
   const [days, setDays] = useState<ExpiryDays | null>(null); // Nov 18: unticked, the links never expire
+  const { perms } = usePerms();
   const [move, setMove] = useState(false); // D84: unticked; nothing moves on its own
   const company = c.company.trim() || c.name.trim();
   const again = p.status === "sent";
@@ -864,10 +865,10 @@ function SendProposal({ p, doc, onClose, onSend, onPdf }: { p: ProposalInfo; doc
     <SendOfferDialog kind="proposal" number={p.number} initialTo={again ? "" : c.email.trim()} initialName={again ? "" : c.name.trim()} toClient={client}
       extra={<>
         {!again && <TextArea label="Message (optional)" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="e.g. Here's our plan. Happy to talk it through." />}
-        {client && company && <Checkbox checked={move} onChange={setMove} label={`Also move ${company} to Quoted in your pipeline`} hint="Only if you tick this. Nothing moves on its own." />}
+        {client && company && perms.clients && <Checkbox checked={move} onChange={setMove} label={`Also move ${company} to Quoted in your pipeline`} hint="Only if you tick this. Nothing moves on its own." />}
         {!again && <ExpiryTick value={days} onChange={setDays} />}
       </>}
-      onSend={async (to, name) => { await onSend({ to, name, message, move, expiresInDays: days }); }} onCopyLink={() => onSend({ copyLink: true, expiresInDays: days })} onPdf={onPdf} onClose={onClose} />
+      onSend={async (to, name) => { await onSend({ to, name, message, move: move && perms.clients, expiresInDays: days }); }} onCopyLink={() => onSend({ copyLink: true, expiresInDays: days })} onPdf={onPdf} onClose={onClose} />
   );
 }
 
