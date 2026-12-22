@@ -103,7 +103,7 @@ function CategoryDialog({ c, setup, onClose, show }: { c: Category | null; setup
       <TextField label="Name" value={name} maxLength={50} autoFocus={!c} onChange={(e) => setName(e.target.value)} />
       {!c && <Segmented label="What kind" value={group} onChange={(g) => { setGroup(g); setLine(g === "income" ? "6" : "27b"); }} items={[{ key: "expense", label: "Money out" }, { key: "income", label: "Money in" }, { key: "neutral", label: "Doesn't count" }]} />}
       {group !== "neutral" && <div className="crm-grid2">
-        <label className="wp-field"><span className="wp-field-label">Schedule C line</span><select className="input" value={line ?? ""} onChange={(e) => setLine(e.target.value || null)}>{group === "expense" && <option value="">Not a write-off</option>}{lines.map((l) => <option key={l.line} value={l.line}>{l.line} · {l.name}</option>)}</select></label>
+        <label className="wp-field"><span className="wp-field-label">Schedule C line</span><select className="input" value={line ?? ""} onChange={(e) => { setLine(e.target.value || null); if (e.target.value === "9") setCar(true); }}>{group === "expense" && <option value="">Not a write-off</option>}{lines.map((l) => <option key={l.line} value={l.line}>{l.line} · {l.name}</option>)}</select></label>
         {own && group === "expense" && line && <TextField label="Share written off, %" inputMode="numeric" value={pct} onChange={(e) => setPct(e.target.value.replace(/\D/g, "").slice(0, 3))} />}
       </div>}
       {group === "expense" && <Checkbox checked={car} onChange={setCar} label="It's part of what the car costs" hint="Gas, repairs, insurance, lease. Not written off in a year you write off miles." />}

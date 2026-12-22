@@ -2123,8 +2123,10 @@ export default defineSchema({
     source: v.union(v.literal("hand"), v.literal("file"), v.literal("bank")),
     importId: v.optional(v.id("moneyImports")), importKey: v.optional(v.string()), // which file, and which line of it (a second import skips it)
     pair: v.optional(v.object({ keys: v.array(v.string()), feeCents: v.number() })), // the payments WP already counts that this line is
-    apart: v.optional(v.array(v.string())),      // payments a person said this line isn't
+    apart: v.optional(v.array(v.string())),      // what a person said this line isn't: payments, other lines, "ledger"
     twin: v.optional(v.id("moneyEntries")),      // may be the same money as this other line: WP asks
+    absorbed: v.optional(v.array(v.id("moneyEntries"))), // lines a person said were this one, kept out of sight; back if this one's import is undone
+    bankDay: v.optional(v.string()),             // a typed line the bank's filled in: the bank's day, which the next import knows it by
     wasLoose: v.optional(v.boolean()),           // a typed line on no account until the bank's filled it in (undoing the import puts that back)
     taxYear: v.optional(v.number()),             // an income tax payment: the year it's for
     gone: v.optional(v.boolean()),               // an imported line taken out: kept so the next import doesn't bring it back

@@ -87,7 +87,7 @@ export const forAccountant = query({
       const c = map.get(line.category ?? ""), n = l ? await names.payee(l) : null, fee = line.paired ? map.get("fees") : undefined;
       lines.push({
         day: line.day, payee: n ? n.payee : e!.payee, detail: n ? n.detail : [e!.note, e!.bankText].filter(Boolean).join(" · ") || null, cents: line.cents,
-        category: line.paired ? "Paired with a payment already counted" : c?.name ?? "Not sorted", taxLine: line.paired ? null : c?.line ? taxLine(c.line) : null,
+        category: line.paired ? "Paired with a payment already counted" : (c && e?.taxYear && c.key === "income_tax" ? `${c.name} (for ${e.taxYear})` : c?.name) ?? "Not sorted", taxLine: line.paired ? null : c?.line ? taxLine(c.line) : null,
         counts: line.paired ? "No" : !c ? "No, not sorted" : c.group === "neutral" ? "No" : !c.line ? "No, not a write-off" : byMiles(c, s.car) ? "No, covered by miles" : c.pct < 100 ? `Yes, ${c.pct}%` : "Yes", feeCents: line.feeCents ?? 0, feeLine: fee?.line && line.feeCents ? taxLine(fee.line) : null,
         account: e?.accountId ? accounts.get(e.accountId) ?? null : null, project: (await names.project(e?.projectId ?? l?.projectId))?.name ?? null, receipts: e?.files?.length ?? 0,
       });

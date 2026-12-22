@@ -75,6 +75,12 @@ describe("bank files", () => {
     expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Shell")])).toMatchObject({ add: [], fill: [{ row: 0, id: "t" }], ask: [] });
     expect(planImport([{ day: "2026-06-29", cents: -120000, text: "CHECK 1042" }], [typed("2026-06-01", -120000, "Studio rent")])).toMatchObject({ add: [0], ask: [{ row: 0, id: "t" }] });
     expect(planImport([{ day: "2026-07-09", cents: -120000, text: "CHECK 1042" }], [typed("2026-06-01", -120000, "Studio rent")]).ask).toEqual([]);
+    // Second review M1: each month's check goes with that month's rent, whichever comes first in the file.
+    const rents = [{ ...typed("2026-06-01", -120000, "Rent"), id: "june" }, { ...typed("2026-07-01", -120000, "Rent"), id: "july" }], checks = [{ day: "2026-06-22", cents: -120000, text: "CHECK 1" }, { day: "2026-07-08", cents: -120000, text: "CHECK 2" }];
+    expect(planImport(checks, rents).ask).toEqual([{ row: 0, id: "june" }, { row: 1, id: "july" }]);
+    expect(planImport([...checks].reverse(), rents).ask).toEqual([{ row: 0, id: "july" }, { row: 1, id: "june" }]);
+    // L2: the town isn't a word in common.
+    expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL TULSA OK" }], [typed("2026-06-08", -2000, "Lunch in Tulsa")])).toMatchObject({ fill: [], ask: [{ row: 0, id: "t" }] });
   });
 });
 
@@ -97,7 +103,7 @@ describe("sums", () => {
   });
   test("a bank's words made readable, a first guess, and the longest rule", () => {
     expect(["SQ *JOES COFFEE 8829 TULSA OK", "DEBIT CARD PURCHASE 06/12 ADOBE *CREATIVE CLOUD", "AMZN MKTP US*2K4LX", "Zelle to Jordan", "TST* BARONS GRILL", "PAYPAL *FRAMEIO", "SHELL OIL 5744 BROKEN ARROW OK"].map(cleanPayee)).toEqual(["Joes Coffee", "Adobe Creative Cloud", "Amzn Mktp Us", "Zelle to Jordan", "Barons Grill", "Frameio", "Shell Oil"]);
-    expect([guessCategory("ADOBE *CC", -100), guessCategory("SHELL OIL", -100), guessCategory("STRIPE TRANSFER", 100), guessCategory("ADOBE refund", 100), guessCategory("Joe Smith", -100), guessCategory("Interest paid", 5)]).toEqual(["software", "car", "transfer", null, null, "other_income"]);
+    expect([guessCategory("ADOBE *CC", -100), guessCategory("SHELL OIL", -100), guessCategory("STRIPE TRANSFER", 100), guessCategory("AUTOPAY", 100), guessCategory("ADOBE refund", 100), guessCategory("Joe Smith", -100), guessCategory("Interest paid", 5)]).toEqual(["software", "car", null, "transfer", null, null, "other_income"]);
     expect(ruleFor("ADOBE *STOCK 1", [{ match: "adobe", category: "a" }, { match: "adobe *stock", category: "b" }])!.category).toBe("b");
     // two letters have to be a word of their own; the words a new rule gets are the ones the bank really writes
     expect(["QT 421 TULSA OK", "BOUTQTX", "SHOP*QT"].map((t) => !!ruleFor(t, [{ match: "qt", category: "car" }]))).toEqual([true, false, true]);
@@ -109,7 +115,8 @@ describe("sums", () => {
     const live = [{ key: "a", day: "2026-06-01", cents: 100000, stripe: true }, { key: "b", day: "2026-06-02", cents: 50000, stripe: true }, { key: "c", day: "2026-06-02", cents: 50000 }];
     expect(matchesFor({ day: "2026-06-04", cents: 145590, text: "STRIPE TRANSFER" }, live)[0]).toEqual({ keys: ["a", "b"], feeCents: 4410, exact: false });
     expect(matchesFor({ day: "2026-06-04", cents: 145590, text: "DEPOSIT" }, live)).toEqual([]);
-    expect(matchesFor({ day: "2026-06-20", cents: 100000, text: "" }, live)).toEqual([]); // too late to be it
+    expect(matchesFor({ day: "2026-06-18", cents: 100000, text: "" }, live)).toHaveLength(1); // a check deposited late
+    expect(matchesFor({ day: "2026-06-24", cents: 100000, text: "" }, live)).toEqual([]); // too late to be it
     const find = matcher(live), l = (id: string, day: string, cents: number, plain = true) => ({ id, day, cents, text: "", plain });
     expect(surePairs([l("1", "2026-06-03", 100000), l("2", "2026-06-03", 50000)], find)).toEqual(new Map([["1", "a"]]));
     expect(surePairs([l("1", "2026-06-03", 100000), l("2", "2026-06-04", 100000)], find)).toEqual(new Map());
@@ -121,8 +128,8 @@ describe("sums", () => {
   });
   test("review M1: what reads as a payment, and what doesn't", () => {
     const p = (text: string, cents: number, kind = "checking", ruled: string | null = null) => plainlyPaid({ day: "2026-06-03", cents, text }, kind, ruled);
-    expect([p("ZELLE TO JORDAN", -30000), p("CHECK 1042", -30000), p("ACH DEBIT JORDAN ELLIS", -30000), p("MOBILE DEPOSIT", 50000), p("ZELLE FROM HARBOR", 50000, "checking", "client_income"), p("STRIPE TRANSFER", 50000)]).toEqual([true, true, true, true, true, true]);
-    expect([p("ADORAMA CAMERA", -30000), p("BOBS CAMERAS", -30000), p("CHECK CARD PURCHASE BOBS", -30000), p("ZELLE TO JORDAN", -30000, "card"), p("ZELLE TO JORDAN", -30000, "checking", "rent"), p("INTEREST PAYMENT", 500)]).toEqual([false, false, false, false, false, false]);
+    expect([p("ZELLE TO JORDAN", -30000), p("CHECK 1042", -30000), p("ACH DEBIT JORDAN ELLIS", -30000), p("MOBILE DEPOSIT", 50000), p("ZELLE FROM HARBOR", 50000, "checking", "client_income")]).toEqual([true, true, true, true, true]);
+    expect([p("ADORAMA CAMERA", -30000), p("BOBS CAMERAS", -30000), p("CHECK CARD PURCHASE BOBS", -30000), p("ZELLE TO JORDAN", -30000, "card"), p("ZELLE TO JORDAN", -30000, "checking", "rent"), p("INTEREST PAYMENT", 500), p("STRIPE TRANSFER", 50000), p("ONLINE TRANSFER TO SAVINGS", -30000), p("TRANSFER FROM SAVINGS", 30000)]).toEqual(Array(9).fill(false));
   });
   test("review M4: a refund is paired against what the bank saw, alone or inside a Stripe deposit", () => {
     // $1,000 paid Jun 1, $200 of it refunded Jun 3; $500 paid Jun 2. The bank: 970.70 for the first, or one deposit of
@@ -131,7 +138,9 @@ describe("sums", () => {
     expect(matchesFor({ day: "2026-06-03", cents: 97070, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a"], feeCents: 2930, exact: false });
     expect(matchesFor({ day: "2026-06-05", cents: 125590, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a", "b", "a:back"], feeCents: 4410, exact: false });
     expect(matchesFor({ day: "2026-06-05", cents: -20000, text: "STRIPE" }, live)[0]).toEqual({ keys: ["a:back"], feeCents: 0, exact: true });
-    expect([feeBetween(125590, [100000, 50000, -20000]), feeBetween(-20000, [-20000]), feeBetween(-100, [200, -300]), feeBetween(100, [-100])]).toEqual([4410, 0, null, null]);
+    expect([feeBetween(125590, [100000, 50000, -20000]), feeBetween(-20000, [-20000]), feeBetween(-15175, [5000, -20000]), feeBetween(100, [-100])]).toEqual([4410, 0, 175, null]);
+    // 50.00 paid less 200.00 sent back, less 1.75: Stripe takes 151.75.
+    expect(matchesFor({ day: "2026-06-05", cents: -15175, text: "STRIPE" }, [{ key: "p", day: "2026-06-03", cents: 5000, stripe: true }, { key: "r", day: "2026-06-04", cents: 0, bankCents: -20000, stripe: true }])[0]).toEqual({ keys: ["p", "r"], feeCents: 175, exact: false });
   });
   test("review L6: a year of a busy business is matched in a blink", () => {
     const d = (i: number) => new Date(Date.UTC(2026, 0, 1 + (i % 365))).toISOString().slice(0, 10), live = Array.from({ length: 1000 }, (_, i) => ({ key: `k${i}`, day: d(i), cents: 100000 + i, stripe: true }));

@@ -1,7 +1,7 @@
 // Budget (B2): reading a file downloaded from a bank. Runs in the browser, so the file itself never leaves it: only the
 // lines picked to bring in are sent, and the server checks each of those again (convex/budgetImport.ts).
 // Kept from an account: its kind and last four digits. Never the full number.
-import { addDays, daysBetween, isDay } from "./money";
+import { addDays, cleanPayee, daysBetween, isDay } from "./money";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT = 1500; // lines in one go: one step on the server, all of them or none
@@ -193,12 +193,15 @@ export type Have = { id: string; day: string; cents: number; key?: string; hand:
 /** ask: lines that are new, but could be the same money as one already here. A person says which. */
 export type Plan = { add: number[]; dup: number[]; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
 const kindOf = (key: string) => key.slice(0, 4);
-const FEW = new Set(["the", "and", "for", "from", "with", "payment", "paid", "card", "purchase", "check", "cash"]);
+const FEW = new Set(["the", "and", "for", "from", "with", "payment", "paid", "card", "purchase", "check", "cash", "zelle", "venmo", "paypal", "debit", "credit", "online", "transfer", "deposit", "mobile", "bank", "ach", "wire", "inc", "llc", "company"]);
 const wordsOf = (s: string) => new Set(s.toLowerCase().normalize("NFKD").split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !FEW.has(w)));
-const shareWord = (a: string, b: string) => { const x = wordsOf(a); return [...wordsOf(b)].some((w) => x.has(w)); };
+/** Whether a name and a bank's text have a word in common. The town a shop is in isn't one. */
+export const shareWord = (name: string, bank: string) => { const x = wordsOf(name); return [...wordsOf(cleanPayee(bank))].some((w) => x.has(w)); };
 /** A typed line and the bank's copy of it: a check can take a month to clear, and one is sometimes typed days later. */
 export const TYPED_LATE = 30, TYPED_EARLY = 10;
 export const typedNear = (typed: string, bank: string) => { const n = daysBetween(typed, bank); return n >= -TYPED_EARLY && n <= TYPED_LATE; };
+/** How badly a typed line and the bank's fit: the bank's day comes after the typed one, so before it is a worse fit. */
+export const typedOff = (typed: string, bank: string) => { const n = daysBetween(typed, bank); return n >= 0 ? n : 2 * TYPED_LATE - n; };
 /**
  * Which lines are new. In order, each line already there used up once:
  *   1. the same id (or the same day, amount, words and count) is the same line;
@@ -208,28 +211,27 @@ export const typedNear = (typed: string, bank: string) => { const n = daysBetwee
  *      file covers. On a day it doesn't, the file can't say, so it comes in and WP asks;
  *   4. one typed in by hand, the same amount within five days and a word in common: the bank's line fills it in. With no
  *      word in common, or further apart, it comes in and WP asks: $20 cash and $20 of gas are two things.
+ *  The last two go to the closest pair first, whatever order the file is in: June's rent isn't July's.
  */
 export function planImport(rows: readonly FileRow[], have: readonly Have[]): Plan {
   const keys = importKeys(rows), free = new Map(have.map((h) => [h.id, h])), byKey = new Map<string, Have>(), byCents = new Map<number, Have[]>();
   for (const h of have) { if (h.key) byKey.set(h.key, h); (byCents.get(h.cents) ?? byCents.set(h.cents, []).get(h.cents)!).push(h); }
-  const plan: Plan = { add: [], dup: [], fill: [], ask: [] }, left: number[] = [], days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
+  const plan: Plan = { add: [], dup: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
+  let left: number[] = [];
   keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); plan.dup.push(i); } else left.push(i); });
   const off = (a: string, b: string) => Math.abs(daysBetween(a, b)), other = (h: Have, k: string) => !!h.key && kindOf(h.key) !== kindOf(k);
-  const take = (from: number[], ok: (h: Have, r: FileRow, key: string) => boolean, then: (i: number, h: Have) => boolean) => {
-    for (let n = from.length; n > 0; n--) {
-      const i = from.shift()!, r = rows[i];
-      const h = (byCents.get(r.cents) ?? []).filter((x) => free.has(x.id) && ok(x, r, keys[i])).sort((a, b) => off(a.day, r.day) - off(b.day, r.day))[0];
-      if (h) free.delete(h.id);
-      if (!h || then(i, h)) from.push(i);
-    }
+  const take = (ok: (h: Have, r: FileRow, key: string) => boolean, cost: (h: Have, r: FileRow) => number, then: (i: number, h: Have) => void) => {
+    const fits = left.flatMap((i) => (byCents.get(rows[i].cents) ?? []).filter((h) => free.has(h.id) && ok(h, rows[i], keys[i])).map((h) => ({ i, h, off: cost(h, rows[i]) }))).sort((a, b) => a.off - b.off), used = new Set<number>();
+    for (const { i, h } of fits) if (!used.has(i) && free.has(h.id)) { used.add(i); free.delete(h.id); then(i, h); }
+    return used;
   };
-  const isDup = (i: number) => { plan.dup.push(i); return false; };
-  take(left, (h, r) => !!h.key && h.day === r.day, isDup);
-  take(left, (h, r, k) => other(h, k) && h.day >= first && h.day <= last && off(h.day, r.day) <= 3, isDup);
-  take(left, (h, r) => h.hand && !h.key && off(h.day, r.day) <= 5 && shareWord(h.text ?? "", r.text), (i, h) => { plan.fill.push({ row: i, id: h.id }); return false; });
-  take(left, (h, r, k) => (other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); return true; });
+  const drop = (used: Set<number>) => { left = left.filter((i) => !used.has(i)); }, apart = (h: Have, r: FileRow) => off(h.day, r.day), isDup = (i: number) => { plan.dup.push(i); };
+  left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i); } return !h; });
+  drop(take((h, r, k) => other(h, k) && h.day >= first && h.day <= last && off(h.day, r.day) <= 3, apart, isDup));
+  drop(take((h, r) => h.hand && !h.key && off(h.day, r.day) <= 5 && shareWord(h.text ?? "", r.text), (h, r) => typedOff(h.day, r.day), (i, h) => { plan.fill.push({ row: i, id: h.id }); }));
+  take((h, r, k) => (other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day)), (h, r) => (h.key ? off(h.day, r.day) : typedOff(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); });
   plan.add = left;
-  plan.dup.sort((a, b) => a - b);
+  plan.dup.sort((a, b) => a - b); plan.fill.sort((a, b) => a.row - b.row); plan.ask.sort((a, b) => a.row - b.row);
   return plan;
 }
 /** The days an import has to look at: a line it filled in or WP asked about keeps the day it was typed with. */

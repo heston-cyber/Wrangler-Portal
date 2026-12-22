@@ -10,7 +10,7 @@ import { recalling } from "./together";
 import { dayOf } from "./days";
 import { label } from "./bookingRows";
 import { outsidePayment } from "../invoices";
-import { addDays, atBank, catMap, categoriesOf, isDay, isUnsorted, matcher, type Category, type Line, type Live } from "./money";
+import { NEAR_DAYS, addDays, atBank, catMap, categoriesOf, isDay, isUnsorted, matcher, type Category, type Line, type Live } from "./money";
 
 export type Ctx = QueryCtx | MutationCtx;
 export type Entry = Doc<"moneyEntries">;
@@ -37,12 +37,15 @@ export function invoiceLines(i: Doc<"invoices">, tz: string): LiveLine[] {
   const rows = [...paid.map((p) => ({ id: p.id, at: p.at, cents: p.cents, back: p.refundedCents ?? 0, stripe: true, method: p.method as string | undefined })), ...(outside ? [{ id: outside.id, at: outside.at, cents: outside.cents, back: 0, stripe: false, method: outside.method as string | undefined }] : [])];
   if (!rows.length && i.amountPaidCents > 0) rows.push({ id: "paid", at: i.paidAt ?? i.updatedAt, cents: i.amountPaidCents, back: i.refundedCents ?? 0, stripe: true, method: undefined });
   // The bank sees a refunded payment arrive whole and the refund leave later. The payment counts for what's left of it, so
-  // the refund is a line too, worth nothing, for the bank's copy of it to be paired with. No page lists a line worth nothing.
-  const sent = Math.max(0, ...i.history.filter((h) => h.kind === "refunded").map((h) => h.at));
-  return rows.flatMap((r): LiveLine[] => {
-    const line = { ...base, key: `inv:${i._id}:${r.id}`, day: dayIn(r.at, tz), stripe: r.stripe, ...(r.method ? { method: r.method } : {}) };
-    return r.back ? [{ ...line, cents: r.cents - r.back, bankCents: r.cents }, { ...line, key: `${line.key}:back`, day: dayIn(Math.max(r.at, sent), tz), cents: 0, bankCents: -r.back, refund: true }] : [{ ...line, cents: r.cents }];
-  });
+  // each refund is a line too, worth nothing, for the bank's copy of it to be paired with. No page lists a line worth nothing.
+  const lines = rows.map((r): LiveLine => ({ ...base, key: `inv:${i._id}:${r.id}`, day: dayIn(r.at, tz), stripe: r.stripe, ...(r.method ? { method: r.method } : {}), cents: r.cents - r.back, ...(r.back ? { bankCents: r.cents } : {}) }));
+  const back = rows.reduce((t, r) => t + r.back, 0);
+  if (!back) return lines;
+  // The invoice's history has each refund's own day and amount ("$200.00 refunded in Stripe"). If it doesn't add up to what
+  // was refunded, there's one line a payment instead.
+  const told = i.history.filter((h) => h.kind === "refunded").map((h) => ({ at: h.at, cents: Math.round(Number(/\$([\d,]+(?:\.\d+)?)/.exec(h.detail ?? "")?.[1]?.replace(/,/g, "") ?? NaN) * 100) }));
+  const each = told.length && told.reduce((t, h) => t + h.cents, 0) === back ? told.map((h, n) => ({ id: `${h.at}.${n}`, ...h })) : rows.filter((r) => r.back).map((r) => ({ id: r.id, at: Math.max(r.at, ...told.map((h) => h.at)), cents: r.back }));
+  return [...lines, ...each.map((h): LiveLine => ({ ...base, key: `inv:${i._id}:back.${h.id}`, day: dayIn(h.at, tz), stripe: true, cents: 0, bankCents: -h.cents, refund: true }))];
 }
 export const pastLines = (r: Doc<"pastInvoices">): LiveLine[] => (r.paidOn && r.paidCents > 0 ? [{ kind: "past", key: `past:${r._id}`, day: r.paidOn, cents: r.paidCents, title: r.number ?? r.title, ref: r.clientId, clientId: r.clientId, projectId: r.projectId }] : []);
 export function vendorLines(x: Doc<"vendorInvoices">, tz: string): LiveLine[] {
@@ -130,19 +133,27 @@ export const heldBy = (entries: readonly Entry[], not?: Entry["_id"]) => new Set
 
 /** Which lines may be money that's counted somewhere else: "paid", a payment WP already has that no line is paired with;
  *  "twin", another line (a typed one and the bank's). Asked of lines already sorted too, because a payment is often marked
- *  paid after its bank line was filed. Not of what never counts (transfers, personal). */
+ *  paid after its bank line was filed. Not of what never counts (transfers, personal). near: the lines already read, from
+ *  that day to the last one asked about. */
 export async function twiceIn(ctx: Ctx, m: { live: LiveLine[]; keys: ReadonlySet<string> }, entries: readonly Entry[], cats: ReadonlyMap<string, Category>, near: { entries: readonly Entry[]; from: string }, from: string, to: string): Promise<Map<string, "paid" | "twin">> {
-  const flags = new Map<string, "paid" | "twin">(), asked = entries.filter((e) => e.day >= from && e.day <= to && !stands(e, m.keys) && (isUnsorted(lineOf(e, m.keys), cats) || cats.get(e.category ?? "")?.group !== "neutral"));
-  const could = m.live.filter((l) => atBank(l) && l.day >= addDays(from, -15) && l.day <= addDays(to, 15));
+  const flags = new Map<string, "paid" | "twin">(), open = entries.filter((e) => e.day >= from && e.day <= to && !stands(e, m.keys));
+  const asked = open.filter((e) => isUnsorted(lineOf(e, m.keys), cats) || cats.get(e.category ?? "")?.group !== "neutral");
+  const could = m.live.filter((l) => atBank(l) && l.day >= addDays(from, -NEAR_DAYS) && l.day <= addDays(to, NEAR_DAYS));
   if (could.length && asked.length) {
     // What holds a payment may be outside the days already read.
-    const held = heldBy([...near.entries, ...(addDays(from, -PAIR_DAYS - 15) < near.from ? await entriesIn(ctx, addDays(from, -PAIR_DAYS - 15), addDays(near.from, -1)) : []), ...await entriesIn(ctx, addDays(to, 1), addDays(to, PAIR_DAYS + 15))]);
+    const start = addDays(from, -PAIR_DAYS - NEAR_DAYS), held = heldBy([...near.entries, ...(start < near.from ? await entriesIn(ctx, start, addDays(near.from, -1)) : []), ...await entriesIn(ctx, addDays(to, 1), addDays(to, PAIR_DAYS + NEAR_DAYS))]);
     const find = matcher(could.filter((l) => !held.has(l.key)));
     for (const e of asked) if (find(asBank(e), e.apart ? new Set(e.apart) : undefined).length) flags.set(e._id, "paid");
   }
-  for (const e of asked) if (e.twin && !flags.has(e._id)) { const t = await ctx.db.get(e.twin); if (t && !t.gone) flags.set(e._id, "twin"); }
+  // An income tax payment is in no total, but it does count toward what's set aside, so it's asked about too.
+  const taxed = open.filter((e) => e.category === "income_tax"), here = new Map(near.entries.map((e) => [e._id as string, e]));
+  for (const e of [...asked, ...taxed]) if (e.twin && !flags.has(e._id) && isTwin(e, here.get(e.twin) ?? await ctx.db.get(e.twin))) flags.set(e._id, "twin");
   return flags;
 }
+/** Whether the other line WP asked about can still be the same money: it's there, and it's the same amount, or it's paired
+ *  with the payment this line was typed for (a deposit less its fee). */
+export const isTwin = (e: Entry, t: Entry | null | undefined): t is Entry => !!t && !t.gone && (t.cents === e.cents || !!t.pair);
+
 /** Names for WP's own lines and for projects, for someone who may see them: a client's name needs Payments or Reports, a
  *  vendor's needs Vendor payments, a project's needs Projects. */
 export async function namer(ctx: Ctx, many: number) {

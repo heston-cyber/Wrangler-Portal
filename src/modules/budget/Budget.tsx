@@ -1,5 +1,6 @@
 // Budget's front door: which page an address opens, the Overview, Budgets and Recurring (D241, B1 and B3).
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { addDays, addMonths, monthEnd } from "../../../convex/lib/money";

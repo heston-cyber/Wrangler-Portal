@@ -84,12 +84,12 @@ function Form({ e, setup, onClose, show }: { e: Full | null; setup: Setup; onClo
           <Button size="sm" disabled={busy} onClick={() => void answer(() => pair({ id: e._id, keys: o.keys, tz: TZ }), "Paired. It counts once.")}>Yes, it's the same money</Button>
         </div></div>
       ))}
-      {e && !paired && e.options.length > 0 && <div><Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id, keys: e.options.flatMap((o) => o.keys) }), "Kept apart. It counts on its own.", false)}>No, it's separate money</Button></div>}
+      {e && !paired && e.options.length > 0 && <div><Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id, what: "payments", tz: TZ }), "Kept apart. It counts on its own.", false)}>No, it's separate money</Button></div>}
       {e?.twin && !paired && (
         <div className="bgt-note-box"><Icon name="info" size={16} /><div>
           <b>Is this the same as one already here?</b>
           <ul><li>{e.twin.payee} · {exact(Math.abs(e.twin.cents))} on {day(e.twin.day)}{e.twin.typed ? " · typed in" : e.twin.account ? ` · ${e.twin.account}` : ""}</li></ul>
-          <div className="bgt-answers"><Button size="sm" disabled={busy} onClick={() => void answer(() => merge({ id: e._id }), "Kept as one. It counts once.")}>Yes, keep one</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id }), "Kept both.", false)}>No, both are real</Button></div>
+          <div className="bgt-answers"><Button size="sm" disabled={busy} onClick={() => void answer(() => merge({ id: e._id }), "Kept as one. It counts once.")}>Yes, keep one</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id, what: "line", tz: TZ }), "Kept both.", false)}>No, both are real</Button></div>
         </div></div>
       )}
 
@@ -102,7 +102,8 @@ function Form({ e, setup, onClose, show }: { e: Full | null; setup: Setup; onClo
       </div>
       {!paired && category === "income_tax" && <label className="wp-field"><span className="wp-field-label">For which tax year?</span><select className="input" value={forYear} onChange={(x) => setTaxYear(+x.target.value)}>{[...new Set([usualYear + 1, usualYear, usualYear - 1, usualYear - 2, forYear])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}</select></label>}
       <Hint setup={setup} category={category} out={out} />
-      {e?.inLedger && <p className="wp-small bgt-warn"><Icon name="alert" size={14} /> {e.inLedger === "vendor" ? "A vendor's approved invoice for the same amount is already a cost on this project. If this paid it, take the project off here, and mark that invoice paid." : "The same amount is already typed into this project's Ledger. It counts twice there, so take one of them out."}</p>}
+      {e?.inLedger && <p className="wp-small bgt-warn"><Icon name="alert" size={14} /> {e.inLedger === "vendor" ? "A vendor's approved invoice for the same amount is already a cost on this project. If this paid it, take the project off here, and mark that invoice paid." : "The same amount is already typed into this project's Ledger. It counts twice there, so take one of them out."} <button type="button" className="nl-link" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id, what: "ledger", tz: TZ }), "Kept both.", false)}>They're two costs</button></p>}
+      {e?.apart && !paired && !e.options.length && !e.twin && <div><button type="button" className="nl-link" disabled={busy} onClick={() => void answer(() => notSame({ id: e._id, what: "again", tz: TZ }), "WP looked again.", false)}>Look again for a payment it matches</button></div>}
       {bank && !paired && category && category !== e!.category && e!.words && (
         <label className="check"><input type="checkbox" checked={always} onChange={(x) => setAlways(x.target.checked)} /><span className="box" aria-hidden>{always && <Icon name="check" size={14} plain style={{ color: "var(--on-accent)" }} />}</span><span>Always put “{e!.words}” there</span></label>
       )}

@@ -17,7 +17,7 @@ export function summaryRows(d: AccountantData, business: string): Cell[][] {
   return [
     [business], [`${d.year}, by Schedule C line. Cash basis: money counts on the day it moved.`], ["Totals of what was recorded in WP. Not a tax return."], [],
     ["Schedule C", "What", "Moved (USD)", "Counted (USD)", "Note"], ["Income"], ...block(t.income), ["", "Total income", null, dollars(t.incomeCents)], [],
-    ["Write-offs"], ...block(t.deductions), ["", "Total write-offs", null, dollars(t.deductionCents)], [], ["", "Profit", null, dollars(t.netCents)], ["", "Income tax payments recorded (not a write-off)", null, dollars(t.taxPaidCents)], [],
+    ["Write-offs"], ...block(t.deductions), ["", "Total write-offs", null, dollars(t.deductionCents)], [], ["", "Profit", null, dollars(t.netCents)], ["", `Income tax paid for ${d.year}, whenever it was paid (not a write-off)`, null, dollars(t.taxPaidCents)], [],
     ["Car", d.car === "miles" ? "Standard mileage rate" : "Actual costs"], ["", "Miles driven", "Miles", "Counted (USD)", "Note"],
     ...d.mileRows.map((r): Cell[] => ["", `From ${r.from}`, r.miles10 / 10, dollars(d.car === "miles" ? r.cents : 0), d.car === "miles" ? `${r.rate / 10} cents a mile${r.final ? "" : ", last year's rate until the IRS posts the new one"}` : "Not counted: actual costs are written off instead"]),
   ];

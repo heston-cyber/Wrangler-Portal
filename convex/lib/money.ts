@@ -196,8 +196,9 @@ const GUESS: Array<[RegExp, string]> = [
 /** A first guess at a category from the bank's words. Only ever a suggestion: it counts once somebody accepts it. */
 export function guessCategory(text: string, cents: number): string | null {
   const s = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  // "Autopay" on money in is a card being paid off, and Stripe's is a payout. On money out either could be any bill.
-  if (cents > 0 && /\b(stripe|autopay|automatic payment|card payment)\b/.test(s)) return "transfer";
+  // "Autopay" on money in is a card being paid off; on money out it could be any bill. A Stripe deposit WP can't match is
+  // money it knows nothing about, so there's no guess for it.
+  if (cents > 0 && /\b(autopay|automatic payment|card payment)\b/.test(s)) return "transfer";
   for (const [re, key] of GUESS) if (re.test(s)) {
     if (cents > 0 && (key === "other_income" || key === "transfer")) return key;
     if (cents < 0 && key !== "other_income") return key;
@@ -231,16 +232,19 @@ export type Live = { key: string; day: string; cents: number; bankCents?: number
 export type BankLine = { day: string; cents: number; text: string };
 export const atBank = (l: Live) => l.bankCents ?? l.cents;
 
-const EARLY = 3, LATE = 10; // a payment reaches the bank up to ten days after its day; a day written down late, three before
+// Stripe's money is there within ten days. A check can sit in a drawer for three weeks. A day written down late: three before.
+const EARLY = 3, LATE = 21, STRIPE_LATE = 10;
+/** How far from a line's day its payment is looked for. */
+export const NEAR_DAYS = 25;
 /** The most that can go missing between payments and their deposit and still be the fee: 10% and $1. */
 export const maxFee = (gross: number) => Math.round(Math.abs(gross) * 0.1) + 100;
-/** What was kept between the payments and the bank's line, or null when the two can't be the same money. A deposit may be
- *  payments less a refund that Stripe took out of it. */
+/** What was kept between the payments and the bank's line, or null when the two can't be the same money. What Stripe moves
+ *  may be payments less a refund it took out of them, even below zero. */
 export function feeBetween(bank: number, live: readonly number[]): number | null {
   const sum = live.reduce((t, c) => t + c, 0);
-  if (!live.length || !bank || Math.sign(sum) !== Math.sign(bank) || (bank < 0 && live.some((c) => c > 0))) return null;
+  if (!live.length || !bank || Math.sign(sum) !== Math.sign(bank)) return null;
   const fee = sum - bank; // in: 1,000 paid, 971 arrives, 29 kept. out: -500 owed, -515 left the bank, 15 for sending it
-  return fee >= 0 && fee <= maxFee(bank > 0 ? live.reduce((t, c) => t + Math.max(0, c), 0) : sum) ? fee : null;
+  return fee >= 0 && fee <= maxFee(live.reduce((t, c) => t + Math.max(0, c), 0) || sum) ? fee : null;
 }
 export type Match = { keys: string[]; feeCents: number; exact: boolean };
 /** Finds the payments that could be a bank line, best first: the same amount near the same day; for a Stripe deposit also
@@ -253,14 +257,16 @@ export function matcher(live: readonly Live[]): (b: BankLine, not?: ReadonlySet<
   return (b, not) => {
     const n = dayNum(b.day), near = (l: { key: string; n: number }) => n - l.n >= -EARLY && n - l.n <= LATE && !not?.has(l.key);
     const found: Array<Match & { off: number }> = (byCents.get(b.cents) ?? []).filter(near).map((l) => ({ keys: [l.key], feeCents: 0, exact: true, off: Math.abs(n - l.n) }));
-    if (b.cents > 0 && /stripe/i.test(b.text)) {
+    // A wire costs something to send, and the bank takes both at once.
+    if (b.cents < 0 && /\bwire\b/i.test(b.text)) for (const l of all) { const fee = l.bank - b.cents; if (l.bank < 0 && fee > 0 && fee <= Math.min(5000, maxFee(l.bank)) && near(l)) found.push({ keys: [l.key], feeCents: fee, exact: false, off: Math.abs(n - l.n) }); }
+    if (/stripe/i.test(b.text)) {
       // Stripe pays out everything of a stretch of days together, so what's behind a deposit follows each other.
-      const s = stripe.filter(near);
-      for (let i = 0; i < s.length; i++) for (let j = i, gross = 0, least = 0, most = 0; j < s.length && j < i + 40; j++) {
+      const s = stripe.filter((l) => near(l) && n - l.n <= STRIPE_LATE);
+      for (let i = 0; i < s.length; i++) for (let j = i, gross = 0, paid = 0, least = 0, most = 0; j < s.length && j < i + 40; j++) {
         gross += s[j].bank;
-        if (s[j].bank > 0) { least += Math.min(500, Math.floor(s[j].bank * 0.008)); most += Math.ceil(s[j].bank * 0.06) + 60; }
+        if (s[j].bank > 0) { paid += s[j].bank; least += Math.min(500, Math.floor(s[j].bank * 0.008)); most += Math.ceil(s[j].bank * 0.06) + 60; }
         const fee = gross - b.cents;
-        if (fee > 0 && fee >= least && fee <= most) found.push({ keys: s.slice(i, j + 1).map((l) => l.key), feeCents: fee, exact: false, off: Math.abs(fee / gross - 0.029) * 100 });
+        if (fee > 0 && fee >= least && fee <= most) found.push({ keys: s.slice(i, j + 1).map((l) => l.key), feeCents: fee, exact: false, off: Math.abs(fee / paid - 0.029) * 100 });
       }
     }
     return found.sort((x, y) => Number(y.exact) - Number(x.exact) || x.off - y.off).slice(0, 5).map(({ keys, feeCents, exact }) => ({ keys, feeCents, exact }));
@@ -268,16 +274,16 @@ export function matcher(live: readonly Live[]): (b: BankLine, not?: ReadonlySet<
 }
 export const matchesFor = (b: BankLine, live: readonly Live[], not?: ReadonlySet<string>) => matcher(live)(b, not);
 
-const PAYS = /\b(?:zelle|venmo|cash app|paypal|ach|wire|bill ?pay|transfer|check|e?check|direct dep|xfer|payment to)\b/i, SHOP = /\b(?:purchase|pos|check ?card|debit card)\b/i;
-/** Whether a line looks like the payment itself. The amount alone isn't enough: a $300 lens bought the day after a $300
- *  shooter was paid is another $300. A card never pays a vendor's invoice here by itself, and what a rule or the bank's
- *  own words put somewhere else is left for a person. */
+const PAYS = /\b(?:zelle|venmo|cash app|paypal|ach|wire|bill ?pay|e?check|direct dep|deposit|payment (?:to|from))\b/i, NOT_PAID = /\b(?:purchase|pos|check ?card|debit card|transfer (?:to|from)|savings|stripe)\b/i;
+/** Whether a line reads as a payment between two people. That and the amount still aren't enough: who it names has to be who
+ *  WP says was paid (budgetImport.ts). A card never pays a vendor's invoice by itself, and what a rule or the bank's own
+ *  words put somewhere else is left for a person. */
 export function plainlyPaid(b: BankLine, kind: string, ruled: string | null): boolean {
   const its = b.cents > 0 ? "client_income" : "contractors", guess = guessCategory(b.text, b.cents);
-  return kind !== "card" && (!ruled || ruled === its) && (!guess || guess === its || guess === "transfer") && (b.cents > 0 || (PAYS.test(b.text) && !SHOP.test(b.text)));
+  return kind !== "card" && (!ruled || ruled === its) && (!guess || guess === its) && PAYS.test(b.text) && !NOT_PAID.test(b.text);
 }
-/** Which bank lines to pair without asking: the amount is exact, only one payment fits it, no other line fits that payment,
- *  and the line is plainly a payment. */
+/** Which bank lines could be paired without asking: the amount is exact, only one payment fits it, no other line fits that
+ *  payment, and the line is plainly a payment. */
 export function surePairs<B extends BankLine & { id: string; plain: boolean }>(lines: readonly B[], find: ReturnType<typeof matcher>): Map<string, string> {
   const mine = new Map(lines.map((b) => [b.id, find({ ...b, text: "" }).filter((m) => m.exact)]));
   const wanted = new Map<string, number>();

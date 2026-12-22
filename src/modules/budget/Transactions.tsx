@@ -60,10 +60,10 @@ function List({ range, f, setup, show, open, clear, importFile }: { range: Range
       setOffer(category && x.words && !rules?.some((u) => x.words!.includes(u.match)) ? { words: x.words, payee: x.payee, category, name: nameOf(category) } : null);
     } catch (e) { show(errText(e)); }
   };
-  // Not a line that may be counted or here already, and not money out that WP takes for a transfer: a wrong guess there
-  // hides a cost. Those are for a person, one at a time.
+  // Not a line that may be counted or here already, and not one WP takes for a transfer: a wrong guess there hides money.
+  // Those are for a person, one at a time.
   const neutral = (k: string) => setup.categories.find((c) => c.key === k)?.group === "neutral";
-  const ready = t.rows.filter((x) => x.id && x.unsorted && x.guess && !x.twice && !(x.cents < 0 && neutral(x.guess)));
+  const ready = t.rows.filter((x) => x.id && x.unsorted && x.guess && !x.twice && (x.guess === "income_tax" || !neutral(x.guess)));
   const acceptAll = async () => {
     setBusy(true);
     try { const n = await sort({ items: ready.slice(0, 500).map((x) => ({ id: x.id!, category: x.guess })) }); show(`Sorted ${plural(n, "transaction")}.`); } catch (e) { show(errText(e)); }
@@ -109,9 +109,10 @@ function Line({ x, setup, file, open }: { x: Row; setup: Setup; file: (x: Row, c
       <span className="c">
         {!x.id ? <span className="secondary">{cat?.name}</span>
           : x.paired ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="neutral">Already counted</StatusChip>{x.feeCents > 0 && <span className="wp-small secondary">{exact(x.feeCents)} fee</span>}</button>
-          : x.twice || x.broken || x.inLedger ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="warning">{x.twice === "paid" ? "Counted already?" : x.twice ? "Here twice?" : x.broken ? "Payment is gone" : "In the Ledger too?"}</StatusChip>{cat && <span className="wp-small secondary">{cat.name}</span>}</button>
+          : x.twice || x.broken ? <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="warning">{x.twice === "paid" ? "Counted already?" : x.twice ? "Here twice?" : "Payment is gone"}</StatusChip>{cat && <span className="wp-small secondary">{cat.name}</span>}</button>
           : <><CatSelect label={`Category for ${x.payee}`} cats={setup.categories} cents={x.cents} value={x.unsorted ? null : x.category} onChange={(k) => void file(x, k)} />
-            {x.guess && <button type="button" className="nl-pill bgt-guess" onClick={() => void file(x, x.guess)}>{setup.categories.find((c) => c.key === x.guess)?.name}?</button>}</>}
+            {x.guess && <button type="button" className="nl-pill bgt-guess" onClick={() => void file(x, x.guess)}>{setup.categories.find((c) => c.key === x.guess)?.name}?</button>}
+            {x.inLedger && <button type="button" className="bgt-pair" onClick={() => open(x.id!)}><StatusChip tone="warning">In the Ledger too?</StatusChip></button>}</>}
       </span>
       <span className="w secondary">{where}</span>
       <span className={`${amountClass(x.cents)} m r`}>{signed(x.cents)}</span>

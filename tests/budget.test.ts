@@ -349,8 +349,8 @@ describe("Budget (D241)", () => {
     await add(w.heston, "2026-07-02", 50000, "Harbor check", "client_income");
     await invoice(w, { title: "D", at: Date.UTC(2026, 6, 1, 18), cents: 50000 });
     expect(await totals(w)).toEqual([100000, 30000, 0, 1]);
-    const c = (await listAll(w.heston, { show: "twice" }))[0], o = await w.heston.query(api.budget.entry, { id: c.id, tz: TZ });
-    await w.heston.mutation(api.budget.notSame, { id: c.id, keys: o.options.flatMap((x: any) => x.keys) });
+    const c = (await listAll(w.heston, { show: "twice" }))[0];
+    await w.heston.mutation(api.budget.notSame, { id: c.id, what: "payments", tz: TZ });
     expect(await totals(w)).toEqual([100000, 30000, 0, 0]);
     expect((await w.heston.query(api.budget.entry, { id: c.id, tz: TZ })).options).toEqual([]);
   });
@@ -417,7 +417,7 @@ describe("Budget (D241)", () => {
     await add(w.heston, "2026-08-05", -2000, "Cash tip", "travel");
     await bring(w.heston, acct, [{ day: "2026-08-09", cents: -2000, text: "SHELL OIL" }]);
     const s = (await listAll(w.heston, { show: "twice" }))[0];
-    await w.heston.mutation(api.budget.notSame, { id: s.id });
+    await w.heston.mutation(api.budget.notSame, { id: s.id, what: "line", tz: TZ });
     expect(await listAll(w.heston, { show: "twice" })).toEqual([]);
     const late = await add(w.heston, "2026-08-10", -2000, "Gas", "car");
     expect((await listAll(w.heston, { show: "twice" })).map((x) => x.id)).toEqual([late]);
@@ -426,7 +426,7 @@ describe("Budget (D241)", () => {
     expect(await listAll(w.heston, { show: "twice" })).toHaveLength(1);
     // Nobody else's to answer.
     await expect(w.boss.mutation(api.budget.merge, { id: late })).rejects.toThrow(/isn't here/);
-    await expect(w.boss.mutation(api.budget.notSame, { id: late })).rejects.toThrow(/isn't here/);
+    await expect(w.boss.mutation(api.budget.notSame, { id: late, what: "line", tz: TZ })).rejects.toThrow(/isn't here/);
   });
 
   test("M4: refunds: the deposit pairs with the whole payment, the money sent back with the refund, and income is what's left", async () => {
@@ -488,5 +488,147 @@ describe("Budget (D241)", () => {
     await w.t.run(async (ctx) => { for (let i = 0; i < 6100; i++) await ctx.db.insert("moneyEntries", { businessId: w.A, day: d(i), cents: -1000 - i, payee: `Shop ${i}`, bankText: i < 20 ? "ADOBE" : `SHOP ${i}`, source: "file", importKey: `k${i}`, createdBy: "x", createdAt: 0, updatedAt: 0 } as never); });
     expect(await rule(w, "adobe", "software")).toBe(20);
     await expect(w.heston.query(api.budgetTax.recurring, { tz: TZ })).resolves.toBeDefined();
+  });
+
+  // ---------- the second look (Dec 22) ----------
+  const entryOf = (w: W, id: string) => w.heston.query(api.budget.entry, { id, tz: TZ });
+  const pairIt = async (w: W, id: string) => w.heston.mutation(api.budget.pair, { id, keys: (await entryOf(w, id)).options[0].keys, tz: TZ });
+  const of = async (w: W, text: string) => (await listAll(w.heston, { text }))[0];
+
+  test("2-H1: nothing is paired without asking unless it names who was paid: not another client's check, a transfer or someone else", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 100000 });
+    await vendorPaid(w, 50000, "2026-06-05");
+    expect(await bring(w.heston, acct, [{ day: "2026-06-03", cents: 97070, text: "STRIPE TRANSFER" }, { day: "2026-06-04", cents: 100000, text: "MOBILE CHECK DEPOSIT" }, { day: "2026-06-05", cents: -50000, text: "ONLINE TRANSFER TO SAVINGS" }])).toMatchObject({ paired: 0 });
+    expect(await bring(w.heston, acct, [{ day: "2026-06-06", cents: -50000, text: "ZELLE TO MARCUS LEE" }])).toMatchObject({ paired: 0 });
+    expect(await bring(w.heston, acct, [{ day: "2026-06-07", cents: -50000, text: "ZELLE TO JORDAN ELLIS" }])).toMatchObject({ paired: 1 });
+    expect((await listAll(w.heston, { show: "twice" })).map((x) => x.cents)).toEqual([100000, 97070]); // only the two that could be the invoice
+    // An invoice paid by check, and a deposit that names the client.
+    await invoice(w, { title: "B", at: Date.UTC(2026, 6, 1, 18), cents: 70000, outside: true });
+    expect(await bring(w.heston, acct, [{ day: "2026-07-03", cents: 70000, text: "ZELLE FROM HARBOR COFFEE" }])).toMatchObject({ paired: 1 });
+  });
+
+  test("2-H2: pairing one copy leaves the typed one asked about; one answer and it counts once", async () => {
+    const w = await world(), acct = await account(w.heston), other = await account(w.heston, "Other");
+    await add(w.heston, "2026-06-05", -30000, "Second shooter", "contractors", { accountId: other });
+    await vendorPaid(w, 30000, "2026-06-05");
+    expect(await bring(w.heston, acct, [{ day: "2026-06-06", cents: -30000, text: "ZELLE TO JORDAN" }])).toMatchObject({ paired: 0 }); // the typed one comes first
+    await pairIt(w, (await of(w, "zelle")).id);
+    expect(await totals(w)).toEqual([0, 60000, 0, 1]);
+    await w.heston.mutation(api.budget.merge, { id: (await of(w, "second shooter")).id });
+    expect(await totals(w)).toEqual([0, 30000, 0, 0]);
+    // A client's payment typed whole, and Stripe's deposit of it less the fee: 500.00 in, 14.80 kept.
+    await add(w.heston, "2026-07-01", 50000, "Harbor paid", "client_income"); await invoice(w, { title: "C", at: Date.UTC(2026, 6, 1, 18), cents: 50000 });
+    await bring(w.heston, acct, [{ day: "2026-07-03", cents: 48520, text: "STRIPE TRANSFER" }]);
+    await pairIt(w, (await of(w, "stripe")).id);
+    expect(await totals(w)).toEqual([100000, 31480, 0, 1]);
+    await w.heston.mutation(api.budget.merge, { id: (await of(w, "harbor paid")).id });
+    expect(await totals(w)).toEqual([50000, 31480, 0, 0]);
+  });
+
+  test("2-H3: undoing the file a merged line was kept from brings the other file's line back; one taken out stays out", async () => {
+    const w = await world(), acct = await account(w.heston), csv = [{ day: "2026-06-10", cents: -55000, text: "ADORAMA" }], qfx = [{ day: "2026-06-11", cents: -55000, text: "Adorama Inc", fit: "1" }];
+    const a = await bring(w.heston, acct, csv); await bring(w.heston, acct, qfx, "a.qfx");
+    const kept = await w.heston.mutation(api.budget.merge, { id: (await listAll(w.heston, { show: "twice" }))[0].id });
+    await w.heston.mutation(api.budgetImport.undo, { id: a.importId });
+    expect((await listAll(w.heston)).map((x) => [x.day, x.cents])).toEqual([["2026-06-11", -55000]]);
+    expect(kept).toBeTruthy();
+    // Again, but this time the kept one is taken out before the undo: neither comes back.
+    const b = await bring(w.heston, acct, csv); // asked about the QFX one
+    await w.heston.mutation(api.budget.merge, { id: (await listAll(w.heston, { show: "twice" }))[0].id });
+    await w.heston.mutation(api.budget.remove, { id: (await listAll(w.heston))[0].id });
+    await w.heston.mutation(api.budgetImport.undo, { id: b.importId });
+    await bring(w.heston, acct, qfx, "a.qfx");
+    expect(await listAll(w.heston)).toEqual([]);
+  });
+
+  test("2-H4: a filled-in line is known by the bank's day: another file of those days adds nothing, and a real line on the typed day isn't lost", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await add(w.heston, "2026-07-01", -120000, "Studio rent", "rent");
+    await bring(w.heston, acct, [{ day: "2026-07-09", cents: -120000, text: "CHECK 1042" }]);
+    await w.heston.mutation(api.budget.merge, { id: (await listAll(w.heston, { show: "twice" }))[0].id });
+    expect(await bring(w.heston, acct, [{ day: "2026-07-09", cents: -120000, text: "Check", fit: "9" }], "a.qfx")).toMatchObject({ added: 0, skipped: 1 });
+    await add(w.heston, "2026-08-01", -2000, "Shell gas", "car");
+    expect(await bring(w.heston, acct, [{ day: "2026-08-04", cents: -2000, text: "SHELL OIL" }])).toMatchObject({ filled: 1 });
+    expect(await bring(w.heston, acct, [{ day: "2026-08-01", cents: -2000, text: "OFFICE DEPOT" }])).toMatchObject({ added: 1 });
+    // Taken out: a QFX of the bank's day doesn't bring it back.
+    await w.heston.mutation(api.budget.remove, { id: (await of(w, "shell gas")).id });
+    expect(await bring(w.heston, acct, [{ day: "2026-08-04", cents: -2000, text: "Shell", fit: "10" }], "a.qfx")).toMatchObject({ added: 0 });
+  });
+
+  test("2-M2, M4, M5: a tax payment typed twice, a corrected amount, and a question about a line that was merged away", async () => {
+    const w = await world(), acct = await account(w.heston);
+    await rule(w, "irs", "income_tax");
+    await bring(w.heston, acct, [{ day: "2026-04-15", cents: -100000, text: "IRS USATAXPYMT" }, { day: "2026-05-02", cents: -4210, text: "CHILIS" }]);
+    await add(w.heston, "2026-04-14", -100000, "Estimated tax", "income_tax");
+    const taxes = () => w.heston.query(api.budgetTax.taxes, { year: 2026, tz: TZ });
+    expect([(await taxes()).taxPaidCents, (await taxes()).twice.count]).toEqual([200000, 1]);
+    await w.heston.mutation(api.budget.merge, { id: (await of(w, "estimated tax")).id });
+    expect([(await taxes()).taxPaidCents, (await taxes()).twice.count]).toEqual([100000, 0]);
+
+    const lunch = await add(w.heston, "2026-05-01", -4120, "Lunch", "meals");
+    expect((await entryOf(w, lunch)).twin).toBeNull();
+    await w.heston.mutation(api.budget.save, { id: lunch, day: "2026-05-01", cents: -4210, payee: "Lunch" });
+    expect((await entryOf(w, lunch)).twin).toMatchObject({ payee: "Chilis" });
+    // L1: corrected again, the question goes, and a rule may file the bank's line.
+    await w.heston.mutation(api.budget.save, { id: lunch, day: "2026-05-01", cents: -4100, payee: "Lunch" });
+    expect(await rule(w, "chilis", "meals")).toBe(1);
+
+    // Rent typed; the CSV's check asks about it; the QFX's asks about the CSV's. The CSV's is merged into the typed one.
+    await add(w.heston, "2026-07-01", -120000, "Studio rent", "rent");
+    await bring(w.heston, acct, [{ day: "2026-07-09", cents: -120000, text: "CHECK 1042" }]);
+    await bring(w.heston, acct, [{ day: "2026-07-10", cents: -120000, text: "Check", fit: "9" }], "a.qfx");
+    const qfx = (await listAll(w.heston)).find((x) => x.day === "2026-07-10");
+    await w.heston.mutation(api.budget.merge, { id: (await listAll(w.heston)).find((x) => x.day === "2026-07-09").id });
+    expect((await entryOf(w, qfx.id)).twin).toMatchObject({ payee: "Studio rent" });
+    await w.heston.mutation(api.budget.merge, { id: qfx.id });
+    expect((await listAll(w.heston, { from: "2026-07-01", to: "2026-07-31" })).map((x) => x.cents)).toEqual([-120000]);
+  });
+
+  test("2-M3: two refunds of one payment are two lines, each on its own day", async () => {
+    const w = await world(), acct = await account(w.heston), i = await invoice(w, { title: "A", at: Date.UTC(2026, 5, 1, 18), cents: 100000, refunded: 30000 });
+    await w.t.run(async (ctx) => { await ctx.db.patch(i, { history: [{ kind: "refunded", at: Date.UTC(2026, 5, 10, 18), detail: "$200.00 refunded in Stripe" }, { kind: "refunded", at: Date.UTC(2026, 6, 10, 18), detail: "$100.00 refunded in Stripe" }] }); });
+    await bring(w.heston, acct, [{ day: "2026-06-12", cents: -20000, text: "STRIPE REFUND" }, { day: "2026-07-12", cents: -10000, text: "STRIPE REFUND" }]);
+    for (const x of await listAll(w.heston, { show: "twice" })) await pairIt(w, x.id);
+    expect(await totals(w)).toEqual([70000, 0, 0, 0]);
+  });
+
+  test("2-M6, L4, L5, L6: every question has a no, a no is kept, and it can be asked again", async () => {
+    const w = await world(), acct = await account(w.heston);
+    const id = await add(w.heston, "2026-06-10", -5000, "Parking", "parking", { projectId: w.p });
+    await w.heston.mutation(api.crm.logEntry, { projectId: w.p, kind: "cost", cents: 5000, date: "2026-06-11" });
+    expect((await of(w, "parking")).inLedger).toBe(true);
+    await w.heston.mutation(api.budget.notSame, { id, what: "ledger", tz: TZ });
+    expect((await of(w, "parking")).inLedger).toBe(false);
+    // A wire for 500.00 that cost 15.00 to send. "These aren't the same" isn't asked again, until somebody says to look.
+    const v = await vendorPaid(w, 50000, "2026-06-20");
+    await bring(w.heston, acct, [{ day: "2026-06-21", cents: -51500, text: "WIRE OUT 8812" }]);
+    const x = (await of(w, "wire")).id;
+    await pairIt(w, x);
+    expect(await totals(w)).toEqual([0, 5000 + 50000 + 1500, 0, 0]);
+    await w.heston.mutation(api.budget.unpair, { id: x });
+    expect((await entryOf(w, x)).options).toEqual([]);
+    await w.heston.mutation(api.budget.notSame, { id: x, what: "again", tz: TZ });
+    await pairIt(w, x);
+    // Eight payments near one Stripe deposit: one no covers them all.
+    for (let n = 0; n < 8; n++) await invoice(w, { title: `S${n}`, at: Date.UTC(2026, 7, 1 + n, 18), cents: 10000 + n * 100 });
+    await bring(w.heston, acct, [{ day: "2026-08-09", cents: 9900, text: "STRIPE TRANSFER" }]);
+    const s = (await of(w, "stripe")).id;
+    expect((await entryOf(w, s)).options.length).toBeGreaterThan(0);
+    await w.heston.mutation(api.budget.notSame, { id: s, what: "payments", tz: TZ });
+    expect((await entryOf(w, s)).options).toEqual([]);
+    // A typed line whose payment is gone can be corrected.
+    const typed = await add(w.heston, "2026-06-20", -50000, "Jordan", null);
+    await w.heston.mutation(api.budget.unpair, { id: x });
+    await w.heston.mutation(api.budget.pair, { id: typed, keys: [`vendor:${v}`], tz: TZ });
+    await expect(w.heston.mutation(api.budget.save, { id: typed, day: "2026-06-20", cents: -40000, payee: "Jordan" })).rejects.toThrow(/Unpair it first/);
+    await w.t.run(async (ctx) => { await ctx.db.patch(v, { status: "approved", paidOn: undefined, paidCents: undefined }); });
+    await w.heston.mutation(api.budget.save, { id: typed, day: "2026-06-20", cents: -40000, payee: "Jordan" });
+    expect(await entryOf(w, typed)).toMatchObject({ cents: -40000, broken: false });
+  });
+
+  test("2-L8: a date that isn't right is said beside the file, before anything is brought in", async () => {
+    const w = await world(), acct = await account(w.heston);
+    expect(await w.heston.query(api.budgetImport.preview, { accountId: acct, rows: [{ day: "2199-01-01", cents: -1, text: "x" }] })).toMatchObject({ add: 0, error: expect.stringMatching(/dates/) });
   });
 });
