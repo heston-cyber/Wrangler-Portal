@@ -1,9 +1,9 @@
 // Bringing in a bank's file (B2). The file is read here in the browser (convex/lib/bankFile.ts) and never uploaded: only
 // the day, amount and words of each line go to the server. What it would do is shown first, and it can be undone after.
 import { useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { MAX_FILE_BYTES, MAX_IMPORT, csvRows, looksFlipped, readBankFile, type CsvLayout, type FileAccount } from "../../../convex/lib/bankFile";
+import { MAX_FILE_BYTES, MAX_IMPORT, csvRows, looksFlipped, notRight, readBankFile, stretches, type CsvLayout, type FileAccount } from "../../../convex/lib/bankFile";
 import { Button, Checkbox, DialogHeader, SkeletonRows, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/kit";
@@ -52,6 +52,17 @@ export function ImportDialog({ setup, onClose, accountId }: { setup: Setup; onCl
 }
 
 const NEW = "new";
+type Look = { add: number; fill: number; skip: number; ask: number; error: string | null } | null | undefined;
+/** What each stretch of the file would do, added up. Undefined while one is still being looked at. */
+const together = (all: Array<Look | Error>): Look => {
+  const t = { add: 0, fill: 0, skip: 0, ask: 0, error: null as string | null };
+  for (const x of all) {
+    if (x instanceof Error) return { ...t, error: errText(x) };
+    if (!x) return x;
+    t.add += x.add; t.fill += x.fill; t.skip += x.skip; t.ask += x.ask; t.error ??= x.error;
+  }
+  return all.length ? t : undefined;
+};
 function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup: Setup; onClose: () => void; again: () => void; accountId?: string }) {
   const [at, setAt] = useState(0), [done, setDone] = useState<Done[]>([]), [layout, setLayout] = useState(file.layout ?? null), found = file.accounts?.[at] ?? null;
   const open = setup.accounts.filter((a) => !a.closed), sameEnd = found?.last4 ? open.find((a) => a.last4 === found.last4) : undefined;
@@ -61,8 +72,10 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
   const read = useMemo(() => found ?? (layout ? csvRows(layout, flip) : null), [found, layout, flip]);
   const [from, setFrom] = useState(""), [to, setTo] = useState(""), [columns, setColumns] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const rows = useMemo(() => (read?.rows ?? []).filter((r) => (!from || r.day >= from) && (!to || r.day <= to)), [read, from, to]);
+  const going = useRef<{ key: string; part: number; importId: string | null; t: Omit<Done, "from" | "to"> } | null>(null), [soFar, setSoFar] = useState(0);
   const saveAccount = useMutation(api.budget.saveAccount), bringIn = useMutation(api.budgetImport.bringIn);
-  const tooMany = rows.length > MAX_IMPORT, plan = useQuery(api.budgetImport.preview, pick && pick !== NEW && rows.length && !tooMany ? { accountId: pick, rows } : "skip");
+  const tooMany = rows.length > MAX_IMPORT, parts = useMemo(() => (tooMany ? [] : stretches(rows)), [rows, tooMany]);
+  const looks = useQueries(useMemo(() => Object.fromEntries(pick && pick !== NEW ? parts.map((p, n) => [String(n), { query: api.budgetImport.preview, args: { accountId: pick, rows: p.rows } }]) : []), [parts, pick])), plan = together(Object.values(looks));
   const days = rows.map((r) => r.day).sort(), more = (file.accounts?.length ?? 1) - at - 1;
 
   const next = (d: Done) => {
@@ -71,13 +84,26 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
     if (f) { setAt(at + 1); setPick(open.find((a) => f.last4 && a.last4 === f.last4)?._id ?? NEW); setKind(f.kind); setName(""); } else setAt(-1);
   };
   const go = async () => {
+    const bad = notRight(rows);
+    if (bad) { setError(bad); return; }
     setBusy(true); setError(null);
     try {
       let id = pick;
       if (id === NEW) { id = await saveAccount({ name, kind, last4: found?.last4 ?? null }); setPick(id); } // kept if the next step fails: the retry uses it
-      const r = await bringIn({ accountId: id, fileName: file.name, rows, tz: TZ });
-      next({ ...r, from: days[0], to: days[days.length - 1] });
-    } catch (e) { setError(errText(e)); setBusy(false); }
+      // A step at a time (lib/bankFile.ts WRITES). If one fails, pressing again goes on from there.
+      const key = `${id} ${rows.length} ${days[0]} ${days[days.length - 1]}`, g = going.current?.key === key ? going.current : (going.current = { key, part: 0, importId: null, t: { added: 0, filled: 0, skipped: 0, sorted: 0, paired: 0 } });
+      for (; g.part < parts.length; g.part++) for (let more = true; more;) {
+        const r = await bringIn({ accountId: id, fileName: file.name, ...parts[g.part], tz: TZ, ...(g.importId ? { importId: g.importId } : {}) });
+        g.importId = r.importId; more = r.more;
+        for (const k of ["added", "filled", "skipped", "sorted", "paired"] as const) g.t[k] += r[k];
+        setSoFar(g.t.added + g.t.filled);
+      }
+      going.current = null; setSoFar(0);
+      next({ ...g.t, from: days[0], to: days[days.length - 1] });
+    } catch (e) {
+      const n = going.current ? going.current.t.added + going.current.t.filled : 0;
+      setError(n ? `It stopped after ${plural(n, "transaction")}. Press Bring them in again for the rest. (${errText(e)})` : errText(e)); setBusy(false);
+    }
   };
 
   if (at < 0) return <Finished all={done} onClose={onClose} />;
@@ -120,6 +146,7 @@ function Lines({ file, setup, onClose, again, accountId }: { file: Picked; setup
       {plan?.error && <p className="error" role="alert">{plan.error}</p>}
       {plan && !plan.error && <p className="wp-small" role="status">{plan.add ? `${plural(plan.add, "is", "are")} new` : "None are new"}{plan.fill ? `, ${plan.fill} match${plan.fill === 1 ? "es" : ""} one you typed in` : ""}{plan.ask ? `, ${plan.ask} may be here already, so WP asks you` : ""}{plan.skip ? `, ${plan.skip} already here and skipped` : ""}.</p>}
       {plan === undefined && pick && pick !== NEW && rows.length > 0 && !tooMany && <SkeletonRows n={1} label="Checking what's new" />}
+      {busy && soFar > 0 && <p className="wp-small secondary" role="status">{plural(soFar, "transaction")} in so far. Keep this open.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dfoot">
         <Button variant="ghost" onClick={again} disabled={busy}>Another file</Button>

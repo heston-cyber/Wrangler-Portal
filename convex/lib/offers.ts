@@ -16,6 +16,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { randomToken } from "./hash";
 import { bump } from "./rate";
 import { shownName } from "./names";
+import { grouped } from "./together";
 
 export type Kind = "quote" | "proposal";
 type Offer = Doc<"quotes"> | Doc<"proposals">;
@@ -105,6 +106,17 @@ export async function resolve(ctx: QueryCtx | MutationCtx, kind: Kind, token: st
   }
   const l = sent(await visit(ctx, (db) => db.query(table).withIndex("by_link_token", (x) => x.eq("linkToken", token)).first() as Promise<Offer | null>));
   return l ? { doc: l, r: null, via: "link" } : null;
+}
+
+/** Who a new quote or proposal can be for: every company's people, then the open leads. The caller checks who's asking. */
+export async function whoToPick(ctx: QueryCtx) {
+  const peopleOf = grouped((await ctx.db.query("clientPeople").collect()).filter((p) => !p.removedAt), (p) => p.clientId);
+  const clients = (await ctx.db.query("clients").collect()).sort((a, c) => a.name.localeCompare(c.name));
+  const leads = (await ctx.db.query("deals").collect()).filter((d) => !d.closedAt && !d.clientId && d.lead).map((d) => ({ dealId: d._id, name: d.lead!.name, email: d.lead!.email, company: d.lead!.company ?? null }));
+  return [
+    ...clients.flatMap((c) => (peopleOf.get(c._id) ?? []).sort((x, y) => (x.role === "signer" ? -1 : 1) - (y.role === "signer" ? -1 : 1)).map((p) => ({ key: `p:${p._id}`, clientId: c._id, dealId: null, name: p.name ?? p.email, email: p.email, company: shownName(c.name) }))),
+    ...leads.map((l) => ({ key: `d:${l.dealId}`, clientId: null, dealId: l.dealId, name: l.name, email: l.email, company: l.company, lead: true })),
+  ];
 }
 
 /** Who this page is for, as that viewer sees it (never anyone else, Q103). */

@@ -31,7 +31,7 @@ import { SITE } from "./lib/site";
 import { open, seal } from "./lib/secretBox";
 import { MAX_CENTS, one } from "./budget";
 import { haves, place, release, takeOut, typedAgain } from "./budgetImport";
-import { importKeys, planImport, windowOf } from "./lib/bankFile";
+import { WRITES, importKeys, planImport, rivalsOf, windowOf } from "./lib/bankFile";
 import { PAIR_DAYS, rawIn, type Entry } from "./lib/budgetRead";
 import { addDays, isDay } from "./lib/money";
 import { PlaidError, accountOf, bankLock, plaid, plaidEnv, plaidReady, rowOf, troubleOf, type BankAccount, type BankRow, type PlaidAccount, type PlaidTransaction } from "./lib/plaid";
@@ -40,7 +40,7 @@ type Bank = Doc<"moneyBanks">;
 type Biz = Id<"businesses">;
 const LINK_MINUTES = 30, LOOKS = [2, 5, 9, 14, 19, 24, 29, 36, 45, 60]; // when to look whether the person finished on Plaid's page
 const SOON = [0.25, 1, 5, 20, 60, 180];                         // a new bank's older transactions take Plaid a while
-const CHUNK = 200, PAGES = 40, BUSY = 10 * 60_000, MAX_BANKS = 10;
+const CHUNK = WRITES, PAGES = 40, BUSY = 10 * 60_000, MAX_BANKS = 10;
 const GONE = "That bank isn't connected any more.", OWNER = "Not allowed. Only the owner can connect or disconnect a bank.";
 const OFF = "WP's bank connections are switched off right now. Try again later.", SHUT = "WP can't open this connection's key right now, so nothing was changed. Try again later.";
 const bind = (id: string) => `moneyBanks:${id}`, prefixOf = (id: string) => `bnk:${id}:`;
@@ -410,8 +410,9 @@ export const pull = internalAction({
       const steps: Array<{ accounts: BankAccount[]; removed: string[]; rows: BankRow[] }> = [{ accounts: got.accounts, removed: got.removed.splice(0, CHUNK), rows: [] }];
       while (got.removed.length) steps.push({ accounts: [], removed: got.removed.splice(0, CHUNK), rows: [] });
       while (got.rows.length) steps.push({ accounts: [], removed: [], rows: got.rows.splice(0, CHUNK) });
+      const all = steps.flatMap((s) => s.rows); // a payment that fits a line in another step too isn't sure
       for (const s of steps) {
-        const ok: boolean = await ctx.runMutation(internal.budgetBank.apply, { bankId, run: b.run, ...s });
+        const ok: boolean = await ctx.runMutation(internal.budgetBank.apply, { bankId, run: b.run, ...s, others: rivalsOf(s.rows, all) });
         if (!ok) { await end({ stopped: true }); return "failed"; } // disconnected meanwhile, or an account the owner has to place first
       }
       const n = tries ?? 0;
@@ -469,7 +470,7 @@ const byKey = async (ctx: MutationCtx, biz: Biz, key: string) => await ctx.db.qu
 const bankRowV = v.object({ id: v.string(), account: v.string(), key: v.string(), day: v.string(), cents: v.number(), text: v.string(), payee: v.optional(v.string()) });
 /** One step of what the bank sent: what it took back, then what it changed, then what's new. Doing it twice changes nothing. */
 export const apply = internalMutation({
-  args: { bankId: v.id("moneyBanks"), run: v.string(), accounts: v.array(accountV), removed: v.array(v.string()), rows: v.array(bankRowV) },
+  args: { bankId: v.id("moneyBanks"), run: v.string(), accounts: v.array(accountV), removed: v.array(v.string()), rows: v.array(bankRowV), others: v.optional(v.array(v.object({ day: v.string(), cents: v.number() }))) },
   handler: async (ctx, a): Promise<boolean> => {
     const biz = scoped(ctx), b = await ctx.db.get(a.bankId);
     if (!b || b.run !== a.run) return false;
@@ -489,7 +490,7 @@ export const apply = internalMutation({
       // This connection's own lines are known by name alone: two coffees for the same price on one day are two coffees.
       const keys = importKeys(rows), w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS));
       const m = await ctx.db.get(at.importId), plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to && !e.bankKey?.startsWith(prefixOf(b._id))), account._id), m && (m.added || m.filled || m.skipped) ? m.from : undefined);
-      await place(ctx, { account, rows, keys, plan, near, importId: at.importId, source: "bank", by: b.createdBy, tz: b.tz });
+      await place(ctx, { account, rows, keys, plan, near, importId: at.importId, source: "bank", by: b.createdBy, tz: b.tz, rivals: a.others ?? [] });
       for (const h of plan.had) { // here already, from a file or an earlier connection: known by this name too from now on
         const e = await ctx.db.get(h.id as Id<"moneyEntries">);
         if (e) await ctx.db.patch(e._id, { bankKey: keys[h.row], ...(e.bankGone ? { gone: undefined, bankGone: undefined } : {}) });

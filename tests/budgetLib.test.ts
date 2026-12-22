@@ -109,6 +109,9 @@ describe("sums", () => {
     expect(["QT 421 TULSA OK", "BOUTQTX", "SHOP*QT"].map((t) => !!ruleFor(t, [{ match: "qt", category: "car" }]))).toEqual([true, false, true]);
     expect([ruleWords("ADOBE *CREATIVE CLOUD 408", "Adobe Creative Cloud"), ruleWords("STATE FARM  INSURANCE 800", "State Farm Insurance"), ruleWords("QT 421 TULSA OK", "QT"), ruleWords("CHECK 1042", "The gaffer")]).toEqual(["adobe", "state farm insurance", "qt", null]);
     expect(cleanPayee("IRS USATAXPYMT")).toBe("IRS Usataxpymt");
+    // Plaid's made-up bank, Dec 22: a name of nothing but marks, stars in the middle, and no first guess for an airline
+    expect(["CREDIT CARD 3333 PAYMENT *//", "United Airlines **** REFUND ****"].map(cleanPayee)).toEqual(["Credit Card 3333 Payment", "United Airlines REFUND"]);
+    expect(["United Airlines", "UNITED AIR 0162", "McDonalds", "McDonald's"].map((t) => guessCategory(t, -100))).toEqual(["travel", "travel", "meals", "meals"]);
   });
   test("pairing: fees within reason, runs of payments behind a Stripe deposit, and nothing sure when two could fit", () => {
     expect([feeBetween(97070, [100000]), feeBetween(-31500, [-30000]), feeBetween(100001, [100000]), feeBetween(50000, [100000]), feeBetween(-100, [100]), feeBetween(100, [])]).toEqual([2930, 1500, null, null, null, null]);
