@@ -44,3 +44,17 @@ export const makeSelfTest = internalMutation({
     return { ok: true, made: MADE.length, gone };
   },
 });
+
+/** First-time setup's Mac alert check: one new Inbox item for that same person as a client of Juniper Films. No email. */
+export const inboxSelfTest = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (!process.env.EMAIL_ONLY_TO) throw new Error("Only on the practice deployment.");
+    const b = await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", "practice-juniper")).first();
+    const p = b && await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", b._id)).first();
+    if (!b || !p) throw new Error("The practice businesses aren't there.");
+    const now = Date.now();
+    await ctx.db.insert("inboxItems", { businessId: b._id, clientId: p.clientId, email: p.email, kind: "note", title: "Practice alert from Juniper Films", text: "A practice note.", source: { module: "inbox", id: "practice" }, key: `practice${now}`, createdAt: now });
+    return { ok: true };
+  },
+});
