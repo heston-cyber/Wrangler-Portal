@@ -1774,3 +1774,45 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
 .dls-row .x:hover { color: var(--text-primary); background: var(--border-strong); }
 .dls-row .x:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .dls-ring.spin, .dls-row .bar.wait i { animation: none; } .dls-pop { animation-duration: 1ms; } }
+
+/* ---------- C-093 (Heston, Dec 22): Apple's glass in the Mac app only (html[data-desk], main.tsx) ----------
+   Apple's rule: glass is for the controls that float over the page (menus, pop-ups, bars, sheets, buttons on them). Cards,
+   tables, lists, page text and the side menu stay solid. The rule near the top of this file takes every blur off, so each
+   one here says !important. Reduce Transparency (System Settings) turns it all solid again. */
+:root[data-desk] {
+  --gl-fill: rgba(252, 252, 253, .68); --gl-fill-thick: rgba(252, 252, 253, .84); --gl-hover: rgba(0, 0, 0, .07); --gl-line: rgba(0, 0, 0, .1);
+  --gl-blur: blur(28px) saturate(185%);
+  --gl-edge: inset 0 0 0 .5px rgba(255, 255, 255, .55), inset 0 1px 0 rgba(255, 255, 255, .75), 0 0 0 .5px rgba(0, 0, 0, .14), 0 12px 36px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
+}
+:root[data-desk][data-theme="dark"] {
+  --gl-fill: rgba(40, 40, 43, .6); --gl-fill-thick: rgba(38, 38, 41, .8); --gl-hover: rgba(255, 255, 255, .11); --gl-line: rgba(255, 255, 255, .12);
+  --gl-edge: inset 0 0 0 .5px rgba(255, 255, 255, .14), inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 .5px rgba(0, 0, 0, .6), 0 14px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
+}
+:root[data-desk] :is(.menu:not(.gm), .bell-panel, .cal-pop, .pop-glass, .pjn-slash, .dls-pop, .toast, .selbar, .cv-toolbar, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-help, .cv-menubtn > .cv-tbtn) {
+  background: var(--gl-fill); border-color: transparent; box-shadow: var(--gl-edge);
+  -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important;
+}
+/* a sheet carries text and fields: thicker, so they stay readable */
+:root[data-desk] .backdrop > .dialog { background: var(--gl-fill-thick); border-color: transparent; box-shadow: var(--gl-edge); -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important; }
+:root[data-desk] .toast.error { box-shadow: var(--gl-edge), inset 0 0 0 1px var(--text-danger); }
+/* the page scrolls under the top bar */
+:root[data-desk] .wp-shell:not(.overlay) .main > .topbar { background: color-mix(in srgb, var(--surface-base) 72%, transparent); -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important; }
+/* buttons on that bar: round, and lit like glass (no second blur: glass isn't laid on glass) */
+:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .7), 0 0 0 .5px rgba(0, 0, 0, .13), 0 1px 3px rgba(0, 0, 0, .07); }
+:root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(255, 255, 255, .1); }
+:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn):is(:hover, .on, [aria-expanded="true"]) { background: var(--gl-hover); }
+/* rows and lines inside glass are see-through too */
+:root[data-desk] .menu:not(.gm) { border-radius: 13px; padding: 5px; }
+:root[data-desk] .menu:not(.gm) .mitem { border-radius: 8px; }
+:root[data-desk] .menu:not(.gm) .mitem:is(:hover, :focus-visible, .open), :root[data-desk] .menu .dp-times button:is(:hover, .at), :root[data-desk] .cv-dd :is(button, a):hover { background: var(--gl-hover); }
+:root[data-desk] .menu:not(.gm) :is(.sep, hr.sep) { height: 0; border: 0; border-top: 1px solid var(--gl-line); background: none; margin: 4px 8px; }
+:root[data-desk] .menu .msub + .sep:has(+ .msub), :root[data-desk] .menu .msub + hr.sep:has(+ .msub) { display: none; } /* grouped rows (C-094) sit together */
+:root[data-desk] .dls-row + .dls-row { border-top-color: var(--gl-line); }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-desk] { --gl-fill: var(--surface-float); --gl-fill-thick: var(--surface-float); --gl-blur: none; }
+  :root[data-desk] .wp-shell:not(.overlay) .main > .topbar { background: var(--surface-base); }
+  :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn), :root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: var(--surface-block); box-shadow: none; }
+}
+/* C-094: what a group is set to, beside its name */
+.msub-now { margin-left: auto; padding-left: 16px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 12px; }
+.msub-now + .msub-arrow { margin-left: 0; }

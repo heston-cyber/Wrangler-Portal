@@ -10,7 +10,8 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
-import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useConfirm, useMenuClose, useToast } from "../../ui/kit";
+import { inDesktopApp } from "../../lib/inApp";
+import { Menu, MenuGroup, MenuItem, MenuLabel, MenuSep, Modal, useConfirm, useMenuClose, useToast } from "../../ui/kit";
 import { Avatar, Button, Checkbox, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errLine, type ItemSpec } from "../../ui/hold";
@@ -126,16 +127,16 @@ export function useTaskMenu({ show, onOpen, onToggle }: { show: (t: string) => v
       { key: "open", label: "Open", icon: <Icon name="arrow-right" size={16} />, run: () => onOpen(t._id) },
       { key: "done", label: t.status === "done" ? "Not done" : "Mark done", icon: <Icon name="check" size={16} />, run: () => onToggle(t) },
       ...(canMove ? [
-        { key: "rename", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.title?.trim(); if (x && x !== t.title) return update({ taskId: t._id, title: x }).catch(fail); },
+        { key: "rename", group: "Edit", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.title?.trim(); if (x && x !== t.title) return update({ taskId: t._id, title: x }).catch(fail); },
           form: { title: () => "Rename", yes: () => "Save", fields: [{ key: "title", label: "Task", value: t.title }] } },
-        { key: "status", label: "Status", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, status: (v?.status ?? t.status) as Status }).catch(fail),
+        { key: "status", group: "Edit", label: "Status", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, status: (v?.status ?? t.status) as Status }).catch(fail),
           form: { title: () => "Status", yes: () => "Save", fields: [{ key: "status", label: "Status", type: "choice" as const, value: t.status, options: (Object.keys(STATUS) as Status[]).map((k) => ({ value: k, label: STATUS[k].label })) }] } },
-        ...(people ? [{ key: "assign", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
+        ...(people ? [{ key: "assign", group: "Edit", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
           run: (v?: Record<string, string>) => { const e = v?.who ?? ""; const p = people.team.find((x) => x.email === e); return update({ taskId: t._id, assignee: p ? { email: p.email, ...(p.name !== p.email ? { name: p.name } : {}) } : null }).catch(fail); },
           form: { title: () => "Assign to", yes: () => "Save", fields: [{ key: "who", label: "Who", type: "choice" as const, optional: true, value: t.assignee && people.team.some((x) => x.email === t.assignee!.email) ? t.assignee.email : "", options: [{ value: "", label: "No one" }, ...people.team.map((x) => ({ value: x.email, label: x.name }))] }] } }] : []),
-        { key: "date", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
+        { key: "date", group: "Edit", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
           form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: t.due ?? "" }] } },
-        { key: "prio", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
+        { key: "prio", group: "Edit", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
           form: { title: () => "Priority", yes: () => "Save", fields: [{ key: "prio", label: "Priority", type: "choice" as const, value: t.priority, options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] })) }] } },
         { key: "home", label: t.home ? "Move to…" : "Attach to a project or client", icon: <Icon name="attach" size={16} />, run: () => setAttaching(t) },
         { key: "delete", label: "Delete", danger: true, icon: <Icon name="close" size={16} />, run: async () => { if (await ask({ title: `Delete ${t.title}?`, body: t.subtasks.total ? "Its subtasks go too." : undefined, yes: "Delete", danger: true })) await remove({ taskId: t._id }).then(() => show("Deleted."), fail); } },
@@ -365,6 +366,8 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
     } catch (e) { show(errLine(e)); } finally { setBusy(false); }
   };
   if (!on) return <button type="button" className="mg-add" onClick={() => setOn(true)}><Icon name="plus" size={20} /><span>Add task</span><kbd className="pc-only">Press Q</kbd></button>;
+  const desk = inDesktopApp(); // C-094: the Mac app groups the ⋯ menu
+  const subRow = <MenuItem icon={<Icon name="check" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Sub-tasks</MenuItem>;
   return (
     <>
     <form className="mg-composer" onSubmit={(e) => { e.preventDefault(); void add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOn(false); } }}>
@@ -382,15 +385,20 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
         <Menu label="More" align="start" trigger={(p) => <button type="button" className="mg-chip" aria-label="More" {...p}><Icon name="more" size={14} /></button>}>
           <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => notesRef.current?.focus()}>Description</MenuItem>
           <MenuItem icon={<Icon name="attach" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Attachment</MenuItem>
-          {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={who === "me" ? "Me" : undefined} onSelect={() => setMore({ ...more, who: true })}>Assign to</MenuItem>}
-          <MenuItem icon={<Icon name="check" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Sub-tasks</MenuItem>
-          {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={aud === "team" ? "Team" : "Client"} onSelect={() => setMore({ ...more, aud: true })}>Who sees it</MenuItem>}
+          {(desk || !canPlace) && subRow}
+          {canPlace && <MenuGroup icon={<Icon name="users" size={16} />} label="People">
+            <MenuItem icon={<Icon name="users" size={16} />} kbd={who === "me" ? "Me" : undefined} onSelect={() => setMore({ ...more, who: true })}>Assign to</MenuItem>
+            {!desk && subRow}
+            <MenuItem icon={<Icon name="users" size={16} />} kbd={aud === "team" ? "Team" : "Client"} onSelect={() => setMore({ ...more, aud: true })}>Who sees it</MenuItem>
+          </MenuGroup>}
           {/* The buttons Customize took off the bar are still here. */}
-          {!has("date") && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setMore({ ...more, date: true })}>Date</MenuItem>}
-          {!has("deadline") && <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setMore({ ...more, deadline: true })}>Deadline</MenuItem>}
-          {!has("priority") && <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setMore({ ...more, priority: true })}>Priority</MenuItem>}
-          {!has("reminders") && <MenuItem icon={<Icon name="bell" size={16} />} onSelect={() => setMore({ ...more, reminders: true })}>Reminders</MenuItem>}
-          {!has("labels") && <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => setMore({ ...more, labels: true })}>Labels</MenuItem>}
+          {!["date", "deadline", "priority", "reminders", "labels"].every((k) => has(k as "date")) && <MenuGroup icon={<Icon name="plus" size={16} />} label="Add a field">
+            {!has("date") && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setMore({ ...more, date: true })}>Date</MenuItem>}
+            {!has("deadline") && <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setMore({ ...more, deadline: true })}>Deadline</MenuItem>}
+            {!has("priority") && <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setMore({ ...more, priority: true })}>Priority</MenuItem>}
+            {!has("reminders") && <MenuItem icon={<Icon name="bell" size={16} />} onSelect={() => setMore({ ...more, reminders: true })}>Reminders</MenuItem>}
+            {!has("labels") && <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => setMore({ ...more, labels: true })}>Labels</MenuItem>}
+          </MenuGroup>}
           {canPlace && <MenuItem icon={<Icon name="template" size={16} />} disabled={!title.trim()} onSelect={() => setDialog("tpl")}>Save as template</MenuItem>}
           <MenuItem icon={<Icon name="settings" size={16} />} onSelect={() => setDialog("custom")}>Customize quick add</MenuItem>
         </Menu>
@@ -488,16 +496,24 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const tools = (
     <>
       <Menu label="Filter" align="end" trigger={(p) => <button type="button" className={`mg-tool${active ? " on" : ""}`} {...p}><Icon name="funnel" size={14} />Filter{active ? ` · ${active}` : ""}</button>}>
-        <MenuItem keepOpen checked={f.scope === "open"} onSelect={() => setF({ ...f, scope: "open" })}>Open</MenuItem>
-        <MenuItem keepOpen checked={f.scope === "all"} onSelect={() => setF({ ...f, scope: "all" })}>{tab === "mine" ? "All (and done in the last 7 days)" : "All (and done in the last 30 days)"}</MenuItem>
+        <MenuGroup label="Open or all" value={f.scope === "all" ? "All" : "Open"}>
+          <MenuItem keepOpen checked={f.scope === "open"} onSelect={() => setF({ ...f, scope: "open" })}>Open</MenuItem>
+          <MenuItem keepOpen checked={f.scope === "all"} onSelect={() => setF({ ...f, scope: "all" })}>{tab === "mine" ? "All (and done in the last 7 days)" : "All (and done in the last 30 days)"}</MenuItem>
+        </MenuGroup>
         <hr className="sep" />
-        <MenuItem keepOpen checked={f.aud === "client"} onSelect={() => setF({ ...f, aud: f.aud === "client" ? "any" : "client" })}>For the client</MenuItem>
-        <MenuItem keepOpen checked={f.aud === "vendor"} onSelect={() => setF({ ...f, aud: f.aud === "vendor" ? "any" : "vendor" })}>For a vendor</MenuItem>
-        <MenuItem keepOpen checked={f.loose} onSelect={() => setF({ ...f, loose: !f.loose })}>Not attached</MenuItem>
+        <MenuGroup label="Who it's for" value={f.aud === "client" ? "The client" : f.aud === "vendor" ? "A vendor" : f.loose ? "Not attached" : undefined}>
+          <MenuItem keepOpen checked={f.aud === "client"} onSelect={() => setF({ ...f, aud: f.aud === "client" ? "any" : "client" })}>For the client</MenuItem>
+          <MenuItem keepOpen checked={f.aud === "vendor"} onSelect={() => setF({ ...f, aud: f.aud === "vendor" ? "any" : "vendor" })}>For a vendor</MenuItem>
+          <MenuItem keepOpen checked={f.loose} onSelect={() => setF({ ...f, loose: !f.loose })}>Not attached</MenuItem>
+        </MenuGroup>
         <hr className="sep" />
-        {PRIORITIES.map((p) => <MenuItem key={p} keepOpen icon={<Dot p={p} />} checked={f.prio === p} onSelect={() => setF({ ...f, prio: f.prio === p ? "" : p })}>{PRIORITY_LABEL[p]}</MenuItem>)}
+        <MenuGroup label="Priority" value={f.prio ? PRIORITY_LABEL[f.prio] : undefined}>
+          {PRIORITIES.map((p) => <MenuItem key={p} keepOpen icon={<Dot p={p} />} checked={f.prio === p} onSelect={() => setF({ ...f, prio: f.prio === p ? "" : p })}>{PRIORITY_LABEL[p]}</MenuItem>)}
+        </MenuGroup>
         {labels.length > 0 && <hr className="sep" />}
-        {labels.slice(0, 12).map((l) => <MenuItem key={l} keepOpen checked={f.label === l} onSelect={() => setF({ ...f, label: f.label === l ? "" : l })}>@{l}</MenuItem>)}
+        {labels.length > 0 && <MenuGroup label="Label" value={f.label ? `@${f.label}` : undefined}>
+          {labels.slice(0, 12).map((l) => <MenuItem key={l} keepOpen checked={f.label === l} onSelect={() => setF({ ...f, label: f.label === l ? "" : l })}>@{l}</MenuItem>)}
+        </MenuGroup>}
         {active > 0 && <><hr className="sep" /><MenuItem onSelect={() => setF(NO_FILTER)}>Clear the filter</MenuItem></>}
       </Menu>
       <Menu label="Group" align="end" trigger={(p) => <button type="button" className="mg-tool" {...p}><Icon name="layers" size={14} />Group: {GROUP_LABEL[by]}</button>}>
