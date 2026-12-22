@@ -308,7 +308,7 @@ test("RO8 the original saves with no question; when the link took too long for t
 test("RO13 (review M5) a zip says how many of its files are smaller copies", async () => {
   saveBox();
   const o = { url: async () => ({ url: "https://x.example/o", name: "A.mov", fallback: false }), name: "A.mov", bytes: null };
-  expect(await downloadZip([o, { url: async () => copy, name: "Cut.mov", bytes: null }], "all.zip", () => {})).toEqual({ copies: 1 });
+  expect(await downloadZip([o, { url: async () => copy, name: "Cut.mov", bytes: null }], "all.zip", () => {})).toEqual({ copies: 1, missed: [] });
   expect(copiesText(1)).toMatch(/1 original isn't available/);
   expect(copiesText(0)).toBe("");
 });
