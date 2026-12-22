@@ -257,7 +257,7 @@ export function DeskWeek({ start, n, today, items, selected, folded, setFolded, 
             {days.map((day) => (
               <div key={day} className={cls("cdw-col", dr?.moved && dr.mode !== "bar" && dr.span.date === day && "target")} onPointerDown={mkDown(day)} onPointerMove={mkMove} onPointerUp={mkUp} onPointerCancel={() => setMk(null)} onClick={mkClick(day)}>
                 {layerDay(items, day).map(({ item: x, top, bottom, left, width, text, clear, z }) => {
-                  const h = ((bottom - top) / 60) * H - 2, free = (clear / 60) * H - 2, short = h < 34, tight = !short && free < 34, draft = x.key === "draft";
+                  const h = ((bottom - top) / 60) * H - 2, free = selected === x.key ? h : (clear / 60) * H - 2, /* opened, it lies on top of the rest */ short = h < 34, tight = !short && free < 34, draft = x.key === "draft";
                   const time = x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!, true)}` : clockRange(x.start!, x.end);
                   return (
                     <button key={x.key} type="button" {...(draft ? {} : holdAttrs(x))} title={[x.title, time, x.where].filter(Boolean).join(" · ")}
