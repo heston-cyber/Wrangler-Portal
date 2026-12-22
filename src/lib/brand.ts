@@ -7,7 +7,7 @@ import { shade, textOn } from "../../convex/lib/color";
 
 export type Brand = { name: string; accent: string | null; background: string | null; logoUrl: string | null };
 
-const VARS = ["--accent", "--accent-hover", "--accent-tint", "--accent-ring", "--text-accent", "--on-accent"] as const;
+const VARS = ["--accent", "--accent-hover", "--accent-tint", "--accent-ring", "--text-accent", "--on-accent", "--bubble-mine"] as const;
 
 function alpha(hex: string, a: number) {
   const h = hex.replace("#", "");
@@ -28,6 +28,7 @@ export function brandVars(b: Brand | null): Record<string, string> {
     out["--accent-ring"] = alpha(b.accent, 0.65);
     out["--text-accent"] = b.accent;
     out["--on-accent"] = textOn(b.accent).text;
+    out["--bubble-mine"] = alpha(b.accent, 0.12); // your own messages in Messages, as in the iPhone app
   }
   // Phase 9 (new look): a business's saved background colour no longer repaints the page. The page is white (light) or
   // #191919 (dark) for everyone, and only the accent is the business's own. (Wrangler's saved background is black, which
