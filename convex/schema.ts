@@ -2887,6 +2887,7 @@ export default defineSchema({
     bellOff: v.array(v.string()),
     phoneOn: v.optional(v.array(v.string())),
     channels: v.optional(v.boolean()), // their lists were saved since Channels had its switches; until then those follow Messages
+    posts: v.optional(v.boolean()), // the same, for Marketing posts (MK4)
   }).index("by_user", ["userId"]),
   // A phone (or browser) that turned alerts on: its Web Push address and keys (D146: every device a person turns on).
   pushSubs: defineTable({

@@ -207,11 +207,15 @@ describe("who hears about a message", { timeout: 60_000 }, () => {
     const kind = async (k: string) => (await boss.as.query(api.bell.prefs, {})).kinds.find((x: { kind: string }) => x.kind === k);
     await t.run(async (ctx) => { await ctx.db.insert("alertPrefs", { userId: boss.user, businessId: north.biz, bellOff: [], phoneOn: ["messages"] }); });
     expect(await kind("channels")).toMatchObject({ bell: true, phone: true });
+    expect(await kind("posts")).toMatchObject({ bell: true, phone: true }); // Marketing posts (MK4): the same rule
     await t.run(async (ctx) => { const r = (await ctx.db.query("alertPrefs").collect())[0]; await ctx.db.patch(r._id, { bellOff: ["messages"], phoneOn: [] }); });
     expect(await kind("channels")).toMatchObject({ bell: false, phone: false });
     await boss.as.mutation(api.bell.setPref, { kind: "channels", bell: true });
     expect(await kind("channels")).toMatchObject({ bell: true, phone: false });
     expect(await kind("messages")).toMatchObject({ bell: false, phone: false });
+    expect(await kind("posts")).toMatchObject({ bell: false, phone: false });
+    await boss.as.mutation(api.bell.setPref, { kind: "posts", phone: true });
+    expect(await kind("posts")).toMatchObject({ bell: false, phone: true });
     await boss.as.mutation(api.notifications.setOwner, { key: "channel_messages", on: false });
     const c = await project();
     await say(client, c, "Hi"); await settle();
