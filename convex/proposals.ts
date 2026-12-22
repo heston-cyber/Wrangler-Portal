@@ -15,7 +15,7 @@ import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireMe, requireAll, seesValue } from "./lib/access";
+import { requireMe, requireAll, seesValue, type Me } from "./lib/access";
 import { businessContact, businessInScope } from "./lib/business";
 import { invoicePrefix } from "./lib/invoiceNumber";
 import { randomToken } from "./lib/hash";
@@ -34,7 +34,7 @@ import { EMPTY_KIT, MAX_FILE_BYTES, MAX_FILES, linkLabel, type Kit } from "./bra
 import { pageToMarkdown } from "./lib/wsPageMd";
 import { EXPIRED, expiryDays, expiryFrom, linkExpired } from "./lib/linkExpiry";
 import { nameKey, shownName } from "./lib/names";
-import { addPeople, adoptLegacy, answer, forWho, newCopiedLink, noteOpen, parseTo, peopleOf, resolve, rowsOf, signerOf, stateFor, stopPerson } from "./lib/offers";
+import { addPeople, adoptLegacy, answer, forWho, newCopiedLink, noteOpen, parseTo, peopleOf, resolve, rowsOf, signerOf, stateFor, stopPerson, whoToPick } from "./lib/offers";
 
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -109,7 +109,7 @@ export const get = query({
       response: p.response ? { kind: p.response.kind, name: p.response.name, email: p.response.email ?? null, company: p.response.company ?? null, at: p.response.at, reason: p.response.reason ?? null } : null, asked: p.asked ?? {}, voidedAt: p.voidedAt ?? null,
       deal: deal ? { _id: deal._id, stage: deal.stage, title: deal.title, quiet: !!deal.quiet } : null, client: client ? { _id: client._id, name: client.name } : null,
       contract: contract ? { _id: contract._id, title: contract.title } : null, history: p.history,
-      source: p.source ?? null, filling: !!p.filling, answers: (p.answers ?? null) as Answers | null, qStep: p.qStep ?? 0, deck: p.deck ?? null, title: build?.title ?? "Proposal",
+      source: p.source ?? null, filling: !!p.filling, answers: seesRates(me) ? (p.answers ?? null) as Answers | null : withoutRates(p.answers as Answers | undefined), qStep: p.qStep ?? 0, deck: p.deck ?? null, title: build?.title ?? "Proposal",
     };
   },
 });
@@ -577,10 +577,12 @@ export async function proposalNeeds(ctx: QueryCtx) {
 const questionnaireOf = (b: Doc<"businesses"> | null): Questionnaire => (b?.questionnaire as Questionnaire | undefined) ?? WRANGLER_QUESTIONNAIRE;
 
 export const questionnaire = query({
-  args: {},
-  handler: async (ctx) => {
-    const { b } = await ownerBiz(ctx);
-    return { questionnaire: questionnaireOf(b), custom: !!b.questionnaire, wrangler: WRANGLER_QUESTIONNAIRE };
+  args: { picker: v.optional(v.boolean()) }, // the page that's answering it also needs who it can be for
+  handler: async (ctx, { picker }) => {
+    const { me, b } = await ownerBiz(ctx);
+    // Dec 22: the page took this list from the quotes, which asks for Payments, so a teammate without it couldn't open it.
+    const who = picker && (!me.team || me.team.perms.clients) ? await whoToPick(ctx) : null;
+    return { questionnaire: questionnaireOf(b), custom: !!b.questionnaire, wrangler: WRANGLER_QUESTIONNAIRE, who };
   },
 });
 export const saveQuestionnaire = mutation({
@@ -618,18 +620,28 @@ const cleanLines = (x: unknown): PLine[] => (Array.isArray(x) ? x : []).slice(0,
   unitCents: Math.max(-100_000_000, Math.min(100_000_000, Math.round(Number(l?.unitCents) || 0))),
   ...(typeof l?.suggestedCents === "number" ? { suggestedCents: Math.round(l.suggestedCents) } : {}), ...(l?.note ? { note: String(l.note).slice(0, 200) } : {}), ...(l?.auto ? { auto: String(l.auto).slice(0, 80) } : {}),
 }));
+/** Dec 22: whoever may read Settings › Pricing (crm.rates asks the same). A line's suggested price and its note are worked
+ *  out from the rates, so anyone else gets the line without them, and can't change them by saving. */
+const seesRates = (me: Me) => !me.team || (me.team.perms.clients && seesValue(me));
+const bare = ({ suggestedCents: _s, note: _n, ...l }: PLine): PLine => l;
+const withoutRates = (a: Answers | undefined): Answers | null => (!a ? null : a.__lines ? { ...a, __lines: a.__lines.map(bare) } : a);
+function keepRates(lines: PLine[], was: PLine[] | undefined): PLine[] {
+  const old = new Map((was ?? []).map((l) => [l.id, l]));
+  return lines.map((l) => { const o = old.get(l.id); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
+}
 const newIdLite = () => Math.random().toString(36).slice(2, 10);
 
 /** Answers save as they're typed (and "Save and finish later" keeps the step). Sent proposals don't change. */
 export const saveAnswers = mutation({
   args: { proposalId: v.id("proposals"), answers: v.any(), step: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    await ownerBiz(ctx);
+    const { me } = await ownerBiz(ctx);
     const p = await ctx.db.get(a.proposalId);
     if (!p) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError("This proposal has been sent; its answers can't change.");
     if (!a.answers || typeof a.answers !== "object" || Array.isArray(a.answers) || JSON.stringify(a.answers).length > MAX_ANSWERS) throw new ConvexError("Those answers are too long.");
-    const answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: cleanLines((a.answers as Answers).__lines) };
+    const lines = cleanLines((a.answers as Answers).__lines);
+    const answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, (p.answers as Answers | undefined)?.__lines) };
     await ctx.db.patch(p._id, { answers, ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
     return null;
   },
