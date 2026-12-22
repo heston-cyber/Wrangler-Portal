@@ -82,7 +82,7 @@ describe("Send tells the client", () => {
   });
 
   test("email 08 reads as drawn", () => {
-    const b = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", replyTo: "heston@wranglerproductions.com" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, isDefault: true });
+    const b = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", ownerName: "Heston Hill", replyTo: "heston@wranglerproductions.com" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, noPoweredBy: true });
     const m = invoiceMail(b, { name: "Maya Brooks", number: "WRNGLR-0042", title: "Final invoice", project: "26127 Harbor Coffee Launch", amountCents: 450000, dueDate: "2026-11-21", memo: "Thank you, Maya.", link: "https://app.wranglerportal.com/i/abc" });
     expect(m.subject).toBe("Invoice WRNGLR-0042 from Wrangler Productions: $4,500.00 due Nov 21, 2026");
     expect(m.from).toBe("Wrangler Productions <updates@wranglerportal.com>");

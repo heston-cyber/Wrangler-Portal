@@ -11,6 +11,7 @@ export default defineConfig({
   test: {
     environment: "edge-runtime",
     server: { deps: { inline: ["convex-test"] } },
+    setupFiles: ["tests/setup.ts"], // MT1: pre-MT1 test worlds are migrated like live data was (tests/helpers/legacyWorld.ts)
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx", "convex/**/*.test.ts", "src/**/*.test.ts"],
   },
 });

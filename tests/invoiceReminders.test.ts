@@ -157,7 +157,7 @@ describe("after a payment", () => {
 });
 
 describe("emails 09–12 read as drawn", () => {
-  const b = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", replyTo: "heston@wranglerproductions.com" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, isDefault: true });
+  const b = brandFrom({ name: "Wrangler Productions", legalName: "Hill Creative LLC", ownerName: "Heston Hill", replyTo: "heston@wranglerproductions.com" }, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, noPoweredBy: true });
   const d = { name: "Maya Brooks", number: "WRNGLR-0042", title: "Final invoice", amountCents: 450000, dueDate: "2026-11-21", link: "https://app.wranglerportal.com/i/abc" };
   test("09 before due, 10 overdue", () => {
     const m9 = reminderMail(b, { ...d, kind: "before" });

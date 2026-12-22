@@ -10,19 +10,17 @@ import { argsProblem, asUser, ownerUserOf, recording, scrub, summarize, type Out
 import { viewerOf } from "./lib/access";
 import { scopeFor } from "./lib/functions";
 import { BUSINESS_TABLES } from "./lib/tenancy";
-import { defaultBusiness } from "./lib/business";
 
 /** Re-review Med-1: the state-aware checks read records before the site function's own scoping, so they run only when
  *  every record the arguments name is this business's (otherwise the site function itself refuses, as for any id). */
 async function allMine(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, x: unknown, depth = 0): Promise<boolean> {
   if (depth > 5) return true;
   if (typeof x === "string") {
-    const dflt = (await defaultBusiness(ctx))?._id ?? null;
     for (const t of BUSINESS_TABLES) {
       const id = ctx.db.normalizeId(t as never, x);
       if (!id) continue;
       const d = (await ctx.db.get(id)) as { businessId?: Id<"businesses"> } | null;
-      return !d || (d.businessId ?? dflt) === biz;
+      return !d || d.businessId === biz;
     }
     return true;
   }
@@ -37,12 +35,11 @@ const MAX_IDS = 200;
 async function ownIds(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, x: unknown, out = new Set<string>(), depth = 0): Promise<Set<string>> {
   if (depth > 5 || out.size > MAX_IDS) return out;
   if (typeof x === "string") {
-    const dflt = (await defaultBusiness(ctx))?._id ?? null;
     for (const t of BUSINESS_TABLES) {
       const id = ctx.db.normalizeId(t as never, x);
       if (!id) continue;
       const d = (await ctx.db.get(id)) as { businessId?: Id<"businesses"> } | null;
-      if (d && (d.businessId ?? dflt) === biz) out.add(id);
+      if (d && d.businessId === biz) out.add(id);
       break;
     }
   } else if (Array.isArray(x)) { for (const y of x) await ownIds(ctx, biz, y, out, depth + 1); }
@@ -52,10 +49,10 @@ async function ownIds(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, x: unk
 async function locked(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, a: unknown): Promise<boolean> {
   const mine = await ownIds(ctx, biz, a);
   if (!mine.size) return false;
-  const now = Date.now(), dflt = (await defaultBusiness(ctx))?._id ?? null;
+  const now = Date.now();
   // Second re-review L2: newest first, and only this business's, so no pile of old rows hides a send going out now.
   const rows = (await ctx.db.query("pendingActions").withIndex("by_status", (q) => q.eq("status", "running").gt("requestedAt", now - 2 * 86_400_000)).order("desc").take(500))
-    .filter((r) => (r.businessId ?? dflt) === biz && (r.claimedAt ? r.claimedAt > now - 60 * 60_000 : (r.doneAt ?? 0) > now - 2 * 60_000));
+    .filter((r) => r.businessId === biz && (r.claimedAt ? r.claimedAt > now - 60 * 60_000 : (r.doneAt ?? 0) > now - 2 * 60_000));
   // L3: a change naming more records than can be compared waits while anything is going out.
   if (rows.length && mine.size > MAX_IDS) return true;
   for (const r of rows) {

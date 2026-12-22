@@ -24,16 +24,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 async function readyVersion(frameCount?: number) {
   const t = convexTest(schema, modules);
-  const versionId = await t.run(async (ctx) => {
-    const projectId = await ctx.db.insert("projects", { name: "26122 Spirit Days", createdAt: Date.now() });
-    const videoId = await ctx.db.insert("videos", { projectId, title: "Spirit days intro", createdAt: Date.now(), updatedAt: Date.now() });
-    return await ctx.db.insert("versions", {
-      videoId, number: 1, status: "ready", bunnyGuid: "guid-1", fileName: "intro.mp4", startTimecode: "01:00:00:00",
+  const { versionId, biz } = await t.run(async (ctx) => {
+    const businessId = await ctx.db.insert("businesses", { slug: "b", name: "B", createdAt: 0 }); // MT1: every record names its business
+    const projectId = await ctx.db.insert("projects", { businessId, name: "26122 Spirit Days", createdAt: Date.now() });
+    const videoId = await ctx.db.insert("videos", { businessId, projectId, title: "Spirit days intro", createdAt: Date.now(), updatedAt: Date.now() });
+    return { versionId: await ctx.db.insert("versions", {
+      businessId, videoId, number: 1, status: "ready", bunnyGuid: "guid-1", fileName: "intro.mp4", startTimecode: "01:00:00:00",
       fpsNum: 24000, fpsDen: 1001, mp4Heights: [360, 1080], createdAt: Date.now(), readyAt: Date.now(),
       ...(frameCount ? { frameCount, frameCountFrom: "file" as const } : {}),
-    });
+    }), biz: businessId };
   });
-  return { t, versionId };
+  return { t, versionId, biz };
 }
 
 const transcriptRow = (t: ReturnType<typeof convexTest>, versionId: string) =>
@@ -41,14 +42,14 @@ const transcriptRow = (t: ReturnType<typeof convexTest>, versionId: string) =>
 
 describe("transcript start", () => {
   test("Bunny's MP4 copy isn't made yet: waits 15 s and checks again, without counting a try", async () => {
-    const { t, versionId } = await readyVersion();
+    const { t, versionId, biz } = await readyVersion();
     const seen: string[] = [];
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input);
       seen.push(url);
       return new Response("", { status: 404 });
     });
-    const r = await t.action(internal.transcribe.run, { versionId, attempt: 0 });
+    const r = await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 });
     expect(r.result).toBe("waiting for MP4 (not made yet)");
     expect(seen).toEqual(["https://vz-3ba0610b-f90.b-cdn.net/guid-1/play_360p.mp4"]);
     const row = await transcriptRow(t, versionId);
@@ -62,7 +63,7 @@ describe("transcript start", () => {
   });
 
   test("no exact frame count saved yet: counts the downloaded copy's frames and keeps words inside the last one", async () => {
-    const { t, versionId } = await readyVersion();
+    const { t, versionId, biz } = await readyVersion();
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.endsWith("play_360p.mp4")) return new Response(fixture, { status: 200 });
@@ -77,7 +78,7 @@ describe("transcript start", () => {
       }
       return new Response("", { status: 500 });
     });
-    const r = await t.action(internal.transcribe.run, { versionId, attempt: 0 });
+    const r = await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 });
     expect(r.result).toBe("done: 2 words");
     const row = await transcriptRow(t, versionId);
     expect(row.status).toBe("done");
@@ -87,13 +88,13 @@ describe("transcript start", () => {
   });
 
   test("exact frame count already saved: uses it", async () => {
-    const { t, versionId } = await readyVersion(40);
+    const { t, versionId, biz } = await readyVersion(40);
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.endsWith("play_360p.mp4")) return new Response(fixture, { status: 200 });
       return new Response(JSON.stringify({ words: [{ text: "end", start: 1.9, end: 9.0, type: "word" }] }), { status: 200 });
     });
-    await t.action(internal.transcribe.run, { versionId, attempt: 0 });
+    await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 });
     const row = await transcriptRow(t, versionId);
     const file = await t.run(async (ctx) => JSON.parse(await (await ctx.storage.get(row.storageId!))!.text()));
     expect(file.frameCount).toBe(40);
@@ -118,16 +119,17 @@ describe("review renders are downloaded and sent as a file", () => {
   async function render(scrub: { scrubStatus?: "pending" | "ready" | "failed"; scrubGuid?: string; scrubHeights?: number[] }, ago = 0) {
     process.env.BUNNY_SCRUB_CDN = "vz-scrub.b-cdn.net";
     const t = convexTest(schema, modules);
-    const versionId = await t.run(async (ctx) => {
-      const projectId = await ctx.db.insert("projects", { name: "Exploring Aging", createdAt: Date.now() });
-      const videoId = await ctx.db.insert("videos", { projectId, title: "EP 38", createdAt: Date.now(), updatedAt: Date.now() });
-      return await ctx.db.insert("versions", {
-        videoId, number: 2, status: "ready", bunnyGuid: "", source: "file", fileUrl: "https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4",
+    const { versionId, biz } = await t.run(async (ctx) => {
+      const businessId = await ctx.db.insert("businesses", { slug: "b", name: "B", createdAt: 0 }); // MT1: every record names its business
+      const projectId = await ctx.db.insert("projects", { businessId, name: "Exploring Aging", createdAt: Date.now() });
+      const videoId = await ctx.db.insert("videos", { businessId, projectId, title: "EP 38", createdAt: Date.now(), updatedAt: Date.now() });
+      return { versionId: await ctx.db.insert("versions", {
+        businessId, videoId, number: 2, status: "ready", bunnyGuid: "", source: "file", fileUrl: "https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4",
         fileName: "00010_EA38_v2.mp4", startTimecode: "01:00:00:00", fpsNum: 24, fpsDen: 1, frameCount: 70421, frameCountFrom: "file" as const,
         createdAt: Date.now() - ago, readyAt: Date.now() - ago, ...scrub,
-      } as never);
+      } as never), biz: businessId };
     });
-    return { t, versionId };
+    return { t, versionId, biz };
   }
   const ORIGINAL = "https://review-zone.b-cdn.net/review/v1/abc/00010_EA38_v2.mp4";
   const COPY = "https://vz-scrub.b-cdn.net/scrub-1/play_360p.mp4";
@@ -150,9 +152,9 @@ describe("review renders are downloaded and sent as a file", () => {
   const scheduled = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((s) => s.name.includes("transcribe")));
 
   test("T1: small copy ready: the copy (smallest size) is downloaded and sent as a file; ElevenLabs is never given a link", async () => {
-    const { t, versionId } = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [720, 360] });
+    const { t, versionId, biz } = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [720, 360] });
     const w = world({ [COPY]: 200 });
-    expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("done: 1 words");
+    expect((await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 })).result).toBe("done: 1 words");
     expect(w.got.map((g) => g.url)).toEqual([COPY]); // the original isn't touched
     expect(w.sent).toHaveLength(1);
     const f = w.sent[0].form;
@@ -168,9 +170,9 @@ describe("review renders are downloaded and sent as a file", () => {
 
   test("T2: small copy still being made, or a render so new it hasn't started one: waits 15 s, uses no try, sends nothing", async () => {
     for (const scrub of [{ scrubStatus: "pending" as const, scrubGuid: "scrub-1" }, {}]) {
-      const { t, versionId } = await render(scrub);
+      const { t, versionId, biz } = await render(scrub);
       const w = world({});
-      expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("waiting for the small copy");
+      expect((await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 })).result).toBe("waiting for the small copy");
       expect(w.got).toHaveLength(0); expect(w.sent).toHaveLength(0);
       expect(await transcriptRow(t, versionId)).toMatchObject({ status: "pending", attempts: 0 });
       const next = await scheduled(t);
@@ -186,18 +188,18 @@ describe("review renders are downloaded and sent as a file", () => {
     expect(w1.got.map((g) => g.url)).toEqual([ORIGINAL]);
     const slow = await render({ scrubStatus: "pending", scrubGuid: "scrub-1" });
     const w2 = world({ [ORIGINAL]: 200 });
-    expect((await slow.t.action(internal.transcribe.run, { versionId: slow.versionId, attempt: 40 })).result).toBe("done: 1 words");
+    expect((await slow.t.action(internal.transcribe.run, { asBusiness: slow.biz, versionId: slow.versionId, attempt: 40 })).result).toBe("done: 1 words");
     expect(w2.got.map((g) => g.url)).toEqual([ORIGINAL]);
     expect(w2.sent[0].form.get("file")).toBeTruthy();
     expect(w2.sent[0].form.get("source_url")).toBeNull();
-    function t0(r: { t: ReturnType<typeof convexTest>; versionId: never }) { return r.t.action(internal.transcribe.run, { versionId: r.versionId, attempt: 0 }); }
+    function t0(r: { t: ReturnType<typeof convexTest>; versionId: never; biz: never }) { return r.t.action(internal.transcribe.run, { asBusiness: r.biz, versionId: r.versionId, attempt: 0 }); }
   });
 
   test("T3: no small copy (never made, or failed): the full render is downloaded and sent as a file", async () => {
     for (const scrub of [{ scrubStatus: "failed" as const }, {}]) {
-      const { t, versionId } = await render(scrub, 20 * MIN);
+      const { t, versionId, biz } = await render(scrub, 20 * MIN);
       const w = world({ [ORIGINAL]: 200 });
-      expect((await t.action(internal.transcribe.run, { versionId, attempt: 0 })).result).toBe("done: 1 words");
+      expect((await t.action(internal.transcribe.run, { asBusiness: biz, versionId, attempt: 0 })).result).toBe("done: 1 words");
       expect(w.got.map((g) => g.url)).toEqual([ORIGINAL]);
       expect((w.sent[0].form.get("file") as File).name).toBe("render.mp4");
       expect(w.sent[0].form.get("source_url")).toBeNull();
@@ -207,11 +209,11 @@ describe("review renders are downloaded and sent as a file", () => {
   test("T3: a small copy that can't be read falls back to the full render; a render over the size limit is refused before it is downloaded", async () => {
     const a = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
     const w = world({ [COPY]: 404, [ORIGINAL]: 200 });
-    expect((await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 0 })).result).toBe("done: 1 words");
+    expect((await a.t.action(internal.transcribe.run, { asBusiness: a.biz, versionId: a.versionId, attempt: 0 })).result).toBe("done: 1 words");
     expect(w.got.map((g) => g.url)).toEqual([COPY, ORIGINAL]);
     const b = await render({ scrubStatus: "failed" });
     const w2 = world({ [ORIGINAL]: { status: 200, length: 900_000_001 } });
-    expect((await b.t.action(internal.transcribe.run, { versionId: b.versionId, attempt: 0 })).result).toMatch(/failed: The cut is too big to transcribe in one go/);
+    expect((await b.t.action(internal.transcribe.run, { asBusiness: b.biz, versionId: b.versionId, attempt: 0 })).result).toMatch(/failed: The cut is too big to transcribe in one go/);
     expect(w2.sent).toHaveLength(0);
     expect(await transcriptRow(b.t, b.versionId)).toMatchObject({ status: "failed", error: expect.stringMatching(/too big/) });
   });
@@ -219,19 +221,19 @@ describe("review renders are downloaded and sent as a file", () => {
   test("T4: a hiccup is tried again in 5 minutes (three tries in all); a key or permission problem isn't", async () => {
     const a = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
     world({ [COPY]: 200 }, () => new Response("busy", { status: 503 }));
-    expect((await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 503/);
+    expect((await a.t.action(internal.transcribe.run, { asBusiness: a.biz, versionId: a.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 503/);
     const next = await scheduled(a.t);
     expect(next).toHaveLength(1);
     expect(next[0].scheduledTime - Date.now()).toBeGreaterThan(4 * MIN);
     expect(await transcriptRow(a.t, a.versionId)).toMatchObject({ status: "failed", attempts: 1 });
-    await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 1 });
-    await a.t.action(internal.transcribe.run, { versionId: a.versionId, attempt: 2 });
+    await a.t.action(internal.transcribe.run, { asBusiness: a.biz, versionId: a.versionId, attempt: 1 });
+    await a.t.action(internal.transcribe.run, { asBusiness: a.biz, versionId: a.versionId, attempt: 2 });
     expect(await transcriptRow(a.t, a.versionId)).toMatchObject({ attempts: 3 });
     expect(await scheduled(a.t)).toHaveLength(2); // the third failure schedules nothing more
 
     const k = await render({ scrubStatus: "ready", scrubGuid: "scrub-1", scrubHeights: [360] });
     world({ [COPY]: 200 }, () => new Response("invalid_api_key", { status: 401 }));
-    expect((await k.t.action(internal.transcribe.run, { versionId: k.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 401/);
+    expect((await k.t.action(internal.transcribe.run, { asBusiness: k.biz, versionId: k.versionId, attempt: 0 })).result).toMatch(/^failed: ElevenLabs 401/);
     expect(await scheduled(k.t)).toHaveLength(0);
   });
 });
@@ -247,13 +249,14 @@ describe("a transcript job that was killed is tried again", () => {
   async function rows(specs: Array<{ status: "pending" | "running" | "done" | "failed"; attempts: number; agoMin: number }>) {
     const t = convexTest(schema, modules);
     const ids = await t.run(async (ctx) => {
-      const projectId = await ctx.db.insert("projects", { name: "UTT Web Headers", createdAt: Date.now() });
-      const videoId = await ctx.db.insert("videos", { projectId, title: "Design Header", createdAt: Date.now(), updatedAt: Date.now() });
+      const businessId = await ctx.db.insert("businesses", { slug: "b", name: "B", createdAt: 0 }); // MT1: every record names its business
+      const projectId = await ctx.db.insert("projects", { businessId, name: "UTT Web Headers", createdAt: Date.now() });
+      const videoId = await ctx.db.insert("videos", { businessId, projectId, title: "Design Header", createdAt: Date.now(), updatedAt: Date.now() });
       const out: string[] = [];
       for (const [i, s] of specs.entries()) {
         // "processing": a run that gets scheduled by the sweep stops at once ("version not ready") and changes nothing.
-        const versionId = await ctx.db.insert("versions", { videoId, number: i + 1, status: "processing", bunnyGuid: "", fileName: `h${i}.mp4`, startTimecode: "01:00:00:00", createdAt: Date.now() } as never);
-        out.push(await ctx.db.insert("transcripts", { versionId, status: s.status, attempts: s.attempts, updatedAt: Date.now() - s.agoMin * MIN }));
+        const versionId = await ctx.db.insert("versions", { businessId, videoId, number: i + 1, status: "processing", bunnyGuid: "", fileName: `h${i}.mp4`, startTimecode: "01:00:00:00", createdAt: Date.now() } as never);
+        out.push(await ctx.db.insert("transcripts", { businessId, versionId, status: s.status, attempts: s.attempts, updatedAt: Date.now() - s.agoMin * MIN }));
       }
       return out;
     });
@@ -268,7 +271,7 @@ describe("a transcript job that was killed is tried again", () => {
     expect(await get(0)).toMatchObject({ status: "pending", attempts: 1, error: expect.stringMatching(/Trying again/) });
     const next = await runs(t);
     expect(next).toHaveLength(1);
-    expect(next[0].args[0]).toMatchObject({ versionId: (await get(0))!.versionId, attempt: 0 });
+    expect(next[0].args[0]).toMatchObject({ versionId: (await get(0))!.versionId, attempt: 0, asBusiness: expect.any(String) }); // MT1: as the row's business
   });
 
   test("T4b: a row still inside its time is left alone", async () => {

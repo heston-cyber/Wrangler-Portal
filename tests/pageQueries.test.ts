@@ -178,6 +178,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
+  "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)
   // Phase 5e step 4: the bell (every back-office page), its panel and See all, Settings › Notifications
   "bell.unread": { pages: ["owner"], args: () => ({}) },
   // Phase 5e step 5: Payments › Reports and the Dashboard's Reports widgets

@@ -201,12 +201,12 @@ describe("pay in portal", () => {
     await w.heston.mutation(api.vendorPayments.markPaid, { invoiceId: inv, paidOn: "2026-01-02", method: "ACH" });
   });
 
-  test("only the default business; vendors and other businesses can't pay", async () => {
+  test("only the business whose record carries the shared payouts flag (MT1: Wrangler); vendors and other businesses can't pay", async () => {
     const w = await world();
     fake();
     process.env.STRIPE_PAYOUTS_KEY = "rk_test_fake";
     const { a, inv, jordan } = await approved(w);
-    expect(await w.boss.query(api.vendorPayouts.status, {})).toMatchObject({ on: false, isDefault: false });
+    expect(await w.boss.query(api.vendorPayouts.status, {})).toMatchObject({ on: false, shared: false });
     expect(await w.boss.query(api.vendorPayouts.forInvoice, { invoiceId: inv })).toBeNull();
     await expect(w.boss.action(api.vendorPayouts.pay, { invoiceId: inv })).rejects.toThrow();
     await expect(w.boss.mutation(api.vendorPayouts.askSetup, { vendorId: a })).rejects.toThrow();

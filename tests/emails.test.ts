@@ -198,7 +198,7 @@ describe("Heston's alert", () => {
   });
 
   test("the alert text reads well", () => {
-    const m = ownerAlertMail(brandFrom(null, { ownerEmail: "h@x", logoUrl: null, isDefault: true }), { title: "Spot", project: "26201 Launch", rows: [{ version: 2, author: "Maya Chen", text: "Louder", drawing: false, voice: true, when: "01:00:05:00", link: "https://x/1" }] });
+    const m = ownerAlertMail(brandFrom(null, { ownerEmail: "h@x", logoUrl: null, noPoweredBy: true }), { title: "Spot", project: "26201 Launch", rows: [{ version: 2, author: "Maya Chen", text: "Louder", drawing: false, voice: true, when: "01:00:05:00", link: "https://x/1" }] });
     expect(m.subject).toBe("1 new note on Spot from Maya Chen");
     expect(m.text.split("\n")[0]).toBe('1 new note from Maya Chen on "Spot" (26201 Launch).');
     expect(m.text).toContain("v2 · 01:00:05:00 · Maya Chen · voice");

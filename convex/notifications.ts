@@ -7,7 +7,7 @@ import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn } from "./lib/access";
-import { businessContact, businessInScope, defaultBusiness } from "./lib/business";
+import { businessContact, businessInScope } from "./lib/business";
 import { prefRow, setSwitch, viewFor } from "./lib/notifyPrefs";
 
 async function ownerScope(ctx: QueryCtx | MutationCtx) {
@@ -42,9 +42,8 @@ export const setOwner = mutation({
 // ---------- the client (one list; it applies in every business they're a client of) ----------
 
 async function clientBusinesses(ctx: QueryCtx | MutationCtx, email: string): Promise<Array<Id<"businesses"> | null>> {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const out = new Set<Id<"businesses"> | null>();
-  for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt) out.add(i.businessId ?? def);
+  for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && i.businessId) out.add(i.businessId);
   for (const m of await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!m.revokedAt && m.role === "client") out.add(m.businessId);
   return [...out];
 }

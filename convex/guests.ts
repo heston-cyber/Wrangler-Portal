@@ -15,7 +15,7 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { NO_BUSINESS, defaultBusiness, publicBrand } from "./lib/business";
+import { NO_BUSINESS, publicBrand } from "./lib/business";
 import { mailBrandOf, type MailBrand } from "./lib/mail";
 import { signInCodeMail } from "./lib/mails";
 import { sendEmail, sixDigits } from "./lib/email";
@@ -36,7 +36,6 @@ const LOCKED = "Too many wrong codes. Reply to the email about the call sheet an
 
 const passByToken = async (ctx: Ctx, token: string) =>
   TOKEN_RE.test(token) ? await ctx.db.query("guestPasses").withIndex("by_token", (q) => q.eq("token", token)).unique() : null;
-const defaultBiz = async (ctx: Ctx) => (await defaultBusiness(ctx))?._id ?? null;
 
 /** "Product shoot · Harbor Coffee" and "Tue Nov 3", for pages that show which sheet a link was for: as sent (review L6). */
 async function heading(ctx: Ctx, cs: Doc<"callSheets"> | null, shoot: Doc<"shoots"> | null) {
@@ -57,7 +56,7 @@ export const intro = query({
     const pass = await passByToken(ctx, token);
     if (!pass) return { state: "missing" as const };
     focusBusiness(ctx, pass.businessId); // the rest of this call sees only the pass's business
-    const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
+    const st = await sheetState(ctx.db, pass);
     if (!st.ok && (st.why === "gone" || st.why === "notSent")) return { state: "missing" as const };
     const b = await ctx.db.get(pass.businessId);
     const business = { name: b?.name ?? NO_BUSINESS, legalName: b?.legalName ?? null, owner: b?.ownerName?.trim() || null, logo: (await publicBrand(ctx, pass.businessId)).logo };
@@ -91,7 +90,7 @@ export const issueCode = trustedMutation({
     const pass = await passByToken(ctx, token);
     if (!pass) return { error: NO_LINK };
     if (await hasOwnLogin(ctx.db, pass.email)) return { error: OWN_LOGIN }; // first: never a guest login for them
-    const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
+    const st = await sheetState(ctx.db, pass);
     if (!st.ok) return { error: st.why === "gone" || st.why === "notSent" ? NO_LINK : GONE };
     if (pass.lockedAt) return { error: LOCKED };
     const now = Date.now();
@@ -119,7 +118,7 @@ export const redeem = trustedMutation({
     const pass = await passByToken(ctx, token);
     if (!pass) return { error: NO_LINK };
     if (await hasOwnLogin(ctx.db, pass.email)) return { error: OWN_LOGIN }; // first: never a guest login for them
-    const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
+    const st = await sheetState(ctx.db, pass);
     if (!st.ok) return { error: st.why === "gone" || st.why === "notSent" ? NO_LINK : GONE };
     if (pass.lockedAt) return { error: LOCKED };
     const now = Date.now();
@@ -194,9 +193,8 @@ export const home = query({
     const sheets: ListRow[] = [];
     if (biz) {
       focusBusiness(ctx, biz);
-      const dflt = await defaultBiz(ctx);
       for (const p of all.filter((x) => x.businessId === biz)) {
-        const st = await sheetState(ctx.db, p, dflt);
+        const st = await sheetState(ctx.db, p);
         if (st.ok) {
           const page = pageOf(st.cs.sent!.page);
           const sh = await shootOf(ctx, st.cs.shootId);
@@ -231,7 +229,7 @@ export const sheet = query({
     const me = await requireGuest(ctx);
     const pass = await myPass(ctx, token, me.email);
     if (!pass) return null;
-    const st = await sheetState(ctx.db, pass, await defaultBiz(ctx));
+    const st = await sheetState(ctx.db, pass);
     if (!st.ok) {
       if (st.why === "gone" || st.why === "notSent") return null;
       const b = await ctx.db.get(pass.businessId);
@@ -250,7 +248,7 @@ export const opened = mutation({
   handler: async (ctx, { token }) => {
     const me = await requireGuest(ctx);
     const pass = await myPass(ctx, token, me.email);
-    const st = pass ? await sheetState(ctx.db, pass, await defaultBiz(ctx)) : null;
+    const st = pass ? await sheetState(ctx.db, pass) : null;
     if (!st?.ok) throw new ConvexError("This call sheet isn't here.");
     await markOpened(ctx, st.cs, st.r.id, st.r.name);
     if (!pass!.openedAt) await ctx.db.patch(pass!._id, { openedAt: Date.now() }); // the switcher's "N new" hint

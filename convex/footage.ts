@@ -17,7 +17,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
-import { businessContact, businessInScope, defaultBusiness } from "./lib/business";
+import { businessContact, businessInScope } from "./lib/business";
 import { businessOf, postToInbox } from "./lib/inbox";
 import { label } from "./lib/bookingRows";
 import { todayCentral } from "./lib/bookings";
@@ -31,7 +31,7 @@ import { billingPostal } from "./lib/postal";
 type Ctx = QueryCtx | MutationCtx;
 export type FootageSettings = { on: boolean; priceCents: number; keepDays: number };
 export const KEEP_DAYS = [7, 14, 30, 60, 90];
-const DEFAULT_SETTINGS: FootageSettings = { on: true, priceCents: 10_000, keepDays: 30 }; // Wrangler: $100/year, 30 days (D98)
+export const DEFAULT_SETTINGS: FootageSettings = { on: true, priceCents: 10_000, keepDays: 30 }; // Wrangler: $100/year, 30 days (D98)
 const OFF: FootageSettings = { on: false, priceCents: 10_000, keepDays: 30 };             // other businesses set their own
 const RENEW_DAYS = 30;                                                                     // D140
 const MIN_DUE_DAYS = 7;
@@ -54,9 +54,8 @@ const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFracti
 
 async function settingsFor(ctx: Ctx, biz: Id<"businesses"> | null): Promise<FootageSettings> {
   const b = biz ? await ctx.db.get(biz) : null;
-  if (b?.footage) return b.footage;
-  const def = await defaultBusiness(ctx);
-  return !b || (def && def._id === b._id) ? DEFAULT_SETTINGS : OFF;
+  // MT1: a business's own saved settings, else off until its owner turns it on (Wrangler's are saved in its record).
+  return b?.footage ?? OFF;
 }
 
 function hist(r: Doc<"footageStorage">, text: string, at = Date.now()) {
@@ -539,12 +538,11 @@ export const runDue = internalAction({
 // ---------- emails ----------
 
 /**
- * Where the owner's emails go. Review L9: a business other than Wrangler with no owner login gets none (rather than
- * falling back to Wrangler's own address, which would carry another business's client details).
+ * Where the owner's emails go. Review L9: a business with no owner login gets none (rather than falling back to another
+ * address, which would carry its client details somewhere else). MT1: the same for every business.
  */
 export async function ownerEmailFor(ctx: QueryCtx, biz: Id<"businesses"> | null) {
   const c = await businessContact(ctx, biz);
-  if (c.isDefault) return c.ownerEmail;
   const owners = biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => !m.revokedAt && m.role === "owner") : [];
   return owners.length ? c.ownerEmail : null;
 }

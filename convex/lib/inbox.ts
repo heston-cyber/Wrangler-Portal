@@ -9,45 +9,39 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { alertClientApp } from "./appPush";
 import type { Doc, Id } from "../_generated/dataModel";
-import { defaultBusiness } from "./business";
 
 export type InboxKind = Doc<"inboxItems">["kind"];
 export type InboxSource = Doc<"inboxItems">["source"];
 
 const clean = (e: string) => e.trim().toLowerCase();
 
-/** The business a record belongs to (an untagged record, only in tests, is the default business's). */
-export async function businessOf(ctx: QueryCtx | MutationCtx, doc: { businessId?: Id<"businesses"> } | null | undefined): Promise<Id<"businesses"> | null> {
-  if (!doc) return null;
-  return doc.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+/** The business a record belongs to (MT1: the one it names, else none). */
+export async function businessOf(_ctx: QueryCtx | MutationCtx, doc: { businessId?: Id<"businesses"> } | null | undefined): Promise<Id<"businesses"> | null> {
+  return doc?.businessId ?? null;
 }
 
 /** Does this email have portal access in this business (a live invite)? */
 export async function hasAccess(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">, email: string): Promise<boolean> {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const invites = await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", clean(email))).collect();
-  return invites.some((i) => !i.revokedAt && (i.businessId ?? def) === businessId);
+  return invites.some((i) => !i.revokedAt && i.businessId === businessId);
 }
 
 /** Review (Oct 29): the businesses this email has a live invite from. A person whose invite was revoked keeps
  *  their account (and its client role), so their own Inbox is filtered by this, not by the role. */
 export async function liveBusinesses(ctx: QueryCtx | MutationCtx, email: string): Promise<Set<string>> {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const invites = await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", clean(email))).collect();
-  return new Set(invites.filter((i) => !i.revokedAt).map((i) => String(i.businessId ?? def)));
+  return new Set(invites.filter((i) => !i.revokedAt && i.businessId).map((i) => String(i.businessId)));
 }
 export async function myItems(ctx: QueryCtx | MutationCtx, email: string) {
   const live = await liveBusinesses(ctx, email);
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   return (await ctx.db.query("inboxItems").withIndex("by_email", (q) => q.eq("email", email)).order("desc").collect())
-    .filter((i) => live.has(String(i.businessId ?? def)));
+    .filter((i) => !!i.businessId && live.has(String(i.businessId)));
 }
 
 /** The client this person belongs to in this business, if they're one of a client's people. */
 export async function clientOfEmail(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">, email: string): Promise<Id<"clients"> | undefined> {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const rows = await ctx.db.query("clientPeople").withIndex("by_email", (q) => q.eq("email", clean(email))).collect();
-  return rows.find((r) => !r.removedAt && (r.businessId ?? def) === businessId)?.clientId;
+  return rows.find((r) => !r.removedAt && r.businessId === businessId)?.clientId;
 }
 
 export type Post = {

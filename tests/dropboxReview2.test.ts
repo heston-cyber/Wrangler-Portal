@@ -144,7 +144,7 @@ describe("R8: one Dropbox page, within Convex's limits", () => {
   test("R8.7 (N-H1) the first sync after deploy (Dropbox's ids read for everything known) and then a client renamed in Dropbox, each a full page, go through", async () => {
     const t = convexTest({ schema, modules, transactionLimits: true } as never) as ReturnType<typeof convexTest>;
     const A = await t.run((ctx) => ctx.db.insert("businesses", { slug: "wrangler", name: "Wrangler Productions", createdAt: 0 }));
-    await t.mutation(internal.dropbox.saveConnection, { accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
+    await t.mutation(internal.dropbox.saveConnection, { asBusiness: A, accountId: "dbid:x", email: "heston@wranglerproductions.com", refreshToken: "RT", accessToken: "AT", accessExpiresAt: Date.now() + 3_600_000, cursor: "c0" });
     // Acme: 10 projects with 8 video folders each and 60 plain footage folders; 1,300 files, 800 of them renders.
     const P = 10, V = 8, PLAIN = 60, RENDERS = 800, FOOTAGE = 500;
     const folders: Array<{ path: string; id: string }> = [{ path: "/Clients/Acme", id: "id:c" }];

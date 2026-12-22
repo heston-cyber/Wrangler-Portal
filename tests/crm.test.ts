@@ -139,7 +139,7 @@ describe("D56 a lead's company at its first estimate", () => {
     const { linkClient } = await import("../convex/lib/functions");
     await expect(w.t.run((ctx) => linkClient(ctx.db, w.A, "Twin Co"))).rejects.toThrow(/Two clients are called Twin Co/);
     // The Dropbox sync carries on: a render for "Twin Co" makes its project with no client, not the wrong one (N3).
-    const target = await w.t.mutation(internal.dropbox.findOrCreateTarget, { client: "Twin Co", project: "Spring Promo", video: "Teaser" });
+    const target = await w.t.mutation(internal.dropbox.findOrCreateTarget, { asBusiness: w.A, client: "Twin Co", project: "Spring Promo", video: "Teaser" });
     const p = await w.t.run((ctx) => ctx.db.get(target.projectId));
     expect(p).toMatchObject({ name: "Spring Promo" });
     expect(p!.clientId).toBeUndefined();
@@ -152,7 +152,7 @@ describe("D56 a lead's company at its first estimate", () => {
       await ctx.db.insert("clients", { businessId: w.A, name: "Twin Co", createdAt: 2 }),
     ]);
     const f = (path: string) => ({ pathLower: path.toLowerCase(), pathDisplay: path });
-    await w.t.mutation(internal.dropbox.recordFolders, { folders: [f("/Clients/Twin Co"), f("/Clients/Twin Co/Spring Job"), f("/Clients/Harbor Coffee"), f("/Clients/Harbor Coffee/Launch Two")], gone: [] });
+    await w.t.mutation(internal.dropbox.recordFolders, { asBusiness: w.A, folders: [f("/Clients/Twin Co"), f("/Clients/Twin Co/Spring Job"), f("/Clients/Harbor Coffee"), f("/Clients/Harbor Coffee/Launch Two")], gone: [] });
     const r = await w.t.run(async (ctx) => ({
       twins: await Promise.all(twins.map((id) => ctx.db.get(id))),
       spring: (await ctx.db.query("projects").collect()).find((p) => p.name === "Spring Job"),
@@ -169,7 +169,7 @@ describe("D56 a lead's company at its first estimate", () => {
     const cafe = await w.heston.mutation(api.library.createClient, { name: "Café Rouge" }); // typed in the browser (NFC)
     const nfd = "Café Rouge"; // the Mac's file name for the same word (NFD)
     const f = (path: string) => ({ pathLower: path.toLowerCase(), pathDisplay: path });
-    await w.t.mutation(internal.dropbox.recordFolders, { folders: [f(`/Clients/${nfd}`), f(`/Clients/${nfd}/Menu Film`)], gone: [] });
+    await w.t.mutation(internal.dropbox.recordFolders, { asBusiness: w.A, folders: [f(`/Clients/${nfd}`), f(`/Clients/${nfd}/Menu Film`)], gone: [] });
     const r = await w.t.run(async (ctx) => ({ clients: (await ctx.db.query("clients").collect()).filter((c) => c.name.normalize("NFC") === "Café Rouge"), menu: (await ctx.db.query("projects").collect()).find((p) => p.name === "Menu Film") }));
     expect(r.clients).toHaveLength(1);
     expect(cafe).toBe("Café Rouge");
@@ -177,7 +177,7 @@ describe("D56 a lead's company at its first estimate", () => {
     // Linking a project by the typed name still works (no twin to refuse).
     await w.heston.mutation(api.library.createProject, { name: "Spring film", client: "Café Rouge" });
     // Review R2: a second, similarly spelled folder doesn't take the client over from its own folder.
-    await w.t.mutation(internal.dropbox.recordFolders, { folders: [f(`/Clients/${nfd}`), f("/Clients/Café  Rouge")], gone: [] });
+    await w.t.mutation(internal.dropbox.recordFolders, { asBusiness: w.A, folders: [f(`/Clients/${nfd}`), f("/Clients/Café  Rouge")], gone: [] });
     const still = await w.t.run((ctx) => ctx.db.get(r.clients[0]._id));
     expect(still!.dropboxFolder).toBe(`/clients/${nfd}`.toLowerCase());
   });

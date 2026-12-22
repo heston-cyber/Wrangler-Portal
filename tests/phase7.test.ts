@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
-import { world } from "./payHarness";
+import { adminOf, world } from "./payHarness";
 
 const api = anyApi;
 beforeAll(async () => {
@@ -52,7 +52,7 @@ describe("Phase 7 step 5", () => {
     const mails: Sent[] = [];
     stub(mails);
     // The owner: email 38, the code from WranglerPortal, then setup to the end.
-    await w.heston.mutation(api.platform.invite, { business: "Juniper & Ash Studio", email: NORA });
+    await (await adminOf(w)).mutation(api.platform.invite, { business: "Juniper & Ash Studio", email: NORA }); // MT1: the platform admin invites
     await settle(w);
     expect(mails.find((m) => m.to === NORA)!.subject).toBe("Heston Hill invited Juniper & Ash Studio to WranglerPortal");
     const { as: nora, code: noraCode } = await join(w, mails, NORA);

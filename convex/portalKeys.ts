@@ -6,8 +6,6 @@ import { internalMutation, internalQuery, mutation, query } from "./lib/function
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { requireOwner } from "./lib/access";
-import { allowedEmails } from "./lib/owners";
-import { defaultBusiness } from "./lib/business";
 import { base64url, sha256Hex } from "./lib/hash";
 import { audit } from "./lib/audit";
 
@@ -85,9 +83,8 @@ export const checkKey = internalMutation({
     else {
       const u = await ctx.db.get(row.madeBy);
       const email = u?.email?.toLowerCase();
-      const dflt = await defaultBusiness(ctx);
-      const owns = !!email && ((await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect())
-        .some((m) => m.businessId === row.businessId && m.role === "owner" && !m.revokedAt) || (allowedEmails().includes(email) && dflt?._id === row.businessId));
+      const owns = !!email && (await ctx.db.query("memberships").withIndex("by_email", (q) => q.eq("email", email)).collect())
+        .some((m) => m.businessId === row.businessId && m.role === "owner" && !m.revokedAt); // MT1: by membership only
       if (!owns) return false as const;
     }
     if (!row.lastUsedAt || now - row.lastUsedAt > 60_000) await ctx.db.patch(row._id, { lastUsedAt: now });

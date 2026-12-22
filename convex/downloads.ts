@@ -16,7 +16,6 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf, removeShareDownloads } from "./lib/downloadRows";
 import { requireFor, viewerOf } from "./lib/access";
 import { accessToVideo, authorOf, limitKey, shareArg, versionShown } from "./lib/viewer";
-import { defaultBusiness } from "./lib/business";
 import { labelOf, notifiesDownloads } from "./lib/shareAccess";
 import { businessContact } from "./lib/business";
 import { SITE } from "./lib/email";
@@ -42,7 +41,7 @@ export const record = internalMutation({
     // is the owner side too: kept, never counted, never announced.
     const me = await viewerOf(ctx);
     const staff = me.kind === "owner" || me.kind === "team" ? me : null;
-    const bizOf = vid.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    const bizOf = vid.businessId ?? null;
     if (access.kind === "owner" || (staff && staff.businessId === bizOf)) return await addDownload(ctx, { ...base, viewer: "owner", who: access.kind === "owner" ? access.name : staff!.name, whoKey: "owner" }, false);
     return await addDownload(ctx, {
       ...base, shareId: access.share._id, viewer: access.kind,
