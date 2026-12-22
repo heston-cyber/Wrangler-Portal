@@ -675,10 +675,13 @@ function LayersCard({ d, layers, setLayers }: { d: Data; layers: Layers; setLaye
 
 /** M3 (Mac parity, C-062 as Heston drew it): the calendars grouped under each account (its email above). Click a row to
  *  show or hide that calendar; click its square to make it the default for new events (prefs "calendar", the same
- *  setting as the iPhone's). Adding, colours and removing an account stay in Settings › Calendar. */
+ *  setting as the iPhone's). × takes one calendar off WP, and "Removed calendars" puts it back (Dec 22). Adding, colours
+ *  and removing a whole account stay in Settings › Calendar. */
 function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
   const setShown = useMutation(api.calendarSync.setShown);
   const setExtra = useMutation(api.calendarAccounts.setCalendar);
+  const setRemoved = useMutation(api.calendarAccounts.setRemoved);
+  const all = useQuery(api.calendarAccounts.list, {}); // Dec 22: which are this person's to remove, and the removed ones
   const setPref = useMutation(api.prefs.set);
   const prefs = useQuery(api.prefs.mine, {}) as Record<string, unknown> | undefined;
   const calPrefs = (prefs?.calendar && typeof prefs.calendar === "object" ? prefs.calendar : {}) as Record<string, unknown>;
@@ -686,12 +689,12 @@ function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const def = (typeof calPrefs.calendar === "string" ? calPrefs.calendar : null) ?? d.conn.picked ?? null;
   const run = async (key: string, f: () => Promise<unknown>) => { setBusy(key); setErr(null); try { await f(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
-  type Row = { id: string; name: string; color: number | string; on: boolean; writable: boolean; busyOnly: boolean; main: boolean; can: boolean };
+  type Row = { id: string; name: string; color: number | string; on: boolean; writable: boolean; busyOnly: boolean; main: boolean; can: boolean; take: boolean };
   const groups: Array<{ key: string; title: string; note?: string; rows: Row[] }> = [
     ...(d.conn.calendars.length ? [{ key: "main", title: d.conn.email ?? "Google Calendar", note: d.conn.state !== "ok" ? "Reconnect this account in Settings › Calendar." : undefined,
-      rows: d.conn.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && d.conn.state === "ok", busyOnly: !!c.busyOnly, main: true, can: d.conn.state === "ok" })) }] : []),
+      rows: d.conn.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && d.conn.state === "ok", busyOnly: !!c.busyOnly, main: true, can: d.conn.state === "ok", take: !!all?.main?.mine && !c.picked })) }] : []),
     ...d.extra.filter((a) => a.calendars.length).map((a) => ({ key: a.id, title: `${a.provider === "apple" ? "Apple" : "Google"} · ${a.email}`, note: a.disconnected ? "Reconnect this account in Settings › Calendar." : !a.mine ? "Shared with you: only the person who added it can show or hide its calendars." : undefined,
-      rows: a.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && !a.disconnected, busyOnly: !!c.busyOnly, main: false, can: !a.disconnected && !!a.mine })) })),
+      rows: a.calendars.map((c) => ({ id: c.id, name: c.name, color: c.color, on: c.on, writable: c.writable && !a.disconnected, busyOnly: !!c.busyOnly, main: false, can: !a.disconnected && !!a.mine, take: !!a.mine })) })),
   ];
   const toggle = (r: Row) => { if (r.can) void run(`o${r.id}`, () => (r.main ? setShown({ calendarId: r.id, on: !r.on }) : setExtra({ calendarId: r.id, on: !r.on }))); };
   const makeDefault = (r: Row) => {
@@ -701,7 +704,7 @@ function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
   return (
     <Modal onClose={onClose} label="Manage calendars" width={520}>
       <div className="crm-dialog cal-manage">
-        <DialogHeader eyebrow="Calendar" title="Manage calendars" body="Click a calendar to show or hide it. Click its square to make it the default for new events." onClose={onClose} />
+        <DialogHeader eyebrow="Calendar" title="Manage calendars" body="Click a calendar to show or hide it. Click its square to make it the default for new events, or × to remove it from WP." onClose={onClose} />
         {groups.map((g) => (
           <section key={g.key} className="cal-mgroup" aria-label={g.title}>
             <h3 className="cal-mtitle">{g.title}</h3>
@@ -716,10 +719,21 @@ function ManageCalendars({ d, onClose }: { d: Data; onClose: () => void }) {
                   <span>{r.name}{r.writable ? "" : <small> · {r.busyOnly ? "only shares busy times" : "view only"}</small>}</span>
                   {busy === `o${r.id}` ? <span className="cal-mspin" aria-hidden /> : !r.on && <Icon name="eye-off" size={16} />}
                 </button>
+                {r.take && <button type="button" className="cal-mx" disabled={busy === `x${r.id}`} aria-label={`Remove ${r.name}`} title="Remove from WP (it stays in your account)" onClick={() => void run(`x${r.id}`, () => setRemoved({ calendarId: r.id, removed: true }))}><Icon name="close" size={16} /></button>}
               </div>
             ))}
           </section>
         ))}
+        {!!all?.removed.length && (
+          <section className="cal-mgroup" aria-label="Removed calendars">
+            <h3 className="cal-mtitle">Removed calendars</h3>
+            <p className="cal-mnote">Nothing was deleted in Google or Apple.</p>
+            {all.removed.map((r) => (
+              <div key={r.id} className="cal-mrow gone"><span className="cal-mgone">{r.name}<small> · {r.account}</small></span>
+                <Button variant="ghost" loading={busy === `b${r.id}`} aria-label={`Put back ${r.name}`} onClick={() => void run(`b${r.id}`, () => setRemoved({ calendarId: r.id, removed: false }))}>Put back</Button></div>
+            ))}
+          </section>
+        )}
         {err && <p className="calx-err" role="alert">{err}</p>}
         <div className="dfoot"><Button onClick={() => { onClose(); navigate("/settings/calendar"); }}>Add account</Button><Button variant="primary" onClick={onClose}>Done</Button></div>
       </div>
