@@ -12,6 +12,7 @@ import { Button, ListRow, StatusChip, TextArea, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { navigate, linkProps } from "../../lib/router";
+import { placeKey } from "../../lib/place";
 import { Frame } from "../payments/ClientInvoice";
 
 type Step = 2 | 3 | 4 | 5 | 6;
@@ -218,7 +219,7 @@ export function SetupChecklist() {
   useEffect(() => { // the first time in, setup opens by itself (once per browser session)
     if (!st || asked.current || st.finished || st.hidden || st.step > 0 || Object.values(st.done).some(Boolean)) return;
     asked.current = true;
-    try { if (sessionStorage.getItem("wp.setupOpened")) return; sessionStorage.setItem("wp.setupOpened", "1"); } catch { /* ignore */ }
+    try { const k = placeKey("wp.setupOpened"); if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* ignore */ }
     navigate("/setup");
   }, [st]);
   if (!st || st.finished || st.hidden) return null;

@@ -49,6 +49,7 @@ type Ids = { videoId: Id<"videos">; versionId: Id<"versions">; projectId?: Id<"p
 type Page = "video" | "share" | "clientHome" | "signin" | "owner";
 const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | null) => Record<string, unknown> | "skip" }> = {
   "users.me": { pages: ["video", "share", "clientHome", "signin"], args: () => ({}) },
+  "switcher.mine": { pages: ["clientHome", "signin"], args: () => ({}) }, // MT3: the business switcher, and the gate every signed-in page opens behind
   "shares.open": { pages: ["share"], args: (_i, s) => (s ? { token: s.token, passcode: s.passcode } : "skip") },
   "shares.mine": { pages: ["clientHome"], args: () => ({}) },
   // The portal shell (Phase 1): the business's look for everyone signed in, and the client's Inbox badge.

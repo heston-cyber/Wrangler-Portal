@@ -15,6 +15,7 @@ import { join, waitingFor, waitingOne } from "./lib/joining";
 import { ROLE_NAMES, type TeamRole } from "./lib/perms";
 import { sessionBlocked } from "./lib/sessionLock";
 import { endAccess } from "./vendors";
+import { waitingForVendor } from "./vendorPortal";
 
 type Ctx = QueryCtx | MutationCtx;
 const LATEST = 300; // "new" is counted over a person's latest items in all their businesses
@@ -33,12 +34,15 @@ async function needMe(ctx: Ctx) {
 }
 
 /** What's new for them in each of their places, from their latest: the bell for an owner or team member, the Inbox for a
- *  client (the vendor portal has no unread list). */
+ *  client, bookings to answer and briefings to read for a vendor. */
 async function newIn(ctx: Ctx, me: { _id: Id<"users">; email: string }, places: Place[]): Promise<(m: Place) => number> {
   const has = (...roles: Array<Place["role"]>) => places.some((m) => roles.includes(m.role));
   const bell = has("owner", "team") ? (await ctx.db.query("bellItems").withIndex("by_user_at", (q) => q.eq("userId", me._id)).order("desc").take(LATEST)).filter((r) => !r.readAt) : [];
   const inbox = has("client") ? (await ctx.db.query("inboxItems").withIndex("by_email", (q) => q.eq("email", me.email)).order("desc").take(LATEST)).filter((r) => !r.readAt) : [];
-  return (m) => (m.role === "vendor" ? 0 : (m.role === "client" ? inbox : bell).filter((r) => r.businessId === m.businessId).length);
+  const work = new Map<string, number>();
+  if (has("vendor")) for (const x of await ctx.db.query("vendors").withIndex("by_email", (q) => q.eq("email", me.email)).collect())
+    if (x.businessId && !x.archivedAt && places.some((m) => m.role === "vendor" && m.businessId === x.businessId)) work.set(x.businessId, (await waitingForVendor(ctx, x._id)).total);
+  return (m) => (m.role === "vendor" ? work.get(m.businessId) ?? 0 : (m.role === "client" ? inbox : bell).filter((r) => r.businessId === m.businessId).length);
 }
 
 const roleName = (m: Pick<Place, "role" | "teamRole">) => (m.role === "owner" ? "Owner" : m.role === "team" ? ROLE_NAMES[m.teamRole as TeamRole] ?? "Team" : m.role === "client" ? "Client" : "Vendor");

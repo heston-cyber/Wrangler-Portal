@@ -140,14 +140,15 @@ export const businesses = query({
 });
 
 /** The switcher's "{n} new": offers to answer and briefings to read, for one business. */
+/** What's waiting for a vendor in one business: bookings to answer and briefings to read. */
+export async function waitingForVendor(ctx: Ctx, vendorId: Id<"vendors">) {
+  const offered = (await myBookings(ctx, vendorId)).filter((x) => x.status === "offered").length;
+  const toRead = (await myBriefings(ctx, vendorId)).filter((b) => !b.readAt).length;
+  return { offered, toRead, total: offered + toRead };
+}
 export const counts = query({
   args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const { vendor } = await asVendor(ctx, businessId);
-    const offered = (await myBookings(ctx, vendor._id)).filter((x) => x.status === "offered").length;
-    const toRead = (await myBriefings(ctx, vendor._id)).filter((b) => !b.readAt).length;
-    return { offered, toRead, total: offered + toRead };
-  },
+  handler: async (ctx, { businessId }) => waitingForVendor(ctx, (await asVendor(ctx, businessId)).vendor._id),
 });
 
 // ---------- Home (733:3100) ----------

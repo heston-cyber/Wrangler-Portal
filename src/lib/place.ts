@@ -1,6 +1,8 @@
 // MT3 (Heston, Dec 22): one login, many businesses. For someone in more than one, every save names the business its page
 // is showing (its "place": their membership there), so if another tab has moved this browser to another business since,
 // the server refuses it instead of saving to the wrong one (convex/lib/functions.ts `placeArg`).
+import type { ConvexReactClient } from "convex/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 /** Saves and actions that are about the person or a link, not a business: they take no place (tests/mt3Switcher.test.ts
  *  holds this list to the code). */
@@ -11,3 +13,43 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "security.confirmEmailChange", "security.startEmailChange", // their login's email
   "switcher.accept", "switcher.decline", "switcher.go", "switcher.leave",
 ]);
+
+/** This tab's place, once known; null for someone with only one (nothing is added, and nothing is kept per business). */
+let current: string | null = null;
+export const setPlace = (id: string | null) => { current = id; };
+/** A browser-storage key for something that belongs to one business (recent pages, "opened once" marks). */
+export const placeKey = (key: string) => (current ? `${key}.${current}` : key);
+
+const nameOf = (fn: unknown) => (typeof fn === "string" ? fn : getFunctionName(fn as FunctionReference<"mutation">)).replace(/\//g, ".").replace(":", ".");
+/** The arguments with this tab's place, for a save or action that belongs to a business. */
+export function withPlace(fn: unknown, args: unknown): unknown {
+  if (!current) return args;
+  const name = nameOf(fn);
+  return NO_PLACE.has(name) || name.startsWith("auth.") ? args : { ...(args as object | undefined), place: current };
+}
+/** Every save and action the website sends goes through this client, so one change here covers them all. */
+export function carryPlace(client: ConvexReactClient) {
+  const mutation = client.mutation.bind(client), action = client.action.bind(client);
+  client.mutation = ((fn: never, args: never, options: never) => mutation(fn, withPlace(fn, args) as never, options)) as typeof client.mutation;
+  client.action = ((fn: never, args: never) => action(fn, withPlace(fn, args) as never)) as typeof client.action;
+}
+
+// ---------- moving this device ----------
+
+let moving = false;            // this tab asked for the move and is about to load again
+let quiet: string | null = null; // a move this page follows without loading again (the vendor side opening another business's record)
+const subs = new Set<() => void>();
+const tell = () => subs.forEach((f) => f());
+export const onMoving = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+export const isMoving = () => moving;
+export const isQuiet = (id: string | null) => !!id && id === quiet;
+
+/** Switches business, then loads the site again at `to`, so nothing of the last one stays on screen or in memory. */
+export async function moveTo(run: () => Promise<unknown>, to = "/") {
+  moving = true; tell();
+  try { await run(); } catch (e) { moving = false; tell(); throw e; }
+  window.location.assign(to);
+  window.setTimeout(() => { moving = false; tell(); }, 6000); // they chose to stay on the page (an upload or a note still saving): say where it now is
+}
+/** Switches without loading again. Only for the vendor side, whose pages each name the business they show. */
+export async function moveQuietly(id: string, run: () => Promise<unknown>) { quiet = id; await run(); }
