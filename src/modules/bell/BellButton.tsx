@@ -33,6 +33,17 @@ const GROUPS: Array<{ key: "all" | keyof typeof PANEL_GROUPS; label: string }> =
   { key: "all", label: "All" }, { key: "quotes", label: "Quotes" }, { key: "contracts", label: "Contracts" }, { key: "money", label: "Money" }, { key: "messages", label: "Messages" },
 ];
 
+/** Where the panel sits. In the sidebar it opens beside the sidebar, as drawn. Anywhere else (the desktop top bar, Dec 21)
+ *  it opens under the bell, its right edge lined up with the bell's, kept on screen. */
+export function panelPlace(bell: HTMLElement | null, vw = window.innerWidth): React.CSSProperties | undefined {
+  if (!bell) return undefined;
+  const side = bell.closest(".wp-side")?.getBoundingClientRect();
+  if (side) return { left: side.right - 6, top: side.top + 4 };
+  const b = bell.getBoundingClientRect();
+  const top = Math.round(b.bottom + 8);
+  return { left: "auto", right: Math.max(16, Math.round(vw - b.right)), top, maxHeight: `calc(100vh - ${top + 16}px)` };
+}
+
 // In a portal: the sidebar's glass would otherwise hold the panel inside it. It sits beside the sidebar, as drawn.
 function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElement>; onClose: () => void }) {
   const [group, setGroup] = useState<(typeof GROUPS)[number]["key"]>("all");
@@ -50,10 +61,12 @@ function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElemen
     document.addEventListener("mousedown", onDown); window.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
   }, [anchor]);
-  const side = anchor.current?.closest(".wp-side")?.getBoundingClientRect();
+  // Dec 21: re-place the panel when the window changes size, so it stays under the bell.
+  const [, setSize] = useState(0);
+  useEffect(() => { const f = () => setSize((x) => x + 1); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const rows = (d?.rows ?? []) as Row[];
   return (
-    <div ref={ref} className="bell-panel" role="dialog" aria-label="Notifications" style={side ? { left: side.right - 6, top: side.top + 4 } : undefined}>
+    <div ref={ref} className="bell-panel" role="dialog" aria-label="Notifications" style={panelPlace(anchor.current)}>
       <div className="bell-head">
         <h2 className="headline">Notifications</h2>
         {!!d?.unread && <button type="button" className="bell-link" onClick={() => void markAll({})}>Mark all read</button>}

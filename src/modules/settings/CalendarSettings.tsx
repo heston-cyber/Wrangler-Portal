@@ -182,7 +182,7 @@ function MoreCalendars({ show }: { show: (m: string) => void }) {
           {!a.disconnected && a.lastError && <p className="wp-small cal-err">{a.lastError}</p>}
           {a.calendars.map((c) => (
             <div key={c.id} className="cal-layer">
-              <i style={{ background: `var(--cal-${c.color % 8})` }} /><span className="nm">{c.name}{c.writable ? "" : " (view only)"}</span>
+              <i style={{ background: `var(--cal-${c.color % 8})` }} /><span className="nm">{c.name}{c.writable ? "" : c.busyOnly ? " (only shares busy times)" : " (view only)"}</span>
               {a.mine && <><span className="cal-swatches" role="group" aria-label={`Colour for ${c.name}`}>{SWATCHES.map((n) => <button key={n} type="button" className={`cal-swatch${n === c.color ? " on" : ""}`} style={{ background: `var(--cal-${n})` }} aria-label={`Colour ${n + 1}`} aria-pressed={n === c.color} onClick={() => void run(`c${c.id}`, () => setCal({ calendarId: c.id, color: n }))} />)}</span>
               <Toggle checked={c.on} label={`Show ${c.name}`} disabled={a.disconnected} onChange={(on) => void run(`o${c.id}`, () => setCal({ calendarId: c.id, on }))} /></>}
             </div>

@@ -668,7 +668,7 @@ export const saveSettings = mutation({
   args: { lengthMin: v.number(), bufferMin: v.number(), aheadDays: v.number(), noticeHours: v.number(), hours: v.array(v.object({ on: v.boolean(), start: v.string(), end: v.string() })), calendarId: v.optional(v.string()) },
   handler: async (ctx, a) => {
     await requireAll(ctx, "settings");
-    await audit(ctx, { kind: "settings", text: "changed the booking-call settings", where: "Settings › Booking calls", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: "changed the booking-call settings", where: "Settings › Booking calls", link: "/settings/calls" });
     let p: CallPrefs;
     try { p = checkPrefs(a); } catch (e) { throw new ConvexError((e as Error).message); }
     const conn = await connection(ctx);
@@ -689,7 +689,7 @@ export const setPaused = mutation({
   args: { paused: v.boolean() },
   handler: async (ctx, { paused }) => {
     await requireAll(ctx, "settings");
-    await audit(ctx, { kind: "settings", text: `turned the booking page ${paused ? "off" : "on"}`, where: "Settings › Booking calls", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: `turned the booking page ${paused ? "off" : "on"}`, where: "Settings › Booking calls", link: "/settings/calls" });
     const row = await settingsRow(ctx);
     if (!row) throw new ConvexError("Save your booking settings first.");
     await ctx.db.patch(row._id, { paused, updatedAt: Date.now() });

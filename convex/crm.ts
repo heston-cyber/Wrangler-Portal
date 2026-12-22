@@ -67,7 +67,7 @@ export const saveRates = mutation({
   args: { rates: v.any() },
   handler: async (ctx, { rates: r }) => {
     const { b } = await ownerBiz(ctx);
-    await audit(ctx, { kind: "settings", text: "changed Pricing", where: "Settings › Pricing", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: "changed Pricing", where: "Settings › Pricing", link: "/settings/rates" });
     const problems = ratesProblems(r as Rates);
     if (problems.length) throw new ConvexError(problems[0]);
     if (JSON.stringify(r).length > 20_000) throw new ConvexError("That's too many rates.");
