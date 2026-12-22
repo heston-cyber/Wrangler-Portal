@@ -479,7 +479,7 @@ export const forClient = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireSignedIn(ctx);
-    if (me.kind !== "client") return [];
+    if (me.kind !== "client" || !ctx.scope.place) return []; // (a client whose access ended has a login but no business)
     const email = me.email.toLowerCase();
     const projects = await myProjects(ctx, email);
     const out = [];

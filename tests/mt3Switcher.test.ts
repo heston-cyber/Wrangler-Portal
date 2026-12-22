@@ -253,30 +253,35 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     expect((await me.query(api.switcher.mine, {})).places).toMatchObject([{ name: "Beta Films", here: true }]);
   });
 
-  test("security check L1: a vendor put back on the list who has other businesses now is asked again; one with none is back at once", async () => {
+  test("security check L1: a vendor put back on the list has the business back, and none of their devices moves there", async () => {
     const { t } = await setup();
     stubMail();
     const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
-    const robin = await person(t, "robin@reyes.example", [[a.biz, "owner"], [b.biz, "vendor"]]), sam = await person(t, "sam@solo.example", [[b.biz, "vendor"]]);
-    const me = t.withIdentity({ subject: robin.subs[0] }), solo = t.withIdentity({ subject: sam.subs[0] }), boss = t.withIdentity({ subject: b.bossSub });
-    const vendors = await t.run(async (ctx) => (await ctx.db.query("vendors").collect()).filter((v) => v.businessId === b.biz).map((v) => v._id));
-    for (const archived of [true, false]) for (const vendorId of vendors) await boss.mutation(api.vendors.archive, { vendorId, archived });
-    const mine = await me.query(api.switcher.mine, {});
-    expect(mine.places.map((p: { name: string }) => p.name)).toEqual(["Alpha Films"]);
-    expect(mine.invites).toMatchObject([{ kind: "vendor", name: "Beta Films" }]);
-    expect((await solo.query(api.switcher.mine, {})).places).toMatchObject([{ name: "Beta Films", here: true }]);
-    await me.mutation(api.switcher.accept, { invite: mine.invites[0].id });
+    const robin = await person(t, "robin@reyes.example", [[b.biz, "vendor"], [a.biz, "client"]]);
+    const me = t.withIdentity({ subject: robin.subs[0] }), boss = t.withIdentity({ subject: b.bossSub });
+    const [vendorId] = await t.run(async (ctx) => (await ctx.db.query("vendors").collect()).filter((v) => v.businessId === b.biz).map((v) => v._id));
+    await boss.mutation(api.vendors.archive, { vendorId, archived: true });
+    const at = async () => (await me.query(api.switcher.mine, {})).places.filter((p: { here: boolean }) => p.here).map((p: { name: string }) => p.name);
+    expect(await at()).toEqual(["Alpha Films"]);
+    await boss.mutation(api.vendors.archive, { vendorId, archived: false });
     expect((await me.query(api.switcher.mine, {})).places).toHaveLength(2);
+    expect(await at()).toEqual(["Alpha Films"]);
+    // Someone who left isn't put back: that takes a new invite.
+    await me.mutation(api.switcher.leave, { from: (await me.query(api.switcher.mine, {})).places.find((p: { name: string }) => p.name === "Beta Films").id });
+    for (const archived of [true, false]) await boss.mutation(api.vendors.archive, { vendorId, archived });
+    expect(await me.query(api.switcher.mine, {})).toMatchObject({ places: [{ name: "Alpha Films" }], invites: [] });
   });
 
-  test("security check L2: an owner who is also someone's client can't take a reserved name; an owner of only their own can", async () => {
+  test("security check L2: only an owner of the platform's own business can take a reserved name", async () => {
     const { t } = await setup();
-    const a = await business(t, "Alpha Films"), b = await business(t, "Beta Films");
-    const both = t.withIdentity({ subject: (await person(t, "robin@reyes.example", [[a.biz, "owner"], [b.biz, "client"]])).subs[0] });
-    const only = t.withIdentity({ subject: (await person(t, "sam@solo.example", [[a.biz, "owner"]])).subs[0] });
-    await expect(both.mutation(api.users.setName, { name: "Claude" })).rejects.toThrow(/taken/);
-    await both.mutation(api.users.setName, { name: "Robin R" });
-    await only.mutation(api.users.setName, { name: "Claude" });
+    const a = await business(t, "Alpha Films"), own = await business(t, "Platform Films");
+    await t.run((ctx) => ctx.db.patch(own.biz, { protected: true }));
+    const other = t.withIdentity({ subject: (await person(t, "sam@solo.example", [[a.biz, "owner"]])).subs[0] });
+    const client = t.withIdentity({ subject: (await person(t, "kim@solo.example", [[a.biz, "owner"], [own.biz, "client"]])).subs[0] });
+    const boss = t.withIdentity({ subject: own.bossSub });
+    for (const who of [other, client]) await expect(who.mutation(api.users.setName, { name: "Claude" })).rejects.toThrow(/taken/);
+    await other.mutation(api.users.setName, { name: "Sam S" });
+    await boss.mutation(api.users.setName, { name: "Claude" });
   });
 
   test("security check L3: a business being deleted takes nobody in: its invites stop waiting, and signing in again opens nothing", async () => {
@@ -315,6 +320,11 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     expect(await live()).toBe("ABABAB");
     await t.withIdentity({ subject: robin.subs[0] }).mutation(api.switcher.leave, { from: robin.ids[1] });
     expect(await live()).toBe("AAA");
-    expect(await t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((x) => x.businessId === b.biz).map((x) => x.text))).toEqual(["left the business", "left the business. The business's connector and sheet keys were stopped; make new ones in Settings"]);
+    const said = () => t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).filter((x) => x.businessId === b.biz && x.text.startsWith("stopped the business's")).length);
+    expect(await said()).toBe(1);
+    // Deleting their login ends an owner's place too.
+    const kim = await person(t, "kim@owns.example", [[a.biz, "owner"]]);
+    await t.withIdentity({ subject: kim.subs[0] }).mutation(api.accountDeletion.deleteMine, { typed: "DELETE" });
+    expect(await live()).toBe("");
   });
 });

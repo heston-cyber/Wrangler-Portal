@@ -112,11 +112,12 @@ export const setName = mutation({
     const me = who.kind === "team" ? { userId: who.userId, kind: "team" as const } : await requireSignedIn(ctx);
     const n = name.trim().replace(/\s+/g, " ").slice(0, 60);
     if (!n) throw new ConvexError("Enter a name.");
-    // A login has one name in all its businesses: an owner who is also a client, vendor or team member somewhere can't take
-    // a reserved one either (security check, Dec 22, L2). Keeping the name they have is always fine.
+    // The reserved names are for the owners of the platform's own business (the protected one). A login has one name in all
+    // its businesses, so any other owner could carry one into a business they're a client of (security check, Dec 22, L2).
     const user = await ctx.db.get(me.userId);
-    const onlyOwner = me.kind === "owner" && (await placesOf(ctx, user?.email ?? "")).every((m) => m.role === "owner");
-    if (!onlyOwner && n !== user?.name && ownerNames().has(n.toLowerCase())) throw new ConvexError("That name is taken.");
+    let reserved = false;
+    if (me.kind === "owner") for (const m of await placesOf(ctx, user?.email ?? "")) if (m.role === "owner" && (await ctx.db.get(m.businessId))?.protected) reserved = true;
+    if (!reserved && n !== user?.name && ownerNames().has(n.toLowerCase())) throw new ConvexError("That name is taken.");
     await ctx.db.patch(me.userId, { name: n });
   },
 });

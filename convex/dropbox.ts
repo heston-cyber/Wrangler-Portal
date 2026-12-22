@@ -346,8 +346,9 @@ export const patchConnection = internalMutation({
 
 export const disconnect = action({
   args: {},
-  handler: async (ctx) => {
-    await ctx.runQuery(internal.users.assertAllowed, {});
+  handler: async (raw) => {
+    const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
+    const ctx = forBusiness(raw, me.businessId); // the business of the check, for Dropbox's own call too
     const conn = await ctx.runQuery(internal.dropbox.getConnection, {});
     if (conn) {
       try { await rawCall(await accessToken(ctx), "/auth/token/revoke", null); } catch { /* already gone */ }
