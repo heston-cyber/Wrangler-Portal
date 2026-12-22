@@ -78,7 +78,12 @@ const OPEN: Record<string, string> = {
   "briefings.page": "a briefing link: answers only for a shared briefing's own long random token (a person's own, or the copied link); a turned-off or expired link answers Withdrawn with the business and title only",
   "briefings.opened": "the same link: counts an open of that briefing only; a missing token, a draft or a turned-off link does nothing; rate-limited",
   // 5l (D191, D183): Creative planning's view-only links, signed out. Tested in creative.test.ts.
-  "delivery.shared": "a client's Delivery link (/dl/<token>): answers only for that link's own long random token while it's on and the delivery is published, with only what was shared (published files)",
+  "delivery.shared": "a Delivery link (/dl/<token>), a client's or the business's own: answers only for that link's own long random token while it's on and the delivery is published, with only what was shared (published files); one with a password says only that it needs one until it's typed (tested in deliveryPage.test.ts)",
+  // C-097, C-098 (Dec 22): the business's own Delivery links. Tested in deliveryPage.test.ts.
+  "deliveryLinks.unlock": "the password box on a Delivery link: five wrong tries lock that link for a while; a missing or ended token answers 'missing'",
+  "deliveryLinks.opened": "the same link: counts an open of that link only; a missing, locked or turned-off one records nothing",
+  "deliveryLinks.comments": "the same link: the comments left through it on one of its files, while comments are on; otherwise refused",
+  "deliveryLinks.comment": "the same link: writes a comment on one of its files, while comments are on; rate-limited",
   "creative.sharedDoc":"a creative doc's link (/cd/<token>): answers only for a doc's own long random token while its link is on, with the title and the PDF made at Share (team notes left out)",
   "creative.sharedKit": "a brand kit's link (/kit/<token>): answers only for a kit's own long random token while its link is on, with the kit as it is now",
   "canvas.shared": "a board's link (/cv/<token>): answers only for a shared person's own long random token, or the board's view-only link while it's on",
@@ -650,6 +655,9 @@ for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["work.min
 for (const f of ["all", "forProject", "get", "people", "create", "update", "done", "place", "remove", "comment", "removeComment", "attachUrl", "attach", "detach", "lists", "createList", "saveList", "duplicateList", "removeList", "itemToTask", "moveItem", "templates", "saveTemplate", "removeTemplate", "useTemplate", "todoistProjects", "todoistImport"]) TEAM.producer[`work.${f}`] = PROJECTS;
 // 5n Delivery: Projects'; its term and price (Settings › Payments) and Renewed are Payments' (delivery.test.ts).
 for (const f of ["list", "get", "ensure", "addAlbum", "editItem", "removeItem", "addFiles", "editAsset", "removeAsset", "publish", "assetUrl", "downloaded"]) TEAM.producer[`delivery.${f}`] = PROJECTS;
+// C-095 to C-099 (Dec 22): the page's look, moving files, the business's links and the comments on them, uploads and pictures.
+for (const f of ["delivery.moveAssets", "delivery.setLook", "deliveryLinks.list", "deliveryLinks.create", "deliveryLinks.update", "deliveryLinks.remove", "deliveryLinks.allComments", "deliveryLinks.reply", "deliveryLinks.removeComment",
+  "deliveryMedia.start", "deliveryMedia.finishDirect", "deliveryMedia.finishPortal", "deliveryMedia.pictureUrl", "deliveryMedia.setPicture"]) TEAM.producer[f] = PROJECTS;
 for (const f of ["settings", "saveSettings", "renewed"]) TEAM.bookkeeper[`delivery.${f}`] = PAYMENTS;
 // Phase 5e step 5: Reports, for the Bookkeeper (the Reports switch).
 for (const f of REPORT_FNS) TEAM.bookkeeper[f] = REPORTS;

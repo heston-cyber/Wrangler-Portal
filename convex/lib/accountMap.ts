@@ -111,6 +111,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   fileTickets: { action: "keep", why: "an upload's file name" },
   deliveryFiles: { action: "keep", why: "a file's name" },
   deliveryAssets: { action: "keep", why: "a file's name" },
+  deliveryUploads: { action: "keep", why: "a file's name (C-096)" },
+  deliveryComments: { action: "keep", why: "a name someone without a login typed on a shared link, or the business's own name (C-097)" },
   wsDocuments: { action: "keep", why: "a document's file name (rule 9)" },
   wsTemplates: { action: "keep", why: "a template's name" },
   wsStyles: { action: "keep", why: "a style's name" },

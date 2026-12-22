@@ -30,6 +30,7 @@ import * as work from "../work";
 import * as creative from "../creative";
 import * as canvas from "../canvas";
 import * as delivery from "../delivery";
+import * as deliveryLinks from "../deliveryLinks";
 import * as invoices from "../invoices";
 import * as pastInvoices from "../pastInvoices";
 import * as invoiceReminders from "../invoiceReminders";
@@ -590,11 +591,11 @@ export const ACTIONS: Record<string, Entry> = {
 
   // ---- delivery ----
   "delivery.list": r("delivery", delivery.list, "Deliveries"),
-  "delivery.get": r("delivery", delivery.get, "One delivery: folders, albums, files, links"),
+  "delivery.get": r("delivery", delivery.get, "One delivery: folders, files, how its page looks"),
   "delivery.ensure": c("delivery", delivery.ensure, "Start a project's delivery"),
-  "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a video folder or photo album"),
-  "delivery.editItem": c("delivery", delivery.editItem, "Edit a folder or album"),
-  "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder or album (not published yet)"),
+  "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
+  "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder"),
+  "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder (not published yet)"),
   "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details"),
   "delivery.publish": ask("delivery", delivery.publish, "Publish a delivery's changes", "The project's people see the new delivery; with tell: true they're emailed too.", {
     shows: async (ctx, a) => {
@@ -606,8 +607,13 @@ export const ACTIONS: Record<string, Entry> = {
       return [{ label: "What's in it", value: items.map((i) => `${String(i.title ?? "A folder")}${i.published ? "" : " (new)"}: ${assets.filter((x) => x.itemId === i._id).map((x) => String((x as Record<string, unknown>).name ?? (x as Record<string, unknown>).title ?? "a file")).join(", ") || "no files"}`).join("\n") || "Nothing yet" }];
     },
   }),
-  "delivery.removeItem": del("delivery", delivery.removeItem, "Delete a folder or album from a delivery", "It leaves the delivery. Files in Dropbox stay."),
+  "delivery.removeItem": del("delivery", delivery.removeItem, "Delete a folder and everything in it from a delivery", "It leaves the delivery and links to it stop working. Files in Dropbox stay."),
   "delivery.removeAsset": del("delivery", delivery.removeAsset, "Delete a file from a delivery", "It leaves the delivery. The file in Dropbox stays."),
+  "delivery.moveAssets": c("delivery", delivery.moveAssets, "Move files to another folder of the same delivery (out of the delivery, with to: null, is an ask)", { askWhen: (a) => (a.to ? null : "The files leave the delivery at once, also for people with a link to it.") }),
+  "delivery.setLook": c("delivery", delivery.setLook, "How a delivery's page looks: name, words, cover, layout"),
+  "deliveryLinks.list": { ...r("delivery", deliveryLinks.list, "The business's own links to a delivery, with their settings (the addresses stay on the site)"), hide: ["token"] },
+  "deliveryLinks.allComments": r("delivery", deliveryLinks.allComments, "Comments people left on a delivery's files"),
+  "deliveryLinks.create": ask("delivery", deliveryLinks.create, "Make a link to a delivery or one folder", "Anyone with the link can see and download what's published there. The owner copies it from the page.", { hide: ["token"] }),
 
   // ---- money (Phase 8c, D209: Claude prepares; paying, charging and refunding are Heston's own buttons on the site) ----
   "invoices.list": r("money", invoices.list, "Invoices"),

@@ -63,6 +63,8 @@ export function placeFor(pathDisplay: string): DropPlace {
   // A top-level folder starting with "_" (e.g. _tests) is scratch space the site leaves alone (Oct 22).
   if (parts.length > 1 && parts[0].trim().startsWith("_")) return { ok: false, reason: "Scratch folder (starts with _).", ignore: true };
   // Phase 4 (Nov 2): clients' uploads for file requests live under File requests/; they're never renders.
+  // C-096 (Dec 22): files uploaded into a delivery live under Delivery files/; they're never renders either.
+  if (parts.length > 1 && parts[0].trim().toLowerCase() === "delivery files") return { ok: false, reason: "A delivered file (Delivery files).", ignore: true };
   if (parts.length > 1 && parts[0].trim().toLowerCase() === "file requests") return { ok: false, reason: "A client's upload (File requests).", ignore: true };
   // R3: a register name (00001_Title_v4.mp4) decides the video by its number, in any folder.
   const reg = registerName(fileName);
