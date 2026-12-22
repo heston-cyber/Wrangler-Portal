@@ -32,6 +32,7 @@ export const BUSINESS_TABLES = [
 
 export const GLOBAL_TABLES = [
   "businessInvites", // Phase 7 (Nov 18): the platform's own invites
+  "macDownload", "macDownloadPeople", // Dec 22: who may download WP for Mac, set by the platform admin
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
   "sessionDevices", "emailChanges", // Phase 5e step 2: a login's own, not a business's

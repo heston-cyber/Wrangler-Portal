@@ -99,6 +99,8 @@ const OPEN: Record<string, string> = {
   "demo.ready": "D212: whether a demo login's copy is ready; null for anyone else (demo.test.ts)",
   "demo.notices": "D212: a demo copy's \"would have\" notices, for its own logins; [] for anyone else (demo.test.ts)",
   "platform.me": "Phase 7: only whether the caller is the platform admin (ALLOWED_EMAILS, Heston); nothing else, tested in platform.test.ts",
+  "macDownload.state": "Dec 22: whether WP for Mac is open for downloads, and the caller's own answer; nobody else's email or place on the list (macDownload.test.ts)",
+  "macDownload.invited": "Dec 22: the emailed download link: answers only for that invite's own long random token (its hash is stored), with the invited email and whether it has a login; opens nothing by itself (macDownload.test.ts)",
   "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",
   // Phase 5b step 4 (D127): a call-sheet guest's link (/guest/<token>, email 41), signed out.
@@ -682,6 +684,14 @@ const SWITCH = "the business switcher: their own login's businesses and invites 
 for (const f of ["go", "accept", "decline", "leave"]) {
   SIGNED_IN.add(`switcher.${f}`); VENDOR.add(`switcher.${f}`); STRANGER.add(`switcher.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`switcher.${f}`] = SWITCH;
+}
+
+// Dec 22: WP for Mac's download. Anyone with a login may ask for it, on any side; the answer is the platform admin's setting
+// and list, and it's no in this matrix (nothing is open). Tested in macDownload.test.ts.
+const MAC = "WP for Mac: their own login only, and only when the platform admin's setting and list say so (macDownload.test.ts)";
+for (const f of ["newest", "start", "emailMe"]) {
+  SIGNED_IN.add(`macDownload.${f}`); VENDOR.add(`macDownload.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`macDownload.${f}`] = MAC;
 }
 
 import { argsFor, call, publicFunctions, setup } from "./matrix";

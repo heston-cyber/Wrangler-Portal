@@ -917,6 +917,22 @@ export default defineSchema({
     acceptedAt: v.optional(v.number()),
     businessId: v.optional(v.id("businesses")), // made when accepted
   }).index("by_email", ["email"]),
+  // WP for Mac's download (Heston, Dec 22): one row, who may have it. No row means nobody.
+  macDownload: defineTable({ key: v.literal("mac"), mode: v.union(v.literal("closed"), v.literal("invited"), v.literal("accounts")), updatedAt: v.number() }).index("by_key", ["key"]),
+  // The people the platform admin invited to it. A platform list, not a business's: an email address, never whose client it is.
+  macDownloadPeople: defineTable({
+    email: v.string(),                 // lower-case
+    note: v.optional(v.string()),      // the note in the email
+    inviteId: v.optional(v.id("businessInvites")), // the business invite that came with it, for someone new to WP
+    inviteSentAt: v.optional(v.number()), // that invite's sentAt then: once it's sent again from Businesses, it's no longer this one's to renew or cancel
+    createdAt: v.number(),
+    sentAt: v.number(),
+    expiresAt: v.number(),             // the invite's 14 days; once they've downloaded, access stays until it's removed
+    linkHash: v.optional(v.string()),  // sha256 of the emailed link's token (the token is only in the email)
+    linkFor: v.optional(v.string()),   // the address it went to: after an email change, the old email's link says nothing of the new one
+    revokedAt: v.optional(v.number()),
+    firstAt: v.optional(v.number()), lastAt: v.optional(v.number()), lastVersion: v.optional(v.string()), // downloads started
+  }).index("by_email", ["email"]).index("by_link", ["linkHash"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
