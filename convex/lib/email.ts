@@ -23,14 +23,13 @@ export function htmlFromText(text: string): string {
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#1a1a1a;font:15px/1.55 -apple-system,Helvetica,Arial,sans-serif"><div style="max-width:560px;margin:0 auto">${paras.map((p) => `<p style="margin:0 0 14px">${p}</p>`).join("")}</div></body></html>`;
 }
 
-/** The preview's guard: this deployment emails only the addresses in EMAIL_ONLY_TO, and this isn't one of them. */
-export function heldBack(to: string): boolean {
-  const only = (process.env.EMAIL_ONLY_TO ?? "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return only.length > 0 && !only.includes(to.trim().toLowerCase());
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Runner = { runMutation: (ref: any, args: any) => Promise<any>; runQuery?: (ref: any, args: any) => Promise<any>; asBusiness?: string };
+/** On the preview (EMAIL_ONLY_TO set), whether this person is one it may not reach. */
+export function previewHolds(email: string) {
+  const only = (process.env.EMAIL_ONLY_TO ?? "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return only.length > 0 && !only.includes(email.trim().toLowerCase());
+}
 export async function sendEmail(msg: { to: string; subject: string; text: string; html?: string; replyTo?: string | null; tag?: string; unsubscribe?: string; from?: string; attachments?: Array<{ filename: string; content: string }>; business?: string | null }, ctx?: Runner): Promise<string> {
   // D212/D218 (Dec 4): the demo deployment never sends email. The send "finishes", and the demo bar says what it would
   // have done ("In your own portal, this would email … to Maya Brooks"); the code in a code email shows there too.
@@ -41,7 +40,7 @@ export async function sendEmail(msg: { to: string; subject: string; text: string
   }
   // The preview (Phase 1, Oct 29): on a deployment with EMAIL_ONLY_TO set (the dev copy of live data), email goes only
   // to those addresses. Anyone else's email is held: nothing is sent, and the caller sees an ordinary success.
-  if (heldBack(msg.to)) { console.log(`email held (preview): ${msg.tag ?? "email"}`); return "held"; }
+  if (previewHolds(msg.to)) { console.log(`email held (preview): ${msg.tag ?? "email"}`); return "held"; }
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error("Email isn't set up (no Resend key).");
   // MT3: to someone in several businesses, a link into the portal says which one it's about (lib/linkIn.ts).

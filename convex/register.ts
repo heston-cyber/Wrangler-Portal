@@ -94,6 +94,7 @@ async function projectFor(ctx: MutationCtx, a: { projectId?: Id<"projects">; pro
     }
     return picked.project._id;
   }
+  if (team && client) await requireAll(ctx, "clients"); // Dec 22: a new project under a client needs the Clients switch
   const split = splitJob(name);
   const jobNumber = a.jobNumber ? clean(a.jobNumber, 40) : split.jobNumber;
   const id = await ctx.db.insert("projects", { name: split.name, ...(jobNumber ? { jobNumber } : {}), ...(client ? { client } : {}), createdAt: Date.now() });

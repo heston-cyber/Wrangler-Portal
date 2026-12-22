@@ -85,7 +85,7 @@ describe("Phase 5e · Notification centre", () => {
     expect((await w.heston.query(api.bell.feed, {})).rows).toHaveLength(6);
     // Settings › Notifications lists only an Editor's own kinds (D248: Task reminders is everyone's on the team; each
     // goes only to the person the task is given to, manager.test.ts T-MG.3).
-    expect((await ed.as.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "uploads", "tasks"]);
+    expect((await ed.as.query(api.bell.prefs, {})).kinds.map((k: { kind: string }) => k.kind)).toEqual(["notes", "channels", "uploads", "tasks"]);
     // Nothing for another business's owner, even with the same kinds.
     expect((await w.boss.query(api.bell.feed, {})).rows).toEqual([]);
   });
@@ -93,7 +93,7 @@ describe("Phase 5e · Notification centre", () => {
   test("N4 phone alerts: D146 defaults, per-kind switches, Turn all off, and every phone a person turns on", async () => {
     const w = await world();
     const p = await w.heston.query(api.bell.prefs, {});
-    expect(p.kinds.filter((k: { phone: boolean }) => k.phone).map((k: { kind: string }) => k.kind)).toEqual(["quotes", "contracts", "payments", "messages", "posts"]);
+    expect(p.kinds.filter((k: { phone: boolean }) => k.phone).map((k: { kind: string }) => k.kind)).toEqual(["quotes", "contracts", "payments", "messages", "channels", "posts"]);
     expect(p.kinds.every((k: { bell: boolean }) => k.bell)).toBe(true);
     await w.heston.mutation(api.bell.subscribe, { endpoint: "https://push.example/aaaaaaaaaaaa", p256dh: "p", auth: "a", label: "iPhone · Safari" });
     await w.heston.mutation(api.bell.subscribe, { endpoint: "https://push.example/bbbbbbbbbbbb", p256dh: "p", auth: "a", label: "Mac · Chrome" });

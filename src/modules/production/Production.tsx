@@ -100,7 +100,7 @@ export function NewShoot({ onClose }: { onClose: () => void }) {
   const next = async () => {
     if (pid !== "__new") { const p = projects?.find((x) => x._id === pid); if (p) setPicked(p); return; }
     setBusy(true); setErr(null);
-    try { setMade(await createProject({ name, client: client.trim() || undefined })); }
+    try { setMade(await createProject({ name, client: (perms.clients && client.trim()) || undefined })); }
     catch (e) { setErr(errText(e)); setBusy(false); }
   };
   if (picked && data) return <>{<ShootDialog projectId={picked._id} label={picked.label} data={data} shoot={null} client={picked.client} people={data.people} onClose={onClose} show={show} />}{toast}</>;
@@ -118,9 +118,9 @@ export function NewShoot({ onClose }: { onClose: () => void }) {
         {pid === "__new" && <>
           <label className="wp-field"><span className="wp-field-label">Project name</span>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Spring campaign" autoFocus /></label>
-          <label className="wp-field"><span className="wp-field-label">Client (optional)</span>
+          {perms.clients && <label className="wp-field"><span className="wp-field-label">Client (optional)</span>
             <input className="input" value={client} onChange={(e) => setClient(e.target.value)} placeholder="Floor Trader" list="shoot-clients" />
-            <datalist id="shoot-clients">{clients.map((c) => <option key={c} value={c} />)}</datalist></label>
+            <datalist id="shoot-clients">{clients.map((c) => <option key={c} value={c} />)}</datalist></label>}
         </>}
         {err && <p className="wp-field-error" role="alert">{err}</p>}
         <div className="dfoot">

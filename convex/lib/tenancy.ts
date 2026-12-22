@@ -31,6 +31,7 @@ export const BUSINESS_TABLES = [
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
   "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
+  "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

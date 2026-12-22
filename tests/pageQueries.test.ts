@@ -193,6 +193,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "team.projectPeople": { pages: ["owner"], args: () => "skip" },
   "team.joinPage": { pages: ["share", "signin"], args: () => ({ token: "x".repeat(32) }) }, // /team/join/<token>
   "messages.thread": { pages: ["owner"], args: () => "skip" }, // a conversation
+  // Channels (Dec 22): Messages for the team, a client and crew, and the side menu's count (crew's calls: channels.test.ts)
+  "channels.list": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.unread": { pages: ["owner", "clientHome"], args: () => ({}) }, "channels.people": { pages: ["owner", "clientHome"], args: () => ({}) },
+  "channels.get": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) }, "channels.info": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope" }) }, "channels.files": { pages: ["owner", "clientHome"], args: () => ({ channelId: "nope", fresh: 1 }) },
   "messages.startOptions": { pages: ["owner"], args: () => "skip" }, // New message
   "messages.mine": { pages: ["clientHome"], args: () => ({}) }, // the client's Messages
   "messages.clientThreadPage": { pages: ["clientHome"], args: () => "skip" }, // a client's conversation

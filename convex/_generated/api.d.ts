@@ -47,6 +47,8 @@ import type * as bookings from "../bookings.js";
 import type * as briefings from "../briefings.js";
 import type * as callSheets from "../callSheets.js";
 import type * as calls from "../calls.js";
+import type * as channelAlerts from "../channelAlerts.js";
+import type * as channels from "../channels.js";
 import type * as gear from "../gear.js";
 import type * as guests from "../guests.js";
 import type * as notifications from "../notifications.js";
@@ -286,6 +288,8 @@ declare const fullApi: ApiFromModules<{
   briefings: typeof briefings;
   callSheets: typeof callSheets;
   calls: typeof calls;
+  channelAlerts: typeof channelAlerts;
+  channels: typeof channels;
   gear: typeof gear;
   guests: typeof guests;
   notifications: typeof notifications;
