@@ -150,6 +150,21 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect([await list(w), await w.t.run(async (ctx) => (await ctx.db.query("moneyImports").collect()).length)]).toEqual([[], 0]);
   });
 
+  test("a payment from the bank that's plainly an invoice's is paired with it; when two accounts have one that fits, neither is", async () => {
+    for (const two of [false, true]) {
+      const p = stand(), w = await world();
+      await w.t.run(async (ctx) => await ctx.db.insert("invoices", {
+        businessId: w.A, clientId: w.harbor, kind: "final", title: "A", lines: [{ id: "l", description: "A", qty: 1, unitCents: 80000 }], dueDate: "2026-06-15", status: "paid", billTo: { name: "Maya Brooks", email: "maya@harbor.example", company: "Harbor Coffee" },
+        totalCents: 80000, amountPaidCents: 80000, amountRemainingCents: 0, paidAt: Date.UTC(2026, 5, 10, 18), sentAt: 0, paidOutside: { method: "check", cents: 80000, at: Date.UTC(2026, 5, 10, 18), by: "Heston", paidOn: "2026-06-10" }, history: [], createdAt: 0, updatedAt: 0,
+      } as never));
+      p.log.push({ added: [tx("z", "2026-06-11", -800, "ZELLE FROM HARBOR"), ...(two ? [tx("z2", "2026-06-12", -800, "ZELLE FROM HARBOR", { account_id: "card" })] : []), tx("o", "2026-06-12", 5, "BLUE BOTTLE")] });
+      const { id } = await connect(w);
+      expect((await banks(w)).banks.find((b: any) => b._id === id)).toMatchObject({ status: "ok", lastError: null });
+      const lines = await w.t.run(async (ctx) => await ctx.db.query("moneyEntries").collect());
+      expect([lines.length, lines.filter((e) => e.pair).length]).toEqual(two ? [3, 0] : [2, 1]);
+    }
+  });
+
   test("disconnected with its lines kept, then connected again under new names: nothing twice", async () => {
     const p = stand(), w = await world(), june = (n: string) => ({ added: [tx(`a${n}`, "2026-06-01", 54.99, "ADOBE"), tx(`b${n}`, "2026-06-02", 5, "BLUE BOTTLE"), tx(`c${n}`, "2026-06-02", 5, "BLUE BOTTLE")] });
     p.log.push(june("1"));

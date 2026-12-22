@@ -490,7 +490,7 @@ export const apply = internalMutation({
       // This connection's own lines are known by name alone: two coffees for the same price on one day are two coffees.
       const keys = importKeys(rows), w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS));
       const m = await ctx.db.get(at.importId), plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to && !e.bankKey?.startsWith(prefixOf(b._id))), account._id), m && (m.added || m.filled || m.skipped) ? m.from : undefined);
-      await place(ctx, { account, rows, keys, plan, near, importId: at.importId, source: "bank", by: b.createdBy, tz: b.tz, rivals: a.others ?? [] });
+      await place(ctx, { account, rows, keys, plan, near, importId: at.importId, source: "bank", by: b.createdBy, tz: b.tz, rivals: [...(a.others ?? []), ...[...fresh].flatMap(([id, l]) => (id === plaidId ? [] : l))] });
       for (const h of plan.had) { // here already, from a file or an earlier connection: known by this name too from now on
         const e = await ctx.db.get(h.id as Id<"moneyEntries">);
         if (e) await ctx.db.patch(e._id, { bankKey: keys[h.row], ...(e.bankGone ? { gone: undefined, bankGone: undefined } : {}) });

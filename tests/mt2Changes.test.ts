@@ -29,7 +29,7 @@ beforeAll(async () => {
   await makeSeed();
   ({ db } = bigWorld(busySeed(), home, 50, big, mixed));
   alone = bigWorld(busySeed(), home, 1, big, mixed).db;
-});
+}, 60_000); // it reads every table's shape and builds two big worlds: slow when every test file runs at once
 
 test("T2.1 and T2.2: every change and action, and what each sets going", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

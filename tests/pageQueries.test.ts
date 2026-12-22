@@ -31,7 +31,7 @@ function queriesInSource(): Map<string, Set<string>> {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) { walk(p); continue; }
       if (!/\.tsx?$/.test(name)) continue;
-      for (const m of readFileSync(p, "utf8").matchAll(/useQuery\(api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
+      for (const m of readFileSync(p, "utf8").matchAll(/(?:useQuery\(|\bquery: )api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
         const key = `${m[1]}.${m[2]}`;
         if (!out.has(key)) out.set(key, new Set());
         out.get(key)!.add(p.replace(/^.*\/src\//, "src/"));
@@ -454,9 +454,9 @@ function callOf(as: ReturnType<typeof convexTest>, key: string) {
 
 describe("every query the pages fire answers for everyone who can see the page", () => {
   test("every useQuery in src/ is classified here", () => {
-    const found = [...queriesInSource().keys()].sort();
-    const missing = found.filter((k) => !(k in PAGES));
-    const stale = Object.keys(PAGES).filter((k) => !queriesInSource().has(k));
+    const inSource = queriesInSource(); // read once: it opens every file in src/
+    const missing = [...inSource.keys()].sort().filter((k) => !(k in PAGES));
+    const stale = Object.keys(PAGES).filter((k) => !inSource.has(k));
     expect({ missing, stale }).toEqual({ missing: [], stale: [] });
   });
 

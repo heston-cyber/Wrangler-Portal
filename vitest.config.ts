@@ -10,6 +10,7 @@ process.env.FILE_LINK_SECRET ??= "test-file-link-secret";
 export default defineConfig({
   test: {
     environment: "edge-runtime",
+    testTimeout: 15_000, // several tests call every function there is: 3 to 4 seconds on GitHub's machines, too near the usual 5
     server: { deps: { inline: ["convex-test"] } },
     setupFiles: ["tests/setup.ts"], // MT1: pre-MT1 test worlds are migrated like live data was (tests/helpers/legacyWorld.ts)
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx", "convex/**/*.test.ts", "src/**/*.test.ts"],
