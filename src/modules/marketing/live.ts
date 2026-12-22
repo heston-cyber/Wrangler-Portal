@@ -12,5 +12,6 @@ type Key = "planner" | "calendar" | "flow" | "ideas" | "kit" | "threads" | "jour
 const page = (load: () => Promise<{ default: ComponentType<MarketingPageProps> }>) => lazy(load);
 
 export const MARKETING_LIVE: Partial<Record<Key, ReturnType<typeof page>>> = {
+  planner: page(() => import("./planner/Planner")),
 };
 export const marketingLive = (key: string): boolean => Object.prototype.hasOwnProperty.call(MARKETING_LIVE, key);

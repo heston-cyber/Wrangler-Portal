@@ -79,7 +79,7 @@ async function rowsOf(ctx: Ctx, posts: Post[], names: boolean) {
   return await Promise.all(posts.map(async (p) => ({
     _id: p._id, title: p.title, status: p.status, places: p.places, day: p.day ?? null, time: p.time ?? null, at: p.at ?? null,
     checks: p.checks, problem: p.problem ?? null, by: p.createdBy, updatedAt: p.updatedAt, postedAt: p.postedAt ?? null, posted: (p.results ?? []).map((r) => r.platform),
-    media: p.media.length, kind: p.media[0]?.kind ?? null, seconds: p.media.length === 1 ? p.media[0]!.seconds ?? null : null,
+    notes: !!p.hasNotes, media: p.media.length, kind: p.media[0]?.kind ?? null, seconds: p.media.length === 1 ? p.media[0]!.seconds ?? null : null,
     thumb: await thumbOf(ctx, p.media[0], p.cover), client: p.clientId && clients.get(p.clientId) ? { _id: p.clientId, name: clients.get(p.clientId)! } : null,
   })));
 }
