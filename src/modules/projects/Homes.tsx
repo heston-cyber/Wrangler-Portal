@@ -159,7 +159,8 @@ export function HomeChip({ client, onMove }: { client: { _id: string; name: stri
 // ---------- New project ----------
 
 export function NewProject({ onClose, show, clientId }: { onClose: () => void; show: (t: string) => void; clientId?: string }) {
-  const clients = useQuery(api.homes.clientChoices, {});
+  const mayFile = usePerms().perms.clients; // under a client only with the Clients switch
+  const clients = useQuery(api.homes.clientChoices, mayFile ? {} : "skip");
   const create = useMutation(api.library.createProject);
   const move = useMutation(api.homes.moveProject);
   const [name, setName] = useState("");
@@ -177,15 +178,15 @@ export function NewProject({ onClose, show, clientId }: { onClose: () => void; s
   return (
     <Modal onClose={onClose} label="New project" width={520}>
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-        <DialogHeader eyebrow="Projects" title="New project." body="Put it under a client now, or leave it on its own and move it later." onClose={onClose} />
+        <DialogHeader eyebrow="Projects" title="New project." body={mayFile ? "Put it under a client now, or leave it on its own and move it later." : "Someone who works with clients can put it under one later."} onClose={onClose} />
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="Launch" />
         <TextField label="Job number (optional)" value={job} onChange={(e) => setJob(e.target.value)} placeholder="26127" />
-        <label className="field"><span className="flabel">Client</span>
+        {mayFile && <label className="field"><span className="flabel">Client</span>
           <select className="input" value={client} onChange={(e) => setClient(e.target.value)}>
             <option value="">On its own (no client)</option>
             {(clients ?? []).map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button variant="primary" type="submit" disabled={busy || !name.trim()}>Make project</Button></div>
       </form>
     </Modal>
