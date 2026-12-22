@@ -552,6 +552,12 @@ describe("C-082 Google sign-in started in the app", () => {
     return new URL(await who.action(api.calendarAccounts.addGoogle, args));
   };
   const back = async (w: W, q: string) => (await w.t.fetch(`/calendar/callback?${q}`, { method: "GET" })).headers.get("location")!;
+  /** The Mac app's page: where its button (and its script) goes, and the page itself. */
+  const macBack = async (w: W, q: string) => {
+    const r = await w.t.fetch(`/calendar/callback?${q}`, { method: "GET" });
+    const html = await r.text();
+    return { r, html, to: /<a id="open" href="([^"]+)"/.exec(html)![1].replace(/&amp;/g, "&") };
+  };
 
   test("AG-T1 the app gets Google's answer at its own address and finishes it; the website's way is unchanged", async () => {
     const w = await world();
@@ -624,14 +630,14 @@ describe("C-082 Google sign-in started in the app", () => {
     await mainGoogle(w);
     for (const app of ["wranglerportal-mac", "wranglerportal-mac-preview"]) {
       const add = await start(w, w.heston, { app });
-      const to = new URL(await back(w, `code=c2&state=${add.searchParams.get("state")}`));
+      const to = new URL((await macBack(w, `code=c2&state=${add.searchParams.get("state")}`)).to);
       expect(to.href).toBe(`${app}://calendar-added?gcode=c2&gstate=${add.searchParams.get("state")}`);
       expect(await w.heston.action(api.calendar.finish, { code: "c2", state: to.searchParams.get("gstate")! })).toEqual({ email: SECOND });
       const main = new URL(await w.heston.action(api.calendar.authUrl, { app }));
       expect(main.origin + main.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth"); // how the Mac app knows it
       expect(main.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{16,80}$/);
-      expect(await back(w, `error=access_denied&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
-      expect(await back(w, `code=c1&state=${main.searchParams.get("state")}`)).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
+      expect((await macBack(w, `error=access_denied&state=${main.searchParams.get("state")}`)).to).toBe(`${app}://calendar-added?calendar=error&reason=access_denied`);
+      expect((await macBack(w, `code=c1&state=${main.searchParams.get("state")}`)).to).toBe(`${app}://calendar-added?gcode=c1&gstate=${main.searchParams.get("state")}`);
       f.challenge = main.searchParams.get("code_challenge")!; // Google ties the code to this sign-in's secret
       const other = new URL(await w.heston.action(api.calendar.authUrl, { app })).searchParams.get("state")!;
       await expect(w.boss.action(api.calendar.finish, { code: "c1", state: other })).rejects.toThrow(/someone else/); // another business's owner
@@ -642,6 +648,32 @@ describe("C-082 Google sign-in started in the app", () => {
     await expect(w.heston.action(api.calendar.authUrl, { app: "evil" })).rejects.toThrow();
     const web = new URL(await w.heston.action(api.calendar.authUrl, {}));
     expect(await back(w, `code=c1&state=${web.searchParams.get("state")}`)).toMatch(/^https:\/\/app\.wranglerportal\.com\/settings\/calendar\?gcode=c1&gstate=/);
+  });
+
+  test("AG-T7 (Dec 22) the Mac app's tab says it can be closed, opens the app itself with a button as the way back, and gives nothing away", async () => {
+    const w = await world();
+    fake();
+    await mainGoogle(w);
+    for (const [app, name] of [["wranglerportal-mac", "WP"], ["wranglerportal-mac-preview", "WP Preview"]]) {
+      const state = (await start(w, w.heston, { app })).searchParams.get("state");
+      const ok = await macBack(w, `code=${encodeURIComponent('4/"><script>x</script>')}&state=${state}`);
+      expect(ok.r.status).toBe(200);
+      expect(ok.html).toContain(`${name} finishes adding your calendar once it opens. Then you can close this tab.`);
+      expect(ok.html).toContain(`>Open ${name}</a>`);
+      expect(ok.html).not.toContain("<script>x"); // whatever is in the answer stays text
+      expect(new URL(ok.to).searchParams.get("gcode")).toBe('4/"><script>x</script>');
+      const h = (k: string) => ok.r.headers.get(k);
+      expect([h("cache-control"), h("referrer-policy"), h("x-frame-options")]).toEqual(["no-store", "no-referrer", "DENY"]);
+      const nonce = /script-src 'nonce-([\w-]{20,})'/.exec(h("content-security-policy")!)![1];
+      expect(h("content-security-policy")).toContain("default-src 'none'");
+      expect(ok.html).toContain(`<script nonce="${nonce}">history.replaceState(null,"",location.pathname);addEventListener("load",function(){location.href=document.getElementById("open").href});</script>`);
+      expect(ok.html).not.toMatch(/https?:\/\//); // nothing from anywhere else
+      expect((await macBack(w, `error=access_denied&state=${state}`)).html).toMatch(/Nothing was connected.*cancelled/s);
+      expect((await macBack(w, `error=server_error&state=${state}`)).html).toMatch(/Google couldn't finish the sign-in/);
+    }
+    // The iPhone's sign-in sheet still gets the direct redirect.
+    const phone = (await start(w, w.heston, { app: "wranglerportal" })).searchParams.get("state");
+    expect(await back(w, `code=c1&state=${phone}`)).toMatch(/^wranglerportal:\/\/calendar-added\?gcode=c1/);
   });
 
   test("AG-T5 the main calendar's sign-in carries the secret too", async () => {

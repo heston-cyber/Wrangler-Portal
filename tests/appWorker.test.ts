@@ -58,6 +58,10 @@ describe("the portal's Worker (infra/cloudflare-app)", () => {
     }
     expect(calls[0]).toEqual(["https://handsome-hummingbird-11.convex.site/calendar/callback?code=4%2Fc1&state=s1", "manual"]);
     expect(seen).toEqual([]); // the app's own page is never loaded with the code
+    // The Mac app's own page comes through as it was made, with its rules.
+    globalThis.fetch = (async () => new Response("<p>Back to WP</p>", { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'" } })) as typeof fetch;
+    const page = await app.fetch(new Request("https://app.wranglerportal.com/google/callback?code=c1&state=s1"), { ASSETS: assets() });
+    expect([page.status, await page.text(), page.headers.get("content-security-policy"), page.headers.get("cache-control"), page.headers.get("referrer-policy")]).toEqual([200, "<p>Back to WP</p>", "default-src 'none'", "no-store", "no-referrer"]);
     for (const bad of [async () => new Response("no", { status: 500 }), async () => new Response("ok"), async () => { throw new Error("down"); }]) {
       globalThis.fetch = bad as typeof fetch;
       expect((await app.fetch(new Request("https://app.wranglerportal.com/google/callback?code=c"), { ASSETS: assets() })).status).toBe(503);

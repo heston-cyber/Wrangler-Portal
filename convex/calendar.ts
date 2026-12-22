@@ -15,6 +15,7 @@ import { portalPeople } from "./projects";
 import { label } from "./lib/bookingRows";
 import { SITE } from "./lib/site";
 import { base64url, randomToken as randomSecret } from "./lib/hash";
+import { backToApp } from "./lib/backToApp";
 
 export const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"];
 const TZ = "America/Chicago"; // the businesses' wall clock (shoot times are local)
@@ -93,13 +94,14 @@ export const emailOf = (idToken?: string) => {
 /** Google sends the browser back here; it goes on to Settings › Calendar, where the signed-in owner who started the
  *  connection finishes it (finish). Nothing is saved here, so a consent link sent to someone else connects nothing.
  *  C-082 (Dec 21): a sign-in started in the iPhone app goes back to the app instead, which finishes it itself; one started
- *  in the Mac app (Dec 22) goes back there, and the app opens Settings › Calendar in its own window to finish it. */
+ *  in the Mac app (Dec 22) goes back there through a small page that says the tab can be closed, and the app opens Settings › Calendar in its own window to finish it. */
 export const callback = httpAction(async (ctx, req) => {
   const u = new URL(req.url);
   const q = new URLSearchParams();
-  if (u.searchParams.get("error")) { q.set("calendar", "error"); q.set("reason", u.searchParams.get("error") || "declined"); }
+  if (u.searchParams.get("error")) { q.set("calendar", "error"); q.set("reason", (u.searchParams.get("error") || "declined").slice(0, 80)); }
   else { q.set("gcode", (u.searchParams.get("code") ?? "").slice(0, 600)); q.set("gstate", (u.searchParams.get("state") ?? "").slice(0, 80)); }
   const app: string | null = await ctx.runQuery(internal.calendarAccounts.stateApp, { state: (u.searchParams.get("state") ?? "").slice(0, 80) });
+  if (app === "wranglerportal-mac" || app === "wranglerportal-mac-preview") return backToApp(`${app}://calendar-added?${q}`, app === "wranglerportal-mac" ? "WP" : "WP Preview", q.get("reason"));
   return new Response(null, { status: 302, headers: { location: app ? `${app}://calendar-added?${q}` : `${SITE()}/settings/calendar?${q}` } });
 });
 
