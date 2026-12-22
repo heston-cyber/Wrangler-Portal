@@ -172,7 +172,7 @@ describe("proposal questionnaire", () => {
     const tries = [{ mode: "new", saveAs: "company", ...eve }, { mode: "new", saveAs: "lead", ...eve }, { mode: "existing", clientId: w.harbor, ...eve }, { mode: "existing", dealId, ...eve }];
     for (const c of tries) {
       await docs.mutation(api.proposals.saveAnswers, { proposalId: id, answers: answers(c) });
-      await expect(docs.mutation(api.proposals.finish, { proposalId: id, how: "self" }), JSON.stringify(c)).rejects.toThrow(/Not allowed/);
+      await expect(docs.mutation(api.proposals.finish, { proposalId: id, how: "self" }), JSON.stringify(c)).rejects.toThrow(/Answer "Client"/); // their pick isn't kept
     }
     expect(await seen()).toEqual(before);
     // "No client yet" is still theirs.
@@ -183,7 +183,7 @@ describe("proposal questionnaire", () => {
     const theirs = await w.heston.mutation(api.proposals.startQuestionnaire, { clientId: w.harbor }) as Id<"proposals">;
     const harbor = { mode: "existing", clientId: w.harbor, company: "Harbor Coffee", name: "Sam", email: "sam@x.example" };
     await docs.mutation(api.proposals.saveAnswers, { proposalId: theirs, answers: answers({ ...harbor, clientId: other }) });
-    await expect(docs.mutation(api.proposals.finish, { proposalId: theirs, how: "self" })).rejects.toThrow(/Not allowed/);
+    expect((await w.heston.query(api.proposals.get, { proposalId: theirs })).answers.client.clientId).toBe(w.harbor); // Other Co isn't kept
     await docs.mutation(api.proposals.saveAnswers, { proposalId: theirs, answers: answers(harbor) });
     await docs.mutation(api.proposals.finish, { proposalId: theirs, how: "self" });
     expect((await seen()).kit).toEqual(before.kit);

@@ -3,6 +3,9 @@
 //   QP-1 Docs alone: opens without the rates or the quotes, goes on with "No client yet", and shows no suggested prices
 //   QP-2 Docs alone leaves the owner's client and priced lines as they are
 //   QP-3 the owner still gets the client list and the suggestions; a typed-over price survives the rates arriving late
+//   QP-4 lines a teammate priced by hand stay as they are when the owner opens it, until the owner asks for suggested prices
+//   QP-5 the rates switched off while the page is open leaves the lines alone
+//   QP-6 a required Editing level doesn't stop someone who can't see the levels
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
@@ -41,8 +44,10 @@ test("QP-1 Docs alone", async () => {
   expect([...asked]).not.toEqual(expect.arrayContaining(["crm:rates"]));
   expect([...asked].filter((n) => n.startsWith("quotes:"))).toEqual([]);
   await settle();
-  expect(saved.at(-1)!.answers.client).toMatchObject({ mode: "none" });
+  expect(saved).toEqual([]); // opening it answers nothing
   await press("Next");
+  await settle();
+  expect(saved.at(-1)!.answers.client).toMatchObject({ mode: "none" });
   expect(box.textContent).toContain("What's the project?");
   await press("Pricing");
   expect(box.textContent).toContain("Prices aren't suggested here");
@@ -79,4 +84,41 @@ test("QP-3 the owner", async () => {
   expect(box.querySelector<HTMLInputElement>('[aria-label^="Price of Shooting"]')!.value).toMatch(/6,?000/);
   await press("Client");
   expect(box.querySelector("select")!.textContent).toContain("Harbor Coffee · Maya");
+});
+
+test("QP-4 priced by hand", async () => {
+  const hand: PLine = { id: "h", description: "Filming", qty: 1, unitCents: 500_000 };
+  setup({ role: "owner" }, { days: 4, __lines: [hand], __hand: true }, 3, []);
+  answer["crm:rates"] = RATES;
+  draw();
+  await settle();
+  expect(saved).toEqual([]);
+  expect(box.textContent).toContain("A teammate priced these by hand");
+  await press("Replace them with suggested prices");
+  await settle();
+  expect(saved.at(-1)!.answers.__hand).toBeUndefined();
+  expect(saved.at(-1)!.answers.__lines).toEqual([expect.objectContaining({ auto: "shoot", unitCents: 640_000 })]);
+});
+
+test("QP-5 the switch goes off", async () => {
+  setup(team("docs", "clients", "value"), { days: 4, __lines: [line] }, 3, []);
+  answer["crm:rates"] = RATES;
+  draw();
+  await settle();
+  saved.length = 0;
+  answer["users:me"] = team("docs");
+  draw();
+  await settle();
+  expect(box.textContent).toContain("Shoot days");
+  expect(saved).toEqual([]);
+});
+
+test("QP-6 a required level", async () => {
+  const qn = JSON.parse(JSON.stringify(WRANGLER_QUESTIONNAIRE)) as typeof WRANGLER_QUESTIONNAIRE;
+  qn.steps[3].questions.find((q) => q.id === "level")!.required = true;
+  setup(team("docs"), { days: 1 }, 3, null);
+  answer["proposals:questionnaire"] = { questionnaire: qn, custom: true, who: null };
+  draw();
+  await press("Next");
+  expect(box.textContent).toContain("When?");
 });

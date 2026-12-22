@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { estimate, primaryKind, type Rates } from "../../../convex/lib/estimate";
 import {
-  ADDABLE, KICKOFF_ADDABLE, LOCKED_BINDS, TYPE_LABEL, answerText, bound, linesTotal, type Answers, type ClientAnswer, type FileAnswer, type PLine, type QType, type Question, type Questionnaire, type Step,
+  ADDABLE, KICKOFF_ADDABLE, LOCKED_BINDS, TYPE_LABEL, answerText, bound, linesTotal, namesSomeone, type Answers, type ClientAnswer, type FileAnswer, type PLine, type QType, type Question, type Questionnaire, type Step,
 } from "../../../convex/lib/questionnaire";
 import { Button, ButtonLink, Card, Checkbox, EmptyState, Segmented, SkeletonRows, StatusChip, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
@@ -99,7 +99,8 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   const sugg = useMemo(() => (qn && a ? suggestions(r, qn, a) : []), [r, qn, a]);
   const suggKey = JSON.stringify(sugg);
   useEffect(() => {
-    if (!a || !qn) return;
+    // No rates (or they've just been switched off), or priced by hand by someone without them: the lines stay as they are.
+    if (!a || !qn || !r || a.__hand) return;
     // Shoot days cleared to type a new number: keep the lines (and any typed-over price) until there's a number again.
     if (bound(qn, a, "pricing.days") === "") return;
     const next = mergeLines(a.__lines ?? [], sugg);
@@ -128,8 +129,13 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   const set = (id: string, v: unknown) => { setA({ ...a, [id]: v }); setDirty(true); setErr(null); };
   const setLines = (lines: PLine[]) => { setA({ ...a, __lines: lines }); setDirty(true); };
   const go = (n: number) => { setStep(n); setDirty(true); setErr(null); top.current?.scrollIntoView({ block: "start" }); };
-  const missing = (s: Step) => s.questions.filter((x) => x.required && isEmpty(a[x.id]));
+  const useSuggested = () => { const { __hand: _h, ...rest } = a; setA({ ...rest, __lines: mergeLines([], sugg) }); setDirty(true); };
+  // Without Clients and leads an unanswered client goes on as "No client yet"; without the rates there are no levels to pick.
+  const noClient = (x: Question) => x.bind === "client" && !who && !namesSomeone(a[x.id] as ClientAnswer | undefined) && (a[x.id] as ClientAnswer | undefined)?.mode !== "none";
+  const missing = (s: Step) => s.questions.filter((x) => (x.required && isEmpty(a[x.id]) && !(x.bind === "pricing.level" && !r)) || noClient(x));
   const next = () => {
+    const open = cur?.questions.find(noClient);
+    if (open) { setA({ ...a, [open.id]: { mode: "none", company: "", name: "", email: "" } }); go(step + 1); return; }
     if (cur) { const m = missing(cur); if (m.length) { setErr(`Answer ${m.map((x) => `"${x.label}"`).join(", ")} first.`); return; } }
     go(step + 1);
   };
@@ -182,7 +188,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
                 <div className="qz-grid">
                   {cur.questions.map((x) => <Field key={x.id} q={x} v={a[x.id]} set={(v) => set(x.id, v)} r={r} who={who} proposalId={p?._id ?? null} files={files ?? {}} show={show} preview={!!preview} />)}
                 </div>
-                {cur.fixed === "pricing" && <PricingLines lines={a.__lines ?? []} setLines={setLines} dep={dep} r={r} />}
+                {cur.fixed === "pricing" && <PricingLines lines={a.__lines ?? []} setLines={setLines} dep={dep} r={r} useSuggested={a.__hand && sugg.length ? useSuggested : null} />}
               </section>
               {err && <p className="error" role="alert">{err}</p>}
               <div className="qz-foot">
@@ -340,15 +346,13 @@ function AddWord({ onAdd, label }: { onAdd: (w: string) => void; label: string }
 
 /** `who`: null for someone without Clients and leads. They keep the client that's there, or go on with none. */
 function ClientField({ v, set, who }: { v: ClientAnswer | undefined; set: (v: ClientAnswer) => void; who: Who[] | null }) {
-  const none = !who && !v;
-  useEffect(() => { if (none) set({ mode: "none", company: "", name: "", email: "" }); }, [none]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!who) {
-    const name = v && v.mode !== "none" ? [v.company, v.name].filter(Boolean).join(" · ") : "";
+    const name = v && namesSomeone(v) ? [v.company, v.name || v.email].filter(Boolean).join(" · ") : "";
     return (
       <div className="qz-client">
         <span className="wp-field-label">Client</span>
         <p className="wp-body">{name || "No client yet"}</p>
-        <p className="wp-small secondary">{name ? "Only someone with Clients and leads can change this." : "Someone with Clients and leads can add one later. Sending needs a recipient, added in the Send dialog."}</p>
+        <p className="wp-small secondary">{name ? v!.mode === "new" ? "This is a new client or lead, so someone with Clients and leads has to finish the proposal." : "Only someone with Clients and leads can change this." : "Someone with Clients and leads can add one later. Sending needs a recipient, added in the Send dialog."}</p>
       </div>
     );
   }
@@ -411,7 +415,7 @@ function FileField({ list, set, proposalId, urls, show, preview }: { list: FileA
   );
 }
 
-function PricingLines({ lines, setLines, dep, r }: { lines: PLine[]; setLines: (l: PLine[]) => void; dep: { kind: "percent" | "amount"; value: number }; r: Rates | undefined }) {
+function PricingLines({ lines, setLines, dep, r, useSuggested }: { lines: PLine[]; setLines: (l: PLine[]) => void; dep: { kind: "percent" | "amount"; value: number }; r: Rates | undefined; useSuggested: (() => void) | null }) {
   const t = linesTotal(lines, dep);
   const sugg = lines.reduce((s, l) => s + Math.round(l.qty * (l.suggestedCents ?? l.unitCents)), 0);
   const disc = lines.filter((l) => l.auto?.startsWith("discount:")).length;
@@ -420,6 +424,7 @@ function PricingLines({ lines, setLines, dep, r }: { lines: PLine[]; setLines: (
     <div className="qz-lines">
       {r ? lines.length === 0 && <p className="wp-small secondary">Answer Shoot days to see suggested prices from Settings › Pricing.</p>
         : <p className="wp-small secondary">Prices aren't suggested here, because you can't see the business's rates. Add a line for each thing you're charging for.</p>}
+      {r && useSuggested && <p className="wp-small secondary">A teammate priced these by hand, so suggested prices weren't added. <button type="button" className="lnk" onClick={useSuggested}>Replace them with suggested prices</button></p>}
       {lines.map((l, i) => {
         const changed = l.suggestedCents !== undefined && l.unitCents !== l.suggestedCents;
         return (

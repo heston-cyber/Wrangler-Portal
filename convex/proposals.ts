@@ -29,7 +29,7 @@ import { fillAgreement, moveCardFor, newAgreementDraft } from "./crm";
 import { defaultStyle, insertBuild } from "./builder";
 import { nodesOf, pageOf, totals, type BuildDoc, type ExtraSigner, type Fields, type ItemRow, type Page, type Style } from "./lib/wsBuilder";
 import { proposalProblems, proposalStarterPage, sectionCount, withoutPrices } from "./lib/wsProposal";
-import { WRANGLER_QUESTIONNAIRE, answerList, bound, cleanQuestionnaire, linesTotal, outlineFromAnswers, type Answers, type ClientAnswer, type FileAnswer, type PLine, type Questionnaire } from "./lib/questionnaire";
+import { WRANGLER_QUESTIONNAIRE, answerList, bound, cleanQuestionnaire, linesTotal, namesSomeone, outlineFromAnswers, type Answers, type ClientAnswer, type FileAnswer, type PLine, type Questionnaire } from "./lib/questionnaire";
 import { EMPTY_KIT, MAX_FILE_BYTES, MAX_FILES, linkLabel, type Kit } from "./brandKit";
 import { pageToMarkdown } from "./lib/wsPageMd";
 import { EXPIRED, expiryDays, expiryFrom, linkExpired } from "./lib/linkExpiry";
@@ -622,28 +622,37 @@ const cleanLines = (x: unknown): PLine[] => (Array.isArray(x) ? x : []).slice(0,
   unitCents: Math.max(-100_000_000, Math.min(100_000_000, Math.round(Number(l?.unitCents) || 0))),
   ...(typeof l?.suggestedCents === "number" ? { suggestedCents: Math.round(l.suggestedCents) } : {}), ...(l?.note ? { note: String(l.note).slice(0, 200) } : {}), ...(l?.auto ? { auto: String(l.auto).slice(0, 80) } : {}),
 }));
-/** Dec 22: whoever may read Settings › Pricing (crm.rates asks the same). A line's suggested price and its note are worked
- *  out from the rates, so anyone else gets the line without them, and can't change them by saving. */
+/** Dec 22: whoever may read Settings › Pricing (crm.rates asks the same). A line's suggestion and its note are worked out
+ *  from the rates, so anyone else gets the line with only its price, and can't change them by saving. */
 const seesRates = (me: Me) => !me.team || (me.team.perms.clients && seesValue(me));
 const bare = ({ suggestedCents: _s, note: _n, ...l }: PLine): PLine => l;
+const linesKey = (x: PLine[]) => JSON.stringify(x.map((l) => [l.auto ?? l.id, l.description, l.qty, l.unitCents]));
 const withoutRates = (a: Answers | undefined): Answers | null => (!a ? null : a.__lines ? { ...a, __lines: a.__lines.map(bare) } : a);
 function keepRates(lines: PLine[], was: PLine[] | undefined): PLine[] {
-  const old = new Map((was ?? []).map((l) => [l.id, l]));
-  return lines.map((l) => { const o = old.get(l.id); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
+  const key = (l: PLine) => l.auto ?? l.id, old = new Map((was ?? []).map((l) => [key(l), l]));
+  return lines.map((l) => { const o = old.get(key(l)); return { ...bare(l), ...(o?.suggestedCents !== undefined ? { suggestedCents: o.suggestedCents } : {}), ...(o?.note ? { note: o.note } : {}) }; });
 }
+const clientQuestion = (qn: Questionnaire) => qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
 const newIdLite = () => Math.random().toString(36).slice(2, 10);
 
 /** Answers save as they're typed (and "Save and finish later" keeps the step). Sent proposals don't change. */
 export const saveAnswers = mutation({
   args: { proposalId: v.id("proposals"), answers: v.any(), step: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    const { me } = await ownerBiz(ctx);
+    const { me, b } = await ownerBiz(ctx);
     const p = await ctx.db.get(a.proposalId);
     if (!p) throw new ConvexError("That proposal isn't here.");
     if (!OPEN.has(p.status)) throw new ConvexError("This proposal has been sent; its answers can't change.");
     if (!a.answers || typeof a.answers !== "object" || Array.isArray(a.answers) || JSON.stringify(a.answers).length > MAX_ANSWERS) throw new ConvexError("Those answers are too long.");
-    const lines = cleanLines((a.answers as Answers).__lines);
-    const answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, (p.answers as Answers | undefined)?.__lines) };
+    const was = (p.answers ?? {}) as Answers, lines = cleanLines((a.answers as Answers).__lines);
+    const { __hand: hand, __for: _f, ...answers }: Answers = { ...keepOwn(a.answers as Answers, await ownFiles(ctx, p._id)), __lines: seesRates(me) ? lines : keepRates(lines, was.__lines) };
+    // Dec 22: who it's for is picked with Clients and leads. Without it the answer stays as it was; an empty one can become "No client yet".
+    const q = clientQuestion(questionnaireOf(b))?.id, picks = !me.team || me.team.perms.clients;
+    if (q && !picks && (namesSomeone(was[q] as ClientAnswer | undefined) || (answers[q] as ClientAnswer | undefined)?.mode !== "none")) { if (was[q] === undefined) delete answers[q]; else answers[q] = was[q]; }
+    const c = q ? answers[q] as ClientAnswer | undefined : undefined;
+    const picked = !picks ? was.__for : c?.mode === "existing" ? { ...(c.clientId ? { clientId: c.clientId } : {}), ...(c.dealId ? { dealId: c.dealId } : {}) } : undefined;
+    if (picked) answers.__for = picked;
+    if (seesRates(me) ? hand === true : was.__hand || linesKey(lines) !== linesKey(was.__lines ?? [])) answers.__hand = true;
     await ctx.db.patch(p._id, { answers, ...(a.step !== undefined ? { qStep: Math.max(0, Math.min(20, Math.round(a.step))) } : {}), updatedAt: Date.now() });
     return null;
   },
@@ -699,8 +708,8 @@ export const fileUrls = query({
 
 /** The client the answers name: an existing company or lead, or a new one saved as the owner chose in step 1
  *  (a new lead card, or a new company with its person). Dec 22: making one, or picking one the proposal isn't already for,
- *  needs the Clients switch; with Docs alone a proposal can be for "No client yet". */
-async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email: string }, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
+ *  needs the Clients switch; with Docs alone a proposal can be for "No client yet", or for whoever was `picked` by someone with it. */
+async function resolveClient(ctx: MutationCtx, me: Me, c: ClientAnswer | undefined, title: string, p: Doc<"proposals">, picked: Answers["__for"]): Promise<{ clientId?: Id<"clients">; dealId?: Id<"deals">; name: string; email: string; company: string }> {
   if (!c) throw new ConvexError("Answer Client first: who it's for.");
   if (c.mode === "none") return { name: "", email: "", company: "" }; // D149: no client yet; who it goes to is picked in the Send dialog
   const email = (c.email ?? "").trim().toLowerCase();
@@ -712,10 +721,11 @@ async function resolveClient(ctx: MutationCtx, me: { name?: string | null; email
     const dealId = c.dealId ? ctx.db.normalizeId("deals", c.dealId) : null;
     if (clientId && !(await ctx.db.get(clientId))) throw new ConvexError("That company isn't here.");
     if (dealId && !(await ctx.db.get(dealId))) throw new ConvexError("That lead isn't here.");
-    if ((clientId && clientId !== p.clientId) || (dealId && dealId !== p.dealId)) await requireAll(ctx, "clients");
+    const known = (!clientId || clientId === p.clientId || clientId === picked?.clientId) && (!dealId || dealId === p.dealId || dealId === picked?.dealId);
+    if (!known && me.team && !me.team.perms.clients) throw new ConvexError("Not allowed. Someone with Clients and leads has to pick who it's for.");
     return { ...out, ...(clientId ? { clientId } : {}), ...(dealId ? { dealId } : {}) };
   }
-  await requireAll(ctx, "clients");
+  if (me.team && !me.team.perms.clients) throw new ConvexError("Not allowed. This adds a new client or lead, so someone with Clients and leads has to finish it.");
   const now = Date.now();
   if (c.saveAs === "company") {
     if (!out.company) throw new ConvexError("Add the company name (step 1).");
@@ -769,14 +779,15 @@ export const finish = mutation({
     const ans = (p.answers ?? {}) as Answers;
     for (const s of qn.steps) for (const qq of s.questions) {
       const v0 = ans[qq.id];
+      if (qq.bind === "pricing.level" && !seesRates(me)) continue; // the levels come with the rates: not theirs to pick
       if (qq.required && (v0 === undefined || v0 === null || v0 === "" || (Array.isArray(v0) && !v0.length))) throw new ConvexError(`Answer "${qq.label}" (${s.title}).`);
     }
     const title = String(bound(qn, ans, "project.title") ?? "").trim().slice(0, 120);
     let cAns = bound(qn, ans, "client") as ClientAnswer | undefined;
     // Review fix: finishing again (Edit answers) reuses the lead or company the first finish made.
     if (cAns?.mode === "new" && (p.dealId || p.clientId)) cAns = { ...cAns, mode: "existing", ...(p.clientId ? { clientId: p.clientId } : {}), ...(p.dealId ? { dealId: p.dealId } : {}) };
-    const who = await resolveClient(ctx, me, cAns, title, p);
-    const clientQ = qn.steps.flatMap((s) => s.questions).find((x) => x.bind === "client");
+    const who = await resolveClient(ctx, me, cAns, title, p, ans.__for);
+    const clientQ = clientQuestion(qn);
     const newAnswers = clientQ && cAns && cAns.mode !== "none" ? { ...ans, [clientQ.id]: { ...cAns, mode: "existing", ...(who.clientId ? { clientId: who.clientId } : {}), ...(who.dealId ? { dealId: who.dealId } : {}) } } : ans;
     const clientId = who.clientId ?? p.clientId;
     // Without the Clients switch the brand answers stay on the proposal, as they do for a lead.

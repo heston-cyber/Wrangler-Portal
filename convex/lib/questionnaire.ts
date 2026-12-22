@@ -89,7 +89,7 @@ export function cleanQuestionnaire(x: unknown, kind: "proposal" | "kickoff" = "p
   const steps = (x as Questionnaire)?.steps;
   if (!Array.isArray(steps) || !steps.length || steps.length > 12) throw new Error(kickoff ? "A brief has 1 to 12 steps." : "A questionnaire has 1 to 12 steps.");
   const seen = new Set<string>();
-  const qIds = new Set<string>(["__lines"]); // ids are answer keys: unique across the whole questionnaire
+  const qIds = new Set<string>(["__lines", "__hand", "__for"]); // ids are answer keys: unique across the whole questionnaire
   const out: Step[] = steps.map((s, i) => {
     const qs = Array.isArray(s?.questions) ? s.questions : [];
     if (qs.length > 20) throw new Error(`"${clip(s?.title, 40)}" has more than 20 questions.`);
@@ -127,7 +127,11 @@ export type ClientAnswer = { mode: "existing" | "new" | "none"; // D149: none = 
   key?: string; clientId?: string; dealId?: string; company: string; website?: string; name: string; email: string; phone?: string; saveAs?: "lead" | "company" };
 export type FileAnswer = { fileId: string; name: string; size: number; type: string };
 export type PLine = { id: string; description: string; qty: number; unitCents: number; suggestedCents?: number; note?: string; auto?: string };
-export type Answers = Record<string, unknown> & { __lines?: PLine[] };
+/** __hand: someone who can't see the rates changed the lines, so suggested prices don't go in by themselves. __for: the client
+ *  or lead picked by someone with Clients and leads. The server writes both. */
+export type Answers = Record<string, unknown> & { __lines?: PLine[]; __hand?: boolean; __for?: { clientId?: string; dealId?: string } };
+/** Has the client question been answered with someone (picked or typed)? */
+export const namesSomeone = (c: ClientAnswer | undefined): boolean => !!c && c.mode !== "none" && !!(c.clientId || c.dealId || c.company?.trim() || c.name?.trim() || c.email?.trim());
 
 /** The answer to the question bound to `bind` (wherever the business moved it). */
 export function bound(qn: Questionnaire, a: Answers, bind: string): unknown {
