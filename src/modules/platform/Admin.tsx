@@ -9,6 +9,7 @@ import { Button, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, 
 import { DemosTab } from "./Demos";
 import { MacDownloadTab } from "./MacDownload";
 import { SecuritySection } from "../security/Security"; // MT1 review: the admin login's own password, devices and sign-outs
+import { AdminReset } from "../security/TwoStep";
 import { SiteWatchSettings } from "../settings/SiteWatch";
 import { DeletedBusinesses } from "../settings/YourData";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -63,7 +64,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
         : shownTab === "mac" ? <MacDownloadTab show={show} asking={asking} setAsking={setAsking} />
         : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />
         : shownTab === "deleted" ? <DeletedBusinesses show={show} />
-        : shownTab === "security" ? <SecuritySection show={show} head={null} /> : <>
+        : shownTab === "security" ? <><SecuritySection show={show} head={null} /><AdminReset show={show} /></> : <>
       <div className="pov-stats prod-tiles pa-stats">
         <div className="pov-stat prod-tile"><span className="lbl">Businesses</span><b>{t ? t.businesses : "…"}</b><span className="sub">{t ? `${t.active} active${t.settingUp ? ` · ${t.settingUp} setting up` : ""}${t.invited ? ` · ${t.invited} invited` : ""}` : ""}</span></div>
         <div className="pov-stat prod-tile"><span className="lbl">Clients (total)</span><b>{t ? t.clients : "…"}</b><span className="sub">counts only</span></div>

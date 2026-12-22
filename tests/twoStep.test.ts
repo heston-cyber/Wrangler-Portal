@@ -336,7 +336,7 @@ describe("getting back in (MF-T4)", () => {
   test("an owner can't reset someone who is also in another business, someone else's team, themselves, or a client", async () => {
     const { t, w, as } = await world();
     for (const p of [w.olive, w.omar, w.theo, w.cleo]) await turnOn(t, p);
-    for (const id of [w.theo.m[0]!, w.omar.m[0]!, w.theo.m[1]!, w.olive.m[0]!, w.cleo.m[0]!]) await expect(as(w.olive).mutation(api.twoStep.resetMember, { membershipId: id })).rejects.toThrow(/another business|isn't on your team/);
+    for (const id of [w.theo.m[0]!, w.omar.m[0]!, w.theo.m[1]!, w.olive.m[0]!, w.cleo.m[0]!]) await expect(as(w.olive).mutation(api.twoStep.resetMember, { membershipId: id })).rejects.toThrow(/can't be reset from here|isn't on your team/);
     await expect(as(w.theo).mutation(api.twoStep.resetMember, { membershipId: w.tess.m[0]! })).rejects.toThrow(/Not allowed/);
     expect(await as(w.theo).query(api.users.me, {})).toMatchObject({ role: "team" });
   });

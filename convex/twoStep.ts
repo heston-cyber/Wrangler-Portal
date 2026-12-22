@@ -227,7 +227,7 @@ async function clearLogin(ctx: MutationCtx, userId: Id<"users">) {
 }
 
 /** The owner, for someone on their team who lost everything. Only when this business is the only place they have: a login that
- *  opens somewhere else too isn't one owner's to reset (the admin's, below). */
+ *  opens somewhere else too isn't one owner's to reset (the admin's, below); the answer doesn't say that's why. */
 export const resetMember = mutation({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
@@ -237,7 +237,7 @@ export const resetMember = mutation({
     const here = (ctx as { scope?: { owner?: string | null } }).scope?.owner;
     if (!m || m.revokedAt || m.role !== "team" || !m.userId || m.businessId !== here || !mineBiz.includes(m.businessId)) throw new ConvexError("That person isn't on your team.");
     const u = await ctx.db.get(m.userId);
-    if (!u?.email || (await placesOf(ctx, u.email)).some((p) => p._id !== m._id) || u.role === "admin") throw new ConvexError("Their login also opens another business, so only WP can reset it. Write to support and we'll check it's them.");
+    if (!u?.email || (await placesOf(ctx, u.email)).some((p) => p._id !== m._id) || u.role === "admin") throw new ConvexError("This login can't be reset from here. Write to WP support, and we'll check it's them and reset it.");
     if (!(await hasStrong(ctx, u._id)) && !(await loginRow(ctx, u._id))) throw new ConvexError("They haven't set up two-step sign-in, so there's nothing to reset.");
     await clearLogin(ctx as unknown as MutationCtx, u._id);
     await tell(ctx as unknown as MutationCtx, u._id, "reset two-step sign-in", { by: { name: me.name, role: "Owner" } });

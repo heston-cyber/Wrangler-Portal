@@ -9,7 +9,7 @@
 import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
-import { freshStep } from "./lib/twoStep";
+import { freshStep, loginRow } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -107,7 +107,8 @@ export const member = query({
     const projects = (await Promise.all(rows.map(async (r) => { const pr = await ctx.db.get(r.projectId); return pr ? { projectId: pr._id, name: pr.name } : null; }))).filter((x) => !!x);
     const role = rolePerms(b?.teamRoles, m.teamRole);
     const perms = cleanPerms(m.teamRole, m.perms);
-    return { membershipId: m._id, email: m.email, name: p.name, role: m.teamRole, perms, rolePerms: role, matchesRole: PERMS.every((k) => perms[k] === role[k]), locked: LOCKED_OFF[m.teamRole], lastSignedIn: p.lastSignedIn, joinedAt: m.createdAt, invitedBy: m.invitedBy ?? null, projects };
+    const two = m.userId ? await loginRow(ctx, m.userId) : null;
+    return { twoStep: !!two?.onAt, membershipId: m._id, email: m.email, name: p.name, role: m.teamRole, perms, rolePerms: role, matchesRole: PERMS.every((k) => perms[k] === role[k]), locked: LOCKED_OFF[m.teamRole], lastSignedIn: p.lastSignedIn, joinedAt: m.createdAt, invitedBy: m.invitedBy ?? null, projects };
   },
 });
 

@@ -21,7 +21,7 @@ const settle = (w: W) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const state = (who: Who) => who.query(api.secondStep.state, {});
 const enter = (who: Who, code: string) => who.mutation(api.secondStep.checkCode, { code });
-async function code(w: W, who: Who) { mails = []; await who.mutation(api.secondStep.sendCode, {}); await settle(w); return /^(\d{6}) is your code/.exec(mails.at(-1)?.subject ?? "")![1]; }
+async function code(w: W, who: Who) { mails = []; await who.mutation(api.secondStep.sendCode, {}); await settle(w); return mails.map((m) => /^(\d{6}) is your code/.exec(m.subject)?.[1]).filter(Boolean).at(-1)!; }
 const other = (c: string) => String((Number(c) + 1) % 1_000_000).padStart(6, "0");
 
 // ---------- a made-up device ----------
@@ -98,9 +98,11 @@ describe("a second step", () => {
     expect(await answer(w.heston, good)).toEqual({ ok: true });
     expect((await state(w.heston)).passed).toBe(true);
     await expect(answer(w.heston, good)).rejects.toThrow(/took too long/); // the same answer again
-    // While it stands, a code doesn't replace it.
-    expect(await enter(w.heston, await code(w, w.heston))).toEqual({ ok: true });
-    expect((await state(w.heston)).passed).toBe(true);
+    // From the first one on, the inbox alone is never enough again: no code is sent, and one that was isn't proof.
+    await expect(w.heston.mutation(api.secondStep.sendCode, {})).rejects.toThrow(/only works before/);
+    later(11 * 60_000);
+    await add(w.heston, await device());
+    expect(await state(w.heston)).toMatchObject({ passed: false, proved: false }); // that one only hands a phone back
   });
 
   test("a wrong answer never passes: another key, another site, nobody looked at, a stale one, a key taken off", async () => {
@@ -118,10 +120,13 @@ describe("a second step", () => {
     const slow = await d.get(await options(w.heston));
     later(5 * 60_000);
     await expect(answer(w.heston, slow)).rejects.toThrow(/took too long/);
+    await expect(w.heston.mutation(api.twoStep.removeKey, { id: d.id })).rejects.toThrow(/Confirm it's you/);
+    expect(await answer(w.heston, await d.get(await options(w.heston)))).toEqual({ ok: true });
     const gone = await d.get(await options(w.heston));
-    await w.heston.mutation(api.handBack.removePasskey, { id: d.id });
+    await w.heston.mutation(api.twoStep.removeKey, { id: d.id });
     expect(await answer(w.heston, gone)).toEqual({ ok: false });
-    expect(await state(w.heston)).toMatchObject({ passed: false, passkey: false });
+    expect(await state(w.heston)).toMatchObject({ passkey: false });
+    await settle(w);
   });
 
   test("it's this sign-in's alone: not another device's, not another person's, and not a phone that's handed over", async () => {

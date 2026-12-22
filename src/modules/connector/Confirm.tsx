@@ -9,6 +9,7 @@ import { linkProps } from "../../lib/router";
 import { TopBar, Sep } from "../../shell/Shell";
 import { errText } from "../docs/pages/common";
 import { ago } from "../../lib/format";
+import { useStepUp } from "../../ui/StepUp";
 
 const STATUS: Record<string, { label: string; tone: "warning" | "success" | "neutral" | "danger" }> = {
   waiting: { label: "Waiting for you", tone: "warning" }, done: { label: "Done", tone: "success" },
@@ -18,7 +19,7 @@ const STATUS: Record<string, { label: string; tone: "warning" | "success" | "neu
 
 export function ConfirmPage({ id }: { id: string }) {
   const r = useQuery(api.confirm.get, { id });
-  const confirm = useMutation(api.confirm.confirm);
+  const confirm = useStepUp(useMutation(api.confirm.confirm));
   const cancel = useMutation(api.confirm.cancel);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null), [doneNow, setDoneNow] = useState(false), [link, setLink] = useState<string | null>(null);
   const runConfirmed = useAction(api.confirm.runConfirmed);
