@@ -6,7 +6,7 @@ import { PERMS } from "./lib/perms";
 import { toolsOf } from "./lib/tools";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { ownerNames } from "./auth";
+import { reservedName } from "./auth";
 import { sidesOf } from "./lib/roles";
 import { goTo, placeOf, placesOf } from "./lib/place";
 
@@ -117,7 +117,7 @@ export const setName = mutation({
     const user = await ctx.db.get(me.userId);
     let reserved = false;
     if (me.kind === "owner") for (const m of await placesOf(ctx, user?.email ?? "")) if (m.role === "owner" && (await ctx.db.get(m.businessId))?.protected) reserved = true;
-    if (!reserved && n !== user?.name && ownerNames().has(n.toLowerCase())) throw new ConvexError("That name is taken.");
+    if (!reserved && n !== user?.name && reservedName(n)) throw new ConvexError("That name is taken.");
     await ctx.db.patch(me.userId, { name: n });
   },
 });
