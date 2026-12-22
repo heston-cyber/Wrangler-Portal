@@ -123,6 +123,49 @@ describe("MT1 re-review: changing the sign-in email", () => {
   }, 30_000);
 });
 
+describe("MT1 re-review: a client of two businesses", () => {
+  test("two email changes in a row, before any job runs: the records are under the last address", async () => {
+    const w = await world(); stub();
+    const c = await person(w, { role: "client", vendorOf: [w.A], clientOf: [w.A, await bizB(w)] });
+    for (const next of ["one@crew.example", NEW]) {
+      await c.action(api.security.startEmailChange, { newEmail: next, current: PW });
+      const userId = await w.t.run(async (ctx) => (await ctx.db.query("emailChanges").collect())[0].userId);
+      const at = await w.t.run(async (ctx) => (await ctx.db.query("emailChanges").collect())[0].sentAt);
+      await w.t.action(api.security.codeMail, { userId, to: next, at }); // only the code's own job
+      const code = /\b(\d{6})\b/.exec(mails.find((m) => m.to === next)!.text)![1];
+      expect(await c.mutation(api.security.confirmEmailChange, { code })).toEqual({ ok: true, email: next });
+    }
+    expect(await left(w, NEW)).toEqual({ vendors: 1, invites: 2, memberships: 3 });
+    for (const e of [OLD, "one@crew.example"]) expect(await left(w, e)).toEqual({ vendors: 0, invites: 0, memberships: 0 });
+    await settle(w);
+  }, 30_000);
+
+  test("their password changes even when the email about it can't be sent, and Site watch hears of it", async () => {
+    const w = await world();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 500 })));
+    const c = await person(w, { role: "client", vendorOf: [], clientOf: [w.A, await bizB(w)] });
+    expect(await c.action(api.security.changePassword, { current: PW, next: "brandnewpassword1" })).toEqual({ ok: true });
+    await settle(w);
+    const after = await w.t.run(async (ctx) => ({ log: (await ctx.db.query("emailLog").collect()).length, seen: (await ctx.db.query("siteWatchFindings").collect()).map((r) => r.key) }));
+    expect(after).toEqual({ log: 0, seen: ["email:password_changed"] });
+  }, 30_000);
+
+  test("a file they upload to a request belongs to the request's business", async () => {
+    const w = await world();
+    const B = await bizB(w);
+    const requestId = await w.t.run(async (ctx) => {
+      const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "maya@harbor.example")).unique())!._id;
+      await ctx.db.insert("memberships", { businessId: B, email: "maya@harbor.example", userId: u, role: "client", createdAt: 0 });
+      const shareId = await ctx.db.insert("shares", { businessId: w.A, token: "tok-proj-1", kind: "project", projectId: w.p, access: "comment", who: "invited", allVersions: true, downloads: false, emailNewVersions: true, createdAt: 0, createdBy: u });
+      await ctx.db.insert("shareMembers", { businessId: w.A, shareId, email: "maya@harbor.example", addedAt: 0 });
+      return await ctx.db.insert("fileRequests", { businessId: w.A, projectId: w.p, title: "Logo files", due: "2027-01-15", remind: false, files: [], folder: "/x", status: "open", history: [], createdAt: 0, updatedAt: 0 } as never);
+    });
+    const r = await w.maya.mutation(api.fileRequests.openUpload, { requestId, name: "logo.png", size: 10, mode: "direct" });
+    expect(r.businessId).toBe(w.A);
+    expect(await w.t.run(async (ctx) => ((await ctx.db.get(r.uploadId as Id<"fileUploads">))!.businessId))).toBe(w.A);
+  });
+});
+
 describe("MT1 re-review: the iPhone alert, run for a business", () => {
   test("an alert carrying its business (or none) reaches Apple", async () => {
     const w = await world(); stub();
@@ -140,18 +183,26 @@ describe("MT1 re-review: the iPhone alert, run for a business", () => {
   // listed here with what runs them, and a new one has to be thought about.
   test("every plain internal function names asBusiness, or is run only by plain code", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
-    const PLAIN_ONLY: Record<string, string> = {
-      appHandoff: "auth.ts (sign-in)", demo: "auth.ts, crons, and demo.ts's own plain functions", demoAssets: "demo.ts and demoAssets.ts, both plain",
-      guests: "auth.ts and guests.ts, both plain", security: "security.startEmailChange, a plain action",
-    };
-    const missing: string[] = [];
-    for (const f of readdirSync("convex").filter((x) => x.endsWith(".ts"))) {
+    const PLAIN_ONLY = new Set([
+      "appHandoff.redeem", "demo.checkLink", "demo.signInAs", "guests.redeem", // auth.ts (sign-in)
+      "demo.adminCreate", "demo.adminEnd", "demo.adminExtend", "demo.adminList", "demo.attachCopy", "demo.clearStep", "demo.expire", "demo.makeCopy", "demo.payAmounts", // demo.ts's own plain functions, crons, auth.ts
+      "demoAssets.cuts", "demoAssets.list", "demoAssets.save", // demo.ts and demoAssets.ts
+      "guests.dropCode", "guests.issueCode", // guests.ts's plain action
+      "security.startEmailChangeCore", // security.startEmailChange, a plain action
+    ]);
+    const plain: string[] = [], missing: string[] = [];
+    for (const f of (readdirSync("convex", { recursive: true }) as string[]).filter((x) => x.endsWith(".ts") && !x.startsWith("_generated"))) {
       const src = readFileSync(`convex/${f}`, "utf8");
-      const plain = [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/_generated\/server"/g)].flatMap((m) => m[1].split(","))
+      const makers = [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"[./]+_generated\/server"/g)].flatMap((m) => m[1].split(","))
         .map((x) => x.trim().split(/\s+as\s+/)).filter(([a]) => /^internal(Query|Mutation|Action)$/.test(a)).map(([a, b]) => b ?? a);
-      for (const p of plain) for (const m of src.matchAll(new RegExp(`export const (\\w+)\\s*=\\s*${p}\\(\\{\\s*args:\\s*([^\\n]*)`, "g")))
-        if (!/asBusinessArg|runArgs/.test(m[2]) && !PLAIN_ONLY[f.slice(0, -3)]) missing.push(`${f.slice(0, -3)}.${m[1]}`);
+      for (const p of makers) for (const m of src.matchAll(new RegExp(`export const (\\w+)[^=\\n]*=\\s*${p}\\b`, "g"))) {
+        if (f === "lib/functions.ts") continue; // the guard's own wrappers
+        const name = `${f.slice(0, -3)}.${m[1]}`, args = src.slice(m.index!).split(/\bhandler\b/)[0];
+        plain.push(name);
+        if (!/asBusinessArg|runArgs/.test(args) && !PLAIN_ONLY.has(name)) missing.push(name);
+      }
     }
+    expect(plain.length).toBeGreaterThan(20); // it still finds them
     expect(missing).toEqual([]);
   });
 });
