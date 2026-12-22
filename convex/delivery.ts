@@ -414,14 +414,14 @@ export const downloaded = mutation({
 /** A short-lived address for one file (Dropbox's temporary link, or the cut's own file). */
 export const assetUrl = action({
   args: { assetId: v.id("deliveryAssets"), token: v.optional(v.string()) },
-  handler: async (ctx, a): Promise<{ url: string; name: string; download: boolean }> => {
+  handler: async (ctx, a): Promise<{ url: string; name: string; download: boolean; fallback?: boolean }> => {
     const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean } = await ctx.runQuery(internal.delivery.assetFor, a);
     if (f.x.source === "dropbox") {
       const url: string = await ctx.runAction(internal.dropbox.temporaryLink, { path: f.x.dropboxPath!, ...(f.businessId ? { asBusiness: f.businessId } : {}) });
       return { url, name: f.x.name, download: f.download };
     }
-    const r = await resolveDownload(ctx, f.x.versionId!, f.x.name, Math.floor((Date.now() + 4 * 3_600_000) / 1000));
-    return { url: r.url, name: r.name, download: f.download };
+    const r = await resolveDownload(ctx, f.x.versionId!, f.x.name, Math.floor((Date.now() + 4 * 3_600_000) / 1000), false, true);
+    return { url: r.url, name: r.name, download: f.download, ...(r.fallback ? { fallback: true } : {}) };
   },
 });
 

@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { SelectBar, SelectBox, useSelection } from "./VideoRows";
-import { bytesText, canStreamToDisk, downloadOne, downloadWithoutSaveBox, downloadZip, zipProblem, type Progress } from "../../lib/download";
+import { bytesText, COPY_ASK, downloadZip, saveCut, zipProblem, type Progress } from "../../lib/download";
 import { navigate } from "../../lib/router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { BrandImg } from "../../ui/BrandImg";
-import { Menu, MenuItem, Thumb, useToast } from "../../ui/kit";
+import { Menu, MenuItem, Thumb, useConfirm, useToast } from "../../ui/kit";
 import { ago } from "../../lib/format";
 import { linkProps } from "../../lib/router";
 import { guestKey, readGuestName, readPasscode, ViewerCtx, writeGuestName, writePasscode, type Viewer } from "../../lib/viewer";
@@ -48,17 +48,13 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   const pct = (p: Progress) => (p.total ? `${Math.round((100 * p.done) / p.total)}%` : bytesText(p.done));
   // D152 fix (H1): the link is made per click, after the save box, by a check of this share (never sent with the page).
   const downloadLink = useAction(api.library.downloadLink);
-  const linkFor = (versionId: string) => async () => (await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) } })).url;
+  const linkFor = (versionId: string, attach?: boolean) => async () => await downloadLink({ versionId: versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, ...(attach ? { attach: true } : {}) });
+  const [confirmCopy, confirmCopyNode] = useConfirm();
   async function saveOne(f: { versionId: string; name: string; bytes: number | null }) {
     if (busy) return;
     try {
-      // Dec 9: no save box (phones, Safari, Firefox): the browser's own download manager takes the file.
-      if (!canStreamToDisk()) {
-        const how = await downloadWithoutSaveBox(async () => await downloadLink({ versionId: f.versionId as Id<"versions">, share: { token, passcode, guestKey: key, ...(guestName ? { guestName } : {}) }, attach: true }), f.name, f.bytes, setBusy);
-        show(how === "browser" ? "Your browser is downloading it. Look in its downloads." : how === "saved" ? "Downloaded" : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
-        return;
-      }
-      const ok = await downloadOne(linkFor(f.versionId), f.name, f.bytes, setBusy); if (ok) show("Downloaded");
+      const r = await saveCut({ get: (attach) => linkFor(f.versionId, attach)(), name: f.name, bytes: f.bytes, onProgress: setBusy, ask: () => confirmCopy(COPY_ASK) });
+      if (r) show(r.how === "browser" ? `Your browser is downloading ${r.copy ? "the 1080p copy" : "it"}. Look in its downloads.` : r.how === "saved" ? `Downloaded${r.copy ? " the 1080p copy" : ""}` : "The file opened in a new tab. Save it from there (Share, then Save to Files).");
     }
     catch (e) { show("Download didn't work: " + errText(e, "Try again.")); }
     finally { setBusy(null); }
@@ -203,7 +199,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
           );
         })}
       </div>
-      {toast}
+      {confirmCopyNode}{toast}
     </div>
   );
 }

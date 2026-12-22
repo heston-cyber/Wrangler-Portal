@@ -34,10 +34,12 @@ export function StageBar({ stage, onPick }: { stage: Stage; onPick?: (s: Stage) 
 
 /** Opens a final file's download link in a new tab. The tab opens inside the click (so a popup blocker lets it
  *  through) and goes to the file once its link arrives; the browser streams it to disk, whatever its size. */
-export async function openFileLink(get: () => Promise<{ url: string }>, onError: (e: unknown) => void) {
-  const tab = window.open("about:blank", "_blank");
+export async function openFileLink(get: () => Promise<{ url: string; fallback?: boolean }>, onError: (e: unknown) => void, askCopy?: () => Promise<boolean>) {
+  let tab = window.open("about:blank", "_blank");
   try {
-    const { url } = await get();
+    const { url, fallback } = await get();
+    // Dec 22: only the smaller copy is left. Ask first; the yes is a fresh click, so the tab may open again.
+    if (fallback && askCopy) { tab?.close(); if (!(await askCopy())) return; tab = window.open("about:blank", "_blank"); }
     if (tab) tab.location.href = url; else window.location.href = url;
   } catch (e) { tab?.close(); onError(e); }
 }

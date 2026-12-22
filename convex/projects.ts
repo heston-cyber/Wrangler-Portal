@@ -423,7 +423,7 @@ export const forClient = query({
 /** A download link for one final file: the owner any time; a client only while the files are unlocked. */
 export const deliveryLink = action({
   args: { fileId: v.id("deliveryFiles") },
-  handler: async (ctx, { fileId }): Promise<{ url: string; name: string }> => {
+  handler: async (ctx, { fileId }): Promise<{ url: string; name: string; fallback?: boolean }> => {
     const f: { kind: "dropbox" | "version"; path: string | null; versionId: Id<"versions"> | null; name: string; until: number; businessId: Id<"businesses"> | null; projectId: Id<"projects">; by: { viewer: "owner" | "client"; who: string; whoKey: string } } = await ctx.runQuery(internal.projects.canDownload, { fileId });
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
     const noted = async () => {
@@ -441,7 +441,7 @@ export const deliveryLink = action({
     if (!ext) throw new ConvexError("That file isn't available.");
     const r = await resolveDownload(ctx, f.versionId!, f.name.replace(/\.[^.]+$/, "") + `.${ext}`, Math.floor(f.until / 1000));
     await noted();
-    return { url: r.url, name: r.name };
+    return { url: r.url, name: r.name, ...(r.fallback ? { fallback: true } : {}) };
   },
 });
 export const canDownload = internalQuery({
