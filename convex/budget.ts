@@ -27,7 +27,7 @@ export const one = (s: string | undefined | null, max: number) => tidyName((s ??
 export const usd = (cents: number) => `$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export async function mustHave(ctx: MutationCtx, id: string): Promise<Entry> {
-  const n = ctx.db.normalizeId("moneyEntries", id), e = n ? await ctx.db.get(n) : null;
+  const n = ctx.db.normalizeId("moneyEntries", id), e = n ? await ctx.db.get("moneyEntries", n) : null;
   if (!e || e.gone) throw new ConvexError(GONE);
   return e;
 }
@@ -42,7 +42,7 @@ export const filed = (category: string | undefined, day: string, taxYear?: numbe
 export async function projectFor(ctx: MutationCtx, id: string): Promise<Id<"projects">> {
   await requireAll(ctx, "projects");
   const n = ctx.db.normalizeId("projects", id);
-  if (!n || !(await ctx.db.get(n))) throw new ConvexError("That project isn't here any more.");
+  if (!n || !(await ctx.db.get("projects", n))) throw new ConvexError("That project isn't here any more.");
   return n;
 }
 
@@ -157,7 +157,7 @@ export const entry = query({
   args: { id: v.string(), tz: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
-    const n = ctx.db.normalizeId("moneyEntries", a.id), e = n ? await ctx.db.get(n) : null;
+    const n = ctx.db.normalizeId("moneyEntries", a.id), e = n ? await ctx.db.get("moneyEntries", n) : null;
     if (!e || e.gone) return null;
     const { map } = await catsOf(ctx), names = await namer(ctx, 1);
     const files = [];
@@ -168,7 +168,7 @@ export const entry = query({
     if (!stands(e, keys)) for (const m of matcher(await freeLive(ctx, e, a.tz))(asBank(e), new Set(e.apart)).slice(0, 3)) {
       options.push({ keys: m.keys, feeCents: m.feeCents, lines: (await Promise.all(m.keys.map(shown))).filter((x) => x !== null) });
     }
-    const guess = guessCategory(asBank(e).text, e.cents), other = e.twin ? await ctx.db.get(e.twin) : null, at = other?.accountId ? await ctx.db.get(other.accountId) : null;
+    const guess = guessCategory(asBank(e).text, e.cents), other = e.twin ? await ctx.db.get("moneyEntries", e.twin) : null, at = other?.accountId ? await ctx.db.get("moneyAccounts", other.accountId) : null;
     return {
       _id: e._id, day: e.day, cents: e.cents, payee: e.payee, bankText: e.bankText ?? null, category: e.category && map.has(e.category) ? e.category : null, note: e.note ?? null, accountId: e.accountId ?? null,
       project: await names.project(e.projectId), source: e.source, fromFile: !!e.importKey, files, createdBy: e.createdBy, guess: guess && !map.get(guess)?.hidden ? guess : null,
@@ -199,7 +199,7 @@ function ledgerTwins(ctx: Parameters<typeof liveLines>[0], paid?: ReadonlySet<st
     const out: Array<{ cents: number; date: string; kind: "typed" | "vendor" }> = [];
     for (const x of await ctx.db.query("ledgerEntries").withIndex("by_project", (q) => q.eq("projectId", id)).collect()) {
       if (x.kind !== "cost" || x.draft || !x.cents) continue;
-      if (x.vendorInvoiceId && (paid ? paid.has(`vendor:${x.vendorInvoiceId}`) : (await ctx.db.get(x.vendorInvoiceId))?.status === "paid")) continue;
+      if (x.vendorInvoiceId && (paid ? paid.has(`vendor:${x.vendorInvoiceId}`) : (await ctx.db.get("vendorInvoices", x.vendorInvoiceId))?.status === "paid")) continue;
       out.push({ cents: x.cents, date: x.date, kind: x.vendorInvoiceId ? "vendor" : "typed" });
     }
     return out;
@@ -251,7 +251,7 @@ export const save = mutation({
       p.projectId = a.projectId ? await projectFor(ctx, a.projectId) : undefined; p.tagged = a.projectId ? "yes" : undefined;
     }
     if (a.note !== undefined) p.note = one(a.note, 500) || undefined;
-    if (cur) { await ctx.db.patch(cur._id, p); return cur._id; }
+    if (cur) { await ctx.db.patch("moneyEntries", cur._id, p); return cur._id; }
     return await ctx.db.insert("moneyEntries", { source: "hand", createdBy: who(me), createdAt: Date.now(), ...p } as never);
   },
 });
@@ -259,7 +259,7 @@ export const save = mutation({
 const pairHolds = async (ctx: MutationCtx, e: Entry) => (await Promise.all((e.pair?.keys ?? []).map((k) => liveByKey(ctx, k, "America/Chicago")))).every(Boolean);
 /** The bank's own copy of a line being typed, if it looks like it's already here. Cash never reaches a bank. */
 async function twinFor(ctx: MutationCtx, x: { day: string; cents: number; accountId?: Id<"moneyAccounts">; apart?: string[] }) {
-  if (x.accountId && (await ctx.db.get(x.accountId))?.kind === "cash") return undefined;
+  if (x.accountId && (await ctx.db.get("moneyAccounts", x.accountId))?.kind === "cash") return undefined;
   const near = (await entriesIn(ctx, addDays(x.day, -TYPED_EARLY), addDays(x.day, TYPED_LATE))).filter((e) => e.importKey && e.source !== "hand" && e.cents === x.cents && typedNear(x.day, e.day) && (!x.accountId || e.accountId === x.accountId) && !x.apart?.includes(e._id));
   return near.sort((a, b) => typedOff(x.day, a.day) - typedOff(x.day, b.day))[0]?._id;
 }
@@ -274,11 +274,11 @@ export const sort = mutation({
     let n = 0;
     for (const x of items) {
       if (x.category && !map.has(x.category)) throw new ConvexError("That category isn't here any more.");
-      const id = ctx.db.normalizeId("moneyEntries", x.id), e = id ? await ctx.db.get(id) : null;
+      const id = ctx.db.normalizeId("moneyEntries", x.id), e = id ? await ctx.db.get("moneyEntries", id) : null;
       if (!e || e.gone) continue;
       // Sorting a line whose payment has gone settles it: from here on it's a line like any other.
       if (e.pair && await pairHolds(ctx, e)) continue;
-      await ctx.db.patch(e._id, { ...filed(x.category ?? undefined, e.day, e.taxYear), pair: undefined, updatedAt: now });
+      await ctx.db.patch("moneyEntries", e._id, { ...filed(x.category ?? undefined, e.day, e.taxYear), pair: undefined, updatedAt: now });
       n++;
     }
     return n;
@@ -290,11 +290,11 @@ export const remove = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
-    const id = ctx.db.normalizeId("moneyEntries", a.id), e = id ? await ctx.db.get(id) : null;
+    const id = ctx.db.normalizeId("moneyEntries", a.id), e = id ? await ctx.db.get("moneyEntries", id) : null;
     if (!e || e.gone) return null;
     for (const f of e.files ?? []) await deleteFile(ctx, f.storageId, e.businessId ?? null);
-    if (e.importKey) await ctx.db.patch(e._id, { gone: true, files: undefined, pair: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
-    else await ctx.db.delete(e._id);
+    if (e.importKey) await ctx.db.patch("moneyEntries", e._id, { gone: true, files: undefined, pair: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
+    else await ctx.db.delete("moneyEntries", e._id);
     await audit(ctx, { kind: "deleted", text: `removed a transaction (${e.payee}, ${usd(e.cents)}, ${e.day})`, where: "Budget", link: "/budget/transactions" });
     return null;
   },
@@ -314,13 +314,13 @@ export const pair = mutation({
     if (live.some((l) => Math.abs(daysBetween(l!.day, e.day)) > PAIR_DAYS)) throw new ConvexError("Those are more than two months apart, so they can't be the same money.");
     const taken = await takenIn(ctx, addDays(e.day, -2 * PAIR_DAYS), addDays(e.day, 2 * PAIR_DAYS), e._id);
     if (keys.some((k) => taken.has(k))) throw new ConvexError("Another transaction is already paired with that payment.");
-    await ctx.db.patch(e._id, { pair: { keys, feeCents: fee }, ...filed(undefined, e.day), twin: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
+    await ctx.db.patch("moneyEntries", e._id, { pair: { keys, feeCents: fee }, ...filed(undefined, e.day), twin: undefined, projectId: undefined, tagged: undefined, updatedAt: Date.now() });
     // A copy of this money that's still here on its own was asked about until now. It still has to be: it's this line's twin.
     const find = matcher(live.map((l) => l!)), near = await entriesIn(ctx, addDays(e.day, -NEAR_DAYS - TYPED_LATE), addDays(e.day, NEAR_DAYS + TYPED_LATE));
     for (const o of near) {
       if (o._id === e._id || o.pair || o.apart?.includes(e._id)) continue;
       const typed = !o.importKey !== !e.importKey && (o.cents === e.cents ? (e.importKey ? typedNear(o.day, e.day) : typedNear(e.day, o.day)) : find(asBank(o)).length > 0);
-      if (typed || o._id === e.twin || o.twin === e._id) await ctx.db.patch(o._id, { twin: e._id });
+      if (typed || o._id === e.twin || o.twin === e._id) await ctx.db.patch("moneyEntries", o._id, { twin: e._id });
     }
     return { feeCents: fee };
   },
@@ -331,7 +331,7 @@ export const unpair = mutation({
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
     const e = await mustHave(ctx, a.id);
-    if (e.pair) await ctx.db.patch(e._id, { pair: undefined, apart: apartWith(e, e.pair.keys), updatedAt: Date.now() });
+    if (e.pair) await ctx.db.patch("moneyEntries", e._id, { pair: undefined, apart: apartWith(e, e.pair.keys), updatedAt: Date.now() });
     return null;
   },
 });
@@ -351,7 +351,7 @@ export const notSame = mutation({
       for (let n = 0; n < 50; n++) { const more = find(asBank(e), no).flatMap((m) => m.keys); if (!more.length) break; for (const k of more) { if (!no.has(k)) said.push(k); no.add(k); } }
       p.apart = apartWith(e, said);
     }
-    await ctx.db.patch(e._id, p);
+    await ctx.db.patch("moneyEntries", e._id, p);
     return null;
   },
 });
@@ -362,17 +362,17 @@ export const merge = mutation({
   args: { id: v.string() },
   handler: async (ctx, a): Promise<Id<"moneyEntries">> => {
     await requireAll(ctx, "budget");
-    const e = await mustHave(ctx, a.id), t = e.twin ? await ctx.db.get(e.twin) : null;
+    const e = await mustHave(ctx, a.id), t = e.twin ? await ctx.db.get("moneyEntries", e.twin) : null;
     if (!isTwin(e, t)) throw new ConvexError("The other one isn't here any more, or it's for another amount now.");
     if (!t.importKey && !e.importKey) throw new ConvexError("Both of those were typed in. Take one of them out instead.");
     const typed = t.cents !== e.cents ? null : !t.importKey ? t : !e.importKey ? e : null, keep = typed ?? t, drop = keep._id === t._id ? e : t, now = Date.now();
     const pair = keep.pair ?? drop.pair, category = pair ? undefined : keep.category ?? drop.category, project = pair ? undefined : keep.projectId ?? drop.projectId, files = [...(keep.files ?? []), ...(drop.files ?? [])];
     const hidden = !typed && !!drop.importKey, absorbed = [...(keep.absorbed ?? []), ...(drop.absorbed ?? []), ...(hidden ? [drop._id] : [])];
     // Another line WP asked about because of the one that goes: it's asked about the one that stays.
-    for (const o of await entriesIn(ctx, addDays(drop.day, -NEAR_DAYS - TYPED_LATE), addDays(drop.day, NEAR_DAYS + TYPED_LATE))) if (o.twin === drop._id && o._id !== keep._id) await ctx.db.patch(o._id, { twin: keep._id });
-    if (hidden) await ctx.db.patch(drop._id, { gone: true, files: undefined, pair: undefined, projectId: undefined, tagged: undefined, twin: undefined, absorbed: undefined, updatedAt: now });
-    else await ctx.db.delete(drop._id);
-    await ctx.db.patch(keep._id, {
+    for (const o of await entriesIn(ctx, addDays(drop.day, -NEAR_DAYS - TYPED_LATE), addDays(drop.day, NEAR_DAYS + TYPED_LATE))) if (o.twin === drop._id && o._id !== keep._id) await ctx.db.patch("moneyEntries", o._id, { twin: keep._id });
+    if (hidden) await ctx.db.patch("moneyEntries", drop._id, { gone: true, files: undefined, pair: undefined, projectId: undefined, tagged: undefined, twin: undefined, absorbed: undefined, updatedAt: now });
+    else await ctx.db.delete("moneyEntries", drop._id);
+    await ctx.db.patch("moneyEntries", keep._id, {
       pair, ...filed(category, keep.day, keep.taxYear ?? drop.taxYear), projectId: project, tagged: project ? "yes" : undefined, note: keep.note ?? drop.note, files: files.length ? files : undefined, updatedAt: now,
       twin: keep.twin === drop._id ? undefined : keep.twin, absorbed: absorbed.length ? absorbed : undefined, apart: keep.apart || drop.apart ? apartWith(keep, drop.apart ?? []) : undefined,
       ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, bankDay: drop.bankDay ?? drop.day, importId: drop.importId, importKey: drop.importKey, bankKey: drop.bankKey } : {}),
@@ -401,7 +401,7 @@ export const attach = mutation({
     if ((e.files ?? []).length >= MAX_FILES) return await refuse(`A transaction holds up to ${MAX_FILES} receipts.`);
     if (!RECEIPT.test(type) || canRun(type, a.name)) return await refuse("A receipt has to be a photo or a PDF.");
     const id = String(a.storageId);
-    await ctx.db.patch(e._id, { files: [...(e.files ?? []), { id, name: one(a.name, 120).replace(/[\\/]/g, "-") || "Receipt", storageId: a.storageId, size: meta.size, type, at: Date.now() }], updatedAt: Date.now() });
+    await ctx.db.patch("moneyEntries", e._id, { files: [...(e.files ?? []), { id, name: one(a.name, 120).replace(/[\\/]/g, "-") || "Receipt", storageId: a.storageId, size: meta.size, type, at: Date.now() }], updatedAt: Date.now() });
     return { id };
   },
 });
@@ -413,7 +413,7 @@ export const detach = mutation({
     if (!f) return null;
     await deleteFile(ctx, f.storageId, e.businessId ?? null);
     const left = e.files!.filter((x) => x.id !== f.id);
-    await ctx.db.patch(e._id, { files: left.length ? left : undefined, updatedAt: Date.now() });
+    await ctx.db.patch("moneyEntries", e._id, { files: left.length ? left : undefined, updatedAt: Date.now() });
     return null;
   },
 });
@@ -421,7 +421,7 @@ export const detach = mutation({
 // ---------- accounts, categories, settings ----------
 const KIND = v.union(v.literal("checking"), v.literal("savings"), v.literal("card"), v.literal("cash"), v.literal("other"));
 export async function mustAccount(ctx: MutationCtx, id: string) {
-  const n = ctx.db.normalizeId("moneyAccounts", id), a = n ? await ctx.db.get(n) : null;
+  const n = ctx.db.normalizeId("moneyAccounts", id), a = n ? await ctx.db.get("moneyAccounts", n) : null;
   if (!a) throw new ConvexError("That account isn't here any more.");
   return a;
 }
@@ -436,7 +436,7 @@ export const saveAccount = mutation({
     const all = await ctx.db.query("moneyAccounts").collect(), cur = a.id ? await mustAccount(ctx, a.id) : null;
     if (all.some((x) => x._id !== cur?._id && !x.closed && x.name.toLowerCase() === name.toLowerCase() && (x.last4 ?? "") === last4)) throw new ConvexError("You already have an account with that name.");
     const p = { name, kind: a.kind, last4: last4 || undefined, closed: a.closed || undefined };
-    if (cur) { await ctx.db.patch(cur._id, p); return cur._id; }
+    if (cur) { await ctx.db.patch("moneyAccounts", cur._id, p); return cur._id; }
     if (all.length >= 50) throw new ConvexError("That's the most accounts a business can have.");
     return await ctx.db.insert("moneyAccounts", { ...p, createdAt: Date.now() });
   },
@@ -447,12 +447,12 @@ export const removeAccount = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
-    const id = ctx.db.normalizeId("moneyAccounts", a.id), cur = id ? await ctx.db.get(id) : null;
+    const id = ctx.db.normalizeId("moneyAccounts", a.id), cur = id ? await ctx.db.get("moneyAccounts", id) : null;
     if (!id || !cur) return null;
     const used = (await ctx.db.query("moneyEntries").withIndex("by_account", (q) => q.eq("accountId", id)).first()) || (await ctx.db.query("moneyImports").collect()).some((i) => i.accountId === id)
       || (await ctx.db.query("moneyBanks").collect()).some((b) => b.accounts.some((x) => x.accountId === id));
     if (used) throw new ConvexError("Only an empty account can be removed. Mark this one closed instead, and its transactions stay.");
-    await ctx.db.delete(id);
+    await ctx.db.delete("moneyAccounts", id);
     await audit(ctx, { kind: "deleted", text: `removed the empty account ${cur.name}`, where: "Budget", link: "/budget/setup" });
     return null;
   },
@@ -477,7 +477,7 @@ export const saveCategory = mutation({
     const row = cur ? (await ctx.db.query("moneyCategories").collect()).find((r) => r.key === cur.key) : null;
     if (!cur && list.length >= 150) throw new ConvexError("That's the most categories a business can have.");
     const p = { name, line, hidden: a.hidden || undefined, ...(group === "expense" ? { car: a.car ?? cur?.car ?? (!cur && line === "9") } : {}), ...(cur && !cur.custom ? {} : { group, pct: group === "neutral" ? 0 : pct }) };
-    if (row) { await ctx.db.patch(row._id, p); return row.key; }
+    if (row) { await ctx.db.patch("moneyCategories", row._id, p); return row.key; }
     const key = cur?.key ?? `own_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     await ctx.db.insert("moneyCategories", { key, ...p });
     return key;
@@ -491,7 +491,7 @@ export const saveSettings = mutation({
     if (a.setAsidePct !== undefined && !(a.setAsidePct >= 0 && a.setAsidePct <= 60)) throw new ConvexError("Pick a share between 0 and 60%.");
     const p = { ...(a.setAsidePct !== undefined ? { setAsidePct: Math.round(a.setAsidePct * 10) / 10 } : {}), ...(a.car ? { car: a.car } : {}) };
     const row = await ctx.db.query("moneySettings").first();
-    if (row) await ctx.db.patch(row._id, p); else await ctx.db.insert("moneySettings", p);
+    if (row) await ctx.db.patch("moneySettings", row._id, p); else await ctx.db.insert("moneySettings", p);
     return null;
   },
 });
@@ -525,7 +525,7 @@ export const saveBudget = mutation({
     if (!Number.isInteger(a.cents) || a.cents < 0 || a.cents > MAX_CENTS) throw new ConvexError("Type the amount for a month.");
     if ((await mustCategory(ctx, a.category)).group !== "expense") throw new ConvexError("A budget is for a kind of spending.");
     const all = await ctx.db.query("moneyBudgets").collect(), row = all.find((r) => r.category === a.category && r.from === a.month);
-    if (row) await ctx.db.patch(row._id, { cents: a.cents }); else await ctx.db.insert("moneyBudgets", { category: a.category, from: a.month, cents: a.cents });
+    if (row) await ctx.db.patch("moneyBudgets", row._id, { cents: a.cents }); else await ctx.db.insert("moneyBudgets", { category: a.category, from: a.month, cents: a.cents });
     return null;
   },
 });

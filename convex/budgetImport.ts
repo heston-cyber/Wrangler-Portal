@@ -39,8 +39,8 @@ export const haves = (near: Entry[], accountId: Id<"moneyAccounts">): Have[] => 
 /** Who WP says was paid, or paid. Stripe moves an invoice's card payment under its own name, so none is on the bank's line. */
 async function nameOn(ctx: MutationCtx, l: LiveLine): Promise<string> {
   if (l.stripe) return "";
-  if (l.vendorId) return (await ctx.db.get(l.vendorId))?.name ?? "";
-  return [l.clientId ? (await ctx.db.get(l.clientId))?.name : "", l.company].filter(Boolean).join(" ");
+  if (l.vendorId) return (await ctx.db.get("vendors", l.vendorId))?.name ?? "";
+  return [l.clientId ? (await ctx.db.get("clients", l.clientId))?.name : "", l.company].filter(Boolean).join(" ");
 }
 
 /** What an import would do, before it's done. */
@@ -49,7 +49,7 @@ export const preview = query({
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
     const id = ctx.db.normalizeId("moneyAccounts", a.accountId);
-    if (!id || !(await ctx.db.get(id))) return null;
+    if (!id || !(await ctx.db.get("moneyAccounts", id))) return null;
     try {
       const rows = checked(a.rows), w = windowOf(rows), plan = planImport(rows, haves(await rawIn(ctx, w.from, w.to), id));
       return { add: plan.add.length, fill: plan.fill.length, skip: plan.dup.length, ask: plan.ask.length, error: null };
@@ -89,7 +89,7 @@ export async function place(ctx: MutationCtx, a: { account: Doc<"moneyAccounts">
     });
   }
   const loose = new Set(near.filter((e) => !e.accountId).map((e) => e._id as string));
-  for (const f of fill) await ctx.db.patch(f.id as Id<"moneyEntries">, { accountId: account._id, ...(loose.has(f.id) ? { wasLoose: true } : {}), twin: undefined, bankText: rows[f.row].text, bankDay: rows[f.row].day, importId, importKey: keys[f.row], ...bankKey(f.row), updatedAt: now });
+  for (const f of fill) await ctx.db.patch("moneyEntries", f.id as Id<"moneyEntries">, { accountId: account._id, ...(loose.has(f.id) ? { wasLoose: true } : {}), twin: undefined, bankText: rows[f.row].text, bankDay: rows[f.row].day, importId, importKey: keys[f.row], ...bankKey(f.row), updatedAt: now });
   return { added: add.length, filled: fill.length, sorted, paired: pairs.size };
 }
 
@@ -100,7 +100,7 @@ export const bringIn = mutation({
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "budget");
     const account = await mustAccount(ctx, a.accountId), rows = checked(a.rows), keys = importKeys(rows), fileName = one(a.fileName, 120) || "Bank file";
-    const on = a.importId ? ctx.db.normalizeId("moneyImports", a.importId) : null, going = on ? await ctx.db.get(on) : null;
+    const on = a.importId ? ctx.db.normalizeId("moneyImports", a.importId) : null, going = on ? await ctx.db.get("moneyImports", on) : null;
     if (a.importId && (!going || going.accountId !== account._id || going.bankId || going.createdAt < Date.now() - 6 * 3_600_000)) throw new ConvexError("That file's import isn't here any more. Pick the file again.");
     const w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS)), ours = new Set(going ? near.filter((e) => e.importId === going._id).map((e) => e._id as string) : []);
     // A typed line an earlier step already asked about isn't asked about again.
@@ -108,13 +108,13 @@ export const bringIn = mutation({
     const plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to), account._id).map((h) => ({ ...h, asked: asked.has(h.id) })));
     const days = rows.map((r) => r.day).sort(), by = me.name?.trim() || me.email, skipped = plan.had.filter((h) => !ours.has(h.id)).length;
     if (!plan.add.length && !plan.fill.length) {
-      if (going && skipped) await ctx.db.patch(going._id, { skipped: going.skipped + skipped });
+      if (going && skipped) await ctx.db.patch("moneyImports", going._id, { skipped: going.skipped + skipped });
       return { added: 0, filled: 0, skipped, sorted: 0, paired: 0, importId: going?._id ?? null, more: false };
     }
     const importId = going?._id ?? await ctx.db.insert("moneyImports", { accountId: account._id, fileName, from: days[0], to: days[days.length - 1], added: 0, filled: 0, skipped: Math.min(Math.max(Math.round(a.skipped ?? 0) || 0, 0), MAX_IMPORT), createdBy: by, createdAt: Date.now() });
-    const m = (await ctx.db.get(importId))!, did = await place(ctx, { account, rows, keys, plan, near, importId, source: "file", by, tz: a.tz, rivals: (a.others ?? []).slice(0, 300), at: m.createdAt });
+    const m = (await ctx.db.get("moneyImports", importId))!, did = await place(ctx, { account, rows, keys, plan, near, importId, source: "file", by, tz: a.tz, rivals: (a.others ?? []).slice(0, 300), at: m.createdAt });
     const more = did.added < plan.add.length || did.filled < plan.fill.length, left = more ? 0 : skipped; // counted once, with the last of these lines
-    await ctx.db.patch(importId, { added: m.added + did.added, filled: m.filled + did.filled, skipped: m.skipped + left, ...(days[0] < m.from ? { from: days[0] } : {}), ...(days[days.length - 1] > m.to ? { to: days[days.length - 1] } : {}) });
+    await ctx.db.patch("moneyImports", importId, { added: m.added + did.added, filled: m.filled + did.filled, skipped: m.skipped + left, ...(days[0] < m.from ? { from: days[0] } : {}), ...(days[days.length - 1] > m.to ? { to: days[days.length - 1] } : {}) });
     if (!going) await audit(ctx, { kind: "settings", text: `brought ${fileName} into ${account.name}`, where: "Budget", link: "/budget/transactions" });
     return { ...did, skipped: left, importId, more };
   },
@@ -133,20 +133,21 @@ export const imports = query({
 export const typedAgain = (e: Entry) => ({ ...(e.wasLoose ? { accountId: undefined, wasLoose: undefined } : {}), importId: undefined, importKey: undefined, bankKey: undefined, bankText: undefined, bankDay: undefined, absorbed: undefined, updatedAt: Date.now() });
 /** The lines a person said were this one, which is going: they're on their own again. */
 export async function release(ctx: MutationCtx, e: Entry) {
-  if (!e.gone) for (const x of e.absorbed ?? []) { const o = await ctx.db.get(x); if (o?.gone) await ctx.db.patch(x, { gone: undefined, updatedAt: Date.now() }); }
+  if (!e.gone) for (const x of e.absorbed ?? []) { const o = await ctx.db.get("moneyEntries", x); if (o?.gone) await ctx.db.patch("moneyEntries", x, { gone: undefined, updatedAt: Date.now() }); }
 }
+const RECEIPT = 8;
 /** Takes an import's lines out, up to WRITES at a time. more: call again. */
 export async function takeOut(ctx: MutationCtx, id: Id<"moneyImports">): Promise<{ n: number; more: boolean }> {
   const lines = await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", id)).take(WRITES + 1), banks = new Map((await ctx.db.query("moneyBanks").collect()).map((b) => [b._id as string, b]));
-  let n = 0, did = 0, work = 0; // a receipt is two more things to delete
+  let n = 0, did = 0, work = 0; // a receipt is several things to look up and delete
   for (const e of lines) {
-    if (did && work + 1 + 2 * (e.files?.length ?? 0) > WRITES) break;
-    did++; work += 1 + 2 * (e.files?.length ?? 0);
+    if (did && work + 1 + RECEIPT * (e.files?.length ?? 0) > WRITES) break;
+    did++; work += 1 + RECEIPT * (e.files?.length ?? 0);
     // The bank connection has this line too, and won't send it again: it's the connection's from now on.
     const bank = banks.get(e.bankKey?.split(":")[1] ?? "")?.accounts.find((x) => x.accountId === e.accountId);
-    if (bank && bank.importId !== id) { await ctx.db.patch(e._id, { source: e.source === "file" ? "bank" : e.source, importId: bank.importId, importKey: e.bankKey }); continue; }
-    if (e.source === "hand" && !e.gone) await ctx.db.patch(e._id, typedAgain(e));
-    else { for (const f of e.files ?? []) await deleteFile(ctx, f.storageId, e.businessId ?? null); await ctx.db.delete(e._id); n++; }
+    if (bank && bank.importId !== id) { await ctx.db.patch("moneyEntries", e._id, { source: e.source === "file" ? "bank" : e.source, importId: bank.importId, importKey: e.bankKey }); continue; }
+    if (e.source === "hand" && !e.gone) await ctx.db.patch("moneyEntries", e._id, typedAgain(e));
+    else { for (const f of e.files ?? []) await deleteFile(ctx, f.storageId, e.businessId ?? null); await ctx.db.delete("moneyEntries", e._id); n++; }
     await release(ctx, e);
   }
   return { n, more: lines.length > did };
@@ -157,12 +158,12 @@ export const undo = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
-    const id = ctx.db.normalizeId("moneyImports", a.id), m = id ? await ctx.db.get(id) : null;
+    const id = ctx.db.normalizeId("moneyImports", a.id), m = id ? await ctx.db.get("moneyImports", id) : null;
     if (!m || !id) return { n: 0, more: false };
     if (m.bankId) throw new ConvexError("That bank is still connected. Disconnect it first.");
     const r = await takeOut(ctx, id);
     if (r.more) return r;
-    await ctx.db.delete(id);
+    await ctx.db.delete("moneyImports", id);
     await audit(ctx, { kind: "deleted", text: `undid an import (${m.fileName})`, where: "Budget", link: "/budget/transactions" });
     return r;
   },
@@ -194,7 +195,7 @@ export const saveRule = mutation({
     if (same && a.id) throw new ConvexError("There's already a rule for those words.");
     if (!id && !same && all.length >= 300) throw new ConvexError("That's the most rules a business can have.");
     const p = { match, category: c.key, payee: one(a.payee, 80) || undefined }, at = id ?? same?._id ?? null;
-    if (at) await ctx.db.patch(at, p); else await ctx.db.insert("moneyRules", { ...p, createdAt: Date.now() });
+    if (at) await ctx.db.patch("moneyRules", at, p); else await ctx.db.insert("moneyRules", { ...p, createdAt: Date.now() });
     const now = (await ctx.db.query("moneyRules").collect()).map((r) => ({ ...r, ...wayOf(map.get(r.category)) })), today = new Date().toISOString().slice(0, 10);
     const recent = await newestIn(ctx, `${+today.slice(0, 4) - 2}${today.slice(4, 8)}01`, "2100-12-31");
     const fit = recent.filter((e) => !e.pair && isUnsorted({ day: e.day, cents: e.cents, category: e.category ?? null }, map) && hasWords(e.bankText ?? e.payee, match) && ruleFor(e.bankText ?? e.payee, now, e.cents)?.match === match);
@@ -202,9 +203,9 @@ export const saveRule = mutation({
     const taken = heldBy(recent), find = matcher((await liveLines(ctx, a.tz)).filter((l) => atBank(l) && !taken.has(l.key)));
     let n = 0;
     for (const e of fit) {
-      if (find(asBank(e), new Set(e.apart)).length || (e.twin && isTwin(e, await ctx.db.get(e.twin)))) continue;
+      if (find(asBank(e), new Set(e.apart)).length || (e.twin && isTwin(e, await ctx.db.get("moneyEntries", e.twin)))) continue;
       if (n >= WRITES) return { n, more: true };
-      await ctx.db.patch(e._id, { ...filed(c.key, e.day), ...(p.payee ? { payee: p.payee } : {}), updatedAt: Date.now() });
+      await ctx.db.patch("moneyEntries", e._id, { ...filed(c.key, e.day), ...(p.payee ? { payee: p.payee } : {}), updatedAt: Date.now() });
       n++;
     }
     return { n, more: false };
@@ -212,5 +213,5 @@ export const saveRule = mutation({
 });
 export const removeRule = mutation({
   args: { id: v.string() },
-  handler: async (ctx, a) => { await requireAll(ctx, "budget"); const id = ctx.db.normalizeId("moneyRules", a.id); if (id && await ctx.db.get(id)) await ctx.db.delete(id); return null; },
+  handler: async (ctx, a) => { await requireAll(ctx, "budget"); const id = ctx.db.normalizeId("moneyRules", a.id); if (id && await ctx.db.get("moneyRules", id)) await ctx.db.delete("moneyRules", id); return null; },
 });
