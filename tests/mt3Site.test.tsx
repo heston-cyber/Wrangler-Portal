@@ -61,6 +61,10 @@ describe("S1 saves name their business", () => {
     setPlace("b");
     await client.mutation(api.tasks.add, { title: "x" }, { optimisticUpdate: 1 });
     await client.action("push:test", {});
+    setPlace("b", false); // someone in one business: a save still names it, an action goes as it always did
+    await client.mutation(api.tasks.add, {}, undefined); await client.action("push:test", {});
+    expect(sent.splice(2)).toEqual([["m", { place: "b" }, undefined], ["a", {}]]);
+    expect(placeKey("wp.recent")).toBe("wp.recent");
     expect(sent).toEqual([["m", { title: "x", place: "b" }, { optimisticUpdate: 1 }], ["a", { place: "b" }]]);
   });
 });

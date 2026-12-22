@@ -2481,8 +2481,8 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 /* ---------- Phase 4 · Settings › Calendar (741:1953) ---------- */
 .cal-card { display: grid; gap: 14px; }
 .cal-who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cal-who > svg { color: var(--text-accent); }
-.cal-who > span:not(.wp-status) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-who > svg, .cal-who > .wp-icon { color: var(--text-accent); }
+.cal-who > span:not(.wp-status, .wp-icon) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cal-err { margin: 0; color: var(--text-warning); }
 .cal-off { justify-self: start; }
 .sh-done > :first-child { color: var(--text-success); flex: none; }
@@ -4741,7 +4741,8 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .wp-placename { display: grid; min-width: 0; }
 .wp-placename > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wp-placename > .secondary { font-size: 12px; }
-.wp-shell .main > .wp-invites { padding-bottom: 0; display: grid; gap: 12px; flex: none; overflow: visible; }
+.wp-invites { display: grid; gap: 12px; }
+.wp-page.wp-invites { padding-bottom: 0; flex: none; overflow: visible; }
 @media (min-width: 821px) { /* the page's bar floats over the top of the page: the cards start below it, and the page then starts right after them */
   .wp-shell:not(.overlay) .main > .wp-invites { padding-top: 76px; }
   .wp-shell:not(.overlay) .main > .wp-invites + .topbar + :is(.wp-page, .content) { padding-top: 24px; }

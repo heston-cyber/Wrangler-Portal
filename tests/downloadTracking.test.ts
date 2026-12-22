@@ -374,9 +374,9 @@ test("T9.9 (review L3, L5) the team through a link is the owner side; a client i
   expect((await rows()).map((r) => [r.viewer, r.who, r.counts, r.shareId ?? null, r.notifiedAt !== undefined])).toEqual([["owner", "Ed", false, null, true]]);
   expect(mails).toHaveLength(0);
   expect((await w.heston.query(api.downloads.forVideo, { videoId: ids.video })).downloads).toBe(0);
-  // MT3: another business's owner, signed in, uses the link as anyone would: counted as one person, in this business only.
+  // MT3 (T3.6): another business's owner, signed in, uses the link as a guest would: counted as one person, unnamed, in this business only.
   await w.boss.action(api.library.downloadLink, { versionId: ids.v2, share: guest(token, "Boss", "gk-boss") });
-  expect((await rows()).filter((r) => r.counts).map((r) => [r.viewer, r.businessId])).toEqual([["client", w.A]]);
+  expect((await rows()).filter((r) => r.counts).map((r) => [r.viewer, r.who, r.businessId])).toEqual([["guest", "Someone (guest)", w.A]]);
   await w.t.run(async (ctx) => { for (const r of await ctx.db.query("downloads").collect()) if (r.counts) await ctx.db.delete(r._id); });
   // Maya, a client of the other business too, through two invited links, and a final file that is the same cut: one person.
   await w.t.run(async (ctx) => { const maya = (await ctx.db.query("users").collect()).find((u) => u.email === "maya@harbor.example")!._id; await ctx.db.insert("memberships", { businessId: ids.B, email: "maya@harbor.example", userId: maya, role: "client", createdAt: 0 }); });

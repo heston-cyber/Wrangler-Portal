@@ -8,6 +8,8 @@ import { Button, Checkbox, SkeletonRows, StatusChip, Toggle } from "../../ui/wp"
 import { useConfirm } from "../../ui/kit";
 import { Icon } from "../../ui/Icon";
 import { useLocation } from "../../lib/router";
+import { returnApp } from "../../lib/desktop";
+import { googleInApp } from "../../lib/inApp";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "./Frame";
 
@@ -61,7 +63,7 @@ function GoogleCalendar({ show }: { show: (m: string) => void }) {
   const head = <SetHead title="Shoots on your calendar." sub="Each business picks its own calendar. Shoots you schedule go on it, and move when you move them." />;
   if (s === undefined) return <>{head}<div className="panel"><SkeletonRows n={3} /></div></>;
   if (s === null) return null;
-  const connect = async () => { setBusy("connect"); setErr(null); try { window.location.assign(await authUrl({})); } catch (e) { setErr(errText(e)); setBusy(null); } };
+  const connect = async () => { setBusy("connect"); setErr(null); try { const inPhone = googleInApp("connect"); if (inPhone) { if ("email" in await inPhone) show("Google Calendar is connected. Pick the calendar shoots go on."); setBusy(null); return; } const app = returnApp(); window.location.assign(await authUrl(app)); if (app.app) setBusy(null); } catch (e) { setErr(errText(e)); setBusy(null); } }; // the Mac app keeps this page open: the button can be pressed again
   if (!conn) return (
     <>
       {head}
@@ -169,7 +171,7 @@ function MoreCalendars({ show }: { show: (m: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
   if (!d) return null;
   const run = async (key: string, f: () => Promise<unknown>, done?: string) => { setBusy(key); setErr(null); try { await f(); if (done) show(done); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
-  const google = () => run("google", async () => { window.location.assign(await addGoogle({})); });
+  const google = () => run("google", async () => { const inPhone = googleInApp("add"); if (inPhone) { const r = await inPhone; if ("email" in r) show(`${r.email} is added.`); return; } window.location.assign(await addGoogle(returnApp())); });
   const saveApple = () => apple && run("apple", async () => { const r = await addApple({ appleId: apple.id, appPassword: apple.pw }); setApple(null); show(`Apple Calendar is connected (${r.calendars} calendar${r.calendars === 1 ? "" : "s"}).`); });
   return (
     <div className="panel pay-card cal-card">

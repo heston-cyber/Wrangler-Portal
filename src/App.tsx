@@ -20,7 +20,7 @@ import { ClientShootPage } from "./modules/projects/Shoots";
 import { ClientRequestPage } from "./modules/projects/Requests";
 import { ClientBriefPage } from "./modules/projects/Brief";
 import { ClientTestimonialPage } from "./modules/clients/Testimonials";
-import { ClientSidePrompt, UnderCover, usePlaceGate } from "./shell/Places";
+import { ClientSidePrompt, InviteCards, UnderCover, usePlaceGate } from "./shell/Places";
 import ClientSettings from "./modules/clients/ClientSettings";
 import Home from "./modules/review/Home";
 import OwnerHome from "./modules/home/OwnerHome";
@@ -388,6 +388,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   if (!me || (!me.allowed && !team)) {
     return (
       <SystemPage eyebrow="WranglerPortal" title="No business here yet." body={<>{me?.email ? <>You're signed in as {me.email}, but this login isn't in any business now.</> : <>This login isn't in any business now.</>} When a business invites you, its email opens it here.</>}>
+        <InviteCards inCard />
         <Button style={{ alignSelf: "flex-start" }} onClick={() => void signOut()}>Sign out</Button>
       </SystemPage>
     );

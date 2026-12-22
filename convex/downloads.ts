@@ -15,7 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { addDownload, countedOf, DOWNLOAD_DELAY_MS, FINALS_NOTIFY, finalRow, finalsOf, removeShareDownloads } from "./lib/downloadRows";
 import { requireFor, staffHere } from "./lib/access";
-import { accessToVideo, authorOf, limitKey, shareArg, through, versionShown } from "./lib/viewer";
+import { accessToVideo, seenAs, shareArg, through, versionShown } from "./lib/viewer";
 import { labelOf, notifiesDownloads } from "./lib/shareAccess";
 import { businessContact } from "./lib/business";
 import { SITE } from "./lib/email";
@@ -42,11 +42,11 @@ export const record = internalMutation({
     // is the owner side too: kept, never counted, never announced.
     const staff = await staffHere(ctx);
     if (access.kind === "owner" || staff) return await addDownload(ctx, { ...base, viewer: "owner", who: access.kind === "owner" ? access.name : staff!.name, whoKey: "owner" }, false);
+    const by = seenAs(access);
     return await addDownload(ctx, {
-      ...base, shareId: access.share._id, viewer: access.kind,
-      who: access.kind === "client" ? `${access.name} · ${access.email}` : authorOf(access),
-      // Review L5: an invited client is one person whichever link they came through; a guest is a browser on a link.
-      whoKey: access.kind === "client" ? `u:${access.userId}` : limitKey(access),
+      ...base, shareId: access.share._id, viewer: by.kind,
+      who: by.whoFull,
+      whoKey: by.whoKey, // Review L5: an invited client is one person whichever link they came through; a guest is a browser on a link.
     }, notifiesDownloads(access.share));
   },
 });

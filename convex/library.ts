@@ -13,7 +13,7 @@ import { belonging, recalling } from "./lib/together";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
-import { downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
+import { bestCopy, downloadFileUrl, downloadInfo, downloadName, has1080Copy, hd1080Url, signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { stillOk } from "./lib/stillOk";
 import { accessToVideo, accessToVersion, shareArg, through, versionShown, type ShareRef } from "./lib/viewer";
 import { roundsFor } from "./lib/rounds";
@@ -408,7 +408,7 @@ export const video = query({
         ...slim,
         dropboxPath: owner ? x.dropboxPath ?? null : null,
         // Dec 9: `hd` says a 1080p copy can be picked instead of the original.
-        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x) } : null,
+        download: dl ? { ext: dl.ext, bytes: dl.bytes, name: downloadName(x, dl.ext, { owner, title: vid.title }), hd: has1080Copy(x), copy: dl.from === "copy" ? bestCopy(x) : null } : null,
         noteCount: notes.filter((n) => n.versionId === x._id).length,
         openCount: notes.filter((n) => n.versionId === x._id && n.status === "open").length,
         transcript: (trs.get(x._id) ?? null) as "pending" | "running" | "done" | "failed" | null,
@@ -855,6 +855,7 @@ export const downloadSource = internalQuery({
       from: d.from,
       url: d.from === "dropbox" ? null : await downloadFileUrl(x, d.from, expiresAt, attach),
       copyUrl: d.from === "dropbox" ? await downloadFileUrl(x, "copy", expiresAt, attach) : null, // if the master has left Dropbox
+      copyHeight: bestCopy(x),
       path: d.from === "dropbox" ? x.dropboxPath ?? null : null,
       businessId: project?.businessId ?? vid?.businessId ?? null,
     };
@@ -862,14 +863,14 @@ export const downloadSource = internalQuery({
 });
 
 /** The link Download fetches: made per click, after the check. A master from Dropbox gets a 4-hour Dropbox link; if
- *  it isn't in Dropbox any more, the largest MP4 copy instead (and `fallback` says so). */
+ *  it isn't in Dropbox any more, the largest MP4 copy instead (`fallback` and the name say so). */
 // Dec 9 (Heston: "The download fails on iPhone Chrome"): a browser with no save box (every iPhone browser, Safari,
 // Firefox, older Android Chrome) used to hold the whole file in memory, which a phone can't do for a 1 GB cut. Such a
 // browser now asks with `attach`: the link is marked as a download, and the answer says whether the file really comes
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
 export const downloadLink = action({
-  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()) },
-  handler: async (raw, { attach, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
+  args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()), note: v.optional(v.union(v.literal("later"), v.literal("original"))) },
+  handler: async (raw, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.library.downloadGate, a);
     const ctx = forBusiness(raw, c.businessId);
     const until = attach ? Math.floor(Date.now() / 1000) + ATTACH_LINK_SECONDS : undefined;
@@ -879,9 +880,13 @@ export const downloadLink = action({
       const url: string | null = await ctx.runQuery(internal.library.downloadHd, { versionId: a.versionId, ...(attach ? { attach: true, expiresAt: until } : {}) });
       if (!url) throw new ConvexError("That file isn't available.");
       r = { url, name: c.name, fallback: false };
-    } else r = await resolveDownload(ctx, a.versionId, c.name, until, attach);
+    } else { const d = await resolveDownload(ctx, a.versionId, c.name, until, attach); r = { url: d.url, name: d.name, fallback: d.fallback }; }
     // Dec 14 (step 9): who asked for it, for the owner's download list. Never in the way of the download itself.
-    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : {}), name: r.name }); }
+    // Dec 22: `note`, from a page that asks before it saves: "later" writes nothing yet (it asks again once the person has
+    // picked where to save), "original" writes nothing when it's only the copy (they may still say no).
+    // Neither gives a link then, so nobody can take a file without it being noted.
+    if (note === "later" || (note === "original" && r.fallback)) return { ...r, url: "" };
+    try { await ctx.runMutation(internal.downloads.record, { versionId: a.versionId, ...(a.share ? { share: a.share } : {}), ...(a.quality ? { quality: a.quality } : r.fallback && r.name.endsWith("_1080p.mp4") ? { quality: "1080p" as const } : {}), name: r.name }); }
     catch (e) { console.error("download not recorded", String((e as Error).message).slice(0, 120)); }
     return attach ? { ...r, attachment: await comesAsDownload(r.url) } : r;
   },
@@ -907,16 +912,22 @@ async function comesAsDownload(url: string): Promise<boolean> {
  *  downloads list, so it's kept short, but long enough for a big file on a slow connection to finish or pick up again. */
 const ATTACH_LINK_SECONDS = 6 * 3600;
 
+/** Dec 22: the 1080p copy stands in for a master only when Dropbox says the file isn't there any more, and its name says
+ *  so. Any other trouble (not connected, Dropbox not answering) is an error, never a smaller file under the original's
+ *  name. `watch` (Delivery, which plays the same link): the copy will do then too, still marked `fallback`. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean): Promise<{ url: string; name: string; fallback: boolean }> {
-  const s: { from: string; url: string | null; copyUrl: string | null; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}), ...(attach ? { attach } : {}) });
+export async function resolveDownload(ctx: { runQuery: any; runAction: any }, versionId: Id<"versions">, name: string, expiresAt?: number, attach?: boolean, watch?: boolean): Promise<{ url: string; name: string; fallback: boolean; copy?: boolean }> {
+  const s: { from: string; url: string | null; copyUrl: string | null; copyHeight: number; path: string | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.library.downloadSource, { versionId, ...(expiresAt ? { expiresAt } : {}), ...(attach ? { attach } : {}) });
   if (!s) throw new ConvexError("That file isn't available.");
-  if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false }; }
-  try {
-    const url: string = await ctx.runAction(internal.dropbox.temporaryLink, { path: s.path!, ...(s.businessId ? { asBusiness: s.businessId } : {}) });
-    return { url, name, fallback: false };
-  } catch {
-    if (!s.copyUrl) throw new ConvexError("The master file isn't in Dropbox any more, and there's no copy to download.");
-    return { url: s.copyUrl, name: name.replace(/\.[A-Za-z0-9]{2,5}$/, ".mp4"), fallback: true };
+  if (s.from !== "dropbox") { if (!s.url) throw new ConvexError("That file isn't available."); return { url: s.url, name, fallback: false, ...(s.from === "copy" ? { copy: true } : {}) }; }
+  let url: string | null = null, off = false;
+  try { ({ url, off = false } = await ctx.runAction(internal.dropbox.masterLink, { versionId, path: s.path!, ...(s.businessId ? { asBusiness: s.businessId } : {}) }) as { url: string | null; off?: boolean }); }
+  catch (e) {
+    console.error("master not reached", String((e as Error).message).slice(0, 120));
+    if (!watch || !s.copyUrl) throw new ConvexError("The original can't be reached right now. Try again in a few minutes.");
   }
+  if (url) return { url, name, fallback: false };
+  if (off && !(watch && s.copyUrl)) throw new ConvexError("The original can't be downloaded: the storage it's kept in isn't connected.");
+  if (!s.copyUrl) throw new ConvexError("The original isn't available any more, and there's no copy to download.");
+  return { url: s.copyUrl, name: `${name.replace(/\.[A-Za-z0-9]{2,5}$/, "")}_${s.copyHeight}p.mp4`, fallback: true };
 }

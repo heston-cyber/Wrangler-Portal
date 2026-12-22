@@ -117,7 +117,8 @@ export const state = query({
 export const who = internalQuery({ args: {}, handler: async (ctx) => { const m = await whoAmI(ctx); return { userId: m.userId, email: m.email, name: m.name, kind: m.kind }; } });
 
 /** Change password: the current one (wrong ones count toward the 5 tries), then a new one of 10+ characters. Other devices are signed out; email 51. */
-export const changePassword = action({
+// (rawAction, MT3: it's about their login, not a business. The sign-in library's own functions take no business either.)
+export const changePassword = rawAction({
   args: { current: v.string(), next: v.string() },
   handler: async (ctx, { current, next }): Promise<{ ok: true } | { error: "short" | "wrong" | "locked" | "same" }> => {
     const me: { userId: Id<"users">; email: string; name: string | null; kind: string } = await ctx.runQuery(internal.security.who, {});
