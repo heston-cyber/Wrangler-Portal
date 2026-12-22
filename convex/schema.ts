@@ -2012,9 +2012,10 @@ export default defineSchema({
     order: v.number(),
     createdBy: v.optional(v.string()),
     fromTemplate: v.optional(v.string()),
+    noteId: v.optional(v.id("workNotes")),      // WP Notes: the note this was made from; shown only to someone who may open it
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]),
+  }).index("by_note", ["noteId"]).index("by_parent", ["parentId"]).index("by_assignee", ["assigneeEmail"]).index("by_order", ["order"]).index("by_audience", ["audience"]).index("by_vendor", ["vendorId"]).index("by_project", ["projectId"]).index("by_remind", ["remindAt"]).index("by_shoot", ["shootId"]),
   // D248 step 5 (Dec 8): a thing ALSO showing on another project (links.ts). It still lives in its one home; a link
   // never moves it. The team's own view: nothing a client, vendor or guest reads touches this table.
   links: defineTable({
@@ -2059,6 +2060,35 @@ export default defineSchema({
   }).index("by_task", ["taskId"]),
   // 5m round 2: To-do lists (no dates or owners; an item can turn into a task) and task templates (When counts from the
   // shoot day or the delivery day; Who is a role, picked when the template is used).
+  // WP Notes (M1, Dec 22): the Notes page in Manager (workNotes.ts). `notes` is Review's table. A private note is its
+  // author's alone (matched by login, never by email); every index that lists notes says whose it wants.
+  workNotes: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    authorId: v.optional(v.id("users")),         // missing: the author deleted their account (their private notes went with it)
+    authorName: v.string(),
+    title: v.string(),
+    snippet: v.string(),                         // the start of the words, for the list
+    private: v.boolean(),
+    pinned: v.optional(v.boolean()),
+    folder: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    // inline: a picture in the words. goneAt: when it was taken out of them (its file goes a day later).
+    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byId: v.optional(v.id("users")), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) }))),
+    rev: v.number(),                             // goes up on every save, so an older copy never overwrites a newer one
+    editedBy: v.optional(v.string()), editedById: v.optional(v.id("users")), // who last saved it, when that wasn't its author
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_team", ["businessId", "private", "updatedAt"]).index("by_author", ["businessId", "private", "authorId", "updatedAt"])
+    // A client's or project's notes, last changed first: the team's, and one person's own.
+    .index("by_client", ["clientId", "private", "updatedAt"]).index("by_client_author", ["clientId", "private", "authorId", "updatedAt"])
+    .index("by_project", ["projectId", "private", "updatedAt"]).index("by_project_author", ["projectId", "private", "authorId", "updatedAt"]),
+  // Its words: the editor's JSON (cleaned, lib/noteBody.ts) and a plain copy (with the name) for search. authorId and
+  // private are the note's own, kept here so the search itself can ask for only what the reader may see.
+  workNoteBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
+    body: v.string(), text: v.string(),
+  }).index("by_note", ["noteId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

@@ -114,7 +114,7 @@ export const SUB_ICON: Record<string, IconName> = {
   "/vendors": "users", "/vendors/payments": "wallet", "/proposals/new": "plus", "/sign/new": "plus", "/proposals": "register", "/sign/docs": "register",
   "/proposals/templates": "template", "/sign/templates": "template", "/proposals/questionnaire": "questionnaire", "/sign/signature": "sign",
   "/payments/invoices": "invoice", "/payments/quotes": "quote", "/payments/subscriptions": "repeat", "/payments/plans": "layers", "/payments/products": "package", "/payments/reports": "chart",
-  "/review": "register", "/pre-pro/docs": "document", "/register": "register", "/sales": "overview", "/finances": "overview", "/budget": "chart", "/proposals/overview": "presentation", "/marketing/planner": "note", "/marketing/calendar": "calendar", "/marketing/flow": "layers", "/marketing/ideas": "star", "/marketing/kit": "template", "/marketing/threads": "mail", "/marketing/journal": "edit", "/marketing/packets": "package", "/projects/not-attached": "attach", "/creative": "overview", "/creative/locations": "map-pin", "/creative/docs": "document", "/creative/canvas": "creative", "/creative/kits": "layers", "/work": "flag", "/work/lists": "check", "/delivery": "package", "/review/library": "video", "/production/post-pro": "overview", "/sign/overview": "overview", "/clients/overview": "overview",
+  "/review": "register", "/pre-pro/docs": "document", "/register": "register", "/sales": "overview", "/finances": "overview", "/budget": "chart", "/proposals/overview": "presentation", "/marketing/planner": "note", "/marketing/calendar": "calendar", "/marketing/flow": "layers", "/marketing/ideas": "star", "/marketing/kit": "template", "/marketing/threads": "mail", "/marketing/journal": "edit", "/marketing/packets": "package", "/projects/not-attached": "attach", "/creative": "overview", "/creative/locations": "map-pin", "/creative/docs": "document", "/creative/canvas": "creative", "/creative/kits": "layers", "/work": "flag", "/work/lists": "check", "/work/notes": "note", "/delivery": "package", "/review/library": "video", "/production/post-pro": "overview", "/sign/overview": "overview", "/clients/overview": "overview",
 };
 export const STAGE_ICON: Record<string, IconName> = { "Creative planning": "creative", "Pre-pro": "clipboard", "Prin-pro": "camera", "Post-pro": "scissors", Delivery: "package",
   Proposals: "presentation", Contracts: "contract", Clients: "user", Vendors: "briefcase", Payments: "invoice" };
@@ -146,7 +146,8 @@ const inPeople = (p: string) => inClients(p) || inVendors(p);
 // address stays as it was (/work…, /projects…).
 const MANAGER: Sub[] = [
   { to: "/work/lists", label: "To-do lists", match: (p) => starts(p, "/work/lists") },
-  { to: "/work", label: "Tasks", match: (p) => starts(p, "/work") && !starts(p, "/work/lists") },
+  { to: "/work", label: "Tasks", match: (p) => starts(p, "/work") && !starts(p, "/work/lists", "/work/notes") },
+  { to: "/work/notes", label: "Notes", match: (p) => starts(p, "/work/notes") }, // WP Notes (M1, Dec 22)
   { to: "/projects", label: "Projects", match: (p) => starts(p, "/projects") },
 ];
 const inManager = (p: string) => starts(p, "/work", "/projects");

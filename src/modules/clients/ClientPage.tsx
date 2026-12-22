@@ -21,13 +21,14 @@ import { PastInvoicesCard } from "./PastInvoices";
 import { usePerms } from "../../lib/teamAccess";
 import { ProfilePicture, putFile } from "../../ui/ProfilePicture";
 import { NotesEditor } from "../../ui/NotesEditor";
+import { LinkedNotes } from "../work/NoteRows";
 
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.clients.page>>>;
 type Person = Page["people"][number];
 type Shared = Page["shared"][number];
 type Doc = Page["documents"][number];
 type Event = NonNullable<ReturnType<typeof useQuery<typeof api.inbox.forClient>>>[number];
-export type ClientTab = "overview" | "projects" | "shared" | "documents" | "inbox" | "brand" | "settings";
+export type ClientTab = "overview" | "projects" | "shared" | "documents" | "inbox" | "brand" | "notes" | "settings";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const ROLE = { signer: "Signs documents", contact: "Contact" } as const;
@@ -476,7 +477,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
           <Tabs label="Client" value={tab} onChange={setTab} items={[
             { key: "overview", label: "Overview" }, { key: "projects", label: "Projects", count: page.projects.length },
             { key: "shared", label: "Shared", count: page.shared.length }, { key: "documents", label: "Documents", count: page.documents.length },
-            { key: "inbox", label: "Their Inbox" }, { key: "brand", label: "Brand kit" }, { key: "settings", label: "Settings" },
+            { key: "inbox", label: "Their Inbox" }, { key: "brand", label: "Brand kit" }, ...(!permsLoading && myPerms.notes ? [{ key: "notes" as const, label: "Notes" }] : []), { key: "settings", label: "Settings" },
           ]} />
         </div>
         {tab === "overview" && (
@@ -501,6 +502,7 @@ export default function ClientPage({ clientId, tab: tabParam }: { clientId: Id<"
         {tab === "documents" && <Card label="Documents"><DocRows page={page} /></Card>}
         {tab === "inbox" && <TheirInbox page={page} events={events} business={business} show={show} onAdd={() => setAdding(true)} />}
         {tab === "brand" && <><p className="wp-body cp-kitnote">{name}'s brand, for decks made in their look. The questionnaire fills it; you can edit it any time.</p><BrandKitEditor clientId={clientId} show={show} /></>}
+        {tab === "notes" && !permsLoading && myPerms.notes && myPerms.clients && <LinkedNotes at={{ clientId }} where={name} show={show} />}
         {tab === "settings" && <ClientSettings clientId={clientId} name={name} settings={page.settings} billing={page.billing} show={show} />}
       </div>
       {sharing && <ShareDialog target={{ kind: "client", client: name }} label={name} onClose={() => setSharing(false)} show={show} />}
