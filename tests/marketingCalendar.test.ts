@@ -80,7 +80,8 @@ describe("Marketing: Calendar's switches (MK3)", () => {
     expect(spot(up)).toEqual({ day: "2026-12-24", time: "21:15" });
     expect(onThisDay([up, post({ _id: "a" }), post({ _id: "n", time: null }), post({ _id: "x", day: "2026-12-25" })], "2026-12-24").map((p) => p._id)).toEqual(["n", "a", "u"]);
     const now = Date.now();
-    expect([toneOf(post({ status: "scheduled", at: now + 1000 }), now), toneOf(post({ status: "scheduled", at: now - 1000 }), now), toneOf(post({ status: "review", at: now - 1000 }), now)]).toEqual(["blue", "red", "orange"]);
+    expect([toneOf(post({ status: "scheduled", at: now + 1000 }), now), toneOf(post({ status: "scheduled", at: now - 1000 }), now), toneOf(post({ status: "scheduled", at: now - 6 * 60_000 }), now), toneOf(post({ status: "review", at: now - 1000 }), now)]).toEqual(["blue", "blue", "red", "orange"]); // MK4: at its minute WP is on it
+    expect((["failed", "reminder", "sending"] as const).map((state) => toneOf(post({ status: "scheduled", at: now - 1000, sends: [{ state }] }), now))).toEqual(["red", "red", "blue"]);
   });
 
   test("the days on screen: whole weeks of a month, a week, the rest of a month", () => {
