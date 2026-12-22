@@ -10,19 +10,21 @@ import { internalAction, internalMutation, internalQuery, mutation, placeArg, qu
 import { sha256Hex } from "./lib/hash";
 import { secondStepMail } from "./lib/mails";
 import { bumpDay } from "./lib/rate";
-import { PROOF, passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
+import { PROOF, STEP_MS, passedAt, stepLogin, stepPassed, stepRow } from "./lib/secondStep";
 
 const CODE_MIN = 10, CODE_TRIES = 5, GAP_MS = 30_000, CHALLENGE_MS = 5 * 60_000;
 const NO_CODE = "pending"; // the email's job hasn't made it yet; no hash equals this
 const hashOf = (rowId: string, code: string) => sha256Hex(`second-step:${rowId}:${code}`);
 
-/** What the page needs to ask for it: passed a moment ago, and whether a passkey that counts is set up. */
+/** What the page needs to ask for it: passed a moment ago (and until when that counts), and whether a passkey that counts is
+ *  set up. */
 export const state = query({
   args: {},
   handler: async (ctx) => {
     const me = await stepLogin(ctx), r = await stepRow(ctx, me);
     const keys = await ctx.db.query("handBack").withIndex("by_user", (q) => q.eq("userId", me.userId)).first();
-    return { passed: !!passedAt(r), proved: !!passedAt(r, PROOF), passkey: !!keys?.passkeys.some((k) => k.proved), email: me.email };
+    const at = passedAt(r);
+    return { passed: !!at, until: at ? at + STEP_MS : null, proved: !!passedAt(r, PROOF), passkey: !!keys?.passkeys.some((k) => k.proved), email: me.email };
   },
 });
 

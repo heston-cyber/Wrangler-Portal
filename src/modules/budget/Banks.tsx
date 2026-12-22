@@ -7,7 +7,7 @@ import { Button, Card, DialogHeader, SectionHead, StatusChip } from "../../ui/wp
 import { BANK_AGREE } from "../../../convex/lib/bankAgree";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/kit";
-import { SecondStep, useSecondStep } from "../../ui/SecondStep";
+import { STEP_NEEDED, SecondStep, useSecondStep } from "../../ui/SecondStep";
 import { errText } from "../../lib/errText";
 import { useLocation } from "../../lib/router";
 import { Cancel, TZ, exact, plural, type Show } from "./common";
@@ -52,8 +52,9 @@ export function Banks({ show }: { show: Show }) {
 function GoDialog({ bank, test, left, agreed, onClose }: { bank: Bank | null; test: boolean; left: number; agreed: boolean; onClose: () => void }) {
   const connect = useAction(api.budgetBank.connect), step = useSecondStep(), ask = !bank || !agreed;
   const [yes, setYes] = useState(false), [confirming, setConfirming] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const fresh = () => !!step?.until && step.until - Date.now() > 5_000;
   const open = async () => { window.location.assign((await connect({ tz: TZ, ...(bank ? { bankId: bank._id } : {}), ...(ask ? { agree: BANK_AGREE.version } : {}) })).url); };
-  const go = async () => { if (!step?.passed) { setConfirming(true); return; } setBusy(true); setError(null); try { await open(); } catch (e) { setError(errText(e)); setBusy(false); } };
+  const go = async () => { if (!fresh()) { setConfirming(true); return; } setBusy(true); setError(null); try { await open(); } catch (e) { if (errText(e) === STEP_NEEDED) setConfirming(true); else setError(errText(e)); setBusy(false); } };
   const title = bank ? `Sign in to ${bank.name} again` : "Connect a bank";
   return (
     <Modal onClose={onClose} label={confirming ? "Confirm it's you" : title} width={520}>
@@ -74,7 +75,7 @@ function GoDialog({ bank, test, left, agreed, onClose }: { bank: Bank | null; te
             <p className="wp-small secondary">Read <a className="wp-link" href={BANK_AGREE.privacy} target="_blank" rel="noreferrer">WP's privacy policy</a> and <a className="wp-link" href={BANK_AGREE.plaidPrivacy} target="_blank" rel="noreferrer">Plaid's privacy policy</a>.</p>
           </div>}
           {error && <p className="error" role="alert">{error}</p>}
-          <div className="dfoot"><Cancel onClick={onClose} /><Button variant="primary" loading={busy} disabled={!step || (ask && !yes)} onClick={() => void go()}>{step?.passed ? "Go to Plaid" : "Continue"}</Button></div>
+          <div className="dfoot"><Cancel onClick={onClose} /><Button variant="primary" loading={busy} disabled={!step || (ask && !yes)} onClick={() => void go()}>{fresh() ? "Go to Plaid" : "Continue"}</Button></div>
         </>}
       </div>
     </Modal>

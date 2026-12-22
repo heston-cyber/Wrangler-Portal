@@ -10,6 +10,8 @@ import { canPasskey, deviceName } from "../modules/production/HandBackSetup";
 import { CodeBoxes } from "../shell/SignIn";
 import { Button } from "./wp";
 
+/** What the server says when a pass ran out (convex/lib/secondStep.ts). */
+export const STEP_NEEDED = "Confirm it's you first.";
 export const useSecondStep = () => useQuery(api.secondStep.state, {});
 type Step = NonNullable<ReturnType<typeof useSecondStep>>;
 /** What this device calls it. */

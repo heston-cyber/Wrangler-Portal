@@ -1,6 +1,7 @@
 // Budget B4 (TB.7): a bank connected through Plaid. Plaid is played by a stand-in here that keeps the promises its docs make
 // (transactions/sync's cursor, pending ones that post under a new name, update mode, item/remove). Its own test banks are
 // the next check, on the preview.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import { world } from "./payHarness";
@@ -263,13 +264,16 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     const { id } = await connect(w);
     const kept = async () => (await w.t.run((ctx) => ctx.db.query("moneySettings").collect())).flatMap((s) => (s.bankAgreed ?? []).map((x) => [x.version, x.by, new Date(x.at).toISOString().slice(0, 10)]));
     expect([await kept(), (await banks(w)).agreed]).toEqual([[[agree, "Heston", "2026-07-01"]], true]);
+    expect(createHash("sha256").update(BANK_AGREE.text).digest("hex").slice(0, 16)).toBe("44ea231216577ed1"); // new words need a new version, or the record says they agreed to something else
     await start(w, id); // the same wording again: not asked twice to sign in to a bank they connected
     expect(await kept()).toHaveLength(1);
     await w.t.run(async (ctx) => { for (const s of await ctx.db.query("moneySettings").collect()) await ctx.db.patch(s._id, { bankAgreed: s.bankAgreed!.map((x) => ({ ...x, version: "older" })) }); });
     await expect(go({ bankId: id })).rejects.toThrow(/Tick that you agree/); // the wording changed since: asked again
+    await w.t.run(async (ctx) => { const u = await ctx.db.insert("users", { email: "second@x.example", name: "Jo", role: "owner" }); for (const s of await ctx.db.query("moneySettings").collect()) await ctx.db.patch(s._id, { bankAgreed: [...s.bankAgreed!, { ...s.bankAgreed![0], userId: u, version: agree }] }); });
+    await expect(go({ bankId: id })).rejects.toThrow(/Tick that you agree/); // another owner's yes isn't theirs
     await go({ bankId: id, agree });
     await w.heston.action(api.budgetBank.disconnect, { id, lines: "delete" });
-    expect((await kept()).map((x) => x[0])).toEqual(["older", agree]); // still on record once the bank is gone
+    expect((await kept()).map((x) => x[0])).toEqual(["older", agree, agree]); // still on record once the bank is gone
   });
 
   test("who: only this business's owner connects or disconnects; someone with Budget sees it and can check; nobody else gets anything", async () => {
