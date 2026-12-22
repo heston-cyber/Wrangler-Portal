@@ -1,5 +1,6 @@
 // The portal's components (Figma "02 · Components"), built on the classes in portal.css. Pages use these instead
 // of raw markup so every screen matches the approved design. Copy on the components comes from the page.
+import { DateInput, TimeInput } from "./pickers";
 import { SelectTick, useHold, useSelectable, type ItemSpec } from "./hold";
 import { inIphoneApp } from "../lib/inApp";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -67,7 +68,16 @@ type InputProps = React.InputHTMLAttributes<HTMLInputElement> & { label?: React.
 export const TextField = forwardRef<HTMLInputElement, InputProps>(function TextField({ label, hint, error, className, ...rest }, ref) {
   return (
     <Field label={label} hint={hint} error={error} className={className}>
-      {(id, d) => <input ref={ref} id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={d} {...rest} />}
+      {(id, d) => {
+        // C-092: a day or a time is picked with the site's own pickers
+        if (rest.type === "date" || rest.type === "time") {
+          const { type, value, onChange, min, max, step, ...more } = rest;
+          const Box = type === "date" ? DateInput : TimeInput;
+          return <Box ref={ref} id={id} aria-describedby={d} {...more} value={String(value ?? "")} onChange={(e) => onChange?.(e as React.ChangeEvent<HTMLInputElement>)}
+            {...(min !== undefined ? { min: String(min) } : {})} {...(max !== undefined ? { max: String(max) } : {})} {...(step !== undefined ? { step: Number(step) } : {})} />;
+        }
+        return <input ref={ref} id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={d} {...rest} />;
+      }}
     </Field>
   );
 });

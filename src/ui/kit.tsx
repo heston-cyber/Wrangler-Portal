@@ -9,6 +9,8 @@ import { appBottom, appMenu } from "../lib/inApp";
 // ---------- Menu: a button that opens a popover list ----------
 type MenuCtx = { close: () => void };
 const MenuContext = createContext<MenuCtx>({ close: () => {} });
+/** C-092: a date or time picker is open on top. Escape and a press outside are its own then: they close it, not what's under it. */
+export const pickerOpen = () => !!document.querySelector(".pick-pop");
 /** For a field inside a menu that finishes the job itself (a link typed and added). */
 export const useMenuClose = () => useContext(MenuContext).close;
 
@@ -25,6 +27,9 @@ export function Menu({ trigger, children, align = "start", side = "bottom", labe
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const close = useCallback(() => setOpen(false), []);
+  const sub = useSubState();
+  const closeSub = sub.setOpen;
+  useEffect(() => { if (!open) closeSub(null); }, [open, closeSub]);
 
   useLayoutEffect(() => {
     if (!open || !btn.current || !pop.current) return;
@@ -51,10 +56,11 @@ export function Menu({ trigger, children, align = "start", side = "bottom", labe
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       if (pop.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node)) return;
+      if (pickerOpen() || (e.target as HTMLElement).closest?.(".msub-pop")) return; // a picker or a submenu of this menu
       swallowNextClick();
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !pickerOpen()) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
     const onScroll = () => setOpen(false);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
@@ -68,7 +74,7 @@ export function Menu({ trigger, children, align = "start", side = "bottom", labe
       {open && createPortal(
         <div ref={pop} className={`menu${className ? " " + className : ""}`} role="menu" aria-label={label} style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
           onClick={(e) => e.stopPropagation()}>
-          <MenuContext.Provider value={{ close }}>{children}</MenuContext.Provider>
+          <MenuContext.Provider value={{ close }}><SubContext.Provider value={sub}>{children}</SubContext.Provider></MenuContext.Provider>
         </div>,
         document.body,
       )}
@@ -117,8 +123,9 @@ export function ContextMenu({ at, onClose, children, label }: { at: { x: number;
   }, [at.x, at.y]);
   useEffect(() => {
     const inMenu = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.(".menu"); // this menu or one of its submenus
-    const onDown = (e: PointerEvent) => { if (!inMenu(e.target)) { swallowNextClick(); onClose(); } };
+    const onDown = (e: PointerEvent) => { if (!inMenu(e.target) && !pickerOpen()) { swallowNextClick(); onClose(); } };
     const onKey = (e: KeyboardEvent) => {
+      if (pickerOpen()) return;
       if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -338,7 +345,7 @@ export function Modal({ onClose, children, label, width, slideOut }: { onClose: 
     timer.current = window.setTimeout(onClose, 170);
   }, [slideOut, onClose]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); dismiss(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".menu")) { e.stopPropagation(); dismiss(); } }; // a menu or picker open in it closes first
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [dismiss]);
