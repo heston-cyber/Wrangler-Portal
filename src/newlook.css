@@ -1743,3 +1743,34 @@ html.in-app .selbar.hold-bar { bottom: calc(10px + var(--wr-app-bottom, 94px)); 
   .mg-menufield .dp-box .input { height: 40px; font-size: 16px; }
   .mg-menufield.time .dp-box { flex-basis: 156px; }
 }
+
+/* ---------- C-088: the Mac app's download status ---------- */
+.dls-wrap { flex: 0 0 auto; display: inline-flex; }
+.topbar > .dls-wrap { margin-left: 8px; }
+.topbar > .crumbs + .dls-wrap { margin-left: auto; }
+.dls-btn { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-primary); cursor: pointer; }
+.dls-btn:hover, .dls-btn.on { background: var(--fill-chip-hover); }
+.dls-btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.dls-ring { position: absolute; inset: 1px; transform: rotate(-90deg); }
+.dls-ring circle { fill: none; stroke-width: 2; }
+.dls-ring .track { stroke: var(--border-strong); }
+.dls-ring .bar { stroke: var(--dls-blue); stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.dls-ring.spin { animation: dlsSpin 1.1s linear infinite; }
+@keyframes dlsSpin { to { transform: rotate(270deg); } }
+:root { --dls-blue: #0a7aff; }
+.dls-pop { position: fixed; z-index: 9990; width: min(420px, calc(100vw - 24px)); max-height: min(420px, calc(100vh - 80px)); overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px; background: var(--surface-float); border: 1px solid var(--border-hairline); border-radius: 12px; box-shadow: var(--shadow-float); animation: nlPop var(--dur-fast, 140ms) var(--ease-out, ease-out); }
+.dls-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.dls-row + .dls-row { border-top: 1px solid var(--border-hairline); }
+.dls-row .ico { flex: 0 0 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-block); color: var(--text-secondary); }
+.dls-row .what { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.dls-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font: 500 13px/18px var(--font-body); }
+.dls-row .s { color: var(--text-secondary); font: 400 12px/16px var(--font-body); font-variant-numeric: tabular-nums; }
+.dls-row .line { display: flex; align-items: center; gap: 8px; }
+.dls-row .bar { position: relative; flex: 1; height: 5px; border-radius: 3px; background: var(--border-strong); overflow: hidden; }
+.dls-row .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--dls-blue); transition: width .25s linear; }
+.dls-row .bar.wait i { width: 35% !important; animation: dlsWait 1.2s ease-in-out infinite alternate; }
+@keyframes dlsWait { from { left: 0; } to { left: 65%; } }
+.dls-row .x { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: var(--fill-chip-hover); color: var(--text-secondary); cursor: pointer; }
+.dls-row .x:hover { color: var(--text-primary); background: var(--border-strong); }
+.dls-row .x:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .dls-ring.spin, .dls-row .bar.wait i { animation: none; } .dls-pop { animation-duration: 1ms; } }

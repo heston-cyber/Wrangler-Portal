@@ -3,9 +3,10 @@
 // zip built here (stored, not compressed: video doesn't shrink), streamed straight to disk where the browser allows
 // it (Chrome, Edge) and gathered in memory elsewhere (Safari, Firefox).
 import { Zip, ZipPassThrough } from "fflate";
+import { trackDownload } from "./downloads";
 
 export type Progress = { done: number; total: number; file: string; files: number; ofFiles: number };
-type Sink = { write: (chunk: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> };
+type Sink = { write: (chunk: Uint8Array) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void>; handsOver?: boolean };
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "file";
 
@@ -24,6 +25,7 @@ async function openSink(name: string, mime: string): Promise<Sink> {
   }
   const chunks: Uint8Array[] = [];
   return {
+    handsOver: true, // the browser (or the Mac app) saves it from here, and lists it itself
     write: async (c) => { chunks.push(c); },
     close: async () => {
       const url = URL.createObjectURL(new Blob(chunks as BlobPart[], { type: mime }));
@@ -35,8 +37,8 @@ async function openSink(name: string, mime: string): Promise<Sink> {
   };
 }
 
-async function pump(url: string, onChunk: (c: Uint8Array) => Promise<void>, onBytes: (n: number) => void): Promise<number> {
-  const res = await fetch(url);
+async function pump(url: string, onChunk: (c: Uint8Array) => Promise<void>, onBytes: (n: number) => void, signal: AbortSignal): Promise<number> {
+  const res = await fetch(url, { signal });
   if (!res.ok || !res.body) throw new Error(`The file couldn't be fetched (${res.status}).`);
   const reader = res.body.getReader();
   let got = 0;
@@ -163,25 +165,33 @@ export function zipProblem(files: Array<{ bytes: number | null }>): string | nul
   return total <= PHONE_MEMORY_LIMIT ? null : "On a phone, download one at a time: open a cut and tap Download.";
 }
 
-/** Saves one file. `onProgress` gets bytes so far and the total when known. Returns false when the user cancelled the save box. */
+/** Saves one file. `onProgress` gets bytes so far and the total when known. Returns false when the user cancelled the save box or stopped it. */
 export async function downloadOne(url: string | (() => Promise<string>), name: string, total: number | null, onProgress: (p: Progress) => void): Promise<boolean> {
   let sink: Sink;
   try { sink = await openSink(safeName(name), mimeOf(name)); } catch (e) { if ((e as Error).name === "AbortError") return false; throw e; }
+  const t = trackDownload(name, total); // C-088: the Mac app's download status, with an x that stops it
   try {
     // The link is made after the save box (D152 fix: per click, so the click still counts and no link goes stale).
-    await pump(typeof url === "string" ? url : await url(), (c) => sink.write(c), (n) => onProgress({ done: n, total: total ?? 0, file: name, files: 1, ofFiles: 1 }));
+    await pump(typeof url === "string" ? url : await url(), (c) => sink.write(c), (n) => { t.progress(n); onProgress({ done: n, total: total ?? 0, file: name, files: 1, ofFiles: 1 }); }, t.signal);
+    t.signal.throwIfAborted();
     await sink.close();
+    t.end("done", sink.handsOver);
     return true;
-  } catch (e) { await sink.abort().catch(() => {}); throw e; }
+  } catch (e) {
+    await sink.abort().catch(() => {});
+    if (t.signal.aborted) { t.end("cancelled"); return false; } // stopped there: the same as closing the save box
+    t.end("failed"); throw e;
+  }
 }
 
 /** Saves several files as one zip. Each entry is stored as it is (no compression). A link may bring its own name: a cut
  *  whose original is gone goes in under its copy's name ("…_1080p.mp4"), never the original's, and is counted in `copies`.
- *  Null: they closed the save box. */
+ *  Null: they closed the save box, or stopped it. */
 export async function downloadZip(files: Array<{ url: string | (() => Promise<string | { url: string; name: string; fallback?: boolean }>); name: string; bytes: number | null }>, zipName: string, onProgress: (p: Progress) => void): Promise<{ copies: number } | null> {
   let sink: Sink, copies = 0;
   try { sink = await openSink(safeName(zipName), "application/zip"); } catch (e) { if ((e as Error).name === "AbortError") return null; throw e; }
   const total = files.every((f) => f.bytes) ? files.reduce((a, f) => a + (f.bytes ?? 0), 0) : 0;
+  const t = trackDownload(zipName, total || null);
   let written = Promise.resolve();
   let failed: Error | null = null;
   const zip = new Zip((err, chunk) => {
@@ -193,6 +203,7 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     let before = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
+      t.signal.throwIfAborted();
       const at = typeof f.url === "string" ? f.url : await f.url();
       let name = safeName(typeof at === "string" ? f.name : at.name);
       if (typeof at !== "string" && at.fallback) copies++;
@@ -200,7 +211,7 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
       seen.add(name.toLowerCase());
       const entry = new ZipPassThrough(name);
       zip.add(entry);
-      const got = await pump(typeof at === "string" ? at : at.url, async (c) => { entry.push(c); await written; }, (n) => onProgress({ done: before + n, total, file: f.name, files: i + 1, ofFiles: files.length }));
+      const got = await pump(typeof at === "string" ? at : at.url, async (c) => { entry.push(c); await written; }, (n) => { t.progress(before + n); onProgress({ done: before + n, total, file: f.name, files: i + 1, ofFiles: files.length }); }, t.signal);
       entry.push(new Uint8Array(0), true);
       before += got;
       if (failed) throw failed;
@@ -208,9 +219,15 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     zip.end();
     await written;
     if (failed) throw failed;
+    t.signal.throwIfAborted();
     await sink.close();
+    t.end("done", sink.handsOver);
     return { copies };
-  } catch (e) { await sink.abort().catch(() => {}); throw e; }
+  } catch (e) {
+    await sink.abort().catch(() => {});
+    if (t.signal.aborted) { t.end("cancelled"); return null; }
+    t.end("failed"); throw e;
+  }
 }
 
 /** The end of a zip's message when some originals were gone (nothing when they were all there). */
