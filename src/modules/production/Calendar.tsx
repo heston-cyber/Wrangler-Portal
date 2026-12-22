@@ -26,7 +26,7 @@ import { PLATFORM_NAMES } from "../../../convex/lib/posts";
 import { spot, toneOf } from "../marketing/calendar/model";
 import type { Row as PostRow } from "../marketing/planner/parts";
 import { ShootDialog } from "../projects/Shoots";
-import { CalPanel, DeskMonth, DeskWeek } from "./DeskCalendar";
+import { CalPanel, DeskMonth, DeskWeek, DeskYear } from "./DeskCalendar";
 import {
   addDays, addMonths, clock, colorVar, dayHead, dayNum, dayShort, holdAttrs, markOn, monthGrid, monthOf, monthTitle, moveNeedsAsk, nowLocal,
   onDay, sortItems, spanTitle, startOfWeek, toHHMM, toMin, weekTitle, weekday, type Item,
@@ -37,9 +37,9 @@ import { DateInput, TimeInput } from "../../ui/pickers";
 export type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
 // M1 (Mac parity, C-044, Dec 19): the iPhone's time views on the desktop too: Week, 3 days, 2 days and 1 day share one
 // time grid (time column, red now-line, today's marker). Keys match the iPhone app's (lib/cal.ts).
-type View = "month" | "week" | "3day" | "2day" | "1day" | "agenda";
+type View = "year" | "month" | "week" | "3day" | "2day" | "1day" | "agenda";
 const SPAN: Partial<Record<View, number>> = { week: 7, "3day": 3, "2day": 2, "1day": 1 };
-const VIEWS: View[] = ["month", "week", "3day", "2day", "1day", "agenda"];
+const VIEWS: View[] = ["year", "month", "week", "3day", "2day", "1day", "agenda"];
 const isView = (v: unknown): v is View => VIEWS.includes(v as View);
 export type Span = { date: string; endDate: string; start?: string; end?: string };
 export type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean; social?: boolean }; // social: Marketing's posts (MK3), off until turned on
@@ -107,13 +107,14 @@ function postItem(p: PostRow): Item {
 
 /** What the panel on the right shows on a computer. */
 type Side = { kind: "event"; item: Item } | { kind: "form"; edit?: Item; init?: Init; n: number } | { kind: "day"; day: string } | null;
-const VIEW_NAMES: Array<[View, string]> = [["1day", "Day"], ["2day", "2 days"], ["3day", "3 days"], ["week", "Week"], ["month", "Month"], ["agenda", "Agenda"]];
+const VIEW_NAMES: Array<[View, string]> = [["1day", "Day"], ["2day", "2 days"], ["3day", "3 days"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["agenda", "Agenda"]];
 
 export default function CalendarPage() {
   const narrow = useIsNarrow();
   const small = useIsNarrow(1240); // a small window: the panels lie over the calendar instead of beside it
-  const [view, setViewRaw] = useState<View>(() => { const v = store.get<View>("wp.cal.view", "month"); return isView(v) ? v : "month"; });
+  const [viewAs, setViewRaw] = useState<View>(() => { const v = store.get<View>("wp.cal.view", "month"); return isView(v) ? v : "month"; });
   const setView = (v: View) => { setViewRaw(v); store.set("wp.cal.view", v); };
+  const view = narrow && viewAs === "year" ? "month" : viewAs; // the Year view is for computers (and the iPhone app's own)
   const [anchor, setAnchor] = useState(() => nowLocal().date);
   const [layers, setLayersRaw] = useState<Layers>(() => ({ shoots: true, dates: true, tasks: true, projects: true, ...store.get<Partial<Layers>>("wp.cal.layers", {}) }));
   const [task, setTask] = useState<string | null>(null); // D248 step 8: a task opens beside the calendar
@@ -127,7 +128,7 @@ export default function CalendarPage() {
   const [folded, setFoldedRaw] = useState(() => store.get("wp.cal.allday", false)); // C-122: the all-day strip
   const setFolded = (f: boolean) => { setFoldedRaw(f); store.set("wp.cal.allday", f); };
   const { from, to } = useMemo(() => {
-    if (view === "month") { const g = monthGrid(anchor); return { from: g[0], to: g[41] }; }
+    if (view === "month" || view === "year") { const g = monthGrid(anchor); return { from: g[0], to: g[41] }; }
     const n = SPAN[view];
     if (n) { const s = view === "week" ? startOfWeek(anchor) : anchor; return { from: s, to: addDays(s, n - 1) }; }
     return { from: anchor, to: addDays(anchor, 6) };
@@ -159,8 +160,8 @@ export default function CalendarPage() {
   const [editShoot, setEditShoot] = useState<Item | null>(null);
   const moves = useMover(d);
   const span = SPAN[view];
-  const step = (n: number) => setAnchor(view === "month" ? addMonths(anchor, n) : addDays(view === "week" ? startOfWeek(anchor) : anchor, (span ?? 7) * n));
-  const title = view === "month" ? monthTitle(anchor) : spanTitle(from, to);
+  const step = (n: number) => setAnchor(view === "year" ? addMonths(anchor, 12 * n) : view === "month" ? addMonths(anchor, n) : addDays(view === "week" ? startOfWeek(anchor) : anchor, (span ?? 7) * n));
+  const title = view === "year" ? anchor.slice(0, 4) : view === "month" ? monthTitle(anchor) : spanTitle(from, to);
   const today = d?.today ?? nowLocal().date;
   const state = d?.conn.state;
   const canAdd = state === "ok";
@@ -242,9 +243,10 @@ export default function CalendarPage() {
   const drawn: Item[] = draft ? [...items, { key: "draft", kind: "event", title: draft.title || "New event", date: draft.date, endDate: draft.endDate, start: draft.start ?? null, end: draft.end ?? null, color: "shoot", where: null, source: "", guests: [], canDrag: false, ref: {} }] : items;
   const selected = side?.kind === "event" ? side.item.key : side?.kind === "form" ? side.edit?.key ?? null : null;
   const openDay = (day: string) => void goSide({ kind: "day", day });
-  const upDown = view === "month";
+  const upDown = view === "month" || view === "year";
   const grid = d === undefined ? <div className="cdk-load"><SkeletonRows n={8} /></div>
     : view === "month" ? <DeskMonth anchor={anchor} today={today} items={drawn} selected={selected} onOpen={openItem} onAdd={add} onDrop={moves.drop} onDay={openDay} />
+    : view === "year" ? <DeskYear anchor={anchor} today={today} onMonth={(m) => { setAnchor(m); setView("month"); }} onDay={(day) => { setAnchor(day); setView("1day"); }} />
     : span ? <DeskWeek start={from} n={span} today={today} items={drawn} selected={selected} folded={folded} setFolded={setFolded} onOpen={openItem} onAdd={add} onDrop={moves.drop} onDay={openDay} />
     : <div className="cdk-agenda"><WeekStrip anchor={anchor} today={today} onPick={setAnchor} /><Agenda from={anchor} today={today} items={items} onOpen={openItem} /></div>;
   // An event moved or changed while it's open: the panel follows it.
@@ -254,7 +256,7 @@ export default function CalendarPage() {
       <TopBar><span className="here">Calendar</span></TopBar>
       <div className={`wp-page cdk${panelOn ? " p-on" : ""}${side ? " s-on" : ""}${small ? " small" : ""}`}>
         {small && (panelOn || side) && <div className="cdk-shade" onClick={() => { setOver(false); if (side) void goSide(null); }} aria-hidden />}
-        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={view === "month" ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && <SyncLine d={d} />} />}
+        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={upDown ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && <SyncLine d={d} />} />}
         <section className="cdk-main" aria-label="Calendar">
           <header className="cdk-bar">
             {!panelOn && <IconButton icon="panel-right" label="Show the calendar panel" className="sm flip" onClick={() => setPanel(true)} />}
