@@ -7,7 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { errText } from "../lib/errText";
-import { isMoving, isQuiet, moveQuietly, moveTo, onMoving, setPlace } from "../lib/place";
+import { isMoving, isQuiet, moveQuietly, moveTo, onMoving, onThisSite, setPlace } from "../lib/place";
 import { useUploads } from "../lib/uploads";
 import { Menu, MenuItem, MenuLabel, MenuSep, Modal, useConfirm } from "../ui/kit";
 import { Icon } from "../ui/Icon";
@@ -81,13 +81,13 @@ export function PlaceItems({ move }: { move: ReturnType<typeof useMove> }) {
   return <><MenuSep />{others.map((p) => <MenuItem key={p.id} icon={<Icon name="building" size={20} />} onSelect={() => void move.to(p)}>Switch to {p.name}{others.some((o) => o !== p && o.name === p.name) ? ` (${p.role})` : ""}</MenuItem>)}</>;
 }
 
-/** Home: each invite waiting for this person's answer. */
-export function InviteCards() {
+/** Home: each invite waiting for this person's answer. `inCard`: on the page of a login with no business left. */
+export function InviteCards({ inCard }: { inCard?: boolean }) {
   const mine = usePlaces();
   const move = useMove();
   if (!mine?.invites.length) return null;
   return (
-    <div className="wp-page wp-invites">
+    <div className={inCard ? "wp-invites" : "wp-page wp-invites"}>
       {mine.invites.map((i) => (
         <Card key={i.id} label={`Invite from ${i.name}`}>
           <div className="wp-invite">
@@ -110,7 +110,7 @@ const INVITE: Record<Invite["kind"], (i: Invite) => string> = {
 
 // ---------- which business this tab is showing ----------
 
-const strip = (...keys: string[]) => { const u = new URL(window.location.href); for (const k of keys) u.searchParams.delete(k); return `${u.pathname}${u.search}${u.hash}`; };
+const strip = (...keys: string[]) => { const u = new URL(window.location.href); for (const k of keys) u.searchParams.delete(k); return onThisSite(`${u.pathname}${u.search}${u.hash}`); };
 
 /**
  * The gate every signed-in page opens behind. It holds the business this tab opened in, so each save can name it
@@ -130,7 +130,7 @@ export function usePlaceGate<M>(me: M): { me: M; wait: boolean; moved: boolean; 
   if (mine !== undefined) {
     const now = { id: here?.id ?? null, name: here?.name ?? "" };
     if (!shown.current || !shown.current.id || !now.id || isQuiet(now.id)) shown.current = now;
-    setPlace(mine && mine.places.length > 1 ? shown.current.id : null);
+    setPlace(mine ? shown.current.id : null, !!mine && mine.places.length > 1);
   }
   const moved = !!mine && !!here && !!shown.current?.id && shown.current.id !== here.id;
   if (!moved && !moving) kept.current = me;

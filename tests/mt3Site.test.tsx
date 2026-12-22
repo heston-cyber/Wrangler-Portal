@@ -23,7 +23,7 @@ vi.mock("convex/react", () => ({
 vi.mock("../src/lib/place", async (real) => ({ ...(await real<typeof import("../src/lib/place")>()), moveTo: async (run: () => Promise<unknown>, to = "/") => { await run(); state.moves.push(to); } }));
 
 import { api } from "../convex/_generated/api";
-import { carryPlace, placeKey, setPlace, withPlace } from "../src/lib/place";
+import { carryPlace, onThisSite, placeKey, setPlace, withPlace } from "../src/lib/place";
 import { InviteCards, PlaceSwitch, UnderCover, usePlaceGate } from "../src/shell/Places";
 
 const place = (id: string, name: string, kind: string, here = false, fresh = 0) => ({ id, businessId: `biz-${id}`, name, kind, role: kind, here, fresh, canLeave: kind !== "owner", logo: { dark: null, light: null } });
@@ -61,6 +61,10 @@ describe("S1 saves name their business", () => {
     setPlace("b");
     await client.mutation(api.tasks.add, { title: "x" }, { optimisticUpdate: 1 });
     await client.action("push:test", {});
+    setPlace("b", false); // someone in one business: a save still names it, an action goes as it always did
+    await client.mutation(api.tasks.add, {}, undefined); await client.action("push:test", {});
+    expect(sent.splice(2)).toEqual([["m", { place: "b" }, undefined], ["a", {}]]);
+    expect(placeKey("wp.recent")).toBe("wp.recent");
     expect(sent).toEqual([["m", { title: "x", place: "b" }, { optimisticUpdate: 1 }], ["a", { place: "b" }]]);
   });
 });
@@ -118,6 +122,14 @@ describe("S3 a tab left on another business", () => {
 });
 
 describe("S4 links to another business", () => {
+  it("never leaves this site, however the address starts (security check M1)", async () => {
+    for (const p of ["//evil.example/x?side=client", "/\\evil.example/x", "\\/evil.example", "///evil.example"]) {
+      const to = onThisSite(p);
+      expect(new URL(to, "https://app.wranglerportal.com").origin, p).toBe("https://app.wranglerportal.com");
+    }
+    expect(onThisSite("/projects/1?tab=notes#n")).toBe("/projects/1?tab=notes#n");
+    expect(onThisSite("/")).toBe("/");
+  });
   const at = async (url: string, mine: unknown) => { window.history.replaceState(null, "", url); state.mine = mine; await draw(<Page me={{ name: "Page" }} />); };
   it("moves there first, then opens the page the link names", async () => {
     await at("/invoice/12?in=biz-b&x=1#pay", two("a"));

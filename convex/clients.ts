@@ -38,15 +38,19 @@ export async function ensureInvite(ctx: MutationCtx, rawEmail: string, rawName?:
   if (existing) {
     // Phase 7 (D134): an invite not yet accepted works 14 days from when it's sent again (Resend, a new share).
     await ctx.db.patch(existing._id, { ...(name && name !== existing.name ? { name } : {}), ...(existing.acceptedAt ? {} : { expiresAt: Date.now() + INVITE_MS, declinedAt: undefined }) });
+    if (!existing.acceptedAt) await joinIfFree(ctx, biz, email); // sent again to a login that has since left everywhere else
     return { inviteId: existing._id, email, name: existing.name ?? name, already: true };
   }
   const inviteId = await ctx.db.insert("invites", { email, name, createdAt: Date.now(), expiresAt: Date.now() + INVITE_MS });
-  // MT3 (D3): someone who already has a login is asked first (it waits in their switcher); a login with nothing left
-  // becomes a client of this business at once, as before.
-  const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).unique();
-  // A call-sheet guest gets it too, as Phase 5b designed: from then on the guest login gets nothing.
-  if (biz && user && (await joinsAtOnce(ctx, user))) await ensureMembership(ctx, biz, email, "client", user._id);
+  await joinIfFree(ctx, biz, email);
   return { inviteId, email, name, already: false };
+}
+/** MT3 (D3): someone who already has a login is asked first (it waits in their switcher); a login with nothing left
+ *  becomes a client of this business at once, as before. A call-sheet guest gets it too, as Phase 5b designed: from then
+ *  on the guest login gets nothing. */
+async function joinIfFree(ctx: MutationCtx, biz: Id<"businesses"> | null | undefined, email: string) {
+  const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).unique();
+  if (biz && user && (await joinsAtOnce(ctx, user))) await ensureMembership(ctx, biz, email, "client", user._id);
 }
 
 export const invite = mutation({

@@ -12,6 +12,7 @@ import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, DialogHeader, Divider, EmptyState, ListRow, PageHeader, PillTabs, SectionHead, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
+import { copySize } from "../../lib/download";
 import { ago } from "../../lib/format";
 
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
@@ -306,16 +307,17 @@ export function DownloadsCard({ projectId }: { projectId: Id<"projects"> }) {
 
 // ---------- files: a thumbnail, a player, a download ----------
 
-const urlCache = new Map<string, Promise<{ url: string; name: string; download: boolean }>>();
+type AssetLink = { url: string; name: string; download: boolean; fallback?: boolean; copy?: boolean }; // fallback: the smaller copy, not the original; copy: uploaded here, so there's no original to give
+const urlCache = new Map<string, Promise<AssetLink>>();
 function useAssetUrl(assetId: string, token?: string, on = true) {
   const get = useAction(api.delivery.assetUrl);
-  const [u, setU] = useState<{ url: string; name: string; download: boolean } | null>(null);
+  const [u, setU] = useState<AssetLink | null>(null);
   useEffect(() => {
     if (!on) return;
     const k = `${assetId}:${token ?? ""}`;
     if (!urlCache.has(k)) { urlCache.set(k, get({ assetId: assetId as Id<"deliveryAssets">, ...(token ? { token } : {}) })); setTimeout(() => urlCache.delete(k), 3 * 3_600_000); }
     let live = true;
-    urlCache.get(k)!.then((x) => { if (live) setU(x); }, () => urlCache.delete(k));
+    urlCache.get(k)!.then((x) => { if (x.fallback) urlCache.delete(k); if (live) setU(x); }, () => urlCache.delete(k));
     return () => { live = false; };
   }, [assetId, token, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return u;
@@ -368,7 +370,7 @@ function Viewer({ item, start, downloads, token, onClose }: { item: ViewItem; st
           <span className="t"><b>{x.name}</b><span className="secondary wp-small">{i + 1} of {item.assets.length}</span></span>
           <button className="icon-btn" aria-label="Next" disabled={i === item.assets.length - 1} onClick={() => setI(i + 1)}><Icon name="arrow-right" size={20} /></button>
           <span className="sp" />
-          {downloads && u && <a className="btn sm" href={u.url} download={u.name} rel="noopener" onClick={() => void noted({ assetId: x._id as Id<"deliveryAssets">, ...(token ? { token } : {}) }).catch(() => null)}><Icon name="download" size={14} />Download {x.media === "photo" ? "this photo" : "original"}</a>}
+          {downloads && u && <a className="btn sm" href={u.url} download={u.name} rel="noopener" onClick={() => void noted({ assetId: x._id as Id<"deliveryAssets">, ...(token ? { token } : {}) }).catch(() => null)}><Icon name="download" size={14} />Download {x.media === "photo" ? "this photo" : u.fallback ? `the ${copySize(u.name)} copy` : u.copy ? "this video" : "original"}</a>}
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={20} /></button>
         </div>
         {item.kind === "album" && <div className="dl-film">{item.assets.map((a, k) => <button key={a._id} className={k === i ? "on" : ""} onClick={() => setI(k)}><Thumb assetId={a._id} name={a.name} token={token} /></button>)}</div>}

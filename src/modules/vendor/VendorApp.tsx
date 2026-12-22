@@ -3,7 +3,7 @@
 // 735:4610 / 735:4933). One login across the businesses a vendor works for (D94): the switcher picks one, the portal
 // takes on its look, and only its work shows. Invoices, Settings (W-9, payment method) and Review for editors come in
 // the next part of step 4.
-import { PlaceSwitch, useVendorPlace } from "../../shell/Places";
+import { InviteCards, PlaceSwitch, useVendorPlace } from "../../shell/Places";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -116,7 +116,7 @@ function Routes({ path, me }: { path: string; me: { name: string | null; email: 
 const Loading = () => <div className="wp-page"><Card label="Loading"><SkeletonRows n={4} /></Card></div>;
 function EmptyFrame() {
   const [signOut, dialog] = useSignOutAsk();
-  return <div className="wp-page"><EmptyState icon="user" title="No work here yet." body="The businesses that invited you will show up here once they've added you. If you think this is wrong, reply to their invite email." actions={<Button onClick={signOut}>Sign out</Button>} />{dialog}</div>;
+  return <><InviteCards /><div className="wp-page"><EmptyState icon="user" title="No work here yet." body="The businesses that invited you will show up here once they've added you. If you think this is wrong, reply to their invite email." actions={<Button onClick={signOut}>Sign out</Button>} />{dialog}</div></>;
 }
 
 // ---------- the "Working for" switcher (734:5189): shell/Places.tsx since MT3 ----------
