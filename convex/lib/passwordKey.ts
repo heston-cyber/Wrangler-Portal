@@ -25,3 +25,7 @@ export const passwordCrypto = {
 
 /** The library's ways of saying "no": anything else is a fault on our side, not a wrong password. */
 export const saysNo = (e: unknown) => /InvalidAccountId|InvalidSecret|TooManyFailedAttempts/.exec(String((e as Error)?.message ?? e))?.[0] ?? null;
+
+/** Longer isn't a password; it's only work. */
+export const TOO_LONG = "Use a password under 1,000 characters.";
+export const tooLong = (x: unknown) => typeof x === "string" && x.length > 1000;

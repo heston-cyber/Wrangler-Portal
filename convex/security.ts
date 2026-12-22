@@ -23,7 +23,7 @@ import { deliverOnce } from "./invoiceReminders";
 import { isPlatformAdmin } from "./lib/owners";
 import { SIGN_IN_TRIES } from "./auth";
 import { audit } from "./lib/audit";
-import { saysNo } from "./lib/passwordKey";
+import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 
@@ -121,6 +121,7 @@ export const changePassword = action({
   handler: async (ctx, { current, next }): Promise<{ ok: true } | { error: "short" | "wrong" | "locked" | "same" }> => {
     const me: { userId: Id<"users">; email: string; name: string | null; kind: string } = await ctx.runQuery(internal.security.who, {});
     if (next.length < 10) return { error: "short" };
+    if (tooLong(next)) throw new ConvexError(TOO_LONG); // the sign-in page wouldn't take it
     if (next === current) return { error: "same" };
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
     catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }

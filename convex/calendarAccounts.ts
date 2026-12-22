@@ -647,14 +647,20 @@ async function pullApple(ctx: Runner, a: Acct) {
       try {
         const ch = await readChanges(call, cal.id, cal.syncToken);
         const { items, hrefs } = appleItems(ch.changed, cal.writable);
-        for (let i = 0; i < Math.max(items.length, 1); i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + APPLY), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [], removedHrefs: i === 0 ? ch.removed : [] });
+        const gone = [...hrefs, ...ch.removed];
+        for (let cursor: string | null = null, more = gone.length > 0; more;) { // the review (M1): a page of rows at a time
+          const r: { cursor: string; done: boolean } = await ctx.runMutation(internal.calendarAccounts.dropHrefs, { accountId: a._id, calendar: cal.id, hrefs: gone, keepKeys: items.map((x) => x.key), cursor });
+          cursor = r.cursor; more = !r.done;
+        }
+        for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, items: items.slice(i, i + APPLY) });
         await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: ch.token });
         continue;
       } catch (e) { if (!(e instanceof AppleTokenGone)) throw e; }
     }
     const run = Date.now();
-    const { items, hrefs } = appleItems(await readWindow(call, cal.id, Date.now() - BACK_DAYS * 86_400_000, Date.now() + AHEAD_DAYS * 86_400_000), cal.writable);
-    for (let i = 0; i < Math.max(items.length, 1); i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: items.slice(i, i + APPLY), replaceHrefs: i === 0 ? hrefs : [], keepKeys: i === 0 ? items.map((x) => x.key) : [] });
+    const { items } = appleItems(await readWindow(call, cal.id, Date.now() - BACK_DAYS * 86_400_000, Date.now() + AHEAD_DAYS * 86_400_000), cal.writable);
+    // What it no longer has goes with the sweep below.
+    for (let i = 0; i < items.length; i += APPLY) await ctx.runMutation(internal.calendarAccounts.apply, { accountId: a._id, calendar: cal.id, run, items: items.slice(i, i + APPLY) });
     await ctx.runMutation(internal.calendarAccounts.sweep, { accountId: a._id, calendar: cal.id, run });
     await ctx.runMutation(internal.calendarAccounts.saveToken, { accountId: a._id, calendarId: cal.id, syncToken: fresh?.syncToken ?? (await syncTokenOf(call, cal.id)) ?? undefined });
   }
@@ -663,9 +669,24 @@ async function pullApple(ctx: Runner, a: Acct) {
 const byKey = (ctx: Ctx, biz: Biz, calendarId: string, key: string) =>
   ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calendarId).eq("googleId", key)).first();
 
+/** Apple: an object read again (or removed) replaces all its rows (a series' occurrences may have changed). One page of the
+ *  calendar's rows at a time; the caller goes on until it's done, then writes the new ones. */
+export const dropHrefs = internalMutation({
+  args: { accountId: v.id("calendarAccounts"), calendar: v.string(), hrefs: v.array(v.string()), keepKeys: v.array(v.string()), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, a) => {
+    const biz = scoped(ctx);
+    const acct = await ctx.db.get(a.accountId);
+    if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && x.on)) return { cursor: "", done: true };
+    const gone = new Set(a.hrefs), keys = new Set(a.keepKeys);
+    const page = await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calKey(acct._id, a.calendar))).paginate({ cursor: a.cursor, numItems: BATCH });
+    for (const r of page.page) if (r.href && gone.has(r.href) && !keys.has(r.googleId) && !r.pending) await ctx.db.delete(r._id); // a portal edit on its way stays
+    return { cursor: page.continueCursor, done: page.isDone };
+  },
+});
+
 /** One page of what an account's calendar has. The portal's own edit still on its way wins over an older change. */
 export const apply = internalMutation({
-  args: { accountId: v.id("calendarAccounts"), calendar: v.string(), items: v.array(ITEM), run: v.optional(v.number()), removedKeys: v.optional(v.array(v.string())), replaceHrefs: v.optional(v.array(v.string())), removedHrefs: v.optional(v.array(v.string())), keepKeys: v.optional(v.array(v.string())) },
+  args: { accountId: v.id("calendarAccounts"), calendar: v.string(), items: v.array(ITEM), run: v.optional(v.number()), removedKeys: v.optional(v.array(v.string())) },
   handler: async (ctx, a) => {
     const biz = scoped(ctx);
     const acct = await ctx.db.get(a.accountId);
@@ -674,14 +695,6 @@ export const apply = internalMutation({
     const busyOnly = !!acct.list.find((x) => x.id === a.calendar)?.busyOnly;
     const now = Date.now();
     for (const key of a.removedKeys ?? []) { const r = await byKey(ctx, biz, calendarId, key); if (r && r.pending !== "create" && !(r.pending && (r.pendingAt ?? 0) > now - 60_000)) await ctx.db.delete(r._id); }
-    // Apple: an object read again (or removed) replaces all its rows (a series' occurrences may have changed).
-    const keys = new Set([...a.items.map((x) => x.key), ...(a.keepKeys ?? [])]); // every batch's keys, not only this one's
-    const hrefGone = new Set([...(a.replaceHrefs ?? []), ...(a.removedHrefs ?? [])]);
-    if (hrefGone.size) {
-      for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calendarId)).collect()) {
-        if (r.href && hrefGone.has(r.href) && !keys.has(r.googleId) && !r.pending) await ctx.db.delete(r._id); // a portal edit on its way stays
-      }
-    }
     for (const it of a.items) {
       const row = await byKey(ctx, biz, calendarId, it.key);
       const seen = a.run ? { seen: a.run } : {};
