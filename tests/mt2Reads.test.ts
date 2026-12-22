@@ -27,7 +27,7 @@ test("every twin is its index with the business in front, so the same records co
 // Indexes with no twin are ones that find one person's or one record's rows (readWatch.ts `narrows`), or a job's
 // batch of what's due. Anything else (a date, a status, a name) spans every business and needs a twin.
 const FOR_JOBS = ["tasks.by_remind", "projects.by_remind", "todoLists.by_completed", "dataExports.by_expires", "bellItems.by_at", "transcripts.by_status",
-  "posts.by_send", "posts.by_remind", "postSends.by_next"]; // MK4: the minute-by-minute posting job
+  "posts.by_send", "postSends.by_next"]; // MK4: the minute-by-minute posting job
 test("an index that spans every business has a twin", () => {
   const missing = tables.flatMap((t) => t.indexes.filter((i) => {
     return !narrows(t.tableName, i.fields[0]) && !BUSINESS_TWINS[t.tableName]?.[i.indexDescriptor] && !FOR_JOBS.includes(`${t.tableName}.${i.indexDescriptor}`);

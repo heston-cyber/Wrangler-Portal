@@ -5,6 +5,7 @@
 .mkp-tag.t-orange { background: var(--tag-orange-bg); color: var(--tag-orange-fg); }
 .mkp-tag.t-green { background: var(--tag-green-bg); color: var(--tag-green-fg); }
 .mkp-tag.t-blue { background: var(--tag-blue-bg); color: var(--tag-blue-fg); }
+.mkp-inline { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; cursor: pointer; }
 .mkp-tag.t-red { background: var(--tag-red-bg); color: var(--tag-red-fg); }
 .mkp-pic { position: relative; display: grid; place-items: center; overflow: hidden; flex: none; border-radius: 6px; background: var(--surface-media); color: var(--text-faint); }
 .mkp-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

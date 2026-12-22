@@ -50,7 +50,7 @@ function Editor({ post, say }: { post: Post; say: Say }) {
   const narrow = useIsNarrow();
   const tell = (text: string) => say({ text });
   const w = useWords(post, tell), words = w.words;
-  const update = useMutation(api.posts.update), setStatus = useMutation(api.posts.setStatus), duplicate = useMutation(api.posts.duplicate), remove = useMutation(api.posts.remove), unmark = useMutation(api.posts.unmarkPosted), tryAgain = useMutation(api.publish.tryAgain);
+  const update = useMutation(api.posts.update), setStatus = useMutation(api.posts.setStatus), duplicate = useMutation(api.posts.duplicate), remove = useMutation(api.posts.remove), unmark = useMutation(api.posts.unmarkPosted), tryAgain = useMutation(api.publish.tryAgain), notThere = useMutation(api.publish.notThere);
   const [ask, confirmNode] = useConfirm();
   const [dialog, setDialog] = useState<"preview" | "posted" | "activity" | "due" | null>(null);
   const [tab, setTab] = useState<Platform | null>(null);
@@ -93,13 +93,19 @@ function Editor({ post, say }: { post: Post; say: Say }) {
   };
   const again = async (platform: Platform, unsure: boolean) => {
     const name = PLATFORM_NAMES[platform];
-    if (platform === "tiktok" || (unsure && !(await ask({ title: `Is it already on ${name}?`, body: `${name} never said whether it went up. Look there first. If it's there, close this and mark it as posted, or it could go up twice.`, yes: "It isn't there. Post it" })))) return;
-    try { const r = await tryAgain({ postId: post._id, platform }); tell(r.sending ? `Posting it to ${name} now.` : r.why ?? "It can't be posted there yet."); } catch (e) { tell(errLine(e)); }
+    if (platform === "tiktok" || !(await w.flush())) { if (platform !== "tiktok") tell(NOT_YET); return; } // it goes out with the words as they're typed
+    if (unsure && !(await ask({ title: `Is it already on ${name}?`, body: `${name} never said whether it went up. Look there first. If it's there, close this and mark it as posted, or it could go up twice.`, yes: "It isn't there. Post it" }))) return;
+    try { const r = await tryAgain({ postId: post._id, platform, seen: w.seen(), ...(unsure ? { notThere: true } : {}) }); tell(r.sending ? `Posting it to ${name} now.` : r.why ?? "It can't be posted there yet."); } catch (e) { tell(errLine(e)); }
+  };
+  const looked = async (platform: Platform) => {
+    const name = PLATFORM_NAMES[platform];
+    if (platform === "tiktok" || !(await ask({ title: `Is it already on ${name}?`, body: `${name} never said whether the last try went up. If you looked and it isn't there, WP can post it at its time.`, yes: "It isn't there" }))) return;
+    try { await notThere({ postId: post._id, platform }); tell(`WP can post it to ${name} again.`); } catch (e) { tell(errLine(e)); }
   };
   const canMark = !locked && places.length > 0 && (post.status === "approved" || post.status === "scheduled" || (post.approvalOff && !problems.length));
 
   // ---------- the one main button ----------
-  const next: { to: Status | "posted"; text: string; icon: "send" | "check-circle" | "calendar" } | null = locked ? null
+  const next: { to: Status | "posted"; text: string; icon: "send" | "check-circle" | "calendar" } | null = done || (sending && !mine.length) ? null
     : post.status === "scheduled" ? (now ? { to: "posted", text: mine.length > 0 ? "Post it yourself" : "Mark as posted", icon: "check-circle" } : null)
     : (post.status === "approved" && !post.at) ? { to: "posted", text: "Mark as posted", icon: "check-circle" }
     : post.status === "approved" || post.approvalOff ? { to: "scheduled", text: "Schedule", icon: "calendar" }
@@ -148,7 +154,7 @@ function Editor({ post, say }: { post: Post; say: Say }) {
           <Notice key={s.platform} tone="red" title={`${PLATFORM_NAMES[s.platform]} didn't take this post`} body={[s.text, s.unsure ? "It may be up all the same, so look there first." : null].filter(Boolean).join(" ")}
             acts={<><Button size="sm" disabled={sending} onClick={() => void again(s.platform, !!s.unsure)}>Try again</Button>{post.owner && <Button size="sm" variant="primary" onClick={() => navigate("/settings/social")}>Open Integrations</Button>}</>} />))}
         {now === "due" && (() => {
-          const back = post.sends.filter((s) => s.state === "reminder" && s.platform !== "tiktok" && post.how.some((h) => h.platform === s.platform && !h.why)); // connected again since
+          const back = post.sends.filter((s) => s.state === "reminder" && s.platform !== "tiktok" && post.how.some((h) => h.platform === s.platform && (!h.why || h.maybe))); // connected again since
           return <Notice tone="red" title={mine.length ? `It's time to post this on ${listOf(mine.map((p) => PLATFORM_NAMES[p]))}` : "It's time to post this"} body={post.sends.find((s) => s.state === "reminder" && s.platform !== "tiktok")?.text || (mine.length ? "The files and the words are ready to go." : "Post it on each platform, then mark it posted here. Or pick a later time.")}
             acts={<>{back.map((s) => <Button key={s.platform} size="sm" disabled={sending} onClick={() => void again(s.platform, !!s.unsure)}>Let WP post it to {PLATFORM_NAMES[s.platform]}</Button>)}<Button size="sm" onClick={() => (mine.length ? setDialog("due") : void markIt())}>{mine.length ? "Open the steps" : "Mark as posted"}</Button></>} />;
         })()}
@@ -166,7 +172,7 @@ function Editor({ post, say }: { post: Post; say: Say }) {
             </section>
           </div>
           <div>
-            <Where post={post} places={places} done={done} locked={locked} onChange={(where) => change({ where })} />
+            <Where post={post} onLooked={(x) => void looked(x)} places={places} done={done} locked={locked} onChange={(where) => change({ where })} />
             <When post={post} done={done} locked={locked} late={late} onChange={change} />
             <section className="mkp-box" aria-label="Checklist">
               <h2>Checklist<span className="hint r">{checks.filter((c) => c.done).length} of {checks.length}</span></h2>
@@ -288,7 +294,7 @@ function YouTubeDetails({ words, locked, open, wrong, onChange }: { words: Words
 }
 
 // ---------- where, when, what happened ----------
-function Where({ post, places, done, locked, onChange }: { post: Post; places: Place[]; done: boolean; locked: boolean; onChange: (p: { platform: Platform; format: string | null }) => void }) {
+function Where({ post, places, done, locked, onLooked, onChange }: { post: Post; onLooked: (p: Platform) => void; places: Place[]; done: boolean; locked: boolean; onChange: (p: { platform: Platform; format: string | null }) => void }) {
   const off = post.how.some((h) => h.why?.endsWith("isn't connected."));
   return (
     <section className="mkp-box" aria-label={done ? "Where it went" : "Where it goes"}>
@@ -302,7 +308,7 @@ function Where({ post, places, done, locked, onChange }: { post: Post; places: P
             <li key={p} className={on ? "on" : ""}>
               <Mark platform={p} size={20} />
               <span className="txt">
-                {on && !locked && !result && !send && formatsOf(p).length > 1 ? (
+                {on && !locked && !result && formatsOf(p).length > 1 ? (
                   <Menu label={`${PLATFORM_NAMES[p]} format`} trigger={(t) => <button type="button" className="fmt" {...t}>{placeName(on)}<Icon name="chevron-down" size={14} /></button>}>
                     {formatsOf(p).map((f) => <MenuItem key={f.key} checked={on.format === f.key} onSelect={() => pickFormat(f.key)}>{f.name}</MenuItem>)}
                   </Menu>
@@ -311,11 +317,12 @@ function Where({ post, places, done, locked, onChange }: { post: Post; places: P
                   : send?.state === "failed" ? <span className="hint over">Didn't post{send.text ? `: ${send.text}` : ""}</span>
                   : send?.state === "reminder" ? <span className="hint">Waiting for you to post it</span>
                   : send ? <span className="hint">Posting now</span>
-                  : on && how ? <span className="hint">{how.why ? (p === "tiktok" ? "You get a reminder with everything ready" : `You get a reminder. ${how.why}`) : "Goes up on its own"}</span> : null}
+                  : on && how ? <span className="hint">{how.why ? (p === "tiktok" ? "You get a reminder with everything ready" : `You get a reminder. ${how.why}`) : "Goes up on its own"}{how.maybe && !locked && <> <button type="button" className="mkp-inline" onClick={() => onLooked(p)}>It isn't there</button></>}</span> : null}
               </span>
               {result ? (url ? <a className="btn sm" href={url} target="_blank" rel="noreferrer noopener"><Icon name="external" size={16} />View</a> : <Icon name="check-circle" size={16} className="ok" label="Posted" />)
-                : send?.state === "failed" ? <span className="mkp-tag t-red">Failed</span> : send?.state === "reminder" ? <span className="mkp-tag t-orange">Your turn</span> : send ? <Spinner size={16} label="Posting now" />
-                : <Toggle label={PLATFORM_NAMES[p]} checked={!!on} disabled={locked} onChange={(yes) => onChange({ platform: p, format: yes ? suggestFormat(p, post.mediaList) : null })} />}
+                : send?.state === "sending" ? <Spinner size={16} label="Posting now" /> : <>
+                {send && <span className={`mkp-tag ${send.state === "failed" ? "t-red" : "t-orange"}`}>{send.state === "failed" ? "Failed" : "Your turn"}</span>}
+                <Toggle label={PLATFORM_NAMES[p]} checked={!!on} disabled={locked} onChange={(yes) => onChange({ platform: p, format: yes ? suggestFormat(p, post.mediaList) : null })} /></>}
             </li>
           );
         })}

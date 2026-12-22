@@ -31,11 +31,11 @@ export function SocialSettings({ show }: { show: (m: string) => void }) {
   const said = useRef(false);
   useEffect(() => { // just signed in (SocialReturn.tsx)
     const on = new URLSearchParams(search).get("connected");
-    if (said.current || (on !== "instagram" && on !== "youtube")) return;
+    if (said.current || !accounts || (on !== "instagram" && on !== "youtube")) return;
     said.current = true;
     history.replaceState(null, "", "/settings/social");
-    show(`${PLATFORM_NAMES[on]} is connected.`);
-  }, [search, show]);
+    if (accounts.some((a) => a.platform === on && a.connected && !a.trouble)) show(`${PLATFORM_NAMES[on]} is connected.`);
+  }, [accounts, search, show]);
   const chosen = accounts?.find((a) => a.platform === open?.platform);
   return (
     <>

@@ -122,3 +122,7 @@ export function ytVerdict(s: { uploadStatus?: string; failureReason?: string; re
 
 /** "Instagram", "Instagram and YouTube", "Instagram, TikTok and YouTube". */
 export const platformsText = (ps: readonly Platform[]) => ps.map((p) => PLATFORM_NAMES[p]).join(", ").replace(/, ([^,]*)$/, " and $1");
+
+export const maybeText = (p: Platform) => `It may already be on ${PLATFORM_NAMES[p]} from the last try.`;
+/** Where a finished YouTube upload is. */
+export const youtubeLink = (format: string, id: string) => (format === "short" ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`);

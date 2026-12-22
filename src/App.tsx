@@ -330,7 +330,7 @@ function Links() {
   const guestLink = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
   if (guestLink) return <Suspense fallback={<Loading />}><GuestApp key={guestLink[1] ?? "home"} token={guestLink[1] ?? null} /></Suspense>;
   // MK4: the page Meta gives someone who asked it to have their Instagram data deleted. Signed in or out; it asks nothing.
-  if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number as soon as the request came in. Posts already on Instagram stay there until you delete them on Instagram." />;
+  if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number. Posts already on Instagram stay there until you delete them on Instagram." />;
   if (isLoading) return <Loading />;
   if (!isAuthenticated) return <SignIn invitedEmail={new URLSearchParams(location.search).get("invited")} owner={new URLSearchParams(location.search).get("side") === "owner"} vendor={new URLSearchParams(location.search).get("side") === "vendor"} have={new URLSearchParams(location.search).get("have") === "1"} resetEmail={new URLSearchParams(location.search).get("reset")} />;
   return <SignedIn />;

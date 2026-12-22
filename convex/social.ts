@@ -113,8 +113,12 @@ export const saveKeys = action({
     const secret = typed ?? had!.secret;
     const wrong = a.platform === "youtube" ? await googleKeys(appId, secret) : null;
     if (wrong) return { ok: false, ...wrong };
+    // A sign-in made with another app is over: ended at Google too.
+    const was: Row | null = had && had.appId !== appId && a.platform === "youtube" ? await ctx.runQuery(internal.social.row, { platform: a.platform }) : null;
     const { id }: { id: Id<"socialAccounts"> } = await ctx.runMutation(internal.social.startKeys, { platform: a.platform, appId });
     if (typed || had?.appId !== appId) await ctx.runMutation(internal.social.keepKeys, { id, appId, appSecret: await sealFor(id, "secret", secret) });
+    const old = was ? await openFor(was._id, "refresh", was.refreshToken) : null;
+    if (old) await post("https://oauth2.googleapis.com/revoke", { token: old }).catch(() => null);
     return { ok: true };
   },
 });
@@ -151,6 +155,7 @@ export const takeState = internalMutation({
 });
 
 type SignedIn = { accountId: string; scopedId?: string; name: string; kind?: string; access: string; expiresAt: number; refresh?: string };
+const IG_DOWN = "Instagram isn't answering properly right now. Try again in a few minutes.";
 async function signInInstagram(keys: { appId: string; secret: string }, code: string): Promise<SignedIn> {
   const r = await post("https://api.instagram.com/oauth/access_token", { client_id: keys.appId, client_secret: keys.secret, grant_type: "authorization_code", redirect_uri: redirectFor("instagram"), code: code.replace(/#_$/, "") });
   const b = await json(r);
@@ -160,14 +165,17 @@ async function signInInstagram(keys: { appId: string; secret: string }, code: st
     const said = String((b as { error_message?: string; error?: { message?: string } } | null)?.error_message ?? (b as { error?: { message?: string } } | null)?.error?.message ?? "");
     if (/secret/i.test(said)) throw new ConvexError("Meta says this secret doesn't match the app ID. Copy it again from Instagram › API setup, save it, then sign in again.");
     if (/redirect/i.test(said)) throw new ConvexError("Meta doesn't have this redirect address. Paste it into your Meta app under Business login settings, then sign in again.");
-    throw new ConvexError(r.status >= 500 ? "Instagram isn't answering properly right now. Try again in a few minutes." : "Instagram didn't finish the sign-in. Try again.");
+    throw new ConvexError(r.status >= 500 ? IG_DOWN : "Instagram didn't finish the sign-in. Try again.");
   }
   const perms = Array.isArray(t.permissions) ? t.permissions.join(",") : t.permissions ?? "";
   if (perms && !perms.includes("instagram_business_content_publish")) throw new ConvexError("WP wasn't given permission to post. Sign in again and leave every switch on.");
-  const l = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: keys.secret, access_token: t.access_token })}`);
+  // Meta takes the secret only in the address, so a failed connection's own words (which may repeat it) go no further.
+  const l = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: keys.secret, access_token: t.access_token })}`).catch(() => null);
+  if (!l) throw new ConvexError(IG_DOWN);
   const long = (await json(l)) as { access_token?: string; expires_in?: number } | null;
   if (!l.ok || !long?.access_token) throw new ConvexError("Instagram signed in, but didn't give WP a lasting sign-in. Check the app secret, then try again.");
-  const m = await fetch(`https://graph.instagram.com/me?${new URLSearchParams({ fields: "id,user_id,username,account_type", access_token: long.access_token })}`);
+  const m = await fetch("https://graph.instagram.com/me?fields=id,user_id,username,account_type", { headers: { authorization: `Bearer ${long.access_token}` } }).catch(() => null);
+  if (!m) throw new ConvexError(IG_DOWN);
   const who = (await json(m)) as { id?: string | number; user_id?: string | number; username?: string; account_type?: string } | null;
   const accountId = who?.user_id ?? t.user_id;
   if (!m.ok || !accountId) throw new ConvexError("Instagram signed in, but WP couldn't read the account. It has to be a Business or Creator account.");
@@ -215,7 +223,7 @@ export const connected = internalMutation({
     const r = await ctx.db.get(a.id), now = Date.now();
     if (!r || r.keysAt !== a.keysAt) throw new ConvexError("The app's keys changed while you signed in. Sign in again.");
     await ctx.db.patch(r._id, { ...GONE, accountId: a.accountId, scopedId: a.scopedId, accountName: a.name, accountKind: a.kind, connectedAt: now, connectedBy: a.by, refreshedAt: now, accessToken: a.accessToken, accessExpiresAt: a.accessExpiresAt, refreshToken: a.refreshToken });
-    await audit(ctx, { kind: "settings", text: `connected ${PLATFORM_NAMES[r.platform]} (${a.name})`, where: "Settings › Integrations", link: "/settings/social" });
+    await audit(ctx, { kind: "settings", text: `connected ${PLATFORM_NAMES[r.platform]}`, where: "Settings › Integrations", link: "/settings/social" });
   },
 });
 
@@ -313,7 +321,7 @@ export const metaCut = internalMutation({
   handler: async (ctx, a) => {
     const r = await ctx.db.get(a.id);
     // About the account connected now, and said after it was: an old notice sent again does nothing.
-    if (!r?.accessToken || (r.accountId !== a.user && r.scopedId !== a.user) || a.issuedAt * 1000 < (r.connectedAt ?? 0) - 60_000) return false;
+    if (!r?.accessToken || (r.accountId !== a.user && r.scopedId !== a.user) || a.issuedAt * 1000 < (r.connectedAt ?? 0) - 5_000) return false;
     await ctx.db.patch(r._id, GONE);
     await audit(ctx, { kind: "settings", text: "Instagram was disconnected: WP was removed in Instagram", where: "Settings › Integrations", link: "/settings/social", by: { name: "Instagram", role: "System" } });
     return true;

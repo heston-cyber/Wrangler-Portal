@@ -2169,12 +2169,14 @@ export default defineSchema({
     // have gone up all the same, so look before trying again.
     sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
     sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
-    remindAt: v.optional(v.number()), remindFor: v.optional(v.id("users")), // "Remind me in 1 hour"
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
     postedAt: v.optional(v.number()),
     from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
     rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
     createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]).index("by_remind", ["remindAt"]),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
   postBodies: defineTable({
     businessId: v.optional(v.id("businesses")),
     postId: v.id("posts"),
@@ -2207,7 +2209,7 @@ export default defineSchema({
     files: v.optional(v.array(v.object({ mediaId: v.string(), storageId: v.id("_storage") }))), // copies made for the platform to fetch
     children: v.optional(v.array(v.string())), container: v.optional(v.string()), askedAt: v.optional(v.number()), // Instagram: askedAt: told to publish
     session: v.optional(v.string()), total: v.optional(v.number()), offset: v.optional(v.number()), videoId: v.optional(v.string()), // YouTube: the upload's address (sealed) and how far it got
-    checks: v.optional(v.number()), redone: v.optional(v.number()),
+    checks: v.optional(v.number()), redone: v.optional(v.number()), cuts: v.optional(v.number()), // cuts: runs in a row that never said how they ended
   }).index("by_business", ["businessId"]).index("by_post", ["postId"]).index("by_next", ["nextAt"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),

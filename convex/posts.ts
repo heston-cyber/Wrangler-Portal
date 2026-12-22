@@ -188,11 +188,14 @@ async function settle(ctx: MutationCtx, me: Me, p: Post, patch: Partial<Post>, o
   // Off the schedule, or set for a later time: what happened at the old time is over. Picked up at `sendAt` (publish.ts);
   // once it has been, only a new time still to come sets it again.
   const on = next.status === "scheduled", moved = on && p.at !== next.at && !!next.at && next.at > now;
-  if (!on || moved) Object.assign(next, { sends: undefined, remindAt: undefined, remindFor: undefined });
+  if (!on || moved) next.sends = undefined;
   next.sendAt = on ? (next.at && next.at > now ? next.at : p.sendAt) : undefined;
+  // Its time has been and gone, and a place it goes to has heard nothing (added since, or its mark was taken off): that
+  // one waits for a person, who can post it or let WP. It never goes public because of a switch.
+  if (on && !next.sendAt) for (const x of next.places) if (!next.results?.some((r) => r.platform === x.platform) && !next.sends?.some((s) => s.platform === x.platform)) next.sends = [...(next.sends ?? []), { platform: x.platform, state: "reminder", text: "Its time had already passed.", at: now }];
   const checks = checklistOf(next, w, true); // "Approved" is counted when it's read (rowsOf): the owner can turn it off
   await ctx.db.patch(p._id, {
-    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at, sends: next.sends, sendAt: next.sendAt, remindAt: next.remindAt, remindFor: next.remindFor,
+    ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at, sends: next.sends, sendAt: next.sendAt,
     checks: { done: checks.filter((c) => c.done).length, of: checks.length }, problem: problems[0]?.text, hasNotes: w.notes ? true : undefined, updatedAt: now,
   });
   const log = withLines(b?.log ?? [], who(me), lines, now);
@@ -333,7 +336,10 @@ export const markPosted = mutation({
   args: { postId: v.string(), places: v.array(v.object({ platform, url: v.optional(v.string()) })) },
   handler: async (ctx, a): Promise<{ status: Status }> => {
     const me = await requireAll(ctx, "marketing");
-    const p = await editable(ctx, a.postId);
+    const p = await mustHave(ctx, a.postId);
+    if (p.status === "posted") throw new ConvexError(LOCKED);
+    // One place still going up doesn't stop someone from saying another is done.
+    if (p.sends?.some((s) => s.state === "sending" && a.places.some((x) => x.platform === s.platform))) throw new ConvexError(SENDING);
     if (!a.places.length) throw new ConvexError("Pick where it was posted.");
     const off = await approvalOff(ctx), now = Date.now();
     if (!["approved", "scheduled"].includes(p.status)) {
@@ -353,12 +359,13 @@ export const markPosted = mutation({
     const all = p.places.every((x) => results.some((r) => r.platform === x.platform));
     const names = a.places.map((x) => PLATFORM_NAMES[x.platform]).join(" and ");
     const sends = p.sends?.filter((s) => !results.some((r) => r.platform === s.platform));
-    await settle(ctx, me, p, { results, sends: sends?.length ? sends : undefined, ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me), approvedByOwner: !me.team }) } : {}) }, { log: `said it's on ${names}` });
+    await settle(ctx, me, p, { results, sends: sends?.length ? sends : undefined, maybeUp: p.maybeUp?.filter((x) => !results.some((r) => r.platform === x)), ...(all ? { status: "posted" as const, postedAt: now, ...(p.approvedAt ? {} : { approvedAt: now, approvedBy: who(me), approvedByOwner: !me.team }) } : {}) }, { log: `said it's on ${names}` });
     return { status: all ? "posted" : p.status };
   },
 });
 
-/** Marked by mistake: the marks come off and it's Approved again. */
+/** Marked by mistake: the marks people made come off. What WP posted itself is up, so that stays, and the rest waits for a
+ *  person again; with nothing left it's Approved again. */
 export const unmarkPosted = mutation({
   args: { postId: v.string() },
   handler: async (ctx, { postId }) => {
@@ -366,8 +373,9 @@ export const unmarkPosted = mutation({
     const p = await mustHave(ctx, postId);
     if (!p.results?.length) return null;
     notNow(p);
-    if (p.results.some((r) => r.auto)) throw new ConvexError("WP posted it itself, so it is up. Duplicate it to post it again.");
-    await settle(ctx, me, p, { results: undefined, postedAt: undefined, ...(p.status === "posted" ? { status: "approved" as const } : {}) }, { log: "said it isn't posted after all" });
+    const auto = p.results.filter((r) => r.auto);
+    if (auto.length === p.results.length) throw new ConvexError("WP posted it itself, so it is up. Duplicate it to post it again.");
+    await settle(ctx, me, p, { results: auto.length ? auto : undefined, postedAt: undefined, ...(p.status === "posted" ? { status: auto.length ? "scheduled" as const : "approved" as const } : {}) }, { log: "said it isn't posted after all" });
     return null;
   },
 });
@@ -429,7 +437,7 @@ export const setApproval = mutation({
     let waiting = 0;
     if (!skip) for (const s of ["approved", "scheduled"] as const) for (const p of await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", s)).collect()) {
       if (p.approvedByOwner || sendingNow(p)) continue; // one going up this moment is past stopping
-      await ctx.db.patch(p._id, { status: "review", sentStamp: p.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined, sendAt: undefined, sends: undefined, remindAt: undefined, remindFor: undefined, updatedAt: Date.now() });
+      await ctx.db.patch(p._id, { status: "review", sentStamp: p.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined, sendAt: undefined, sends: undefined, updatedAt: Date.now() });
       waiting++;
     }
     return { waiting };

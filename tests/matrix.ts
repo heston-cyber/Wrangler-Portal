@@ -233,7 +233,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "posts.range": { from: "2026-12-01", to: "2026-12-31" }, "posts.schedule": { postId: ids.postId, day: "2099-01-05", time: "09:00" }, "posts.dropboxThumbs": { projectId: ids.projectId, paths: [] }, "posts.fileUrl": { postId: ids.postId, mediaId: "m1" },
     // Marketing: connected accounts and posting (MK4, Dec 22)
     "social.accounts": {}, "social.saveKeys": { platform: "instagram", appId: "123456789012345", secret: "0123456789abcdef0123456789abcdef" }, "social.authUrl": { platform: "youtube" }, "social.finish": { platform: "youtube", code: "c", state: "s" }, "social.disconnect": { platform: "youtube", keys: true },
-    "publish.tryAgain": { postId: ids.postId, platform: "instagram" }, "publish.remindLater": { postId: ids.postId }, "publish.saveLink": { postId: ids.postId, mediaId: "m1" },
+    "publish.tryAgain": { postId: ids.postId, platform: "instagram" }, "publish.notThere": { postId: ids.postId, platform: "instagram" }, "publish.remindLater": { postId: ids.postId }, "publish.saveLink": { postId: ids.postId, mediaId: "m1" },
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
     "meetings.forEvent": { eventId: ids.calendarEventId }, "meetings.startFrom": { eventId: ids.calendarEventId }, "meetings.addEvent": { meetingId: ids.meetingId, calendar: { invite: false } },

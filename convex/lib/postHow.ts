@@ -3,10 +3,10 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { businessInScope } from "./business";
 import { PLATFORM_NAMES, isFormat, type Place, type Platform } from "./posts";
-import { cantPost, connects } from "./social";
+import { cantPost, connects, maybeText } from "./social";
 
 /** Which places WP would post to itself, and why not the others. For the post's page, and at its time. */
-export async function howItGoes(ctx: QueryCtx | MutationCtx, p: Pick<Doc<"posts">, "places" | "media">): Promise<{ platform: Platform; why: string | null }[]> {
+export async function howItGoes(ctx: QueryCtx | MutationCtx, p: Pick<Doc<"posts">, "places" | "media" | "maybeUp">): Promise<{ platform: Platform; why: string | null; maybe?: boolean }[]> {
   const biz = businessInScope(ctx), out = [];
   for (const x of p.places.filter(isFormat)) {
     let why = cantPost(x as Place, p.media);
@@ -16,7 +16,9 @@ export async function howItGoes(ctx: QueryCtx | MutationCtx, p: Pick<Doc<"posts"
       if (!r?.accessToken) why = `${PLATFORM_NAMES[on]} isn't connected.`;
       else if (r.trouble) why = `The ${PLATFORM_NAMES[on]} sign-in stopped working.`;
     }
-    out.push({ platform: x.platform, why });
+    // It could go, but the last try may have put it up already: a person looks first.
+    const maybe = !why && connects(x.platform) && !!p.maybeUp?.includes(x.platform);
+    out.push({ platform: x.platform, why: maybe ? maybeText(x.platform) : why, ...(maybe ? { maybe } : {}) });
   }
   return out;
 }

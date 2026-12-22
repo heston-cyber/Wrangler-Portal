@@ -23,7 +23,7 @@ import { reviewForInstagram, reviewForYouTube } from "./lib/postMedia";
 import { captionFor, youtubeTitle } from "./lib/posts";
 import { open, seal } from "./lib/secretBox";
 import { SITE } from "./lib/site";
-import { PlatformError, igRefusal, igStatusRefusal, ytRefusal, ytVerdict } from "./lib/social";
+import { PlatformError, igRefusal, igStatusRefusal, ytRefusal, ytVerdict, youtubeLink } from "./lib/social";
 import { json, refused, useAccount } from "./lib/socialUse";
 
 type Job = NonNullable<FunctionReturnType<typeof internal.publish.claim>>;
@@ -31,7 +31,7 @@ type Media = Job["media"][number];
 type Patch = { step?: string; files?: Array<{ mediaId: string; storageId: Id<"_storage"> }>; children?: string[]; container?: string; askedAt?: number; session?: string; total?: number; offset?: number; videoId?: string; checks?: number };
 type End =
   | { is: "next"; patch: Patch; wait: number; keep?: boolean } // keep: nothing moved, so the tries so far still count
-  | { is: "done"; url?: string; notes: string[] }
+  | { is: "done"; url?: string; notes: string[]; look?: string } // look: up, but not as asked: said in the bell
   | { is: "failed"; text: string; unsure?: boolean };
 type Run = { ctx: ActionCtx; job: Job; token: string; account: string; note: (p: Patch) => Promise<void> };
 
@@ -55,7 +55,7 @@ export const step = internalAction({
     try {
       let { token, accountId } = await useAccount(ctx as ActionCtx, s.platform);
       // The post was started for one account; if another has been connected since, that's a person's call.
-      if (accountId !== s.accountId) return await record({ is: "failed", text: "Another account was connected while it was going out.", ...(s.askedAt || s.videoId ? { unsure: true } : {}) });
+      if (accountId !== s.accountId) return await record({ is: "failed", text: "Another account was connected while it was going out.", ...(s.askedAt || s.videoId || (s.total && s.offset === s.total) ? { unsure: true } : {}) });
       const go = async () => await (s.platform === "instagram" ? instagram : youtube)({ ctx: ctx as ActionCtx, job, token, account: accountId, note: async (patch) => { if (!(await ctx.runMutation(internal.publish.note, { sendId, run, patch }))) throw new Lost(); } });
       let end: End;
       try { end = await go(); } catch (e) {
@@ -71,7 +71,7 @@ export const step = internalAction({
         const r = e instanceof PlatformError ? e.refusal : null, checks = (s.checks ?? 0) + 1;
         if (r?.kind === "signin") await refused(ctx as ActionCtx, s.platform, s.accountId, r.text);
         else if (checks < 30) return await record({ is: "next", patch: { checks }, wait: MIN });
-        return await record({ is: "done", url: linkTo(s.format, s.videoId), notes: ["couldn't check it, or add its cover and playlist. Look at it in YouTube Studio"] });
+        return await record({ is: "done", url: youtubeLink(s.format, s.videoId), notes: ["couldn't check it, or add its cover and playlist. Look at it in YouTube Studio"] });
       }
       if (!(e instanceof PlatformError)) { // a lost connection, or our own trouble: either way it's tried again
         console.error("publish step", s.platform, s.step, (e as Error)?.name ?? "Error");
@@ -151,7 +151,7 @@ async function openTo(r: Run, m: Media): Promise<string> {
 // ---------- Instagram ----------
 
 async function instagram(r: Run): Promise<End> {
-  const { job, token, account } = r, s = job.send;
+  const { job, token } = r, s = job.send, account = encodeURIComponent(r.account);
   const ask = async (path: string, q: Record<string, string>, method: "GET" | "POST" = "GET") => {
     const x = await fetch(`https://graph.instagram.com/${path}${method === "GET" ? `?${new URLSearchParams(q)}` : ""}`, { method, headers: { authorization: `Bearer ${token}` }, ...(method === "POST" ? { body: new URLSearchParams(q) } : {}) });
     const b = await json(x);
@@ -184,7 +184,7 @@ async function instagram(r: Run): Promise<End> {
     return { is: "next", patch: { step: "wait", children, checks: 0 }, wait: job.media.some((m) => m.kind === "video") ? 30 * SEC : 5 * SEC };
   }
 
-  const stateOf = async (id: string) => { const b = await ask(id, { fields: "status_code,status" }); return { code: String(b.status_code ?? ""), status: String(b.status ?? "") }; };
+  const stateOf = async (id: string) => { const b = await ask(encodeURIComponent(id), { fields: "status_code,status" }); return { code: String(b.status_code ?? ""), status: String(b.status ?? "") }; };
   const bad = (x: { code: string; status: string }) => {
     if (x.code === "ERROR") throw new PlatformError(igStatusRefusal(x.status));
     if (x.code === "EXPIRED") throw fail("later", "Instagram let the post go stale.", true);
@@ -211,7 +211,7 @@ async function instagram(r: Run): Promise<End> {
   await r.note({ askedAt: Date.now() });
   s.askedAt = Date.now();
   const media = idOf(await ask(`${account}/media_publish`, { creation_id: s.container! }, "POST"));
-  const link = await ask(media, { fields: "permalink" }).catch(() => ({} as Record<string, unknown>));
+  const link = await ask(encodeURIComponent(media), { fields: "permalink" }).catch(() => ({} as Record<string, unknown>));
   return { is: "done", ...(typeof link.permalink === "string" ? { url: link.permalink } : {}), notes: [] };
 }
 /** The link to a post that went up without telling us its number: the only one on the account since this began. */
@@ -232,7 +232,6 @@ async function source(r: Run): Promise<{ url: string; headers: Record<string, st
   if (!from) throw fail("no", `${m.name} isn't ready in Review. Take it off, or add it again.`);
   return "dropbox" in from ? { url: await dropboxLink(r, from.dropbox), headers: {} } : { url: from.url, headers: own() };
 }
-const linkTo = (format: string, id: string) => (format === "short" ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`);
 const sizeOf = (x: Response) => Number(/\/(\d+)$/.exec(x.headers.get("content-range") ?? "")?.[1] ?? 0);
 
 async function youtube(r: Run): Promise<End> {
@@ -249,7 +248,7 @@ async function youtube(r: Run): Promise<End> {
     const u = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", { method: "POST", headers: { ...auth, "content-type": "application/json; charset=UTF-8", "X-Upload-Content-Length": String(total), "X-Upload-Content-Type": type }, body: JSON.stringify(body) });
     const to = u.headers.get("location");
     if (!u.ok || !to) throw new PlatformError(ytRefusal(u.status, await json(u)));
-    if (new URL(to).hostname !== "www.googleapis.com" && !new URL(to).hostname.endsWith(".googleapis.com")) throw fail("later", "YouTube isn't answering properly right now.");
+    if (new URL(to).protocol !== "https:" || !new URL(to).hostname.endsWith(".googleapis.com")) throw fail("later", "YouTube isn't answering properly right now.");
     return { is: "next", patch: { step: "upload", session: await seal(to, sessionOf(s._id), "social"), total, offset: 0 }, wait: 0 };
   }
 
@@ -297,7 +296,7 @@ async function youtube(r: Run): Promise<End> {
   if (st?.uploadStatus !== "processed" && checks < 30) return { is: "next", patch: { checks }, wait: checks < 5 ? 20 * SEC : MIN };
   const notes = [...(await cover(r, id, auth)), ...(await playlist(id, w.youtube?.playlist, auth))];
   if (st?.privacyStatus && st.privacyStatus !== (w.youtube?.visibility ?? "public")) notes.push(`noticed YouTube made it ${st.privacyStatus}. Change that in YouTube Studio`);
-  return { is: "done", url: linkTo(s.format, id), notes };
+  return { is: "done", url: youtubeLink(s.format, id), notes, ...(st?.privacyStatus && st.privacyStatus !== (w.youtube?.visibility ?? "public") ? { look: `YouTube made it ${st.privacyStatus}` } : {}) };
 }
 
 /** The cover and the playlist come after the video is up, so trouble with one is said, and never undoes the post. */

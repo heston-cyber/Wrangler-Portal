@@ -13,6 +13,7 @@ import { open, seal } from "../convex/lib/secretBox";
 import { cantPost, igRefusal, igStatusRefusal, keysProblem, ytRefusal, ytVerdict } from "../convex/lib/social";
 import { readSigned } from "../convex/social";
 import { reviewForInstagram } from "../convex/lib/postMedia";
+import { OMIT_TABLES } from "../convex/yourData";
 
 const api = anyApi, internal = anyApi;
 type W = Awaited<ReturnType<typeof world>>;
@@ -45,7 +46,7 @@ function platforms(o: { size?: number; trip?: (url: string, init: RequestInit, n
   vi.stubGlobal("fetch", vi.fn(async (u: string | URL, init: RequestInit = {}) => {
     const url = String(u), h = new Headers(init.headers), method = init.method ?? "GET";
     const body = init.body instanceof Uint8Array ? `[${init.body.length} bytes]` : String(init.body ?? "");
-    said.push({ at: Date.now(), method, url, body: decodeURIComponent(body.replace(/\+/g, " ")), auth: h.get("authorization"), range: h.get("content-range") ?? h.get("range") });
+    said.push({ at: Date.now(), method, url, body: url.includes("api.resend.com") ? body : decodeURIComponent(body.replace(/\+/g, " ")), auth: h.get("authorization"), range: h.get("content-range") ?? h.get("range") });
     const key = `${method} ${url.split("?")[0]}`; count.set(key, (count.get(key) ?? 0) + 1);
     const t = o.trip?.(url, init, count.get(key)!);
     if (t instanceof Error) throw t;
@@ -135,7 +136,7 @@ const start = async () => { const w = await world(); test$ = w.t; return w; };
 
 describe("Marketing: posting on time (MK4)", () => {
   test("T4.1 goes out on time to Instagram and YouTube with links; TikTok comes as a reminder", async () => {
-    const w = await start(), f = platforms();
+    const w = await start(), f = platforms({ processed: () => ({ uploadStatus: "processed", privacyStatus: "unlisted" }) });
     await connect(w);
     const id = await post(w, [["instagram", "reel"], ["youtube", "short"], ["tiktok", "video"]], { words: { youtube: { kids: false, title: "Northline", visibility: "unlisted", playlist: "client WORK" } } });
     expect((await get(w, id)).how).toEqual([{ platform: "instagram", why: null }, { platform: "youtube", why: null }, { platform: "tiktok", why: "TikTok doesn't let apps post for you." }]);
@@ -162,7 +163,14 @@ describe("Marketing: posting on time (MK4)", () => {
     // The person posts it on TikTok: everywhere is done.
     await w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "tiktok", url: "https://www.tiktok.com/@h/video/1" }] });
     expect(await get(w, id)).toMatchObject({ status: "posted", sends: [] });
+    // Marked by mistake: only that mark comes off, and TikTok waits again. What WP posted is up.
+    await w.heston.mutation(api.posts.unmarkPosted, { postId: id });
+    expect(await get(w, id)).toMatchObject({ status: "scheduled", sends: [{ platform: "tiktok", state: "reminder" }] });
     await expect(w.heston.mutation(api.posts.unmarkPosted, { postId: id })).rejects.toThrow(/posted it itself/);
+    // The owner's email about it, once, with a way to it.
+    const mail = f.to("api.resend.com").filter((s) => /TikTok/.test(s.body));
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.body).toContain(`/marketing/planner/${id}`);
     // Nobody's sign-in is anywhere a page can read it.
     expect(JSON.stringify([await w.heston.query(api.social.accounts, {}), await get(w, id)])).not.toMatch(/v1\.|yt-|ig-|GOCSPX|0123456789abcdef/);
   });
@@ -331,13 +339,110 @@ describe("Marketing: posting on time (MK4)", () => {
 
   test("when nobody can say whether it went up, it's Failed with 'look first', never tried again by itself", async () => {
     const w = await start();
-    let told = false;
-    const f = platforms({ trip: (u, i) => { if (u.endsWith("/media_publish")) { told = true; return new TypeError("fetch failed"); } return told && u.includes("graph.instagram.com") && (i.method ?? "GET") === "GET" ? new Response("{}", { status: 500 }) : undefined; } });
+    let told = false, dead = true;
+    const f = platforms({ trip: (u, i) => { if (dead && u.endsWith("/media_publish")) { told = true; return new TypeError("fetch failed"); } return told && u.includes("graph.instagram.com") && (i.method ?? "GET") === "GET" ? new Response("{}", { status: 500 }) : undefined; } });
     await connect(w);
     const id = await post(w, [["instagram", "reel"]]);
     await pass(w, 100);
     expect((await get(w, id)).sends).toMatchObject([{ state: "failed", unsure: true }]);
     expect(f.to("/media_publish")).toHaveLength(1);
+    // A later time doesn't make WP forget: it's a person's until someone has looked (review of Dec 22, finding 1).
+    expect(await w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram" })).toMatchObject({ sending: false, why: expect.stringMatching(/may already be on Instagram/) });
+    told = false; dead = false;
+    await w.heston.mutation(api.posts.update, { postId: id, time: "13:00" });
+    expect(await get(w, id)).toMatchObject({ sends: [], how: [{ platform: "instagram", maybe: true, why: expect.stringMatching(/may already be/) }] });
+    await pass(w, 160);
+    expect((await get(w, id)).sends).toMatchObject([{ state: "reminder", unsure: true }]);
+    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "drafting" });
+    expect((await get(w, id)).how).toMatchObject([{ maybe: true }]);
+    expect(f.to("/media_publish")).toHaveLength(1);
+    // Looked, and it isn't there: now it goes, once.
+    await w.heston.mutation(api.publish.notThere, { postId: id, platform: "instagram" });
+    await w.heston.mutation(api.posts.update, { postId: id, day: "2027-01-06", time: "09:00" });
+    const stamp = (await get(w, id)).stamp;
+    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "approved", seen: stamp });
+    await w.heston.mutation(api.posts.setStatus, { postId: id, status: "scheduled", seen: stamp });
+    await vi.advanceTimersByTimeAsync(Date.parse("2027-01-06T14:58:00Z") - Date.now());
+    await pass(w, 6);
+    expect((await get(w, id)).status).toBe("posted");
+    expect(f.to("/media_publish")).toHaveLength(2);
+  });
+
+  test("a run that keeps being cut off ends as Failed, and holds the post for half an hour at most", async () => {
+    const w = await start();
+    platforms();
+    await connect(w);
+    const id = await post(w, [["instagram", "reel"], ["youtube", "video"]]);
+    await vi.advanceTimersByTimeAsync(31 * MIN);
+    await w.t.mutation(internal.publish.begin, { postId: id, asBusiness: w.A });
+    const rows = await w.t.run(async (ctx) => await ctx.db.query("postSends").collect());
+    // YouTube had every byte when it was cut off, so nobody can say; Instagram hadn't been told anything.
+    await w.t.run(async (ctx) => { const y = rows.find((r) => r.platform === "youtube")!; await ctx.db.patch(y._id, { step: "upload", total: 1000, offset: 1000 }); });
+    for (let i = 0; i < 3; i++) { for (const r of rows) expect(await w.t.mutation(internal.publish.claim, { sendId: r._id, asBusiness: w.A })).not.toBeNull(); vi.setSystemTime(Date.now() + 11 * MIN); }
+    for (const r of rows) expect(await w.t.mutation(internal.publish.claim, { sendId: r._id, asBusiness: w.A })).toBeNull();
+    const sends = [...(await get(w, id)).sends].sort((a: any, b: any) => (a.platform < b.platform ? -1 : 1));
+    expect(sends).toMatchObject([{ platform: "instagram", state: "failed" }, { platform: "youtube", state: "failed", unsure: true }]);
+    expect(sends[0].unsure).toBeUndefined();
+    await w.heston.mutation(api.posts.remove, { postId: id }); // nothing holds it
+  });
+
+  test("a place added after its time waits for a person; one still going up doesn't stop another being marked", async () => {
+    const w = await start(), f = platforms({ trip: (u) => (u.endsWith("/IG1/media") ? new Response("{}", { status: 500 }) : undefined) });
+    await connect(w);
+    const id = await post(w, [["tiktok", "video"]]);
+    await pass(w, 32);
+    await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "youtube", format: "video" } });
+    expect((await get(w, id)).sends).toMatchObject([{ platform: "tiktok", state: "reminder" }, { platform: "youtube", state: "reminder", text: "Its time had already passed." }]);
+    await pass(w, 5);
+    expect(f.to("uploadType=resumable")).toEqual([]); // a switch never makes it public
+    await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "instagram", format: "reel" } });
+    expect(await w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram" })).toEqual({ sending: true, why: null });
+    await expect(w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "instagram" }] })).rejects.toThrow();
+    await w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "tiktok" }] });
+    expect((await get(w, id)).sends).toMatchObject([{ platform: "youtube" }, { platform: "instagram", state: "sending" }]);
+  });
+
+  test("approval turned back on while it was going out: the owner approves before it's tried again", async () => {
+    const w = await start();
+    let down = true;
+    platforms({ trip: (u) => (down && u.endsWith("/IG1/media") ? new Response(JSON.stringify({ error: { code: 100, error_subcode: 2207026, message: "x" } }), { status: 400 }) : undefined) });
+    await connect(w);
+    const id = await post(w, [["instagram", "reel"]]);
+    await w.t.run(async (ctx) => { await ctx.db.patch(id, { approvedByOwner: false }); }); // a teammate did, while approval was off
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { marketing: { skipApproval: true } }); });
+    await pass(w, 32);
+    expect((await get(w, id)).sends).toMatchObject([{ state: "failed" }]);
+    await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { marketing: undefined }); });
+    down = false;
+    await expect(w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram" })).rejects.toThrow(/owner has to approve/);
+  });
+
+  test("YouTube keeping a public video private is said in the bell; a Dropbox file downloads from the reminder", async () => {
+    const w = await start();
+    platforms({ processed: () => ({ uploadStatus: "processed", privacyStatus: "private" }), trip: (u) => (u.includes("get_temporary_link") ? new Response(JSON.stringify({ link: "https://dl.dropboxusercontent.com/x/teaser.mp4", metadata: {} })) : u.includes("oauth2/token") ? new Response(JSON.stringify({ access_token: "dbx", expires_in: 14_400 })) : u.includes("dl.dropboxusercontent.com") ? new Response(null, { status: 206, headers: { "content-disposition": "attachment" } }) : undefined) });
+    await connect(w);
+    const id = await post(w, [["youtube", "video"]]);
+    await pass(w, 34);
+    expect((await get(w, id)).status).toBe("posted");
+    expect(await bells(w)).toEqual(["Look at Northline teaser: YouTube made it private"]);
+    const t = await w.heston.mutation(api.posts.create, { title: "From Dropbox" }) as Id<"posts">;
+    await w.t.run(async (ctx) => {
+      await ctx.db.insert("dropbox", { businessId: w.A, refreshToken: "r", accountId: "d", email: "d@w.example", connectedAt: 1 } as never);
+      await ctx.db.patch(w.p, { dropboxFolder: "/Apps/Wrangler/Harbor" });
+      await ctx.db.patch(t, { media: [{ id: "d1", source: "dropbox", kind: "video", name: "teaser.mp4", path: "/teaser.mp4", projectId: w.p }] });
+    });
+    process.env.DROPBOX_APP_KEY = "k"; process.env.DROPBOX_APP_SECRET = "s";
+    expect(await w.heston.action(api.publish.saveLink, { postId: t, mediaId: "d1" })).toMatchObject({ url: "https://dl.dropboxusercontent.com/x/teaser.mp4", name: "teaser.mp4" });
+  });
+
+  test("the export leaves out the app's secret and anything about a post on its way", async () => {
+    const w = await start();
+    platforms();
+    await connect(w);
+    const stripped = await w.t.query(internal.yourData.exportPage, { table: "socialAccounts", cursor: null, asBusiness: w.A });
+    expect(JSON.stringify(stripped)).toContain("harborfilms");
+    expect(JSON.stringify(stripped)).not.toMatch(/v1\./);
+    expect(OMIT_TABLES.has("postSends")).toBe(true);
   });
 
   test("a run that was cut off is taken up again; two runs at once do it once", async () => {

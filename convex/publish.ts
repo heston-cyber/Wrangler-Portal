@@ -12,7 +12,7 @@
 // asked whether a post is up before it's told to publish, and YouTube whether it has the whole file. When neither can
 // say, it's Failed with "look first", never tried again by itself.
 import { v, ConvexError } from "convex/values";
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
@@ -26,7 +26,7 @@ import { howItGoes } from "./lib/postHow";
 import { reviewForInstagram } from "./lib/postMedia";
 import { addLog, approvalOff, bodyOf, stillInReview, wordsOf } from "./lib/postRows";
 import { SITE } from "./lib/site";
-import { LATE_MS, RETRY_MS, connects, platformsText, type Connects } from "./lib/social";
+import { LATE_MS, RETRY_MS, connects, maybeText, platformsText, youtubeLink, type Connects } from "./lib/social";
 import { deliverOnce } from "./invoiceReminders";
 import { comesAsDownload } from "./library";
 
@@ -37,6 +37,9 @@ export const LEASE_MS = 11 * 60_000; // Convex ends an action after ten
 const HOUR = 3_600_000;
 const titleOf = (p: Post) => p.title || "Untitled post";
 
+const without = (xs: Post["maybeUp"], x: Connects) => { const left = xs?.filter((y) => y !== x); return left?.length ? left : undefined; };
+/** Approved by the owner, or by anyone while approval is off. */
+const approved = async (ctx: MutationCtx, p: Post) => (await approvalOff(ctx)) || (!!p.approvedAt && !!p.approvedByOwner);
 const setState = (p: Post, s: State): State[] => [...(p.sends ?? []).filter((x) => x.platform !== s.platform), s];
 
 /** Starts each of these places: on its way, or a reminder. */
@@ -46,7 +49,7 @@ async function start(ctx: MutationCtx, p: Post, which: Platform[], why?: string)
   const mine: State[] = [];
   for (const h of how.filter((x) => which.includes(x.platform))) {
     const no = h.platform === "tiktok" ? h.why : why ?? h.why;
-    if (no || !connects(h.platform)) { mine.push({ platform: h.platform, state: "reminder", text: no ?? "", at: now }); continue; }
+    if (no || !connects(h.platform)) { mine.push({ platform: h.platform, state: "reminder", text: no ?? "", at: now, ...(connects(h.platform) && p.maybeUp?.includes(h.platform) ? { unsure: true } : {}) }); continue; }
     const on: Connects = h.platform;
     const acct = (await ctx.db.query("socialAccounts").withIndex("by_business_platform", (q) => q.eq("businessId", p.businessId).eq("platform", on)).first())!;
     for (const old of await ctx.db.query("postSends").withIndex("by_post", (q) => q.eq("postId", p._id)).collect()) if (old.platform === on) await drop(ctx, old);
@@ -75,10 +78,9 @@ export const due = internalQuery({
   handler: async (ctx) => {
     const now = Date.now();
     const posts = await ctx.db.query("posts").withIndex("by_send", (q) => q.gt("sendAt", 0).lte("sendAt", now)).take(200);
-    const again = await ctx.db.query("posts").withIndex("by_remind", (q) => q.gt("remindAt", 0).lte("remindAt", now)).take(200);
     const sends = (await ctx.db.query("postSends").withIndex("by_next", (q) => q.lte("nextAt", now)).take(200)).filter((s) => !s.leaseUntil || s.leaseUntil <= now);
     const of = (x: { _id: string; businessId?: Id<"businesses"> }) => ({ id: x._id, biz: x.businessId ?? null });
-    return { posts: posts.map(of), again: again.map(of), sends: sends.map(of) };
+    return { posts: posts.map(of), sends: sends.map(of) };
   },
 });
 
@@ -88,9 +90,9 @@ export const begin = internalMutation({
     const p = await ctx.db.get(postId), now = Date.now();
     if (!p?.sendAt || p.sendAt > now) return; // moved, or another run has it
     if (p.status !== "scheduled") { await ctx.db.patch(p._id, { sendAt: undefined }); return; }
-    const left = p.places.filter((x) => !p.results?.some((r) => r.platform === x.platform)).map((x) => x.platform);
+    const left = p.places.filter((x) => !p.results?.some((r) => r.platform === x.platform) && !p.sends?.some((s) => s.platform === x.platform)).map((x) => x.platform);
     // Looked at again now: what was right when it was scheduled may not be any more.
-    const no = problemsOf(p, wordsOf(await bodyOf(ctx, p)))[0]?.text ?? (!p.approvedAt && !(await approvalOff(ctx)) ? "It isn't approved." : null) ?? (await stillInReview(ctx, p));
+    const no = problemsOf(p, wordsOf(await bodyOf(ctx, p)))[0]?.text ?? ((await approved(ctx, p)) ? null : "It isn't approved.") ?? (await stillInReview(ctx, p));
     await start(ctx, p, left, no ?? (now - p.sendAt > LATE_MS ? "Its time had already passed when WP got to it, so WP left it for you." : undefined));
   },
 });
@@ -100,11 +102,10 @@ export const runDue = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
     type Item = { id: string; biz: Id<"businesses"> | null };
-    const d: { posts: Item[]; again: Item[]; sends: Item[] } = await ctx.runQuery(internal.publish.due, {});
+    const d: { posts: Item[]; sends: Item[] } = await ctx.runQuery(internal.publish.due, {});
     let bad = "";
     const each = async (xs: Item[], f: (x: { id: string; biz: Id<"businesses"> }) => Promise<unknown>) => { for (const x of xs) { try { if (x.biz) await f({ id: x.id, biz: x.biz }); } catch (e) { bad ||= String((e as Error).message).slice(0, 200); } } };
     await each(d.posts, (x) => ctx.runMutation(internal.publish.begin, { postId: x.id as Id<"posts">, asBusiness: x.biz }));
-    await each(d.again, (x) => ctx.runMutation(internal.publish.again, { postId: x.id as Id<"posts">, asBusiness: x.biz }));
     await each(d.sends, (x) => ctx.scheduler.runAfter(0, internal.publishRun.step, { sendId: x.id as Id<"postSends">, asBusiness: x.biz }));
     if (bad) await ctx.runMutation(internal.siteWatch.jobFailed, { name: "publish.runDue", error: bad });
     return d.posts.length + d.sends.length;
@@ -112,6 +113,10 @@ export const runDue = internalAction({
 });
 
 // ---------- one run ----------
+
+/** What a row in hand means when nobody can say more: told to publish, or given the whole file, it may be up. */
+const mayBeUp = (s: Send) => !!s.askedAt || !!s.videoId || (!!s.total && s.offset === s.total);
+const MAX_CUTS = 3, MAX_AGE = 24 * HOUR; // then it's a person's: a run cut off again and again, or a day on the way
 
 /** Takes the row for one run and gives it all the run needs. Null: nothing to do, or another run has it. */
 export const claim = internalMutation({
@@ -126,8 +131,15 @@ export const claim = internalMutation({
       if (p) await ctx.db.patch(p._id, { sends: sends?.length ? sends : undefined }); // taken off the schedule meanwhile: nothing holds it
       return null;
     }
+    // A lease still on it means the last run never said how it ended.
+    const cuts = s.leaseUntil ? (s.cuts ?? 0) + 1 : s.cuts ?? 0;
+    if (cuts >= MAX_CUTS || now - s.startedAt > MAX_AGE) {
+      if (s.videoId) await finished(ctx, s, p, { url: youtubeLink(s.format, s.videoId), notes: ["couldn't check it, or add its cover and playlist. Look at it in YouTube Studio"] });
+      else await ended(ctx, s, p, { state: "failed", text: cuts >= MAX_CUTS ? "WP was cut off each time it tried." : "It was still on its way after a day.", unsure: mayBeUp(s) });
+      return null;
+    }
     const run = s.run + 1;
-    await ctx.db.patch(s._id, { run, leaseUntil: now + LEASE_MS });
+    await ctx.db.patch(s._id, { run, cuts, leaseUntil: now + LEASE_MS, nextAt: now + LEASE_MS });
     const media = [];
     for (const m of p.media) {
       const project = m.path && m.projectId ? await ctx.db.get(m.projectId) : null;
@@ -164,13 +176,32 @@ export const copied = internalMutation({
   },
 });
 
+/** It's up. */
+async function finished(ctx: MutationCtx, s: Send, p: Post, e: { url?: string; notes: string[]; look?: string }) {
+  const now = Date.now(), name = PLATFORM_NAMES[s.platform];
+  await drop(ctx, s);
+  const results = [...(p.results ?? []).filter((r) => r.platform !== s.platform), { platform: s.platform, at: now, by: "WP", auto: true, ...(e.url ? { url: e.url } : {}) }];
+  const all = p.places.every((x) => results.some((r) => r.platform === x.platform)), sends = (p.sends ?? []).filter((x) => x.platform !== s.platform);
+  await ctx.db.patch(p._id, { results, sends: sends.length && !all ? sends : undefined, maybeUp: without(p.maybeUp, s.platform), updatedAt: now, ...(all ? { status: "posted" as const, postedAt: now } : {}) });
+  await addLog(ctx, p._id, "WP", `posted it to ${name}`, ...e.notes);
+  if (e.look && p.businessId) await ctx.scheduler.runAfter(0, internal.bell.post, { kind: "posts", businessId: p.businessId, title: `Look at ${titleOf(p)}: ${e.look}`, key: `post-look:${p._id}:${s.platform}:${now}`, link: `/marketing/planner/${p._id}` });
+}
+/** It isn't, or nobody can say (unsure). Said once, to everyone with Marketing. */
+async function ended(ctx: MutationCtx, s: Send, p: Post, e: { state: "failed" | "reminder"; text: string; unsure: boolean }) {
+  const now = Date.now(), name = PLATFORM_NAMES[s.platform];
+  await drop(ctx, s);
+  await ctx.db.patch(p._id, { sends: setState(p, { platform: s.platform, state: e.state, text: e.text, at: now, ...(e.unsure ? { unsure: true } : {}) }), ...(e.unsure ? { maybeUp: [...(without(p.maybeUp, s.platform) ?? []), s.platform] } : {}), updatedAt: now });
+  await addLog(ctx, p._id, "WP", e.state === "reminder" ? `couldn't sign in to ${name}, so it sent a reminder instead` : `couldn't post it to ${name}`);
+  await ctx.scheduler.runAfter(0, internal.publish.tell, { postId: p._id, kind: e.state, platforms: [s.platform], at: now });
+}
+
 /** How a run ended. next: the step after it, and when. */
 export const record = internalMutation({
   args: {
     sendId: v.id("postSends"), run: v.number(),
     end: v.union(
       v.object({ is: v.literal("next"), patch, wait: v.number(), keep: v.optional(v.boolean()) }),
-      v.object({ is: v.literal("done"), url: v.optional(v.string()), notes: v.array(v.string()) }),
+      v.object({ is: v.literal("done"), url: v.optional(v.string()), notes: v.array(v.string()), look: v.optional(v.string()) }),
       v.object({ is: v.literal("later"), text: v.string(), restart: v.boolean() }),
       v.object({ is: v.literal("failed"), text: v.string(), unsure: v.optional(v.boolean()) }),
       v.object({ is: v.literal("signin"), text: v.string() }),
@@ -179,32 +210,22 @@ export const record = internalMutation({
   handler: async (ctx, a) => {
     const s = await held(ctx, a);
     if (!s) return;
-    const now = Date.now(), e = a.end, name = PLATFORM_NAMES[s.platform];
-    const go = async (more: Partial<Send>, wait: number) => { await ctx.db.patch(s._id, { ...more, leaseUntil: undefined, nextAt: now + wait }); await ctx.scheduler.runAfter(wait, internal.publishRun.step, { sendId: s._id }); };
+    const now = Date.now(), e = a.end;
+    const go = async (more: Partial<Send>, wait: number) => { await ctx.db.patch(s._id, { ...more, leaseUntil: undefined, cuts: undefined, nextAt: now + wait }); await ctx.scheduler.runAfter(wait, internal.publishRun.step, { sendId: s._id }); };
     if (e.is === "next") return await go({ ...e.patch, ...(e.keep ? {} : { tries: 0 }) }, e.wait);
     const again = e.is === "later" ? RETRY_MS[s.tries] : undefined;
-    if (e.is === "later" && again !== undefined && (!e.restart || (s.redone ?? 0) < 3)) {
+    // Starting over after it was told to publish, or had the whole file, could post it twice.
+    if (e.is === "later" && again !== undefined && !(e.restart && mayBeUp(s)) && (!e.restart || (s.redone ?? 0) < 3)) {
       const afresh = e.restart ? { step: s.platform === "instagram" ? "make" : "start", children: undefined, container: undefined, askedAt: undefined, session: undefined, total: undefined, offset: undefined, checks: undefined, redone: (s.redone ?? 0) + 1 } : {};
       return await go({ ...afresh, tries: s.tries + 1 }, again);
     }
     const p = await ctx.db.get(s.postId);
-    await drop(ctx, s);
-    if (!p) return;
-    if (e.is === "done") {
-      const results = [...(p.results ?? []).filter((r) => r.platform !== s.platform), { platform: s.platform, at: now, by: "WP", auto: true, ...(e.url ? { url: e.url } : {}) }];
-      const all = p.places.every((x) => results.some((r) => r.platform === x.platform)), sends = (p.sends ?? []).filter((x) => x.platform !== s.platform);
-      await ctx.db.patch(p._id, { results, sends: sends.length ? sends : undefined, updatedAt: now, ...(all ? { status: "posted" as const, postedAt: now, sends: undefined, remindAt: undefined, remindFor: undefined } : {}) });
-      await addLog(ctx, p._id, "WP", `posted it to ${name}`, ...e.notes);
-      return;
-    }
-    // Asked to publish, or given the whole file, and never told how it went: it may be up.
-    const unsure = e.is === "failed" ? !!e.unsure : !!s.askedAt || (!!s.total && s.offset === s.total);
-    const state: State = e.is === "signin"
-      ? { platform: s.platform, state: "reminder", text: e.text, at: now, ...(unsure ? { unsure } : {}) }
-      : { platform: s.platform, state: "failed", text: e.is === "later" ? `${e.text} WP tried ${s.tries + 1} times.` : e.text, at: now, ...(unsure ? { unsure } : {}) };
-    await ctx.db.patch(p._id, { sends: setState(p, state), updatedAt: now });
-    await addLog(ctx, p._id, "WP", state.state === "reminder" ? `couldn't sign in to ${name}, so it sent a reminder instead` : `couldn't post it to ${name}`);
-    await ctx.scheduler.runAfter(0, internal.publish.tell, { postId: p._id, kind: state.state === "reminder" ? "reminder" : "failed", platforms: [s.platform], at: now });
+    if (!p) return await drop(ctx, s);
+    if (e.is === "done") return await finished(ctx, s, p, e);
+    await ended(ctx, s, p, {
+      state: e.is === "signin" ? "reminder" : "failed", text: e.is === "later" ? `${e.text} WP tried ${s.tries + 1} times.` : e.text,
+      unsure: e.is === "failed" ? !!e.unsure : mayBeUp(s), // a plain refusal means it isn't up
+    });
   },
 });
 
@@ -238,18 +259,40 @@ const postOf = async (ctx: MutationCtx, postId: string): Promise<Post> => {
   return p;
 };
 
+async function isntThere(ctx: MutationCtx, p: Post, on: Connects, by: string): Promise<Post> {
+  const sends = p.sends?.map((s) => (s.platform === on ? { ...s, unsure: undefined } : s));
+  await ctx.db.patch(p._id, { maybeUp: without(p.maybeUp, on), sends });
+  await addLog(ctx, p._id, by, `looked, and it isn't on ${PLATFORM_NAMES[on]}`);
+  return (await ctx.db.get(p._id))!;
+}
+/** Someone looked: it isn't on that platform after all, so WP may post it there at its time. */
+export const notThere = mutation({
+  args: { postId: v.string(), platform: v.union(v.literal("instagram"), v.literal("youtube")) },
+  handler: async (ctx, a): Promise<null> => {
+    const me = await requireAll(ctx, "marketing"), p = await postOf(ctx, a.postId);
+    if (p.maybeUp?.includes(a.platform) && p.status !== "posted") await isntThere(ctx, p, a.platform, me.name || "Someone");
+    return null;
+  },
+});
+
 /** Try again: sends it to that platform now. For one that failed, or became a reminder and could go by itself again. */
 export const tryAgain = mutation({
-  args: { postId: v.string(), platform: v.union(v.literal("instagram"), v.literal("youtube")) },
+  args: { postId: v.string(), platform: v.union(v.literal("instagram"), v.literal("youtube")), notThere: v.optional(v.boolean()), seen: v.optional(v.number()) },
   handler: async (ctx, a): Promise<{ sending: boolean; why: string | null }> => {
-    await requireAll(ctx, "marketing");
-    const p = await postOf(ctx, a.postId), s = p.sends?.find((x) => x.platform === a.platform);
+    const me = await requireAll(ctx, "marketing");
+    let p = await postOf(ctx, a.postId);
+    const s = p.sends?.find((x) => x.platform === a.platform);
     if (s?.state === "sending") return { sending: true, why: null };
     if (!s || p.status !== "scheduled") throw new ConvexError("It isn't waiting to be posted there any more.");
-    if (!p.approvedAt && !(await approvalOff(ctx))) throw new ConvexError("Approve it first.");
+    if (!(await approved(ctx, p))) throw new ConvexError("The owner has to approve it first.");
+    if (a.seen !== undefined && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then try again.");
+    if (p.maybeUp?.includes(a.platform)) {
+      if (!a.notThere) return { sending: false, why: `${maybeText(a.platform)} Look there first.` };
+      p = await isntThere(ctx, p, a.platform, me.name || "Someone");
+    }
     const no = problemsOf(p, wordsOf(await bodyOf(ctx, p)))[0]?.text ?? (await stillInReview(ctx, p)) ?? (await howItGoes(ctx, p)).find((h) => h.platform === a.platform)?.why;
     if (no) return { sending: false, why: no };
-    await addLog(ctx, p._id, (await requireAll(ctx, "marketing")).name || "Someone", `tried ${PLATFORM_NAMES[a.platform]} again`);
+    await addLog(ctx, p._id, me.name || "Someone", `tried ${PLATFORM_NAMES[a.platform]} again`);
     await start(ctx, p, [a.platform]);
     return { sending: true, why: null };
   },
@@ -263,7 +306,7 @@ export const remindLater = mutation({
     const p = await postOf(ctx, postId);
     if (!p.sends?.some((s) => s.state !== "sending")) throw new ConvexError("There's nothing left to post yourself.");
     const at = Date.now() + HOUR;
-    await ctx.db.patch(p._id, { remindAt: at, remindFor: me.userId });
+    await ctx.scheduler.runAt(at, internal.publish.again, { postId: p._id, who: me.userId, was: p.at ?? 0, at });
     return { at };
   },
 });
@@ -287,21 +330,35 @@ export const saveLink = action({
   args: { postId: v.string(), mediaId: v.string() },
   handler: async (ctx, a): Promise<{ url: string; name: string; attachment: boolean }> => {
     const f: { name: string; from: "dropbox" } | { name: string; from: "here"; url: string | null } = await ctx.runQuery(internal.publish.saveFor, a);
-    const url: string | null = f.from === "dropbox" ? await ctx.runAction(api.posts.fileUrl, a) : f.url;
+    let url: string | null = f.from === "here" ? f.url : null;
+    if (f.from === "dropbox") {
+      const at: { path: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.posts.fileFor, a);
+      if (at.businessId) url = await ctx.runAction(internal.dropbox.temporaryLink, { path: at.path, asBusiness: at.businessId }).catch(() => null);
+      if (!url) throw new ConvexError("Dropbox couldn't open that file. It may have been moved or deleted.");
+    }
     if (!url) throw new ConvexError("That file can't be downloaded right now. Try again in a few minutes.");
     return { url, name: f.name, attachment: await comesAsDownload(url) };
   },
 });
+/** An hour later, if it still waits at the same time and still for a person. */
 export const again = internalMutation({
-  args: { postId: v.id("posts") },
-  handler: async (ctx, { postId }) => {
-    const p = await ctx.db.get(postId), now = Date.now();
-    if (!p?.remindAt || p.remindAt > now) return;
-    const who = p.remindFor, was = p.remindAt;
-    await ctx.db.patch(p._id, { remindAt: undefined, remindFor: undefined });
-    const left = p.sends?.filter((s) => s.state !== "sending") ?? [];
-    if (!who || !left.length || p.status !== "scheduled") return;
-    await ctx.runMutation(internal.bell.post, { kind: "posts", ...(p.businessId ? { businessId: p.businessId } : {}), title: `Time to post on ${platformsText(left.map((s) => s.platform))}: ${titleOf(p)}`, key: `post-again:${p._id}:${was}`, link: `/marketing/planner/${p._id}?post=now`, only: who });
+  args: { postId: v.id("posts"), who: v.id("users"), was: v.number(), at: v.number() },
+  handler: async (ctx, a) => {
+    const p = await ctx.db.get(a.postId), left = p?.sends?.filter((s) => s.state !== "sending") ?? [];
+    if (!p?.businessId || !left.length || p.status !== "scheduled" || (p.at ?? 0) !== a.was) return;
+    await ctx.runMutation(internal.bell.post, { kind: "posts", businessId: p.businessId, title: `Time to post on ${platformsText(left.map((s) => s.platform))}: ${titleOf(p)}`, key: `post-again:${p._id}:${a.who}:${a.at}`, link: `/marketing/planner/${p._id}?post=now`, only: a.who });
+  },
+});
+/** Once, only if Planner went live before this did: posts already on the schedule are given their time to go. Run it for
+ *  each business: `npx convex run publish:catchUp '{"asBusiness":"<id>"}'`. */
+export const catchUp = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
+    const biz = businessInScope(ctx), now = Date.now();
+    if (!biz) return 0;
+    let n = 0;
+    for (const p of await ctx.db.query("posts").withIndex("by_business_status", (q) => q.eq("businessId", biz).eq("status", "scheduled")).take(1000)) if (p.at && p.at > now && !p.sendAt) { await ctx.db.patch(p._id, { sendAt: p.at }); n++; }
+    return n;
   },
 });
 
