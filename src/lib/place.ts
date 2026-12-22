@@ -46,11 +46,15 @@ export const onMoving = (f: () => void) => { subs.add(f); return () => { subs.de
 export const isMoving = () => moving;
 export const isQuiet = (id: string | null) => !!id && id === quiet;
 
+/** An address on this site and nowhere else: `//elsewhere.example` (or `/\elsewhere.example`) in the address bar is a page
+ *  here, but as a link it's another site (security check, Dec 22, M1). */
+export const onThisSite = (path: string) => `/${path.replace(/^[/\\]+/, "")}`;
+
 /** Switches business, then loads the site again at `to`, so nothing of the last one stays on screen or in memory. */
 export async function moveTo(run: () => Promise<unknown>, to = "/") {
   moving = true; tell();
   try { await run(); } catch (e) { moving = false; tell(); throw e; }
-  window.location.assign(to);
+  window.location.assign(onThisSite(to));
   window.setTimeout(() => { moving = false; tell(); }, 6000); // they chose to stay on the page (an upload or a note still saving): say where it now is
 }
 /** Switches without loading again. Only for the vendor side, whose pages each name the business they show. */

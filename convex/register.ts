@@ -7,7 +7,7 @@ import { action, internalMutation, internalQuery, mutation, query } from "./lib/
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
-import { requireMe, requireAll } from "./lib/access";
+import { requireMe, requireAll, ownerStep } from "./lib/access";
 import type { Id } from "./_generated/dataModel";
 import { highestVersion, insertVideo, nextFileName, pad5, shortTitleError, shortTitleFrom, takeNumber, videoByNumber } from "./lib/register";
 import { pickProject, splitJob } from "./lib/dropboxPath";
@@ -228,6 +228,7 @@ export const makeSheetKey = action({
 export const replaceSheetKey = internalMutation({
   args: { hash: v.string(), prefix: v.string() },
   handler: async (ctx, a) => {
+    await ownerStep(ctx);
     for (const k of await ctx.db.query("sheetKeys").collect()) await ctx.db.delete(k._id);
     await ctx.db.insert("sheetKeys", { hash: a.hash, prefix: a.prefix, createdAt: Date.now() });
   },
