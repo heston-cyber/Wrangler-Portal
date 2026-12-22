@@ -23,6 +23,8 @@ export default defineConfig({
   ],
   base: "/",
   build: {
+    // The browsers the site has always been built for (Vite 5's default). Vite 7's own default drops Safari 14 and 15.
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
     sourcemap: token ? "hidden" : false,
     rollupOptions: {
       input: {
