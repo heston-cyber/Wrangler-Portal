@@ -65,7 +65,7 @@ async function show(ctx: Ctx, p: Packet, i: Item): Promise<Shown> {
   }
   if (i.kind === "article") {
     const id = ctx.db.normalizeId("mktArticles", ref), d = id ? await ctx.db.get(id) : null;
-    return d ? { ...out, title: d.title || "Untitled", sub: d.status === "published" ? "Article · published" : "Article · not published", to: `/marketing/journal/${d._id}`, onLink: out.onLink && d.status === "published" && !!d.publishedUrl } : gone();
+    return d ? { ...out, title: d.title || "Untitled", sub: d.status !== "published" ? "Article · not published" : d.publishedUrl ? "Article · published" : "Article · published, no website address yet", to: `/marketing/journal/${d._id}`, onLink: out.onLink && d.status === "published" && !!d.publishedUrl } : gone();
   }
   if (i.kind === "style") {
     const id = ctx.db.normalizeId("mktKits", ref), d = id ? await ctx.db.get(id) : null;
