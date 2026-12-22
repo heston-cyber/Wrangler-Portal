@@ -176,6 +176,7 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "library:overview": { kind: "query", args: {} },
   // Dec 22 (Production tools thread): the iPhone's Light Meter offers the shoots and the lenses. Their fields: METER_FIELDS.
   "production:shoots": { kind: "query", args: {} },
+  "places:list": { kind: "query", args: {} }, // the iPhone Sun Tracker (Dec 22)
   "gear:list": { kind: "query", args: {} },
   "documents:signedCopy": { kind: "query", args: { documentId: { type: "id:wsDocuments" } } },
   "clients:canSignUp": { kind: "query", args: { email: { type: "string" } } },
@@ -185,6 +186,12 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "appDevices:unregisterDevice": { kind: "mutation", args: { token: { type: "string" } } },
   // N2 item 7: "Update needed" / "Update ready" (appConfig.ts), asked signed out.
   "appConfig:versions": { kind: "query", args: {} },
+  // MT3 (Dec 22, iPhone thread a0098fa): the app's own switcher, behind a flag until MT3 is live.
+  "switcher:mine": { kind: "query", args: {} },
+  "switcher:go": { kind: "mutation", args: { to: { type: "string" } } },
+  "switcher:accept": { kind: "mutation", args: { invite: { type: "string" } } },
+  "switcher:decline": { kind: "mutation", args: { invite: { type: "string" } } },
+  "switcher:leave": { kind: "mutation", args: { from: { type: "string" } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };

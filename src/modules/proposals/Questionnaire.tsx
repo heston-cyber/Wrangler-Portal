@@ -19,6 +19,7 @@ import { linkProps, navigate } from "../../lib/router";
 import { errText, uploadToStorage } from "../docs/pages/common";
 import { MoneyInput, money, newId } from "../payments/common";
 import type { ProposalInfo } from "../docs/builder/Builder";
+import { DateInput } from "../../ui/pickers";
 
 const q2 = (n: number) => String(Math.round(n * 100) / 100);
 const timeWord = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -250,8 +251,8 @@ export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
     case "long": return wrap(<textarea className="input" rows={3} value={(v as string) ?? ""} onChange={(e) => set(e.target.value)} />);
     case "number": return wrap(<input className="input" type="number" min={0} inputMode="decimal" value={(v as number | string) ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} />, false);
     case "money": return wrap(<MoneyInput label={q.label} value={(v as number) ?? 0} onChange={(c) => set(c || "")} />, false);
-    case "date": return wrap(<input className="input" type="date" value={(v as string) ?? ""} onChange={(e) => set(e.target.value)} />, false);
-    case "daterange": { const d = (v as { start?: string; end?: string }) ?? {}; return wrap(<span className="qz-range"><input className="input" type="date" aria-label={`${q.label}: from`} value={d.start ?? ""} onChange={(e) => set({ ...d, start: e.target.value })} /><span>–</span><input className="input" type="date" aria-label={`${q.label}: to`} value={d.end ?? ""} min={d.start} onChange={(e) => set({ ...d, end: e.target.value })} /></span>, false); }
+    case "date": return wrap(<DateInput className="input" value={(v as string) ?? ""} onChange={(e) => set(e.target.value)} />, false);
+    case "daterange": { const d = (v as { start?: string; end?: string }) ?? {}; return wrap(<span className="qz-range"><DateInput className="input" aria-label={`${q.label}: from`} value={d.start ?? ""} onChange={(e) => set({ ...d, start: e.target.value })} /><span>–</span><DateInput className="input" aria-label={`${q.label}: to`} value={d.end ?? ""} min={d.start} onChange={(e) => set({ ...d, end: e.target.value })} /></span>, false); }
     case "select": {
       if (q.bind === "pricing.level") {
         const link0 = r?.links[0];
@@ -302,7 +303,7 @@ export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
       const list = (v as Array<{ name: string; date?: string }>) ?? [];
       return wrap(<div className="qz-list">
         {list.map((m, i) => <span key={i} className="qz-row"><input className="input" placeholder="e.g. First cut to the client" value={m.name} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-          <input className="input qz-date" type="date" aria-label="Date" value={m.date ?? ""} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))} />
+          <DateInput className="input qz-date" aria-label="Date" value={m.date ?? ""} onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))} />
           <button type="button" className="icon-btn" aria-label="Remove milestone" onClick={() => set(list.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button></span>)}
         <button type="button" className="btn ghost sm qz-add" onClick={() => set([...list, { name: "" }])}><Icon name="plus" size={14} />Add milestone</button>
       </div>);

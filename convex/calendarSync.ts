@@ -25,6 +25,8 @@
 // Businesses (review fix H1): everything here runs for one business. Pages run as the signed-in owner; background work
 // carries the business (asBusiness); internal functions called with neither refuse to run.
 import { prioOf, type Priority } from "./lib/tasks";
+import { arm } from "./lib/taskTime";
+import { saveDates } from "./lib/dateReminders";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -549,7 +551,7 @@ export const undoShoot = mutation({
 export const moveDate = mutation({
   args: { projectId: v.string(), label: v.string(), from: v.string(), to: v.string() },
   handler: async (ctx, a) => {
-    await requireAll(ctx, ["shoots", "production"]);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const id = ctx.db.normalizeId("projects", a.projectId);
     const p = id ? await ctx.db.get(id) : null;
     if (!p) throw new ConvexError("This project doesn't exist any more.");
@@ -557,9 +559,10 @@ export const moveDate = mutation({
     const dates = [...(p.keyDates ?? [])];
     const i = dates.findIndex((d) => d.label === a.label && d.date === a.from);
     if (i < 0) throw new ConvexError("That date changed meanwhile. Refresh and try again.");
-    dates[i] = { label: dates[i].label, date: a.to };
-    dates.sort((x, y) => x.date.localeCompare(y.date));
-    await ctx.db.patch(p._id, { keyDates: dates, updatedAt: Date.now() });
+    dates[i] = { ...dates[i], date: a.to };
+    const saved = saveDates(p, me.userId, dates); // its time and everyone's reminders go with it (C-091)
+    await ctx.db.patch(p._id, { ...saved, updatedAt: Date.now() });
+    await arm(ctx, saved.remindAt, p.remindAt);
     await ctx.scheduler.runAfter(0, internal.calendarSync.pushDates, {});
     return null;
   },

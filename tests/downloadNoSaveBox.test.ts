@@ -1,7 +1,7 @@
 // Dec 9 (Heston: "The download fails on iPhone Chrome. Fix the mobile now."). The page's side: a browser with no save
 // box hands a download to its own download manager; only a small file is still gathered in the page.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { PHONE_MEMORY_LIMIT, canStreamToDisk, downloadWithoutSaveBox, isHandheld, zipProblem } from "../src/lib/download";
+import { PHONE_MEMORY_LIMIT, canStreamToDisk, downloadWithoutSaveBox, isHandheld, saveCut, zipProblem } from "../src/lib/download";
 
 type Tab = { closed: boolean; opener: unknown; wrote: string; went: string | null; document: { write: (s: string) => void }; location: { replace: (u: string) => void }; close: () => void };
 function browser(o: { ua: string; touch?: number; picker?: boolean; popups?: boolean; mobileHint?: boolean }) {
@@ -138,5 +138,21 @@ describe("a download with no save box, on a computer (Safari, Firefox)", () => {
     vi.stubGlobal("fetch", fileOf(4096));
     expect(await downloadWithoutSaveBox(async () => ({ url: "https://cdn.example/render.mp4?download=1", attachment: false }), "4MLC_26_v3.mp4", 1_041_000_000, () => {})).toBe("saved");
     expect([b.tabs.length, b.page.assigned, b.saved]).toEqual([0, null, [{ name: "4MLC_26_v3.mp4", bytes: 4096 }]]);
+  });
+  test("M9 stopped part way: nothing is saved and nothing says it was; an older browser with no throwIfAborted still saves", async () => {
+    const { cancelDownload } = await import("../src/lib/downloads");
+    let b = browser({ ua: MAC_SAFARI });
+    vi.stubGlobal("fetch", fileOf(4096));
+    let id = 0;
+    const stop = () => { while (id < 40) cancelDownload(`p${++id}`); };
+    expect(await downloadWithoutSaveBox(async () => ({ url: "https://cdn.example/render.mp4", attachment: false }), "Cut.mp4", 1e9, stop)).toBeNull();
+    expect(await saveCut({ get: async () => ({ url: "https://cdn.example/render.mp4", name: "Cut.mp4", fallback: false }), name: "Cut.mp4", bytes: 1e9, onProgress: () => { id = 0; stop(); }, ask: async () => true })).toBeNull();
+    expect(b.saved).toEqual([]);
+    b = browser({ ua: MAC_SAFARI });
+    const was = AbortSignal.prototype.throwIfAborted;
+    (AbortSignal.prototype as { throwIfAborted?: unknown }).throwIfAborted = undefined;
+    try { expect(await downloadWithoutSaveBox(async () => ({ url: "https://cdn.example/render.mp4", attachment: false }), "Cut.mp4", 1e9, () => {})).toBe("saved"); }
+    finally { AbortSignal.prototype.throwIfAborted = was; }
+    expect(b.saved).toHaveLength(1);
   });
 });

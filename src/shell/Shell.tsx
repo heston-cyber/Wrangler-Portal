@@ -5,6 +5,7 @@
 import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu, useCreate } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
+import { DownloadsButton } from "../ui/DownloadsButton";
 import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
@@ -25,7 +26,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { hapticHold } from "../lib/haptic";
 import { Avatar, Badge, IconButton } from "../ui/wp";
 import { projectLabel } from "../lib/format";
-import wpLogo from "../assets/d1/wp-logo.png";
+import wpLogo from "../assets/d1/wp-logo.svg";
 
 export type Side = "owner" | "client" | "vendor"; // Phase 3c: the vendor side
 type Me = { name: string | null; email: string };
@@ -571,7 +572,7 @@ function LastOpened({ recent, path }: { recent: Recent[]; path: string }) {
 
 // Dec 5 (D237): Recent, the last three menu pages you opened. Kept in this browser (nothing is sent anywhere).
 type RecentPage = { to: string; label: string };
-function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
+export function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
   const read = (): RecentPage[] => { try { const v = JSON.parse(localStorage.getItem(placeKey("wp.recent")) ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.to === "string" && typeof x.label === "string").slice(0, 3) : []; } catch { return []; } };
   const [list, setList] = useState<RecentPage[]>(read);
   useEffect(() => {
@@ -590,7 +591,7 @@ function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] 
       return next;
     });
   }, [path, items, on]);
-  return list;
+  return on ? list : []; // MT3: a client's or vendor's menu has no Recent, so another business's never shows there (a link page is one)
 }
 
 function Logo({ src, name }: { src: string; name: string }) {
@@ -1108,7 +1109,8 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
       <div className="crumbs">{crumbs}</div>
       {right && <div className="right">{right}</div>}
       {/* Phase 9 (D233): Search at the left; the bell and + New at the right */}
-      {!overlay && owner && <div className="topglobal r"><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {!overlay && owner && <div className="topglobal r"><DownloadsButton /><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {(overlay || !owner) && <DownloadsButton />}
     </header>
   );
 }
