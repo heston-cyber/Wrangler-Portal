@@ -13,12 +13,22 @@ export type DesktopBridge = {
   setUnread(n: number): void;
   alert(a: { id: string; title: string; body?: string; link?: string }): void;
   onNavigate(handler: (path: string) => void): void;
+  /** 0.1.7 on: the app's own address, for a sign-in that happens in the browser. Missing or null: none. */
+  returnScheme?: string | null;
 };
 
 /** The desktop app's bridge, when this page is inside it (version 1 only). */
 export function desktop(): DesktopBridge | null {
   const d = (window as unknown as { wranglerDesktop?: DesktopBridge }).wranglerDesktop;
   return d && d.v === 1 && typeof d.setUnread === "function" && typeof d.alert === "function" && typeof d.onNavigate === "function" ? d : null;
+}
+
+const RETURNS = ["wranglerportal-mac", "wranglerportal-mac-preview"] as const;
+/** C-082 on the Mac (Dec 22): the desktop app opens Google in the person's browser, which may not be signed in here. This
+ *  names the app, so Google's answer goes back to it. The website, and older apps: nothing. */
+export function returnApp(): { app?: (typeof RETURNS)[number] } {
+  const app = RETURNS.find((x) => x === desktop()?.returnScheme);
+  return app ? { app } : {};
 }
 
 type Me = { role?: string | null; allowed?: boolean } | null | undefined;

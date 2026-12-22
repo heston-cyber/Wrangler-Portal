@@ -353,7 +353,9 @@ export const touch = mutation({
     const s = g.share;
     if (a.videoId && !(await coveredVideos(ctx, s)).some((x) => x._id === a.videoId)) return { recorded: false, state: "notCovered" };
     const viewer = g.viewer;
-    const who = viewer.kind === "owner" ? `${viewer.name?.trim().split(/\s+/)[0] || "Owner"} (owner)` : viewer.kind === "client" ? `${viewer.name} · ${viewer.email}` : `${(a.guestName ?? "").trim().slice(0, 60) || "Someone"} (guest)`;
+    // MT3 (T3.6): signed in for another business, on a plain link: a guest, as they'd be signed out (lib/viewer.ts seenAs).
+    const stranger = viewer.kind === "client" && viewer.businessId === null && s.who !== "invited";
+    const who = stranger ? "Someone (guest)" : viewer.kind === "owner" ? `${viewer.name?.trim().split(/\s+/)[0] || "Owner"} (owner)` : viewer.kind === "client" ? `${viewer.name} · ${viewer.email}` : `${(a.guestName ?? "").trim().slice(0, 60) || "Someone"} (guest)`;
     // One row per person, kind and video per half hour; guests are told apart by their browser key, not the name they type.
     const whoKey = viewer.kind === "nobody" ? `g:${(a.guestKey ?? "").slice(0, 80)}` : viewer.kind === "client" ? `u:${viewer.userId}` : "owner";
     const now = Date.now();
