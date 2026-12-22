@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { argsFor, call, modules, publicFunctions, setup } from "./matrix";
-import { business, person, type Role } from "./helpers/places";
+import { business, person, type Biz, type Role } from "./helpers/places";
 import { NO_PLACE } from "../src/lib/place";
 import { BUSINESS_TABLES } from "../convex/lib/tenancy";
 
