@@ -37,6 +37,7 @@ const LINK_MINUTES = 30, LOOKS = [2, 5, 9, 14, 19, 24, 29, 36, 45, 60]; // when 
 const SOON = [0.25, 1, 5, 20, 60, 180];                         // a new bank's older transactions take Plaid a while
 const CHUNK = 200, PAGES = 40, BUSY = 10 * 60_000, MAX_BANKS = 10;
 const GONE = "That bank isn't connected any more.", OWNER = "Not allowed. Only the owner can connect or disconnect a bank.";
+const OFF = "WP's bank connections are switched off right now. Try again later.", SHUT = "WP can't open this connection's key right now, so nothing was changed. Try again later.";
 const bind = (id: string) => `moneyBanks:${id}`, prefixOf = (id: string) => `bnk:${id}:`;
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join("");
 function scoped(ctx: object): Biz {
@@ -57,15 +58,16 @@ export const banks = query({
       ready: plaidReady(), test: plaidEnv() === "sandbox", owner, left: plaidReady() && owner ? await leftFor(ctx, live) : 0, // links still open aren't counted here: begin says so
       banks: live.sort((a, b) => a.createdAt - b.createdAt).map((b) => ({
         _id: b._id, name: b.name, test: b.env === "sandbox", status: b.status as "ok" | "login" | "gone", busy: !!b.run && Date.now() - (b.runAt ?? 0) < BUSY, history: !!b.history,
-        lastSyncedAt: b.lastSyncedAt ?? null, lastError: b.lastError ?? null, foreign: b.foreign ?? 0, waiting: owner ? (b.waiting ?? []).map((a) => ({ id: a.id, name: a.name, last4: a.last4 ?? null, fits: free.filter((x) => couldBe(x, a)) })) : [], ask: !!b.waiting?.length, by: b.createdBy, connectedAt: b.connectedAt ?? b.createdAt,
+        lastSyncedAt: b.lastSyncedAt ?? null, lastError: b.lastError ?? null, foreign: b.foreign ?? 0, waiting: owner ? (b.waiting ?? []).map((a) => ({ id: a.id, name: a.name, last4: a.last4 ?? null, fits: [...free].sort((x, y) => +couldBe(y, a) - +couldBe(x, a)) })) : [], ask: !!b.waiting?.length, by: b.createdBy, connectedAt: b.connectedAt ?? b.createdAt,
         accounts: b.accounts.map((a) => { const n = names.get(a.accountId); return { _id: a.accountId, name: n?.name ?? a.name, last4: n?.last4 ?? a.last4 ?? null, card: n?.kind === "card", cents: a.cents ?? null }; }),
       })),
     };
   },
 });
-/** The accounts a bank's could be: open ones that no bank is on yet. */
-const openAccounts = (accounts: Doc<"moneyAccounts">[], all: Bank[]) => { const held = new Set(all.flatMap((b) => b.accounts.map((y) => y.accountId as string))); return accounts.filter((a) => !a.closed && a.kind !== "cash" && !held.has(a._id)).map((a) => ({ _id: a._id, name: a.name, kind: a.kind, last4: a.last4 ?? null })); };
-/** Whether one could be the other: not a different kind, and not different last four digits. */
+/** The accounts a bank's could be: open ones that no working bank is on. */
+const openAccounts = (accounts: Doc<"moneyAccounts">[], all: Bank[]) => { const held = new Set(all.filter((b) => b.status !== "gone").flatMap((b) => b.accounts.map((y) => y.accountId as string))); return accounts.filter((a) => !a.closed && a.kind !== "cash" && !held.has(a._id)).map((a) => ({ _id: a._id, name: a.name, kind: a.kind, last4: a.last4 ?? null })); };
+/** Whether one looks like the other: not a different kind, and not different last four digits. A file's can differ on both and
+ *  still be the same account, so this only says which to put first. */
 const couldBe = (a: { kind: string; last4?: string | null }, b: { kind: string; last4?: string | null }) => (a.kind === b.kind || a.kind === "other" || b.kind === "other") && (!a.last4 || !b.last4 || a.last4 === b.last4);
 /** How many more banks this business may connect. Plaid's free plan has 10 real logins for all of WP, ever, so a business has
  *  none until it's given some (allow, below). Its made-up test banks cost nothing. */
@@ -108,7 +110,7 @@ export const connect = action({
     if (!plaidReady()) throw new ConvexError("Connecting a bank isn't set up yet.");
     const b: { id: Id<"moneyBanks">; sealed: string | null } = await ctx.runMutation(internal.budgetBank.begin, { ...as, by: me.by, tz: a.tz.slice(0, 64), ...(a.bankId ? { bankId: a.bankId } : {}) });
     const again = !!b.sealed, key = b.sealed ? await open(b.sealed, bind(b.id), bankLock()) : null;
-    if (again && !key) throw new ConvexError("WP can't open this connection any more. Disconnect the bank, then connect it again.");
+    if (again && !key) throw new ConvexError(SHUT);
     let r: { link_token?: string; hosted_link_url?: string };
     try {
       r = await plaid("/link/token/create", {
@@ -171,7 +173,7 @@ export const finish = action({
       if (r !== "nothing") return r;
     } else await ctx.runAction(internal.budgetBank.pull, { ...as, bankId: b.id });
     const now: State = await ctx.runQuery(internal.budgetBank.stateOf, { ...as, bankId });
-    return now?.status === "linking" ? (now.working ? "soon" : "nothing") : now?.status !== "ok" ? "nothing" : now.ask ? "ask" : "ok";
+    return now?.status === "linking" ? (now.working ? "soon" : "nothing") : now?.ask && now.status !== "gone" ? "ask" : now?.status === "ok" ? "ok" : "nothing";
   },
 });
 export const stateOf = internalQuery({
@@ -205,12 +207,10 @@ export const settle = internalAction({
       const r: Settled = await ctx.runMutation(internal.budgetBank.connected, {
         bankId, itemId: item?.item_id ?? "", name: item?.institution_name ?? "Your bank", ...(item?.institution_id ? { institution: item.institution_id } : {}), accounts: (accounts ?? []).map(accountOf).filter((x) => x !== null),
       });
-      if (r === "twice") await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId, sealed: await seal(key, bind(bankId), bankLock()), env: plaidEnv() });
       return r;
     } catch (e) {
       const code = e instanceof PlaidError ? e.code : "failed";
       if (code !== "NOT_YET") console.error("bank connect", code);
-      if (key && code === "GIVEN_UP") await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId, sealed: await seal(key, bind(bankId), bankLock()), env: plaidEnv() });
       await ctx.runMutation(last ? internal.budgetBank.giveUp : internal.budgetBank.unclaim, { bankId }); // another look comes, or this was the last
       return key && !last ? "soon" : "nothing";
     }
@@ -222,7 +222,7 @@ export const claim = internalMutation({
   handler: async (ctx, { bankId }) => {
     scoped(ctx);
     const b = await ctx.db.get(bankId);
-    if (b?.status !== "linking" || !b.linkToken || b.env !== plaidEnv() || (b.claimedAt && Date.now() - b.claimedAt < 5 * 60_000)) return null;
+    if (!plaidReady() || b?.status !== "linking" || !b.linkToken || b.env !== plaidEnv() || (b.claimedAt && Date.now() - b.claimedAt < 5 * 60_000)) return null;
     await ctx.db.patch(bankId, { claimedAt: Date.now() });
     return { linkToken: b.linkToken, sealed: b.sealed ?? null };
   },
@@ -232,10 +232,10 @@ export const traded = internalMutation({
   args: { bankId: v.id("moneyBanks"), sealed: v.string() },
   handler: async (ctx, { bankId, sealed }) => {
     const biz = scoped(ctx), b = await ctx.db.get(bankId);
-    if (b?.status !== "linking") return false;
-    await ctx.db.patch(bankId, { sealed });
-    if (b.env === "production") { const x = await ctx.db.get(biz); await ctx.db.patch(biz, { bankLogins: { limit: x?.bankLogins?.limit ?? 0, used: (x?.bankLogins?.used ?? 0) + 1 } }); }
-    return true;
+    if (b?.status === "linking") await ctx.db.patch(bankId, { sealed });
+    else await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId, sealed, env: plaidEnv() }); // given up on meanwhile
+    if (plaidEnv() === "production") { const x = await ctx.db.get(biz); await ctx.db.patch(biz, { bankLogins: { limit: x?.bankLogins?.limit ?? 0, used: (x?.bankLogins?.used ?? 0) + 1 } }); }
+    return b?.status === "linking";
   },
 });
 export const unclaim = internalMutation({
@@ -251,9 +251,9 @@ export const connected = internalMutation({
     const b = await ctx.db.get(a.bankId);
     if (b?.status !== "linking" || !b.sealed) throw new Error("That connection was given up on.");
     const same = (await ctx.db.query("moneyBanks").collect()).filter((o) => o._id !== b._id && o.status !== "linking" && o.env === b.env && !!a.institution && o.institution === a.institution
-      && [...o.accounts, ...(o.waiting ?? [])].some((x) => a.accounts.some((y) => x.last4 === y.last4 && x.name === y.name)));
-    if (same.some((o) => o.status !== "gone")) { await ctx.db.delete(b._id); return "twice"; }
-    for (const o of same) { await endAtPlaid(ctx, o); await dropBank(ctx, o, "keep"); } // the one the bank had ended: this takes its place
+      && [...o.accounts, ...(o.waiting ?? [])].some((x) => a.accounts.some((y) => (x.last4 === y.last4 && x.name === y.name) || (o.status === "gone" && (x.name === y.name || (!!x.last4 && x.last4 === y.last4)))))); // renamed, or a new card
+    if (same.some((o) => o.status === "ok")) { await endAtPlaid(ctx, b); await ctx.db.delete(b._id); return "twice"; }
+    for (const o of same) { await endAtPlaid(ctx, o); await dropBank(ctx, o, "keep"); } // one that had ended, or wanted a sign-in: this takes its place
     const name = one(a.name, 60) || "Your bank";
     await ctx.db.patch(b._id, { status: "ok", name, institution: a.institution, itemId: a.itemId, linkToken: undefined, linkAt: undefined, claimedAt: undefined, connectedAt: Date.now() });
     const r = await keepAccounts(ctx, (await ctx.db.get(b._id))!, a.accounts, same.flatMap((o) => o.accounts));
@@ -263,21 +263,20 @@ export const connected = internalMutation({
     return "ok";
   },
 });
-/** The bank's accounts, each on one of WP's: the one with the same last four digits that no other bank is on. When it could be
- *  one without saying so (a bank file's, with no digits), it waits for the owner. Otherwise it's a new one.
- *  before: what a connection that ended had them on. */
+/** The bank's accounts, each on one of WP's: the one of its kind with the same last four digits, when there's exactly one.
+ *  While WP has any other account without a bank, it could be that one (a bank file's, with no digits or other ones), so it
+ *  waits for the owner. Otherwise it's a new one. before: what a connection this one replaces had them on. */
 async function keepAccounts(ctx: MutationCtx, b: Bank, list: BankAccount[], before: Bank["accounts"] = []): Promise<{ accounts: Bank["accounts"]; waiting: BankAccount[] }> {
-  let accounts = b.accounts;
-  const waiting: BankAccount[] = [], seen = new Set(list.map((a) => a.id));
+  const seen = new Set(list.map((a) => a.id)), banks = (await ctx.db.query("moneyBanks").collect()).filter((x) => x._id !== b._id), free = async () => openAccounts(await ctx.db.query("moneyAccounts").collect(), [...banks, { ...b, accounts }]);
+  let accounts = b.accounts, left: BankAccount[] = [];
   for (const a of [...list, ...(b.waiting ?? []).filter((x) => !seen.has(x.id))].slice(0, 50)) {
     if (accounts.some((x) => x.id === a.id)) { accounts = accounts.map((x) => (x.id === a.id && a.cents !== undefined ? { ...x, cents: a.cents } : x)); continue; }
-    const banks = (await ctx.db.query("moneyBanks").collect()).filter((x) => x._id !== b._id), free = openAccounts(await ctx.db.query("moneyAccounts").collect(), [...banks, { ...b, accounts }]).filter((x) => couldBe(x, a));
-    const was = before.find((x) => x.name === a.name && x.last4 === a.last4), known = free.find((x) => x._id === was?.accountId), sure = free.filter((x) => !!a.last4 && x.last4 === a.last4);
-    if (!known && sure.length !== 1 && free.length) { waiting.push(a); continue; }
-    accounts = [...accounts, await putOn(ctx, b, a, known?._id ?? sure[0]?._id ?? null)];
+    const now = await free(), was = before.find((x) => x.name === a.name && x.last4 === a.last4), known = now.find((x) => x._id === was?.accountId), sure = now.filter((x) => !!a.last4 && x.last4 === a.last4 && couldBe(x, a));
+    if (known || sure.length === 1) accounts = [...accounts, await putOn(ctx, b, a, (known ?? sure[0])._id)]; else left.push(a);
   }
-  await ctx.db.patch(b._id, { accounts, waiting: waiting.length ? waiting : undefined });
-  return { accounts, waiting };
+  if (!(await free()).length) { for (const a of left) accounts = [...accounts, await putOn(ctx, b, a, null)]; left = []; }
+  await ctx.db.patch(b._id, { accounts, waiting: left.length ? left : undefined });
+  return { accounts, waiting: left };
 }
 /** Puts one of the bank's accounts on one of WP's, or on a new one. */
 async function putOn(ctx: MutationCtx, b: Bank, a: BankAccount, on: Id<"moneyAccounts"> | null): Promise<Bank["accounts"][number]> {
@@ -300,11 +299,11 @@ export const choose = mutation({
     for (const w of b.waiting) {
       const pick = a.picks.find((x) => x.id === w.id);
       if (!pick) throw new ConvexError("Pick one for each account.");
-      const on = pick.accountId ? openAccounts(await ctx.db.query("moneyAccounts").collect(), [...banks, { ...b, accounts }]).find((x) => x._id === pick.accountId && couldBe(x, w)) : null;
+      const on = pick.accountId ? openAccounts(await ctx.db.query("moneyAccounts").collect(), [...banks, { ...b, accounts }]).find((x) => x._id === pick.accountId) : null;
       if (pick.accountId && !on) throw new ConvexError("Pick a different account for each one.");
       accounts = [...accounts, await putOn(ctx, b, w, on?._id ?? null)];
     }
-    await ctx.db.patch(b._id, { accounts, waiting: undefined });
+    await ctx.db.patch(b._id, { accounts, waiting: undefined, run: undefined, runAt: undefined }); // a read that's still going stops at its next step
     await ctx.scheduler.runAfter(0, internal.budgetBank.pull, { bankId: b._id });
     return null;
   },
@@ -338,6 +337,7 @@ export const check = mutation({
     const b = await mine(ctx, a.id);
     if (!b || b.status === "linking") throw new ConvexError(GONE);
     if (b.status === "gone") throw new ConvexError("This connection has ended. Disconnect the bank, then connect it again.");
+    if (!plaidReady() || (b.env === "production" && plaidEnv() !== "production")) throw new ConvexError(OFF);
     if (b.waiting?.length) throw new ConvexError("First, the owner says which account is which.");
     if (b.lastSyncedAt && Date.now() - b.lastSyncedAt < 60_000) throw new ConvexError("WP checked a moment ago.");
     await ctx.scheduler.runAfter(0, internal.budgetBank.pull, { bankId: b._id });
@@ -365,16 +365,24 @@ async function readAll(key: string, from: string | null, bankId: string): Promis
 export const pull = internalAction({
   args: { bankId: v.id("moneyBanks"), tries: v.optional(v.number()), ifAsked: v.optional(v.boolean()) },
   handler: async (ctx, { bankId, tries, ifAsked }): Promise<"ok" | "busy" | "failed"> => {
-    const b: { run: string; sealed: string; cursor: string | null } | null = await ctx.runMutation(internal.budgetBank.start, { bankId, ...(ifAsked ? { ifAsked } : {}) });
+    const b: { run: string; sealed: string; cursor: string | null; env: string; redo: number | null } | null = await ctx.runMutation(internal.budgetBank.start, { bankId, ...(ifAsked ? { ifAsked } : {}) });
     if (!b) return "busy";
     const end = (x: { status?: "login" | "gone"; error?: string; cursor?: string; history?: boolean; foreign?: number; stopped?: boolean }) => ctx.runMutation(internal.budgetBank.end, { bankId, run: b.run, ...x });
     try {
       const key = await open(b.sealed, bind(bankId), bankLock());
-      if (!key) { await end({ status: "gone", error: "WP can't open this connection any more." }); return "failed"; }
+      if (!key) { await end(b.env === "production" ? { error: "WP can't open this connection's key right now. It tries again in a few hours." } : { status: "gone" }); return "failed"; } // a lock that's wrong can be put right; a test bank is just connected again
       // Everything is read before anything is written, so pages that change while they're read leave nothing behind.
       let got = await readAll(key, b.cursor, bankId);
       for (let round = 0; !got && round < 3; round++) got = await readAll(key, b.cursor, bankId);
       if (!got) throw new PlaidError("KEPT_CHANGING", "WP");
+      // The last read stopped part way: what it brought in and the bank doesn't send any more was dropped in between.
+      if (b.redo) for (let at = 0, after = 0; ; ) {
+        const x: { keys: string[]; next: number | null } | null = await ctx.runQuery(internal.budgetBank.addedSince, { bankId, since: b.redo, at, after });
+        if (!x) break;
+        const sent = new Set(got.rows.map((r) => r.key));
+        got.removed.push(...x.keys.filter((k) => !sent.has(k)));
+        if (x.next) after = x.next; else { at++; after = 0; }
+      }
       // What was taken back goes first: a transaction the bank sends again under a new name then finds its old line. Then the
       // rest in day order, so each step looks at a short stretch of days.
       const steps: Array<{ accounts: BankAccount[]; removed: string[]; rows: BankRow[] }> = [{ accounts: got.accounts, removed: got.removed.splice(0, CHUNK), rows: [] }];
@@ -402,13 +410,13 @@ export const start = internalMutation({
   handler: async (ctx, { bankId, ifAsked }) => {
     scoped(ctx);
     const b = await ctx.db.get(bankId), now = Date.now();
-    if (!b || !b.sealed || b.status === "linking" || b.status === "gone" || b.waiting?.length || (ifAsked && b.status !== "login")) return null; // ifAsked: only while it still waits to be signed in to
+    if (!plaidReady() || !b || !b.sealed || b.status === "linking" || b.status === "gone" || b.waiting?.length || (ifAsked && b.status !== "login")) return null; // ifAsked: only while it still waits to be signed in to
     if (b.run && now - (b.runAt ?? 0) < BUSY) return null;
     // A test bank is over once WP is on real ones. The other way round is a setting gone wrong: real banks wait for it.
     if (b.env !== plaidEnv()) { if (b.env === "sandbox") await ctx.db.patch(b._id, { status: "gone" }); return null; }
     const run = token();
-    await ctx.db.patch(b._id, { run, runAt: now });
-    return { run, sealed: b.sealed, cursor: b.cursor ?? null };
+    await ctx.db.patch(b._id, { run, runAt: now, runFrom: b.runFrom ?? now });
+    return { run, sealed: b.sealed, cursor: b.cursor ?? null, env: b.env, redo: b.runFrom ?? null };
   },
 });
 export const end = internalMutation({
@@ -419,7 +427,19 @@ export const end = internalMutation({
     if (!b || b.run !== a.run) return;
     if (a.stopped) { await ctx.db.patch(b._id, { run: undefined, runAt: undefined }); return; }
     const ok = !a.status && !a.error;
-    await ctx.db.patch(b._id, { run: undefined, runAt: undefined, lastError: a.error, ...(ok ? { status: "ok", lastSyncedAt: Date.now() } : a.status ? { status: a.status } : {}), ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.history ? { history: true } : {}), ...(a.foreign ? { foreign: (b.foreign ?? 0) + a.foreign } : {}) });
+    await ctx.db.patch(b._id, { run: undefined, runAt: undefined, lastError: a.error, ...(ok ? { status: "ok", lastSyncedAt: Date.now(), runFrom: undefined } : a.status ? { status: a.status } : {}), ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.history ? { history: true } : {}), ...(a.foreign ? { foreign: (b.foreign ?? 0) + a.foreign } : {}) });
+  },
+});
+
+/** What a read that stopped part way had brought in, a page at a time. */
+export const addedSince = internalQuery({
+  args: { bankId: v.id("moneyBanks"), since: v.number(), at: v.number(), after: v.number() },
+  handler: async (ctx, a) => {
+    scoped(ctx);
+    const x = (await ctx.db.get(a.bankId))?.accounts[a.at];
+    if (!x) return null;
+    const rows = await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", x.importId).gt("_creationTime", Math.max(a.since - 1, a.after))).take(500);
+    return { keys: rows.flatMap((e) => (e.bankKey && !e.gone ? [e.bankKey] : [])), next: rows.length === 500 ? rows[499]._creationTime : null };
   },
 });
 
@@ -479,19 +499,21 @@ async function takeBack(ctx: MutationCtx, e: Entry) {
 // ---------- disconnecting ----------
 
 /** Ends the access at Plaid, then deletes the key. lines: keep what came in, or take it out (typed lines stay, as typed).
- *  False: WP can't open its key any more, so the person ends the access at my.plaid.com. */
+ *  A real bank whose key can't be opened stays: its row holds the only way to end the access. If the key is lost for good, end the
+ *  access in Plaid's dashboard and run drop from Convex's. */
 export const disconnect = action({
   args: { id: v.string(), lines: v.union(v.literal("keep"), v.literal("delete")) },
-  handler: async (ctx, a): Promise<{ ended: boolean }> => {
+  handler: async (ctx, a): Promise<null> => {
     const me: { businessId: Biz } = await ctx.runQuery(internal.budgetBank.ownerHere, {}), as = { asBusiness: me.businessId };
     const b: { id: Id<"moneyBanks">; sealed: string | null; env: string } | null = await ctx.runQuery(internal.budgetBank.keyOf, { ...as, bankId: a.id });
     if (!b) throw new ConvexError(GONE);
-    if (b.env === "production" && (plaidEnv() !== "production" || !plaidReady())) throw new ConvexError("WP's bank connections are switched off right now, so it can't end this one. Try again later.");
+    if (b.env === "production" && (plaidEnv() !== "production" || !plaidReady())) throw new ConvexError(OFF);
     const key = b.sealed && b.env === plaidEnv() ? await open(b.sealed, bind(b.id), bankLock()) : null;
+    if (!key && b.env === "production") throw new ConvexError(SHUT);
     if (key) try { await plaid("/item/remove", { access_token: key }); }
     catch (e) { if (troubleOf(e) !== "gone") throw new ConvexError("Plaid didn't answer, so the bank is still connected. Try again in a minute."); }
     await ctx.runMutation(internal.budgetBank.drop, { ...as, bankId: b.id, lines: a.lines });
-    return { ended: !!key || b.env === "sandbox" };
+    return null;
   },
 });
 export const keyOf = internalQuery({
@@ -538,10 +560,9 @@ export const forget = internalAction({
   args: { bankId: v.string(), sealed: v.string(), env: v.string(), tries: v.optional(v.number()) },
   handler: async (ctx, a): Promise<void> => {
     const n = a.tries ?? 0, on = a.env === plaidEnv() && plaidReady(), key = on ? await open(a.sealed, bind(a.bankId), bankLock()) : null;
-    if (on && !key) { console.error("bank forget: the key can't be opened", a.bankId); return; }
     if (key) try { await plaid("/item/remove", { access_token: key }); return; } catch (e) { if (troubleOf(e) === "gone") return; }
-    else if (a.env === "sandbox") return; // a made-up bank, and WP is on real ones now
+    else if (a.env === "sandbox") return; // a made-up bank: nothing to end
     if (n < 8) await ctx.scheduler.runAfter(4 ** n * 60_000, internal.budgetBank.forget, { ...a, tries: n + 1 });
-    else console.error("bank forget: Plaid never answered", a.bankId);
+    else console.error("bank forget: gave up, end it in Plaid's dashboard", a.bankId);
   },
 });

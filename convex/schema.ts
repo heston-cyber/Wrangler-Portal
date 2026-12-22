@@ -2178,7 +2178,7 @@ export default defineSchema({
     waiting: v.optional(v.array(v.object({ id: v.string(), name: v.string(), kind: v.union(v.literal("checking"), v.literal("savings"), v.literal("card"), v.literal("other")), last4: v.optional(v.string()), cents: v.optional(v.number()) }))), // could be an account WP has: nothing is read until the owner says
     foreign: v.optional(v.number()),             // lines left out because they aren't US dollars
     history: v.optional(v.boolean()),            // the older transactions are all in
-    tz: v.string(), run: v.optional(v.string()), runAt: v.optional(v.number()), lastSyncedAt: v.optional(v.number()), lastError: v.optional(v.string()),
+    tz: v.string(), run: v.optional(v.string()), runAt: v.optional(v.number()), runFrom: v.optional(v.number()), lastSyncedAt: v.optional(v.number()), lastError: v.optional(v.string()),
     createdBy: v.string(), createdAt: v.number(), connectedAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
   moneyTrips: defineTable({                      // business miles, in tenths of a mile

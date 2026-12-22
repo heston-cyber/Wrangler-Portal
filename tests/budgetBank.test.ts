@@ -295,13 +295,13 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     const { r, id } = await connect(w);
     expect(r).toBe("ask");
     let [b] = (await banks(w)).banks;
-    expect(b).toMatchObject({ ask: true, waiting: [{ id: "chk", name: "Plaid Checking", last4: "0000", fits: [{ name: "Checking" }] }] });
+    expect(b).toMatchObject({ ask: true, waiting: [{ id: "chk", name: "Plaid Checking", last4: "0000", fits: [{ name: "Checking" }] }, { id: "card", fits: [{ name: "Checking" }] }] });
     expect([(await list(w)).length, p.calls.some((c) => c.path === "/transactions/sync")]).toEqual([2, false]);
     await expect(w.heston.mutation(api.budgetBank.check, { id })).rejects.toThrow(/which account/);
     await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: [] })).rejects.toThrow(/Pick one/);
-    await expect(w.boss.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: null }] })).rejects.toThrow(/isn't connected/);
-    await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: b.accounts[0]._id }] })).rejects.toThrow(/different account/); // the card
-    await w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: f.accountId }] });
+    await expect(w.boss.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: null }, { id: "card", accountId: null }] })).rejects.toThrow(/isn't connected/);
+    await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: f.accountId }, { id: "card", accountId: f.accountId }] })).rejects.toThrow(/different account/);
+    await w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: f.accountId }, { id: "card", accountId: null }] });
     await settle(w);
     expect((await list(w)).map((x: any) => x[1])).toEqual([-900, -2000, -500]);
     [b] = (await banks(w)).banks;
@@ -334,7 +334,7 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     process.env.PLAID_ENV = "production";
     // The calendars' key changing doesn't matter to it.
     process.env.CALENDAR_SECRET_KEY = "another-calendar-secret-key-0123456789abc";
-    expect(await w.heston.action(api.budgetBank.disconnect, { id: b._id, lines: "keep" })).toEqual({ ended: true });
+    expect(await w.heston.action(api.budgetBank.disconnect, { id: b._id, lines: "keep" })).toBeNull();
     expect(p.live.size).toBe(0);
   });
 
@@ -386,5 +386,85 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     await w.t.run(async (ctx) => { const b = (await ctx.db.query("moneyBanks").collect())[0]; await ctx.db.patch(b._id, { cursor: undefined }); });
     await check(w, id); // all of it again
     expect(await days()).toEqual([["2026-01-05", -300], ["2026-01-03", -100], ["2025-12-31", -2000], ["2025-12-30", -200]]);
+  });
+
+  test("second review H-1: a wrong or missing BANK_SECRET_KEY pauses real banks, and putting it right brings them back", async () => {
+    const p = stand(), w = await world(), { internal } = await import("../convex/_generated/api");
+    await real(w, 2);
+    const { id } = await connect(w), look = async () => { await w.t.action(internal.budgetBank.pullAll, {}); await settle(w); return (await banks(w)).banks[0]; };
+    for (const lock of ["another-bank-secret-key-0123456789abcdef", ""]) {
+      process.env.BANK_SECRET_KEY = lock;
+      expect(await look()).toMatchObject({ status: "ok" });
+      await expect(w.heston.action(api.budgetBank.disconnect, { id, lines: "keep" })).rejects.toThrow(/right now/);
+      if (!lock) await expect(w.heston.mutation(api.budgetBank.check, { id })).rejects.toThrow(/switched off/);
+    }
+    // Put right: it reads on. Ending an access while the lock is wrong waits for the right one.
+    process.env.BANK_SECRET_KEY = LOCK;
+    p.log.push({ added: [tx("z", "2026-06-20", 9, "ZOOM")] });
+    expect(await look()).toMatchObject({ status: "ok", lastError: null });
+    expect([(await list(w)).length, p.live.size]).toEqual([1, 1]);
+    const [b] = await w.t.run(async (ctx) => await ctx.db.query("moneyBanks").collect());
+    process.env.BANK_SECRET_KEY = "another-bank-secret-key-0123456789abcdef";
+    await w.t.action(internal.budgetBank.forget, { bankId: b._id, sealed: b.sealed!, env: b.env });
+    expect(p.live.size).toBe(1);
+    process.env.BANK_SECRET_KEY = LOCK;
+    await settle(w);
+    expect(p.live.size).toBe(0);
+  });
+
+  test("second review M-1: a file's account with other digits or another kind is asked about, not doubled", async () => {
+    for (const [kind, last4] of [["checking", "9999"], ["savings", undefined]] as const) {
+      const p = stand(), w = await world(), f = await file(w, "Main", kind, [{ day: "2026-06-02", cents: -500, text: "Blue Bottle" }], last4);
+      p.log.push({ added: [tx("b", "2026-06-02", 5, "BLUE BOTTLE")] });
+      const { r, id } = await connect(w), ask = (await banks(w)).banks[0].waiting;
+      expect([r, ask.map((x: any) => [x.name, x.fits.map((y: any) => y.name)])]).toEqual(["ask", [["Plaid Checking", ["Main"]], ["Plaid Credit Card", ["Main"]]]]);
+      await expect(w.heston.mutation(api.budgetBank.choose, { id, picks: ask.map((x: any) => ({ id: x.id, accountId: f.accountId })) })).rejects.toThrow(/different account/);
+      await w.heston.mutation(api.budgetBank.choose, { id, picks: [{ id: "chk", accountId: f.accountId }, { id: "card", accountId: null }] });
+      await settle(w);
+      expect(await list(w)).toHaveLength(1);
+    }
+  });
+
+  test("second review M-2, L-3: an ended bank with renamed accounts, or one wanting a sign-in, connected as new: nothing twice, one connection", async () => {
+    const p = stand(), w = await world();
+    p.log.push({ added: [tx("a", "2026-06-01", 54.99, "ADOBE")] });
+    const { id } = await connect(w), mainId = (await banks(w)).banks[0].accounts[0]._id, cardId = (await banks(w)).banks[0].accounts[1]._id;
+    p.live.clear();
+    await check(w, id);
+    Object.assign(p.accounts[0], { name: "Everyday Checking", mask: "7777" }); Object.assign(p.accounts[1], { name: "Rewards Card", mask: "8888" });
+    p.codes.add("public-2"); p.item = "item-2"; p.log = [{ added: [tx("a2", "2026-06-01", 54.99, "ADOBE")] }];
+    const second = await connect(w);
+    expect(second.r).toBe("ask");
+    await w.heston.mutation(api.budgetBank.choose, { id: second.id, picks: [{ id: "chk", accountId: mainId }, { id: "card", accountId: cardId }] });
+    await settle(w);
+    expect(await list(w)).toHaveLength(1);
+    p.fail = { path: "/transactions/sync", code: "ITEM_LOGIN_REQUIRED", times: 1 };
+    await check(w, second.id);
+    p.codes.add("public-3"); p.item = "item-3"; p.log = [{ added: [tx("a3", "2026-06-01", 54.99, "ADOBE")] }];
+    expect((await connect(w)).r).toBe("ok");
+    expect([(await list(w)).length, [...p.live], (await banks(w)).banks.filter((x: any) => x.status === "ok").length]).toEqual([1, ["access-item-3"], 1]);
+  });
+
+  test("second review L-2: a read that stopped part way, and a line the bank dropped before the next one: it goes", async () => {
+    const p = stand(), w = await world(), { internal } = await import("../convex/_generated/api");
+    const { id } = await connect(w), as = { bankId: id as never, asBusiness: w.A as never };
+    vi.setSystemTime(Date.now() + 3600_000);
+    const s = (await w.t.mutation(internal.budgetBank.start, as))!, row = (n: string, day: string) => ({ id: n, account: "chk", key: `bnk:${id}:${n}`, day, cents: -500, text: "SHELL" });
+    await w.t.mutation(internal.budgetBank.apply, { ...as, run: s.run, accounts: [], removed: [], rows: [row("x", "2026-06-10"), row("y", "2026-06-20")] }); // then the server stops
+    expect(await list(w)).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 3600_000);
+    p.log.push({ added: [tx("y", "2026-06-20", 5, "SHELL")] });
+    await check(w, id);
+    expect((await list(w)).map((x: any) => x[0])).toEqual(["2026-06-20"]);
+    await check(w, id);
+    expect(await list(w)).toHaveLength(1);
+  });
+
+  test("second review L-4: signed in again with a question still open says so", async () => {
+    stand(); const w = await world();
+    await file(w, "Main", "checking", [{ day: "2026-06-02", cents: -500, text: "Blue Bottle" }]);
+    const { id } = await connect(w);
+    await w.t.run(async (ctx) => { await ctx.db.patch(id as never, { status: "login" } as never); });
+    expect(await w.heston.action(api.budgetBank.finish, { bankId: id })).toBe("ask");
   });
 });

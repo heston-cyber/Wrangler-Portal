@@ -90,7 +90,7 @@ function MatchDialog({ b, onClose, show }: { b: Bank; onClose: () => void; show:
 }
 function LeaveDialog({ b, onClose, show }: { b: Bank; onClose: () => void; show: Show }) {
   const disconnect = useAction(api.budgetBank.disconnect), [busy, setBusy] = useState<"keep" | "delete" | null>(null), [error, setError] = useState<string | null>(null);
-  const go = async (lines: "keep" | "delete") => { setBusy(lines); setError(null); try { const { ended } = await disconnect({ id: b._id, lines }); show(!ended ? "Taken off WP. WP couldn't open its key to tell Plaid, so end the access yourself at my.plaid.com." : lines === "keep" ? "Disconnected. Its transactions stay." : "Disconnected. Its transactions are being taken out."); onClose(); } catch (e) { setError(errText(e)); setBusy(null); } };
+  const go = async (lines: "keep" | "delete") => { setBusy(lines); setError(null); try { await disconnect({ id: b._id, lines }); show(lines === "keep" ? "Disconnected. Its transactions stay." : "Disconnected. Its transactions are being taken out."); onClose(); } catch (e) { setError(errText(e)); setBusy(null); } };
   return (
     <Modal onClose={onClose} label={`Disconnect ${b.name}`} width={520}>
       <div className="crm-dialog">
