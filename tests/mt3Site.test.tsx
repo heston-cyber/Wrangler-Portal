@@ -53,6 +53,7 @@ describe("S1 saves name their business", () => {
     expect(withPlace(api.tasks.add, undefined)).toEqual({ place: "a" });
     expect(withPlace(api.switcher.go, { to: "b" })).toEqual({ to: "b" });
     expect(withPlace(api.security.startEmailChange, { email: "x" })).toEqual({ email: "x" });
+    expect(withPlace(api.security.signInLocked, { email: "x" })).toEqual({ email: "x" }); // a wrong password after signing out of a business still counts
     expect(withPlace("auth:signOut", {})).toEqual({});
   });
   it("covers every save and action through the client itself", async () => {
