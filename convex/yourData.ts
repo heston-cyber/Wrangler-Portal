@@ -262,7 +262,9 @@ async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; t
 /** WP Notes (M1): a private note is its author's alone, so neither it, its words, its files nor a task's pointer to it
  *  goes into the business's export (which the owner opens). The team's notes do. */
 const privateNote = (table: string, d: { private?: boolean }) => (table === "workNotes" || table === "workNoteBodies") && d.private !== false;
-async function hideNote(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
+async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
+  // C-091: a person's own reminders before a project's key dates are nobody else's to see.
+  if (table === "projects") { const { dateReminders, remindAt, ...rest } = d; void dateReminders; void remindAt; return rest; }
   if (table !== "tasks" || !d.noteId) return d;
   const n = await ctx.db.get(d.noteId as Id<"workNotes">);
   if (n && !n.private) return d;
@@ -284,7 +286,7 @@ export const exportPage = internalQuery({
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
-      docs.push(clean(table, await hideNote(ctx, table, d), secrets));
+      docs.push(clean(table, await hidePrivate(ctx, table, d), secrets));
       // C-096 (Dec 22): a delivered file's small pictures are made from it, so they aren't put in the export.
       for (const f of filesOf(table, d)) if (table !== "deliveryAssets" || f.field === "fileId") files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
@@ -393,7 +395,7 @@ async function makeZip(ctx: Ctx, name: string, progress?: () => Promise<unknown>
     "files.csv  links to the files the portal keeps (signed PDFs, uploads), and Dropbox paths of originals",
     "W-9s are not in this export (they're tax forms): vendors.csv says which vendors have one; open it from the vendor's page.",
     "clients.csv, projects.csv, invoices.csv, vendors.csv  the main lists, for a spreadsheet", "",
-    "Not included: notes someone keeps private (only they can open those), connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
+    "Not included: notes someone keeps private (only they can open those), each person's own reminders before a project's key dates, connector keys, Stripe, Dropbox and Google tokens, passwords and sign-in data, and the secret part of",
     "every link (shares, invoices, signing, quotes, proposals, briefings, calls). Your files themselves stay in Dropbox.", "",
     "Records: " + Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", "),
   ].join("\r\n"));

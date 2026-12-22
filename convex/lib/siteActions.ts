@@ -398,7 +398,7 @@ export const ACTIONS: Record<string, Entry> = {
     outside: async (ctx, a) => ((await get(ctx, "projects", a.projectId))?.stage === "delivery" && a.stage !== "delivery" ? "Moving a project out of Delivery opens it again: its call-sheet guests can sign in again." : null),
   }),
   "projects.setNextStep": c("projects", projects.setNextStep, "Set a project's next step"),
-  "projects.setKeyDates": c("projects", projects.setKeyDates, "Set a project's key dates"),
+  "projects.setKeyDates": c("projects", projects.setKeyDates, "Set a project's key dates (a reminder before one is an ask)", { askWhen: (a) => (Array.isArray(a.dates) && a.dates.some((d: { before?: unknown[] }) => d?.before?.length) ? "A reminder emails you when its time comes." : null) }),
   "projects.setRounds": c("projects", projects.setRounds, "Set how many revision rounds a project includes"),
   "projects.addDeliveryFile": ask("projects", projects.addDeliveryFile, "Add a final file to a project's delivery", "If the project's final files are unlocked, the client's people can download it at once."),
   "projects.setDelivery": ask("projects", projects.setDelivery, "Unlock (or lock) a project's final files for the client", "Unlocking lets the client's people download the final files.", {

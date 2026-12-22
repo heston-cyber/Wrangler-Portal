@@ -18,6 +18,7 @@ export type Outbound = { what: string; to: string[] };
  *  looking up a place's map position, a forecast, a link's own expiry clock, the owner's own bell. */
 const QUIET_JOBS = new Set(["calendarSync:push", "calendarSync:pushDates", "calendarSync:purge", "calendarSync:pull", "places:locate", "callSheets:weatherOne", "briefings:expiryTick", "bell:post",
   "delivery:sweep", "deliveryMedia:settle", "deliveryMedia:large", // clearing up after files taken off a delivery; the small pictures of new ones
+  "taskReminders:runDue", // the reminder job, a little early: only the team's own reminders, never a client's or vendor's
   "stills:cleanup", // a deleted video's stills and stream files: tidying, sends nothing
   "testimonials:saveToDropbox"]); // a copy for Heston's own vault
 

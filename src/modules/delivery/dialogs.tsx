@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Modal } from "../../ui/kit";
 import { Button, Card, DialogHeader, SectionHead, SkeletonRows, TextField } from "../../ui/wp";
+import { DateInput } from "../../ui/pickers";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { bytesText } from "../../lib/download";
@@ -109,7 +110,7 @@ export function Term({ d, onClose, show }: { d: NonNullable<Data["delivery"]>; o
     <Modal onClose={onClose} label="Kept until" width={460}>
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void set({ deliveryId: d._id, ...(until ? { keptUntil: until } : {}), termYears: years, priceCents: Math.round(Number(price) * 100) }).then(() => { show("Saved."); onClose(); }, (er) => show(errLine(er))); }}>
         <DialogHeader title="Change for this delivery" onClose={onClose} />
-        {d.keptUntil ? <label className="wp-field"><span className="wp-field-label">Kept until</span><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+        {d.keptUntil ? <label className="wp-field"><span className="wp-field-label">Kept until</span><DateInput value={until} onChange={(e) => setUntil(e.target.value)} /></label>
           : <label className="wp-field"><span className="wp-field-label">Included term</span><select className="input" value={years} onChange={(e) => setYears(Number(e.target.value))}>{[1, 2, 3, 4, 5, 10].map((n) => <option key={n} value={n}>{n} year{n === 1 ? "" : "s"}</option>)}</select></label>}
         <TextField label="Then, per year ($)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button variant="primary" type="submit">Save</Button></div>

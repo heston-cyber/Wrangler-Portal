@@ -14,6 +14,12 @@ export function navigate(to: string) {
   window.scrollTo(0, 0);
 }
 
+/** An old address that has moved: opens the new one in its place, so Back doesn't land on the old one again. */
+export function Moved({ to }: { to: string }) {
+  useEffect(() => { history.replaceState(null, "", to); window.dispatchEvent(new Event("wr:navigate")); }, [to]);
+  return null;
+}
+
 export function useLocation() {
   const [loc, setLoc] = useState(() => ({ path: location.pathname, search: location.search }));
   useEffect(() => {

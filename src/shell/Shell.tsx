@@ -5,6 +5,7 @@
 import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu, useCreate } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
+import { DownloadsButton } from "../ui/DownloadsButton";
 import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
@@ -24,7 +25,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { hapticHold } from "../lib/haptic";
 import { Avatar, Badge, IconButton } from "../ui/wp";
 import { projectLabel } from "../lib/format";
-import wpLogo from "../assets/d1/wp-logo.png";
+import wpLogo from "../assets/d1/wp-logo.svg";
 
 export type Side = "owner" | "client" | "vendor"; // Phase 3c: the vendor side
 type Me = { name: string | null; email: string };
@@ -1107,7 +1108,8 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
       <div className="crumbs">{crumbs}</div>
       {right && <div className="right">{right}</div>}
       {/* Phase 9 (D233): Search at the left; the bell and + New at the right */}
-      {!overlay && owner && <div className="topglobal r"><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {!overlay && owner && <div className="topglobal r"><DownloadsButton /><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {(overlay || !owner) && <DownloadsButton />}
     </header>
   );
 }

@@ -7,6 +7,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { Button, ButtonLink, Card, Checkbox, DialogHeader, Divider, EmptyState, ListRow, SectionHead, SkeletonRows, StatusChip } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Modal, useConfirm, useToast } from "../../ui/kit";
+import { DateInput, TimeInput } from "../../ui/pickers";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
 import { errText } from "../docs/pages/common";
@@ -94,10 +95,10 @@ export function ShootDialog({ projectId, label, data, shoot, client, people, onC
       <div className="crm-dialog">
         <DialogHeader eyebrow={shoot ? `${label} · shoot ${shootDay(shoot.date)}` : label} title={shoot ? "Edit the shoot." : "Schedule a shoot."} body={shoot ? (moved ? `A new date, call time or place asks ${who === "The client" ? "the client" : who} to confirm again.` : "Changes to what to prepare and who's coming just save.") : tell} onClose={onClose} />
         <div className="qz-grid sh-grid">
-          <label className="wp-field qz-q"><span className="wp-field-label">Date</span><input className="input" type="date" min={todayLocal()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="wp-field qz-q"><span className="wp-field-label">Date</span><DateInput className="input" min={todayLocal()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <span className="sh-times">
-            <label className="wp-field"><span className="wp-field-label">Call time</span><input className="input" type="time" step={300} value={call} onChange={(e) => setCall(e.target.value)} /></label>
-            <label className="wp-field"><span className="wp-field-label">Wrap (optional)</span><input className="input" type="time" step={300} value={wrap} onChange={(e) => setWrap(e.target.value)} /></label>
+            <label className="wp-field"><span className="wp-field-label">Call time</span><TimeInput className="input" step={300} value={call} onChange={(e) => setCall(e.target.value)} /></label>
+            <label className="wp-field"><span className="wp-field-label">Wrap (optional)</span><TimeInput className="input" step={300} value={wrap} onChange={(e) => setWrap(e.target.value)} /></label>
           </span>
           <label className="wp-field qz-q wide"><span className="wp-field-label">Location</span><input className="input" value={location} placeholder="Harbor Coffee, 412 Main St." onChange={(e) => setLocation(e.target.value)} /></label>
           <label className="wp-field qz-q wide"><span className="wp-field-label">Parking (optional)</span><input className="input" value={parking} placeholder="Behind the shop" onChange={(e) => setParking(e.target.value)} /></label>

@@ -15,6 +15,7 @@ import { dateShort, money } from "../payments/common";
 import { PAY_METHODS, dateRange, shortRange, todayCentral } from "../../../convex/lib/bookings";
 import { rateText } from "./Bookings";
 import { chunkSafe } from "../../lib/chunkReload";
+import { DateInput } from "../../ui/pickers";
 
 type Tab = "approve" | "approved" | "paid" | "1099";
 const TABS: Tab[] = ["approve", "approved", "paid", "1099"];
@@ -298,7 +299,7 @@ function MarkPaid({ invoiceId, number, vendor, totalCents, payMethod, onClose, o
       <div className="crm-dialog">
         <DialogHeader eyebrow={`${number} · ${vendor}`} title="Mark paid." body={`Record how you paid ${first}. This doesn’t move any money.`} onClose={onClose} />
         <div className="vpay-two">
-          <label className="wp-field"><span className="wp-field-label">Paid on</span><input className="input" type="date" value={on} max={today} onChange={(e) => setOn(e.target.value)} /></label>
+          <label className="wp-field"><span className="wp-field-label">Paid on</span><DateInput className="input" value={on} max={today} onChange={(e) => setOn(e.target.value)} /></label>
           <div className="wp-field"><span className="wp-field-label">Amount</span><input className="input" value={money(totalCents)} readOnly aria-readonly="true" tabIndex={-1} /></div>
         </div>
         <div className="wp-field"><span className="wp-field-label">How</span>

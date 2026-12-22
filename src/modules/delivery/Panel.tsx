@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { DateInput } from "../../ui/pickers";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, MenuItem, useConfirm } from "../../ui/kit";
 import { Button, IconButton, Segmented, StatusChip, Toggle } from "../../ui/wp";
@@ -107,7 +108,7 @@ function Ends({ l, live, save }: { l: LinkRow | null; live: boolean; save: (c: C
   const [open, setOpen] = useState(false);
   const set = (day: string) => { if (!/^\d{4}-\d\d-\d\d$/.test(day)) return; const [y, m, d] = day.split("-").map(Number); if (y < 2000) return; save({ expiresAt: new Date(y, m - 1, d, 23, 59, 59).getTime() }); setOpen(false); };
   const over = !!l?.expiresAt && l.expiresAt < Date.now();
-  if (open) return <Row label="Ends on"><input className="input sm" type="date" min={dayOf(Date.now())} defaultValue={l?.expiresAt ? dayOf(l.expiresAt) : ""} autoFocus aria-label="The link's last day" onKeyDown={(e) => { if (e.key === "Enter") set(e.currentTarget.value); }} onBlur={(e) => { if (e.target.value) set(e.target.value); else setOpen(false); }} /></Row>;
+  if (open) return <Row label="Ends on"><span onBlur={(e) => { if (!(e.relatedTarget as Element | null)?.closest(".pick-pop")) setOpen(false); }}><DateInput className="input sm" min={dayOf(Date.now())} value={l?.expiresAt ? dayOf(l.expiresAt) : ""} required autoFocus aria-label="The link's last day" onChange={(e) => set(e.target.value)} /></span></Row>;
   return <Row label="Link expiration">{l?.expiresAt ? <><button type="button" className={`val${over ? " bad" : ""}`} disabled={!live} onClick={() => setOpen(true)}>{over ? "Ended " : ""}{longDay(dayOf(l.expiresAt))}</button><button type="button" className="x" aria-label="Remove the end date" disabled={!live} onClick={() => save({ expiresAt: null })}><Icon name="close" size={14} /></button></> : <Button size="sm" disabled={!live} onClick={() => setOpen(true)}>Add</Button>}</Row>;
 }
 function Password({ l, live, set, show }: { l: LinkRow | null; live: boolean; set: (p: string | null) => Promise<unknown>; show: (t: string) => void }) {

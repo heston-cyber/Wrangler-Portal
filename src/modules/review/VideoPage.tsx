@@ -27,7 +27,8 @@ import { canRecord, useVoiceRecorder } from "./voice/useVoiceRecorder";
 import { mapWords, playedRange, pointersFrom, transcriptText, type Pointer, type VoiceWord } from "../../../convex/lib/voice";
 import { secondsText } from "./notes/NotesPanel";
 import { Sep, TopBar } from "../../shell/Shell";
-import { Menu, MenuItem, MenuLabel, MenuSep, MenuSub, Modal, Spinner, useConfirm, useContextMenu, useIsNarrow, useToast } from "../../ui/kit";
+import { inDesktopApp } from "../../lib/inApp";
+import { Menu, MenuGroup, MenuItem, MenuSep, MenuSub, Modal, Spinner, useConfirm, useContextMenu, useIsNarrow, useToast } from "../../ui/kit";
 import { revealInFinder } from "../../lib/finder";
 import { Button, ButtonLink, DialogHeader, EmptyState } from "../../ui/wp";
 import { FileName, copyText } from "./Register";
@@ -720,13 +721,15 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   // One cog for speed, picture quality, drawings and shortcuts (Heston, Oct 23).
   const settingsMenu = (
     <Menu side="top" align="center" label="Playback settings" trigger={(p) => <button {...p} className={`icon-btn${rate !== 1 ? " on" : ""}`} aria-label="Playback settings" title={`Settings · ${rate}×`}><Icon name="settings" size={16} /></button>}>
-      <MenuLabel>Speed</MenuLabel>
-      {SPEEDS.map((s) => <MenuItem key={s} keepOpen checked={rate === s} onSelect={() => setRate(s)}>{s}×</MenuItem>)}
+      <MenuGroup label="Speed" heading="Speed" value={`${rate}×`}>
+        {SPEEDS.map((s) => <MenuItem key={s} keepOpen checked={rate === s} onSelect={() => setRate(s)}>{s}×</MenuItem>)}
+      </MenuGroup>
       <MenuSep />
-      <MenuLabel>Picture</MenuLabel>
-      {qOptions.length > 0 && qOptions.map((o) => <MenuItem key={o.id} checked={quality === "file" && qPick === o.id} onSelect={() => chooseQuality(o.id)}>{o.label}</MenuItem>)}
-      {qOptions.length === 0 && mp4H > 0 && <MenuItem checked={quality === "file" || (isFile && !scrubHls)} onSelect={() => setQuality("file")}>{isFile ? `The render, ${mp4H}p (exact frames)` : `${mp4H}p file (exact frames)`}</MenuItem>}
-      {qOptions.length === 0 && hasStream && <MenuItem checked={quality === "stream" && !(isFile && !scrubHls)} onSelect={() => setQuality("stream")}>{isFile ? "Small copy, 360p (slow connections)" : player.streamTop ? `Stream, ${player.streamTop}p (highest; frames approximate)` : version?.height && version.height > mp4H ? `Stream, up to ${version.height}p (adapts to connection)` : "Stream (adapts to connection)"}</MenuItem>}
+      <MenuGroup label="Picture" heading="Picture">
+        {qOptions.length > 0 && qOptions.map((o) => <MenuItem key={o.id} checked={quality === "file" && qPick === o.id} onSelect={() => chooseQuality(o.id)}>{o.label}</MenuItem>)}
+        {qOptions.length === 0 && mp4H > 0 && <MenuItem checked={quality === "file" || (isFile && !scrubHls)} onSelect={() => setQuality("file")}>{isFile ? `The render, ${mp4H}p (exact frames)` : `${mp4H}p file (exact frames)`}</MenuItem>}
+        {qOptions.length === 0 && hasStream && <MenuItem checked={quality === "stream" && !(isFile && !scrubHls)} onSelect={() => setQuality("stream")}>{isFile ? "Small copy, 360p (slow connections)" : player.streamTop ? `Stream, ${player.streamTop}p (highest; frames approximate)` : version?.height && version.height > mp4H ? `Stream, up to ${version.height}p (adapts to connection)` : "Stream (adapts to connection)"}</MenuItem>}
+      </MenuGroup>
       <MenuSep />
       {!noNotes && <MenuItem checked={showDrawings} onSelect={() => setShowDrawings(!showDrawings)}>Show note drawings</MenuItem>}
       <MenuItem icon={<Icon name="keyboard" size={16} />} kbd="?" onSelect={() => setDialog("keys")}>Keyboard shortcuts</MenuItem>
@@ -857,32 +860,55 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           </Menu>
         ) : (
         <Menu label="Video options" trigger={(p) => <button {...p} className="icon-btn" aria-label="Video options"><Icon name="more" size={16} /></button>}>
-          <MenuItem icon={<Icon name="share" size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>
-          <MenuItem icon={<Icon name="upload" size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>
-          {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
-          {canDownload && !version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile()} disabled={!!dl}>Download this version</MenuItem>}
-          {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>Download · {originalLabel(version.download)}</MenuItem>}
-          {canDownload && version?.download?.hd && <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>Download · 1080p</MenuItem>}
-          <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>
-          {(libOv?.projects.length ?? 0) > 1 && (
-            <MenuSub icon={<Icon name="folder" size={16} />} label="Move to project">
-              {libOv!.projects.slice().sort((a, b) => b.updatedAt - a.updatedAt).map((p) => (
-                <MenuItem key={p._id} checked={data.project?._id === p._id} disabled={data.project?._id === p._id} onSelect={() => void moveTo(p._id, p.name)}>{p.name}</MenuItem>
-              ))}
-            </MenuSub>
-          )}
-          <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void copyText(`${window.location.origin}/v/${data._id}`, showToast, "Link copied")}>Copy link</MenuItem>
-          {delivered?.canAdd && data.project && data.versions.length > 0 && <MenuItem icon={<Icon name="package" size={16} />} onSelect={() => setDeliver({ number: version?.number ?? null })}>Add to Delivery…</MenuItem>}
-          {REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>}
-          {(libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>}
-          {data.nextFileName && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>}
-          <MenuItem icon={<Icon name="clock" size={16} />} onSelect={() => setDialog("starttc")} disabled={!version}>Start timecode…</MenuItem>
-          <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(versionPath, showToast, "this video")}>Reveal in Finder</MenuItem>
-          <MenuSep />
-          <MenuItem icon={<Icon name="download" size={16} />} onSelect={downloadEdl} disabled={!notes?.length}>Download Resolve markers</MenuItem>
-          <MenuItem icon={<Icon name="keyboard" size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>
-          <MenuSep />
-          <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => void deleteCut()}>Delete video</MenuItem>
+          {/* C-094: in the Mac app the rows are grouped, with side menus; elsewhere every row, in this order (docs/MAC-MENUS.md). */}
+          {(() => {
+            const desk = inDesktopApp();
+            const row = {
+              share: <MenuItem icon={<Icon name="share" size={16} />} onSelect={() => setDialog("share")}>Share…</MenuItem>,
+              up: <MenuItem icon={<Icon name="upload" size={16} />} onSelect={newVersion}>Upload a new version</MenuItem>,
+              rename: <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setDialog("rename")}>{data.number ? "Rename or change short title" : "Rename video"}</MenuItem>,
+              move: (libOv?.projects.length ?? 0) > 1 && (
+                <MenuSub icon={<Icon name="folder" size={16} />} label="Move to project">
+                  {libOv!.projects.slice().sort((a, b) => b.updatedAt - a.updatedAt).map((p) => (
+                    <MenuItem key={p._id} checked={data.project?._id === p._id} disabled={data.project?._id === p._id} onSelect={() => void moveTo(p._id, p.name)}>{p.name}</MenuItem>
+                  ))}
+                </MenuSub>
+              ),
+              link: <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void copyText(`${window.location.origin}/v/${data._id}`, showToast, "Link copied")}>Copy link</MenuItem>,
+              deliver: delivered?.canAdd && data.project && data.versions.length > 0 && <MenuItem icon={<Icon name="package" size={16} />} onSelect={() => setDeliver({ number: version?.number ?? null })}>Add to Delivery…</MenuItem>,
+              reg: REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>,
+              final: (libSettings.approveFinal || data.final) && data.versions.length > 0 && <MenuItem icon={<Icon name="check-circle" size={16} />} onSelect={() => setDialog("final")}>{data.final ? "Final version…" : "Approve final…"}</MenuItem>,
+              name: data.nextFileName && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copyText(`${data.nextFileName}.mp4`, showToast, "File name copied")}>Copy next render name</MenuItem>,
+              tc: <MenuItem icon={<Icon name="clock" size={16} />} onSelect={() => setDialog("starttc")} disabled={!version}>Start timecode…</MenuItem>,
+              finder: <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(versionPath, showToast, "this video")}>Reveal in Finder</MenuItem>,
+              edl: <MenuItem icon={<Icon name="download" size={16} />} onSelect={downloadEdl} disabled={!notes?.length}>Download Resolve markers</MenuItem>,
+              keys: <MenuItem icon={<Icon name="keyboard" size={16} />} onSelect={() => setDialog("keys")} kbd="?">Keyboard shortcuts</MenuItem>,
+              dele: <MenuItem icon={<Icon name="trash" size={16} />} danger onSelect={() => void deleteCut()}>Delete video</MenuItem>,
+            };
+            const downloads = canDownload && (version?.download?.hd ? [
+              <MenuItem key="o" icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("original")} disabled={!!dl}>{desk ? originalLabel(version.download) : <>Download · {originalLabel(version.download)}</>}</MenuItem>,
+              <MenuItem key="h" icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile("1080p")} disabled={!!dl}>{desk ? "1080p" : "Download · 1080p"}</MenuItem>,
+            ] : <MenuItem icon={<Icon name="download" size={16} />} onSelect={() => void downloadFile()} disabled={!!dl}>Download this version</MenuItem>);
+            return desk ? <>
+              {row.share}{row.link}{row.up}
+              {Array.isArray(downloads) ? <MenuSub icon={<Icon name="download" size={16} />} label="Download">{downloads}</MenuSub> : downloads}
+              {row.final}{row.deliver}
+              <MenuSep />
+              <MenuSub icon={<Icon name="folder" size={16} />} label="Name and place">{row.rename}{row.move}{row.reg}</MenuSub>
+              <MenuSub icon={<Icon name="clapper" size={16} />} label="For the edit">{row.name}{row.tc}{row.finder}{row.edl}</MenuSub>
+              <MenuSep />
+              {row.keys}{row.dele}
+            </> : <>
+              {row.share}{row.up}
+              {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
+              {downloads}
+              {row.rename}{row.move}{row.link}{row.deliver}{row.reg}{row.final}{row.name}{row.tc}{row.finder}
+              <MenuSep />
+              {row.edl}{row.keys}
+              <MenuSep />
+              {row.dele}
+            </>;
+          })()}
         </Menu>
         )}
       </TopBar>
@@ -1062,18 +1088,21 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               <span className="right">
                 {panel === "notes" ? (
                   <Menu align="end" label="Filter and sort notes" trigger={(p) => <button {...p} className={`icon-btn${filter !== defaultFilter ? " on" : ""}`} aria-label="Filter and sort notes" title="Filter and sort"><Icon name="sliders" size={16} /></button>}>
-                    <MenuLabel>Show</MenuLabel>
-                    {(["all", "open", "done"] as const).map((s) => <MenuItem key={s} keepOpen checked={filter.status === s} onSelect={() => setFilter({ ...filter, status: s })}>{s === "all" ? "All notes" : s === "open" ? "Open" : "Done"}</MenuItem>)}
+                    <MenuGroup label="Show" heading="Show" value={filter.status === "all" ? "All" : filter.status === "open" ? "Open" : "Done"}>
+                      {(["all", "open", "done"] as const).map((s) => <MenuItem key={s} keepOpen checked={filter.status === s} onSelect={() => setFilter({ ...filter, status: s })}>{s === "all" ? "All notes" : s === "open" ? "Open" : "Done"}</MenuItem>)}
+                    </MenuGroup>
                     <MenuSep />
-                    <MenuLabel>Type</MenuLabel>
-                    {(["frame", "range", "general"] as const).map((k) => (
-                      <MenuItem key={k} keepOpen checked={filter.kinds[k]} icon={<span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: kindColor(k) }} />}
-                        onSelect={() => setFilter({ ...filter, kinds: { ...filter.kinds, [k]: !filter.kinds[k] } })}>{k === "frame" ? "Frame" : k === "range" ? "Range" : "Whole video"}</MenuItem>
-                    ))}
+                    <MenuGroup label="Type" heading="Type" value={undefined}>
+                      {(["frame", "range", "general"] as const).map((k) => (
+                        <MenuItem key={k} keepOpen checked={filter.kinds[k]} icon={<span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: kindColor(k) }} />}
+                          onSelect={() => setFilter({ ...filter, kinds: { ...filter.kinds, [k]: !filter.kinds[k] } })}>{k === "frame" ? "Frame" : k === "range" ? "Range" : "Whole video"}</MenuItem>
+                      ))}
+                    </MenuGroup>
                     <MenuSep />
-                    <MenuLabel>Sort</MenuLabel>
-                    <MenuItem keepOpen checked={filter.sort === "timecode"} onSelect={() => setFilter({ ...filter, sort: "timecode" })}>Timecode</MenuItem>
-                    <MenuItem keepOpen checked={filter.sort === "newest"} onSelect={() => setFilter({ ...filter, sort: "newest" })}>Newest first</MenuItem>
+                    <MenuGroup label="Sort" heading="Sort" value={filter.sort === "newest" ? "Newest" : "Timecode"}>
+                      <MenuItem keepOpen checked={filter.sort === "timecode"} onSelect={() => setFilter({ ...filter, sort: "timecode" })}>Timecode</MenuItem>
+                      <MenuItem keepOpen checked={filter.sort === "newest"} onSelect={() => setFilter({ ...filter, sort: "newest" })}>Newest first</MenuItem>
+                    </MenuGroup>
                     {filter !== defaultFilter && <><MenuSep /><MenuItem onSelect={() => setFilter(defaultFilter)}>Reset</MenuItem></>}
                   </Menu>
                 ) : panel === "versions" && owner ? (

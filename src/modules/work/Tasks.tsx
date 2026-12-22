@@ -10,7 +10,8 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
-import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../ui/kit";
+import { inDesktopApp } from "../../lib/inApp";
+import { Menu, MenuGroup, MenuItem, MenuLabel, MenuSep, Modal, useConfirm, useMenuClose, useToast } from "../../ui/kit";
 import { Avatar, Button, Checkbox, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errLine, type ItemSpec } from "../../ui/hold";
@@ -20,7 +21,10 @@ import { AttachDialog } from "../projects/Homes";
 import { homeLink } from "../creative/parts";
 import { usePerms } from "../../lib/teamAccess";
 import { useColumns, type Col } from "../../ui/columns";
-import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, centralMs, clock, dateGroup, fileDay, type DateGroup, type Priority } from "../../../convex/lib/tasks";
+import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, beforeLabel, clock, dateGroup, fileDay, reminderTimes, type DateGroup, type Priority } from "../../../convex/lib/tasks";
+import { DateInput, MonthPicker, TimeInput } from "../../ui/pickers";
+import { beforesLeft, centralNote, stillAhead, studioClock, toCentral, toMine } from "../../lib/myTime";
+import { localToday } from "../../lib/pickDates";
 
 export type Task = FunctionReturnType<typeof api.work.all>["tasks"][number];
 type Full = NonNullable<FunctionReturnType<typeof api.work.get>>;
@@ -28,7 +32,8 @@ export type Status = "todo" | "doing" | "waiting" | "done";
 type Home = { type: "client" | "project" | "shoot" | "lead"; id: string } | null;
 type View = "list" | "board" | "table" | "calendar";
 type GroupBy = "date" | "project" | "priority" | "status" | "stage";
-type Reminder = { day: string; time: string };
+/** A reminder as it's picked: a Central day and time, or so many minutes before the task's date and time (C-091). */
+type Reminder = { day: string; time: string; zone?: string } | { before: number };
 
 export const STATUS: Record<Status, { label: string; tone: "neutral" | "accent" | "warning" | "success" }> = { todo: { label: "To do", tone: "neutral" }, doing: { label: "In progress", tone: "accent" }, waiting: { label: "Waiting", tone: "warning" }, done: { label: "Done", tone: "success" } };
 const STAGES = [["pre", "Pre-pro"], ["prin", "Prin-pro"], ["post", "Post-pro"], ["delivery", "Delivery"]] as const;
@@ -40,6 +45,8 @@ export const plusDays = (d: string, n: number) => { const x = new Date(`${d}T12:
 const fmt = (d: string, weekday: boolean) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", ...(weekday ? { weekday: "short" as const } : {}), month: "short", day: "numeric" });
 /** "Today", "Nov 19" inside this week (and for a day gone by), "Mon, Nov 23" after it (the frames' wording). */
 export const dayLabel = (d: string, today: string) => (d === today ? "Today" : fmt(d, dateGroup(d, today) === "later"));
+/** The date with its time, when it has one: "Nov 19, 2:00 PM". */
+export const dueLabel = (t: { due: string | null; dueTime: string | null }, today: string) => `${dayLabel(t.due!, today)}${t.dueTime ? `, ${studioClock(t.dueTime)}` : ""}`;
 const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 function useSaved<T extends string>(key: string, first: T, ok: readonly T[]): [T, (v: T) => void] {
@@ -74,11 +81,11 @@ function Who({ t }: { t: Task }) {
 export function MetaLine({ t, today }: { t: Task; today: string }) {
   const open = t.status !== "done";
   const bits = [
-    t.due && <span key="d" className={open && t.due < today ? "late" : t.due === today ? "today" : ""}><Icon name="calendar" size={14} />{dayLabel(t.due, today)}</span>,
+    t.due && <span key="d" className={open && t.due < today ? "late" : t.due === today ? "today" : ""}><Icon name="calendar" size={14} />{dueLabel(t, today)}</span>,
     t.deadline && <span key="dl" className={open && t.deadline < today ? "late" : ""}><Icon name="flag" size={14} />Deadline {fmt(t.deadline, false)}</span>,
     t.subtasks.total > 0 && <span key="s" title="Sub-tasks"><Icon name="check" size={14} />{t.subtasks.done}/{t.subtasks.total}</span>,
     t.checklist.total > 0 && <span key="c" title="Checklist"><Icon name="clipboard" size={14} />{t.checklist.done}/{t.checklist.total}</span>,
-    t.reminder && <span key="r" title="Reminder"><Icon name="bell" size={14} />{clock(t.reminder.time)}</span>,
+    t.reminder && <span key="r" title="Reminder"><Icon name="bell" size={14} />{clock(toMine(t.reminder.day, t.reminder.time).time)}</span>,
     t.repeat && <span key="rp"><Icon name="repeat" size={14} />{REPEAT_SHORT(t.repeat)}</span>,
     ...t.labels.map((l) => <span key={`l${l}`} className="lbl">@{l}</span>),
     t.files > 0 && <span key="f" title="Files"><Icon name="attach" size={14} />{t.files}</span>,
@@ -120,16 +127,16 @@ export function useTaskMenu({ show, onOpen, onToggle }: { show: (t: string) => v
       { key: "open", label: "Open", icon: <Icon name="arrow-right" size={16} />, run: () => onOpen(t._id) },
       { key: "done", label: t.status === "done" ? "Not done" : "Mark done", icon: <Icon name="check" size={16} />, run: () => onToggle(t) },
       ...(canMove ? [
-        { key: "rename", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.title?.trim(); if (x && x !== t.title) return update({ taskId: t._id, title: x }).catch(fail); },
+        { key: "rename", group: "Edit", label: "Rename", icon: <Icon name="edit" size={16} />, run: (v?: Record<string, string>) => { const x = v?.title?.trim(); if (x && x !== t.title) return update({ taskId: t._id, title: x }).catch(fail); },
           form: { title: () => "Rename", yes: () => "Save", fields: [{ key: "title", label: "Task", value: t.title }] } },
-        { key: "status", label: "Status", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, status: (v?.status ?? t.status) as Status }).catch(fail),
+        { key: "status", group: "Edit", label: "Status", icon: <Icon name="layers" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, status: (v?.status ?? t.status) as Status }).catch(fail),
           form: { title: () => "Status", yes: () => "Save", fields: [{ key: "status", label: "Status", type: "choice" as const, value: t.status, options: (Object.keys(STATUS) as Status[]).map((k) => ({ value: k, label: STATUS[k].label })) }] } },
-        ...(people ? [{ key: "assign", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
+        ...(people ? [{ key: "assign", group: "Edit", label: t.assignee ? "Assign to someone else" : "Assign", icon: <Icon name="users" size={16} />,
           run: (v?: Record<string, string>) => { const e = v?.who ?? ""; const p = people.team.find((x) => x.email === e); return update({ taskId: t._id, assignee: p ? { email: p.email, ...(p.name !== p.email ? { name: p.name } : {}) } : null }).catch(fail); },
           form: { title: () => "Assign to", yes: () => "Save", fields: [{ key: "who", label: "Who", type: "choice" as const, optional: true, value: t.assignee && people.team.some((x) => x.email === t.assignee!.email) ? t.assignee.email : "", options: [{ value: "", label: "No one" }, ...people.team.map((x) => ({ value: x.email, label: x.name }))] }] } }] : []),
-        { key: "date", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
+        { key: "date", group: "Edit", label: t.due ? "Change the date" : "Add a date", icon: <Icon name="calendar" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, due: v?.due || null }).catch(fail),
           form: { title: () => "Date", yes: () => "Save", fields: [{ key: "due", label: "Date", type: "date" as const, optional: true, value: t.due ?? "" }] } },
-        { key: "prio", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
+        { key: "prio", group: "Edit", label: "Priority", icon: <Icon name="flag" size={16} />, run: (v?: Record<string, string>) => update({ taskId: t._id, priority: (v?.prio ?? t.priority) as Priority }).catch(fail),
           form: { title: () => "Priority", yes: () => "Save", fields: [{ key: "prio", label: "Priority", type: "choice" as const, value: t.priority, options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] })) }] } },
         { key: "home", label: t.home ? "Move to…" : "Attach to a project or client", icon: <Icon name="attach" size={16} />, run: () => setAttaching(t) },
         { key: "delete", label: "Delete", danger: true, icon: <Icon name="close" size={16} />, run: async () => { if (await ask({ title: `Delete ${t.title}?`, body: t.subtasks.total ? "Its subtasks go too." : undefined, yes: "Delete", danger: true })) await remove({ taskId: t._id }).then(() => show("Deleted."), fail); } },
@@ -181,15 +188,26 @@ export function AddRow({ onAdd, label = "Add task" }: { onAdd: (title: string) =
 
 // ---------- the small pickers quick add and the panel share ----------
 
-export function DayMenu({ label, icon, value, onChange, today, prefix = "", clear = "No date", plain }: { label: string; icon: IconName; value: string | null; onChange: (d: string | null) => void; today: string; prefix?: string; clear?: string; plain?: boolean }) {
+/** The month inside a menu: picking a day closes the menu. */
+export function MenuMonth({ value, onPick }: { value: string | null; onPick: (day: string) => void }) {
+  const close = useMenuClose();
+  return <MonthPicker value={value} onPick={(d) => { close(); onPick(d); }} />;
+}
+/** A date: quick picks, then the month. With `onTime`, an optional time under it (C-091); a time with no date yet is today's. */
+export function DayMenu({ label, icon, value, onChange, today, prefix = "", clear = "No date", plain, time, onTime }: {
+  label: string; icon: IconName; value: string | null; onChange: (d: string | null) => void; today: string; prefix?: string; clear?: string; plain?: boolean; time?: string | null; onTime?: (day: string, time: string | null) => void;
+}) {
   const nextMon = plusDays(today, ((8 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7) || 7);
+  const day = value && (plain ? (value === today ? "Today" : fmt(value, true)) : dayLabel(value, today));
   return (
-    <Menu label={label} trigger={(p) => <button type="button" className={`${plain ? "mg-val" : "mg-chip"}${value ? " set" : ""}${value === today ? " today" : ""}`} {...p}><Icon name={icon} size={14} />{value ? `${prefix}${plain ? (value === today ? "Today" : fmt(value, true)) : dayLabel(value, today)}` : label}</button>}>
+    <Menu label={label} className="mg-daymenu" trigger={(p) => <button type="button" className={`${plain ? "mg-val" : "mg-chip"}${value ? " set" : ""}${value === today ? " today" : ""}`} {...p}><Icon name={icon} size={14} />{value ? `${prefix}${day}${time ? `, ${studioClock(time)}` : ""}` : label}</button>}>
       <MenuItem onSelect={() => onChange(today)} kbd={fmt(today, true).split(",")[0]}>Today</MenuItem>
       <MenuItem onSelect={() => onChange(plusDays(today, 1))} kbd={fmt(plusDays(today, 1), true).split(",")[0]}>Tomorrow</MenuItem>
       <MenuItem onSelect={() => onChange(nextMon)} kbd={fmt(nextMon, false)}>Next week</MenuItem>
-      <div className="mg-menufield"><input type="date" className="input sm" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label="Pick a day" /></div>
       {value && <MenuItem onSelect={() => onChange(null)}>{clear}</MenuItem>}
+      <MenuSep />
+      <MenuMonth value={value} onPick={onChange} />
+      {onTime && <><MenuSep /><div className="mg-menufield time"><span>Time{centralNote() && <small>{centralNote()}</small>}</span><TimeInput className="input sm" value={time ?? ""} onChange={(e) => onTime(value ?? today, e.target.value || null)} placeholder="Add a time" aria-label={`${label}: time`} /></div></>}
     </Menu>
   );
 }
@@ -201,20 +219,29 @@ function PrioMenu({ value, onChange, plain, disabled }: { value: Priority; onCha
     </Menu>
   );
 }
-/** Pick a reminder: 9:00 AM on the task's day (or today), the day before, or any day and time. */
-function ReminderMenu({ base, today, onPick, children }: { base: string | null; today: string; onPick: (r: Reminder) => void; children: (p: object) => React.ReactNode }) {
-  const [day, setDay] = useState(base ?? today), [time, setTime] = useState("09:00");
-  const b = base ?? today;
-  const ahead = (d: string, t: string) => centralMs(d, t) > Date.now(); // a reminder has to be still to come
+/** Pick a reminder (C-090, C-091): suggested times still to come on this person's own clock, so long before the task's
+ *  date and time when it has a time, or any day and time. */
+function ReminderMenu({ base, dueTime, have, onPick, children }: { base: string | null; dueTime: string | null; have?: number[]; onPick: (r: Reminder) => void; children: (p: object) => React.ReactNode }) {
+  return <Menu label="Reminders" className="mg-remmenu" trigger={(p) => children(p)}><ReminderPicks base={base} dueTime={dueTime} have={have} onPick={onPick} /></Menu>;
+}
+function ReminderPicks({ base, dueTime, have, onPick }: { base: string | null; dueTime: string | null; have?: number[]; onPick: (r: Reminder) => void }) {
+  const here = localToday(); // today on this person's clock, which can be a day off the studio's
+  const [day, setDay] = useState(base && base > here ? base : here), [time, setTime] = useState("");
+  const before = beforesLeft(base, dueTime, have);
+  const close = useMenuClose();
+  const ok = !!day && !!time && stillAhead(day, time);
   return (
-    <Menu label="Reminders" trigger={(p) => children(p)}>
-      {ahead(b, "09:00") && <MenuItem onSelect={() => onPick({ day: b, time: "09:00" })}>{base ? (base === today ? "Today" : "That day") : "Today"}, 9:00 AM</MenuItem>}
-      {b === today && !ahead(b, "09:00") && ahead(b, "17:00") && <MenuItem onSelect={() => onPick({ day: b, time: "17:00" })}>Today, 5:00 PM</MenuItem>}
-      {base && base > today && ahead(plusDays(base, -1), "09:00") && <MenuItem onSelect={() => onPick({ day: plusDays(base, -1), time: "09:00" })}>The day before, 9:00 AM</MenuItem>}
-      <MenuItem onSelect={() => onPick({ day: plusDays(today, 1), time: "09:00" })}>Tomorrow, 9:00 AM</MenuItem>
-      <div className="mg-menufield two"><input type="date" className="input sm" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Reminder day" /><input type="time" className="input sm" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Reminder time" /></div>
-      <MenuItem onSelect={() => { if (day && time) onPick({ day, time }); }}>Set this day and time</MenuItem>
-    </Menu>
+    <>
+      {reminderTimes(base, here, stillAhead).map((r) => <MenuItem key={`${r.day}${r.time}`} onSelect={() => onPick(toCentral(r.day, r.time))}>{r.label}</MenuItem>)}
+      <MenuSep />
+      <MenuLabel>Before the date</MenuLabel>
+      {before.map((b) => <MenuItem key={b.before} onSelect={() => onPick({ before: b.before })}>{b.label}</MenuItem>)}
+      {before.length === 0 && <p className="mg-menuhint">{!base ? "Give the task a date and time first." : !dueTime ? "Give the date a time first." : (have?.length ?? 0) > 0 ? "No more to add." : "The date and time are too close."}</p>}
+      <MenuSep />
+      <MenuLabel>Pick a day and time</MenuLabel>
+      <div className="mg-menufield two"><DateInput className="input sm" value={day} min={here} onChange={(e) => setDay(e.target.value)} aria-label="Reminder day" /><TimeInput className="input sm" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Reminder time" /></div>
+      <div className="mg-menufield"><Button size="sm" variant="primary" type="button" disabled={!ok} onClick={() => { close(); onPick(toCentral(day, time)); }}>{day && time && !ok ? "That time has passed" : "Set reminder"}</Button></div>
+    </>
   );
 }
 function LabelMenu({ value, all, onChange, children }: { value: string[]; all: string[]; onChange: (l: string[]) => void; children: (p: object) => React.ReactNode }) {
@@ -228,7 +255,14 @@ function LabelMenu({ value, all, onChange, children }: { value: string[]; all: s
     </Menu>
   );
 }
-const remText = (r: Reminder, today: string) => `${r.day === today ? "" : `${fmt(r.day, false)}, `}${clock(r.time)}`;
+/** A reminder in words: "30 minutes before", "9:00 AM", "Nov 19, 9:00 AM" (on this person's own clock). */
+const remText = (r: Reminder | { day: string; time: string; before: number | null }) => {
+  if ("before" in r && r.before !== null) return beforeLabel(r.before);
+  const m = toMine((r as { day: string }).day, (r as { time: string }).time);
+  return `${m.day === localToday() ? "" : `${fmt(m.day, false)}, `}${clock(m.time)}`;
+};
+/** A saved reminder as it's sent back unchanged. */
+const sameRem = (r: { id: string; day: string; time: string; before: number | null }) => (r.before !== null ? { id: r.id, before: r.before } : { id: r.id, day: r.day, time: r.time });
 
 // ---------- quick add (S9 1232:152593) ----------
 
@@ -301,7 +335,7 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
   const people = useQuery(api.work.people, canPlace ? {} : "skip");
   const [on, setOn] = useState(false);
   const [title, setTitle] = useState(""), [notes, setNotes] = useState("");
-  const [due, setDue] = useState<string | null>(null), [deadline, setDeadline] = useState<string | null>(null);
+  const [due, setDueRaw] = useState<string | null>(null), [dueTime, setDueTimeRaw] = useState<string | null>(null), [deadline, setDeadline] = useState<string | null>(null);
   const [prio, setPrio] = useState<Priority>("none"), [rem, setRem] = useState<Reminder | null>(null), [lbls, setLbls] = useState<string[]>([]);
   const [home, setHome] = useState(""), [who, setWho] = useState("me"), [aud, setAud] = useState<"team" | "client">("team");
   const [more, setMore] = useState<{ who?: boolean; aud?: boolean; date?: boolean; deadline?: boolean; priority?: boolean; reminders?: boolean; labels?: boolean }>({});
@@ -315,7 +349,9 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
     const k = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "q" && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target) && !document.querySelector(".backdrop, .dialog")) { e.preventDefault(); setOn(true); } };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   }, []);
-  const reset = () => { setTitle(""); setNotes(""); setDue(null); setDeadline(null); setPrio("none"); setRem(null); setLbls([]); setAud("team"); };
+  // A reminder "before" goes with the time it counts back from.
+  const setWhen = (d: string | null, tm: string | null) => { setDueRaw(d); setDueTimeRaw(d ? tm : null); if (!d || !tm) setRem((r) => (r && "before" in r ? null : r)); };
+  const reset = () => { setTitle(""); setNotes(""); setDueRaw(null); setDueTimeRaw(null); setDeadline(null); setPrio("none"); setRem(null); setLbls([]); setAud("team"); };
   const add = async (open = false) => {
     if (!title.trim() || busy) return;
     setBusy(true);
@@ -323,23 +359,25 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
       const [type, id] = home.split(":");
       const person = who !== "me" && who !== "" ? people?.team.find((p) => p.email === who) : null;
       const made = await create({
-        title, ...(notes.trim() ? { notes } : {}), ...(due ? { due } : {}), ...(deadline ? { deadline } : {}), priority: prio, ...(lbls.length ? { labels: lbls } : {}), ...(rem ? { reminders: [{ id: uid(), ...rem }] } : {}),
+        title, ...(notes.trim() ? { notes } : {}), ...(due ? { due } : {}), ...(due && dueTime ? { dueTime } : {}), ...(deadline ? { deadline } : {}), priority: prio, ...(lbls.length ? { labels: lbls } : {}), ...(rem ? { reminders: [{ id: uid(), ...rem }] } : {}),
         ...(home ? { home: { type: type as "project", id } } : {}), ...(who === "me" ? { mine: true } : person ? { assignee: { email: person.email, name: person.name } } : {}), ...(aud !== "team" ? { audience: aud } : {}),
       });
       reset(); onMade(made, open);
     } catch (e) { show(errLine(e)); } finally { setBusy(false); }
   };
   if (!on) return <button type="button" className="mg-add" onClick={() => setOn(true)}><Icon name="plus" size={20} /><span>Add task</span><kbd className="pc-only">Press Q</kbd></button>;
+  const desk = inDesktopApp(); // C-094: the Mac app groups the ⋯ menu
+  const subRow = <MenuItem icon={<Icon name="check" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Sub-tasks</MenuItem>;
   return (
     <>
     <form className="mg-composer" onSubmit={(e) => { e.preventDefault(); void add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOn(false); } }}>
       <input className="mg-ctitle" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task name" aria-label="Task name" maxLength={300} />
       <input className="mg-cnote" ref={notesRef} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Description" aria-label="Description" />
       <div className="mg-chips">
-        {(has("date") || more.date || due) && <DayMenu label="Date" icon="calendar" value={due} onChange={setDue} today={today} />}
+        {(has("date") || more.date || due) && <DayMenu label="Date" icon="calendar" value={due} onChange={(d) => setWhen(d, dueTime)} today={today} time={dueTime} onTime={setWhen} />}
         {(has("deadline") || more.deadline || deadline) && <DayMenu label="Deadline" icon="flag" value={deadline} onChange={setDeadline} today={today} clear="No deadline" />}
         {(has("priority") || more.priority || prio !== "none") && <PrioMenu value={prio} onChange={setPrio} />}
-        {(has("reminders") || more.reminders || rem) && <ReminderMenu base={due} today={today} onPick={setRem}>{(p) => <button type="button" className={`mg-chip${rem ? " set" : ""}`} {...p}><Icon name="bell" size={14} />{rem ? remText(rem, today) : "Reminders"}</button>}</ReminderMenu>}
+        {(has("reminders") || more.reminders || rem) && <ReminderMenu base={due} dueTime={dueTime} onPick={setRem}>{(p) => <button type="button" className={`mg-chip${rem ? " set" : ""}`} {...p}><Icon name="bell" size={14} />{rem ? remText(rem) : "Reminders"}</button>}</ReminderMenu>}
         {rem && <button type="button" className="mg-chip x" aria-label="No reminder" onClick={() => setRem(null)}><Icon name="close" size={14} /></button>}
         {(has("labels") || more.labels || lbls.length > 0) && <LabelMenu value={lbls} all={labels} onChange={setLbls}>{(p) => <button type="button" className={`mg-chip${lbls.length ? " set" : ""}`} {...p}><span className="at" aria-hidden>@</span>{lbls.length ? lbls.join(", ") : "Labels"}</button>}</LabelMenu>}
         {(more.who || has("assign")) && canPlace && <select className="mg-chip sel" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assign to"><option value="me">Me</option><option value="">No one</option>{(people?.team ?? []).map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}</select>}
@@ -347,15 +385,20 @@ function QuickAdd({ today, labels, canPlace, onMade, show, openKey }: { today: s
         <Menu label="More" align="start" trigger={(p) => <button type="button" className="mg-chip" aria-label="More" {...p}><Icon name="more" size={14} /></button>}>
           <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => notesRef.current?.focus()}>Description</MenuItem>
           <MenuItem icon={<Icon name="attach" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Attachment</MenuItem>
-          {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={who === "me" ? "Me" : undefined} onSelect={() => setMore({ ...more, who: true })}>Assign to</MenuItem>}
-          <MenuItem icon={<Icon name="check" size={16} />} disabled={!title.trim()} onSelect={() => void add(true)}>Sub-tasks</MenuItem>
-          {canPlace && <MenuItem icon={<Icon name="users" size={16} />} kbd={aud === "team" ? "Team" : "Client"} onSelect={() => setMore({ ...more, aud: true })}>Who sees it</MenuItem>}
+          {(desk || !canPlace) && subRow}
+          {canPlace && <MenuGroup icon={<Icon name="users" size={16} />} label="People">
+            <MenuItem icon={<Icon name="users" size={16} />} kbd={who === "me" ? "Me" : undefined} onSelect={() => setMore({ ...more, who: true })}>Assign to</MenuItem>
+            {!desk && subRow}
+            <MenuItem icon={<Icon name="users" size={16} />} kbd={aud === "team" ? "Team" : "Client"} onSelect={() => setMore({ ...more, aud: true })}>Who sees it</MenuItem>
+          </MenuGroup>}
           {/* The buttons Customize took off the bar are still here. */}
-          {!has("date") && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setMore({ ...more, date: true })}>Date</MenuItem>}
-          {!has("deadline") && <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setMore({ ...more, deadline: true })}>Deadline</MenuItem>}
-          {!has("priority") && <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setMore({ ...more, priority: true })}>Priority</MenuItem>}
-          {!has("reminders") && <MenuItem icon={<Icon name="bell" size={16} />} onSelect={() => setMore({ ...more, reminders: true })}>Reminders</MenuItem>}
-          {!has("labels") && <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => setMore({ ...more, labels: true })}>Labels</MenuItem>}
+          {!["date", "deadline", "priority", "reminders", "labels"].every((k) => has(k as "date")) && <MenuGroup icon={<Icon name="plus" size={16} />} label="Add a field">
+            {!has("date") && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setMore({ ...more, date: true })}>Date</MenuItem>}
+            {!has("deadline") && <MenuItem icon={<Icon name="flag" size={16} />} onSelect={() => setMore({ ...more, deadline: true })}>Deadline</MenuItem>}
+            {!has("priority") && <MenuItem icon={<Icon name="stage" size={16} />} onSelect={() => setMore({ ...more, priority: true })}>Priority</MenuItem>}
+            {!has("reminders") && <MenuItem icon={<Icon name="bell" size={16} />} onSelect={() => setMore({ ...more, reminders: true })}>Reminders</MenuItem>}
+            {!has("labels") && <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => setMore({ ...more, labels: true })}>Labels</MenuItem>}
+          </MenuGroup>}
           {canPlace && <MenuItem icon={<Icon name="template" size={16} />} disabled={!title.trim()} onSelect={() => setDialog("tpl")}>Save as template</MenuItem>}
           <MenuItem icon={<Icon name="settings" size={16} />} onSelect={() => setDialog("custom")}>Customize quick add</MenuItem>
         </Menu>
@@ -453,16 +496,24 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const tools = (
     <>
       <Menu label="Filter" align="end" trigger={(p) => <button type="button" className={`mg-tool${active ? " on" : ""}`} {...p}><Icon name="funnel" size={14} />Filter{active ? ` · ${active}` : ""}</button>}>
-        <MenuItem keepOpen checked={f.scope === "open"} onSelect={() => setF({ ...f, scope: "open" })}>Open</MenuItem>
-        <MenuItem keepOpen checked={f.scope === "all"} onSelect={() => setF({ ...f, scope: "all" })}>{tab === "mine" ? "All (and done in the last 7 days)" : "All (and done in the last 30 days)"}</MenuItem>
+        <MenuGroup label="Open or all" value={f.scope === "all" ? "All" : "Open"}>
+          <MenuItem keepOpen checked={f.scope === "open"} onSelect={() => setF({ ...f, scope: "open" })}>Open</MenuItem>
+          <MenuItem keepOpen checked={f.scope === "all"} onSelect={() => setF({ ...f, scope: "all" })}>{tab === "mine" ? "All (and done in the last 7 days)" : "All (and done in the last 30 days)"}</MenuItem>
+        </MenuGroup>
         <hr className="sep" />
-        <MenuItem keepOpen checked={f.aud === "client"} onSelect={() => setF({ ...f, aud: f.aud === "client" ? "any" : "client" })}>For the client</MenuItem>
-        <MenuItem keepOpen checked={f.aud === "vendor"} onSelect={() => setF({ ...f, aud: f.aud === "vendor" ? "any" : "vendor" })}>For a vendor</MenuItem>
-        <MenuItem keepOpen checked={f.loose} onSelect={() => setF({ ...f, loose: !f.loose })}>Not attached</MenuItem>
+        <MenuGroup label="Who it's for" value={f.aud === "client" ? "The client" : f.aud === "vendor" ? "A vendor" : f.loose ? "Not attached" : undefined}>
+          <MenuItem keepOpen checked={f.aud === "client"} onSelect={() => setF({ ...f, aud: f.aud === "client" ? "any" : "client" })}>For the client</MenuItem>
+          <MenuItem keepOpen checked={f.aud === "vendor"} onSelect={() => setF({ ...f, aud: f.aud === "vendor" ? "any" : "vendor" })}>For a vendor</MenuItem>
+          <MenuItem keepOpen checked={f.loose} onSelect={() => setF({ ...f, loose: !f.loose })}>Not attached</MenuItem>
+        </MenuGroup>
         <hr className="sep" />
-        {PRIORITIES.map((p) => <MenuItem key={p} keepOpen icon={<Dot p={p} />} checked={f.prio === p} onSelect={() => setF({ ...f, prio: f.prio === p ? "" : p })}>{PRIORITY_LABEL[p]}</MenuItem>)}
+        <MenuGroup label="Priority" value={f.prio ? PRIORITY_LABEL[f.prio] : undefined}>
+          {PRIORITIES.map((p) => <MenuItem key={p} keepOpen icon={<Dot p={p} />} checked={f.prio === p} onSelect={() => setF({ ...f, prio: f.prio === p ? "" : p })}>{PRIORITY_LABEL[p]}</MenuItem>)}
+        </MenuGroup>
         {labels.length > 0 && <hr className="sep" />}
-        {labels.slice(0, 12).map((l) => <MenuItem key={l} keepOpen checked={f.label === l} onSelect={() => setF({ ...f, label: f.label === l ? "" : l })}>@{l}</MenuItem>)}
+        {labels.length > 0 && <MenuGroup label="Label" value={f.label ? `@${f.label}` : undefined}>
+          {labels.slice(0, 12).map((l) => <MenuItem key={l} keepOpen checked={f.label === l} onSelect={() => setF({ ...f, label: f.label === l ? "" : l })}>@{l}</MenuItem>)}
+        </MenuGroup>}
         {active > 0 && <><hr className="sep" /><MenuItem onSelect={() => setF(NO_FILTER)}>Clear the filter</MenuItem></>}
       </Menu>
       <Menu label="Group" align="end" trigger={(p) => <button type="button" className="mg-tool" {...p}><Icon name="layers" size={14} />Group: {GROUP_LABEL[by]}</button>}>
@@ -535,7 +586,7 @@ function taskCols(today: string, onToggle: (t: Task) => void): Col<Task>[] {
     { key: "who", label: "Who", className: "c-who", sort: (t) => (t.assignee ? (t.assignee.name ?? t.assignee.email).toLowerCase() : null), cell: (t) => (t.assignee ? <Avatar name={t.assignee.name ?? t.assignee.email} size={22} two /> : dash) },
     { key: "status", label: "Status", className: "c-st", sort: (t) => (["todo", "doing", "waiting", "done"] as Status[]).indexOf(t.status), cell: (t) => <StatusChip tone={STATUS[t.status].tone}>{STATUS[t.status].label}</StatusChip> },
     { key: "priority", label: "Priority", className: "c-pr", sort: (t) => PRIORITY_RANK[t.priority], cell: (t) => <span className={`mg-prio${t.priority === "none" ? " none" : ""}`}><Dot p={t.priority} />{PRIORITY_LABEL[t.priority]}</span> },
-    { key: "date", label: "Date", className: "c-day", sort: (t) => t.due ?? null, cell: (t) => <span className={t.due && t.due < today && t.status !== "done" ? "late" : t.due === today ? "today" : undefined}>{t.due ? dayLabel(t.due, today) : dash}</span> },
+    { key: "date", label: "Date", className: "c-day", sort: (t) => (t.due ? `${t.due} ${t.dueTime ?? "24"}` : null), cell: (t) => <span className={t.due && t.due < today && t.status !== "done" ? "late" : t.due === today ? "today" : undefined}>{t.due ? dueLabel(t, today) : dash}</span> },
     { key: "deadline", label: "Deadline", className: "c-day", sort: (t) => t.deadline ?? null, cell: (t) => <span className={t.deadline && t.deadline < today && t.status !== "done" ? "late" : undefined}>{t.deadline ? fmt(t.deadline, false) : dash}</span> },
     { key: "linked", label: "Linked to", className: "c-link", sort: (t) => t.home?.name.toLowerCase() ?? null, cell: (t) => (t.home ? <span className="mg-linked">{t.home.type === "project" ? "Project" : t.home.type === "client" ? "Client" : t.home.type === "shoot" ? "Shoot" : "Lead"} · {t.home.name}</span> : dash) },
   ];
@@ -724,11 +775,11 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
             </select></label> : <span className="mg-val still">{t.assignee && <Avatar name={t.assignee.name ?? t.assignee.email} size={20} two />}{t.assignee?.name ?? t.assignee?.email ?? "No one"}</span>)}
             {row("Status", <Menu label="Status" trigger={(p) => <button type="button" className="mg-val" {...p}><StatusChip tone={STATUS[t.status as Status].tone}>{STATUS[t.status as Status].label}</StatusChip></button>}>{(Object.keys(STATUS) as Status[]).map((s) => <MenuItem key={s} checked={s === t.status} onSelect={() => up({ status: s })}>{STATUS[s].label}</MenuItem>)}</Menu>)}
             {row("Priority", <PrioMenu plain value={t.priority} onChange={(p) => up({ priority: p })} disabled={!canEdit} />)}
-            {row("Date", canEdit ? <DayMenu plain label="No date" icon="calendar" value={t.due} onChange={(d) => up({ due: d })} today={today} /> : <span className="mg-val still"><Icon name="calendar" size={14} />{t.due ? dayLabel(t.due, today) : "No date"}</span>)}
+            {row("Date", canEdit ? <DayMenu plain label="No date" icon="calendar" value={t.due} onChange={(d) => up({ due: d })} today={today} time={t.dueTime} onTime={(d, tm) => up({ ...(t.due ? {} : { due: d }), dueTime: tm })} /> : <span className="mg-val still"><Icon name="calendar" size={14} />{t.due ? dueLabel(t, today) : "No date"}</span>)}
             {row("Deadline", canEdit ? <DayMenu plain label="No deadline" icon="flag" value={t.deadline} onChange={(d) => up({ deadline: d })} today={today} clear="No deadline" /> : <span className="mg-val still"><Icon name="flag" size={14} />{t.deadline ? fmt(t.deadline, true) : "No deadline"}</span>)}
             {row("Reminders", <span className="mg-stack">
-              {t.reminders.map((r) => <span key={r.id} className={`mg-val still${r.sent ? " sent" : ""}`}><Icon name="bell" size={14} />{remText(r, today)}{r.sent ? " · sent" : ""}<button type="button" className="x" aria-label="Remove the reminder" onClick={() => up({ reminders: t.reminders.filter((x) => x.id !== r.id).map(({ id, day, time }) => ({ id, day, time })) })}><Icon name="close" size={14} /></button></span>)}
-              {openRems(t).length < 3 && <ReminderMenu base={t.due} today={today} onPick={(r) => up({ reminders: [...t.reminders.map(({ id, day, time }) => ({ id, day, time })), { id: uid(), ...r }] })}>{(p) => <button type="button" className="mg-val add" {...p}>{t.reminders.length ? <><Icon name="plus" size={14} />Add another</> : <><Icon name="bell" size={14} />None</>}</button>}</ReminderMenu>}
+              {t.reminders.map((r) => <span key={r.id} className={`mg-val still${r.sent || r.off ? " sent" : ""}`} title={r.off ? "It won’t be sent: the task has no time, or that moment has passed." : undefined}><Icon name="bell" size={14} />{remText(r)}{r.sent ? " · sent" : r.off ? " · off" : ""}<button type="button" className="x" aria-label="Remove the reminder" onClick={() => up({ reminders: t.reminders.filter((x) => x.id !== r.id).map(sameRem) })}><Icon name="close" size={14} /></button></span>)}
+              {openRems(t).length < 3 && <ReminderMenu base={t.due} dueTime={t.dueTime} have={t.reminders.flatMap((r) => (r.before !== null && !r.off ? [r.before] : []))} onPick={(r) => up({ reminders: [...t.reminders.map(sameRem), { id: uid(), ...r }] })}>{(p) => <button type="button" className="mg-val add" {...p}>{t.reminders.length ? <><Icon name="plus" size={14} />Add another</> : <><Icon name="bell" size={14} />None</>}</button>}</ReminderMenu>}
             </span>)}
             {row("Repeat", <label className="mg-val sel"><Icon name="repeat" size={14} /><select disabled={!canEdit} aria-label="Repeat" value={t.repeat ? `${t.repeat.every}:${t.repeat.after ? 1 : 0}` : ""} onChange={(e) => { const [every, after] = e.target.value.split(":"); up({ repeat: e.target.value ? { every: every as "day", after: after === "1" } : null }); }}>
               <option value="">Never</option><option value="day:0">Every day</option><option value="week:0">Every week</option><option value="month:0">Every month</option>
