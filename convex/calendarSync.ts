@@ -35,13 +35,12 @@ import { requireMe, requireAll, type Me } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
 import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
 import { calendarFor, extraCalendars, queueExtraPush, rowAccount } from "./calendarAccounts";
-import { ID_OK, addDays, dateEventId, fromGoogle, isDay, isTime, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
 import { portalPeople } from "./projects";
 import { tell } from "./shoots";
 import { clock } from "./lib/mails";
-import { defaultBusiness } from "./lib/business";
 
 type Ctx = QueryCtx | MutationCtx;
 type Row = Doc<"calendarEvents">;
@@ -67,7 +66,7 @@ const byGoogle = (ctx: Ctx, biz: Biz, calendarId: string, googleId: string) =>
 /** The calendar list, with the picked calendar on it even before the first pull. */
 export function calendarsOf(c: Doc<"calendars">) {
   const list = c.list ?? [];
-  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false }, ...list];
+  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false }, ...list];
   return list;
 }
 function state(c: Doc<"calendars"> | null): "none" | "disconnected" | "ok" {
@@ -105,21 +104,26 @@ export const range = query({
     const ok = !!c && !c.disconnectedAt;
     const cals = c ? calendarsOf(c) : [];
     const on = new Set(cals.filter((x) => x.on).map((x) => x.id));
+    const busyOnly = new Set(cals.filter((x) => x.busyOnly).map((x) => x.id)); // C-083
     const now = Date.now();
     const events = [];
     // C-058: the added accounts' calendars this person sees (their own, and the team's), with the shown ones' events.
     const extra = await extraCalendars(ctx, me);
     const extraOn = new Set(extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((x) => x.on).map((x) => x.id)));
+    for (const x of extra.flatMap((a) => a.calendars)) if (x.busyOnly) busyOnly.add(x.id);
     if (ok || extraOn.size) {
       for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_date", (q) => q.eq("businessId", biz).gte("date", addDays(from, -62)).lte("date", to)).collect()) {
         if (r.kind !== "google" || r.endDate < from || r.pending === "delete") continue;
         if (r.accountId ? !extraOn.has(r.calendarId) : !ok || !on.has(r.calendarId)) continue;
+        // C-083: Google shares only that it's busy. Details saved before a calendar was cut back never show either.
+        const held = heldBack(r, busyOnly.has(r.calendarId));
+        const guests = held ? [] : r.guests, description = held ? undefined : r.description;
         events.push({
-          _id: r._id, calendarId: r.calendarId, title: r.title, location: r.location ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
-          guests: r.guests.map((g) => g.name || g.email), guestEmails: r.guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
+          _id: r._id, calendarId: r.calendarId, title: held ? "Busy" : r.title, detailsHidden: held, location: (held ? null : r.location) ?? null, date: r.date, endDate: r.endDate, start: r.start ?? null, end: r.end ?? null,
+          guests: guests.map((g) => g.name || g.email), guestEmails: guests.map((g) => g.email), recurring: !!r.recurring, readOnly: !!r.readOnly, htmlLink: r.htmlLink ?? null,
           // Dec 19 calendar round (C-047): the event sheet's settings, and its Meet or Zoom link
-          description: r.description ?? null, reminders: r.reminders ?? null, busy: !r.free, visibility: r.visibility ?? "default", repeat: r.rrule ?? null,
-          conference: r.zoom ? { kind: "zoom", url: r.zoom.url } : r.meet ? { kind: "meet", url: r.meet } : zoomIn(r.description) ? { kind: "zoom", url: zoomIn(r.description)! } : r.conf ? { kind: r.conf, url: null } : null,
+          description: description ?? null, reminders: r.reminders ?? null, busy: !r.free, visibility: r.visibility ?? "default", repeat: r.rrule ?? null,
+          conference: held ? null : r.zoom ? { kind: "zoom", url: r.zoom.url } : r.meet ? { kind: "meet", url: r.meet } : zoomIn(r.description) ? { kind: "zoom", url: zoomIn(r.description)! } : r.conf ? { kind: r.conf, url: null } : null,
           pending: !!r.pending, pushError: r.pushError ?? null, syncedAt: r.syncedAt || null, shootId: r.shootId ?? null, projectId: r.projectId ?? null, canUndo: !!r.prev && now - r.prev.at < UNDO_MS,
         });
       }
@@ -183,7 +187,7 @@ export const range = query({
     return {
       today: todayCentral(), tasks, projects,
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
-        calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, picked: x.id === c.calendarId })) }
+        calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },
       extra, events, shoots: shoots.sort((a, b) => a.date.localeCompare(b.date) || a.call.localeCompare(b.call)), dates,
     };
@@ -616,8 +620,7 @@ export const syncNow = action({
 export const connections = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const def = (await defaultBusiness(ctx))?._id ?? null;
-    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId ?? def).filter((b): b is Biz => !!b))];
+    return [...new Set((await ctx.db.query("calendars").collect()).filter((c) => !c.disconnectedAt).map((c) => c.businessId).filter((b): b is Biz => !!b))];
   },
 });
 /** Review fix M7: one pull per business, each its own scheduled job (one slow or failing account doesn't hold up the rest). */
@@ -676,7 +679,7 @@ export const pull = internalAction({
       for (const eventId of stuck) await ctx.runAction(internal.calendarSync.push, { eventId });
       const lr = await call("GET", "/users/me/calendarList?maxResults=250");
       if (lr.status !== 200) throw new Error(`calendar list ${lr.status}`);
-      const items = (lr.json?.items ?? []).map((x: any) => ({ id: String(x.id), name: String(x.summaryOverride ?? x.summary ?? x.id).slice(0, 120), primary: !!x.primary, writable: x.accessRole === "owner" || x.accessRole === "writer" }));
+      const items = (lr.json?.items ?? []).map(listItem);
       const toPull: ToPull[] = await ctx.runMutation(internal.calendarSync.setList, { items });
       for (const cal of toPull) if ((await pullCalendar(ctx, call, cal)) === "partial") result = "partial";
       const dates: { n: number; error: string | null } = await ctx.runAction(internal.calendarSync.pushDates, {});
@@ -775,7 +778,7 @@ export const stuck = internalQuery({
 
 /** The account's calendars, merged with what's saved. Returns the ones to pull: shown ones and the picked one. */
 export const setList = internalMutation({
-  args: { items: v.array(v.object({ id: v.string(), name: v.string(), primary: v.boolean(), writable: v.boolean() })) },
+  args: { items: v.array(v.object({ id: v.string(), name: v.string(), primary: v.boolean(), writable: v.boolean(), busyOnly: v.optional(v.boolean()) })) },
   handler: async (ctx, { items }) => {
     bizOf(ctx);
     const c = await conn(ctx);
@@ -793,7 +796,10 @@ export const setList = internalMutation({
     };
     const list = items.slice(0, 100).map((x) => {
       const o = old.get(x.id);
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
+      // C-083: what's shared changed (full details or busy times only): read it all again (the events themselves didn't change
+      // in Google, so a sync token would bring nothing).
+      if (o && !!o.busyOnly !== !!x.busyOnly) { delete o.syncToken; delete o.page; }
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
     });
     await ctx.db.patch(c._id, { list });
     // A calendar gone from the account: its events go too (in batches).
@@ -896,7 +902,8 @@ export const apply = internalMutation({
     const biz = bizOf(ctx);
     const c = await conn(ctx);
     if (!c) return;
-    const writableCal = calendarsOf(c).find((x) => x.id === calendarId)?.writable ?? true;
+    const cal = calendarsOf(c).find((x) => x.id === calendarId);
+    const writableCal = cal?.writable ?? true;
     const now = Date.now();
     for (const it of items) {
       const up = updatedMs(it.updated) || (it.status === "cancelled" ? now : 0); // a deletion may come with only its id
@@ -929,14 +936,16 @@ export const apply = internalMutation({
       const span = fromGoogle(it.start, it.end);
       if (!span) continue;
       const guests = (it.attendees ?? []).filter((a) => !a.self).map((a) => ({ email: a.email, ...(a.name ? { name: a.name } : {}) }));
-      const g = { title: it.summary?.trim() || "(No title)", location: it.location?.trim() || undefined, date: span.date, endDate: span.endDate, start: span.start, end: span.end, guests };
+      const g = { title: it.summary?.trim() || NO_TITLE, location: it.location?.trim() || undefined, date: span.date, endDate: span.endDate, start: span.start, end: span.end, guests };
       const meta = {
         recurring: it.recurring || undefined, readOnly: foreign || !writableCal || (it.mine === false && !it.canEdit) || undefined, htmlLink: it.htmlLink, gUpdated: up, syncedAt: now, ...seen,
         description: it.description || undefined, meet: it.meet,
         ...(it.priv?.portalZoom && zoomIn(it.description) ? { zoom: { id: it.priv.portalZoom.slice(0, 20), url: zoomIn(it.description)! }, conf: "zoom" as const } : {}), free: it.free, visibility: it.visibility === "public" || it.visibility === "private" ? (it.visibility as "public" | "private") : undefined, reminders: it.reminders,
       };
       if (row) {
-        if (up <= row.gUpdated) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
+        const named = row.title === NO_TITLE && g.title !== NO_TITLE && !row.pending; // C-083: the title is shared now
+        const cut = !!cal?.busyOnly && hasDetails(row) && !hasDetails(g) && !row.pending; // it went back to busy times only: the old details go
+        if (up <= row.gUpdated && !named && !cut) { if (run && (row.seen ?? 0) < run) await ctx.db.patch(row._id, { seen: run }); continue; } // our own write coming back, or nothing new
         if (row.pending && (row.pendingAt ?? 0) >= up) { await ctx.db.patch(row._id, { ...seen }); continue; } // the portal's later edit wins (its write is on its way)
         // Review fix M2: Google changed it after a portal edit that hasn't reached Google yet. Google wins only where it
         // changed the same things; otherwise its other changes are taken and the portal's edit is written again.
@@ -954,7 +963,7 @@ export const apply = internalMutation({
           }
         }
       }
-      if (row) await ctx.db.patch(row._id, { ...g, ...meta, pending: undefined, pendingAt: undefined, prev: undefined, guestsDirty: undefined, extrasDirty: undefined, confDirty: undefined, pushError: undefined, base: undefined });
+      if (row) await ctx.db.patch(row._id, { ...g, ...meta, ...(cal?.busyOnly ? { zoom: undefined, conf: undefined } : {}), pending: undefined, pendingAt: undefined, prev: undefined, guestsDirty: undefined, extrasDirty: undefined, confDirty: undefined, pushError: undefined, base: undefined });
       else await ctx.db.insert("calendarEvents", { kind: "google", calendarId, googleId: it.id, ...g, ...meta, createdAt: now });
     }
   },

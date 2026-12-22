@@ -350,7 +350,7 @@ describe("Phase 1 emails (step 5)", () => {
     const detail = await w.heston.query(api.inbox.noteDetail, { noteId });
     expect(detail.people[0].emailedAt).toBeTypeOf("number");
     // Run again: nothing more goes out.
-    await w.t.action(internal.emails.noteEmails, { noteId });
+    await w.t.action(internal.emails.noteEmails, { noteId, asBusiness: w.A });
     expect(notes()).toHaveLength(1);
   });
 
@@ -425,9 +425,9 @@ describe("independent review fixes (Oct 29)", () => {
   test("R4–R8: a comma in the from-name is quoted; notes carry an unsubscribe; a bad id reads as missing; /\\ links are refused", async () => {
     const { brandFrom, fromLine } = await import("../convex/lib/mail");
     const { noteMail } = await import("../convex/lib/mails");
-    const b = brandFrom({ name: "Acme, Inc." }, { ownerEmail: "o@acme.example", logoUrl: null, isDefault: false });
+    const b = brandFrom({ name: "Acme, Inc." }, { ownerEmail: "o@acme.example", logoUrl: null, noPoweredBy: false });
     expect(fromLine(b, "updates")).toBe('"Acme, Inc." <updates@wranglerportal.com>');
-    expect(fromLine(brandFrom({ name: "Juniper & Ash" }, { ownerEmail: "x@y", logoUrl: null, isDefault: false }), "review")).toBe("Juniper & Ash <review@wranglerportal.com>");
+    expect(fromLine(brandFrom({ name: "Juniper & Ash" }, { ownerEmail: "x@y", logoUrl: null, noPoweredBy: false }), "review")).toBe("Juniper & Ash <review@wranglerportal.com>");
     expect(noteMail(b, { title: "T", text: "", link: null, linkLabel: null, unsub: "https://x/email/stop?k=1&t=notes" }).text).toContain("https://x/email/stop?k=1&t=notes");
     const w = await world();
     expect(await w.heston.query(api.clients.page, { clientId: "not-an-id" })).toBeNull();

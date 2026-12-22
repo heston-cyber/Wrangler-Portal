@@ -12,8 +12,8 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll, seesValue } from "./lib/access";
-import { businessInScope, defaultBusiness } from "./lib/business";
-import { EMPTY_RATES, WRANGLER_RATES, estimate, primaryKind, ratesProblems, type EstimateInput, type Rates } from "./lib/estimate";
+import { businessInScope } from "./lib/business";
+import { EMPTY_RATES, estimate, primaryKind, ratesProblems, type EstimateInput, type Rates } from "./lib/estimate";
 import { applyArgs } from "./wsMcp";
 import { nameKey, shownName } from "./lib/names";
 import { accessOf } from "./clients";
@@ -44,10 +44,9 @@ async function ownerBiz(ctx: QueryCtx | MutationCtx) {
   return { me, b };
 }
 
-/** The business's rates: its own, or Wrangler's (me-wrangler § 4) for the first business, or empty. */
-export async function ratesOf(ctx: QueryCtx | MutationCtx, b: Doc<"businesses">): Promise<Rates> {
-  if (b.estimateRates) return b.estimateRates as Rates;
-  return (await defaultBusiness(ctx))?._id === b._id ? WRANGLER_RATES : EMPTY_RATES;
+/** The business's rates: its own, or empty (MT1: Wrangler's, me-wrangler § 4, are saved in its record). */
+export async function ratesOf(_ctx: QueryCtx | MutationCtx, b: Doc<"businesses">): Promise<Rates> {
+  return (b.estimateRates as Rates | undefined) ?? EMPTY_RATES;
 }
 
 // ---------- Settings › Estimate rates ----------
@@ -68,7 +67,7 @@ export const saveRates = mutation({
   args: { rates: v.any() },
   handler: async (ctx, { rates: r }) => {
     const { b } = await ownerBiz(ctx);
-    await audit(ctx, { kind: "settings", text: "changed Pricing", where: "Settings › Pricing", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: "changed Pricing", where: "Settings › Pricing", link: "/settings/rates" });
     const problems = ratesProblems(r as Rates);
     if (problems.length) throw new ConvexError(problems[0]);
     if (JSON.stringify(r).length > 20_000) throw new ConvexError("That's too many rates.");
@@ -348,9 +347,8 @@ export async function leadTarget(ctx: QueryCtx | MutationCtx, lead: { email: str
   // D56 re-review N2: lookalikes (zero-width and other format characters, compatibility forms) compare as the same name.
   const key = nameKey;
   // D56 re-review N1: when the caller's database isn't already walled to one business (the connector's Confirm check
-  // runs unguarded), only that business's companies and people count. Records with no business are the default one's.
-  const def = businessId ? (await defaultBusiness(ctx))?._id ?? null : null;
-  const mine = <T extends { businessId?: Id<"businesses"> }>(rows: T[]) => businessId ? rows.filter((r) => (r.businessId ?? def) === businessId) : rows;
+  // runs unguarded), only that business's companies and people count (MT1: a record of no business is nobody's).
+  const mine = <T extends { businessId?: Id<"businesses"> }>(rows: T[]) => businessId ? rows.filter((r) => r.businessId === businessId) : rows;
   const clients = mine(await ctx.db.query("clients").collect());
   const onCompanies = [...new Set(mine(await ctx.db.query("clientPeople").collect())
     .filter((x) => !x.removedAt && x.email.trim().toLowerCase() === email).map((x) => x.clientId as Id<"clients">))]
@@ -671,7 +669,7 @@ export const ledgerRows = internalQuery({
     const out = [];
     const biz = businessInScope(ctx);
     const b = biz ? await ctx.db.get(biz) : null;
-    const fallback = b ? await ratesOf(ctx, b) : WRANGLER_RATES;
+    const fallback = b ? await ratesOf(ctx, b) : EMPTY_RATES;
     for (const p of (await ctx.db.query("projects").collect()).filter((x) => x.ledgerExportedAt)) {
       const L = await ledgerCalc(ctx, p, fallback);
       const usd = (c: number) => Math.round(c) / 100;
@@ -729,8 +727,8 @@ export const draftLedgerAs = internalMutation({
   handler: async (ctx, a) => {
     const p = await ctx.db.get(a.projectId);
     if (!p) throw new ConvexError("That project isn't here.");
-    const b = p.businessId ? await ctx.db.get(p.businessId) : await defaultBusiness(ctx);
-    const r = b ? await ratesOf(ctx, b) : WRANGLER_RATES;
+    const b = p.businessId ? await ctx.db.get(p.businessId) : null;
+    const r = b ? await ratesOf(ctx, b) : EMPTY_RATES;
     const work = a.work ? r.kinds.find((k) => k.name.toLowerCase() === a.work!.trim().toLowerCase() || k.id === a.work) : null;
     if (a.work && !work) throw new ConvexError(`No kind of work called "${a.work}". Kinds: ${r.kinds.map((k) => k.name).join(", ")}.`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new ConvexError("date must be yyyy-mm-dd.");

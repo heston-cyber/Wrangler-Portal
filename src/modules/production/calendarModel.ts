@@ -1,5 +1,6 @@
 // Phase 5b step 5 (Nov 3, D143): Production › Calendar's pure parts: days and weeks, what goes on each day, times,
 // laying out a day's timed events side by side, and the drag rules (15-minute snap, when to ask before moving).
+import { hm } from "./shotTime";
 export const TZ = "America/Chicago";
 export const SNAP = 15;
 
@@ -32,18 +33,22 @@ export function weekTitle(start: string) {
   return monthOf(start) === monthOf(end) ? `${a} – ${dayNum(end)}, ${y}` : `${a} – ${fmt(end, { month: "short", day: "numeric" })}, ${y}`;
 }
 
-export const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+export const toMin = (hhmm: string) => { const v = hm(hhmm); return v ? v[0] * 60 + v[1] : 0; };
 export const toHHMM = (m: number) => { const x = Math.max(0, Math.min(24 * 60 - 1, Math.round(m))); return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
 export const snap15 = (m: number) => Math.round(m / SNAP) * SNAP;
 /** "9:00 AM", or "9 AM" when short. */
 export function clock(hhmm: string, short = false) {
-  const [h, m] = hhmm.split(":").map(Number);
+  const v = hm(hhmm);
+  if (!v) return (hhmm ?? "").trim();
+  const [h, m] = v;
   const hh = ((h + 11) % 12) + 1, ap = h < 12 ? "AM" : "PM";
   return short && m === 0 ? `${hh} ${ap}` : `${hh}:${String(m).padStart(2, "0")} ${ap}`;
 }
 /** "10a", "5p", "12:30p": the month view's time prefix. */
 export function tiny(hhmm: string) {
-  const [h, m] = hhmm.split(":").map(Number);
+  const v = hm(hhmm);
+  if (!v) return (hhmm ?? "").trim();
+  const [h, m] = v;
   return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "a" : "p"}`;
 }
 export const nowLocal = () => {

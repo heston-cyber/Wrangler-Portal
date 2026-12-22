@@ -51,7 +51,7 @@ function PasswordDialog({ onClose, show }: { onClose: () => void; show: (m: stri
   return (
     <Modal onClose={onClose} label="Change your password" width={560}>
       <form className="crm-dialog team-dialog" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <DialogHeader eyebrow="Security" title="Change your password" body="Enter your current password, then a new one." onClose={onClose} />
+        <DialogHeader eyebrow="Security" title="Change your password" body="Enter your current password, then a new one. Forgot it? Sign out, then choose Forgot my password." onClose={onClose} />
         <label className="wp-field"><span className="wp-field-label">Current password</span><input className="input" type="password" autoComplete="current-password" autoFocus value={cur} onChange={(e) => setCur(e.target.value)} /></label>
         <label className="wp-field"><span className="wp-field-label">New password</span><input className="input" type="password" autoComplete="new-password" placeholder="At least 10 characters" value={next} onChange={(e) => setNext(e.target.value)} /></label>
         <label className="wp-field"><span className="wp-field-label">Confirm new password</span><input className="input" type="password" autoComplete="new-password" placeholder="Type it again" value={again} onChange={(e) => setAgain(e.target.value)} /></label>

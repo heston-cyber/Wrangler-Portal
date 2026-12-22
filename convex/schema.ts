@@ -31,8 +31,9 @@ const boardColumnV = v.object({
 
 export default defineSchema({
   ...authTables,
-  // Client side (C1, Oct 23): the auth users table with a role. Owners are the ALLOWED_EMAILS list (Heston);
-  // clients are people he invited. Anyone else can't make an account.
+  // Client side (C1, Oct 23): the auth users table with a role. MT1 (Dec 21): a business's owner is an owner by its owner
+  // membership (a business invite); clients, vendors and team are people a business invited; "admin" is the platform
+  // admin's own login (PLATFORM_ADMINS). Anyone else can't make an account.
   users: defineTable({
     name: v.optional(v.string()),
     image: v.optional(v.string()),
@@ -41,7 +42,7 @@ export default defineSchema({
     phone: v.optional(v.string()),
     phoneVerificationTime: v.optional(v.number()),
     isAnonymous: v.optional(v.boolean()),
-    role: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("vendor"), v.literal("guest"), v.literal("team"))), // Phase 5e (Nov 5): "team", a team member (lib/perms.ts) // Phase 3c: vendors (D94). Nov 2: for a client-and-vendor login, the side it's on now (users.switchSide). Phase 5b step 4 (D127): "guest", a call-sheet guest's code-only login: never an owner, client or vendor (lib/access.ts)
+    role: v.optional(v.union(v.literal("owner"), v.literal("client"), v.literal("vendor"), v.literal("guest"), v.literal("team"), v.literal("admin"))), // MT1 (Dec 21): "admin", the platform admin's own login (PLATFORM_ADMINS): no business, only the admin pages // Phase 5e (Nov 5): "team", a team member (lib/perms.ts) // Phase 3c: vendors (D94). Nov 2: for a client-and-vendor login, the side it's on now (users.switchSide). Phase 5b step 4 (D127): "guest", a call-sheet guest's code-only login: never an owner, client or vendor (lib/access.ts)
     lastSignInAt: v.optional(v.number()),
     // Dec 17 (Fable review): when a device first said which it is. Kept for good, so "a first-ever sign-in isn't news"
     // can't be faked by signing the listed devices out first.
@@ -469,6 +470,8 @@ export default defineSchema({
     state: v.string(),
     userId: v.string(),
     kind: v.optional(v.string()),              // Phase 4: "calendar" (Google); Dropbox's have none
+    app: v.optional(v.string()),               // C-082 (Dec 21): started in the iPhone app; Google's answer goes back to it
+    verifier: v.optional(v.string()),          // Dec 22: the Google sign-in's PKCE secret (never sent to a browser or the app)
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
@@ -850,8 +853,8 @@ export default defineSchema({
     misses: v.any(),
   }),
 
-  // Wrangler Portal, Phase 0.5d step 1 (Oct 28): more than one business. Wrangler Productions is business #1
-  // (slug "wrangler"). A membership ties a person (by email; their account once they have one) to a business with a
+  // Wrangler Portal, Phase 0.5d step 1 (Oct 28): more than one business. Wrangler Productions was business #1; MT1
+  // (Dec 21): it's one business like any other, none is the default. A membership ties a person (by email; their account once they have one) to a business with a
   // role. Step 1 only adds these; nothing reads a business yet except the access helpers, which pass it along.
   // Phase 7 step 1 (D106, D110, D134; Nov 18): Heston invites a business from the platform admin page. The person who
   // accepts (signs up with this email within 14 days) becomes the owner of a new business with this name. Platform-level
@@ -962,6 +965,13 @@ export default defineSchema({
     })),
     // Phase 3: Settings › Estimate rates (lib/estimate.ts Rates). Missing: Wrangler's from me-wrangler § 4, others empty.
     estimateRates: v.optional(v.any()),
+    // MT1 (Heston, Dec 21, MT1-D2/D3): a business the platform admin protects from deletion, and the features from before
+    // WP took more than one business that only this business has until MT6 makes them everyone's (Wrangler's are on):
+    // Slack alerts and website leads on the platform's own keys, Stripe draft invoices from signed contracts, vendor
+    // payouts, the starter contract and document details, and no "Powered by" line on its emails.
+    protected: v.optional(v.boolean()),
+    legacy: v.optional(v.object({ slack: v.optional(v.boolean()), leads: v.optional(v.boolean()), signStripe: v.optional(v.boolean()), payouts: v.optional(v.boolean()),
+      starter: v.optional(v.boolean()), noPoweredBy: v.optional(v.boolean()) })),
     brandKit: v.optional(v.any()),           // Phase 3b (D71): Settings › Brand kit (convex/brandKit.ts)
     quoteSeq: v.optional(v.number()),        // Phase 3b: the last quote number used (D74)
     proposalSeq: v.optional(v.number()),     // Phase 3b: the last proposal number used (D85)
@@ -1462,7 +1472,7 @@ export default defineSchema({
 
   // Phase 2 Part B: every Stripe webhook event, once (a repeat delivery changes nothing).
   // Phase 5c (Nov 3): Site watch. Global (the portal's own health, not a business's records): one row per problem,
-  // seen by the portal's admins only (ALLOWED_EMAILS). Holds counts and error text with email addresses masked.
+  // seen by the platform admin only (MT1: PLATFORM_ADMINS). Holds counts and error text with email addresses masked.
   siteWatchFindings: defineTable({
     key: v.string(),                       // e.g. "email:footage_offer", "job:footage.mailOffer", "stored:versions.failed"
     area: v.string(),                      // email · job · stored · tests · page
@@ -1559,6 +1569,7 @@ export default defineSchema({
     // edit dates live there). disconnectedAt: Google stopped letting the portal in (Reconnect Google).
     list: v.optional(v.array(v.object({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(), primary: v.boolean(),
+      busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       // Review fix M6: a read cut short at the page cap carries on from here with the next pull (same query, same run).
       page: v.optional(v.object({ token: v.string(), run: v.number(), timeMin: v.optional(v.string()), timeMax: v.optional(v.string()) })),
@@ -1604,6 +1615,7 @@ export default defineSchema({
       id: v.string(), name: v.string(), color: v.number(), on: v.boolean(), writable: v.boolean(),   // color: 0-7, as the main account's
       ownName: v.optional(v.string()),        // the name the person gave it here (shown instead of Apple's or Google's)
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
+      busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
     })),
     lastSyncedAt: v.optional(v.number()),
     pullingSince: v.optional(v.number()),

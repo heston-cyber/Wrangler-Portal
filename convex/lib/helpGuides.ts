@@ -12,7 +12,7 @@ export const GUIDES: Guide[] = [
   { slug: "signing-in", title: "Signing in", summary: "Get into your account, and what to do if you're locked out.", audience: "both", parts: [
     { p: "You sign in with your email address and a password. The first time, we send a six-digit code to that address to prove it's yours." },
     { h: "To sign in" },
-    { steps: ["Open the link in your invitation, or go to the portal's address.", "Type your email and your password.", "If you forgot it, choose Forgot password. We email a six-digit code, and you pick a new password."] },
+    { steps: ["Open the link in your invitation, or go to the portal's address.", "Type your email and your password.", "If you forgot it, choose Forgot my password. We email a six-digit code, and you pick a new password."] },
     { p: "Use the same email address the invitation went to. A different address won't find your account." },
     NEED_HAND] },
   { slug: "your-files", title: "Finding your files", summary: "Where your cuts, documents and delivered files live.", audience: "client", parts: [

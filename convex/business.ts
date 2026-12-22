@@ -8,34 +8,12 @@ import { addressError, cleanAddress, cleanPhone } from "./lib/postal";
 import { requireMe, requireSignedIn, requireAll, viewerOf } from "./lib/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { businessContact, businessInScope, defaultBusiness, ensureDefaultBusiness, ensureMembership, syncClientMemberships } from "./lib/business";
-import { allowedEmails } from "./lib/owners";
+import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { textOn } from "./lib/color";
 import { mailBrandOf } from "./lib/mail";
 
-/** Makes the default business, the owners' memberships, and a client membership for every existing client account. */
-export const bootstrap = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const { businessId, made, ownersAdded } = await ensureDefaultBusiness(ctx);
-    let clientsAdded = 0, usersSeen = 0;
-    const owners = new Set(allowedEmails());
-    for await (const u of ctx.db.query("users")) {
-      usersSeen++;
-      const email = (u.email ?? "").toLowerCase();
-      if (!email || owners.has(email)) continue;
-      // Step 6: a client's memberships come from their invites (each in its own business), never all to the default.
-      // An account with no invite at all (made before invites existed) stays the default business's, as before.
-      if (u.role !== "client") continue;
-      const invited = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).length > 0;
-      if (invited) clientsAdded += await syncClientMemberships(ctx, email, u._id);
-      else if (await ensureMembership(ctx, businessId, email, "client", u._id)) clientsAdded++;
-    }
-    return { businessMade: made, ownersAdded, clientsAdded, usersSeen };
-  },
-});
-
-/** Counts only: businesses, memberships by role, and accounts without a membership. */
+/** Counts only: businesses, memberships by role, and owner or client accounts without a membership (MT1: an owner is an
+ *  owner only by membership, so an owner login with none is counted). */
 export const selfTest = internalQuery({
   args: {},
   handler: async (ctx) => {
@@ -43,11 +21,10 @@ export const selfTest = internalQuery({
     const ms = await ctx.db.query("memberships").collect();
     const live = ms.filter((m) => !m.revokedAt);
     const withMembership = new Set(live.map((m) => m.email));
-    const owners = new Set(allowedEmails());
     let accountsWithout = 0;
     for await (const u of ctx.db.query("users")) {
       const e = (u.email ?? "").toLowerCase();
-      if (e && (owners.has(e) || u.role === "client") && !withMembership.has(e)) accountsWithout++;
+      if (e && (u.role === "owner" || u.role === "client") && !withMembership.has(e)) accountsWithout++;
     }
     return { businesses, owners: live.filter((m) => m.role === "owner").length, clients: live.filter((m) => m.role === "client").length, accountsWithout, ok: businesses >= 1 && accountsWithout === 0 };
   },
@@ -59,13 +36,11 @@ export const contact = internalQuery({
   handler: async (ctx) => businessContact(ctx, businessInScope(ctx)),
 });
 
-/** Step 6: is this the default business (Wrangler)? Shared integrations (one Stripe key, one Slack webhook) serve only it until each business has its own. Untagged counts as default. */
-export const isDefault = internalQuery({
+/** MT1 (Dec 21): which of the shared integrations (one Stripe key, one Slack webhook, one website form) this business
+ *  keeps until MT6 gives each business its own: the flags on its own record (none for a record of no business). */
+export const legacy = internalQuery({
   args: { businessId: v.optional(v.union(v.id("businesses"), v.null())) },
-  handler: async (ctx, { businessId }) => {
-    if (!businessId) return true;
-    return (await defaultBusiness(ctx))?._id === businessId;
-  },
+  handler: async (ctx, { businessId }) => legacyOf(ctx, businessId ?? null),
 });
 
 // ---------- Phase 1 (Oct 29): Business settings ----------
@@ -186,7 +161,7 @@ export const setLogo = mutation({
   args: { storageId: v.union(v.id("_storage"), v.null()), which: v.optional(v.union(v.literal("dark"), v.literal("light"))) },
   handler: async (ctx, { storageId, which }) => {
     await requireAll(ctx, "settings");
-    await audit(ctx, { kind: "settings", text: `changed the ${which === "light" ? "light " : ""}logo`, where: "Settings › Business", link: "/settings" });
+    await audit(ctx, { kind: "settings", text: `changed the ${which === "light" ? "light " : ""}logo`, where: "Settings › Business", link: "/settings/business" });
     const id = ownBusiness(ctx);
     const b = await ctx.db.get(id);
     if (!b) throw new ConvexError("Not allowed.");
@@ -223,7 +198,6 @@ export const brand = query({
   },
 });
 
-/** Phase 1 step 5: the business's look for its emails (the business in scope, else the one named, else the default). */
 /** Phase 9 step 6b: whose key a connector request carries: the business's name and its owner's (for the instructions' first line). */
 export const connectorOwner = internalQuery({
   args: {},

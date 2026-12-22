@@ -1,11 +1,10 @@
 import { internalQuery, mutation, query } from "./lib/functions";
 import { lockOf, sessionBlocked } from "./lib/sessionLock";
 import { v, ConvexError } from "convex/values";
-import { projectOf, projectsFor, requireMe, requireSignedIn, viewerOf } from "./lib/access";
+import { platformAdminOf, projectOf, projectsFor, requireMe, requireSignedIn, viewerOf } from "./lib/access";
 import { PERMS } from "./lib/perms";
 import { toolsOf } from "./lib/tools";
 import { BUSINESS_TABLES } from "./lib/tenancy";
-import { defaultBusiness } from "./lib/business";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ownerNames } from "./auth";
 import { sidesOf } from "./lib/roles";
@@ -32,9 +31,11 @@ export const me = query({
     const v = await viewerOf(ctx);
     const owner = v.kind === "owner";
     // Phase 5b step 4: a call-sheet guest's login (D127): the page shows it the guest pages and nothing else.
-    const role: "owner" | "client" | "vendor" | "guest" | "team" | null = owner ? "owner" : v.kind === "client" ? "client" : v.kind === "vendor" ? "vendor" : v.kind === "team" ? "team" : user.role === "guest" ? "guest" : null;
+    // MT1 (Dec 21): "admin", the platform admin's own login (lib/access.ts platformAdminOf): the page shows it the admin pages only.
+    const admin = !!(await platformAdminOf(ctx));
+    const role: "owner" | "client" | "vendor" | "guest" | "team" | "admin" | null = owner ? "owner" : v.kind === "client" ? "client" : v.kind === "vendor" ? "vendor" : v.kind === "team" ? "team" : user.role === "guest" ? "guest" : admin ? "admin" : null;
     // Nov 2: a login that is a client and a vendor shows a switch between the two sides.
-    const sides = owner || role === "guest" || role === "team" ? [] : await sidesOf(ctx, email);
+    const sides = owner || role === "guest" || role === "team" || role === "admin" ? [] : await sidesOf(ctx, email);
     // Phase 5e: a team member's role and switches decide their menu (the server checks every call again).
     const team = v.kind === "team" ? { role: v.team.role, perms: v.team.perms } : null;
     return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: owner, role, sides, team, locked: null, ...(owner ? { tools: toolsOf(user.tools) } : {}) };
@@ -72,12 +73,12 @@ export const assertAllowed = internalQuery({
       if (only) for (const id of ids ?? []) { const p = await projectOf(ctx, id); if (!p || !only.has(p)) throw new Error("Not allowed."); }
       if (only && !ids?.length) throw new Error("Not allowed.");
     } else if (v.kind !== "owner") throw new Error("Not allowed.");
-    const biz = v.businessId ?? (await defaultBusiness(ctx))?._id ?? null;
+    const biz = v.businessId ?? null;
     for (const id of ids ?? []) {
       const table = BUSINESS_TABLES.find((t) => ctx.db.normalizeId(t as never, id));
       if (!table) continue; // not a business record (e.g. a file in storage)
       const doc = (await ctx.db.get(id as never)) as { businessId?: string } | null;
-      if (!doc || (doc.businessId ?? (await defaultBusiness(ctx))?._id ?? null) !== biz) throw new Error("Not allowed.");
+      if (!doc || !biz || doc.businessId !== biz) throw new Error("Not allowed.");
     }
     const name = v.name || "Owner";
     return { userId: v.userId, name, businessId: biz };

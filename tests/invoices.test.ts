@@ -318,7 +318,7 @@ describe("Dec 9: the business's address and phone", () => {
 
     const { brandFrom } = await import("../convex/lib/mail");
     const biz = await w.t.run(async (ctx) => (await ctx.db.get(w.A))!);
-    const brand = brandFrom(biz, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, isDefault: true });
+    const brand = brandFrom(biz, { ownerEmail: "heston@wranglerproductions.com", logoUrl: null, noPoweredBy: true });
     expect(brand.address).toBe("123 Film Row, Suite 4, Oklahoma City, OK 73102");
     expect(JSON.stringify(brand)).not.toContain("555-0142"); // the phone stays off email footers
 

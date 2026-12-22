@@ -12169,7 +12169,7 @@
    }
   },
   "vendorPayouts.status": {
-   "isDefault": true,
+   "shared": true,
    "keySet": true,
    "mode": "test",
    "on": true
@@ -15259,7 +15259,7 @@
           },
           "content": [
            {
-            "text": "If you forgot it, choose Forgot password. We email a six-digit code, and you pick a new password.",
+            "text": "If you forgot it, choose Forgot my password. We email a six-digit code, and you pick a new password.",
             "type": "text"
            }
           ],
@@ -17012,7 +17012,7 @@
   "yourData.state": {
    "business": {
     "name": "Wrangler Productions",
-    "isDefault": true
+    "protected": true
    },
    "latest": {
     "_id": "kitexport1",

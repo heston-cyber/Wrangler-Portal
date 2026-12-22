@@ -15,7 +15,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { randomToken } from "./hash";
 import { bump } from "./rate";
 import { shownName } from "./names";
-import { defaultBusiness } from "./business";
 
 export type Kind = "quote" | "proposal";
 type Offer = Doc<"quotes"> | Doc<"proposals">;
@@ -151,10 +150,9 @@ type Answer = { kind: "accepted" | "declined"; name: string; email?: string; com
 export async function signerOf(ctx: QueryCtx | MutationCtx, clientId: unknown, businessId?: Id<"businesses"> | null): Promise<{ name: string; email: string; company?: string } | null> {
   const c = await ctx.db.get(clientId as never) as { _id: string; name?: string; businessId?: Id<"businesses"> } | null;
   if (!c) return null;
-  // Review L1: the link pages run unguarded, so the client must be the offer's own business's (no business = the default).
-  const def = (await defaultBusiness(ctx as never))?._id ?? null;
-  if (businessId !== undefined && (c.businessId ?? def) !== (businessId ?? def)) return null;
-  const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id as never)).collect()).filter((p) => !p.removedAt && (businessId === undefined || (p.businessId ?? def) === (businessId ?? def)));
+  // Review L1: the link pages run unguarded, so the client must be the offer's own business's (MT1: no business matches none).
+  if (businessId !== undefined && (!businessId || c.businessId !== businessId)) return null;
+  const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id as never)).collect()).filter((p) => !p.removedAt && (businessId === undefined || p.businessId === businessId));
   const p = people.find((x) => x.role === "signer") ?? people[0];
   return p ? { name: p.name ?? p.email, email: p.email, ...(c.name ? { company: shownName(c.name) } : {}) } : null;
 }

@@ -41,7 +41,6 @@ import * as payments from "../payments";
 import * as vendorPayments from "../vendorPayments";
 import * as vendorPayouts from "../vendorPayouts";
 import * as crm from "../crm";
-import { defaultBusiness } from "./business";
 import * as reports from "../reports";
 import * as footage from "../footage";
 import * as business from "../business";
@@ -60,7 +59,6 @@ import * as bell from "../bell";
 import * as prefs from "../prefs";
 import * as team from "../team";
 import * as help from "../help";
-import * as siteWatch from "../siteWatch";
 import * as home from "../home";
 import * as overviews from "../overviews";
 import * as activity from "../activity";
@@ -348,7 +346,7 @@ const leadFiling = async (ctx: QueryCtx, a: Args) => {
   if (!deal?.lead || deal.clientId || est?.clientId) return null;
   // D56 re-review N1: this check runs on the unguarded database, so the deal's own business is named explicitly
   // (R3-L3: with none known, it says nothing rather than look across businesses).
-  const biz = deal.businessId ?? (await defaultBusiness(ctx as never))?._id ?? null;
+  const biz = deal.businessId ?? null;
   if (!biz) return null;
   const t = await crm.leadTarget(ctx as never, deal.lead as { email: string; company?: string; name: string }, biz as never);
   return t.clientId
@@ -892,11 +890,6 @@ export const ACTIONS: Record<string, Entry> = {
   "help.guide": r("settings", help.guide, "One help guide"),
   "help.edit": c("settings", help.edit, "Start editing a help guide"),
   "help.reset": del("settings", help.reset, "Put a help guide back to the original version"),
-  "siteWatch.report": r("settings", siteWatch.report, "Site watch: what it found"),
-  "siteWatch.finding": r("settings", siteWatch.finding, "One Site watch finding"),
-  "siteWatch.summary": r("settings", siteWatch.summary, "Site watch in a line"),
-  "siteWatch.markDone": ask("settings", siteWatch.markDone, "Mark a Site watch finding done", "It leaves the report."),
-  "siteWatch.setPaused": ask("settings", siteWatch.setPaused, "Pause or resume Site watch's checks", "While paused, nothing is checked and no alert is sent."),
 
   // ---- home ----
   "home.dashboard": r("home", home.dashboard, "The Dashboard"),
@@ -932,7 +925,7 @@ export const AREAS: Record<Area, string> = {
   money: "Money: invoices (drafts; sending and voiding ask), quotes, plans and subscriptions (read), vendor invoices, reports, raw footage storage. Claude never pays, charges or refunds: the owner does that on the site",
   sales: "Sales: the pipeline, follow-ups, estimates, the job ledger, proposals (a first send is on the site; sending again or to more people asks)",
   clients: "Clients: their people and portal invites, messages, booking calls, testimonials, review links, kickoff briefs, file requests",
-  settings: "Settings: the business, brand kit, pricing, Delivery and storage offers, notifications, menu and Dashboard, calendar, team and roles, help guides, Site watch (never sign-in, passwords, connector keys, exports or deleting the business)",
+  settings: "Settings: the business, brand kit, pricing, Delivery and storage offers, notifications, menu and Dashboard, calendar, team and roles, help guides (never sign-in, passwords, connector keys, exports or deleting the business)",
   home: "Home: the Dashboard, Needs you, overviews, activity, the Activity log, notifications",
 };
 

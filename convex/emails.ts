@@ -14,7 +14,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { frameTc } from "./lib/frames";
 import { randomToken } from "./lib/hash";
-import { businessInScope, defaultBusiness } from "./lib/business";
+import { businessInScope } from "./lib/business";
 import { SITE, sendEmail } from "./lib/email";
 import { clientKey, sameBusiness, shareCovers, shareState } from "./lib/shareAccess";
 import { emailThumbUrl } from "./lib/media";
@@ -30,13 +30,13 @@ const projectLabel = (p: { name: string; jobNumber?: string } | null) => (p ? (p
 
 // ---------- preferences and the log ----------
 
-/** Step 6: a person has one prefs row per business; pick the one for the business this call acts for (the default
- *  business when it acts for none), never another business's. */
+/** Step 6: a person has one prefs row per business; pick the one for the business this call acts for, never another
+ *  business's (MT1: acting for none, none). */
 async function prefsRow(ctx: QueryCtx | MutationCtx, email: string) {
+  const biz = businessInScope(ctx);
+  if (!biz) return null;
   const rows = await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", email)).collect();
-  const def = (await defaultBusiness(ctx))?._id ?? null;
-  const biz = businessInScope(ctx) ?? def;
-  return rows.find((r) => (r.businessId ?? def) === biz) ?? null;
+  return rows.find((r) => r.businessId === biz) ?? null;
 }
 
 async function prefsFor(ctx: MutationCtx, email: string) {
@@ -67,9 +67,8 @@ export async function switchedOff(ctx: QueryCtx | MutationCtx, email: string, ki
   const n = switchFor(kind);
   if (!n) return false;
   const e = email.trim().toLowerCase();
-  const def = (await defaultBusiness(ctx))?._id ?? null;
-  const b = biz ?? businessInScope(ctx) ?? def;
-  const row = (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((r) => (r.businessId ?? def) === b);
+  const b = biz ?? businessInScope(ctx);
+  const row = b ? (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((r) => r.businessId === b) : null;
   if (!row) return false;
   if (n.key === "versions") return !!row.versionsOff;
   if (n.key === "replies") return !!row.repliesOff;
@@ -367,17 +366,14 @@ export const setMine = mutation({
 
 /** The businesses this person is a client of (a live invite), as ids. */
 async function clientBusinesses(ctx: QueryCtx | MutationCtx, email: string) {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const out = new Set<string>();
-  for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && (i.businessId ?? def)) out.add(String(i.businessId ?? def));
+  for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (!i.revokedAt && i.businessId) out.add(String(i.businessId));
   return [...out];
 }
-/** This person's prefs rows in those businesses (an untagged row counts as the default business's). */
+/** This person's prefs rows in those businesses (MT1: a row of no business is nobody's). */
 async function myPrefRows(ctx: QueryCtx | MutationCtx, email: string) {
-  const def = (await defaultBusiness(ctx))?._id ?? null;
   const mine = new Set(await clientBusinesses(ctx, email));
   return (await ctx.db.query("emailPrefs").withIndex("by_email", (q) => q.eq("email", email)).collect())
-    .map((r) => ({ ...r, businessId: (r.businessId ?? def ?? undefined) as typeof r.businessId }))
     .filter((r) => mine.has(String(r.businessId ?? "")));
 }
 
