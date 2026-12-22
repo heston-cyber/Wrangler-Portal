@@ -275,6 +275,13 @@ describe("Budget (D241)", () => {
     const one: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-08", cents: -2000, text: "TARGET" }], tz: TZ });
     const two: any = await w.heston.mutation(api.budgetImport.bringIn, { accountId: acct, fileName: "f", rows: [{ day: "2026-06-11", cents: -2000, text: "SHELL OIL" }], tz: TZ, importId: one.importId });
     expect([one.added, two.added, two.filled]).toEqual([1, 0, 1]);
+    // Two typed lunches, and the bank's two in different steps: each asks about its own, so neither counts twice.
+    const l = await world(), la = await account(l.heston), filler = Array.from({ length: 45 }, (_, i) => ({ day: "2026-06-10", cents: -3000 - i, text: `SHOP ${i}` }));
+    await add(l.heston, "2026-06-08", -2000, "Lunch", "meals"); await add(l.heston, "2026-06-10", -2000, "Lunch", "meals");
+    await l.heston.mutation(api.budgetImport.saveRule, { match: "cafe", category: "meals", tz: TZ });
+    await bring(l.heston, la, [{ day: "2026-06-10", cents: -2000, text: "CAFE ONE" }, ...filler, { day: "2026-06-11", cents: -2000, text: "CAFE TWO" }]);
+    const cafes = (await l.t.run(async (ctx) => await ctx.db.query("moneyEntries").collect())).filter((e) => e.bankText?.startsWith("CAFE"));
+    expect([cafes.length, new Set(cafes.map((e) => e.twin)).size, cafes.every((e) => !!e.twin && !e.category)]).toEqual([2, 2, true]);
     // An $800 deposit from Harbor waits on one account; another that fits the same payment comes in later, on another.
     const v = await world(), a = await account(v.heston), b = await account(v.heston, "Savings"), pay = (day: string) => [{ day, cents: 80000, text: "ZELLE FROM HARBOR" }];
     await bring(v.heston, a, pay("2026-06-09"));

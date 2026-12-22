@@ -193,7 +193,8 @@ export const importKeys = (rows: readonly FileRow[]): string[] => {
     return `${k}#${i}`;
   });
 };
-export type Have = { id: string; day: string; cents: number; key?: string; hand: boolean; text?: string };
+/** asked: WP already asks whether another line of this file is this one, so a new one can fill it in but not ask again. */
+export type Have = { id: string; day: string; cents: number; key?: string; hand: boolean; text?: string; asked?: boolean };
 /** had: the lines already here, and which each one is (dup is the same, without which). ask: lines that are new, but could be the same money as one already here. A person says which. */
 export type Plan = { add: number[]; dup: number[]; had: Array<{ row: number; id: string }>; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
 const kindOf = (key: string) => key.slice(0, 4);
@@ -235,7 +236,7 @@ export function planImport(rows: readonly FileRow[], have: readonly Have[], sinc
   left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i, h); } return !h; });
   drop(take((h, r, k) => other(h, k) && h.day >= first && h.day <= last && off(h.day, r.day) <= 3, apart, isDup));
   drop(take((h, r) => h.hand && !h.key && off(h.day, r.day) <= 5 && shareWord(h.text ?? "", r.text), (h, r) => typedOff(h.day, r.day), (i, h) => { plan.fill.push({ row: i, id: h.id }); }));
-  take((h, r, k) => (other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day)), (h, r) => (h.key ? off(h.day, r.day) : typedOff(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); });
+  take((h, r, k) => !h.asked && ((other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day))), (h, r) => (h.key ? off(h.day, r.day) : typedOff(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); });
   plan.add = left;
   plan.dup.sort((a, b) => a - b); plan.fill.sort((a, b) => a.row - b.row); plan.ask.sort((a, b) => a.row - b.row);
   return plan;

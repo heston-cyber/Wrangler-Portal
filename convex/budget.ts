@@ -264,7 +264,7 @@ async function twinFor(ctx: MutationCtx, x: { day: string; cents: number; accoun
   return near.sort((a, b) => typedOff(x.day, a.day) - typedOff(x.day, b.day))[0]?._id;
 }
 
-/** One category for up to 500 lines at once ("Accept all" sends each its own). Lines paired with a payment stay as they are. */
+/** One category for up to 100 lines at once ("Accept all" sends each its own). Lines paired with a payment stay as they are. */
 export const sort = mutation({
   args: { items: v.array(v.object({ id: v.string(), category: v.union(v.string(), v.null()) })) },
   handler: async (ctx, { items }) => {
