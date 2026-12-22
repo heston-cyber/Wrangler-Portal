@@ -5,6 +5,7 @@
 import { query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireAll } from "./lib/access";
+import { belonging } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { todayCentral, bookingState } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -89,7 +90,8 @@ export const review = query({
     const projects = await ctx.db.query("projects").collect();
     const videos = await ctx.db.query("videos").collect();
     const projectOf = new Map(projects.map((p) => [String(p._id), p]));
-    const latest = async (videoId: Id<"videos">) => (await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", videoId)).collect()).filter((x) => x.status === "ready").reduce<Doc<"versions"> | null>((m, x) => (!m || x.number > m.number ? x : m), null);
+    const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", videos.length); // MT2
+    const latest = async (videoId: Id<"videos">) => (await versionsOf(videoId)).filter((x) => x.status === "ready").reduce<Doc<"versions"> | null>((m, x) => (!m || x.number > m.number ? x : m), null);
     const titleOf = (v: Doc<"videos">) => (v.number ? `${String(v.number).padStart(5, "0")} ${v.title}` : projectOf.get(String(v.projectId))?.jobNumber ? `${projectOf.get(String(v.projectId))!.jobNumber} ${v.title}` : v.title);
 
     // New notes: open notes from clients and guests with no reply yet, one row per person per version.

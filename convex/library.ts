@@ -10,6 +10,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { projectsFor, requireAll, requireFor, requireMe } from "./lib/access";
+import { belonging, recalling } from "./lib/together";
 import { isValidTc } from "./lib/frames";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertVideo, nextFileName, shortTitleError } from "./lib/register";
@@ -45,12 +46,17 @@ export const overview = query({
     const videos = (await ctx.db.query("videos").collect()).filter((x) => !only || only.has(x.projectId));
     const opens = await ctx.db.query("opens").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const openedAt = new Map(opens.map((o) => [o.videoId as string, o.openedAt]));
+    // MT2: a long library reads each table once and shares it out by video, instead of asking for each video.
+    const versionsOf = await belonging(ctx, "versions", "by_video", "videoId", videos.length);
+    const notesOf = await belonging(ctx, "notes", "by_video", "videoId", videos.length);
+    const transcriptsOf = await belonging(ctx, "transcripts", "by_version", "versionId", videos.length);
+    const held = await recalling(ctx, ["clients"], projects.length);
     const vidsOut = [];
     for (const vid of videos) {
-      const versions = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
+      const versions = await versionsOf(vid._id);
       const latest = versions.sort((a, b) => b.number - a.number)[0] ?? null;
-      const notes = await ctx.db.query("notes").withIndex("by_video", (q) => q.eq("videoId", vid._id)).collect();
-      const tr = latest ? await ctx.db.query("transcripts").withIndex("by_version", (q) => q.eq("versionId", latest._id)).first() : null;
+      const notes = await notesOf(vid._id);
+      const tr = latest ? (await transcriptsOf(latest._id))[0] ?? null : null;
       const storageBytes = versions.reduce((sum, x) => sum + (x.storageBytes ?? 0), 0);
       vidsOut.push({
         _id: vid._id,
@@ -79,13 +85,15 @@ export const overview = query({
         },
       });
     }
+    const inProject = new Map<string, number[]>(); // each project's videos, by when they last changed
+    for (const x of videos) { const l = inProject.get(x.projectId); if (l) l.push(x.updatedAt); else inProject.set(x.projectId, [x.updatedAt]); }
     return {
       projects: await Promise.all(projects.map(async (p) => ({
         _id: p._id, name: p.name, jobNumber: p.jobNumber ?? null, client: p.client ?? null, createdAt: p.createdAt,
-        roundsIncluded: await includedOrNull(ctx, p), // Phase 2: "Round n of N" on each video row
+        roundsIncluded: await includedOrNull(held, p), // Phase 2: "Round n of N" on each video row
         stage: p.stage ?? null,
-        videoCount: videos.filter((x) => x.projectId === p._id).length,
-        updatedAt: Math.max(p.createdAt, ...videos.filter((x) => x.projectId === p._id).map((x) => x.updatedAt)),
+        videoCount: inProject.get(p._id)?.length ?? 0,
+        updatedAt: Math.max(p.createdAt, ...(inProject.get(p._id) ?? [])),
       }))),
       videos: vidsOut,
       // Clients made with "New client" (they show even before they have projects).

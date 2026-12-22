@@ -12,6 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll, seesValue } from "./lib/access";
+import { belonging } from "./lib/together";
 import { businessInScope } from "./lib/business";
 import { EMPTY_RATES, estimate, primaryKind, ratesProblems, type EstimateInput, type Rates } from "./lib/estimate";
 import { applyArgs } from "./wsMcp";
@@ -200,10 +201,10 @@ export const deal = query({
 
 // ---------- companies and contacts ----------
 
-async function moneyFor(ctx: QueryCtx, invoices: Doc<"invoices">[], clientId: Id<"clients">) {
+async function moneyFor(ctx: QueryCtx, invoices: Doc<"invoices">[], clientId: Id<"clients">, recorded?: Doc<"pastInvoices">[]) {
   const sent = invoices.filter((i) => !["draft", "sending", "void"].includes(i.status));
   // Dec 9 (Heston): invoices recorded from outside the portal count too, so a client's totals are complete.
-  const past = await pastFor(ctx, clientId);
+  const past = recorded ?? await pastFor(ctx, clientId);
   const pastCents = { billed: past.reduce((t, r) => t + r.totalCents, 0), paid: past.reduce((t, r) => t + r.paidCents, 0) };
   return {
     billedCents: sent.reduce((t, i) => t + i.totalCents, 0) + pastCents.billed,
@@ -220,10 +221,14 @@ export const companies = query({
     await ownerBiz(ctx);
     const clients = await ctx.db.query("clients").collect();
     const deals = (await ctx.db.query("deals").collect()).filter((d) => !d.closedAt);
+    // MT2: a long list reads each table once
+    const peopleOf = await belonging(ctx, "clientPeople", "by_client", "clientId", clients.length);
+    const invoicesOf = await belonging(ctx, "invoices", "by_client", "clientId", clients.length);
+    const pastOf = await belonging(ctx, "pastInvoices", "by_client", "clientId", clients.length);
     const out = [];
     for (const c of clients.sort((a, b) => a.name.localeCompare(b.name))) {
-      const people = (await ctx.db.query("clientPeople").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect()).filter((p) => !p.removedAt).length;
-      const m = await moneyFor(ctx, await ctx.db.query("invoices").withIndex("by_client", (q) => q.eq("clientId", c._id)).collect(), c._id);
+      const people = (await peopleOf(c._id)).filter((p) => !p.removedAt).length;
+      const m = await moneyFor(ctx, await invoicesOf(c._id), c._id, await pastOf(c._id));
       out.push({ _id: c._id, name: c.name, people, deals: deals.filter((d) => d.clientId === c._id).length, ...m });
     }
     return out;
@@ -534,14 +539,20 @@ type EstResult = { priceCents: number; expenseCents: number; netCents: number; l
  *  the estimate's rates when the current ones no longer have it), the same rates the Log dialog checks against.
  *  Money logged as a cost counts as it is. The actual price is what was billed, less refunds, once the final invoice
  *  has gone out; until then the estimate's price, so a paid deposit doesn't read as a loss (build reading). */
-export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rates) {
-  const deal = await ctx.db.query("deals").withIndex("by_project", (q) => q.eq("projectId", p._id)).first();
-  const est = (await ctx.db.query("estimates").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()).sort((a, c) => c.updatedAt - a.updatedAt)[0]
+/** What ledgerCalc looks up for a project; for many projects, read once for them all (MT2). */
+export async function ledgerLooks(ctx: QueryCtx, projects: number) {
+  return { deals: await belonging(ctx, "deals", "by_project", "projectId", projects), estimates: await belonging(ctx, "estimates", "by_project", "projectId", projects),
+    entries: await belonging(ctx, "ledgerEntries", "by_project", "projectId", projects), invoices: await belonging(ctx, "invoices", "by_project", "projectId", projects) };
+}
+export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rates, looks?: Awaited<ReturnType<typeof ledgerLooks>>) {
+  const by = looks ?? await ledgerLooks(ctx, 1);
+  const deal = (await by.deals(p._id))[0] ?? null;
+  const est = (await by.estimates(p._id)).sort((a, c) => c.updatedAt - a.updatedAt)[0]
     ?? (deal?.estimateId ? await ctx.db.get(deal.estimateId) : null);
   const er = est?.rates as Rates | undefined;
   const r = er ?? current; // the split the estimate was made with
   const e = est?.result as EstResult | undefined;
-  const entries = (await ctx.db.query("ledgerEntries").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()).sort((a, c) => c.date.localeCompare(a.date) || c.createdAt - a.createdAt);
+  const entries = (await by.entries(p._id)).sort((a, c) => c.date.localeCompare(a.date) || c.createdAt - a.createdAt);
   const rate = (x: Doc<"ledgerEntries">) => {
     for (const rs of [current, er]) {
       if (!rs) continue;
@@ -563,7 +574,7 @@ export async function ledgerCalc(ctx: QueryCtx, p: Doc<"projects">, current: Rat
       estCents: line?.costCents ?? 0, actCents: mine.reduce((t, x) => t + entryCents(x), 0) };
   });
   const otherCents = real.filter((x) => x.kind === "cost").reduce((t, x) => t + (x.cents ?? 0), 0);
-  const invoices = (await ctx.db.query("invoices").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()).filter((i) => !["draft", "sending", "void"].includes(i.status));
+  const invoices = (await by.invoices(p._id)).filter((i) => !["draft", "sending", "void"].includes(i.status));
   const billedCents = invoices.reduce((t, i) => t + i.totalCents - (i.refundedCents ?? 0), 0);
   const paidCents = invoices.reduce((t, i) => t + i.amountPaidCents - (i.refundedCents ?? 0), 0);
   const finalSent = invoices.some((i) => i.kind === "final");
@@ -670,8 +681,10 @@ export const ledgerRows = internalQuery({
     const biz = businessInScope(ctx);
     const b = biz ? await ctx.db.get(biz) : null;
     const fallback = b ? await ratesOf(ctx, b) : EMPTY_RATES;
-    for (const p of (await ctx.db.query("projects").collect()).filter((x) => x.ledgerExportedAt)) {
-      const L = await ledgerCalc(ctx, p, fallback);
+    const exported = (await ctx.db.query("projects").collect()).filter((x) => x.ledgerExportedAt);
+    const looks = await ledgerLooks(ctx, exported.length);
+    for (const p of exported) {
+      const L = await ledgerCalc(ctx, p, fallback, looks);
       const usd = (c: number) => Math.round(c) / 100;
       out.push({ "Project": label(p), "Estimate price": usd(L.estimate?.priceCents ?? 0), "Estimated expenses": usd(L.estimate?.expenseCents ?? 0), "Estimated profit": usd(L.estimate?.netCents ?? 0),
         ...Object.fromEntries(L.kinds.map((k) => [`${k.name} ${k.unit === "day" ? "days" : "hours"}`, k.actQty])),

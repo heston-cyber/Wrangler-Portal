@@ -38,7 +38,7 @@ import { calendarFor, extraCalendars, queueExtraPush, rowAccount } from "./calen
 import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
-import { portalPeople } from "./projects";
+import { portalPeople, portalPeopleOf } from "./projects";
 import { tell } from "./shoots";
 import { clock } from "./lib/mails";
 
@@ -130,11 +130,12 @@ export const range = query({
     }
     const shoots = [];
     const people = new Map<string, string[]>();
+    let peopleOf: Awaited<ReturnType<typeof portalPeopleOf>> | null = null; // MT2: the shares are read once, not per project
     for (const s of await ctx.db.query("shoots").withIndex("by_date", (q) => q.gte("date", from).lte("date", to)).collect()) {
       if (s.status !== "scheduled") continue;
       const p = await (s.projectId ? ctx.db.get(s.projectId) : null);
       if (!p) continue;
-      if (!people.has(p._id)) people.set(p._id, (await portalPeople(ctx, p)).map((x) => x.email));
+      if (!people.has(p._id)) people.set(p._id, (await (peopleOf ??= await portalPeopleOf(ctx, biz))(p)).map((x) => x.email));
       const them = people.get(p._id) ?? [];
       const client = p.clientId ? (await ctx.db.get(p.clientId))?.name ?? null : null;
       const sheet = await ctx.db.query("callSheets").withIndex("by_shoot", (q) => q.eq("shootId", s._id)).first();
@@ -592,13 +593,14 @@ export const askConfirmAgain = mutation({
 /** For home.ts: shoots moved in Google (or a Google change the portal wrote over), not dealt with yet. */
 export async function shootMoveNeeds(ctx: QueryCtx) {
   const out = [];
+  let peopleOf: Awaited<ReturnType<typeof portalPeopleOf>> | null = null;
   for (const s of await ctx.db.query("shoots").withIndex("by_date", (q) => q.gte("date", addDays(todayCentral(), -1))).collect()) {
     if (!s.googleMove || s.googleMove.doneAt || s.status !== "scheduled") continue;
     const p = await (s.projectId ? ctx.db.get(s.projectId) : null);
     if (!p) continue;
     const sheet = await ctx.db.query("callSheets").withIndex("by_shoot", (q) => q.eq("shootId", s._id)).first();
     out.push({ kind: "shootMoved" as const, at: s.googleMove.at, shootId: s._id, projectId: p._id, project: label(p), date: s.date, call: s.call, wasDate: s.googleMove.was.date, wasCall: s.googleMove.was.call,
-      people: (await portalPeople(ctx, p)).length, crew: s.crew.filter((m) => !m.owner).length, sheetId: sheet?.status === "sent" ? sheet._id : null, kept: !!s.googleMove.kept });
+      people: p.businessId ? (await (peopleOf ??= await portalPeopleOf(ctx, p.businessId))(p)).length : 0, crew: s.crew.filter((m) => !m.owner).length, sheetId: sheet?.status === "sent" ? sheet._id : null, kept: !!s.googleMove.kept });
   }
   return out;
 }

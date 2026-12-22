@@ -33,22 +33,43 @@ export class BigDb {
   private whole = new Map<string, Row[]>();
   private sizes = new WeakMap<Row, number>();
   private clock = 0;
+  private made = 0;
   reads: Reads = zero();
   start() { this.reads = zero(); }
 
-  put(table: string, d: Row) {
-    this.docs.set(d._id, d);
-    this.tableOf.set(d._id, table);
+  private undo: Array<[table: string, before: Row | undefined, after: Row | undefined]> | null = null;
+  /** Runs something and then puts every record back as it was. */
+  async trying<T>(f: () => Promise<T>): Promise<T> {
+    const log: NonNullable<typeof this.undo> = (this.undo = []);
+    try { return await f(); }
+    finally { this.undo = null; for (const [t, before, after] of log.reverse()) this.swap(t, after, before); }
+  }
+  put(table: string, d: Row) { this.swap(table, this.docs.get(d._id), d); }
+  /** One record out and/or one in, keeping every list already made in order. */
+  private swap(table: string, before: Row | undefined, after: Row | undefined) {
+    this.undo?.push([table, before, after]);
     let t = this.tables.get(table);
     if (!t) this.tables.set(table, (t = new Map()));
-    t.set(d._id, d);
-    this.clock = Math.max(this.clock, d._creationTime);
+    if (before && !after) { this.docs.delete(before._id); this.tableOf.delete(before._id); t.delete(before._id); }
+    if (after) { this.docs.set(after._id, after); this.tableOf.set(after._id, table); t.set(after._id, after); this.clock = Math.max(this.clock, after._creationTime); }
+    const fix = (list: Row[], order: (a: Row, b: Row) => number, d: Row, add: boolean) => {
+      let lo = 0, hi = list.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (order(list[m], d) < 0) lo = m + 1; else hi = m; }
+      if (add) list.splice(lo, 0, d); else if (list[lo] === d) list.splice(lo, 1);
+    };
+    for (const [key, list] of this.whole) if (key.startsWith(`${table}.`)) {
+      const order = cmp(FIELDS.get(key) ?? []);
+      if (before) fix(list, order, before, false);
+      if (after) fix(list, order, after, true);
+    }
+    for (const [key, b] of this.buckets) if (key.startsWith(`${table}.`)) {
+      const fields = FIELDS.get(key)!, order = cmp(fields);
+      if (before) fix(b.get(at(before, fields[0])) ?? [], order, before, false);
+      if (after) { const v = at(after, fields[0]); let l = b.get(v); if (!l) b.set(v, (l = [])); fix(l, order, after, true); }
+    }
   }
   count(table: string) { return this.tables.get(table)?.size ?? 0; }
   all(table: string) { return [...(this.tables.get(table)?.values() ?? [])]; }
-  private stale(table: string) {
-    for (const m of [this.buckets, this.whole] as Array<Map<string, unknown>>) for (const k of [...m.keys()]) if (k.startsWith(table + ".")) m.delete(k);
-  }
   private touch(d: Row) {
     this.reads.documentsRead++;
     let n = this.sizes.get(d);
@@ -86,7 +107,7 @@ export class BigDb {
       const c = compareValues(at(d, f) as Value, v as Value);
       return op === "eq" ? c === 0 : op === "gt" ? c > 0 : op === "gte" ? c >= 0 : op === "lt" ? c < 0 : c <= 0;
     });
-    return rest.length ? rows.filter(meets) : rows;
+    return rest.length ? rows.filter(meets) : this.undo ? rows.slice() : rows;
   }
 
   private query(table: string, s: Plan): any {
@@ -136,7 +157,7 @@ export class BigDb {
   db(): any {
     const self = this;
     const plain: Plan = { index: null, steps: [], order: "asc", filters: [] };
-    const save = (table: string, d: Row) => { self.reads.documentsWritten++; self.put(table, d); self.stale(table); };
+    const save = (table: string, d: Row) => { self.reads.documentsWritten++; self.put(table, d); };
     return {
       get: async (a: string, b?: string) => {
         const id = b ?? a;
@@ -148,7 +169,7 @@ export class BigDb {
       normalizeId: (table: string, id: string) => (self.tableOf.get(id) === table ? id : null),
       system: { get: async () => null, query: () => self.query("_system", plain) },
       insert: async (table: string, v: Record<string, unknown>) => {
-        const d = { ...structuredClone(v), _id: `new${self.docs.size};${table}`, _creationTime: self.clock + 1 } as unknown as Row;
+        const d = { ...structuredClone(v), _id: `new${++self.made};${table}`, _creationTime: self.clock + 1 } as unknown as Row;
         save(table, d);
         return d._id;
       },
@@ -170,7 +191,7 @@ export class BigDb {
         const id = b ?? a, t = self.tableOf.get(id);
         if (!t) throw new Error(`delete: ${id} isn't there`);
         self.reads.documentsWritten++;
-        self.docs.delete(id); self.tableOf.delete(id); self.tables.get(t)!.delete(id); self.stale(t);
+        self.swap(t, self.docs.get(id), undefined);
       },
     };
   }
@@ -227,9 +248,9 @@ const ADDRESS = /^[^\s@]+@[^\s@]+$/;
 /**
  * `seed`: one business's records, by table (tests/matrix.ts makes one of nearly everything). Each business gets copies of
  * them: `size(table, business)` of each, tied to each other as the originals are (the 7th video is in the 7th project).
- * Business 0 is the original one, and its first copy is the original itself, so ids and links from the seed still work.
+ * `vary` changes a copy (some invoices paid, some documents signed). Business 0 is the original one, and its first copy is the original itself, so ids and links from the seed still work.
  */
-export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: number, size: (table: string, business: number) => number): { db: BigDb; ids: string[] } {
+export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: number, size: (table: string, business: number) => number, vary: (table: string, i: number) => object = () => ({})): { db: BigDb; ids: string[] } {
   const db = new BigDb();
   const mine: Array<[string, Row]> = [];
   const tableOf = new Map<string, string>();
@@ -270,7 +291,7 @@ export function bigWorld(seed: Record<string, Row[]>, home: string, businesses: 
   for (let i = 0; i < most; i++) for (let k = 0; k < businesses; k++) for (const [t, d] of mine) {
     if (i >= n(t, k)) continue;
     const { _creationTime: _c, ...rest } = d;
-    db.put(t, { ...copy(rest, k, i), _id: idFor(d._id, k, i), _creationTime: ++clock });
+    db.put(t, { ...copy(rest, k, i), ...vary(t, i), _id: idFor(d._id, k, i), _creationTime: k === 0 && i === 0 ? d._creationTime : ++clock });
   }
   return { db, ids };
 }

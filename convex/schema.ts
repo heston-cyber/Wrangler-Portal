@@ -1085,7 +1085,7 @@ export default defineSchema({
     createdBy: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_token", ["token"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
+  }).index("by_token", ["token"]).index("by_client", ["clientId"]).index("by_deal", ["dealId"]).index("by_updated", ["updatedAt"]).index("by_link_token", ["linkToken"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]).index("by_business_updated", ["businessId", "updatedAt"]),
 
   // Phase 3b · Proposals (D69): a written pitch made in the builder (its wsBuilds row, kind "proposal"), numbered
   // {prefix}-P-0001 (D85). Sending freezes the PDF, the contact and the totals; the client reads it at /p/<token> and
@@ -1390,7 +1390,7 @@ export default defineSchema({
     claimAt: v.optional(v.number()),    // review fix: one start in Stripe at a time (status "starting" while it's being made)
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_stripe_sub", ["stripe.subscriptionId"]).index("by_pay_token", ["payToken"]).index("by_client", ["clientId"]).index("by_bill_email", ["billTo.email"]).index("by_business", ["businessId"]),
+  }).index("by_stripe_sub", ["stripe.subscriptionId"]).index("by_pay_token", ["payToken"]).index("by_client", ["clientId"]).index("by_bill_email", ["billTo.email"]).index("by_project", ["projectId"]).index("by_business", ["businessId"]),
 
   // Phase 2 Part B, step 2: invoices. A draft lives only in the portal; Send (the owner's confirm) makes it in the
   // business's own Stripe account, gives it its number (D52) and finalizes it. From then on Stripe holds the money
