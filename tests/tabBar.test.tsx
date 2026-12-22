@@ -26,7 +26,7 @@ const tab = (to: string) => owner.main.find((x) => x.to === to)!;
 
 describe("TB1 what each tab holds", () => {
   it("Manager, Calendar, Messages and the tools with pages have a panel; Shoots, Delivery and Clients don't", () => {
-    expect(holdEntries(tab("/work"), "/").map((e) => e.label)).toEqual(["To-do lists", "Tasks", "Projects"]);
+    expect(holdEntries(tab("/work"), "/").map((e) => e.label)).toEqual(["To-do lists", "Tasks", "Notes", "Projects"]);
     expect(holdEntries(tab("/production/calendar"), "/").map((e) => [e.label, e.to])).toEqual([
       ["Month", "/production/calendar?view=month"], ["Week", "/production/calendar?view=week"], ["Agenda", "/production/calendar?view=agenda"], ["New event", "/production/calendar?new=1"]]);
     expect(holdEntries(tab("/messages"), "/sent").map((e) => [e.label, e.to, !!e.current])).toEqual([["Inbox", "/messages", false], ["Sent", "/sent", true]]);
