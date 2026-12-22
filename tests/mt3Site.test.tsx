@@ -23,7 +23,7 @@ vi.mock("convex/react", () => ({
 vi.mock("../src/lib/place", async (real) => ({ ...(await real<typeof import("../src/lib/place")>()), moveTo: async (run: () => Promise<unknown>, to = "/") => { await run(); state.moves.push(to); } }));
 
 import { api } from "../convex/_generated/api";
-import { carryPlace, placeKey, setPlace, withPlace } from "../src/lib/place";
+import { carryPlace, onThisSite, placeKey, setPlace, withPlace } from "../src/lib/place";
 import { InviteCards, PlaceSwitch, UnderCover, usePlaceGate } from "../src/shell/Places";
 
 const place = (id: string, name: string, kind: string, here = false, fresh = 0) => ({ id, businessId: `biz-${id}`, name, kind, role: kind, here, fresh, canLeave: kind !== "owner", logo: { dark: null, light: null } });
@@ -122,6 +122,14 @@ describe("S3 a tab left on another business", () => {
 });
 
 describe("S4 links to another business", () => {
+  it("never leaves this site, however the address starts (security check M1)", async () => {
+    for (const p of ["//evil.example/x?side=client", "/\\evil.example/x", "\\/evil.example", "///evil.example"]) {
+      const to = onThisSite(p);
+      expect(new URL(to, "https://app.wranglerportal.com").origin, p).toBe("https://app.wranglerportal.com");
+    }
+    expect(onThisSite("/projects/1?tab=notes#n")).toBe("/projects/1?tab=notes#n");
+    expect(onThisSite("/")).toBe("/");
+  });
   const at = async (url: string, mine: unknown) => { window.history.replaceState(null, "", url); state.mine = mine; await draw(<Page me={{ name: "Page" }} />); };
   it("moves there first, then opens the page the link names", async () => {
     await at("/invoice/12?in=biz-b&x=1#pay", two("a"));

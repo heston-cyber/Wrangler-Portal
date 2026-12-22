@@ -6,6 +6,7 @@ import { INVITE_MS } from "./lib/invites";
 import { inviteCap } from "./lib/rate";
 import { isPlatformAdmin } from "./lib/owners";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
+import { holdDevices, placesOf } from "./lib/place";
 import { internal } from "./_generated/api";
 import { ensureMembership, syncVendorMemberships } from "./lib/business";
 import { hasLogin, joinsAtOnce, ownsHere } from "./lib/joining";
@@ -211,8 +212,10 @@ export const archive = mutation({
     if (archived && !x.archivedAt) await endAccess(ctx, x);
     if (!archived && x.archivedAt && x.invitedAt) {
       const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).first();
+      // (they said yes to this business before, and leaving it takes that back; none of their devices moves here by itself)
+      if (x.joinedAt && user) await holdDevices(ctx, user, await placesOf(ctx, x.email));
       if (x.joinedAt) await ensureMembership(ctx, b._id, x.email, "vendor", user?._id);
-      else if (await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user!._id);
+      else if (user && await joinsAtOnce(ctx, user)) await syncVendorMemberships(ctx, x.email, user._id);
     }
     return null;
   },

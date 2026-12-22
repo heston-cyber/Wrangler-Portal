@@ -36,7 +36,7 @@ export function postsQuery(name: string, a: any): any {
   switch (name) {
     case "posts:list": return { posts: flag("noposts") !== null ? [] : posts.filter((p) => !a.month || p.status !== "posted" || local(p.postedAt).date.startsWith(a.month)).map(full), more: false, owner: owner(), approvalOff };
     case "posts:range": { const on = (p: any) => (p.status === "posted" ? local(p.postedAt).date : p.day), rows = flag("noposts") !== null ? [] : posts.map(full); // Marketing › Calendar (MK3)
-      return { posts: rows.filter((p) => on(p) && on(p) >= a.from && on(p) <= a.to), waiting: rows.filter((p) => p.status === "approved" && !p.day), more: false, owner: owner(), approvalOff }; }
+      return { posts: rows.filter((p) => on(p) && on(p) >= a.from && on(p) <= a.to), waiting: rows.filter((p) => p.status === "approved" && !p.day), more: false, moreWaiting: false, owner: owner(), approvalOff }; }
     case "posts:get": { const p = posts.find((x) => x._id === a.postId); return p ? full(p) : null; }
     case "posts:sources": return { review: true, dropbox: true, projects: [{ _id: "p1", name: "26201 Harbor Coffee Launch", clientId: "c1", dropbox: true }, { _id: "p2", name: "26118 Founders Story", clientId: null, dropbox: false }] };
     case "posts:reviewVideos": return videos.filter((v) => String(v.title).toLowerCase().includes(String(a.text ?? "").toLowerCase()));

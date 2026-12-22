@@ -495,6 +495,20 @@ describe("Marketing: Calendar (MK3)", () => {
     await expect(drop()).rejects.toThrow(/was deleted from Review/);
   });
 
+  test("Unscheduled says so when there are more than it shows", async () => {
+    const w = await world();
+    const id = await reel(w), { day } = soon();
+    await go(w.heston, id, "approved");
+    const more = (n: number) => w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...one } = (await ctx.db.get(id as Id<"posts">))!;
+      for (let i = 0; i < n; i++) await ctx.db.insert("posts", one);
+    });
+    await more(98);
+    expect(await range(w.heston, day, day)).toMatchObject({ waiting: { length: 99 }, moreWaiting: false });
+    await more(2);
+    expect(await range(w.heston, day, day)).toMatchObject({ waiting: { length: 100 }, moreWaiting: true });
+  });
+
   test("a posted post is on the day it went up, Central time, and the days asked for are kept to two months", async () => {
     const w = await world();
     const id = await reel(w, w.heston, { when: true });
@@ -521,7 +535,34 @@ describe("Marketing: Calendar (MK3)", () => {
     await expect(range(crew, day, day)).rejects.toThrow(/Not allowed/);
     await expect(crew.mutation(api.posts.schedule, { postId: id, day, time })).rejects.toThrow(/Not allowed/);
     // With Marketing, someone on the team may put an approved post on the schedule, but it stays the owner's approval.
+    const { approvedBy, approvedAt } = await get(w.heston, id);
     await mate.mutation(api.posts.schedule, { postId: id, day, time });
-    expect(await get(w.heston, id)).toMatchObject({ status: "scheduled" });
+    expect(approvedBy).toBeTruthy();
+    expect(await get(w.heston, id)).toMatchObject({ status: "scheduled", approvedBy, approvedAt });
+    // On its day it's still nobody else's to see, and neither is a posted one.
+    const up = await reel(w);
+    await go(w.heston, up, "approved");
+    await w.heston.mutation(api.posts.markPosted, { postId: up, places: [{ platform: "instagram" }] });
+    const now = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+    expect(ids((await range(w.heston, now, day)).posts).sort()).toEqual([id, up].sort());
+    expect(await range(w.boss, now, day)).toMatchObject({ posts: [], waiting: [] });
+  });
+
+  test("the calendar names a post's client only to people with Clients, and a post made on an hour can be scheduled as it is", async () => {
+    const w = await world();
+    const { day, time } = soon();
+    const id = await w.heston.mutation(api.posts.create, { title: "From a slot", day, time, clientId: w.harbor });
+    expect((await range(w.heston, day, day)).posts).toMatchObject([{ _id: id, time, at: momentFor(day, time), client: { _id: w.harbor } }]);
+    await expect(w.heston.mutation(api.posts.create, { title: "x", day, time: "25:00" })).rejects.toThrow(/Pick a time/);
+    const [v] = await cut(w, "Slot");
+    await w.heston.mutation(api.posts.addMedia, { postId: id, items: [{ from: "review", versionId: v }] });
+    await goes(w, id, ["instagram", "reel"]);
+    await go(w.heston, id, "approved");
+    const mate = await teamUser(w, "mate@x.example", ["marketing"]);
+    expect((await range(mate, day, day)).posts).toMatchObject([{ _id: id, client: null }]);
+    await go(w.heston, id, "scheduled");
+    expect((await get(w.heston, id)).status).toBe("scheduled");
+    await w.heston.mutation(api.posts.update, { postId: id, day: null });
+    expect((await range(mate, day, day)).waiting).toMatchObject([{ _id: id, client: null, time }]);
   });
 });

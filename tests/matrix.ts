@@ -461,7 +461,7 @@ export async function setup() {
     const mktContactId = await ctx.db.insert("mktContacts", { email: "reader@x.example", name: "Reader", status: "on", how: "Asked at a shoot", consentAt: 0, key: "matrixblastkey0123456789", createdAt: 0 });
     const mktBlastId = await ctx.db.insert("mktBlasts", { subject: "Spring news", preview: "", body: "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", snippet: "", status: "draft", counts: { total: 0, sent: 0, failed: 0, bounced: 0, complained: 0, off: 0 }, batch: 0, beat: 0, rev: 1, createdAt: 0, updatedAt: 0 });
     // Marketing (MK2): a post for the client, with a cut from Review.
-    const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
+    const postId = await ctx.db.insert("posts", { title: "Launch", status: "idea", day: "2026-12-10", clientId: clientRecId, media: [{ id: "m1", source: "review", kind: "video", name: "V", versionId, projectId }], places: [], checks: { done: 1, of: 4 }, createdBy: "Heston", rev: 1, createdAt: 0, updatedAt: 0 });
     await ctx.db.insert("postBodies", { postId, caption: "Launch day", log: [] });
     // Marketing (D242): a step list, and one started from the idea with its task and its post.
     const mktFlowId = await ctx.db.insert("mktFlows", { name: "Video post", steps: [{ id: "s1", title: "Script", days: 5 }], rev: 1, createdAt: 0, updatedAt: 0 });

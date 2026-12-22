@@ -21,9 +21,9 @@ import { clockText } from "../../../lib/format";
 import { NewPost } from "../planner/NewPost";
 import { Mark, Marks, Pic, StatusTag, nameOf, postHref, timeText, type Row } from "../planner/parts";
 import type { MarketingPageProps } from "../live";
-import { FIRST, NOON, daysOf, dropTime, firstOfMonth, isShown, isView, onThisDay, others, platformWord, readShown, stepFrom, whyNotThere, type Portal, type Shown, type View } from "./model";
+import { FIRST, NOON, dayIn, daysOf, firstOfMonth, inMonth, isShown, isView, onThisDay, others, pageFor, planDrop, platformWord, readShown, stepFrom, timeOn, whyNotThere, type Portal, type Shown, type To, type View } from "./model";
 import { Agenda, Month, PhoneMonth, PostLine, Week, dayPlain } from "./grids";
-import { useCalendarDrag, type Drop } from "./drag";
+import { useCalendarDrag } from "./drag";
 import "../planner/planner.css";
 import "./calendar.css";
 
@@ -33,11 +33,13 @@ const keep = (k: string, v: string) => { try { localStorage.setItem(placeKey(k),
 
 export default function MarketingCalendar({ params }: MarketingPageProps) {
   const narrow = useIsNarrow();
-  const { perms } = usePerms();
+  const { perms, team, role } = usePerms();
+  const opens = (x: Item) => pageFor(x, perms, team, role);
   const today = nowLocal().date;
   const [view, setViewRaw] = useState<View>(() => { const v = params.get("view") ?? kept(VIEW); return isView(v) ? v : "month"; });
   const setView = (v: View) => { setViewRaw(v); keep(VIEW, v); };
-  const [anchor, setAnchor] = useState(today), [picked, setPicked] = useState(today); // picked: the phone month's day
+  const [anchor, setAnchor] = useState(today), [chosen, setPicked] = useState(today);
+  const picked = dayIn(chosen, anchor, today); // the phone month's day
   const [shown, setShownRaw] = useState<Shown>(() => readShown(kept(SHOWN)));
   const setShown = (s: Shown) => { setShownRaw(s); keep(SHOWN, JSON.stringify(s)); };
   const layers = narrow ? FIRST : shown; // a phone has no switches: it shows every post
@@ -47,7 +49,11 @@ export default function MarketingCalendar({ params }: MarketingPageProps) {
   const [seen, setSeen] = useState(board);
   if (board && board !== seen) setSeen(board);
   const data = board ?? seen;
-  const portal = useQuery(api.calendarSync.range, !narrow && (perms.shoots || perms.production) ? { from, to } : "skip");
+  const mayPortal = !narrow && (perms.shoots || perms.production);
+  const answer = useQuery(api.calendarSync.range, mayPortal ? { from, to } : "skip");
+  const [had, setHad] = useState(answer);
+  if (answer && answer !== had) setHad(answer);
+  const portal = mayPortal ? answer ?? had : undefined; // turned off for them: gone at once
   const items = useMemo(() => (portal && others(layers) ? portalItems(portal, layers) : []), [portal, layers]);
   const [adding, setAdding] = useState<{ day?: string; time?: string } | null>(null), [dating, setDating] = useState<Row | null>(null);
   const [toast, say] = useActToast();
@@ -56,14 +62,15 @@ export default function MarketingCalendar({ params }: MarketingPageProps) {
   const posts = useMemo(() => all.posts.filter((p) => isShown(p, layers)), [all.posts, layers]);
   const { dr, grab } = useCalendarDrag(moves.drop);
 
-  const go = (n: number) => { const a = stepFrom(view, anchor, n); setAnchor(a); if (view === "month") setPicked(today.startsWith(a.slice(0, 7)) ? today : a); };
+  const go = (n: number) => setAnchor(stepFrom(view, anchor, n));
+  const pick = (day: string) => { setPicked(day); if (!inMonth(day, anchor)) setAnchor(firstOfMonth(day)); }; // the first, so its Agenda has the whole month
   const title = view === "week" ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor);
   const what = view === "week" ? "week" : "month";
   const arrow = (n: 1 | -1) => <button className="btn ghost sm cal-arrow" type="button" aria-label={n < 0 ? `Previous ${what}` : `Next ${what}`} onClick={() => go(n)}><Icon name={n < 0 ? "arrow-left" : "arrow-right"} size={16} /></button>;
   const views = <PillTabs label="Calendar view" value={view} onChange={setView} items={[{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]} />;
-  const shared = { today, posts, items, shown: layers, dr, grab, onAdd: (day: string, time?: string) => setAdding({ day, time }) };
-  const agenda = <Agenda from={from} to={to} today={today} posts={posts} items={items} empty={view === "week" ? "No posts this week." : anchor === firstOfMonth(anchor) ? `No posts in ${monthTitle(anchor)}.` : `No more posts in ${monthTitle(anchor)}.`} />;
-  const tray = <Tray posts={all.waiting} dragging={dr?.tray ? dr.post._id : null} grab={grab} onDate={setDating} narrow={narrow} />;
+  const shared = { today, posts, items, shown: layers, dr, grab, opens, onAdd: (day: string, time?: string) => setAdding({ day, time }) };
+  const agenda = <Agenda from={from} to={to} today={today} posts={posts} items={items} opens={opens} empty={board === undefined ? "Loading…" : view === "week" ? "No posts this week." : anchor === firstOfMonth(anchor) ? `No posts in ${monthTitle(anchor)}.` : `No more posts in ${monthTitle(anchor)}.`} />;
+  const tray = <Tray posts={all.waiting} more={!!data?.moreWaiting} dragging={dr?.tray ? dr.post._id : null} grab={grab} onDate={setDating} narrow={narrow} />;
   return (
     <>
       <TopBar><a {...linkProps("/marketing")}>Marketing</a><Sep /><span className="here">Calendar</span></TopBar>
@@ -77,11 +84,11 @@ export default function MarketingCalendar({ params }: MarketingPageProps) {
             {views}
             <div className="mcal-pnav">{arrow(-1)}<b>{title}</b>{arrow(1)}</div>
             {view === "month" ? <>
-              <PhoneMonth anchor={anchor} today={today} picked={picked} posts={posts} onPick={setPicked} />
+              <PhoneMonth anchor={anchor} today={today} picked={picked} posts={posts} onPick={pick} />
               <section className="mcal-day" aria-label={dayPlain(picked)}>
                 <h3 className="today">{dayPlain(picked)}</h3>
                 {onThisDay(posts, picked).map((p) => <PostLine key={p._id} p={p} />)}
-                {!onThisDay(posts, picked).length && <p className="mcal-none">Nothing on this day.</p>}
+                {!onThisDay(posts, picked).length && <p className="mcal-none">{board === undefined ? "Loading…" : "Nothing on this day."}</p>}
               </section>
             </> : agenda}
             {all.waiting.length > 0 && tray}
@@ -99,7 +106,7 @@ export default function MarketingCalendar({ params }: MarketingPageProps) {
       </div>
       {dr && !(dr.over?.timed && !dr.no) && <div className={`mcal-float${dr.no ? " no" : ""}`} style={{ left: dr.x + 12, top: dr.y + 10 }} aria-hidden><Marks places={dr.post.places} size={12} />{dr.no ?? nameOf(dr.post)}</div>}
       {adding && <NewPost day={adding.day} time={adding.time} onClose={() => setAdding(null)} />}
-      {dating && <PickDate post={dating} first={narrow && view === "month" && picked > today ? picked : addDays(today, 1)} onClose={() => setDating(null)} onPick={(day, time) => moves.schedule(dating, day, time)} />}
+      {dating && <PickDate post={dating} first={narrow && view === "month" && picked > today ? picked : addDays(today, 1)} onClose={() => setDating(null)} onPick={(day, time) => moves.drop(dating, true, { day, time })} />}
       {toast}
     </>
   );
@@ -124,35 +131,29 @@ function useMoves(say: (t: ActToast) => void) {
       finally { setSaving((s) => { const { [id]: mine, ...rest } = s; return mine === now ? rest : s; }); }
     };
     const undo = (p: Row, was: Now) => () => void save(p._id, was, () => update({ postId: p._id, day: was.day, time: was.time }));
-    const schedule = async (p: Row, day: string, time: string) => {
-      if (await save(p._id, { day, time, status: "scheduled" }, () => put({ postId: p._id, day, time })))
-        say({ text: `Scheduled ${nameOf(p)} for ${dayPlain(day)}, ${timeText(time)}`, acts: [{ label: "Undo", run: undo(p, { day: null, time: null, status: "approved" }) }] });
-    };
-    const drop = (p: Row, tray: boolean, to: Drop) => {
-      const now = nowLocal(), time = to.time ?? (tray ? dropTime(to.day, now) : p.time);
-      const no = whyNotThere(tray ? { status: "scheduled" } : p, { day: to.day, time }, now);
-      if (no) { say({ text: no }); return; }
-      if (tray) { if (time) void schedule(p, to.day, time); else say({ text: "It's too late today. Pick another day." }); return; }
-      if (to.day === p.day && time === p.time) return;
-      const was: Now = { day: p.day, time: p.time, status: p.status };
-      const back = p.status !== "scheduled" || (p.at ?? 0) > Date.now(); // it can't go back to a time that has passed
-      void save(p._id, { day: to.day, time, status: p.status }, () => update({ postId: p._id, day: to.day, time })).then((ok) => {
-        if (ok) say({ text: `Moved ${nameOf(p)} to ${dayPlain(to.day)}${time ? `, ${timeText(time)}` : ""}`, ...(back ? { acts: [{ label: "Undo", run: undo(p, was) }] } : {}) });
+    const drop = (p: Row, tray: boolean, to: To) => {
+      const plan = planDrop(p, tray, to, nowLocal());
+      if ("no" in plan) { say({ text: plan.no }); return; }
+      if ("stay" in plan) return;
+      const { save: { day, time }, undo: was } = plan;
+      const status = tray ? "scheduled" : p.status;
+      void save(p._id, { day, time, status }, () => (tray ? put({ postId: p._id, day, time: time! }) : update({ postId: p._id, day, time }))).then((ok) => {
+        if (ok) say({ text: `${tray ? "Scheduled" : "Moved"} ${nameOf(p)} ${tray ? "for" : "to"} ${dayPlain(day)}${time ? `, ${timeText(time)}` : ""}`, ...(was ? { acts: [{ label: "Undo", run: undo(p, { ...was, status: p.status }) }] } : {}) });
       });
     };
     const over = (posts: Row[], waiting: Row[]) => {
       const rows = [...posts, ...waiting.filter((w) => !posts.some((p) => p._id === w._id))].map((p): Row => { const s = saving[p._id]; return s ? { ...p, ...s, at: s.day && s.time ? Date.now() + 60_000 : null } : p; });
       return { posts: rows.filter((p) => p.day || p.status === "posted"), waiting: rows.filter((p) => !p.day && p.status === "approved") };
     };
-    return { schedule, drop, over };
+    return { drop, over };
   }, [saving, say, update, put]);
 }
 
 // ---------- the right side ----------
-function Tray({ posts, dragging, grab, onDate, narrow }: { posts: Row[]; dragging: string | null; grab: (p: Row, tray?: boolean) => (e: React.PointerEvent<HTMLElement>) => void; onDate: (p: Row) => void; narrow: boolean }) {
+function Tray({ posts, more, dragging, grab, onDate, narrow }: { posts: Row[]; more: boolean; dragging: string | null; grab: (p: Row, tray?: boolean) => (e: React.PointerEvent<HTMLElement>) => void; onDate: (p: Row) => void; narrow: boolean }) {
   return (
     <section className="mcal-tray" aria-label="Unscheduled">
-      <h2>Unscheduled <span>{posts.length}</span></h2>
+      <h2>Unscheduled <span>{posts.length}{more ? "+" : ""}</span></h2>
       {!narrow && <p>{posts.length ? "Approved posts with no date. Drag one onto a day." : "Approved posts with no date wait here."}</p>}
       <div className="list">
         {posts.map((p) => (
@@ -190,13 +191,14 @@ function Switches({ shown, set, portal }: { shown: Shown; set: (s: Shown) => voi
 }
 
 /** The phone's way to put one on the schedule, and everyone's without a mouse. */
-function PickDate({ post, first, onClose, onPick }: { post: Row; first: string; onClose: () => void; onPick: (day: string, time: string) => Promise<void> }) {
-  const [day, setDay] = useState(first), [time, setTime] = useState(NOON);
-  const now = nowLocal(), no = day && time ? whyNotThere({ status: "scheduled" }, { day, time }, now) : "Pick a day and a time.";
-  useEffect(() => { if (day === now.date && no) { const t = dropTime(day, now); if (t) setTime(t); } }, [day]); // eslint-disable-line react-hooks/exhaustive-deps
+function PickDate({ post, first, onClose, onPick }: { post: Row; first: string; onClose: () => void; onPick: (day: string, time: string) => void }) {
+  const now = nowLocal();
+  const [day, setDay] = useState(first), [time, setTime] = useState(timeOn(post, first, now) ?? NOON);
+  const no = day && time ? whyNotThere({ status: "scheduled" }, { day, time }, now) : "Pick a day and a time.";
+  useEffect(() => { if (day === now.date && no) { const t = timeOn(post, day, now); if (t) setTime(t); } }, [day]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal onClose={onClose} label="Pick a date" width={400}>
-      <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); if (no) return; onClose(); void onPick(day, time); }}>
+      <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); if (no) return; onClose(); onPick(day, time); }}>
         <DialogHeader title="Pick a date" body={`${nameOf(post)} goes on the schedule for this day and time, Central.`} onClose={onClose} />
         <div className="mkp-when">
           <input className="input" type="date" aria-label="Day" value={day} min={now.date} onChange={(e) => setDay(e.target.value)} required />
