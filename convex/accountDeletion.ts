@@ -40,6 +40,7 @@ import { platformBrand } from "./lib/mail";
 import { accountDeletedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
 import { clearNote } from "./workNotes";
+import { clearMeeting } from "./meetings";
 import { TZ } from "./lib/gcal";
 
 const PAGE = 100;
@@ -306,7 +307,7 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
   const q = table === "emailLog"
     ? ctx.db.query("emailLog").withIndex("by_at", (x) => x.lte("at", at))
     : ctx.db.query(table as "notes");
-  const r = await (q as unknown as { paginate: (o: { cursor: string | null; numItems: number }) => Promise<{ page: unknown[]; continueCursor: string; isDone: boolean }> }).paginate({ cursor: d.cursor, numItems: table === "workNotes" ? 10 : PAGE }); // a private note goes with its words, which can be long
+  const r = await (q as unknown as { paginate: (o: { cursor: string | null; numItems: number }) => Promise<{ page: unknown[]; continueCursor: string; isDone: boolean }> }).paginate({ cursor: d.cursor, numItems: table === "workNotes" || table === "meetings" ? 10 : PAGE }); // a private note goes with its words, which can be long
   let n = 0;
   const former = (row: Record<string, unknown>) => labelIn(d, row.businessId);
   for (const raw of r.page) {
@@ -416,6 +417,22 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
         if (Object.keys(patch).length) {
           await ctx.db.patch(n0._id, patch);
           if (n0.authorId === uid) for (const b of await ctx.db.query("workNoteBodies").withIndex("by_note", (q) => q.eq("noteId", n0._id)).collect()) await ctx.db.patch(b._id, { authorId: undefined });
+          n++;
+        }
+      }
+    } else if (table === "meetings") { // WP Meetings (M2): as a note, and they may be among the people who were there.
+      const m0 = row as unknown as Doc<"meetings">;
+      if (m0.authorId === uid && m0.private) { await clearMeeting(ctx, m0); n++; }
+      else {
+        const files = (m0.files ?? []).map((f) => { if (f.byId !== uid) return f; const { byId, ...rest } = f; void byId; return { ...rest, by: former(row) }; });
+        const there = (p: { email?: string }) => mineByEmail(d, p.email, row as never);
+        const patch = {
+          ...(m0.authorId === uid ? { authorId: undefined, authorName: former(row) } : {}), ...(m0.editedById === uid ? { editedById: undefined, editedBy: former(row) } : {}),
+          ...((m0.files ?? []).some((f) => f.byId === uid) ? { files } : {}), ...(m0.people.some(there) ? { people: m0.people.map((p) => (there(p) ? { name: former(row) } : p)) } : {}),
+        };
+        if (Object.keys(patch).length) {
+          await ctx.db.patch(m0._id, patch);
+          if (m0.authorId === uid) for (const b of await ctx.db.query("meetingBodies").withIndex("by_meeting", (q) => q.eq("meetingId", m0._id)).collect()) await ctx.db.patch(b._id, { authorId: undefined });
           n++;
         }
       }

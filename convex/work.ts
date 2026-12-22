@@ -166,7 +166,7 @@ export const get = query({
       .map((c) => ({ _id: c._id, by: c.by.name?.trim() || c.by.email, mine: c.by.email === me.email.toLowerCase(), text: c.text, at: c.createdAt }));
     return {
       ...(await row(ctx, t, subs)), notes: t.notes ?? "", checklist: t.checklist ?? [], parentId: t.parentId ?? null, subs: await Promise.all(subs.sort((a, b) => a.order - b.order).map((s) => row(ctx, s, []))),
-      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments, fromNote: await noteOf(ctx, t),
+      reminders: (t.reminders ?? []).map((r) => ({ id: r.id, day: r.day, time: r.time, sent: !!r.sentAt })), attachments, comments, fromNote: await noteOf(ctx, t), fromMeeting: await meetingOf(ctx, t),
     };
   },
 });
@@ -179,6 +179,15 @@ async function noteOf(ctx: Ctx, t: Doc<"tasks">) {
   try { me = await requireAll(ctx, "notes"); } catch { return null; }
   const n = await ctx.db.get(t.noteId);
   return n && (!n.private || n.authorId === me.userId) ? { _id: n._id, title: n.title } : null;
+}
+
+/** WP Meetings (M2): the same for the meeting a task was made from. */
+async function meetingOf(ctx: Ctx, t: Doc<"tasks">) {
+  if (!t.meetingId || (ctx as unknown as { viaClaude?: boolean }).viaClaude) return null;
+  let me;
+  try { me = await requireAll(ctx, "meetings"); } catch { return null; }
+  const m = await ctx.db.get(t.meetingId);
+  return m && (!m.private || m.authorId === me.userId) ? { _id: m._id, title: m.title } : null;
 }
 
 /** A team member without Projects opens only tasks given to them. */

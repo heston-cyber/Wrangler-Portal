@@ -259,15 +259,14 @@ async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; t
   return !team.get(d.accountId);
 }
 
-/** WP Notes (M1): a private note is its author's alone, so neither it, its words, its files nor a task's pointer to it
+/** WP Notes (M1) and Meetings (M2): a private note or meeting is its author's alone, so neither it, its words, its files nor a task's pointer to it
  *  goes into the business's export (which the owner opens). The team's notes do. */
-const privateNote = (table: string, d: { private?: boolean }) => (table === "workNotes" || table === "workNoteBodies") && d.private !== false;
+const privateNote = (table: string, d: { private?: boolean }) => ["workNotes", "workNoteBodies", "meetings", "meetingBodies"].includes(table) && d.private !== false;
 async function hideNote(ctx: QueryCtx, table: string, d: Record<string, unknown>) {
-  if (table !== "tasks" || !d.noteId) return d;
-  const n = await ctx.db.get(d.noteId as Id<"workNotes">);
-  if (n && !n.private) return d;
-  const { noteId, ...rest } = d; void noteId;
-  return rest;
+  if (table !== "tasks") return d;
+  const out = { ...d };
+  for (const k of ["noteId", "meetingId"] as const) if (d[k]) { const n = await ctx.db.get(d[k] as Id<"workNotes"> | Id<"meetings">); if (!n || n.private) delete out[k]; }
+  return out;
 }
 
 export const exportPage = internalQuery({
