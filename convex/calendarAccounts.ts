@@ -22,7 +22,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf, type Me } from "./lib/access";
 import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKeys, pkce, scoped, scopedAction, tokenRequest } from "./calendar";
-import { APPLY, calendarsOf, meetOf, slim, type Slim } from "./calendarSync";
+import { APPLY, calendarsOf, listedOf, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
@@ -73,7 +73,7 @@ export async function calendarFor(ctx: Ctx, me: Pick<Me, "userId">, key: string)
   const a = await accountFor(ctx, me, k.accountId);
   if (a.addedBy !== me.userId) throw new ConvexError(ONLY_ADDER);
   if (a.disconnectedAt) throw new ConvexError(`${a.provider === "apple" ? "Apple" : "That Google account"} is disconnected. Reconnect it in Settings › Calendar.`);
-  const cal = a.list.find((x) => x.id === k.raw);
+  const cal = a.list.find((x) => x.id === k.raw && !x.removed);
   if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
   return { account: a, cal };
 }
@@ -89,7 +89,7 @@ function shape(a: Acct, me: Pick<Me, "userId">) {
     id: a._id, provider: a.provider, email: a.email, team: a.team, mine: a.addedBy === me.userId,
     disconnected: !!a.disconnectedAt, lastError: a.lastError ?? null, lastSyncedAt: a.lastSyncedAt ?? null, connectedAt: a.connectedAt,
     // Review M5: a shared account is shown to the team; only the person who added it writes to it.
-    calendars: a.list.map((c) => ({ id: calKey(a._id, c.id), name: c.ownName ?? c.name, color: c.color, on: c.on, writable: c.writable && a.addedBy === me.userId, busyOnly: !!c.busyOnly })),
+    calendars: a.list.filter((c) => !c.removed).map((c) => ({ id: calKey(a._id, c.id), name: c.ownName ?? c.name, color: c.color, on: c.on, writable: c.writable && a.addedBy === me.userId, busyOnly: !!c.busyOnly })),
   };
 }
 /** Every calendar account and its calendars (the calendars manager, the website's Settings › Calendar). */
@@ -99,11 +99,18 @@ export const list = query({
     const me = await requireAll(ctx, PERMS);
     const c = await ctx.db.query("calendars").first();
     const main = c ? {
-      provider: "google" as const, email: c.email, disconnected: !!c.disconnectedAt, lastError: c.lastError ?? null, lastSyncedAt: c.lastSyncedAt ?? null,
-      calendars: calendarsOf(c).map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })),
+      provider: "google" as const, email: c.email, mine: !me.team, disconnected: !!c.disconnectedAt, lastError: c.lastError ?? null, lastSyncedAt: c.lastSyncedAt ?? null,
+      calendars: listedOf(c).map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })),
     } : null;
-    const accounts = (await ctx.db.query("calendarAccounts").collect()).filter((a) => sees(a, me)).sort((a, b) => a.connectedAt - b.connectedAt).map((a) => shape(a, me));
-    return { main, accounts, googleReady: hasKeys(), appleReady: canSeal() };
+    const rows = (await ctx.db.query("calendarAccounts").collect()).filter((a) => sees(a, me)).sort((a, b) => a.connectedAt - b.connectedAt);
+    const accounts = rows.map((a) => shape(a, me));
+    // Dec 22 (Heston: "I should be able to remove them"): the removed ones this person can put back: their own accounts',
+    // and the owner's on the main account.
+    const removed = [
+      ...(c && !me.team ? calendarsOf(c).filter((x) => x.removed).map((x) => ({ id: x.id, name: x.name, account: c.email })) : []),
+      ...rows.filter((a) => a.addedBy === me.userId).flatMap((a) => a.list.filter((x) => x.removed).map((x) => ({ id: calKey(a._id, x.id), name: x.ownName ?? x.name, account: a.email }))),
+    ];
+    return { main, accounts, removed, googleReady: hasKeys(), appleReady: canSeal() };
   },
 });
 /** For calendarSync.range: the added accounts' calendars this person sees, shown or not. */
@@ -294,7 +301,7 @@ export const setCalendar = mutation({
     const k = splitKey(a.calendarId);
     if (!k) throw new ConvexError("That calendar isn't here any more.");
     const acct = await accountFor(ctx, me, k.accountId);
-    if (!acct.list.some((x) => x.id === k.raw)) throw new ConvexError("That calendar isn't here any more.");
+    if (!acct.list.some((x) => x.id === k.raw && !x.removed)) throw new ConvexError("That calendar isn't here any more.");
     // Review M5: showing, hiding, colour and name are the same for everyone, so only the person who connected it sets them.
     if (acct.addedBy !== me.userId) throw new ConvexError("Only the person who connected this calendar can change it here.");
     if (a.color !== undefined && (!Number.isInteger(a.color) || a.color < 0 || a.color > 7)) throw new ConvexError("Pick one of the colours.");
@@ -306,6 +313,39 @@ export const setCalendar = mutation({
     }) });
     if (a.on === true) await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct._id });
     if (a.on === false) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId: calKey(acct._id, k.raw), before: Date.now() });
+    return null;
+  },
+});
+/** Takes one calendar off WP (Dec 22), or puts it back (shown). Nothing changes in Google or Apple: it leaves every list
+ *  and view here, its copies of events are deleted and it isn't read again until it's back. The main account's: the
+ *  owner, and never the one shoots go on. An added account's: the person who added it. */
+export const setRemoved = mutation({
+  args: { calendarId: v.string(), removed: v.boolean() },
+  handler: async (ctx, { calendarId, removed }) => {
+    const me = await requireAll(ctx, PERMS);
+    const change = <T extends { id: string }>(list: T[], id: string) => list.map((x) => (x.id === id ? { ...x, on: !removed, removed: removed || undefined, syncToken: undefined, syncedAt: undefined } : x));
+    const k = splitKey(calendarId);
+    if (k) {
+      const a = await accountFor(ctx, me, k.accountId);
+      const cal = a.list.find((x) => x.id === k.raw);
+      if (!cal) throw new ConvexError("That calendar isn't here any more.");
+      if (a.addedBy !== me.userId) throw new ConvexError(`Only the person who connected this calendar can ${removed ? "remove it" : "put it back"}.`);
+      if (!!cal.removed === removed) return null;
+      await ctx.db.patch(a._id, { list: change(a.list, k.raw) });
+      if (removed) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: a._id, calendarId, before: Date.now() });
+      else await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: a._id });
+      return null;
+    }
+    const c = await ctx.db.query("calendars").first();
+    const cal = c ? calendarsOf(c).find((x) => x.id === calendarId) : undefined;
+    if (!c || !cal) throw new ConvexError("That calendar isn't here any more.");
+    if (me.team) throw new ConvexError(`Only the owner can ${removed ? "remove" : "put back"} this calendar.`);
+    if (removed && calendarId === c.calendarId) throw new ConvexError("Shoots go on this calendar. Pick another one for shoots in Settings › Calendar, then remove it.");
+    if (!!cal.removed === removed) return null;
+    await ctx.db.patch(c._id, { list: change(calendarsOf(c), calendarId).map((x) => (x.id === calendarId ? { ...x, page: undefined } : x)) });
+    if (removed) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
+    else await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
+    await audit(ctx, { kind: "settings", text: `${removed ? "removed" : "put back"} the calendar ${cal.name}`, where: "Settings › Calendar", link: "/settings/calendar" });
     return null;
   },
 });

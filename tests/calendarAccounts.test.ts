@@ -725,3 +725,89 @@ describe("C-083 busy-only calendars", () => {
     expect(left.filter((r) => r.href === "changed.ics").map((r) => r.googleId).sort()).toEqual(["k050", "k200"]);
   });
 });
+
+// Dec 22 (Heston: "I can't remove calendars. I should be able to remove them"): one calendar off WP, and back.
+describe("RC remove one calendar", () => {
+  test("RC1 an added account's calendar: gone from every list and view, its events deleted, not read again, still gone after a sync; put back, it's shown again as it was", async () => {
+    const w = await world();
+    const f = fake();
+    await mainGoogle(w);
+    await secondGoogle(w);
+    f.google.second.set("g1", { id: "g1", cal: SECOND, status: "confirmed", summary: "Gym", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    await pullAll(w);
+    const cal = (await list(w.heston)).accounts[0].calendars.find((c: any) => c.on);
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, color: 6, name: "Mine" });
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Gym");
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: cal.id, removed: true });
+    await settle(w);
+    for (let i = 0; i < 2; i++) {
+      const l = await list(w.heston), r = await range(w.heston);
+      expect(l.accounts[0].calendars.some((c: any) => c.id === cal.id)).toBe(false);
+      expect(r.extra[0].calendars.some((c: any) => c.id === cal.id)).toBe(false);
+      expect(l.removed).toEqual([{ id: cal.id, name: "Mine", account: SECOND }]);
+      expect(r.events.some((e: any) => e.title === "Gym")).toBe(false);
+      expect((await rows(w)).some((x) => x.calendarId === cal.id)).toBe(false);
+      await pullAll(w); // the list comes from Google again: it stays removed
+    }
+    expect(f.google.second.has("g1")).toBe(true); // nothing changed in Google
+    await expect(w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: cal.id, on: true })).rejects.toThrow(/isn't here/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: cal.id, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/can't add/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: cal.id, removed: false });
+    await settle(w);
+    const l = await list(w.heston);
+    expect(l.removed).toEqual([]);
+    expect(l.accounts[0].calendars.find((c: any) => c.id === cal.id)).toMatchObject({ on: true, color: 6, name: "Mine" });
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Gym");
+  });
+
+  test("RC2 the main account's: the same, except the one shoots go on, which can't be removed; picking a removed one for shoots puts it back", async () => {
+    const w = await world();
+    const f = fake();
+    f.icg = "reader";
+    f.google.main.set("i1", { id: "i1", cal: ICG, status: "confirmed", summary: "Edit review", start: { date: day(2) }, end: { date: day(3) }, updated: new Date().toISOString() });
+    await mainGoogle(w);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true });
+    await settle(w);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Edit review");
+    await expect(w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: MAIN, removed: true })).rejects.toThrow(/Shoots go on this calendar/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    await settle(w);
+    await w.t.action(anyApi.calendarSync.pullAll as any, {}); await settle(w);
+    const l = await list(w.heston), r = await range(w.heston);
+    expect(l.main.mine).toBe(true);
+    expect([...l.main.calendars, ...r.conn.calendars].some((c: any) => c.id === ICG)).toBe(false);
+    expect(l.removed).toEqual([{ id: ICG, name: "ICG", account: l.main.email }]);
+    expect(r.events.some((e: any) => e.title === "Edit review")).toBe(false);
+    expect((await rows(w)).some((x) => x.calendarId === ICG)).toBe(false);
+    await expect(w.heston.mutation(api.calendarSync.setShown, { calendarId: ICG, on: true })).rejects.toThrow(/isn't on your Google/);
+    await expect(w.heston.mutation(api.calendarSync.create, { calendarId: ICG, title: "x", date: day(3), endDate: day(3), guests: [] })).rejects.toThrow(/can't add/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: false });
+    await settle(w);
+    expect((await range(w.heston)).events.map((e: any) => e.title)).toContain("Edit review");
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true });
+    await w.heston.mutation(api.calendar.save, { calendarId: ICG, calendarName: "ICG", inviteVendors: false, inviteClient: false });
+    await settle(w);
+    expect((await list(w.heston)).main.calendars.find((c: any) => c.id === ICG)).toMatchObject({ on: true, picked: true });
+  });
+
+  test("RC3 whose it is: a team member can't remove the owner's (main or shared), and never sees what was removed; another business can't reach any of it", async () => {
+    const w = await world();
+    fake().icg = "reader";
+    const pat = await withTeam(w);
+    await mainGoogle(w);
+    await secondGoogle(w);
+    const acct = (await list(w.heston)).accounts[0];
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const id = acct.calendars[0].id;
+    await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: id, removed: true })).rejects.toThrow(/Only the person who connected/);
+    await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: ICG, removed: true })).rejects.toThrow(/Only the owner/);
+    for (const c of [id, ICG]) await expect(w.boss.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: true })).rejects.toThrow(/isn't here/);
+    for (const c of [id, ICG]) await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: true });
+    const seen = await list(pat);
+    expect([seen.main.mine, seen.removed]).toEqual([false, []]);
+    expect(JSON.stringify(seen)).not.toContain(ICG);
+    for (const c of [id, ICG]) await expect(pat.mutation(api.calendarAccounts.setRemoved, { calendarId: c, removed: false })).rejects.toThrow(/Only the/);
+    expect((await list(w.boss)).removed).toEqual([]);
+    expect((await list(w.heston)).removed.map((r: any) => r.id).sort()).toEqual([id, ICG].sort());
+  });
+});

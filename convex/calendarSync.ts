@@ -69,9 +69,11 @@ const byGoogle = (ctx: Ctx, biz: Biz, calendarId: string, googleId: string) =>
 /** The calendar list, with the picked calendar on it even before the first pull. */
 export function calendarsOf(c: Doc<"calendars">) {
   const list = c.list ?? [];
-  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false }, ...list];
+  if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false, removed: false }, ...list];
   return list;
 }
+/** The ones not removed (calendarAccounts.setRemoved): all anyone is shown or can use. */
+export const listedOf = (c: Doc<"calendars">) => calendarsOf(c).filter((x) => !x.removed);
 function state(c: Doc<"calendars"> | null): "none" | "disconnected" | "ok" {
   if (!c) return "none";
   return c.disconnectedAt ? "disconnected" : "ok";
@@ -105,7 +107,7 @@ export const range = query({
     if (to > addDays(from, 100)) to = addDays(from, 100);
     const c = await conn(ctx);
     const ok = !!c && !c.disconnectedAt;
-    const cals = c ? calendarsOf(c) : [];
+    const cals = c ? listedOf(c) : [];
     const on = new Set(cals.filter((x) => x.on).map((x) => x.id));
     const busyOnly = new Set(cals.filter((x) => x.busyOnly).map((x) => x.id)); // C-083
     const now = Date.now();
@@ -223,7 +225,7 @@ export const setShown = mutation({
     const c = await conn(ctx);
     if (!c) throw new ConvexError("Connect Google Calendar first.");
     const list = calendarsOf(c);
-    if (!list.some((x) => x.id === calendarId)) throw new ConvexError("That calendar isn't on your Google account any more.");
+    if (!list.some((x) => x.id === calendarId && !x.removed)) throw new ConvexError("That calendar isn't on your Google account any more.");
     const picked = calendarId === c.calendarId;
     await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(!on && !picked ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
     if (on) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
@@ -378,7 +380,7 @@ export const create = mutation({
     const c = await writable(ctx);
     const calendarId = a.calendarId || c.calendarId;
     if (!calendarId) throw new ConvexError("Pick the calendar for new events in Settings › Calendar first.");
-    const cal = calendarsOf(c).find((x) => x.id === calendarId);
+    const cal = listedOf(c).find((x) => x.id === calendarId);
     if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
     const e = await cleanEvent(ctx, a);
     const x = defined(await cleanExtras(ctx, a));
@@ -803,7 +805,7 @@ export const setList = internalMutation({
       // C-083: what's shared changed (full details or busy times only): read it all again (the events themselves didn't change
       // in Google, so a sync token would bring nothing).
       if (o && !!o.busyOnly !== !!x.busyOnly) { delete o.syncToken; delete o.page; }
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}) };
     });
     await ctx.db.patch(c._id, { list });
     // A calendar gone from the account: its events go too (in batches).

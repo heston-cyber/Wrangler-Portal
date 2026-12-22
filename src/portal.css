@@ -2841,6 +2841,11 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .cal-mname small { font-weight: 400; color: var(--text-secondary); }
 .cal-mrow.hidden .cal-mname { color: var(--text-secondary); }
 .cal-mname:disabled { cursor: default; }
+.cal-mx { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-right: -12px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-secondary); cursor: pointer; }
+.cal-mx:hover { color: var(--text-primary); }
+.cal-mx:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal-mgone { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font: 500 15px/1.3 var(--font-body); }
+.cal-mgone small { font-weight: 400; }
 .cal-mspin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-faint); border-top-color: var(--text-secondary); animation: spin .8s linear infinite; }
 .cal-manage .dfoot { justify-content: space-between; }
 /* M2 (C-048): the week strip over the Agenda and Day */
