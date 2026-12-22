@@ -15,7 +15,7 @@ import { dateReminderMail, taskReminderMail } from "./lib/mails";
 import { SITE } from "./lib/site";
 import { label } from "./lib/bookingRows";
 import { beforeLabel, clock, wallIn } from "./lib/tasks";
-import { LOOK_AHEAD, nextAt } from "./lib/taskTime";
+import { LOOK_AHEAD, arm, nextAt } from "./lib/taskTime";
 import { nextDateAt } from "./lib/dateReminders";
 import { assignedOnly, cleanPerms, isTeamRole } from "./lib/perms";
 import { deliverOnce } from "./invoiceReminders";
@@ -48,7 +48,9 @@ export const claimDue = internalMutation({
     for (const t of rows) {
       const due = (t.reminders ?? []).filter((r) => !r.sentAt && !r.off && r.at <= now).sort((a, b) => a.at - b.at);
       const reminders = (t.reminders ?? []).map((r) => (!r.sentAt && !r.off && r.at <= now ? { ...r, sentAt: now } : r));
-      await ctx.db.patch(t._id, { reminders, remindAt: nextAt(reminders) });
+      const remindAt = nextAt(reminders);
+      await ctx.db.patch(t._id, { reminders, remindAt });
+      await arm(ctx, remindAt); // the next one may come before the job's next run
       const last = due[due.length - 1];
       if (!last || now - last.at > LATE_MS || t.status === "done" || !t.assigneeEmail || !t.businessId) continue;
       const userId = await teamUser(ctx, t.businessId, t.assigneeEmail);
@@ -81,7 +83,9 @@ export const claimDates = internalMutation({
       const come = (r: NonNullable<Doc<"projects">["dateReminders"]>[number]) => !r.sentAt && !r.off && r.at <= now;
       const due = (p.dateReminders ?? []).filter(come);
       const dateReminders = (p.dateReminders ?? []).map((r) => (come(r) ? { ...r, sentAt: now } : r));
-      await ctx.db.patch(p._id, { dateReminders, remindAt: nextDateAt(dateReminders) });
+      const remindAt = nextDateAt(dateReminders);
+      await ctx.db.patch(p._id, { dateReminders, remindAt });
+      await arm(ctx, remindAt);
       if (p.doneAt || !p.businessId) continue;
       for (const r of due) {
         if (now - r.at > LATE_MS) continue;
@@ -90,7 +94,7 @@ export const claimDates = internalMutation({
         const key = `date-reminder:${p._id}:${r.id}:${r.at}`;
         const text = `Reminder: ${r.label} · ${p.name}`;
         await ring(ctx, p.businessId, r.userId, text, `/projects/${p._id}`, key, now);
-        out.push({ projectId: p._id, businessId: p.businessId, to: email, key, when: beforeLabel(r.before), label: r.label, date: r.date, time: (p.keyDates ?? []).find((d) => d.label === r.label && d.date === r.date)?.time ?? null });
+        out.push({ projectId: p._id, businessId: p.businessId, to: email, key, when: beforeLabel(r.before), label: r.label, date: r.date, time: (p.keyDates ?? []).find((d) => d.id === r.dateId)?.time ?? null });
       }
     }
     return out;

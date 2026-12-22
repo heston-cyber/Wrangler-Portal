@@ -91,8 +91,8 @@ export type GetHow = { attach?: true; note?: "later" | "original" };
  * Saves one cut. `get` asks for its link. When only
  * the copy is left, `ask` is put to the person before anything is saved, and it's saved under the copy's own name.
  * The save box opens after that: picking a file there empties it at once, so a No must come before it; the link that's
- * used is made once a place is picked (a box that's closed isn't a download). If the first look took so long that the browser no longer counts the click, one more click is asked for. Null: they said no, or closed the
- * save box. `copy`: the size of the copy that was saved ("1080p"), or null for the original.
+ * used is made once a place is picked (a box that's closed isn't a download). If the first look took so long that the browser no longer counts the click, one more click is asked for. Null: they said no, closed the
+ * save box or stopped it. `copy`: the size of the copy that was saved ("1080p"), or null for the original.
  */
 export async function saveCut(o: { get: (how: GetHow) => Promise<CutLink>; name: string; bytes: number | null; onProgress: (p: Progress) => void; ask: (q: Ask) => Promise<boolean> }): Promise<{ how: "browser" | "saved" | "opened"; copy: string | null } | null> {
   if (canStreamToDisk()) {
@@ -114,11 +114,12 @@ export async function saveCut(o: { get: (how: GetHow) => Promise<CutLink>; name:
     if (r.fallback && !copyName) { copyName = r.name; throw new CopyOnly(); }
     return r;
   }, name, bytes, o.onProgress);
-  try { return { how: await run(o.name, o.bytes), copy: null }; }
+  try { const how = await run(o.name, o.bytes); return how && { how, copy: null }; }
   catch (e) { if (!(e instanceof CopyOnly)) throw e; }
   // A yes is a fresh click, so the tab may open again.
   if (!(await o.ask(copyAsk(copyName!)))) return null;
-  return { how: await run(copyName!, null), copy: copySize(copyName!) };
+  const how = await run(copyName!, null);
+  return how && { how, copy: copySize(copyName!) };
 }
 /** What to say once it's saved (or on its way). */
 export function savedText(r: { how: "browser" | "saved" | "opened"; copy: string | null }): string {
@@ -133,9 +134,9 @@ export function savedText(r: { how: "browser" | "saved" | "opened"; copy: string
  *  - It doesn't, on a computer: gathered in the page and saved, exactly as before.
  *  - It doesn't, on a phone: a small file is gathered and saved; a big one is shown in the tab, to save from there.
  * The page itself is never sent to a file that would play instead of download (a half-written note would be lost).
- * Returns what happened, for the message.
+ * Returns what happened, for the message; null when it was stopped.
  */
-export async function downloadWithoutSaveBox(link: () => Promise<NativeLink>, name: string, total: number | null, onProgress: (p: Progress) => void): Promise<"browser" | "saved" | "opened"> {
+export async function downloadWithoutSaveBox(link: () => Promise<NativeLink>, name: string, total: number | null, onProgress: (p: Progress) => void): Promise<"browser" | "saved" | "opened" | null> {
   const phone = isHandheld();
   const tab = phone ? window.open("", "_blank") : null;
   if (tab) {
@@ -149,9 +150,9 @@ export async function downloadWithoutSaveBox(link: () => Promise<NativeLink>, na
     if (tabOpen()) tab!.location.replace(got.url); else window.location.assign(got.url); // a real download: the page stays
     return "browser";
   }
-  if (!phone) { await downloadOne(got.url, name, total, onProgress); return "saved"; }
+  if (!phone) return (await downloadOne(got.url, name, total, onProgress)) ? "saved" : null;
   if (total !== null && total > 0 && total <= PHONE_MEMORY_LIMIT) {
-    try { await downloadOne(got.url, name, total, onProgress); tab?.close(); return "saved"; }
+    try { const ok = await downloadOne(got.url, name, total, onProgress); tab?.close(); return ok ? "saved" : null; }
     catch (e) { if (!tabOpen()) throw e; } // it couldn't be saved here: the tab shows it instead
   }
   if (tabOpen()) { tab!.location.replace(got.url); return "opened"; }
@@ -165,6 +166,9 @@ export function zipProblem(files: Array<{ bytes: number | null }>): string | nul
   return total <= PHONE_MEMORY_LIMIT ? null : "On a phone, download one at a time: open a cut and tap Download.";
 }
 
+// (signal.throwIfAborted() isn't in older browsers.)
+const stopIf = (s: AbortSignal) => { if (s.aborted) throw new DOMException("Stopped", "AbortError"); };
+
 /** Saves one file. `onProgress` gets bytes so far and the total when known. Returns false when the user cancelled the save box or stopped it. */
 export async function downloadOne(url: string | (() => Promise<string>), name: string, total: number | null, onProgress: (p: Progress) => void): Promise<boolean> {
   let sink: Sink;
@@ -173,7 +177,7 @@ export async function downloadOne(url: string | (() => Promise<string>), name: s
   try {
     // The link is made after the save box (D152 fix: per click, so the click still counts and no link goes stale).
     await pump(typeof url === "string" ? url : await url(), (c) => sink.write(c), (n) => { t.progress(n); onProgress({ done: n, total: total ?? 0, file: name, files: 1, ofFiles: 1 }); }, t.signal);
-    t.signal.throwIfAborted();
+    stopIf(t.signal);
     await sink.close();
     t.end("done", sink.handsOver);
     return true;
@@ -203,7 +207,7 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     let before = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      t.signal.throwIfAborted();
+      stopIf(t.signal);
       const at = typeof f.url === "string" ? f.url : await f.url();
       let name = safeName(typeof at === "string" ? f.name : at.name);
       if (typeof at !== "string" && at.fallback) copies++;
@@ -219,7 +223,7 @@ export async function downloadZip(files: Array<{ url: string | (() => Promise<st
     zip.end();
     await written;
     if (failed) throw failed;
-    t.signal.throwIfAborted();
+    stopIf(t.signal);
     await sink.close();
     t.end("done", sink.handsOver);
     return { copies };

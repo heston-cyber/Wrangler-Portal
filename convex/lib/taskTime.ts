@@ -56,15 +56,16 @@ export function cleanReminders(t: (When & Pick<Task, "reminders">) | null, xs: R
 }
 
 /** The "before" reminders after the Date or its time moved: each at its new moment, to be sent again if that's still to
- *  come; off when it has passed or there's no time any more. The others stay where they were set. */
-export function movedReminders(t: When & Pick<Task, "reminders">, now = Date.now()) {
+ *  come; off when it has passed or there's no time any more. One that's off stays off on a task given to nobody. The
+ *  others stay where they were set. */
+export function movedReminders(t: When & Pick<Task, "reminders" | "assigneeEmail">, now = Date.now()) {
   const base = dueMs(t);
   return packed((t.reminders ?? []).map((r) => {
     if (r.before === undefined) return r;
     if (base === null) return r.sentAt ? r : { ...r, off: true };
     const at = base - r.before * 60_000;
     if (at === r.at && !r.off) return r;
-    return { id: r.id, ...wallIn(at, CENTRAL), at, before: r.before, ...(at <= now ? { off: true } : {}) };
+    return { id: r.id, ...wallIn(at, CENTRAL), at, before: r.before, ...(at <= now || (r.off && !t.assigneeEmail) ? { off: true } : {}) };
   }));
 }
 
@@ -81,7 +82,7 @@ export async function arm(ctx: MutationCtx, at: number | undefined, was?: number
 export async function moveDue(ctx: MutationCtx, t: Task, to: { due?: string | null; dueTime?: string | null }) {
   const due = to.due === undefined ? t.due : to.due ?? undefined;
   const dueTime = !due ? undefined : to.dueTime === undefined ? t.dueTime : to.dueTime ?? undefined;
-  const rem = movedReminders({ due, dueTime, reminders: t.reminders });
+  const rem = movedReminders({ ...t, due, dueTime });
   await ctx.db.patch(t._id, { due, dueTime, ...rem, updatedAt: Date.now() });
   await arm(ctx, rem.remindAt, t.remindAt);
 }

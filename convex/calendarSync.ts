@@ -553,7 +553,7 @@ export const moveDate = mutation({
     const i = dates.findIndex((d) => d.label === a.label && d.date === a.from);
     if (i < 0) throw new ConvexError("That date changed meanwhile. Refresh and try again.");
     dates[i] = { ...dates[i], date: a.to };
-    const saved = saveDates(p, me.userId, dates, () => ""); // its time and everyone's reminders go with it (C-091)
+    const saved = saveDates(p, me.userId, dates); // its time and everyone's reminders go with it (C-091)
     await ctx.db.patch(p._id, { ...saved, updatedAt: Date.now() });
     await arm(ctx, saved.remindAt, p.remindAt);
     await ctx.scheduler.runAfter(0, internal.calendarSync.pushDates, {});

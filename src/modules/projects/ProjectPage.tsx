@@ -145,8 +145,8 @@ function NextStepDialog({ page, onClose, show }: { page: Page; onClose: () => vo
   );
 }
 
-type DateRow = { label: string; date: string; time: string | null; before: number[] };
-const blank = (label = ""): DateRow => ({ label, date: "", time: null, before: [] });
+type DateRow = { id: string | null; label: string; date: string; time: string | null; before: number[] };
+const blank = (label = ""): DateRow => ({ id: null, label, date: "", time: null, before: [] });
 /** C-091: my own reminders before a key date. They need its time to count back from. */
 function DateReminders({ row, onChange }: { row: DateRow; onChange: (before: number[]) => void }) {
   const can = beforesLeft(row.date, row.time).map((b) => b.before);
@@ -169,7 +169,7 @@ function KeyDatesDialog({ page, onClose, show }: { page: Page; onClose: () => vo
     <Modal onClose={onClose} label="Key dates" width={600}>
       <form style={{ display: "grid", gap: 18 }} onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError(null);
-        try { await save({ projectId: page._id, dates: rows.filter((r) => r.date).map((r) => ({ label: r.label, date: r.date, time: r.time, before: r.time ? r.before : [] })) }); show("Key dates saved."); onClose(); } catch (err) { setError(errText(err)); setBusy(false); }
+        try { await save({ projectId: page._id, dates: rows.filter((r) => r.date).map((r) => ({ id: r.id, label: r.label, date: r.date, time: r.time, before: r.time ? r.before : [] })) }); show("Key dates saved."); onClose(); } catch (err) { setError(errText(err)); setBusy(false); }
       }}>
         <div className="dhead">
           <div style={{ display: "grid", gap: 6 }}>

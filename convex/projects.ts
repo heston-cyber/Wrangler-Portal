@@ -201,6 +201,7 @@ export const setNotes = mutation({
 
 export const setKeyDates = mutation({
   args: { projectId: v.string(), dates: v.array(v.object({
+    id: v.optional(v.union(v.string(), v.null())),   // as the page was given it (null: none)
     label: v.string(), date: v.string(),
     time: v.optional(v.union(v.string(), v.null())), // C-091: "14:00", Central; left out: as it was
     before: v.optional(v.array(v.number())),         // the caller's own reminders: 15, 30 or 60 minutes before
@@ -216,9 +217,9 @@ export const setKeyDates = mutation({
       if (!l) throw new ConvexError("Each date needs a name.");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || Number.isNaN(Date.parse(d.date))) throw new ConvexError(`Pick a date for "${l}".`);
       if (d.time && !TIME.test(d.time)) throw new ConvexError(`Pick a time for "${l}".`);
-      dates.push({ label: l, date: d.date, time: d.time, before: d.before });
+      dates.push({ id: d.id, label: l, date: d.date, time: d.time, before: d.before });
     }
-    const saved = saveDates(p, me.userId, dates, () => Math.random().toString(36).slice(2, 12));
+    const saved = saveDates(p, me.userId, dates);
     await ctx.db.patch(p._id, { ...saved, updatedAt: Date.now() });
     await arm(ctx, saved.remindAt, p.remindAt);
     await ctx.scheduler.runAfter(0, internal.calendarSync.pushDates, {}); // Phase 5b step 5: edit dates go to Google (portal → Google only)

@@ -12,6 +12,11 @@
 //          time); it follows its date; not for an Editor; nothing once they've left or the project is finished
 //   RB-T8  someone without Projects can set a reminder on their own task but not its time
 //   RB-T9  deleting a login takes its key-date reminders still to come
+//   RB-T10 two key dates with one name on one day keep their own reminders; a date taken off takes its reminders, even
+//          with a new one on that day; renamed and moved in one save, they follow
+//   RB-T11 the next reminder on the same task or date gets its own run, when it comes before the job's next one
+//   RB-T12 an off reminder on a task given to nobody stays off when the date moves
+//   RB-T13 the business's export leaves the team's own reminders out, and nothing else with them
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
@@ -190,14 +195,14 @@ describe("C-091: a time on a project's key date, and reminders before it", () =>
     await expect(save(ed.as, [{ label: "Final due", date: "2030-02-01" }])).rejects.toThrow();
     await save(w.heston, [{ label: "Kickoff", date: "2030-01-10" }, { label: "Final due", date: "2030-02-01", time: "17:00", before: [15, 60] }]);
     await save(pat.as, [{ label: "Kickoff", date: "2030-01-10" }, { label: "Final due", date: "2030-02-01", time: "17:00", before: [30] }]);
-    expect((await page(w.heston, w)).keyDates).toEqual([{ label: "Kickoff", date: "2030-01-10", time: null, before: [] }, { label: "Final due", date: "2030-02-01", time: "17:00", before: [15, 60] }]);
+    expect((await page(w.heston, w)).keyDates).toEqual([{ id: null, label: "Kickoff", date: "2030-01-10", time: null, before: [] }, { id: expect.any(String), label: "Final due", date: "2030-02-01", time: "17:00", before: [15, 60] }]);
     expect((await page(pat.as, w)).keyDates[1].before).toEqual([30]);
     // an older app's save (names and days only) keeps the time and everyone's reminders, and they move with the day
     await save(w.heston, [{ label: "Kickoff", date: "2030-01-10" }, { label: "Final due", date: "2030-02-03" }]);
     expect((await proj(w)).dateReminders!.map((r) => [r.before, wallIn(r.at, "America/Chicago").time, r.date])).toEqual([[15, "16:45", "2030-02-03"], [60, "16:00", "2030-02-03"], [30, "16:30", "2030-02-03"]]);
     // moved on the calendar, by someone else; and renamed
     await pat.as.mutation(api.calendarSync.moveDate, { projectId: w.p, label: "Final due", from: "2030-02-03", to: "2030-02-04" });
-    expect((await proj(w)).keyDates![1]).toEqual({ label: "Final due", date: "2030-02-04", time: "17:00" });
+    expect((await proj(w)).keyDates![1]).toEqual({ id: expect.any(String), label: "Final due", date: "2030-02-04", time: "17:00" });
     expect((await proj(w)).remindAt).toBe(centralMs("2030-02-04", "16:00"));
     await save(w.heston, [{ label: "Kickoff", date: "2030-01-10" }, { label: "Delivery", date: "2030-02-04", time: "18:00", before: [60] }]);
     expect((await proj(w)).dateReminders!.map((r) => [r.label, r.before, wallIn(r.at, "America/Chicago").time])).toEqual([["Delivery", 60, "17:00"], ["Delivery", 30, "17:30"]]);
@@ -236,5 +241,70 @@ describe("C-091: a time on a project's key date, and reminders before it", () =>
     await w.t.mutation(internal.accountDeletion.step, { deletionId });
     expect((await proj(w)).dateReminders!.map((r) => r.before)).toEqual([15]);
     expect((await proj(w)).remindAt).toBe(centralMs("2030-02-01", "16:45"));
+  });
+
+  test("RB-T10 the same name on the same day; one swapped for another; renamed and moved at once", async () => {
+    const w = await world();
+    const pat = await teammate(w, "pat@studio.example", ["projects"]);
+    const save = (as: W["heston"], dates: object[]) => as.mutation(api.projects.setKeyDates, { projectId: w.p, dates });
+    const rows = async (as: W["heston"]) => (await page(as, w)).keyDates as Array<{ id: string | null; label: string; date: string; time: string | null; before: number[] }>;
+    const times = async () => (await proj(w)).dateReminders?.map((r) => `${r.label} ${r.date} ${wallIn(r.at, "America/Chicago").time}`).sort() ?? [];
+    await save(w.heston, [{ id: null, label: "Interview", date: "2030-03-01", time: "10:00", before: [15] }, { id: null, label: "Interview", date: "2030-03-01", time: "14:00", before: [15] }]);
+    const both = ["Interview 2030-03-01 09:45", "Interview 2030-03-01 13:45"];
+    expect(await times()).toEqual(both);
+    await save(w.heston, await rows(w.heston));
+    expect(await times()).toEqual(both);
+    // an older app's save, and a drag on the calendar
+    await save(w.heston, [{ label: "Interview", date: "2030-03-01" }, { label: "Interview", date: "2030-03-01" }]);
+    expect(await times()).toEqual(both);
+    await pat.as.mutation(api.projects.setKeyDates, { projectId: w.p, dates: (await rows(pat.as)).map((r, i) => (i ? { ...r, before: [60] } : r)) });
+    expect(await times()).toEqual(["Interview 2030-03-01 09:45", "Interview 2030-03-01 13:00", "Interview 2030-03-01 13:45"]);
+    // renamed and moved in one save: everyone's follow
+    await save(w.heston, (await rows(w.heston)).map((r, i) => (i ? { ...r, label: "Pick-ups", date: "2030-03-05" } : r)));
+    expect(await times()).toEqual(["Interview 2030-03-01 09:45", "Pick-ups 2030-03-05 13:00", "Pick-ups 2030-03-05 13:45"]);
+    // taken off, with another put on the same day: nobody is reminded of the new one
+    await save(w.heston, [(await rows(w.heston))[0], { id: null, label: "Client dinner", date: "2030-03-05", time: "19:00", before: [] }]);
+    expect(await times()).toEqual(["Interview 2030-03-01 09:45"]);
+    expect((await rows(pat.as)).map((r) => r.before)).toEqual([[], []]);
+  });
+
+  test("RB-T11 the next one on the same task or date gets a run of its own", async () => {
+    const w = await world();
+    mails();
+    const next = Date.now() + 90_000, past = Date.now() - 5000;
+    const id = await w.heston.mutation(api.work.create, { title: "Two close", mine: true, due: "2030-01-05", dueTime: "14:00", reminders: [{ id: "a", before: 15 }, { id: "b", before: 30 }] });
+    await w.heston.mutation(api.projects.setKeyDates, { projectId: w.p, dates: [{ label: "Final due", date: "2030-02-01", time: "17:00", before: [15, 30] }] });
+    await w.t.run(async (ctx) => {
+      const t = (await ctx.db.get(id as Id<"tasks">))!, p = (await ctx.db.get(w.p as Id<"projects">))!;
+      await ctx.db.patch(t._id, { reminders: t.reminders!.map((r, i) => ({ ...r, at: i ? next : past })), remindAt: past });
+      await ctx.db.patch(p._id, { dateReminders: p.dateReminders!.map((r, i) => ({ ...r, at: i ? next + 1000 : past })), remindAt: past });
+    });
+    expect(await w.t.action(internal.taskReminders.runDue, { only: true })).toBe(2);
+    const lined = await w.t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.name.includes("taskReminders") && f.state.kind === "pending").map((f) => f.scheduledTime));
+    expect(lined.sort()).toEqual([next, next + 1000]);
+  });
+
+  test("RB-T12 off, and given to nobody: it stays off", async () => {
+    const w = await world();
+    const id = await w.heston.mutation(api.work.create, { title: "Nobody's", home: { type: "project", id: w.p }, assignee: { email: "heston@wranglerproductions.com" }, due: "2030-01-05", dueTime: "14:00", reminders: [{ id: "a", before: 15 }] });
+    await w.heston.mutation(api.work.update, { taskId: id, due: "2020-01-05" });
+    await w.heston.mutation(api.work.update, { taskId: id, assignee: null });
+    await w.heston.mutation(api.work.place, { taskId: id, due: "2030-01-08" });
+    expect([(await raw(w, id)).reminders![0].off, (await raw(w, id)).remindAt]).toEqual([true, undefined]);
+    // given to someone and moved in one save: on again
+    await w.heston.mutation(api.work.update, { taskId: id, due: "2030-01-09", assignee: { email: "heston@wranglerproductions.com" } });
+    expect((await raw(w, id)).remindAt).toBe(centralMs("2030-01-09", "13:45"));
+  });
+
+  test("RB-T13 the export leaves them out, and only them", async () => {
+    const w = await world();
+    const pat = await teammate(w, "pat@studio.example", ["projects"]);
+    await pat.as.mutation(api.projects.setKeyDates, { projectId: w.p, dates: [{ label: "Final_delivery", date: "2030-02-01", time: "17:00", before: [15] }] });
+    const out = await w.t.query(internal.yourData.exportPage, { table: "projects", cursor: null, asBusiness: w.A });
+    const mine = out.docs.find((d: { _id: string }) => d._id === w.p);
+    expect(mine.keyDates[0]).toMatchObject({ label: "Final_delivery", time: "17:00" });
+    expect(JSON.stringify(out.docs)).not.toContain(pat.userId);
+    expect(mine).not.toHaveProperty("remindAt");
+    expect(out.secrets).not.toContain("Final_delivery"); // a private value isn't a secret to blank out everywhere else
   });
 });

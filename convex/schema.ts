@@ -211,11 +211,11 @@ export default defineSchema({
     // Phase 2 Part A (Oct 29): the project hub. Stage is the Wrangler Way (Discovery → Delivery); missing = Discovery.
     stage: v.optional(v.union(v.literal("discovery"), v.literal("strategy"), v.literal("production"), v.literal("polish"), v.literal("delivery"))),
     nextStep: v.optional(v.string()),
-    keyDates: v.optional(v.array(v.object({ label: v.string(), date: v.string(), time: v.optional(v.string()) }))), // date: YYYY-MM-DD; C-091: time "14:00", Central
+    keyDates: v.optional(v.array(v.object({ id: v.optional(v.string()), label: v.string(), date: v.string(), time: v.optional(v.string()) }))), // date: YYYY-MM-DD; C-091: time "14:00", Central; id: once it has a reminder
     // C-091 (Dec 22): reminders before a key date's time, each to the team member who set it and nobody else, by bell
     // and email, once (lib/dateReminders.ts). They follow their date when it moves. Never in what a client reads.
     // `off`: its time had already passed, or its date lost its time. remindAt: the earliest one still to send.
-    dateReminders: v.optional(v.array(v.object({ id: v.string(), label: v.string(), date: v.string(), before: v.number(), at: v.number(), userId: v.id("users"), sentAt: v.optional(v.number()), off: v.optional(v.boolean()) }))),
+    dateReminders: v.optional(v.array(v.object({ id: v.string(), dateId: v.string(), label: v.string(), date: v.string(), before: v.number(), at: v.number(), userId: v.id("users"), sentAt: v.optional(v.number()), off: v.optional(v.boolean()) }))),
     remindAt: v.optional(v.number()),
     rounds: v.optional(v.number()),              // rounds per video on this project (missing: the client's, then the business's)
     deliveryUnlockedAt: v.optional(v.number()),  // final files open to the client from here (Part B: when the final invoice is paid)

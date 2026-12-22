@@ -277,10 +277,10 @@ export const update = mutation({
     }
     if (a.deadline !== undefined) { if (a.deadline && !isDay(a.deadline)) throw new ConvexError("Pick the deadline."); p.deadline = a.deadline ?? undefined; }
     if (a.labels !== undefined) { const l = cleanLabels(a.labels); p.labels = l.length ? l : undefined; }
+    if (a.assignee !== undefined) { p.assignee = a.assignee ? { email: tidy(a.assignee.email, 200).toLowerCase(), ...(a.assignee.name ? { name: tidy(a.assignee.name, 80) } : {}) } : undefined; p.assigneeEmail = p.assignee?.email; }
     // The "before" reminders follow the date first; then the list as sent.
     if (a.due !== undefined || a.dueTime !== undefined) Object.assign(p, movedReminders({ ...t, ...p }));
     if (a.reminders !== undefined) Object.assign(p, cleanReminders({ ...t, ...p }, a.reminders));
-    if (a.assignee !== undefined) { p.assignee = a.assignee ? { email: tidy(a.assignee.email, 200).toLowerCase(), ...(a.assignee.name ? { name: tidy(a.assignee.name, 80) } : {}) } : undefined; p.assigneeEmail = p.assignee?.email; }
     if (a.audience) p.audience = a.audience;
     if (a.vendorId) await liveVendor(ctx, a.vendorId);
     if (a.vendorId !== undefined) p.vendorId = a.vendorId ?? undefined;
