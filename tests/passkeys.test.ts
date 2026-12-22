@@ -2,7 +2,7 @@
 // The hand-back passkey end to end (Dec 22, when @simplewebauthn went from 9 to 14): a made-up phone adds a passkey and
 // unlocks with it. passkeys.ts runs in Node on Convex, so this file does too. The saved form is pinned: a key already
 // saved must keep working when the library changes, or its owner is left with only their PIN.
-import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { convexTest } from "convex-test";
 import { anyApi } from "convex/server";
@@ -19,22 +19,26 @@ const PRIV = createPrivateKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x
 const pub = createPublicKey(PRIV).export({ format: "jwk" });
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url"), raw = (s: string) => Buffer.from(s, "base64url");
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest();
+/** A stranger's key, made fresh. */
+const OTHER = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey, OTHER_ID = Buffer.from("a stranger's passkey");
 const ID = Buffer.from("a passkey made for the tests"), count = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+/** An ES384 key as a phone would send it: a kind WP doesn't offer. */
+const es384 = () => { const k = generateKeyPairSync("ec", { namedCurve: "P-384" }).publicKey.export({ format: "jwk" }); return Buffer.concat([Buffer.from("a501020338222002215830", "hex"), raw(k.x!), Buffer.from("225830", "hex"), raw(k.y!)]); };
 const COSE = Buffer.concat([Buffer.from("a5010203262001215820", "hex"), raw(pub.x!), Buffer.from("225820", "hex"), raw(pub.y!)]);
 const SAVED = { id: b64(ID), publicKey: b64(COSE), counter: 0 };
 const VERIFIED = 0x05, NOT_VERIFIED = 0x01; // present and checked (Face ID or the passcode); only present
 const client = (type: string, challenge: string, origin = ORIGIN) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
 
 /** The phone's answer when a passkey is added. */
-function made(challenge: string, o: { origin?: string; flags?: number } = {}) {
-  const auth = Buffer.concat([sha(RP), Buffer.from([(o.flags ?? VERIFIED) | 0x40]), count(0), Buffer.alloc(16), Buffer.from([0, ID.length]), ID, COSE]);
+function made(challenge: string, o: { origin?: string; flags?: number; rp?: string; key?: Buffer } = {}) {
+  const auth = Buffer.concat([sha(o.rp ?? RP), Buffer.from([(o.flags ?? VERIFIED) | 0x40]), count(0), Buffer.alloc(16), Buffer.from([0, ID.length]), ID, o.key ?? COSE]);
   const cbor = Buffer.concat([Buffer.from([0xa3, 0x63]), Buffer.from("fmt"), Buffer.from([0x64]), Buffer.from("none"), Buffer.from([0x67]), Buffer.from("attStmt"), Buffer.from([0xa0, 0x68]), Buffer.from("authData"), Buffer.from([0x58, auth.length]), auth]);
   return { id: b64(ID), rawId: b64(ID), type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: b64(client("webauthn.create", challenge, o.origin)), attestationObject: b64(cbor), transports: ["internal"] } };
 }
 /** The phone's answer when it unlocks. */
-function answered(challenge: string, n: number, o: { origin?: string; flags?: number; rp?: string } = {}) {
+function answered(challenge: string, n: number, o: { origin?: string; flags?: number; rp?: string; by?: KeyObject; id?: Buffer } = {}) {
   const auth = Buffer.concat([sha(o.rp ?? RP), Buffer.from([o.flags ?? VERIFIED]), count(n)]), said = client("webauthn.get", challenge, o.origin);
-  return { id: b64(ID), rawId: b64(ID), type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: b64(said), authenticatorData: b64(auth), signature: b64(sign("sha256", Buffer.concat([auth, sha(said)]), PRIV)) } };
+  return { id: b64(o.id ?? ID), rawId: b64(o.id ?? ID), type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: b64(said), authenticatorData: b64(auth), signature: b64(sign("sha256", Buffer.concat([auth, sha(said)]), o.by ?? PRIV)) } };
 }
 
 async function world() {
@@ -57,6 +61,7 @@ test("a passkey is added, saved in the same form as always, and offered with the
   const w = await world();
   const opts = await w.me.action(api.passkeys.registerOptions, { origin: ORIGIN });
   expect(opts).toMatchObject({ rp: { id: RP }, attestation: "none", authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" }, excludeCredentials: [] });
+  expect(raw(opts.user.id).toString()).toBe(w.userId); // the same name on the phone for the same person, never a made-up one
   expect(opts.pubKeyCredParams.map((p: { alg: number }) => p.alg)).toEqual([-8, -7, -257]);
   expect(await w.me.action(api.passkeys.register, { origin: ORIGIN, response: made(opts.challenge), device: "iPhone" })).toEqual({ ok: true });
   expect(await w.keys()).toEqual([{ ...SAVED, transports: ["internal"], device: "iPhone", at: expect.any(Number) }]);
@@ -88,9 +93,12 @@ test("anything wrong with the answer leaves the phone locked", async () => {
     "a key for another site": (c) => answered(c, 9, { rp: "evil.example" }),
     "nobody checked (no Face ID or passcode)": (c) => answered(c, 9, { flags: NOT_VERIFIED }),
     "another challenge": () => answered(b64("not the challenge that was given"), 9),
-    "a count that went backwards (a copied key)": (c) => answered(c, 5),
+    "a count that stood still (a copied key)": (c) => answered(c, 5),
+    "a count that went backwards": (c) => answered(c, 4),
     "a changed signature": signedByOther,
-    "a key that isn't theirs": (c) => ({ ...answered(c, 9), id: b64("someone else's key") }),
+    "a stranger's key": (c) => answered(c, 9, { by: OTHER, id: OTHER_ID }),
+    "a key that isn't on their list": (c) => answered(c, 9, { id: OTHER_ID }),
+    "a stranger's key under the owner's key's name": (c) => answered(c, 9, { by: OTHER }),
     "nothing at all": () => ({}),
   };
   const opened: string[] = [];
@@ -103,9 +111,9 @@ test("anything wrong with the answer leaves the phone locked", async () => {
   expect(await w.me.action(api.passkeys.unlock, { origin: ORIGIN, response: answered(await challenge(), 6) })).toEqual({ ok: true });
 });
 
-test("a passkey made for another site, another challenge, or with nobody checked isn't saved", async () => {
+test("a passkey made for another site, another challenge, of a kind not offered, or with nobody checked isn't saved", async () => {
   const w = await world();
-  for (const answer of [(c: string) => made(c, { origin: "https://evil.example" }), (c: string) => made(c, { flags: NOT_VERIFIED }), () => made(b64("not the challenge that was given")), () => ({})]) {
+  for (const answer of [(c: string) => made(c, { origin: "https://evil.example" }), (c: string) => made(c, { rp: "evil.example" }), (c: string) => made(c, { key: es384() }), (c: string) => made(c, { flags: NOT_VERIFIED }), () => made(b64("not the challenge that was given")), () => ({})]) {
     const { challenge } = await w.me.action(api.passkeys.registerOptions, { origin: ORIGIN });
     await expect(w.me.action(api.passkeys.register, { origin: ORIGIN, response: answer(challenge), device: "iPhone" })).rejects.toThrow(/didn't check out/);
   }
