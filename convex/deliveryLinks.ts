@@ -13,7 +13,8 @@ import { label } from "./lib/bookingRows";
 import { randomToken } from "./lib/hash";
 import { bump } from "./lib/rate";
 import { MIN_PASSCODE, passcodeHash, passProof } from "./lib/shareAccess";
-import { assetAccess, deliveryOf, linkByToken, tidy } from "./delivery";
+import { assetAccess, deliveryOf, linkByToken, runsIt, tidy } from "./delivery";
+import { dropLinkComments } from "./lib/deliveryDrop";
 
 type Ctx = QueryCtx | MutationCtx;
 const MAX_LINKS = 60;
@@ -96,8 +97,8 @@ export const remove = mutation({
   args: { linkId: v.id("deliveryLinks") },
   handler: async (ctx, a) => {
     const l = await mine(ctx, a.linkId);
-    for (const c of await ctx.db.query("deliveryComments").withIndex("by_link_asset", (q) => q.eq("linkId", l._id)).collect()) await ctx.db.delete(c._id);
     await ctx.db.delete(l._id);
+    await dropLinkComments(ctx, l.businessId, l._id);
     return null;
   },
 });
@@ -164,16 +165,17 @@ export const comment = mutation({
     focusBusiness(ctx, f.businessId);
     const text = a.text.trim().slice(0, 2000), typed = tidy(a.name, 60);
     if (!text) throw new ConvexError("Write something first.");
-    const staff = await staffHere(ctx);
+    const staff = await runsIt(ctx, { ...(f.businessId ? { businessId: f.businessId } : {}) });
     const biz = f.businessId ? await ctx.db.get(f.businessId) : null;
     if (!staff) {
       if (!typed) throw new ConvexError("Add your name first.");
+      await bump(ctx, "deliveryComment", `${f.link._id}:${typed.toLowerCase()}`);
       await bump(ctx, "deliveryCommentLink", f.link._id);
     }
     if ((await talkOf(ctx, f.link._id, a.assetId)).length >= 500) throw new ConvexError("That's the most comments one file takes.");
     await ctx.db.insert("deliveryComments", { ...(f.businessId ? { businessId: f.businessId } : {}), deliveryId: f.x.deliveryId, linkId: f.link._id, assetId: a.assetId, side: staff ? "business" : "guest", name: staff ? biz?.name ?? "The studio" : typed, text, at: Date.now() });
-    // One notice per file and hour, so a run of comments is one line in the bell.
-    if (!staff && f.businessId) await ctx.scheduler.runAfter(0, internal.bell.post, { businessId: f.businessId, kind: "notes", title: `${typed} commented on ${f.x.name} in ${label(f.p)}'s Delivery`, key: `delivery-comment:${f.link._id}:${a.assetId}:${Math.floor(Date.now() / 3_600_000)}`, link: `/delivery/${f.p._id}?file=${a.assetId}`, projectId: f.p._id });
+    // One notice per link and hour (review L9), so a run of comments is one line in the bell.
+    if (!staff && f.businessId) await ctx.scheduler.runAfter(0, internal.bell.post, { businessId: f.businessId, kind: "notes", title: `${typed} commented on ${f.x.name} in ${label(f.p)}'s Delivery`, key: `delivery-comment:${f.link._id}:${Math.floor(Date.now() / 3_600_000)}`, link: `/delivery/${f.p._id}?file=${a.assetId}`, projectId: f.p._id });
     return null;
   },
 });

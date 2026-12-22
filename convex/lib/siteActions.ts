@@ -133,6 +133,14 @@ const sharedBoard = async (ctx: QueryCtx, a: Args) => {
   const people = await ctx.db.query("canvasPeople").withIndex("by_canvas", (q) => q.eq("canvasId", c._id as never)).first();
   return people || c.link?.on ? "This board is shared: what's saved on it shows to the people it's shared with at once." : null;
 };
+/** Dec 22 (review M3): a published delivery is what the client and everyone with a link are looking at, so arranging it or
+ *  changing its look shows to them at once. A draft nobody can open is changed straight away. */
+const onDeliveryPage = async (ctx: QueryCtx, a: Args) => {
+  const x = Array.isArray(a.assetIds) ? await get(ctx, "deliveryAssets", a.assetIds[0]) : null;
+  const it = a.itemId ? await get(ctx, "deliveryItems", a.itemId) : null;
+  const d = await get(ctx, "deliveries", a.deliveryId ?? x?.deliveryId ?? it?.deliveryId);
+  return d?.state === "published" ? "This delivery is published: the client, and anyone with a link to it, see the change at once." : null;
+};
 /** Review M4 (built as the build suggests, Heston to confirm): a task the client or a vendor sees is a message to them. */
 /** A creative doc's name as Heston knows it: its build's title and kind. */
 export const docName = async (ctx: QueryCtx, docId: unknown) => {
@@ -595,7 +603,7 @@ export const ACTIONS: Record<string, Entry> = {
   "delivery.cuts": r("delivery", delivery.cuts, "Which cuts of these videos are in Delivery (check before deleting a version or a video)"),
   "delivery.ensure": c("delivery", delivery.ensure, "Start a project's delivery"),
   "delivery.addAlbum": c("delivery", delivery.addAlbum, "Add a folder (inside another one with parentId)"),
-  "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder"),
+  "delivery.editItem": c("delivery", delivery.editItem, "Rename, move or arrange a folder", { outside: onDeliveryPage }),
   "delivery.addFiles": c("delivery", delivery.addFiles, "Add files to a folder (not published yet)"),
   "delivery.editAsset": c("delivery", delivery.editAsset, "Edit a delivered file's details"),
   "delivery.publish": ask("delivery", delivery.publish, "Publish a delivery's changes", "The project's people see the new delivery; with tell: true they're emailed too.", {
@@ -610,8 +618,8 @@ export const ACTIONS: Record<string, Entry> = {
   }),
   "delivery.removeItem": del("delivery", delivery.removeItem, "Delete a folder and everything in it from a delivery", "It leaves the delivery and links to it stop working. Files in Dropbox stay."),
   "delivery.removeAsset": del("delivery", delivery.removeAsset, "Delete a file from a delivery", "It leaves the delivery. The file in Dropbox stays."),
-  "delivery.moveAssets": c("delivery", delivery.moveAssets, "Move files to another folder of the same delivery (out of the delivery, with to: null, is an ask)", { askWhen: (a) => (a.to ? null : "The files leave the delivery at once, also for people with a link to it.") }),
-  "delivery.setLook": c("delivery", delivery.setLook, "How a delivery's page looks: name, words, cover, layout"),
+  "delivery.moveAssets": c("delivery", delivery.moveAssets, "Move files to another folder of the same delivery (out of the delivery, with to: null, is an ask)", { askWhen: (a) => (a.to ? null : "The files leave the delivery at once, also for people with a link to it."), outside: onDeliveryPage }),
+  "delivery.setLook": c("delivery", delivery.setLook, "How a delivery's page looks: name, words, cover, layout", { outside: onDeliveryPage }),
   "deliveryLinks.list": { ...r("delivery", deliveryLinks.list, "The business's own links to a delivery, with their settings (the addresses stay on the site)"), hide: ["token"] },
   "deliveryLinks.allComments": r("delivery", deliveryLinks.allComments, "Comments people left on a delivery's files"),
   "deliveryLinks.create": ask("delivery", deliveryLinks.create, "Make a link to a delivery or one folder", "Anyone with the link can see and download what's published there. The owner copies it from the page.", { hide: ["token"] }),

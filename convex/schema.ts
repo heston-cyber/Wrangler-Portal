@@ -1985,7 +1985,8 @@ export default defineSchema({
     order: v.number(),
     published: v.boolean(),
     createdAt: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]), // Dec 14: as deliveryFiles
+  }).index("by_delivery", ["deliveryId"]).index("by_item", ["itemId"]).index("by_dropbox_path", ["dropboxPath"]).index("by_business", ["businessId"]).index("by_business_dropbox_path", ["businessId", "dropboxPath"]) // Dec 14: as deliveryFiles
+    .index("by_version", ["versionId"]), // Dec 22: is this cut in Delivery?
   deliveryLinks: defineTable({
     businessId: v.optional(v.id("businesses")),
     deliveryId: v.id("deliveries"),
@@ -2013,6 +2014,7 @@ export default defineSchema({
     token: v.optional(v.string()), sessionId: v.optional(v.string()), offset: v.number(),
     status: v.union(v.literal("uploading"), v.literal("done"), v.literal("failed")),
     assetId: v.optional(v.id("deliveryAssets")),
+    email: v.optional(v.string()),               // who started it: a piece is taken only while they still run deliveries
     expiresAt: v.number(), createdAt: v.number(),
   }).index("by_token", ["token"]).index("by_delivery", ["deliveryId"]).index("by_business", ["businessId"]),
   // C-097 (Dec 22): comments people with a link leave on a file, and the business's answers. Each link's are its own.
@@ -2021,7 +2023,7 @@ export default defineSchema({
     deliveryId: v.id("deliveries"), linkId: v.id("deliveryLinks"), assetId: v.id("deliveryAssets"),
     side: v.union(v.literal("business"), v.literal("guest")),
     name: v.string(), text: v.string(), at: v.number(),
-  }).index("by_delivery", ["deliveryId"]).index("by_link_asset", ["linkId", "assetId"]).index("by_business", ["businessId"]),
+  }).index("by_delivery", ["deliveryId"]).index("by_link_asset", ["linkId", "assetId"]).index("by_asset", ["assetId"]).index("by_business", ["businessId"]),
   // 5m Work (D197–D200): tasks. On a client, project, shoot day or lead, or on nothing (D204). audience: who sees it
   // (the team; the client's people, in their portal with Done; or one vendor, in theirs). Subtasks have a parentId.
   tasks: defineTable({

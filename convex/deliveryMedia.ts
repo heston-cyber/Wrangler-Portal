@@ -16,7 +16,7 @@ import { claimUpload, deleteFile, recordFile } from "./lib/fileOwners";
 import { bump } from "./lib/rate";
 import { CHUNK, content, DIRECT_MAX, dropboxToken, MAX_BYTES, rpc, safeName } from "./fileRequests";
 import { DropboxError } from "./dropbox";
-import { deliveryOf, MAX_FILES, mediaOf, touch } from "./delivery";
+import { deliveryOf, MAX_FILES, mediaOf, runsDeliveries, touch } from "./delivery";
 import { corsHeaders } from "./signing";
 
 /** The most one file kept in the portal itself may weigh (no Dropbox connected). */
@@ -64,7 +64,7 @@ export const start = action({
 export const open = internalMutation({
   args: { itemId: v.id("deliveryItems"), name: v.string(), size: v.number(), token: v.string() },
   handler: async (ctx, a) => {
-    await requireAll(ctx as unknown as QueryCtx, "projects");
+    const me = await requireAll(ctx as unknown as QueryCtx, "projects");
     const it = await ctx.db.get(a.itemId);
     if (!it) throw new ConvexError("That folder isn't here any more.");
     const d = await deliveryOf(ctx, it.deliveryId);
@@ -80,7 +80,7 @@ export const open = internalMutation({
     if (!dropbox && a.size > PORTAL_MAX) throw new ConvexError(`${a.name} is over 100 MB. Connect Dropbox in Settings to add bigger files.`);
     const mode = !dropbox ? "portal" as const : a.size <= DIRECT_MAX ? "direct" as const : "chunks" as const;
     const client = p.clientId ? (await ctx.db.get(p.clientId))?.name : null;
-    const uploadId = await ctx.db.insert("deliveryUploads", { ...(d.businessId ? { businessId: d.businessId } : {}), deliveryId: d._id, itemId: it._id, name: a.name, size: a.size, path: "", mode, ...(mode === "chunks" ? { token: a.token } : {}), offset: 0, status: "uploading", expiresAt: now + UPLOAD_MS, createdAt: now });
+    const uploadId = await ctx.db.insert("deliveryUploads", { ...(d.businessId ? { businessId: d.businessId } : {}), deliveryId: d._id, itemId: it._id, name: a.name, size: a.size, path: "", mode, ...(mode === "chunks" ? { token: a.token } : {}), email: me.email, offset: 0, status: "uploading", expiresAt: now + UPLOAD_MS, createdAt: now });
     return { uploadId, mode, businessId: d.businessId ?? null, folder: `/Delivery files/${safeName(client || "One-offs", 80)}/${safeName(label(p), 80)}`, url: mode === "portal" ? await ctx.storage.generateUploadUrl() : null };
   },
 });
@@ -130,14 +130,17 @@ export const finishDirect = action({
 /** After an upload into the portal itself. */
 export const finishPortal = mutation({
   args: { uploadId: v.id("deliveryUploads"), storageId: v.id("_storage") },
-  handler: async (ctx, a): Promise<{ assetId: Id<"deliveryAssets"> }> => {
+  handler: async (ctx, a): Promise<{ assetId: Id<"deliveryAssets"> | null; error: string | null }> => {
     await requireAll(ctx, "projects");
     const u = await ctx.db.get(a.uploadId);
     if (!u || u.mode !== "portal" || u.status !== "uploading" || u.expiresAt < Date.now()) throw new ConvexError(NOT_OPEN);
     if (!(await claimUpload(ctx, a.storageId, u.businessId ?? null, "delivery")).fresh) throw new ConvexError(NOT_OPEN);
     const meta = await ctx.db.system.get(a.storageId);
-    if (!meta || meta.size > PORTAL_MAX) throw new ConvexError("That file is over 100 MB.");
-    return { assetId: await addUploaded(ctx, u, { name: u.name, size: meta.size, source: "file", fileId: a.storageId }) };
+    // Review L7: a refused one is deleted and the reason returned (a throw would leave the file behind, nobody's).
+    const refuse = async (error: string) => { await deleteFile(ctx, a.storageId, u.businessId ?? null); await ctx.db.patch(u._id, { status: "failed" }); return { assetId: null, error }; };
+    if (!meta || meta.size > PORTAL_MAX) return await refuse("That file is over 100 MB.");
+    if (!(await ctx.db.get(u.itemId))) return await refuse("That folder isn't here any more.");
+    return { assetId: await addUploaded(ctx, u, { name: u.name, size: meta.size, source: "file", fileId: a.storageId }), error: null };
   },
 });
 /** A file that finished arriving becomes one of the folder's, not published yet. */
@@ -208,7 +211,8 @@ export const byToken = internalQuery({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const u = await ctx.db.query("deliveryUploads").withIndex("by_token", (q) => q.eq("token", token)).first();
-    return u?.mode === "chunks" ? u : null;
+    // Review L10: the token alone isn't enough once the person who started it no longer runs deliveries here.
+    return u?.mode === "chunks" && (!u.email || await runsDeliveries(ctx, u.email, u.businessId)) ? u : null;
   },
 });
 export const advance = internalMutation({
@@ -316,20 +320,34 @@ export const settled = internalMutation({
     return null;
   },
 });
+const folderOf = async (ctx: QueryCtx, x: Doc<"deliveryAssets">) => { const d = await ctx.db.get(x.deliveryId); return d ? (await ctx.db.get(d.projectId))?.dropboxFolder : undefined; };
+/** Where a delivered file went when it was moved or renamed in Dropbox, or null. Its id alone isn't enough (review L6):
+ *  the same size, and still in this project's folder or the client's part of Delivery files. A file filed under someone
+ *  else, or saved over, isn't this client's any more. */
+type Moved = { dbxId?: string; size?: number; folder?: string };
+async function movedTo(token: string, was: string, m: Moved): Promise<string | null> {
+  if (!m.dbxId || !m.size) return null;
+  const r = await rpc(token, "/files/get_metadata", { path: m.dbxId });
+  const at = r.status === 200 && r.json?.[".tag"] === "file" && r.json.size === m.size ? String(r.json.path_lower ?? "") : "";
+  const own = /^\/delivery files\/[^/]+\//.exec(was.toLowerCase())?.[0];
+  return at && [m.folder ? `${m.folder.toLowerCase().replace(/\/$/, "")}/` : null, own].some((f) => f && at.startsWith(f)) ? at : null;
+}
 export const pictureSource = internalQuery({
   args: { assetId: v.id("deliveryAssets") },
-  handler: async (ctx, a) => { const x = await ctx.db.get(a.assetId); return x ? { path: x.source === "dropbox" && canThumb(x) ? x.dropboxPath! : null, dbxId: x.dbxId ?? null, largeId: x.largeId ?? null, businessId: x.businessId ?? null } : null; },
+  handler: async (ctx, a) => { const x = await ctx.db.get(a.assetId); return x ? { path: x.source === "dropbox" && canThumb(x) ? x.dropboxPath! : null, moved: { dbxId: x.dbxId, size: x.size, folder: (await folderOf(ctx, x)) }, largeId: x.largeId ?? null, businessId: x.businessId ?? null } : null; },
 });
 /** The screen-size picture of a photo in Dropbox, made the first time someone opens it. Null: none can be made. The
  *  caller has already been checked (delivery.assetUrl). */
 export const large = internalAction({
   args: { assetId: v.id("deliveryAssets") },
   handler: async (ctx, a): Promise<Id<"_storage"> | null> => {
-    const s: { path: string | null; dbxId: string | null; largeId: Id<"_storage"> | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.deliveryMedia.pictureSource, a);
+    const s: { path: string | null; moved: Moved; largeId: Id<"_storage"> | null; businessId: Id<"businesses"> | null } | null = await ctx.runQuery(internal.deliveryMedia.pictureSource, a);
     if (!s || s.largeId || !s.path) return s?.largeId ?? null;
     try {
       const t = await dropboxToken(ctx, s.businessId);
-      for (const path of [s.path, ...(s.dbxId ? [s.dbxId] : [])]) {
+      for (const at of ["its path", "moved"]) {
+        const path = at === "moved" ? await movedTo(t, s.path, s.moved) : s.path;
+        if (!path) continue;
         const r = await fetch("https://content.dropboxapi.com/2/files/get_thumbnail_v2", { method: "POST", headers: { Authorization: `Bearer ${t}`, "Dropbox-API-Arg": JSON.stringify({ resource: { ".tag": "path", path }, format: formatOf(s.path), size: "w2048h1536", mode: "fitone_bestfit" }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) } });
         if (!r.ok) continue;
         const largeId = await ctx.storage.store(new Blob([await r.arrayBuffer()], { type: `image/${formatOf(s.path)}` }));
@@ -343,12 +361,14 @@ export const large = internalAction({
 });
 /** A link to the file itself, about 4 hours: at its path, or by Dropbox's own id when it was moved or renamed there. */
 export const fileUrl = internalAction({
-  args: { path: v.string(), dbxId: v.optional(v.string()) },
-  handler: async (ctx: ActionCtx, { path, dbxId }): Promise<string> => {
+  args: { path: v.string(), moved: v.object({ dbxId: v.optional(v.string()), size: v.optional(v.number()), folder: v.optional(v.string()) }) },
+  handler: async (ctx: ActionCtx, { path, moved }): Promise<string> => {
     try { return await ctx.runAction(internal.dropbox.temporaryLink, { path }); }
     catch (e) {
-      if (!dbxId) throw e instanceof DropboxError || /Dropbox 409/.test(String((e as Error).message)) ? new ConvexError("This file isn't in Dropbox any more.") : e;
-      return await ctx.runAction(internal.dropbox.temporaryLink, { path: dbxId });
+      if (!(e instanceof DropboxError) && !/Dropbox 409/.test(String((e as Error).message))) throw e;
+      const at = await movedTo(await dropboxToken(ctx, (ctx as { asBusiness?: Id<"businesses"> }).asBusiness ?? null), path, moved);
+      if (!at) throw new ConvexError("This file isn't in Dropbox any more.");
+      return await ctx.runAction(internal.dropbox.temporaryLink, { path: at });
     }
   },
 });

@@ -129,6 +129,11 @@ export function useUploads(deliveryId: string, show: (m: string) => void) {
   const queue = useRef<Array<{ key: number; file: File; into: string }>>([]), live = useRef(new Map<number, Signal>()), running = useRef(0);
   const patch = (key: number, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
+  const keep = async (uploadId: Id<"deliveryUploads">, storageId: Id<"_storage">) => {
+    const r = await finishPortal({ uploadId, storageId });
+    if (r.error) throw new Error(r.error);
+    return r.assetId;
+  };
   const send = async ({ key, file, into }: { key: number; file: File; into: string }) => {
     const signal: Signal = {};
     live.current.set(key, signal);
@@ -141,7 +146,7 @@ export function useUploads(deliveryId: string, show: (m: string) => void) {
       else {
         const r = await post(s.url, file, sent, signal, s.mode === "portal" ? file.type || "application/octet-stream" : undefined);
         if (r.status !== 200) throw new Error("The upload didn't go through. Try again.");
-        assetId = s.mode === "direct" ? (await finishDirect({ uploadId: s.uploadId })).assetId : (await finishPortal({ uploadId: s.uploadId, storageId: r.json?.storageId as Id<"_storage"> })).assetId;
+        assetId = s.mode === "direct" ? (await finishDirect({ uploadId: s.uploadId })).assetId : await keep(s.uploadId, r.json?.storageId as Id<"_storage">);
       }
       patch(key, { state: "done", sent: file.size });
       // Dropbox makes a photo's small picture itself, up to 20 MB

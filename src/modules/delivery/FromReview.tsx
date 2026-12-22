@@ -23,12 +23,12 @@ export function deliveryWarning(gone: InDelivery[], doing: "deleting" | "moving"
   const numbers = [...new Set(gone.map((x) => x.number))];
   const what = videos > 1 ? `${videos} of these videos` : join(numbers.map((n) => `v${n}`));
   const one = videos === 1 && numbers.length === 1;
-  return `${what} ${one ? "is" : "are"} in Delivery. ${doing === "deleting" ? "Deleting" : "Moving"} ${one ? "it takes it" : "them takes them"} off ${live ? "the client's page and its links right away" : "the delivery"}.`;
+  return `${what} ${one ? "is" : "are"} in Delivery. ${doing === "deleting" ? `Deleting ${one ? "it" : "them"}` : "Moving to another client's project"} takes ${one ? "it" : "them"} off ${live ? "the client's page and its links right away" : "the delivery"}.`;
 }
 
 /** The same, inside a dialog that removes cuts. `versions`: only these numbers count (Approve final keeps one). */
 export function DeliveryWarning({ videoIds, versions }: { videoIds: Array<Id<"videos">>; versions?: number[] }) {
-  const r = useQuery(api.delivery.cuts, videoIds.length ? { videoIds: videoIds.slice(0, 200) } : "skip");
+  const r = useQuery(api.delivery.cuts, videoIds.length ? { videoIds: videoIds.slice(0, 100) } : "skip");
   const text = deliveryWarning((r?.shown ?? []).filter((x) => !versions || versions.includes(x.number)));
   if (!text) return null;
   return <div className="warnbox" role="status"><b>{text}</b></div>;

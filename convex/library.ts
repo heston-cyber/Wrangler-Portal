@@ -1,5 +1,6 @@
 // Projects, videos and versions: what the home page and the video page read.
 import { dropLinksOf, dropLinksOn } from "./lib/links";
+import { dropAssets, dropDeliveries } from "./lib/deliveryDrop";
 import { dropBoardOf } from "./lib/board";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
@@ -341,13 +342,15 @@ async function takeBackCuts(ctx: MutationCtx, projectId: Id<"projects">, vid: Do
     (!!x.dropboxPath && (paths.has(x.dropboxPath.toLowerCase()) || (!!folder && x.dropboxPath.toLowerCase().startsWith(folder + "/"))));
   let gone = 0;
   for (const d of await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
+    const off: Doc<"deliveryAssets">[] = [];
     for (const a of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
       if (!its(a)) continue;
       const it = await ctx.db.get(a.itemId);
       if (it?.coverId === a._id) await ctx.db.patch(it._id, { coverId: undefined });
-      await ctx.db.delete(a._id);
+      off.push(a);
       gone++;
     }
+    await dropAssets(ctx, d.businessId, off);
   }
   for (const f of await ctx.db.query("deliveryFiles").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect()) {
     if (its(f)) { await ctx.db.delete(f._id); gone++; }
@@ -677,6 +680,7 @@ async function removeProject(ctx: MutationCtx, projectId: Id<"projects">, stills
   const videos = await ctx.db.query("videos").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect();
   for (const vid of videos) await removeVideo(ctx, vid._id, stills, guids);
   await dropLinksOn(ctx, projectId); // D248: and what was linked to a deleted project is no longer linked to it
+  await dropDeliveries(ctx, projectId); // Dec 22: its delivery, with the links to it
   await dropBoardOf(ctx, projectId); // C-057: its board and the board's Activity (its tasks stay, as before)
   await ctx.db.delete(projectId);
   return videos.length;

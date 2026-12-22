@@ -9,13 +9,18 @@
 //   T-DP.8 uploads: into Dropbox (a new file only) or kept in the portal; a stranger's upload is refused
 //   T-DP.9 pictures and Dropbox's ids: read only, one time; a moved file is still found
 //   T-DP.10 the page's look: a cover or name from outside a shared folder isn't shown
+//   T-DP.12 (review M1) a password holds for the team too, unless they run deliveries; so does commenting as the business
+//   T-DP.13 (review M5) a folder moved inside an unpublished one is off through its own link too
+//   T-DP.14 (review M4, L7) a big folder comes off in one go, and its pictures and comments with it; so does a deleted project's delivery
+//   T-DP.15 (review L6) a file moved in Dropbox is followed only when it's the same file, still in this client's folders
+//   T-DP.16 (review L10) an upload stops when whoever started it is off the team
 //   T-DP.11 Review knows which cuts are in Delivery; adding one leaves every other version and the Final mark alone
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
 
-const api = anyApi;
+const api = anyApi, internal = anyApi;
 process.env.FILE_LINK_SECRET = "test-secret";
 process.env.CONVEX_SITE_URL = "https://site.example";
 beforeEach(() => vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }))); // nothing leaves a test
@@ -313,7 +318,16 @@ describe("delivery page", () => {
     const good = await w.t.run(async (ctx) => { const id = await ctx.storage.store(new Blob(["x"])); await ctx.db.patch(id as never, { contentType: "image/png" } as never); return id; }); // the test storage doesn't keep a file's kind; Convex does
     await expect(w.boss.mutation(api.deliveryMedia.setPicture, { deliveryId, storageId: good, as: "cover" })).rejects.toThrow();
     expect((await w.heston.mutation(api.deliveryMedia.setPicture, { deliveryId, storageId: good, as: "cover" })).error).toBeNull();
-    expect((await w.t.query(api.delivery.shared, { token: (await link(logos)).token })).page.cover).toContain(good);
+    expect((await w.t.query(api.delivery.shared, { token: (await link()).token })).page.cover).toContain(good);
+    // Review M2: a link to one folder never shows the page's own cover or logo (or the client's), only a picture from inside it.
+    await w.t.run(async (ctx) => {
+      const logo = await ctx.storage.store(new Blob(["l"])), p = (await ctx.db.get(w.p))!;
+      await ctx.db.patch(p.clientId!, { brandKit: { logoFileId: logo } } as never);
+    });
+    const folder = await w.t.query(api.delivery.shared, { token: (await link(logos)).token });
+    expect(folder.page.cover).toContain(mark);
+    expect(folder.page.logo).toBeNull();
+    expect((await w.t.query(api.delivery.shared, { token: (await link()).token })).page.logo).toContain("https://site.example");
   });
 
   test("T-DP.11 which cuts are in Delivery", async () => {
@@ -352,5 +366,104 @@ describe("delivery page", () => {
     expect((await cuts()).shown.map((x: { number: number }) => x.number)).toEqual([3]);
     await w.heston.mutation(api.library.deleteVideo, { videoId: vid });
     expect((await cuts()).shown).toEqual([]);
+  });
+
+  /** A login on the team, with a real session. */
+  const member = (w: Awaited<ReturnType<typeof world>>, email: string, teamRole: string, perms: object) => w.t.run(async (ctx) => {
+    const u = await ctx.db.insert("users", { email, name: email.split("@")[0], role: "team" });
+    const m = await ctx.db.insert("memberships", { businessId: w.A, email, userId: u, role: "team", teamRole, perms, createdAt: 1 } as never);
+    const s = await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 });
+    return { as: `${u}|${s}`, session: s, membership: m };
+  });
+
+  test("T-DP.12 a password holds for the team too", async () => {
+    const { w, logos, files, link } = await setup();
+    const { token } = await link(logos, { passcode: "open sesame", comments: true });
+    const books = await member(w, "books@crew.example", "bookkeeper", { payments: true }), ed = await member(w, "ed@crew.example", "editor", { projects: true, review: true }), pro = await member(w, "pro@crew.example", "producer", { projects: true });
+    const see = async (subject: string) => await w.t.withIdentity({ subject }).query(api.delivery.shared, { token });
+    for (const x of [books, ed]) {
+      expect(await see(x.as)).toMatchObject({ state: "passcode", items: [] });
+      await expect(w.t.withIdentity({ subject: x.as }).action(api.delivery.assetUrl, { assetId: files["mark.png"], token })).rejects.toThrow(/isn't available/);
+    }
+    // Someone who runs deliveries needs none, and nobody is handed the password's proof.
+    for (const s of [await see(pro.as), await w.heston.query(api.delivery.shared, { token })]) { expect(s.state).toBe("open"); expect(s).not.toHaveProperty("proof"); }
+    await w.t.withIdentity({ subject: pro.as }).mutation(api.deliveryLinks.comment, { token, assetId: files["mark.png"], name: "", text: "From us" });
+    // With the password a Bookkeeper is a visitor like anyone: under their own name.
+    const { proof } = await w.t.mutation(api.deliveryLinks.unlock, { token, passcode: "open sesame" });
+    await w.t.withIdentity({ subject: books.as }).mutation(api.deliveryLinks.comment, { token, proof, assetId: files["mark.png"], name: "Bo", text: "Hi" });
+    expect((await w.t.query(api.deliveryLinks.comments, { token, proof, assetId: files["mark.png"] })).map((c: { side: string; name: string }) => [c.side, c.name])).toEqual([["business", "Wrangler Productions"], ["guest", "Bo"]]);
+    // A session ended on the server is nobody.
+    await w.t.run((ctx) => ctx.db.delete(pro.session));
+    expect(await see(pro.as)).toMatchObject({ state: "passcode", items: [] });
+  });
+
+  test("T-DP.13 a folder moved inside an unpublished one", async () => {
+    const { w, deliveryId, brand, logos, files, link, folder } = await setup();
+    const { token } = await link(logos);
+    const own = await w.maya.mutation(api.delivery.makeLink, { deliveryId, itemId: logos, downloads: true });
+    const hold = await folder("Hold back");
+    await w.heston.mutation(api.delivery.editItem, { itemId: logos, parentId: hold });
+    for (const t of [token, own.token]) {
+      expect(await w.t.query(api.delivery.shared, { token: t })).toBeNull();
+      await expect(w.t.action(api.delivery.assetUrl, { assetId: files["mark.png"], token: t })).rejects.toThrow(/isn't available/);
+    }
+    await expect(w.maya.mutation(api.delivery.makeLink, { deliveryId, itemId: logos, downloads: true })).rejects.toThrow(/isn't in this delivery/);
+    await w.heston.mutation(api.delivery.editItem, { itemId: logos, parentId: brand });
+    expect((await w.t.query(api.delivery.shared, { token })).state).toBe("open");
+  });
+
+  test("T-DP.14 a big folder, a link and a deleted project's delivery come off", async () => {
+    vi.useFakeTimers();
+    try {
+      const { w, deliveryId, films, logos, files, link } = await setup();
+      const { linkId, token } = await link(logos, { comments: true });
+      for (let i = 0; i < 6; i++) await link();
+      const pics = await w.t.run(async (ctx) => {
+        const out: Id<"_storage">[] = [];
+        for (let i = 0; i < 900; i++) {
+          const pic = i % 300 ? undefined : await ctx.storage.store(new Blob([`p${i}`]));
+          if (pic) { out.push(pic); await ctx.db.insert("fileOwners", { storageId: pic, businessId: w.A, purpose: "delivery-picture", at: 0 }); }
+          await ctx.db.insert("deliveryAssets", { businessId: w.A, deliveryId, itemId: films, name: `n${i}.jpg`, source: "dropbox", dropboxPath: `/projects/26127 launch/n${i}.jpg`, ...(pic ? { previewId: pic } : {}), order: i, published: true, createdAt: 0 } as never);
+        }
+        for (let i = 0; i < 45; i++) await ctx.db.insert("deliveryComments", { businessId: w.A, deliveryId, linkId, assetId: files["mark.png"], side: "guest", name: "G", text: "t", at: i } as never);
+        return out;
+      });
+      const left = () => w.t.run(async (ctx) => ({ films: (await ctx.db.query("deliveryAssets").withIndex("by_item", (q) => q.eq("itemId", films)).collect()).length, pics: (await Promise.all(pics.map((p) => ctx.db.system.get(p)))).filter(Boolean).length, talk: (await ctx.db.query("deliveryComments").collect()).length }));
+      await w.heston.mutation(api.delivery.removeItem, { itemId: films });
+      expect((await w.t.query(api.delivery.shared, { token: (await link()).token })).items.map((i: { title: string }) => i.title)).not.toContain("Films");
+      await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await left()).toEqual({ films: 0, pics: 0, talk: 45 });
+      await w.heston.mutation(api.delivery.removeAsset, { assetId: files["mark.png"] });
+      await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await left()).talk).toBe(0);
+      // The project is deleted: its links stop at once, and nothing of the delivery is left behind.
+      await w.heston.mutation(api.library.deleteProject, { projectId: w.p });
+      expect(await w.t.query(api.delivery.shared, { token })).toBeNull();
+      await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await w.t.run(async (ctx) => (await Promise.all((["deliveries", "deliveryItems", "deliveryAssets", "deliveryLinks", "deliveryComments", "deliveryUploads"] as const).map((t) => ctx.db.query(t).collect()))).flat().length)).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("T-DP.15 a file moved in Dropbox", async () => {
+    const { w, files, link } = await setup();
+    await connect(w);
+    const { token } = await link();
+    await w.t.run((ctx) => ctx.db.patch(files["guide.pdf"], { dbxId: "id:guide" }));
+    const get = () => w.t.action(api.delivery.assetUrl, { assetId: files["guide.pdf"], token, use: "download" });
+    fakeDropbox({ "/projects/26127 launch/finals/guide.pdf": { id: "id:guide", size: 1000 } });
+    expect((await get()).url).toContain("finals/guide.pdf");
+    fakeDropbox({ "/projects/26127 launch/finals/guide.pdf": { id: "id:guide", size: 2000 } }); // saved over
+    await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
+    fakeDropbox({ "/projects/26200 other client/guide.pdf": { id: "id:guide", size: 1000 } }); // filed under someone else
+    await expect(get()).rejects.toThrow(/isn't in Dropbox any more/);
+  });
+
+  test("T-DP.16 an upload stops when its person leaves the team", async () => {
+    const { w, deliveryId, films } = await setup();
+    const pro = await member(w, "pro@crew.example", "producer", { projects: true });
+    await w.t.run((ctx) => ctx.db.insert("deliveryUploads", { businessId: w.A, deliveryId, itemId: films, name: "big.mov", size: 9, path: "/x", mode: "chunks", token: "tok", email: "pro@crew.example", offset: 0, status: "uploading", expiresAt: Date.now() + 1e6, createdAt: 0 } as never));
+    expect(await w.t.query(internal.deliveryMedia.byToken, { token: "tok" })).not.toBeNull();
+    await w.t.run((ctx) => ctx.db.patch(pro.membership, { revokedAt: 1 } as never));
+    expect(await w.t.query(internal.deliveryMedia.byToken, { token: "tok" })).toBeNull();
   });
 });

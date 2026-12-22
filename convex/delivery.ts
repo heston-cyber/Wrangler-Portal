@@ -28,9 +28,12 @@ import { postToInbox } from "./lib/inbox";
 import { businessOf } from "./lib/inbox";
 import { myProjects, portalPeople, portalPeopleOf } from "./projects";
 import { ATTACH_LINK_SECONDS, comesAsDownload, resolveDownload } from "./library";
-import { clientPicture } from "./lib/profiles";
 import { fileLink } from "./lib/fileLinks";
 import { deleteFile } from "./lib/fileOwners";
+import { dropAssets, sweepUp } from "./lib/deliveryDrop";
+import { placesOf } from "./lib/place";
+import { assignedOnly, cleanPerms } from "./lib/perms";
+import { sessionBlocked } from "./lib/sessionLock";
 import { downloadFileUrl, hd1080Url, signedThumbUrl } from "./lib/media";
 import { passProof } from "./lib/shareAccess";
 import { addDownload, finalRow, FINALS_NOTIFY } from "./lib/downloadRows";
@@ -173,22 +176,23 @@ export const cuts = query({
   handler: async (ctx, { videoIds }) => {
     const me = await requireMe(ctx, "review");
     const only = await projectsFor(ctx, me);
-    const byProject = new Map<Id<"projects">, Set<string>>();
-    for (const id of new Set(videoIds.slice(0, 200))) {
-      const vid = await ctx.db.get(id);
-      if (!vid?.projectId || (only && !only.has(vid.projectId))) continue;
-      byProject.set(vid.projectId, (byProject.get(vid.projectId) ?? new Set()).add(id));
-    }
     const shown: Array<{ videoId: Id<"videos">; versionId: Id<"versions">; number: number; folder: string; live: boolean }> = [];
-    for (const [projectId, vids] of byProject) {
-      const d = await ctx.db.query("deliveries").withIndex("by_project", (q) => q.eq("projectId", projectId)).first();
-      if (!d) continue;
-      const items = await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect();
-      const out = new Set(inside(items, null, (i) => i.published).map((i) => i._id as string));
-      for (const x of await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) {
-        const ver = x.versionId ? await ctx.db.get(x.versionId) : null;
-        if (!ver || !vids.has(ver.videoId)) continue;
-        shown.push({ videoId: ver.videoId, versionId: ver._id, number: ver.number, folder: items.find((i) => i._id === x.itemId)?.title ?? "Delivery", live: x.published && out.has(x.itemId) && live(d) });
+    const pages = new Map<string, { d: Doc<"deliveries"> | null; items: Doc<"deliveryItems">[]; out: Set<string> }>();
+    for (const id of new Set(videoIds.slice(0, 100))) {
+      const vid = await ctx.db.get(id);
+      if (!vid || (only && !only.has(vid.projectId))) continue;
+      for (const ver of await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", id)).collect()) {
+        // By the cut, not its project: one delivered before its video moved to another project of the same client still shows.
+        for (const x of await ctx.db.query("deliveryAssets").withIndex("by_version", (q) => q.eq("versionId", ver._id)).collect()) {
+          let page = pages.get(x.deliveryId);
+          if (!page) {
+            const items = await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", x.deliveryId)).collect();
+            page = { d: await ctx.db.get(x.deliveryId), items, out: new Set(inside(items, null, (i) => i.published).map((i) => i._id as string)) };
+            pages.set(x.deliveryId, page);
+          }
+          if (!page.d) continue;
+          shown.push({ videoId: id, versionId: ver._id, number: ver.number, folder: page.items.find((i) => i._id === x.itemId)?.title ?? "Delivery", live: x.published && page.out.has(x.itemId) && live(page.d) });
+        }
       }
     }
     return { shown: shown.sort((a, b) => a.number - b.number), canAdd: !me.team || (me.team.perms.projects && !only) };
@@ -282,15 +286,6 @@ export const editItem = mutation({
   },
 });
 
-/** Takes a file out of a delivery: its row, the pictures made of it and its comments. The file itself stays where it is
- *  (Dropbox, or the cut), except one the portal was only holding for this delivery. */
-async function dropAsset(ctx: MutationCtx, d: Doc<"deliveries">, x: Doc<"deliveryAssets">) {
-  const biz = d.businessId ?? null;
-  for (const f of [x.previewId, x.largeId, x.fileId]) await deleteFile(ctx, f, biz);
-  for (const l of await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect())
-    if (l.by === "business") for (const c of await ctx.db.query("deliveryComments").withIndex("by_link_asset", (q) => q.eq("linkId", l._id).eq("assetId", x._id)).collect()) await ctx.db.delete(c._id);
-  await ctx.db.delete(x._id);
-}
 /** Covers that pointed at files that are gone. */
 async function clearCovers(ctx: MutationCtx, d: Doc<"deliveries">, gone: Set<string>) {
   for (const i of await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) if (i.coverId && gone.has(i.coverId)) await ctx.db.patch(i._id, { coverId: undefined });
@@ -305,12 +300,13 @@ export const removeItem = mutation({
     const it = await ctx.db.get(a.itemId);
     if (!it) throw new ConvexError("That folder isn't here any more.");
     const d = await deliveryOf(ctx, it.deliveryId);
-    const gone = new Set<string>();
     const all = inside(await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect(), it._id);
-    for (const i of all) for (const x of await ctx.db.query("deliveryAssets").withIndex("by_item", (q) => q.eq("itemId", i._id)).collect()) { await dropAsset(ctx, d, x); gone.add(x._id); }
+    const ids = new Set<string>(all.map((i) => i._id));
+    const gone = (await ctx.db.query("deliveryAssets").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((x) => ids.has(x.itemId));
     for (const l of await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()) if (l.itemId && l.on && all.some((i) => i._id === l.itemId)) await ctx.db.patch(l._id, { on: false });
     for (const i of all) await ctx.db.delete(i._id);
-    await clearCovers(ctx, d, gone);
+    await dropAssets(ctx, d.businessId, gone);
+    await clearCovers(ctx, d, new Set(gone.map((x) => x._id)));
     await touch(ctx, d);
     return null;
   },
@@ -387,7 +383,7 @@ export const removeAsset = mutation({
     const x = await ctx.db.get(a.assetId);
     if (!x) return null;
     const d = await deliveryOf(ctx, x.deliveryId);
-    await dropAsset(ctx, d, x);
+    await dropAssets(ctx, d.businessId, [x]);
     await clearCovers(ctx, d, new Set([x._id]));
     await touch(ctx, d);
     return null;
@@ -406,7 +402,7 @@ export const moveAssets = mutation({
     if (!xs.length) return { moved: 0 };
     const d = await deliveryOf(ctx, xs[0].deliveryId);
     if (xs.some((x) => x.deliveryId !== d._id) || (to && to.deliveryId !== d._id)) throw new ConvexError("Those files aren't all in this delivery.");
-    if (!to) { for (const x of xs) await dropAsset(ctx, d, x); await clearCovers(ctx, d, new Set(xs.map((x) => x._id))); }
+    if (!to) { await dropAssets(ctx, d.businessId, xs); await clearCovers(ctx, d, new Set(xs.map((x) => x._id))); }
     else {
       let order = Math.max(0, ...(await ctx.db.query("deliveryAssets").withIndex("by_item", (q) => q.eq("itemId", to._id)).collect()).map((x) => x.order)) + 1;
       for (const x of xs) if (x.itemId !== to._id) await ctx.db.patch(x._id, { itemId: to._id, order: order++ });
@@ -603,7 +599,7 @@ export const assetFor = internalQuery({
     const ver = f.older ?? await cutOf(ctx, f.p, f.x);
     const ext = /\.([a-z0-9]{2,5})$/i.exec(f.x.name)?.[1] ?? "mp4";
     return {
-      x: f.x, businessId: f.businessId, download: f.download, media: mediaOf(f.x.name), older: !!f.older,
+      x: f.x, folder: f.p.dropboxFolder, businessId: f.businessId, download: f.download, media: mediaOf(f.x.name), older: !!f.older,
       cut: f.older?._id ?? (f.x.source === "version" ? f.x.versionId! : null), // downloaded as the cut's own file
       name: f.older ? `${f.x.name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/ v\d+$/i, "")} v${f.older.number}.${ext}` : f.x.name,
       // To watch: the copy made for playing, so a screen never gets the master when a copy will do.
@@ -640,7 +636,7 @@ export const assetUrl = action({
 });
 type FileLink = { url: string; name: string; download: boolean; fallback?: boolean; copy?: boolean; attachment?: boolean };
 async function linkTo(ctx: ActionCtx, { use, ...a }: { assetId: Id<"deliveryAssets">; token?: string; proof?: string; versionId?: Id<"versions">; use?: "view" | "download" }, attach: boolean): Promise<FileLink> {
-  const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null } = await ctx.runQuery(internal.delivery.assetFor, a);
+  const f: { x: Doc<"deliveryAssets">; businessId: Id<"businesses"> | null; download: boolean; media: Media; older: boolean; cut: Id<"versions"> | null; name: string; watch: string | null; folder?: string } = await ctx.runQuery(internal.delivery.assetFor, a);
   if (use === "download" && !f.download) throw new ConvexError("Downloads are off for this link.");
   const looking = use === "view" || !f.download;
   const as = forBusiness(ctx, f.businessId);
@@ -659,7 +655,7 @@ async function linkTo(ctx: ActionCtx, { use, ...a }: { assetId: Id<"deliveryAsse
   // that no picture could be made of isn't handed out.
   if (!f.download && f.media !== "video" && f.media !== "audio") throw new ConvexError("There's no preview of this file.");
   if (f.x.source === "file") { const url = await fileLink(f.x.fileId, f.x.name); if (!url) throw new ConvexError(NOT_HERE); return out(url); }
-  return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, ...(f.x.dbxId ? { dbxId: f.x.dbxId } : {}) }));
+  return out(await as.runAction(internal.deliveryMedia.fileUrl, { path: f.x.dropboxPath!, moved: { dbxId: f.x.dbxId, size: f.x.size, folder: f.folder } }));
 }
 
 // ---------- the client's side ----------
@@ -694,9 +690,11 @@ async function shownTo(ctx: Ctx, d: Doc<"deliveries">, p: Doc<"projects">, root:
 }
 
 /** The page around the files: its name, words, cover, logo and layout. `root`: a link to one folder says only that
- *  folder's name. A cover picked from the files shows only where that file does. */
+ *  folder's name, with a picture from inside it: never the page's own cover or logo, which can show what else is there
+ *  or whose it is (review M2). A cover picked from the files shows only where that file does. */
 async function pageOf(ctx: Ctx, d: Doc<"deliveries">, p: Doc<"projects">, files: Array<{ _id: Id<"deliveryAssets">; thumb: string | null }>, root: { title: string; coverId: Id<"deliveryAssets"> | null } | null) {
-  const look = d.look ?? {};
+  const { coverFileId, logoFileId, ...rest } = d.look ?? {};
+  const look: NonNullable<Doc<"deliveries">["look"]> = root ? rest : { ...rest, coverFileId, logoFileId };
   const biz = d.businessId ? await ctx.db.get(d.businessId) : null;
   const c = p.clientId ? await ctx.db.get(p.clientId) : null;
   const at = look.coverFileId || look.noCover ? null : files.find((x) => x._id === look.coverAssetId) ?? files.find((x) => x._id === root?.coverId && x.thumb) ?? files.find((x) => x.thumb) ?? null;
@@ -705,7 +703,7 @@ async function pageOf(ctx: Ctx, d: Doc<"deliveries">, p: Doc<"projects">, files:
     title: root?.title ?? look.title ?? p.name, description: root ? null : look.description ?? null,
     cover: look.coverFileId ? await fileLink(look.coverFileId, "cover") : large ? await fileLink(large, "cover.jpg") : at?.thumb ?? null,
     coverFile: at && !large ? at._id : null, // the page asks for a bigger picture of this one
-    logo: look.logoFileId ? await fileLink(look.logoFileId, "logo") : await clientPicture(ctx, c),
+    logo: look.logoFileId ? await fileLink(look.logoFileId, "logo") : root ? null : await fileLink((c?.brandKit as { logoFileId?: Id<"_storage"> } | undefined)?.logoFileId, "logo"),
     layout: look.layout ?? "fit" as const, display: look.display ?? "grid" as const, size: look.size ?? "m" as const,
     by: biz?.name ?? null,
   };
@@ -825,7 +823,7 @@ export const makeLink = mutation({
   args: { deliveryId: v.id("deliveries"), itemId: v.optional(v.id("deliveryItems")), downloads: v.boolean() },
   handler: async (ctx, a) => {
     const { me, d } = await clientDelivery(ctx, a.deliveryId);
-    if (a.itemId) { const it = await ctx.db.get(a.itemId); if (!it || it.deliveryId !== d._id || !it.published) throw new ConvexError("That folder isn't in this delivery."); }
+    if (a.itemId) { const it = await ctx.db.get(a.itemId); if (!it || it.deliveryId !== d._id || !(await onPage(ctx, d, it._id))) throw new ConvexError("That folder isn't in this delivery."); }
     const mine = (await ctx.db.query("deliveryLinks").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect()).filter((l) => l.by === me.email.toLowerCase() && l.on);
     if (mine.length >= 30) throw new ConvexError("Turn an old link off first.");
     const token = randomToken(24);
@@ -846,10 +844,26 @@ export const setLink = mutation({
   },
 });
 
+/** Is this folder on the page: published, with every folder above it published too (review M5)? */
+async function onPage(ctx: Ctx, d: Doc<"deliveries">, itemId: Id<"deliveryItems">) {
+  return inside(await ctx.db.query("deliveryItems").withIndex("by_delivery", (q) => q.eq("deliveryId", d._id)).collect(), null, (i) => i.published).some((i) => i._id === itemId);
+}
+/** May this login run this business's deliveries: its owner, or one of its team with Projects who sees every project? */
+export async function runsDeliveries(ctx: Ctx, email: string, businessId: Id<"businesses"> | undefined) {
+  return !!businessId && (await placesOf(ctx, email)).some((m) => m.businessId === businessId
+    && (m.role === "owner" || (m.role === "team" && !!m.teamRole && !assignedOnly(m.teamRole) && cleanPerms(m.teamRole, m.perms).projects)));
+}
+/** The person looking is one of those, on a session that still answers (review M1): they need no password for the
+ *  business's own link, and comment as the business. Anyone else on the team is a visitor to the link like the rest. */
+export async function runsIt(ctx: Ctx, d: { businessId?: Id<"businesses"> }) {
+  const who = await staffHere(ctx);
+  return !!who && !(await sessionBlocked(ctx)) && await runsDeliveries(ctx, who.email, d.businessId);
+}
+
 /** A shared link by its secret: null when there's nothing behind it (off, ended, its folder gone). `locked`: it's there
  *  but won't open: past its day, or its password hasn't been given (`proof`, from deliveryLinks.unlock). Everything that
  *  hands something out goes through here, so a locked link gives nothing at all. */
-export async function linkByToken(ctx: Ctx, token: string, proof?: string): Promise<{ link: Doc<"deliveryLinks">; d: Doc<"deliveries">; locked: "passcode" | "expired" | null; proof: string | null } | null> {
+export async function linkByToken(ctx: Ctx, token: string, proof?: string): Promise<{ link: Doc<"deliveryLinks">; d: Doc<"deliveries">; locked: "passcode" | "expired" | null } | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const link = await visit(ctx, (db) => db.query("deliveryLinks").withIndex("by_token", (q) => q.eq("token", token)).first());
   if (!link?.on) return null;
@@ -857,11 +871,11 @@ export async function linkByToken(ctx: Ctx, token: string, proof?: string): Prom
   if (!d || !live(d)) return null;
   // Review H1: a client's link works only while its maker can still open the project.
   if (link.by !== "business" && !(await myProjects(ctx as QueryCtx, link.by)).has(d.projectId)) return null;
-  if (link.itemId && !(await ctx.db.get(link.itemId))?.published) return null;
-  if (link.expiresAt && link.expiresAt <= Date.now()) return { link, d, locked: "expired", proof: null };
-  if (!link.passcodeHash) return { link, d, locked: null, proof: null };
+  if (link.itemId && !(await onPage(ctx, d, link.itemId))) return null;
+  if (link.expiresAt && link.expiresAt <= Date.now()) return { link, d, locked: "expired" };
+  if (!link.passcodeHash) return { link, d, locked: null };
   const right = await passProof(token, link.passcodeHash);
-  return { link, d, locked: proof === right || (await staffHere(ctx)) ? null : "passcode", proof: right };
+  return { link, d, locked: proof === right || (await runsIt(ctx, d)) ? null : "passcode" };
 }
 
 /** The shared-link page (no account). Locked: only that it is (no name, count or picture). */
@@ -883,9 +897,14 @@ export const shared = query({
       state: "open" as const, by: l.link.by === "business" ? null : c ? shownName(c.name) : null, business: biz?.name ?? null, keptUntil: l.d.keptUntil ?? null, downloads: l.link.downloads, items,
       root: root?._id ?? null, page: await pageOf(ctx, l.d, p, items.flatMap((i) => i.assets), root ? { title: root.title, coverId: root.coverId ?? null } : null),
       comments: l.link.comments === true, details: l.link.by === "business" && l.link.details === true, watermark: l.link.watermark ?? null,
-      proof: l.proof, // the owner's side skips the password; the page still needs its proof to open files
     };
   },
+});
+
+/** Clears up after files, a link or a delivery taken away (lib/deliveryDrop.ts). */
+export const sweep = internalMutation({
+  args: { files: v.optional(v.array(v.object({ id: v.id("deliveryAssets"), parts: v.array(v.id("_storage")) }))), linkId: v.optional(v.id("deliveryLinks")), deliveryId: v.optional(v.id("deliveries")) },
+  handler: async (ctx, a) => { await sweepUp(ctx, businessInScope(ctx) ?? undefined, a); return null; },
 });
 
 // ---------- the daily job: reminders 30 and 7 days before; ended deliveries leave Delivery ----------
