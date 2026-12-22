@@ -1741,6 +1741,8 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 
 /* dialogs */
 .bgt-points { margin: 0; padding-left: 20px; display: grid; gap: 8px; font: 400 14px/20px var(--font-body); color: var(--text-secondary); }
+.bgt-agree { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--surface-block-hover); } .bgt-agree p { margin: 0; } .bgt-agree .check { align-items: flex-start; } .bgt-agree a.wp-link { display: inline; }
+.second-step { display: grid; gap: 16px; } .second-step p { margin: 0; }
 .bgt-facts { margin: 0; } .bgt-facts .words { overflow-wrap: anywhere; } .bgt-hint { margin: -8px 0 0; }
 .bgt-note-box { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--surface-block); font: 400 14px/20px var(--font-body); }
 .dialog .bgt-note-box { background: var(--surface-block-hover); }
@@ -1930,18 +1932,3 @@ a.nt-fact { text-decoration: none; }
 .cal-frow.mt-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cal-frow.mt-two > .wp-field { grid-column: auto; } .cal-frow.mt-two > .wp-field:only-child { grid-column: 1 / -1; }
 .nt-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* First-time setup in the Mac app (Heston, Dec 22; Figma SU1 · First-time setup) */
-.dset { min-height: 100dvh; display: grid; place-items: center; padding: 32px 16px; background: var(--surface-base); }
-.dset-col { width: min(400px, 100%); display: grid; gap: 24px; justify-items: center; }
-.dset-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--surface-inset); color: var(--text-secondary); }
-.dset-tile .wp-icon { color: currentColor; }
-.dset-head { display: grid; gap: 8px; text-align: center; }
-.dset-head h1 { margin: 0; font: 400 34px/38px var(--font-serif); letter-spacing: 0; text-transform: none; color: var(--text-primary); outline: none; }
-.dset-head p { margin: 0; font: 400 15px/22px var(--font-body); color: var(--text-secondary); text-wrap: pretty; }
-.dset-count { font: 500 13px/18px var(--font-body); color: var(--text-secondary); }
-.dset-rows { width: 100%; margin: 0; }
-.dset-rows > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--border-hairline); font: 400 15px/20px var(--font-body); }
-.dset-rows dt { color: var(--text-primary); } .dset-rows dd { margin: 0; color: var(--text-secondary); }
-.dset .error { margin: 0; text-align: center; }
-.dset-acts { width: 100%; display: grid; gap: 12px; }
-.dset-acts .btn { width: 100%; height: 44px; justify-content: center; }

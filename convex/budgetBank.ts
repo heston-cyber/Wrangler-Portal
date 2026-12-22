@@ -11,6 +11,9 @@
 //   Signing in   A bank asks for it again now and then: the same page, the same connection, nothing brought in twice.
 //   Leaving      Plaid is told first, so the access really ends; then the key is deleted. The lines stay, or go, as asked.
 //
+// First (Dec 22): before Plaid opens, for a new bank or to sign in to one again, the owner has just passed a second step on
+// this sign-in (lib/secondStep.ts) and agreed to what WP gets and keeps (lib/bankAgree.ts), which is kept with the date.
+//
 // Who: the owner connects, signs in again and disconnects. Somebody with the Budget switch sees that a bank is connected and
 // can ask it to check. The access key is locked to its row and only opened inside these actions; no function returns it.
 import { v, ConvexError } from "convex/values";
@@ -20,6 +23,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, viewerOf } from "./lib/access";
 import { audit } from "./lib/audit";
+import { BANK_AGREE } from "./lib/bankAgree";
+import { requireSecondStep, stepLogin } from "./lib/secondStep";
 import { businessInScope } from "./lib/business";
 import { eachBusiness } from "./lib/eachBusiness";
 import { SITE } from "./lib/site";
@@ -55,7 +60,7 @@ export const banks = query({
     const names = new Map((await ctx.db.query("moneyAccounts").collect()).map((a) => [a._id as string, a]));
     const free = openAccounts([...names.values()], all);
     return {
-      ready: plaidReady(), test: plaidEnv() === "sandbox", owner, left: plaidReady() && owner ? await leftFor(ctx, live) : 0, // links still open aren't counted here: begin says so
+      ready: plaidReady(), test: plaidEnv() === "sandbox", owner, agreed: owner && !!saidYes(await ctx.db.query("moneySettings").first(), me.userId), left: plaidReady() && owner ? await leftFor(ctx, live) : 0, // links still open aren't counted here: begin says so
       banks: live.sort((a, b) => a.createdAt - b.createdAt).map((b) => ({
         _id: b._id, name: b.name, test: b.env === "sandbox", status: b.status as "ok" | "login" | "gone", busy: !!b.run && Date.now() - (b.runAt ?? 0) < BUSY, history: !!b.history,
         lastSyncedAt: b.lastSyncedAt ?? null, lastError: b.lastError ?? null, foreign: b.foreign ?? 0, waiting: owner ? (b.waiting ?? []).map((a) => ({ id: a.id, name: a.name, last4: a.last4 ?? null, fits: [...free].sort((x, y) => +couldBe(y, a) - +couldBe(x, a)) })) : [], ask: !!b.waiting?.length, by: b.createdBy, connectedAt: b.connectedAt ?? b.createdAt,
@@ -104,11 +109,11 @@ const mine = async (ctx: QueryCtx | MutationCtx, id: string) => { const n = ctx.
 
 /** Where to send the owner: Plaid's own page, for a new bank or (bankId) to sign in to one again. */
 export const connect = action({
-  args: { tz: v.string(), bankId: v.optional(v.string()) },
+  args: { tz: v.string(), bankId: v.optional(v.string()), agree: v.optional(v.string()) }, // agree: the version of the wording they ticked
   handler: async (ctx, a): Promise<{ url: string }> => {
     const me: { businessId: Biz; by: string } = await ctx.runQuery(internal.budgetBank.ownerHere, {}), as = { asBusiness: me.businessId };
     if (!plaidReady()) throw new ConvexError("Connecting a bank isn't set up yet.");
-    const b: { id: Id<"moneyBanks">; sealed: string | null } = await ctx.runMutation(internal.budgetBank.begin, { ...as, by: me.by, tz: a.tz.slice(0, 64), ...(a.bankId ? { bankId: a.bankId } : {}) });
+    const b: { id: Id<"moneyBanks">; sealed: string | null } = await ctx.runMutation(internal.budgetBank.begin, { ...as, by: me.by, tz: a.tz.slice(0, 64), ...(a.bankId ? { bankId: a.bankId } : {}), ...(a.agree ? { agree: a.agree } : {}) });
     const again = !!b.sealed, key = b.sealed ? await open(b.sealed, bind(b.id), "bank", bankLock()) : null;
     if (again && !key) throw new ConvexError(SHUT);
     let r: { link_token?: string; hosted_link_url?: string };
@@ -130,22 +135,39 @@ export const connect = action({
   },
 });
 export const begin = internalMutation({
-  args: { by: v.string(), tz: v.string(), bankId: v.optional(v.string()) },
+  args: { by: v.string(), tz: v.string(), bankId: v.optional(v.string()), agree: v.optional(v.string()) },
   handler: async (ctx, a) => {
     scoped(ctx);
+    await requireSecondStep(ctx);
     if (a.bankId) {
       const b = await mine(ctx, a.bankId);
       if (!b || b.status === "linking" || !b.sealed) throw new ConvexError(GONE);
       if (b.status === "gone" || b.env !== plaidEnv()) throw new ConvexError("This connection has ended. Disconnect the bank, then connect it again.");
+      await agreed(ctx, a, false);
       return { id: b._id, sealed: b.sealed };
     }
     const all = await ctx.db.query("moneyBanks").collect();
     const left = await leftFor(ctx, all.filter((b) => b.status !== "linking")), open = all.filter((b) => b.status === "linking" && !b.sealed).length; // still on Plaid's page: each could use a login up
     if (!left) throw new ConvexError("That's every bank login this business can use. Bring in a bank file instead.");
     if (open >= Math.min(5, left)) throw new ConvexError("You've started connecting a bank already. Finish on Plaid's page, or wait an hour and try again.");
+    await agreed(ctx, a, true);
     return { id: await ctx.db.insert("moneyBanks", { env: plaidEnv(), status: "linking", name: "Your bank", accounts: [], tz: a.tz, createdBy: a.by, createdAt: Date.now() }), sealed: null };
   },
 });
+/** This person's own yes to the wording as it is now. */
+const saidYes = (s: Doc<"moneySettings"> | null, userId: Id<"users">) => (s?.bankAgreed ?? []).filter((x) => x.userId === userId && x.version === BANK_AGREE.version).at(-1);
+/** Keeps their yes. A new bank asks every time; signing in to one again only when this owner hasn't agreed to this wording. */
+async function agreed(ctx: MutationCtx, a: { by: string; agree?: string }, always: boolean) {
+  const s = await ctx.db.query("moneySettings").first(), me = await stepLogin(ctx), last = saidYes(s, me.userId);
+  if (a.agree !== BANK_AGREE.version) {
+    if (!always && last) return;
+    throw new ConvexError(a.agree ? "The wording has changed. Reload this page, then read it again." : "Tick that you agree first.");
+  }
+  if (last && Date.now() - last.at < 3600_000) return; // another try at the same thing
+  const bankAgreed = [...(s?.bankAgreed ?? []), { at: Date.now(), by: a.by, email: me.email, userId: me.userId, version: a.agree }];
+  if (s) await ctx.db.patch(s._id, { bankAgreed }); else await ctx.db.insert("moneySettings", { bankAgreed });
+  await audit(ctx, { kind: "settings", text: `agreed that WP gets and keeps their bank's data through Plaid (wording of ${BANK_AGREE.version})`, where: "Budget › Set up", link: "/budget/setup" });
+}
 export const sent = internalMutation({
   args: { bankId: v.id("moneyBanks"), linkToken: v.string() },
   handler: async (ctx, a) => {

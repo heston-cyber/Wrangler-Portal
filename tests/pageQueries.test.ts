@@ -271,13 +271,6 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
-  // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
-  "meetings.list": { pages: ["owner"], args: () => ({}) },
-  "meetings.search": { pages: ["owner"], args: () => "skip" },
-  "meetings.get": { pages: ["owner"], args: () => "skip" },
-  "meetings.linked": { pages: ["owner"], args: () => "skip" },
-  "meetings.choices": { pages: ["owner"], args: () => "skip" },
-  "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
   "mktFiles.homes": { pages: ["owner"], args: () => "skip" },
   "mktIdeas.list": { pages: ["owner"], args: () => ({}) },
@@ -302,11 +295,6 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "mktFlow.list": { pages: ["owner"], args: () => ({}) },
   "mktFlow.get": { pages: ["owner"], args: () => "skip" },
   "mktFlow.run": { pages: ["owner"], args: () => "skip" },
-  "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
-  "posts.get": { pages: ["owner"], args: () => "skip" },
-  "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
-  "posts.sources": { pages: ["owner"], args: () => "skip" },
-  "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
   // Budget (D241): each page's own query fires on load; one line, a file's check and the accountant's file need something opened.
   "budget.setup": { pages: ["owner"], args: () => ({}) },
   "budget.projectChoices": { pages: ["owner"], args: () => "skip" },
@@ -315,12 +303,25 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "budget.entry": { pages: ["owner"], args: () => "skip" },
   "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
   "budgetBank.banks": { pages: ["owner"], args: () => ({}) },
+  "secondStep.state": { pages: ["owner"], args: () => ({}) },
   "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
   "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
   "budgetImport.rules": { pages: ["owner"], args: () => ({}) },
   "budgetTax.taxes": { pages: ["owner"], args: () => ({ year: 2026, tz: "America/Chicago" }) },
   "budgetTax.forAccountant": { pages: ["owner"], args: () => "skip" },
   "budgetTax.recurring": { pages: ["owner"], args: () => ({ tz: "America/Chicago" }) },
+  // WP Meetings (M2): the same; an event's own meeting is asked for by the calendar's pop-up, which needs an event open.
+  "meetings.list": { pages: ["owner"], args: () => ({}) },
+  "meetings.search": { pages: ["owner"], args: () => "skip" },
+  "meetings.get": { pages: ["owner"], args: () => "skip" },
+  "meetings.linked": { pages: ["owner"], args: () => "skip" },
+  "meetings.choices": { pages: ["owner"], args: () => "skip" },
+  "meetings.forEvent": { pages: ["owner"], args: () => "skip" },
+  "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
+  "posts.get": { pages: ["owner"], args: () => "skip" },
+  "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
+  "posts.sources": { pages: ["owner"], args: () => "skip" },
+  "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
   "social.accounts": { pages: ["owner"], args: () => ({}) }, // Settings › Integrations › Social posting (MK4)
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home

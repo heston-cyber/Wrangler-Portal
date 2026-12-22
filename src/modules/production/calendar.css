@@ -218,3 +218,7 @@
   .cdk-shade, .cdk.small > .cdk-panel, .cdk.small > .cdk-side { animation: none; }
   .cdw-bars, .cd-ev, .cdm-day, .cdw-col, .cd-item .in { transition: none; }
 }
+
+/* A Mac with a mouse keeps its scroll bars on screen: they took 12px of the hours, so the days no longer lined up with their names. */
+.cdk-panel, .cdk-side, .cdm-grid, .cdw-bars, .cdw-scroll { scrollbar-width: none; }
+.cdk-panel::-webkit-scrollbar, .cdk-side::-webkit-scrollbar, .cdm-grid::-webkit-scrollbar, .cdw-bars::-webkit-scrollbar, .cdw-scroll::-webkit-scrollbar { display: none; }

@@ -2176,33 +2176,6 @@ export default defineSchema({
     noteId: v.id("workNotes"), authorId: v.optional(v.id("users")), private: v.boolean(),
     body: v.string(), text: v.string(),
   }).index("by_note", ["noteId"]).index("by_business", ["businessId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
-  // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
-  // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
-  // and go (lib/meetingLink.ts). Private is as in workNotes: its author's alone.
-  meetings: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    authorId: v.optional(v.id("users")),         // missing: the author deleted their account (their private meetings went with it)
-    authorName: v.string(),
-    title: v.string(),
-    snippet: v.string(),
-    private: v.boolean(),
-    date: v.string(), endDate: v.string(), start: v.optional(v.string()), end: v.optional(v.string()), // as a calendar event's (Central)
-    people: v.array(v.object({ name: v.string(), email: v.optional(v.string()) })),
-    clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
-    event: v.optional(v.object({ calendarId: v.string(), googleId: v.string(), removedAt: v.optional(v.number()) })), // removedAt: it was really deleted
-    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byId: v.optional(v.id("users")), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) }))),
-    rev: v.number(),
-    editedBy: v.optional(v.string()), editedById: v.optional(v.id("users")),
-    createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_event", ["businessId", "event.calendarId", "event.googleId"])
-    .index("by_team", ["businessId", "private", "date"]).index("by_author", ["businessId", "private", "authorId", "date"])
-    .index("by_client", ["clientId", "private", "date"]).index("by_client_author", ["clientId", "private", "authorId", "date"])
-    .index("by_project", ["projectId", "private", "date"]).index("by_project_author", ["projectId", "private", "authorId", "date"]),
-  meetingBodies: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
-    body: v.string(), text: v.string(),
-  }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
   // Marketing (D242; Heston, Dec 22: "Go with your recommendations"): Ideas, Creative kit, Journal, Packets. Planner and
   // Calendar keep their own. No row names a person: who uploaded a file is in fileOwners, as everywhere.
   // An idea worth keeping: words, a link it came from, pictures. words: everything search reads, in one field.
@@ -2276,54 +2249,6 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
     state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
   }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
-  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
-  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
-  posts: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    title: v.string(),                           // the business's own name for it; never posted
-    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
-    clientId: v.optional(v.id("clients")),       // who it's for
-    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
-    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
-    // folder, so it still fits after the folder is renamed or moved.
-    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
-      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
-      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
-    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
-    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
-    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
-    at: v.optional(v.number()),                  // the same as a moment, when both are set
-    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
-    problem: v.optional(v.string()),             // the first thing that stops it, for the card
-    hasNotes: v.optional(v.boolean()),
-    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
-    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
-    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
-    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
-    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
-    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
-    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
-    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
-    // have gone up all the same, so look before trying again.
-    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
-    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
-    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
-    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
-    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
-    postedAt: v.optional(v.number()),
-    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
-    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
-    createdAt: v.number(), updatedAt: v.number(),
-  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
-  postBodies: defineTable({
-    businessId: v.optional(v.id("businesses")),
-    postId: v.id("posts"),
-    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
-    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
-    notes: v.optional(v.string()),               // for the team; never posted
-    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
-    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
-  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
   // Budget (D241; plan approved Dec 22). Money is whole cents: more than zero came in, less than zero went out. Invoice
   // and vendor payments are never copied here: they're read from their own records (lib/budgetRead.ts).
   moneyAccounts: defineTable({
@@ -2404,7 +2329,83 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     setAsidePct: v.optional(v.number()), car: v.optional(v.union(v.literal("miles"), v.literal("actual"))),
     notBills: v.optional(v.array(v.string())),   // payees the owner said aren't recurring bills
+    bankAgreed: v.optional(v.array(v.object({ at: v.number(), by: v.string(), email: v.string(), userId: v.id("users"), version: v.string() }))), // each yes to lib/bankAgree.ts, newest last
   }).index("by_business", ["businessId"]),
+  // WP Meetings (M2, Dec 22): the Meetings page in Manager (meetings.ts). Each keeps its own title, time and people; `event`
+  // ties it to a calendar event by the calendar's and Google's (or Apple's) ids, since the portal's copies of events come
+  // and go (lib/meetingLink.ts). Private is as in workNotes: its author's alone.
+  meetings: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    authorId: v.optional(v.id("users")),         // missing: the author deleted their account (their private meetings went with it)
+    authorName: v.string(),
+    title: v.string(),
+    snippet: v.string(),
+    private: v.boolean(),
+    date: v.string(), endDate: v.string(), start: v.optional(v.string()), end: v.optional(v.string()), // as a calendar event's (Central)
+    people: v.array(v.object({ name: v.string(), email: v.optional(v.string()) })),
+    clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    event: v.optional(v.object({ calendarId: v.string(), googleId: v.string(), removedAt: v.optional(v.number()) })), // removedAt: it was really deleted
+    files: v.optional(v.array(v.object({ id: v.string(), name: v.string(), storageId: v.id("_storage"), size: v.number(), type: v.string(), by: v.string(), byId: v.optional(v.id("users")), at: v.number(), inline: v.optional(v.boolean()), goneAt: v.optional(v.number()) }))),
+    rev: v.number(),
+    editedBy: v.optional(v.string()), editedById: v.optional(v.id("users")),
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_event", ["businessId", "event.calendarId", "event.googleId"])
+    .index("by_team", ["businessId", "private", "date"]).index("by_author", ["businessId", "private", "authorId", "date"])
+    .index("by_client", ["clientId", "private", "date"]).index("by_client_author", ["clientId", "private", "authorId", "date"])
+    .index("by_project", ["projectId", "private", "date"]).index("by_project_author", ["projectId", "private", "authorId", "date"]),
+  meetingBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    meetingId: v.id("meetings"), authorId: v.optional(v.id("users")), private: v.boolean(),
+    body: v.string(), text: v.string(),
+  }).index("by_business", ["businessId"]).index("by_meeting", ["meetingId"]).searchIndex("words", { searchField: "text", filterFields: ["businessId", "private", "authorId"] }),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    // auto: WP posted it itself (MK4); otherwise `by` is the person who said it's up.
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string(), auto: v.optional(v.boolean()) }))),
+    // MK4 (Dec 22): what happened when its time came, for each place it isn't on yet. sending: WP is posting it now (the
+    // post is locked). failed: the platform didn't take it. reminder: it's a person's to post, and why. unsure: it may
+    // have gone up all the same, so look before trying again.
+    sends: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), state: v.union(v.literal("sending"), v.literal("failed"), v.literal("reminder")), text: v.optional(v.string()), at: v.number(), unsure: v.optional(v.boolean()) }))),
+    sendAt: v.optional(v.number()),              // scheduled and not picked up yet: when to (cleared when publish.ts takes it)
+    // WP was cut off after it told these to publish: the post may be up there. It's never sent there by itself again
+    // until someone has looked and said it isn't (publish.ts), whatever its day and time become.
+    maybeUp: v.optional(v.array(v.union(v.literal("instagram"), v.literal("youtube")))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]).index("by_send", ["sendAt"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
   // Marketing (MK4, Dec 22; social.ts): a business's own Instagram and YouTube: the keys of its own developer app, and the
   // account signed in with them. The secret and the sign-ins are sealed (lib/secretBox.ts "social", bound to the row) and
   // no query gives them to a page.
@@ -2978,10 +2979,18 @@ export default defineSchema({
     pinSalt: v.optional(v.string()),
     pinHash: v.optional(v.string()),
     pinKey: v.optional(v.string()),      // second review L2: which server secret the hash was made with (a short tag)
-    passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number() })),
+    passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number(), proved: v.optional(v.boolean()) })), // proved: added right after proving who they were, so it counts as a second step (lib/secondStep.ts)
     challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // adding a passkey, waiting for its answer
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
+  // Dec 22: a second step this sign-in passed, or is in the middle of (secondStep.ts). One row per sign-in, gone a day later.
+  secondSteps: defineTable({
+    userId: v.id("users"), sessionId: v.id("authSessions"), // the app's own session, when a page was opened by one
+    method: v.optional(v.union(v.literal("passkey"), v.literal("app"), v.literal("recovery"), v.literal("email"))), at: v.optional(v.number()), // the last one passed
+    codeHash: v.optional(v.string()), codeUntil: v.optional(v.number()), sentAt: v.optional(v.number()), tries: v.number(),
+    challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // a passkey waiting for its answer
+    updatedAt: v.number(),
+  }).index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_updated", ["updatedAt"]),
   // A change of sign-in email waiting for its 6-digit code (sent to the new address; 10 minutes; 5 tries).
   emailChanges: defineTable({
     userId: v.id("users"),

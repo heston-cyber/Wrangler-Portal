@@ -187,12 +187,6 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "appDevices:unregisterDevice": { kind: "mutation", args: { token: { type: "string" } } },
   // N2 item 7: "Update needed" / "Update ready" (appConfig.ts), asked signed out.
   "appConfig:versions": { kind: "query", args: {} },
-  // MT3 (Dec 22, iPhone thread a0098fa): the app's own switcher, behind a flag until MT3 is live.
-  "switcher:mine": { kind: "query", args: {} },
-  "switcher:go": { kind: "mutation", args: { to: { type: "string" } } },
-  "switcher:accept": { kind: "mutation", args: { invite: { type: "string" } } },
-  "switcher:decline": { kind: "mutation", args: { invite: { type: "string" } } },
-  "switcher:leave": { kind: "mutation", args: { from: { type: "string" } } },
   // Dec 22 (channels thread): the iPhone's Messages with channels (channels.ts), on in the app once channels are live here.
   "channels:list": { kind: "query", args: {} },
   "channels:get": { kind: "query", args: { channelId: { type: "string" }, before: { type: "number", optional: true }, at: { type: "number", optional: true }, fresh: { type: "number", optional: true } } },
@@ -210,6 +204,12 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "channels:setAlerts": { kind: "mutation", args: { channelId: { type: "id:channels" }, alerts: { type: "oneOf:all,mentions,none,usual" } } },
   "channels:uploadUrl": { kind: "mutation", args: { channelId: { type: "id:channels" } } },
   "channels:post": { kind: "mutation", args: { channelId: { type: "id:channels" }, text: { type: "string" }, files: { type: "objects", optional: true }, link: { type: "object", optional: true }, mentions: { type: "ids:memberships", optional: true } } },
+  // MT3 (Dec 22, iPhone thread a0098fa): the app's own switcher, behind a flag until MT3 is live.
+  "switcher:mine": { kind: "query", args: {} },
+  "switcher:go": { kind: "mutation", args: { to: { type: "string" } } },
+  "switcher:accept": { kind: "mutation", args: { invite: { type: "string" } } },
+  "switcher:decline": { kind: "mutation", args: { invite: { type: "string" } } },
+  "switcher:leave": { kind: "mutation", args: { from: { type: "string" } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };

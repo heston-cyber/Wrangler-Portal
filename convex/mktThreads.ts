@@ -20,7 +20,7 @@ import { requireOwner } from "./lib/access";
 import { audit } from "./lib/audit";
 import { blastMail, type Letter } from "./lib/blastMail";
 import { isDemoDeployment } from "./lib/demo";
-import { FROM, heldBack } from "./lib/email";
+import { FROM, previewHolds } from "./lib/email";
 import { randomToken } from "./lib/hash";
 import { fromAddress, mailBrandOf, type MailBrand } from "./lib/mail";
 import { EMPTY_BODY, cleanBody, cleanTags, snippetOf } from "./lib/noteBody";
@@ -343,7 +343,7 @@ export const step = internalAction({
     if (!demo && !s) { await say({ note: NOT_SET, answered: true }); return null; }
     type R = { sendId: Id<"mktBlastSends">; ok: boolean; resendId?: string; error?: string; waits?: boolean };
     // The demo emails nobody, and the preview only the addresses it's allowed to.
-    const held: R[] = d.to.filter((p) => demo || heldBack(p.email)).map((p) => ({ sendId: p.sendId, ok: true, resendId: "held" })), to = d.to.filter((p) => !demo && !heldBack(p.email));
+    const held: R[] = d.to.filter((p) => demo || previewHolds(p.email)).map((p) => ({ sendId: p.sendId, ok: true, resendId: "held" })), to = d.to.filter((p) => !demo && !previewHolds(p.email));
     const write = (results: R[], part = false) => ctx.runMutation(internal.mktThreads.record, { blastId, n: d.n, results, ...(part ? { part } : {}) });
     if (!to.length) { await write(held); return null; }
     const mail = (p: (typeof to)[number]): Mail => {
@@ -413,7 +413,7 @@ export const test = action({
   args: { blastId: v.string() },
   handler: async (ctx, a): Promise<{ to: string }> => {
     const d: { to: string; name: string; letter: Letter; pictures: Record<string, string>; brand: MailBrand } = await ctx.runMutation(internal.mktThreads.testData, { blastId: a.blastId as string });
-    if (isDemoDeployment() || heldBack(d.to)) return { to: d.to };
+    if (isDemoDeployment() || previewHolds(d.to)) return { to: d.to };
     const s = sender();
     if (!s) throw new ConvexError(NOT_SET);
     const m = blastMail(d.brand, d.letter, { name: d.name, stop: `${process.env.CONVEX_SITE_URL ?? ""}/blast/stop` }, d.pictures);

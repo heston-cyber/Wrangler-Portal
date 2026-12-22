@@ -1,9 +1,11 @@
 // Budget B4 (TB.7): a bank connected through Plaid. Plaid is played by a stand-in here that keeps the promises its docs make
 // (transactions/sync's cursor, pending ones that post under a new name, update mode, item/remove). Its own test banks are
 // the next check, on the preview.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import { world } from "./payHarness";
+import { BANK_AGREE } from "../convex/lib/bankAgree";
 import { PERMS } from "../convex/lib/perms";
 import { accountOf, rowOf } from "../convex/lib/plaid";
 
@@ -60,8 +62,15 @@ const file = async (w: W, name: string, kind: string, rows: Array<{ day: string;
 const settle = (w: W) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
 const list = async (w: W) => (await w.heston.query(api.budget.transactions, YEAR)).rows.map((x: any) => [x.day, x.cents, x.payee]);
 const banks = (w: W, who = w.heston) => who.query(api.budgetBank.banks, {});
+/** Everyone signed in has just passed a second step (secondStep.test.ts tries that itself). */
+const stepped = (w: W) => w.t.run(async (ctx) => {
+  for (const r of await ctx.db.query("secondSteps").collect()) await ctx.db.delete(r._id);
+  for (const s of await ctx.db.query("authSessions").collect()) await ctx.db.insert("secondSteps", { sessionId: s._id, userId: s.userId, method: "passkey", at: Date.now(), tries: 0, updatedAt: Date.now() });
+});
+const agree = BANK_AGREE.version;
 async function start(w: W, bankId?: string) {
-  const { url } = await w.heston.action(api.budgetBank.connect, { tz: TZ, ...(bankId ? { bankId } : {}) });
+  await stepped(w);
+  const { url } = await w.heston.action(api.budgetBank.connect, { tz: TZ, ...(bankId ? { bankId } : { agree }) });
   expect(url).toBe("https://secure.plaid.com/hl/abc");
 }
 async function connect(w: W) {
@@ -170,6 +179,7 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     p.live.clear();
     await check(w, id);
     expect((await banks(w)).banks[0].status).toBe("gone");
+    await stepped(w);
     await expect(w.heston.action(api.budgetBank.connect, { tz: TZ, bankId: id })).rejects.toThrow(/Disconnect the bank/);
     await w.heston.action(api.budgetBank.disconnect, { id, lines: "keep" });
     expect((await banks(w)).banks).toEqual([]);
@@ -231,6 +241,41 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect(JSON.stringify(await banks(w))).not.toMatch(/sealed|cursor|item-1|v1\./);
   });
 
+  test("before Plaid opens: a second step a moment ago on this very sign-in, and a yes to the wording, kept with the date (TB.8)", async () => {
+    const p = stand(), w = await world(), go = (a: object) => w.heston.action(api.budgetBank.connect, { tz: TZ, ...a });
+    const steps = (patch: object) => w.t.run(async (ctx) => { for (const r of await ctx.db.query("secondSteps").collect()) await ctx.db.patch(r._id, patch); });
+    await expect(go({ agree })).rejects.toThrow(/Confirm it's you/);
+    await stepped(w);
+    await steps({ method: "email" }); // an emailed code isn't one: the same inbox resets the password
+    await expect(go({ agree })).rejects.toThrow(/Confirm it's you/);
+    await steps({ method: "passkey", at: Date.now() - 10 * 60_000 }); // ten minutes ago
+    await expect(go({ agree })).rejects.toThrow(/Confirm it's you/);
+    await stepped(w);
+    await w.t.run(async (ctx) => { // only their other device passed
+      const mine = (await ctx.db.query("secondSteps").collect()), heston = (await ctx.db.query("users").collect()).find((u) => u.role === "owner" || u.name === "Heston")!;
+      for (const r of mine.filter((x) => x.userId === heston._id)) await ctx.db.patch(r._id, { sessionId: await ctx.db.insert("authSessions", { userId: heston._id, expirationTime: Date.now() + 3_600_000 }) });
+    });
+    await expect(go({ agree })).rejects.toThrow(/Confirm it's you/);
+    await stepped(w);
+    await expect(go({})).rejects.toThrow(/Tick that you agree/);
+    await expect(go({ agree: "2020-01-01" })).rejects.toThrow(/wording has changed/);
+    expect([p.calls.length, (await w.t.run((ctx) => ctx.db.query("moneyBanks").collect())).length]).toEqual([0, 0]); // Plaid was never asked, and nothing was started
+    expect(await banks(w)).toMatchObject({ agreed: false });
+    const { id } = await connect(w);
+    const kept = async () => (await w.t.run((ctx) => ctx.db.query("moneySettings").collect())).flatMap((s) => (s.bankAgreed ?? []).map((x) => [x.version, x.by, new Date(x.at).toISOString().slice(0, 10)]));
+    expect([await kept(), (await banks(w)).agreed]).toEqual([[[agree, "Heston", "2026-07-01"]], true]);
+    expect(createHash("sha256").update(BANK_AGREE.text).digest("hex").slice(0, 16)).toBe("44ea231216577ed1"); // new words need a new version, or the record says they agreed to something else
+    await start(w, id); // the same wording again: not asked twice to sign in to a bank they connected
+    expect(await kept()).toHaveLength(1);
+    await w.t.run(async (ctx) => { for (const s of await ctx.db.query("moneySettings").collect()) await ctx.db.patch(s._id, { bankAgreed: s.bankAgreed!.map((x) => ({ ...x, version: "older" })) }); });
+    await expect(go({ bankId: id })).rejects.toThrow(/Tick that you agree/); // the wording changed since: asked again
+    await w.t.run(async (ctx) => { const u = await ctx.db.insert("users", { email: "second@x.example", name: "Jo", role: "owner" }); for (const s of await ctx.db.query("moneySettings").collect()) await ctx.db.patch(s._id, { bankAgreed: [...s.bankAgreed!, { ...s.bankAgreed![0], userId: u, version: agree }] }); });
+    await expect(go({ bankId: id })).rejects.toThrow(/Tick that you agree/); // another owner's yes isn't theirs
+    await go({ bankId: id, agree });
+    await w.heston.action(api.budgetBank.disconnect, { id, lines: "delete" });
+    expect((await kept()).map((x) => x[0])).toEqual(["older", agree, agree]); // still on record once the bank is gone
+  });
+
   test("who: only this business's owner connects or disconnects; someone with Budget sees it and can check; nobody else gets anything", async () => {
     const p = stand(), w = await world();
     const { id } = await connect(w), before = p.calls.length;
@@ -240,10 +285,11 @@ describe("Budget B4: a connected bank (TB.7)", () => {
       return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
     }) });
     const given = await person("book@x.example", true), without = await person("all@x.example", false);
+    await stepped(w); // so it's who they are that stops them
     expect(await banks(w, given as never)).toMatchObject({ owner: false, left: 0, banks: [{ name: "First Platypus Bank" }] });
     for (const who of [w.t, w.maya, without, given, w.boss] as any[]) {
-      if (who !== w.boss) await expect(who.action(api.budgetBank.connect, { tz: TZ })).rejects.toThrow(/Not allowed|sign in|Only the owner/i);
-      await expect(who.action(api.budgetBank.connect, { tz: TZ, bankId: id })).rejects.toThrow(/Not allowed|sign in|Only the owner|isn't connected/i);
+      if (who !== w.boss) await expect(who.action(api.budgetBank.connect, { tz: TZ, agree })).rejects.toThrow(/Not allowed|sign in|Only the owner/i);
+      await expect(who.action(api.budgetBank.connect, { tz: TZ, bankId: id, agree })).rejects.toThrow(/Not allowed|sign in|Only the owner|isn't connected/i);
       await expect(who.action(api.budgetBank.disconnect, { id, lines: "delete" })).rejects.toThrow(/Not allowed|sign in|Only the owner|isn't connected/i);
       if (who === w.boss) expect(await who.action(api.budgetBank.finish, { bankId: id })).toBe("nothing"); else await expect(who.action(api.budgetBank.finish, { bankId: id })).rejects.toThrow(/Not allowed|sign in|Only the owner/i);
       if (who !== given) await expect(who.mutation(api.budgetBank.check, { id })).rejects.toThrow(/Not allowed|sign in|isn't connected/i);
@@ -276,7 +322,8 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect(await banks(w)).toMatchObject({ ready: false }); // real banks need their own lock
     process.env.BANK_SECRET_KEY = LOCK;
     expect(await banks(w)).toMatchObject({ test: false, left: 0 });
-    await expect(w.heston.action(api.budgetBank.connect, { tz: TZ })).rejects.toThrow(/every bank login/);
+    await stepped(w);
+    await expect(w.heston.action(api.budgetBank.connect, { tz: TZ, agree })).rejects.toThrow(/every bank login/);
     const biz = await w.t.run(async (ctx) => (await ctx.db.query("moneyBanks").collect()).length || (await ctx.db.query("businesses").collect())[0]._id);
     await w.t.mutation((await import("../convex/_generated/api")).internal.budgetBank.allow, { limit: 1, asBusiness: biz as never });
     const { id } = await connect(w);

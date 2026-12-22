@@ -23,12 +23,6 @@ export function htmlFromText(text: string): string {
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#1a1a1a;font:15px/1.55 -apple-system,Helvetica,Arial,sans-serif"><div style="max-width:560px;margin:0 auto">${paras.map((p) => `<p style="margin:0 0 14px">${p}</p>`).join("")}</div></body></html>`;
 }
 
-/** The preview's guard: this deployment emails only the addresses in EMAIL_ONLY_TO, and this isn't one of them. */
-export function heldBack(to: string): boolean {
-  const only = (process.env.EMAIL_ONLY_TO ?? "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return only.length > 0 && !only.includes(to.trim().toLowerCase());
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Runner = { runMutation: (ref: any, args: any) => Promise<any>; runQuery?: (ref: any, args: any) => Promise<any>; asBusiness?: string };
 /** On the preview (EMAIL_ONLY_TO set), whether this person is one it may not reach. */

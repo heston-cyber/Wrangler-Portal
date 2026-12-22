@@ -272,8 +272,8 @@ export const store = {
   query(name: string, args: any): any {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
-    if (name.startsWith("meetings:")) return meetingsQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
+    if (name.startsWith("meetings:")) return meetingsQuery(name, args);
     if (name.startsWith("social:")) return socialQuery(name);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {

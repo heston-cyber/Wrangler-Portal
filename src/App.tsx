@@ -44,9 +44,9 @@ import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
 import { clearUnread, useDesktopBridge } from "./lib/desktop";
-import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 import { keepsPage, useDeviceSetup } from "./lib/deviceSetup";
 import DeviceSetup from "./shell/DeviceSetup";
+import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));

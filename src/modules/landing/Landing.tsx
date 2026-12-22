@@ -1,5 +1,5 @@
 // Dec 5 (Phase 9, D240–D243): the four landing pages of the new menu (Pre pro, Sales, Finances, Marketing: a card for each
-// page inside it) and the "Coming soon" pages, when there are any. The wording is Claude's (Heston: "Just
+// page inside it) and the "Coming soon" page for anything in Marketing that isn't built. The wording is Claude's (Heston: "Just
 // make something"). A team member sees only the cards for pages their role opens.
 import { Icon, type IconName } from "../../ui/Icon";
 import { PageHeader, EmptyState } from "../../ui/wp";

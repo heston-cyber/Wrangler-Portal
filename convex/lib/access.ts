@@ -24,7 +24,7 @@ export type Viewer = { kind: "owner" | "client" | "vendor"; userId: Id<"users">;
   | { kind: "team"; userId: Id<"users">; name: string; email: string; businessId: Id<"businesses">; team: TeamInfo }
   | { kind: "nobody" };
 
-const fallbackName = (email: string) => { const local = email.split("@")[0] ?? ""; return local ? local[0].toUpperCase() + local.slice(1) : "Someone"; };
+export const fallbackName = (email: string) => { const local = email.split("@")[0] ?? ""; return local ? local[0].toUpperCase() + local.slice(1) : "Someone"; };
 
 export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   const userId = await getAuthUserId(ctx);
