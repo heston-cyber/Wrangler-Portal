@@ -9,6 +9,7 @@ import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { linkProps } from "../../lib/router";
 import { errText } from "../../lib/errText";
 import { DateInput } from "../../ui/pickers";
+import { mileRate } from "../../../convex/lib/money";
 import { accountantZip } from "../../lib/budgetCsv";
 import { Cancel, Frame, ProjectSelect, RangeBoundary, Stat, TZ, day, download, exact, plural, today, usd, type Show } from "./common";
 
@@ -107,15 +108,15 @@ function Year({ year, show }: { year: number; show: Show }) {
           : <p className="wp-small secondary bgt-pad">Write down the miles you drive for work: the day, how far and what for. That's what the IRS asks to see.</p>}
         <p className="wp-small secondary bgt-pad">You write off your miles or what the car cost, never both. The first year you use a car decides what you can pick later, so check with your accountant before you switch.</p>
       </Card>
-      {trip && setup && <TripDialog trip={trip === "new" ? null : trip} canProjects={setup.canProjects} rate={t.todayRate?.rate ?? null} onClose={() => setTrip(null)} show={show} />}
+      {trip && setup && <TripDialog trip={trip === "new" ? null : trip} canProjects={setup.canProjects} onClose={() => setTrip(null)} show={show} />}
       {confirmNode}
     </>
   );
 }
 
-function TripDialog({ trip, canProjects, rate, onClose, show }: { trip: Trip | null; canProjects: boolean; rate: number | null; onClose: () => void; show: Show }) {
+function TripDialog({ trip, canProjects, onClose, show }: { trip: Trip | null; canProjects: boolean; onClose: () => void; show: Show }) {
   const save = useMutation(api.budgetTax.saveTrip), [f, setF] = useState({ day: trip?.day ?? today(), miles: trip ? String(trip.miles10 / 10) : "", round: false, purpose: trip?.purpose ?? "", from: trip?.from ?? "", to: trip?.to ?? "", projectId: (trip?.project?._id ?? null) as string | null });
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), miles = Number(f.miles.replace(/,/g, "")), total = miles * (f.round ? 2 : 1);
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), miles = Number(f.miles.replace(/,/g, "")), total = miles * (f.round ? 2 : 1), rate = mileRate(f.day);
   return (
     <Modal onClose={onClose} label={trip ? "A drive" : "Add a drive"} width={560}>
       <form className="crm-dialog" onSubmit={async (e) => {
@@ -131,7 +132,7 @@ function TripDialog({ trip, canProjects, rate, onClose, show }: { trip: Trip | n
         <TextField label="What it was for" value={f.purpose} maxLength={160} placeholder="Shoot day at the client's" onChange={(e) => setF({ ...f, purpose: e.target.value })} />
         <ProjectSelect can={canProjects} value={f.projectId} name={trip?.project?.name} onChange={(id) => setF({ ...f, projectId: id })} />
         <Checkbox checked={f.round} onChange={(round) => setF({ ...f, round })} label="There and back" hint="Doubles the miles." />
-        {total > 0 && <p className="wp-small secondary" role="status">{total.toLocaleString("en-US", { maximumFractionDigits: 1 })} miles{rate && f.day.slice(0, 4) === today().slice(0, 4) ? `, about ${usd(Math.round(total * rate / 10))}` : ""}.</p>}
+        {total > 0 && <p className="wp-small secondary" role="status">{total.toLocaleString("en-US", { maximumFractionDigits: 1 })} miles{rate ? `, about ${exact(Math.round(total * rate.rate / 10))} at ${rate.rate / 10}¢ a mile` : ""}.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dfoot"><Cancel onClick={onClose} /><Button variant="primary" type="submit" loading={busy} disabled={!(miles > 0) || !f.purpose.trim() || !f.day}>{trip ? "Save" : "Add it"}</Button></div>
       </form>

@@ -36,7 +36,7 @@ export const taxes = query({
       twice: { count: twice.length, cents: twice.reduce((n, r) => n + Math.abs(r.line.cents), 0) },
       // The IRS asks for a receipt from $75 up (and for lodging at any price).
       noReceipt: { count: bare.length, over75: bare.filter((r) => r.line.cents <= -7500).length },
-      todayRate: mileRate(dayIn(Date.now(), a.tz)), empty: !rows.length && !trips.length,
+      empty: !rows.length && !trips.length,
     };
   },
 });
