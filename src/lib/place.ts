@@ -11,7 +11,7 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "demo.askInvite", "demo.pretendPaid", "demo.startOver", "demoAdmin.create", "demoAdmin.end", "demoAdmin.extend", "demoAdmin.list", // the demo copy; the platform's admin
   "guests.sendCode", // a call-sheet guest's link
   "macDownload.emailMe", "macDownload.invite", "macDownload.newest", "macDownload.remove", "macDownload.resend", "macDownload.setMode", "macDownload.start", // the platform's list for WP for Mac, and the person's own email
-  "security.changePassword", "security.confirmEmailChange", "security.startEmailChange", // their login
+  "security.changePassword", "security.confirmEmailChange", "security.signInLocked", "security.startEmailChange", // their login
   "switcher.accept", "switcher.decline", "switcher.go", "switcher.leave",
 ]);
 

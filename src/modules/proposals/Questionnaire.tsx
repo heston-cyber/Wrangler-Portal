@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { estimate, primaryKind, type Rates } from "../../../convex/lib/estimate";
 import {
-  ADDABLE, KICKOFF_ADDABLE, LOCKED_BINDS, TYPE_LABEL, answerText, bound, linesTotal, type Answers, type ClientAnswer, type FileAnswer, type PLine, type QType, type Question, type Questionnaire, type Step,
+  ADDABLE, KICKOFF_ADDABLE, LOCKED_BINDS, TYPE_LABEL, answerText, bound, linesTotal, namesSomeone, type Answers, type ClientAnswer, type FileAnswer, type PLine, type QType, type Question, type Questionnaire, type Step,
 } from "../../../convex/lib/questionnaire";
 import { Button, ButtonLink, Card, Checkbox, EmptyState, Segmented, SkeletonRows, StatusChip, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
@@ -20,6 +20,7 @@ import { errText, uploadToStorage } from "../docs/pages/common";
 import { MoneyInput, money, newId } from "../payments/common";
 import type { ProposalInfo } from "../docs/builder/Builder";
 import { DateInput } from "../../ui/pickers";
+import { usePerms } from "../../lib/teamAccess";
 
 const q2 = (n: number) => String(Math.round(n * 100) / 100);
 const timeWord = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -73,9 +74,11 @@ function mergeLines(cur: PLine[], sugg: PLine[]): PLine[] {
 
 export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: string; preview?: boolean }) {
   const p = useQuery(api.proposals.get, proposalId ? { proposalId } : "skip");
-  const qq = useQuery(api.proposals.questionnaire, {});
-  const ratesQ = useQuery(api.crm.rates, {});
-  const options = useQuery(api.quotes.options, {});
+  const qq = useQuery(api.proposals.questionnaire, { picker: true });
+  // Dec 22: the rates only for a teammate who may see them, and the client list (`who`) the same; the page works without.
+  const { perms, loading } = usePerms();
+  const canRates = perms.clients && perms.value;
+  const ratesQ = useQuery(api.crm.rates, canRates ? {} : "skip");
   const files = useQuery(api.proposals.fileUrls, p ? { proposalId: p._id } : "skip");
   const save = useMutation(api.proposals.saveAnswers);
   const finish = useMutation(api.proposals.finish);
@@ -96,7 +99,8 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   const sugg = useMemo(() => (qn && a ? suggestions(r, qn, a) : []), [r, qn, a]);
   const suggKey = JSON.stringify(sugg);
   useEffect(() => {
-    if (!a || !qn) return;
+    // No rates (or they've just been switched off), or priced by hand by someone without them: the lines stay as they are.
+    if (!a || !qn || !r || a.__hand) return;
     // Shoot days cleared to type a new number: keep the lines (and any typed-over price) until there's a number again.
     if (bound(qn, a, "pricing.days") === "") return;
     const next = mergeLines(a.__lines ?? [], sugg);
@@ -116,17 +120,22 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   }, [a, dirty, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (proposalId && p === null) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="quote" title="This proposal isn't here." actions={<ButtonLink to="/proposals">All proposals</ButtonLink>} /></div></>;
-  if (!qn || !a || !ratesQ || !options) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={6} /></Card></div></>;
+  if (!qn || !a || loading || (canRates && !ratesQ)) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><Card label="Loading"><SkeletonRows n={6} /></Card></div></>;
   if (p && !["draft", "waiting", "ready"].includes(p.status)) return <><TopBar><a {...linkProps("/sales")}>Sales</a><Sep /><a {...linkProps("/proposals")}>Proposals</a></TopBar><div className="wp-page"><EmptyState icon="lock" title="This proposal has been sent." body="Its answers can't change now." actions={<ButtonLink to={`/proposals/${p._id}`}>Open it</ButtonLink>} /></div></>;
 
-  const steps = qn.steps;
+  const steps = qn.steps, who = (qq?.who ?? null) as Who[] | null;
   const reviewAt = steps.length;
   const cur: Step | null = step < reviewAt ? steps[step] : null;
   const set = (id: string, v: unknown) => { setA({ ...a, [id]: v }); setDirty(true); setErr(null); };
   const setLines = (lines: PLine[]) => { setA({ ...a, __lines: lines }); setDirty(true); };
   const go = (n: number) => { setStep(n); setDirty(true); setErr(null); top.current?.scrollIntoView({ block: "start" }); };
-  const missing = (s: Step) => s.questions.filter((x) => x.required && isEmpty(a[x.id]));
+  const useSuggested = () => { setA({ ...a, __hand: false, __lines: mergeLines([], sugg) }); setDirty(true); };
+  // Without Clients and leads an unanswered client goes on as "No client yet"; without the rates there are no levels to pick.
+  const noClient = (x: Question) => x.bind === "client" && !who && !namesSomeone(a[x.id] as ClientAnswer | undefined) && (a[x.id] as ClientAnswer | undefined)?.mode !== "none";
+  const missing = (s: Step) => s.questions.filter((x) => (x.required && isEmpty(a[x.id]) && !(x.bind === "pricing.level" && !r)) || noClient(x));
   const next = () => {
+    const open = cur?.questions.find(noClient);
+    if (open) { setA({ ...a, [open.id]: { mode: "none", company: "", name: "", email: "" } }); go(step + 1); return; }
     if (cur) { const m = missing(cur); if (m.length) { setErr(`Answer ${m.map((x) => `"${x.label}"`).join(", ")} first.`); return; } }
     go(step + 1);
   };
@@ -144,6 +153,8 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
   const dep = (bound(qn, a, "pricing.deposit") as { kind: "percent" | "amount"; value: number } | undefined) ?? { kind: "percent" as const, value: 50 };
   const tot = linesTotal(a.__lines, dep);
   const textOf = (b: string) => { const x = steps.flatMap((s) => s.questions).find((y) => y.bind === b); return x ? answerText(x, a[x.id]) : ""; };
+  const sub = !cur ? "" : cur.fixed === "pricing" && !r ? "Type each line and its price." : cur.fixed === "client" && !who ? "Companies and leads are picked by someone who can see them."
+    : cur.id === "brand" && client?.company ? cur.sub.replace("the company's", `${client.company}'s`) : cur.sub;
   const sofar: Array<[string, string]> = ([
     ["Client", client ? [client.company, client.name].filter(Boolean).join(" · ") : ""], ["Saves as", client?.mode === "new" ? (client.saveAs === "company" ? "New company" : "New lead") : ""],
     ["Project", textOf("project.title")], ["Type", textOf("project.type")], ["Deliverables", textOf("project.deliverables")], ["Total", tot.total ? money(tot.total) : ""],
@@ -158,7 +169,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
         <header className="wp-pagehead"><div className="txt">
           <span className="wp-eyebrow">Questionnaire · Step {Math.min(step + 1, reviewAt + 1)} of {reviewAt + 1}</span>
           <h1 className="wp-h2">{cur ? cur.heading : "Check your answers."}</h1>
-          <p className="wp-body">{cur ? (cur.id === "brand" && client?.company ? cur.sub.replace("the company's", `${client.company}'s`) : cur.sub) : "Change anything with Edit. Then choose how the proposal gets written."}</p>
+          <p className="wp-body">{cur ? sub : "Change anything with Edit. Then choose how the proposal gets written."}</p>
         </div></header>
         <nav className="qz-steps" aria-label="Steps">
           {[...steps.map((s) => s.title), "Review"].map((t, i) => (
@@ -175,9 +186,9 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
               <section className="qz-card glass" aria-label={cur.title}>
                 <span className="wp-eyebrow">{cur.title}</span>
                 <div className="qz-grid">
-                  {cur.questions.map((x) => <Field key={x.id} q={x} v={a[x.id]} set={(v) => set(x.id, v)} r={r} who={options.who as Who[]} proposalId={p?._id ?? null} files={files ?? {}} show={show} preview={!!preview} />)}
+                  {cur.questions.map((x) => <Field key={x.id} q={x} v={a[x.id]} set={(v) => set(x.id, v)} r={r} who={who} proposalId={p?._id ?? null} files={files ?? {}} show={show} preview={!!preview} />)}
                 </div>
-                {cur.fixed === "pricing" && <PricingLines lines={a.__lines ?? []} setLines={setLines} dep={dep} r={r} />}
+                {cur.fixed === "pricing" && <PricingLines lines={a.__lines ?? []} setLines={setLines} dep={dep} r={r} useSuggested={a.__hand && sugg.length ? useSuggested : null} />}
               </section>
               {err && <p className="error" role="alert">{err}</p>}
               <div className="qz-foot">
@@ -205,7 +216,7 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
                     <div className="qz-rhead"><span className="wp-eyebrow">{s.title}</span><button type="button" className="btn ghost sm" onClick={() => go(i)}>Edit</button></div>
                     {rows.length || s.fixed === "pricing" ? <dl className="crm-dl">
                       {rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
-                      {s.fixed === "pricing" && <><dt>Total</dt><dd>{money(tot.total)}{(a.__lines ?? []).some((l) => l.auto && l.unitCents !== l.suggestedCents) ? " (changed)" : ""} · deposit {money(tot.deposit)}</dd></>}
+                      {s.fixed === "pricing" && <><dt>Total</dt><dd>{money(tot.total)}{(a.__lines ?? []).some((l) => l.auto && l.suggestedCents !== undefined && l.unitCents !== l.suggestedCents) ? " (changed)" : ""} · deposit {money(tot.deposit)}</dd></>}
                     </dl> : <p className="wp-small secondary">Nothing answered.</p>}
                     {missing(s).length > 0 && <p className="error">Still to answer: {missing(s).map((x) => x.label).join(", ")}.</p>}
                   </section>
@@ -240,10 +251,12 @@ export function QuestionnaireRunner({ proposalId, preview }: { proposalId?: stri
 
 /** One question, by its answer type. */
 export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
-  q: Question; v: unknown; set: (v: unknown) => void; r: Rates | undefined; who: Who[]; proposalId: Id<"proposals"> | null; files: Record<string, string | null>; show: (m: string) => void; preview: boolean;
+  q: Question; v: unknown; set: (v: unknown) => void; r: Rates | undefined; who: Who[] | null; proposalId: Id<"proposals"> | null; files: Record<string, string | null>; show: (m: string) => void; preview: boolean;
 }) {
   const label = <span className="wp-field-label">{q.label}{q.required && <span className="req" aria-label="required"> *</span>}</span>;
-  const help = q.help ? <span className="wp-small secondary">{q.help}</span> : null;
+  // Someone who can't see the rates isn't told about prices that come from them.
+  const tip = r ? q.help : q.type === "addons" ? "Add a line with its price for each one, under Pricing." : q.bind === "pricing.level" ? undefined : q.help;
+  const help = tip ? <span className="wp-small secondary">{tip}</span> : null;
   const wrap = (body: React.ReactNode, wide = !q.half) => <div className={`wp-field qz-q${wide ? " wide" : ""}`}>{label}{body}{help}</div>;
   switch (q.type) {
     case "client": return <div className="qz-q wide"><ClientField v={v as ClientAnswer | undefined} set={set} who={who} /></div>;
@@ -257,7 +270,7 @@ export function Field({ q, v, set, r, who, proposalId, files, show, preview }: {
       if (q.bind === "pricing.level") {
         const link0 = r?.links[0];
         return wrap(<select className="input" value={(v as string) ?? link0?.defaultLevel ?? ""} onChange={(e) => set(e.target.value)} disabled={!link0}>
-          {link0 ? link0.levels.map((l) => <option key={l.id} value={l.id}>{l.name.split(",")[0]} · {q2(l.mult)}×</option>) : <option value="">Set levels in Settings › Pricing</option>}
+          {link0 ? link0.levels.map((l) => <option key={l.id} value={l.id}>{l.name.split(",")[0]} · {q2(l.mult)}×</option>) : <option value={(v as string) ?? ""}>{r ? "Set levels in Settings › Pricing" : "Set by someone who can see your rates"}</option>}
         </select>, false);
       }
       const opts = q.options ?? [];
@@ -331,7 +344,18 @@ function AddWord({ onAdd, label }: { onAdd: (w: string) => void; label: string }
   return <span className="qz-addword"><input className="input sm" autoFocus value={w} placeholder="Type it" onChange={(e) => setW(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") setOpen(false); }} onBlur={add} /></span>;
 }
 
-function ClientField({ v, set, who }: { v: ClientAnswer | undefined; set: (v: ClientAnswer) => void; who: Who[] }) {
+/** `who`: null for someone without Clients and leads. They keep the client that's there, or go on with none. */
+function ClientField({ v, set, who }: { v: ClientAnswer | undefined; set: (v: ClientAnswer) => void; who: Who[] | null }) {
+  if (!who) {
+    const name = v && namesSomeone(v) ? [v.company, v.name || v.email].filter(Boolean).join(" · ") : "";
+    return (
+      <div className="qz-client">
+        <span className="wp-field-label">Client</span>
+        <p className="wp-body">{name || "No client yet"}</p>
+        <p className="wp-small secondary">{name ? v!.mode === "new" ? "This is a new client or lead, so someone with Clients and leads has to finish the proposal." : "Only someone with Clients and leads can change this." : "Someone with Clients and leads can add one later. Sending needs a recipient, added in the Send dialog."}</p>
+      </div>
+    );
+  }
   const c: ClientAnswer = v ?? { mode: "existing", company: "", name: "", email: "" };
   const upd = (p: Partial<ClientAnswer>) => set({ ...c, ...p });
   const key = c.key ?? who.find((w) => (c.clientId && w.clientId === c.clientId && w.email === c.email) || (c.dealId && w.dealId === c.dealId))?.key ?? "";
@@ -391,30 +415,32 @@ function FileField({ list, set, proposalId, urls, show, preview }: { list: FileA
   );
 }
 
-function PricingLines({ lines, setLines, dep, r }: { lines: PLine[]; setLines: (l: PLine[]) => void; dep: { kind: "percent" | "amount"; value: number }; r: Rates | undefined }) {
+function PricingLines({ lines, setLines, dep, r, useSuggested }: { lines: PLine[]; setLines: (l: PLine[]) => void; dep: { kind: "percent" | "amount"; value: number }; r: Rates | undefined; useSuggested: (() => void) | null }) {
   const t = linesTotal(lines, dep);
   const sugg = lines.reduce((s, l) => s + Math.round(l.qty * (l.suggestedCents ?? l.unitCents)), 0);
   const disc = lines.filter((l) => l.auto?.startsWith("discount:")).length;
   const setLine = (i: number, p: Partial<PLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   return (
     <div className="qz-lines">
-      {lines.length === 0 && <p className="wp-small secondary">Answer Shoot days to see suggested prices from Settings › Pricing.</p>}
+      {r ? lines.length === 0 && <p className="wp-small secondary">Answer Shoot days to see suggested prices from Settings › Pricing.</p>
+        : <p className="wp-small secondary">Prices aren't suggested here, because you can't see the business's rates. Add a line for each thing you're charging for.</p>}
+      {r && useSuggested && <p className="wp-small secondary">A teammate priced these by hand, so suggested prices weren't added. <button type="button" className="lnk" onClick={useSuggested}>Replace them with suggested prices</button></p>}
       {lines.map((l, i) => {
         const changed = l.suggestedCents !== undefined && l.unitCents !== l.suggestedCents;
         return (
           <div key={l.id} className="qz-line">
             <div className="txt">
-              {l.auto ? <b>{l.description}</b> : <input className="input sm" aria-label="Line description" placeholder="Describe the line" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />}
+              {l.auto && r ? <b>{l.description}</b> : <input className="input sm" aria-label="Line description" placeholder="Describe the line" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />}
               {l.note && <span className="wp-small secondary">{changed ? `Suggested ${money(l.suggestedCents!)} · ` : "Suggested · "}{l.note}</span>}
               {changed && <span className="qz-changed"><StatusChip tone="warning">Changed</StatusChip><button type="button" className="lnk" onClick={() => setLine(i, { unitCents: l.suggestedCents! })}>Use suggested ({money(l.suggestedCents!)})</button></span>}
             </div>
             <MoneyInput label={`Price of ${l.description || "the line"}`} value={l.unitCents} onChange={(c) => setLine(i, { unitCents: l.auto?.startsWith("discount:") ? -Math.abs(c) : c })} />
-            {!l.auto && <button type="button" className="icon-btn sm" aria-label="Remove line" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>}
+            {(!l.auto || !r) && <button type="button" className="icon-btn sm" aria-label="Remove line" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>}
           </div>
         );
       })}
       <button type="button" className="btn ghost sm qz-add" onClick={() => setLines([...lines, { id: newId(), description: "", qty: 1, unitCents: 0 }])}><Icon name="plus" size={14} />Add a line</button>
-      <div className="qz-total"><span><b>Total</b><span className="wp-small secondary">Suggested {money(sugg)}{disc ? " less the discount" : ""} · deposit {dep.kind === "percent" ? `${dep.value}%` : money(dep.value)}</span></span><b className="amt">{money(t.total)}</b></div>
+      <div className="qz-total"><span><b>Total</b><span className="wp-small secondary">{r ? `Suggested ${money(sugg)}${disc ? " less the discount" : ""} · deposit ` : "Deposit "}{dep.kind === "percent" ? `${dep.value}%` : money(dep.value)}</span></span><b className="amt">{money(t.total)}</b></div>
     </div>
   );
 }

@@ -1,0 +1,224 @@
+/* C-120 to C-124 (Dec 22): the calendar on a computer, laid out like the two Notion Calendar screenshots Heston sent, in
+   WP's own colors. Everything here is .cdk (the page), .cdp- (left panel), .cdm- (month), .cdw- (week and days) and .cd-
+   (what sits on them). Phones use none of it: their calendar is still the .cal- rules in portal.css. */
+
+/* ---------- the page: panel | calendar | side panel ---------- */
+.wp-shell:not(.overlay) .main > .topbar + .wp-page.cdk { position: relative; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; height: 100%; max-width: none; padding: 52px 0 0; overflow: hidden; }
+.wp-shell:not(.overlay) .main > .topbar + .wp-page.cdk.p-on { grid-template-columns: 236px minmax(0, 1fr); }
+.wp-shell:not(.overlay) .main > .topbar + .wp-page.cdk.s-on { grid-template-columns: minmax(0, 1fr) 340px; }
+.wp-shell:not(.overlay) .main > .topbar + .wp-page.cdk.p-on.s-on { grid-template-columns: 236px minmax(0, 1fr) 340px; }
+.wp-shell:not(.overlay) .main > .topbar + .wp-page.cdk.small { grid-template-columns: minmax(0, 1fr); }
+.cdk-main { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--border-hairline); }
+.cdk-bar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 60px; padding: 0 16px 0 20px; }
+.cdk-bar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-serif); font-weight: 400; font-size: 30px; line-height: 36px; letter-spacing: -.01em; color: var(--text-primary); }
+.cdk-bar .btn { flex: none; height: var(--control-sm); padding: 0 12px; }
+@container (max-width: 660px) { .cdk-bar .cdk-new { gap: 0; width: var(--control-sm); padding: 0; justify-content: center; font-size: 0; } } /* little room: just its + */
+.cdk-view .wp-icon { margin-right: -4px; color: var(--text-secondary); }
+.cdk-steps { display: inline-flex; }
+.cdk .icon-btn.sm { flex: none; border-color: transparent; background: none; box-shadow: none; }
+.cdk .icon-btn.sm:hover, .cdk .icon-btn.sm[aria-expanded="true"] { background: var(--surface-block-hover); }
+.cdk .icon-btn.sm.on { background: var(--accent-tint); }
+.cdk .icon-btn.flip .wp-icon { transform: scaleX(-1); }
+.cdk-main > .cal-banner { margin: 0 20px 12px; }
+.cdk-load { padding: 20px; }
+.cdk-agenda { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 32px; }
+.cdk-agenda > * { max-width: 860px; }
+.cdk-agenda .cal-sday b { border-radius: 8px; }
+
+/* a small window: the panels lie over the calendar */
+.cdk-shade { position: absolute; z-index: 60; inset: 52px 0 0; background: var(--surface-overlay); opacity: .5; animation: cdkFade .16s var(--ease-out); }
+.cdk.small > .cdk-panel, .cdk.small > .cdk-side { position: absolute; z-index: 61; top: 52px; bottom: 0; box-shadow: var(--shadow-float); background: var(--surface-base); }
+.cdk.small > .cdk-panel { left: 0; width: 248px; animation: cdkLeft .2s var(--ease-out); }
+.cdk.small > .cdk-side { right: 0; width: min(360px, calc(100% - 40px)); animation: cdkRight .2s var(--ease-out); }
+@keyframes cdkFade { from { opacity: 0; } }
+@keyframes cdkLeft { from { transform: translateX(-24px); opacity: 0; } }
+@keyframes cdkRight { from { transform: translateX(24px); opacity: 0; } }
+
+/* ---------- the left panel (C-121) ---------- */
+.cdk-panel { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 13px 12px 16px; border-top: 1px solid var(--border-hairline); border-right: 1px solid var(--border-hairline); }
+.cdp-mhead { display: flex; align-items: center; gap: 0; margin-bottom: 8px; }
+.cdp-mhead label { position: relative; flex: 1; min-width: 0; padding: 6px 6px; border-radius: 8px; font: 600 14px/22px var(--font-body); color: var(--text-primary); white-space: nowrap; }
+.cdp-mhead label:hover { background: var(--surface-block-hover); }
+.cdp-mhead label:focus-within { outline: 2px solid var(--accent); }
+.cdp-mhead select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.cdp-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; text-align: center; }
+.cdp-days > span { padding: 2px 0 6px; font: 400 11px/16px var(--font-body); color: var(--text-secondary); }
+.cdp-days button { display: grid; place-items: center; height: 26px; padding: 0; border: 0; background: none; color: var(--text-primary); font: 400 12px/1 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cdp-days button b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font-weight: inherit; }
+.cdp-days button:hover b { background: var(--fill-chip-hover); }
+.cdp-days button:active b { transform: scale(.94); }
+.cdp-days button.out { color: var(--text-faint); }
+.cdp-days button.lit { background: var(--fill-chip); }
+.cdp-days button.lit.l { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
+.cdp-days button.lit.r { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+.cdp-days button.today b { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.cdp-link { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; border-radius: 8px; color: var(--text-primary); font: 500 13px/18px var(--font-body); text-decoration: none; }
+.cdp-link .wp-icon { color: var(--text-secondary); }
+.cdp-link:hover { background: var(--surface-block-hover); }
+.cdp-link.quiet { color: var(--text-secondary); font-weight: 400; margin-top: -8px; }
+.cdp-group { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cdp-group h3 { margin: 0 0 4px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/18px var(--font-body); letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+.cdp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text-primary); font: 400 13px/18px var(--font-body); text-align: left; cursor: pointer; }
+.cdp-row:hover:not(:disabled) { background: var(--surface-block-hover); }
+.cdp-row:active:not(:disabled) { background: var(--fill-chip-hover); }
+.cdp-row:disabled { cursor: default; opacity: .6; }
+.cdp-row .sq { flex: none; box-sizing: border-box; width: 14px; height: 14px; border-radius: 4px; background: var(--c); }
+.cdp-row .sq.ring { border: 2px solid var(--c); border-radius: 50%; background: none; }
+.cdp-row .sq.def { box-shadow: 0 0 0 1.5px var(--surface-base), 0 0 0 3px var(--c); transform: scale(.86); }
+.cdp-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cdp-row small { flex: none; font: 400 12px/18px var(--font-body); color: var(--text-secondary); }
+.cdp-row .wp-icon { flex: none; color: var(--text-secondary); }
+.cdp-row .peek { display: none; }
+.cdp-row:is(:hover, :focus-visible):not(:disabled) .peek { display: block; }
+.cdp-row:is(:hover, :focus-visible):not(:disabled) small { display: none; }
+.cdp-row.hid { color: var(--text-faint); }
+.cdp-row.hid .sq { opacity: .45; }
+.cdp-note { padding: 0 8px 4px; font: 400 12px/18px var(--font-body); color: var(--text-danger); }
+.cdp-sync { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: auto; padding: 0 8px; font: 400 12px/18px var(--font-body); color: var(--text-secondary); }
+.cdp-sync button { padding: 0; border: 0; background: none; color: var(--text-primary); font: 500 12px/18px var(--font-body); cursor: pointer; }
+.cdp-sync button:hover { text-decoration: underline; }
+.cdp-sync button:disabled { cursor: default; color: var(--text-secondary); text-decoration: none; }
+.cdp-sync p { flex-basis: 100%; margin: 0; }
+.cdk-panel :is(a, button):focus-visible, .cdm button:focus-visible, .cdw button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---------- one item in a row: month rows, the all-day strip ---------- */
+/* opened or being carried: the full color, deep enough in dark for white words */
+.cd-item, .cd-ev, .cd-carry { --cd-on: color-mix(in srgb, var(--c) 62%, #000); }
+[data-theme="light"] :is(.cd-item, .cd-ev, .cd-carry) { --cd-on: color-mix(in srgb, var(--c) 92%, #000); }
+.cd-item { position: absolute; z-index: 1; top: calc(25px + var(--row) * 19px); box-sizing: border-box; height: 19px; padding: 0 3px 1px; border: 0; background: none; color: var(--text-primary); font: 400 12px/18px var(--font-body); text-align: left; cursor: pointer; }
+.cdw-bars .cd-item { top: calc(3px + var(--row) * 24px); height: 24px; }
+.cdw-bars .cd-item .in { height: 22px; border-radius: 6px; }
+.cd-item .in { position: relative; display: flex; align-items: center; gap: 5px; box-sizing: border-box; height: 18px; padding: 0 6px 0 8px; border-radius: 5px; overflow: hidden; transition: background-color .12s; }
+.cd-item .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-item small { flex: none; font: inherit; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cd-item.grab { cursor: grab; touch-action: none; }
+/* across the days: a tinted bar with its color at the start */
+.cd-item.bar .in { background: color-mix(in srgb, var(--c) 22%, var(--surface-base)); font-weight: 500; }
+.cd-item.bar:hover .in { background: color-mix(in srgb, var(--c) 32%, var(--surface-base)); }
+.cd-item.bar.bs .in::before, .cd-item.line:not(.k-task) .in::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); }
+.cd-item.bar small { margin-left: auto; font-weight: 400; }
+.cd-item.bar:not(.bs) { padding-left: 0; } .cd-item.bar:not(.bs) .in { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.cd-item.bar:not(.be) { padding-right: 0; } .cd-item.bar:not(.be) .in { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* at a time, in the month: text with a thin colored edge */
+.cd-item.line .in::before { top: 3px; bottom: 3px; border-radius: 2px; }
+.cd-item.line:hover .in { background: var(--surface-block-hover); }
+/* a project: its span, with a small diamond on each cut and due date */
+.cd-item.k-project .in { gap: 0; padding: 0; }
+.cd-item .pc { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 6px 0 8px; }
+.cd-item .mk { flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--c); transform: rotate(45deg); }
+/* a task: its ring in the priority's color */
+.cd-item.k-task .in { padding-left: 5px; }
+.cd-item .ring { flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--prio-none); border-radius: 50%; }
+.cd-item.p-high .ring { border-color: var(--prio-high); } .cd-item.p-medium .ring { border-color: var(--prio-medium); } .cd-item.p-low .ring { border-color: var(--prio-low); }
+/* not answered yet: a dashed outline and no fill */
+.cd-item.ask .in { background: none; box-shadow: none; outline: 1px dashed var(--c); outline-offset: -1px; }
+.cd-item.ask .in::before { display: none; }
+.cd-item.ask:hover .in { background: color-mix(in srgb, var(--c) 12%, transparent); }
+.cd-item.past .in > * { opacity: .55; } .cd-item.past .in::before { opacity: .5; } .cd-item.past.bar:not(.ask) .in { background: color-mix(in srgb, var(--c) 11%, var(--surface-base)); }
+.cd-item.sel .in { background: var(--cd-on); color: #fff; } .cd-item.sel .in > * { opacity: 1; } .cd-item.sel small { color: inherit; } .cd-item.sel .mk { background: currentColor; }
+.cd-item.sel.k-task .in { background: var(--fill-chip-hover); color: var(--text-primary); }
+.cd-item.draft { cursor: default; pointer-events: none; } .cd-item.draft .in { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.cd-item.ghosted { opacity: .35; }
+.cd-carry { position: absolute; z-index: 5; top: 24px; box-sizing: border-box; padding: 3px 8px; border-radius: 6px; background: var(--cd-on); color: #fff; box-shadow: var(--shadow-float); font: 400 12px/18px var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.cd-carry b { font-weight: 600; }
+.cdw-bars .cd-carry { top: 3px; }
+.cdm-more { position: absolute; z-index: 1; top: calc(25px + var(--row) * 19px); height: 18px; padding: 0 11px; border: 0; background: none; color: var(--text-secondary); font: 400 12px/18px var(--font-body); text-align: left; cursor: pointer; }
+.cdw-bars .cdm-more { top: calc(3px + var(--row) * 24px); }
+.cdm-more:hover { color: var(--text-primary); text-decoration: underline; }
+
+/* ---------- month (C-123) ---------- */
+.cdm { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cdm-head { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; padding: 0 0 6px; border-bottom: 1px solid var(--border-hairline); }
+.cdm-head span { padding-right: 12px; text-align: right; font: 400 12px/18px var(--font-body); color: var(--text-secondary); }
+.cdm-head span.today { color: var(--text-primary); font-weight: 600; }
+.cdm-grid { display: grid; grid-template-rows: repeat(6, minmax(98px, 1fr)); flex: 1; min-height: 0; overflow-y: auto; }
+.cdm-week { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; overflow: hidden; border-bottom: 1px solid var(--border-hairline); }
+.cdm-week:last-child { border-bottom: 0; }
+.cdm-day { min-width: 0; padding: 2px 6px; border-right: 1px solid var(--border-hairline); text-align: right; transition: background-color .12s; }
+.cdm-day:nth-child(7) { border-right: 0; }
+.cdm-day.out { background: color-mix(in srgb, var(--surface-block) 55%, transparent); }
+.cdm-day.target { background: var(--fill-chip); }
+.cdm-day .num { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0; border: 0; background: none; color: var(--text-primary); font: 400 13px/22px var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cdm-day .num b { font-weight: 600; }
+.cdm-day .num span { min-width: 22px; padding: 0 3px; box-sizing: border-box; border-radius: 6px; text-align: center; }
+.cdm-day .num:hover span { background: var(--fill-chip-hover); }
+.cdm-day.out .num { color: var(--text-faint); }
+.cdm-day .num.today span { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.cdm.dragging, .cdm.dragging *, .cdw.dragging, .cdw.dragging * { cursor: grabbing !important; user-select: none; }
+
+.cd-zmenu .mitem > span:first-child { flex: 1; } .cd-zmenu .mitem .tick { order: -1; }
+
+/* ---------- week, 3 days, 2 days, day (C-122) and the second time zone (C-124) ---------- */
+.cdw { --gut: 64px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cdw.two { --gut: 112px; }
+.cdw-head { display: grid; grid-template-columns: var(--gut) repeat(var(--cal-n), minmax(0, 1fr)); flex: none; align-items: center; padding-bottom: 6px; }
+.cdw-zones { display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding-right: 10px; font: 400 11px/16px var(--font-body); color: var(--text-secondary); }
+.cdw.two .cdw-zones { display: grid; grid-template-columns: 1fr 1fr; padding: 0 10px 0 6px; text-align: right; }
+.cdw-zone { display: inline-grid; place-items: center end; min-width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cdw-zone.add { place-items: center; color: var(--text-faint); }
+.cdw-zone:hover { color: var(--text-primary); background: var(--surface-block-hover); }
+.cdw-dh { display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0; border: 0; background: none; color: var(--text-secondary); font: 400 14px/22px var(--font-body); cursor: pointer; }
+.cdw-dh b { min-width: 24px; box-sizing: border-box; padding: 1px 4px; border-radius: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.cdw-dh:hover { color: var(--text-primary); } .cdw-dh:hover b { background: var(--fill-chip-hover); }
+.cdw-dh.today { color: var(--text-primary); font-weight: 600; } .cdw-dh.today b { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.cdw-strip { display: grid; grid-template-columns: var(--gut) minmax(0, 1fr); flex: none; border-bottom: 1px solid var(--border-hairline); }
+.cdw-gut { display: flex; justify-content: flex-end; align-items: flex-start; padding: 2px 8px 0 0; }
+.cdw-fold { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--text-secondary); cursor: pointer; }
+.cdw-fold:hover { background: var(--surface-block-hover); color: var(--text-primary); }
+.cdw-bars { position: relative; max-height: 38vh; overflow: hidden auto; transition: height .2s var(--ease-out); }
+.cdw-bday { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border-left: 1px solid var(--border-hairline); }
+.cdw-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.cdw-body { position: relative; display: grid; grid-template-columns: var(--gut) minmax(0, 1fr); }
+.cdw-hours { position: relative; font: 400 11px/16px var(--font-body); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cdw-hours span { position: absolute; left: 6px; right: 10px; display: flex; justify-content: flex-end; transform: translateY(-50%); white-space: nowrap; }
+.cdw-hours b { font-weight: 400; } .cdw-hours i { font-style: normal; color: var(--text-faint); }
+.cdw.two .cdw-hours span { display: grid; grid-template-columns: 1fr 1fr; text-align: right; }
+.cdw-hours span.hid b { visibility: hidden; }
+.cdw-hours em { position: absolute; right: 4px; z-index: 6; transform: translateY(-50%); padding: 1px 5px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-style: normal; font-weight: 600; font-size: 10.5px; white-space: nowrap; }
+.cdw-cols { position: relative; display: grid; grid-template-columns: repeat(var(--cal-n), minmax(0, 1fr)); background: repeating-linear-gradient(to bottom, transparent 0 49px, var(--border-hairline) 49px 50px); }
+.cdw-col { position: relative; min-width: 0; border-left: 1px solid var(--border-hairline); transition: background-color .12s; }
+.cdw-col.target { background: color-mix(in srgb, var(--fill-chip) 60%, transparent); }
+.cdw-now { position: absolute; z-index: 30; left: 0; right: 0; height: 0; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
+.cdw-now b { position: absolute; top: -2px; height: 3px; border-radius: 2px; background: var(--accent); }
+/* an event at a time: a soft block in its color, stronger along the left */
+.cd-ev { position: absolute; box-sizing: border-box; display: block; margin-left: 2px; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--c) 20%, var(--surface-base)); box-shadow: 0 0 0 1px var(--surface-base); color: var(--text-primary); font: 400 12px/16px var(--font-body); text-align: left; cursor: pointer; transition: background-color .12s; }
+.cd-ev::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); }
+.cd-ev .tx { position: absolute; inset: 3px auto 2px 0; display: block; box-sizing: border-box; width: var(--tx, 100%); padding: 0 5px 0 9px; overflow: hidden; }
+.cd-ev b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); overflow: hidden; font-weight: 600; overflow-wrap: anywhere; }
+.cd-ev small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cd-ev.short .tx { top: 50%; bottom: auto; transform: translateY(-50%); height: 16px; display: flex; flex-wrap: wrap; column-gap: 6px; } /* a time that doesn't fit beside the title wraps out of sight */
+.cd-ev.short b { display: block; flex: 0 1 auto; min-width: 0; white-space: nowrap; text-overflow: ellipsis; } .cd-ev.short small { flex: none; }
+.cd-ev.tight .tx { bottom: auto; height: 16px; display: flex; flex-wrap: wrap; column-gap: 6px; } .cd-ev.tight b { display: block; flex: 0 1 auto; min-width: 0; white-space: nowrap; text-overflow: ellipsis; } .cd-ev.tight small { flex: none; }
+.cd-ev:hover { background: color-mix(in srgb, var(--c) 30%, var(--surface-base)); }
+.cd-ev.grab { cursor: grab; touch-action: none; }
+.cd-ev.past { background: color-mix(in srgb, var(--c) 10%, var(--surface-base)); } .cd-ev.past .tx { opacity: .55; } .cd-ev.past::before { opacity: .5; }
+.cd-ev.ask { background: var(--surface-base); outline: 1px dashed var(--c); outline-offset: -1px; } .cd-ev.ask::before { display: none; } .cd-ev.ask:hover { background: color-mix(in srgb, var(--c) 12%, var(--surface-base)); }
+.cd-ev.sel { background: var(--cd-on); color: #fff; } .cd-ev.sel small { color: inherit; } .cd-ev.sel .tx { opacity: 1; }
+.cd-ev.ghosted { opacity: .35; }
+.cd-ev.draft { pointer-events: none; outline: 1px dashed var(--accent); outline-offset: -1px; }
+.cd-ev.moving { z-index: 45; pointer-events: none; box-shadow: var(--shadow-float); background: color-mix(in srgb, var(--c) 40%, var(--surface-base)); }
+.cd-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+
+/* ---------- the panel on the right: an event, the form, or a day ---------- */
+.cdk-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; border-top: 1px solid var(--border-hairline); border-left: 1px solid var(--border-hairline); }
+.cdk-shead { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.cdk-shead h2 { flex: 1; min-width: 0; margin: 0; font: 600 16px/22px var(--font-body); letter-spacing: 0; color: var(--text-primary); }
+.cdk-shead .cal-formmore { position: static; }
+.cdk-dayrows .cal-arow { padding: 10px 8px; gap: 12px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 10px; }
+.cdk-dayrows .cal-arow .t b { font-size: 14px; }
+.cdk-dayrows .cal-empty { padding: 4px 0; }
+.cdk-event .cal-pop-in { padding: 0; gap: 14px; }
+.cdk-form { display: flex; flex-direction: column; flex: 1; gap: 14px; min-height: 0; }
+.cdk-fields { display: grid; gap: 14px; }
+.cdk-fields .cal-frow, .cdk-fields .cal-frow.cal-frow3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cdk-fields .cal-frow > .wp-field:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+.cdk-foot { position: sticky; bottom: -20px; display: flex; justify-content: flex-end; gap: 8px; margin: auto -20px -20px; padding: 12px 20px; border-top: 1px solid var(--border-hairline); background: var(--surface-base); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cdk-shade, .cdk.small > .cdk-panel, .cdk.small > .cdk-side { animation: none; }
+  .cdw-bars, .cd-ev, .cdm-day, .cdw-col, .cd-item .in { transition: none; }
+}
+
+/* A Mac with a mouse keeps its scroll bars on screen: they took 12px of the hours, so the days no longer lined up with their names. */
+.cdk-panel, .cdk-side, .cdm-grid, .cdw-bars, .cdw-scroll { scrollbar-width: none; }
+.cdk-panel::-webkit-scrollbar, .cdk-side::-webkit-scrollbar, .cdm-grid::-webkit-scrollbar, .cdw-bars::-webkit-scrollbar, .cdw-scroll::-webkit-scrollbar { display: none; }
