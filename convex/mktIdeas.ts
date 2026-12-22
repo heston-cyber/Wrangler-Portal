@@ -53,7 +53,8 @@ export const get = query({
     const i = await find(ctx, "mktIdeas", a.ideaId);
     if (!i) return null;
     const kits = (await ctx.db.query("mktKits").take(200)).filter((k) => k.ideaIds.includes(i._id)).map((k) => ({ _id: k._id, name: k.name }));
-    return { ...(await rowsOf(ctx, [i]))[0]!, text: i.text, rev: i.rev, fileList: await filesOut(ctx, i.files), kits };
+    const flows = (await ctx.db.query("mktRuns").withIndex("by_idea", (q) => q.eq("ideaId", i._id)).order("desc").take(10)).map((r) => ({ _id: r._id, name: r.flowName }));
+    return { ...(await rowsOf(ctx, [i]))[0]!, text: i.text, rev: i.rev, fileList: await filesOut(ctx, i.files), kits, flows };
   },
 });
 

@@ -25,7 +25,8 @@ export const BUSINESS_TABLES = [
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
   "downloads", // Dec 14 (step 9): who downloaded what
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
-  "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", // Marketing (Dec 22)
+  "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
+  "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

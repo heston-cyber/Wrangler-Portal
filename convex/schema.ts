@@ -920,6 +920,7 @@ export default defineSchema({
     // replaced it; it's being cleared in the background and nobody can sign in to it.
     demo: v.optional(v.object({ linkId: v.id("demoLinks"), retiredAt: v.optional(v.number()) })),
     name: v.string(),               // "Wrangler Productions"
+    marketing: v.optional(v.object({ skipApproval: v.optional(v.boolean()) })), // MK2 (Dec 22): posts don't need the owner's approval; only the owner sets it
     invitedFrom: v.optional(v.id("businessInvites")), // Phase 7: a business made from Heston's invite (beta)
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
@@ -2162,11 +2163,59 @@ export default defineSchema({
     groups: v.optional(v.number()), once: v.optional(v.string()), brand: v.optional(v.string()), day: v.optional(v.number()), nextAt: v.optional(v.number()), leaveOut: v.optional(v.array(v.id("mktBlasts"))),
     files: mktFiles, rev: v.number(), startedAt: v.optional(v.number()), finishedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_changed", ["businessId", "updatedAt"]).index("by_status", ["businessId", "status"]),
+  // Flow: a list of steps to use again and again (days: how long before the post's day a step is due), and each time
+  // one was started: the tasks it made and the Planner post it ends in. The tasks and the post live on their own.
+  mktFlows: defineTable({
+    businessId: v.optional(v.id("businesses")), name: v.string(), steps: v.array(v.object({ id: v.string(), title: v.string(), note: v.optional(v.string()), days: v.optional(v.number()) })), rev: v.number(), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  mktRuns: defineTable({
+    businessId: v.optional(v.id("businesses")), flowId: v.id("mktFlows"), flowName: v.string(), title: v.string(), ideaId: v.optional(v.id("mktIdeas")), clientId: v.optional(v.id("clients")), projectId: v.optional(v.id("projects")),
+    steps: v.array(v.object({ id: v.string(), title: v.string(), taskId: v.id("tasks") })), postId: v.id("posts"), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_idea", ["ideaId"]),
   // One row per person a blast goes to.
   mktBlastSends: defineTable({
     businessId: v.optional(v.id("businesses")), blastId: v.id("mktBlasts"), contactId: v.id("mktContacts"), email: v.string(), batch: v.number(),
     state: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed"), v.literal("skipped"), v.literal("bounced"), v.literal("complained")), resendId: v.optional(v.string()), error: v.optional(v.string()), at: v.number(),
   }).index("by_business", ["businessId"]).index("by_blast", ["blastId", "batch"]),
+  // Marketing › Planner (MK2, Dec 22; posts.ts, rules in lib/posts.ts). The facts a list or board shows; the words are in
+  // postBodies, so a board of posts never reads them. Names only, never a login: a post is the business's own record.
+  posts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    title: v.string(),                           // the business's own name for it; never posted
+    status: v.union(v.literal("idea"), v.literal("drafting"), v.literal("review"), v.literal("approved"), v.literal("scheduled"), v.literal("posted")),
+    clientId: v.optional(v.id("clients")),       // who it's for
+    // review: a version in Review. dropbox: a file in a project's own Dropbox folder. upload: a file kept here.
+    // thumbId: a small picture of it (made in the browser); a Review cut shows its own. path: inside the project's
+    // folder, so it still fits after the folder is renamed or moved.
+    media: v.array(v.object({ id: v.string(), source: v.union(v.literal("review"), v.literal("dropbox"), v.literal("upload")), kind: v.union(v.literal("photo"), v.literal("video")), name: v.string(),
+      versionId: v.optional(v.id("versions")), projectId: v.optional(v.id("projects")), path: v.optional(v.string()), storageId: v.optional(v.id("_storage")), thumbId: v.optional(v.id("_storage")),
+      size: v.optional(v.number()), seconds: v.optional(v.number()) })),
+    cover: v.optional(v.object({ mediaId: v.string(), at: v.number(), storageId: v.optional(v.id("_storage")) })), // the frame, in seconds
+    places: v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), format: v.string() })),
+    day: v.optional(v.string()), time: v.optional(v.string()), // YYYY-MM-DD and HH:MM, Central
+    at: v.optional(v.number()),                  // the same as a moment, when both are set
+    checks: v.object({ done: v.number(), of: v.number() }), // the checklist's count, for the card
+    problem: v.optional(v.string()),             // the first thing that stops it, for the card
+    hasNotes: v.optional(v.boolean()),
+    createdBy: v.string(), approvedBy: v.optional(v.string()), approvedAt: v.optional(v.number()),
+    approvedByOwner: v.optional(v.boolean()),    // false or missing: someone on the team, while approval was off
+    stamp: v.optional(v.number()),               // goes up with every change to what's posted (words, media, cover, places)
+    sentStamp: v.optional(v.number()),           // the stamp when it was sent for review: a higher one now means it changed since
+    results: v.optional(v.array(v.object({ platform: v.union(v.literal("instagram"), v.literal("tiktok"), v.literal("youtube")), at: v.number(), url: v.optional(v.string()), by: v.string() }))),
+    postedAt: v.optional(v.number()),
+    from: v.optional(v.id("posts")),             // a duplicate: the first post it was copied from (they share uploaded files)
+    rev: v.number(),                             // goes up when the words are saved, so an older copy never overwrites a newer one
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_status", ["businessId", "status", "updatedAt"]).index("by_business_posted", ["businessId", "status", "postedAt"]).index("by_business_day", ["businessId", "status", "day"]).index("by_from", ["from"]),
+  postBodies: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    postId: v.id("posts"),
+    caption: v.string(), split: v.optional(v.boolean()), // split: "Edit per platform"
+    captions: v.optional(v.object({ instagram: v.optional(v.string()), tiktok: v.optional(v.string()), youtube: v.optional(v.string()) })),
+    notes: v.optional(v.string()),               // for the team; never posted
+    youtube: v.optional(v.object({ title: v.optional(v.string()), visibility: v.optional(v.union(v.literal("public"), v.literal("unlisted"), v.literal("private"))), playlist: v.optional(v.string()), kids: v.optional(v.boolean()) })),
+    log: v.array(v.object({ at: v.number(), by: v.string(), text: v.string() })), // its Activity, newest last, the latest 100
+  }).index("by_post", ["postId"]).index("by_business", ["businessId"]),
   todoLists: defineTable({
     businessId: v.optional(v.id("businesses")),
     name: v.string(),

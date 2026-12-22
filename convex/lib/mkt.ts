@@ -13,7 +13,7 @@ import { safeHref, tidyName, whole } from "./noteBody";
 import type { Perm } from "./perms";
 
 export type Ctx = QueryCtx | MutationCtx;
-export type MktTable = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets" | "mktBlasts";
+export type MktTable = "mktIdeas" | "mktKits" | "mktArticles" | "mktPackets" | "mktBlasts" | "mktFlows" | "mktRuns";
 export type MktFile = NonNullable<Doc<"mktIdeas">["files"]>[number];
 
 export const LIST_MAX = 300;
@@ -30,7 +30,7 @@ export async function marketing(ctx: Ctx): Promise<{ me: Me; biz: Id<"businesses
 /** Does this caller also have another switch? (A client's name, a cut or a brand kit shows only to who may open it.) */
 export async function has(ctx: Ctx, perm: Perm): Promise<boolean> { try { await requireAll(ctx, perm); return true; } catch { return false; } }
 
-const GONE: Record<MktTable, string> = { mktIdeas: "That idea isn't here any more.", mktKits: "That creative kit isn't here any more.", mktArticles: "That article isn't here any more.", mktPackets: "That packet isn't here any more.", mktBlasts: "That email isn't here any more." };
+const GONE: Record<MktTable, string> = { mktIdeas: "That idea isn't here any more.", mktKits: "That creative kit isn't here any more.", mktArticles: "That article isn't here any more.", mktPackets: "That packet isn't here any more.", mktBlasts: "That email isn't here any more.", mktFlows: "That flow isn't here any more.", mktRuns: "That one isn't here any more." };
 /** One record of this business, or null (gone and another business's answer the same: the guard hides it). */
 export async function find<T extends MktTable>(ctx: Ctx, table: T, raw: string): Promise<Doc<T> | null> {
   const id = ctx.db.normalizeId(table, raw);

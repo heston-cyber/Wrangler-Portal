@@ -395,6 +395,21 @@ export const temporaryLink = internalAction({
   handler: async (ctx, { path }): Promise<string> => (await dbx(ctx, "/files/get_temporary_link", { path })).link as string,
 });
 
+/** Marketing (MK2): small pictures of photos in Dropbox, for a picker. Up to 25 at a time (Dropbox's own limit); one it
+ *  can't make is left out. The caller has already checked every path is in a folder the person may open. */
+export const thumbs = internalAction({
+  args: { paths: v.array(v.string()) },
+  handler: async (ctx, { paths }): Promise<{ path: string; image: string }[]> => {
+    const body = JSON.stringify({ entries: paths.slice(0, 25).map((path) => ({ path, format: "jpeg", size: "w256h256", mode: "fitone_bestfit" })) });
+    const ask = async (token: string) => fetch("https://content.dropboxapi.com/2/files/get_thumbnail_batch", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body });
+    let r = await ask(await accessToken(ctx));
+    if (r.status === 401) r = await ask(await accessToken(ctx, true));
+    if (!r.ok) throw new DropboxError(r.status, (await r.text()).slice(0, 200));
+    const j = await r.json() as { entries?: Array<{ ".tag": string; metadata?: { path_lower?: string }; thumbnail?: string }> };
+    return (j.entries ?? []).flatMap((e) => (e[".tag"] === "success" && e.metadata?.path_lower && e.thumbnail ? [{ path: e.metadata.path_lower, image: `data:image/jpeg;base64,${e.thumbnail}` }] : []));
+  },
+});
+
 /** Dropbox saying "there's no file there" (and nothing else: a passing error is not a missing file). */
 const notThere = (e: unknown) => e instanceof DropboxError && e.status === 409 && /^path\/not_found/.test(e.summary);
 

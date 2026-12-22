@@ -155,11 +155,13 @@ function IdeaForm({ idea, start, onClose, show }: { idea?: Full; start?: { title
         {waiting.map((x, i) => <div key={i} className="mg-file"><Icon name="image" size={16} /><span className="nm">{x.name}</span><button type="button" className="icon-btn sm" aria-label={`Remove ${x.name}`} onClick={() => setWaiting((w) => w.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button></div>)}
         <Drop onFiles={addFiles} busy={up.busy} accept={PICTURES}>Add pictures</Drop>
         {idea && idea.kits.length > 0 && <p className="mk-hint">In {idea.kits.map((k, i) => <span key={k._id}>{i > 0 && ", "}<a {...linkProps(`/marketing/kit/${k._id}`)}>{k.name}</a></span>)}</p>}
+        {idea && idea.flows.length > 0 && <p className="mk-hint">Started: {idea.flows.map((k, i) => <span key={k._id}>{i > 0 && ", "}<a {...linkProps(`/marketing/flow/${k._id}`)}>{k.name}</a></span>)}</p>}
         {err && <p className="error" role="alert">{err}</p>}
         <div className="dfoot">
           {idea && <>
             <Menu label="More" side="top" trigger={(p) => <Button {...p} variant="ghost" icon="more">More</Button>}>
               <MenuItem icon={<Icon name="bookmark-plus" size={16} />} onSelect={() => void mark({ ideaId: idea._id, pinned: !idea.pinned }).catch((e) => show(errLine(e)))}>{idea.pinned ? "Unpin" : "Pin to the top"}</MenuItem>
+              <MenuItem icon={<Icon name="layers" size={16} />} onSelect={() => void go(async () => { if (await keep()) { done.current = true; navigate(`/marketing/flow?idea=${idea._id}`); } })}>Start a flow</MenuItem>
               <MenuItem icon={<Icon name="note" size={16} />} onSelect={() => void article()}>Start an article</MenuItem>
               <KitItems used={idea.kits.map((k) => k._id as string)} onPick={(k) => void go(async () => { if (!(await keep())) return; if (k) { await setKit({ kitId: k.id, addIdea: idea._id }); show(`Added to ${k.name}.`); } else navigate(`/marketing/kit/${await newKit({ name: f.title.trim() || idea.name, ideaId: idea._id })}`); })} />
               <hr className="sep" />

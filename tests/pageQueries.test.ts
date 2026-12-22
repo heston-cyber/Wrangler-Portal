@@ -284,6 +284,14 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "mktPeople.list": { pages: ["owner"], args: () => ({}) },
   "mktPeople.reach": { pages: ["owner"], args: () => ({ tags: [] }) },
   "mktPeople.fromClients": { pages: ["owner"], args: () => "skip" },
+  "mktFlow.list": { pages: ["owner"], args: () => ({}) },
+  "mktFlow.get": { pages: ["owner"], args: () => "skip" },
+  "mktFlow.run": { pages: ["owner"], args: () => "skip" },
+  "posts.list": { pages: ["owner"], args: () => ({}) }, // Marketing › Planner (MK2)
+  "posts.get": { pages: ["owner"], args: () => "skip" },
+  "posts.range": { pages: ["owner"], args: () => ({ from: "2026-11-29", to: "2027-01-02" }) }, // Marketing › Calendar (MK3)
+  "posts.sources": { pages: ["owner"], args: () => "skip" },
+  "posts.reviewVideos": { pages: ["owner"], args: () => "skip" },
   "lists.smart": { pages: ["owner"], args: () => ({ kind: "today" }) },
   "work.forClient": { pages: ["client"], args: () => ({}) }, // the client's Home
   "work.forVendor": { pages: ["vendor"], args: () => "skip" }, // the vendor's Home, for one business

@@ -15,6 +15,7 @@ import type * as footage from "../footage.js";
 import type * as mktFiles from "../mktFiles.js";
 import type * as mktIdeas from "../mktIdeas.js";
 import type * as mktJournal from "../mktJournal.js";
+import type * as mktFlow from "../mktFlow.js";
 import type * as mktKits from "../mktKits.js";
 import type * as mktPackets from "../mktPackets.js";
 import type * as mktPeople from "../mktPeople.js";
@@ -215,6 +216,8 @@ import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_todo from "../lib/todo.js";
 import type * as lib_board from "../lib/board.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
+import type * as lib_posts from "../lib/posts.js";
+import type * as posts from "../posts.js";
 
 import type {
   ApiFromModules,
@@ -230,6 +233,7 @@ declare const fullApi: ApiFromModules<{
   mktFiles: typeof mktFiles;
   mktIdeas: typeof mktIdeas;
   mktJournal: typeof mktJournal;
+  mktFlow: typeof mktFlow;
   mktKits: typeof mktKits;
   mktPackets: typeof mktPackets;
   mktPeople: typeof mktPeople;
@@ -404,6 +408,8 @@ declare const fullApi: ApiFromModules<{
   "lib/todo": typeof lib_todo;
   "lib/board": typeof lib_board;
   "lib/fileOwners": typeof lib_fileOwners;
+  "lib/posts": typeof lib_posts;
+  posts: typeof posts;
   users: typeof users;
   views: typeof views;
   waveform: typeof waveform;
