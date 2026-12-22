@@ -5,7 +5,7 @@
 import { describe, expect, test } from "vitest";
 
 /** An argument the app sends: its type, and whether the app always sends it. */
-type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | "objects" | `id:${string}` | `oneOf:${string}` | `orNull:${string}` | "share"; optional?: boolean };
+type Arg = { type: "string" | "number" | "boolean" | "any" | "object" | "strings" | "numbers" | "objects" | `id:${string}` | `ids:${string}` | `oneOf:${string}` | `orNull:${string}` | "share"; optional?: boolean };
 type Fn = { kind: "query" | "mutation" | "action"; args: Record<string, Arg> };
 
 /** The share link the app is looking through (convex/lib/viewer.ts shareArg; the apps' ShareRef). */
@@ -185,6 +185,23 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "appDevices:unregisterDevice": { kind: "mutation", args: { token: { type: "string" } } },
   // N2 item 7: "Update needed" / "Update ready" (appConfig.ts), asked signed out.
   "appConfig:versions": { kind: "query", args: {} },
+  // Dec 22 (channels thread): the iPhone's Messages with channels (channels.ts), on in the app once channels are live here.
+  "channels:list": { kind: "query", args: {} },
+  "channels:get": { kind: "query", args: { channelId: { type: "string" }, before: { type: "number", optional: true }, at: { type: "number", optional: true }, fresh: { type: "number", optional: true } } },
+  "channels:info": { kind: "query", args: { channelId: { type: "string" } } },
+  "channels:files": { kind: "query", args: { channelId: { type: "string" }, fresh: { type: "number", optional: true } } },
+  "channels:people": { kind: "query", args: { channelId: { type: "string", optional: true } } },
+  "channels:openProject": { kind: "mutation", args: { projectId: { type: "id:projects" } } },
+  "channels:openDirect": { kind: "mutation", args: { person: { type: "id:memberships", optional: true } } },
+  "channels:createTeam": { kind: "mutation", args: { name: { type: "string" }, people: { type: "ids:memberships" } } },
+  "channels:update": { kind: "mutation", args: { channelId: { type: "id:channels" }, name: { type: "string", optional: true }, archived: { type: "boolean", optional: true } } },
+  "channels:addPeople": { kind: "mutation", args: { channelId: { type: "id:channels" }, people: { type: "ids:memberships" } } },
+  "channels:removePerson": { kind: "mutation", args: { channelId: { type: "id:channels" }, person: { type: "id:memberships" } } },
+  "channels:leave": { kind: "mutation", args: { channelId: { type: "id:channels" } } },
+  "channels:read": { kind: "mutation", args: { channelId: { type: "id:channels" }, seq: { type: "number", optional: true } } },
+  "channels:setAlerts": { kind: "mutation", args: { channelId: { type: "id:channels" }, alerts: { type: "oneOf:all,mentions,none,usual" } } },
+  "channels:uploadUrl": { kind: "mutation", args: { channelId: { type: "id:channels" } } },
+  "channels:post": { kind: "mutation", args: { channelId: { type: "id:channels" }, text: { type: "string" }, files: { type: "objects", optional: true }, link: { type: "object", optional: true }, mentions: { type: "ids:memberships", optional: true } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };
@@ -209,6 +226,7 @@ function accepts(f: FieldType, a: Arg): boolean {
       && Object.entries(v).every(([k, x]) => x.optional || k === "token");
   }
   if (a.type.startsWith("id:")) return f.type === "id" && f.tableName === a.type.slice(3);
+  if (a.type.startsWith("ids:")) return f.type === "array" && accepts(f.value as FieldType, { type: `id:${a.type.slice(4)}` });
   if (a.type === "strings" || a.type === "numbers") return f.type === "array" && (f.value as FieldType).type === (a.type === "strings" ? "string" : "number");
   if (a.type.startsWith("orNull:")) {
     if (f.type !== "union") return false;
