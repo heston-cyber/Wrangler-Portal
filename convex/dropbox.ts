@@ -396,9 +396,11 @@ const notThere = (e: unknown) => e instanceof DropboxError && e.status === 409 &
 type Clues = { path: string; number: number; size: number | null; hash: string | null; rev: string | null; dbxId: string | null; shared: boolean; createdAt: number; folders: string[] };
 type Meta = { id?: string; rev?: string; name?: string; size?: number; content_hash?: string; path_display?: string; path_lower?: string; client_modified?: string };
 /** Known to be something else than what the version was made from (review H1): a path or a Dropbox id says which file it
- *  is, not what's in it, and a later render may have been saved over it. The very revision that was imported is always
- *  it, whatever else was kept (second review H-A: a hash kept while the file was still uploading can be out of date). */
-const differs = (k: Clues, m: Meta) => !(k.rev && m.rev === k.rev) && ((k.size !== null && m.size !== undefined && m.size !== k.size) || (!!k.hash && !!m.content_hash && m.content_hash !== k.hash));
+ *  is, not what's in it, and a later render may have been saved over it. Its size always has to match. A hash that
+ *  doesn't is forgiven only for the very revision that was imported (second review H-A: one kept while the file was
+ *  still uploading can be out of date); a revision alone is no proof (third review M1: a row's can move on). */
+const differs = (k: Clues, m: Meta) => (k.size !== null && m.size !== undefined && m.size !== k.size)
+  || (!(k.rev && m.rev === k.rev) && !!k.hash && !!m.content_hash && m.content_hash !== k.hash);
 /** The same, for the path kept: where a newer version was saved over it too, only the imported revision will do. */
 const notHere = (k: Clues, m: Meta) => differs(k, m) || (k.shared && m.rev !== k.rev);
 /** Do two file names name the same video? The register number when either has one, else the name before its version. */
@@ -433,7 +435,7 @@ async function findMaster(ctx: ActionCtx, versionId: Id<"versions">): Promise<Ma
     const m = await at(k.dbxId);
     const path = m?.path_display ?? m?.path_lower;
     // Its size or its hash has to say it's the same: an id alone never does.
-    const sure = !!m && ((!!k.rev && m.rev === k.rev) || (k.size !== null && m.size === k.size) || (!!k.hash && m.content_hash === k.hash));
+    const sure = !!m && ((k.size !== null && m.size === k.size) || (!!k.hash && m.content_hash === k.hash));
     return path && sure ? { state: "found", path, how: "id" } : { state: "gone", changed };
   }
   if (!k.size) return gone;
@@ -472,7 +474,9 @@ export const masterClues = internalQuery({
     const row = rows.find((f) => f.dbxId) ?? rows[0];
     // Second review M-B: a newer version saved over the same path before hashes were kept. Both rows were then given the
     // id and hash of the file that was there that day, so neither says anything about this version.
-    const near = row ? [...await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", row.pathLower)).take(50), ...(row.dbxId ? await ctx.db.query("dropFiles").withIndex("by_dbx_id", (q) => q.eq("dbxId", row.dbxId)).take(50) : [])] : [];
+    // (Rows first seen after the ids were read recorded their own.)
+    const idsAt = (await ctx.db.query("dropbox").first())?.idsAt;
+    const near = row && !(idsAt && row.firstSeenAt > idsAt) ? [...await ctx.db.query("dropFiles").withIndex("by_path", (q) => q.eq("pathLower", row.pathLower)).take(50), ...(row.dbxId ? await ctx.db.query("dropFiles").withIndex("by_dbx_id", (q) => q.eq("dbxId", row.dbxId)).take(50) : [])] : [];
     const newer = near.filter((f) => f._id !== row!._id && f.versionId && f.versionId !== versionId && f.firstSeenAt > row!.firstSeenAt && (!f.contentHash || !row!.contentHash || f.contentHash === row!.contentHash));
     const ownId = !newer.some((f) => f.dbxId === row!.dbxId);
     const shared = newer.some((f) => f.pathLower === x.dropboxPath!.toLowerCase());

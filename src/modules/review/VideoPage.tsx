@@ -693,7 +693,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
       const g = got as { url: string } | null;
       // (With no save box the tab was already tried, and a tab opened this long after the tap would be blocked.)
       if (g?.url && canStreamToDisk()) { window.open(g.url, "_blank", "noopener"); showToast("Opened the file in a new tab; save it from there."); }
-      else showToast(`${errText(e, "Download didn't work.")}${!hd && v.download!.hd && !g ? " The 1080p copy is in the same menu." : ""}`);
+      else showToast(`${errText(e, "Download didn't work.")}${!hd && v.download!.hd && !g?.url ? " The 1080p copy is in the same menu." : ""}`);
     } finally {
       setDl(null);
     }
