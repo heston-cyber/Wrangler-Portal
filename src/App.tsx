@@ -45,6 +45,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { DemoBar, DemoSignedOut, DemoWelcome, isDemoSite } from "./modules/demo/Demo";
 import { AppHandoff } from "./modules/app/AppHandoff";
 import { useDesktopBridge } from "./lib/desktop";
+import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
 const InvoicesPage = lazy(() => import("./modules/payments/InvoicesPage"));
@@ -127,6 +128,7 @@ const CreativeDocPage = lazy(() => import("./modules/creative/Creative").then((m
 const BrandKits = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.BrandKits })));
 const KitPage = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.KitPage })));
 const SharedCreativeDoc = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedCreativeDoc })));
+const SharedPacket = lazy(() => import("./modules/marketing/packets/SharedPacket")); // Marketing › Packets: /pk/<token>
 const SharedKit = lazy(() => import("./modules/creative/Creative").then((m) => ({ default: m.SharedKit })));
 const OwnerDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.OwnerDelivery }))); // 5n Delivery
 const ClientDelivery = lazy(() => import("./modules/delivery/Delivery").then((m) => ({ default: m.ClientDelivery })));
@@ -203,12 +205,13 @@ function kitSide(): KitSide | null {
     return KIT_SIDES.includes(s as KitSide) ? (s as KitSide) : null;
   } catch { return null; }
 }
+const SocialReturn = lazy(() => import("./modules/settings/SocialReturn")); // MK4: back from Instagram's or Google's sign-in
 const isSignHost = () => /^sign\./i.test(location.hostname);
 
 export const Loading = () => <div className="signin"><span className="label">Loading…</span></div>;
 
-/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board. */
-export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv)\/[A-Za-z0-9_-]{16,64})\/?$/;
+/** The demo site's link pages: a share (Review), an invoice, a subscription, a quote, a proposal, a briefing, a Delivery link, a creative doc, brand kit or board, a packet. */
+export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv|pk)\/[A-Za-z0-9_-]{16,64})\/?$/;
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -262,6 +265,8 @@ function Links() {
     if (brief) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><BriefingLink token={brief[1]} /></Suspense></KitApp></Suspense>;
     const dlk = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link
     if (dlk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedDelivery token={dlk[1]} /></Suspense></KitApp></Suspense>;
+    const pkk = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's link
+    if (pkk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SharedPacket token={pkk[1]} /></Suspense></KitApp></Suspense>;
     const cpub = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5l: a creative doc, kit or board's link
     if (cpub) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}>{cpub[1] === "cd" ? <SharedCreativeDoc token={cpub[2]} /> : cpub[1] === "kit" ? <SharedKit token={cpub[2]} /> : <SharedCanvas token={cpub[2]} />}</Suspense></KitApp></Suspense>;
     const inv = /^\/i\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
@@ -312,6 +317,8 @@ function Links() {
   // 5l (D191, D183): a creative doc's, brand kit's or board's view-only link (/cd, /kit, /cv), no account needed.
   const deliveryLink = /^\/dl\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // 5n: a client's Delivery link, no account
   if (deliveryLink) return <Suspense fallback={<Loading />}><SharedDelivery key={deliveryLink[1]} token={deliveryLink[1]} /></Suspense>;
+  const packetLink = /^\/pk\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D242: a marketing packet's view-only link, no account
+  if (packetLink) return <Suspense fallback={<Loading />}><SharedPacket key={packetLink[1]} token={packetLink[1]} /></Suspense>;
   const creativeLink = /^\/(cd|kit|cv)\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path);
   if (creativeLink) {
     const [, k, tok] = creativeLink;
@@ -332,6 +339,8 @@ function Links() {
   if (guestLink) return <Suspense fallback={<Loading />}><GuestApp key={guestLink[1] ?? "home"} token={guestLink[1] ?? null} /></Suspense>;
   // MT4: Request an invite and Create your account, open to anyone.
   if (SIGNUP_PATH.test(path)) return <Suspense fallback={<Loading />}><SignUpPage /></Suspense>;
+  // MK4: the page Meta gives someone who asked it to have their Instagram data deleted. Signed in or out; it asks nothing.
+  if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number. Posts already on Instagram stay there until you delete them on Instagram." />;
   if (isLoading) return <Loading />;
   if (!isAuthenticated) return <SignIn invitedEmail={new URLSearchParams(location.search).get("invited")} owner={new URLSearchParams(location.search).get("side") === "owner"} vendor={new URLSearchParams(location.search).get("side") === "vendor"} have={new URLSearchParams(location.search).get("have") === "1"} resetEmail={new URLSearchParams(location.search).get("reset")} />;
   return <SignedIn />;
@@ -408,7 +417,9 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   let page: React.ReactNode;
   const overview = /^\/(clients|review|sign|proposals|vendors)\/overview\/?$/.exec(path); // Phase 5b step 2: a tool's overview, before the pages that would read "overview" as an id
   const OVERVIEW = { clients: ClientsOverview, review: ReviewOverview, sign: DocsOverview, proposals: ProposalsOverview, vendors: VendorsOverview } as const;
-  if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
+  const back = /^\/connect\/(instagram|youtube)\/?$/.exec(path);
+  if (back) page = <Suspense fallback={<Loading />}><SocialReturn platform={back[1] as "instagram" | "youtube"} /></Suspense>;
+  else if (overview) { const Page = OVERVIEW[overview[1] as keyof typeof OVERVIEW]; page = <Suspense fallback={<Loading />}><Page /></Suspense>; }
   else if (video) page = <VideoPage key={video[1]} videoId={video[1] as Id<"videos">} versionNumber={Number(params.get("version")) || null} noteId={params.get("note")} />;
   else if (project) { const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ProjectPage key={project[1]} projectId={project[1] as Id<"projects">} tab={(["tasks", "cuts", "documents", "invoices", "shoots", "forms", "notes", "meetings", "delivery", "ledger"].includes(t ?? "") ? t : "overview") as ProjectTab} /></Suspense>; }
   else if (/^\/projects\/not-attached\/?$/.test(path)) page = <Suspense fallback={<Loading />}><NotAttached /></Suspense>; // Nov 16: How everything connects
@@ -446,6 +457,10 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/finances\/?$/.test(path)) page = <Suspense fallback={<Loading />}><FinancesLanding /></Suspense>;
   else if (/^\/budget(?:\/(?:transactions|budgets|recurring|taxes|setup))?\/?$/.test(path)) page = <Suspense fallback={<Loading />}><BudgetPages /></Suspense>;
   else if (/^\/marketing\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingLanding /></Suspense>;
+  else if (/^\/marketing\/[^/]+(\/[^/]+)?\/?$/.test(path) && marketingLive(path.split("/")[2])) { // a finished Marketing page, or one thing on it (modules/marketing/live.ts)
+    const [, , k, id] = path.split("/"); const Page = MARKETING_LIVE[k as keyof typeof MARKETING_LIVE]!;
+    page = <Suspense fallback={<Loading />}><Page key={k} id={id || null} params={params} /></Suspense>;
+  }
   else if (/^\/marketing\/[^/]+\/?$/.test(path)) page = <Suspense fallback={<Loading />}><MarketingSoon page={path.split("/")[2]} /></Suspense>;
   else if (/^\/production\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionOverview /></Suspense>;
   else if (/^\/production\/shoots\/[^/]+\/shot-list\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}><ShotChecklistPage key={id} shootId={id} /></Suspense>; } // Nov 16

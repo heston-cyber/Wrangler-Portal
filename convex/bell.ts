@@ -31,11 +31,11 @@ export async function prefsOf(ctx: Ctx, userId: Id<"users">, businessId: Id<"bus
   const row = rows.find((r) => r.businessId === businessId) ?? null;
   const from = row ?? rows.find((r) => !r.businessId);
   const bellOff = new Set(from?.bellOff ?? []), phoneOn = new Set(from?.phoneOn ?? PHONE_DEFAULT);
-  if (from && !from.channels) for (const on of [bellOff, phoneOn]) if (on.has("messages")) on.add("channels"); else on.delete("channels"); // newer than their lists: as Messages is
+  for (const k of ["channels", "posts"] as const) if (from && !from[k]) for (const on of [bellOff, phoneOn]) if (on.has("messages")) on.add(k); else on.delete(k); // newer than their lists: as Messages is
   return { row, bellOff, phoneOn };
 }
 async function savePrefs(ctx: MutationCtx, m: { userId: Id<"users">; businessId: Id<"businesses"> }, p: Awaited<ReturnType<typeof prefsOf>>) {
-  const set = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn], channels: true };
+  const set = { bellOff: [...p.bellOff], phoneOn: [...p.phoneOn], channels: true, posts: true };
   if (p.row) await ctx.db.patch(p.row._id, set); else await ctx.db.insert("alertPrefs", { userId: m.userId, businessId: m.businessId, ...set });
 }
 
@@ -64,7 +64,7 @@ async function recipients(ctx: MutationCtx, businessId: Id<"businesses">, kind: 
 
 /** Puts one event in the bell of everyone it's for, and sends a phone alert where they've switched that kind on. */
 export const post = internalMutation({
-  args: { businessId: v.optional(v.id("businesses")), kind: kindArg, title: v.string(), link: v.optional(v.string()), key: v.string(), projectId: v.optional(v.id("projects")) },
+  args: { businessId: v.optional(v.id("businesses")), kind: kindArg, title: v.string(), link: v.optional(v.string()), key: v.string(), projectId: v.optional(v.id("projects")), only: v.optional(v.id("users")) }, // only: one person, if it's for them at all (MK4)
   handler: async (ctx, a) => {
     const now = Date.now();
     // 5e review H3 (Nov 6): an alert lands only in the business it's about. Without one it's dropped (and noted in the
@@ -75,6 +75,7 @@ export const post = internalMutation({
     const head = `${(await ctx.db.get(businessId))?.name ?? "WranglerPortal"} · ${BELL_NAMES[a.kind].label}`; // 824:21489
     let made = 0;
     for (const userId of await recipients(ctx, businessId, a.kind, a.projectId)) {
+      if (a.only && userId !== a.only) continue;
       const p = await prefsOf(ctx, userId, businessId);
       if (p.bellOff.has(a.kind)) continue;
       if (await ctx.db.query("bellItems").withIndex("by_user_key", (q) => q.eq("userId", userId).eq("key", a.key)).first()) continue;

@@ -41,6 +41,7 @@ export type Block =
   | { t: "list"; items: string[] }                          // "Signed by:" names, with accent dots
   | { t: "mono"; text: string }                             // a fingerprint, in the accent
   | { t: "sums"; rows: Array<{ label: string; value: string; big?: boolean }> } // an invoice's amount, due date and number
+  | { t: "rich"; html: string; text: string }             // an email blast's words, already made safe (lib/blastMail.ts only)
   | { t: "divider" };
 
 // Phase 9 step 8 (Dec 5): the new look. Light is written inline (it shows in every mail app); a <style> block with
@@ -72,6 +73,8 @@ const DARK_CSS = (() => {
 })();
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif";
 const TITLE = "'Industry','Saira',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+/** The same colours and fonts, for the one other place that writes email HTML (lib/blastMail.ts). */
+export const LOOK = { C, FONT, TITLE };
 const MONO = TITLE; // the design's "mono" style is the title face
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -104,10 +107,11 @@ export function brandFrom(b: { name?: string; legalName?: string | null; ownerNa
 }
 
 /** "Wrangler Productions <review@wranglerportal.com>": the business's name on one of the portal's sending addresses. */
-export function fromLine(brand: MailBrand, address: "review" | "contracts" | "updates") {
+export const fromLine = (brand: MailBrand, address: "review" | "contracts" | "updates") => fromAddress(brand, `${address}@wranglerportal.com`);
+export function fromAddress(brand: MailBrand, address: string) {
   const name = brand.fromName.replace(/["\\<>\r\n]/g, "").trim() || "WranglerPortal";
   // A plain word-only name goes as is; anything with commas, colons and the like is quoted (RFC 5322).
-  return /^[\p{L}\p{N} &'\-]+$/u.test(name) ? `${name} <${address}@wranglerportal.com>` : `"${name}" <${address}@wranglerportal.com>`;
+  return /^[\p{L}\p{N} &'\-]+$/u.test(name) ? `${name} <${address}>` : `"${name}" <${address}>`;
 }
 
 function blockHtml(b: Block, brand: MailBrand): string {
@@ -141,6 +145,7 @@ function blockHtml(b: Block, brand: MailBrand): string {
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${b.rows.map((r, i) => `<tr>
         <td style="padding:${i ? "8px" : "0"} 0 0;font:400 ${r.big ? "16px/22px" : "13px/18px"} ${FONT};color:${r.big ? C.muted : C.secondary}">${esc(r.label)}</td>
         <td align="right" style="padding:${i ? "8px" : "0"} 0 0;font:${r.big ? `600 20px/24px ${TITLE}` : `400 13px/18px ${FONT}`};color:${r.big ? C.primary : C.muted}">${esc(r.value)}</td></tr>`).join("")}</table></td></tr></table>`;
+    case "rich": return b.html;
     case "divider": return `<div style="height:1px;line-height:1px;font-size:1px;background:${C.edge}">&nbsp;</div>`;
   }
 }
@@ -162,6 +167,7 @@ function blockText(b: Block): string {
     case "list": return b.items.map((x) => `- ${x}`).join("\n");
     case "mono": return b.text;
     case "sums": return b.rows.map((r) => `${r.label}: ${r.value}`).join("\n");
+    case "rich": return b.text;
     case "divider": return "";
   }
 }

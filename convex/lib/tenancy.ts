@@ -25,9 +25,12 @@ export const BUSINESS_TABLES = [
   "demoNotices", // D212 (Dec 4): a demo copy's "would have" notices
   "downloads", // Dec 14 (step 9): who downloaded what
   "workNotes", "workNoteBodies", // WP Notes (M1, Dec 22)
+  "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "mktContacts", "mktBlasts", "mktBlastSends", "mktFlows", "mktRuns", // Marketing (Dec 22)
   "deliveryUploads", "deliveryComments", // C-096, C-097 (Dec 22)
   "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyTrips", "moneySettings", // Budget (D241, Dec 22)
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
+  "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
+  "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
 ] as readonly string[];
 

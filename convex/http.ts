@@ -1,9 +1,12 @@
 import { httpRouter } from "convex/server";
+import { metaHook } from "./social";
 import { auth } from "./auth";
 import { post as portalMcpPost, other as portalMcpOther } from "./portalMcp";
 import { callback as dropboxCallback, webhookNotify, webhookVerify } from "./dropbox";
 import { feed as registerFeed } from "./register";
 import { stop as emailStop } from "./emails";
+import { stopPage as blastStop } from "./mktPeople";
+import { events as blastEvents } from "./mktThreads";
 import { og } from "./og";
 import { respond as quoteRespond } from "./quotes";
 import { respond as proposalRespond } from "./proposals";
@@ -69,6 +72,7 @@ http.route({ path: "/p-respond", method: "OPTIONS", handler: wsPreflight });
 // Phase 4: Google Calendar sign-in (Settings › Calendar).
 http.route({ path: "/calendar/callback", method: "GET", handler: calendarCallback });
 http.route({ path: "/zoom/callback", method: "GET", handler: zoomCallback }); // C-047
+http.route({ pathPrefix: "/social/instagram/", method: "POST", handler: metaHook }); // MK4: WP was removed in Instagram, signed by Meta with that business's own app secret
 // Phase 4: big files for a file request, in pieces (fileRequests.ts).
 http.route({ path: "/upload/chunk", method: "POST", handler: uploadChunk });
 http.route({ path: "/upload/chunk", method: "OPTIONS", handler: uploadChunkPreflight });
@@ -81,6 +85,10 @@ http.route({ pathPrefix: "/f/", method: "GET", handler: fileTicket }); // second
 http.route({ pathPrefix: "/fl/", method: "GET", handler: fileLinkRoute }); // Phase 6 sweep M1: shared files, through a signed 10-20 minute link
 http.route({ path: "/email/stop", method: "GET", handler: emailStop });
 http.route({ path: "/email/stop", method: "POST", handler: emailStop });
+// Marketing › Threads: the unsubscribe link in every email blast, and what came back (bounces, spam complaints; signed).
+http.route({ path: "/blast/stop", method: "GET", handler: blastStop });
+http.route({ path: "/blast/stop", method: "POST", handler: blastStop });
+http.route({ path: "/blast/events", method: "POST", handler: blastEvents });
 // Phase 5c (Nov 3): the site-watch agent's door (key-locked; Site watch's own list only).
 http.route({ path: "/site-watch", method: "POST", handler: siteWatchAgent });
 

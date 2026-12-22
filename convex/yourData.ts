@@ -44,17 +44,18 @@ const PAGE_BYTES = 4 * 1024 * 1024; // and a page stops here: long rows (a note'
 const BATCH = 100; // rows per step of the day-60 run (each step is its own short transaction)
 
 /** Kept out of the export: keys and tokens, and records that are only the portal's own machinery. */
-export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports", "msgUploads"]); // msgUploads: a claim on each file sent; messages list their own files, and one sent in a direct message isn't the business's to see
+export const OMIT_TABLES = new Set(["connectorKeys", "portalKeys", "sheetKeys", "wsConnectorKeys", "dropbox", "wsDropbox", "counters", "waveforms", "dataExports", "msgUploads", "postSends"]); // msgUploads: a claim on each file sent; messages list their own files, and one sent in a direct message isn't the business's to see. postSends: a post on its way (an upload's sealed address)
 /** Fields never written into the export, wherever they appear: the secret part of links, sign-in codes and tokens, and
  *  Stripe's own pay-page and PDF links (anyone holding one can open the invoice). */
 export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcodeHash", "codeHash", "sessionHash", "tokenHash", "refreshToken", "accessToken", "accessExpiresAt", "syncToken", "codeSends", "codeAttempts", "codeExpiresAt", "failures", "failTotal", "hostedUrl", "pdfUrl"]);
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
 export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
   // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
-  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], mktContacts: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export
+  socialAccounts: ["appSecret"], // MK4: the sealed secret of a business's own Meta or Google app
   vendorInvoices: ["payout.receiptUrl", "payout.request.recipient", "payout.request.payoutMethod", "payout.request.financialAccount", "payout.request.key"] };
 /** Deleted last: what other records point at (the business's own records go first, then these). */
 const LAST = ["wsDocuments", "projects", "clients", "vendors"];

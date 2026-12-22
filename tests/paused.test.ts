@@ -246,6 +246,16 @@ describe("the admin's button", { timeout: 60_000 }, () => {
 });
 
 describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
+  test("a Marketing packet's client link closes with it, and opens again after", async () => {
+    const s = await setup(), { t } = s, b = await business(t, "Beta Films"), token = "pausedpackettoken0123456";
+    await t.run((ctx) => ctx.db.insert("mktPackets", { businessId: b.biz, name: "Spring look", about: "", items: [], share: { token, on: true }, rev: 1, createdAt: 0, updatedAt: 0 }));
+    const page = () => t.query(api.mktPackets.shared, { token }).then((x: unknown) => JSON.stringify(x), (e: Error) => e.message);
+    expect(await page()).toContain("Spring look");
+    const p = await pauseRow(s, b.biz);
+    expect(await page()).not.toContain("Spring look");
+    await t.run((ctx) => ctx.db.patch(p, { endedAt: 1 }));
+    expect(await page()).toContain("Spring look");
+  });
   test("a vendor whose own business is paused can still work for another one they name, and reaches nothing of the paused one", async () => {
     const s = await setup(), { t, ids } = s, mails = net();
     const b = await business(t, "Beta Films");

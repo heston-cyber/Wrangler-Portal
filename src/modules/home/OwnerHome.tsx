@@ -69,6 +69,8 @@ function needHref(n: Need): string | undefined {
     case "testimonial": return "/clients/testimonials";
     case "weatherChanged": return `/production/call-sheets/${n.callSheetId}?update=1`;
     case "draft": return `/sent/new?note=${n.noteId}`;
+    case "post": return `/marketing/planner/${n.postId}${n.what === "remind" ? "?post=now" : ""}`;
+    case "social": return "/settings/social";
     case "call": case "shootMoved": return undefined; // their own rows
     default: return `/sign/d/${n.documentId}`;
   }
@@ -154,6 +156,21 @@ function NeedRow({ n, remind, cancelSigning }: { n: Need; remind: (n: Extract<Ne
         meta={`${shootDay(n.date)} · now ${n.line}${n.was ? ` (was ${n.was})` : ""} · nobody was emailed`}
         titleChip={<span className="pc-only"><StatusChip tone="warning">Weather</StatusChip></span>}
         action={<ButtonLink size="sm" variant="primary" to={`/production/call-sheets/${n.callSheetId}?update=1`}>Send an update</ButtonLink>} />
+    );
+  }
+  if (n.kind === "post") { // MK4: a post a platform didn't take, or one to post by hand
+    const bad = n.what === "failed";
+    return (
+      <ListRow menu={menu} className="ilead" lead={{ icon: bad ? "alert" : "send" }} title={bad ? `${n.on} didn't take a post` : `Time to post on ${n.on}`} meta={`${n.title} · ${dayWord(n.at)}`}
+        titleChip={<span className="pc-only"><StatusChip tone={bad ? "danger" : "warning"}>{bad ? "Failed" : "To post"}</StatusChip></span>}
+        action={<ButtonLink size="sm" variant="primary" to={href!}>{bad ? "Open" : "Post it"}</ButtonLink>} />
+    );
+  }
+  if (n.kind === "social") { // MK4: its sign-in stopped working, so its posts turn into reminders
+    return (
+      <ListRow menu={menu} className="ilead" lead={{ icon: "link" }} title={`Sign in to ${n.name} again`} meta={`Until you do, ${n.name} posts turn into reminders`}
+        titleChip={<span className="pc-only"><StatusChip tone="danger">Needs attention</StatusChip></span>}
+        action={<ButtonLink size="sm" variant="primary" to="/settings/social">Open</ButtonLink>} />
     );
   }
   if (n.kind === "call") return <CallNeedRow n={n} />; // Phase 5d (Q86): a lead booked, moved or cancelled a call
