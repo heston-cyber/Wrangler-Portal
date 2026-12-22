@@ -172,7 +172,8 @@ describe("C-026 glass hold menu (inside the iPhone app)", () => {
     void appHoldTarget($("ev"))!.spec.actions![0].run();
     expect(clicked).toHaveBeenCalled();
     const src = (f: string) => readFileSync(f, "utf8");
-    expect(src("src/modules/production/Calendar.tsx").match(/\{\.\.\.holdAttrs\(x\)\}/g)?.length).toBe(4);
+    expect(src("src/modules/production/Calendar.tsx").match(/\{\.\.\.holdAttrs\(x\)\}/g)?.length).toBe(1); // the phone's day list
+    expect(src("src/modules/production/DeskCalendar.tsx").match(/\{\.\.\.\(draft \? \{\} : holdAttrs\(x\)\)\}/g)?.length).toBe(2); // a computer's rows and timed blocks
     expect(src("src/modules/messages/Messages.tsx")).toMatch(/"data-hold-copy": m\.text/);
     const notes = src("src/modules/review/notes/NotesPanel.tsx");
     expect(notes).toMatch(/useAppHold\(\{ id: n\._id/);

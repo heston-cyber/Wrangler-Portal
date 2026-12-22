@@ -947,3 +947,40 @@ describe("T5b.4 review fixes", () => {
     expect(sendUpdates(g.writes().at(-1)!)).toBe("all");
   });
 });
+
+describe("C-123 invites not answered yet", () => {
+  const invite = (status: string) => ({ attendees: [{ email: "sam@rivera.example", responseStatus: "needsAction" }, { email: "heston@wranglerproductions.com", self: true, responseStatus: status }] });
+  test("this account's own answer comes through, and follows it when it changes", async () => {
+    const w = await world();
+    const g = fakeGoogle();
+    g.inGoogle.add(PICKED, { id: "g1", summary: "Vendor walkthrough", ...toGoogle({ date: day(1), endDate: day(1), start: "10:00", end: "10:30" }), ...invite("needsAction") });
+    g.inGoogle.add(PICKED, { id: "g2", summary: "Edit review", ...toGoogle({ date: day(2), endDate: day(2), start: "10:00", end: "10:30" }), ...invite("accepted") }); // someone else hasn't answered: not our mark
+    await connect(w);
+    const marks = async () => Object.fromEntries((await range(w)).events.map((e: any) => [e.title, e.unanswered]));
+    expect(await marks()).toEqual({ "Vendor walkthrough": true, "Edit review": false });
+    g.inGoogle.change(PICKED, "g1", invite("accepted"));
+    await pull(w);
+    expect(await marks()).toEqual({ "Vendor walkthrough": false, "Edit review": false });
+  });
+  test("a calendar read before this was noted is read in full once, and only once", async () => {
+    const w = await world();
+    const g = fakeGoogle();
+    g.inGoogle.add(PICKED, { id: "g1", summary: "Vendor walkthrough", ...toGoogle({ date: day(1), endDate: day(1), start: "10:00", end: "10:30" }), ...invite("needsAction") });
+    await connect(w);
+    // As it was before C-123: no mark on the event, none on the calendar.
+    await w.t.run(async (ctx) => {
+      for (const e of await ctx.db.query("calendarEvents").collect()) await ctx.db.patch(e._id, { unanswered: undefined });
+      const c = (await ctx.db.query("calendars").first())!;
+      await ctx.db.patch(c._id, { list: c.list!.map(({ answers: _, ...x }) => x) });
+    });
+    expect((await range(w)).events[0].unanswered).toBe(false);
+    const reads = () => g.calls.filter((c) => c.method === "GET" && c.url.includes(`/calendars/${encodeURIComponent(PICKED)}/events`)).map((c) => (c.url.includes("syncToken=") ? "changes" : "full"));
+    let n = reads().length;
+    await pull(w);
+    expect(reads().slice(n)).toEqual(["full"]);
+    expect((await range(w)).events.map((e: any) => [e.title, e.unanswered])).toEqual([["Vendor walkthrough", true]]);
+    n = reads().length;
+    await pull(w);
+    expect(reads().slice(n)).toEqual(["changes"]);
+  });
+});
