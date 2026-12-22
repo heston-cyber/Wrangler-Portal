@@ -284,8 +284,13 @@ export const tryAgain = mutation({
     const s = p.sends?.find((x) => x.platform === a.platform);
     if (s?.state === "sending") return { sending: true, why: null };
     if (!s || p.status !== "scheduled") throw new ConvexError("It isn't waiting to be posted there any more.");
-    if (!(await approved(ctx, p))) throw new ConvexError("The owner has to approve it first.");
     if (a.seen !== undefined && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then try again.");
+    if (!(await approved(ctx, p))) { // a teammate did, while approval was off. The owner's own press is their approval of what they see.
+      if (me.team || a.seen === undefined) throw new ConvexError("The owner has to approve it first.");
+      await ctx.db.patch(p._id, { approvedAt: Date.now(), approvedBy: me.name || me.email, approvedByOwner: true });
+      await addLog(ctx, p._id, me.name || me.email, "approved it");
+      p = await postOf(ctx, a.postId);
+    }
     if (p.maybeUp?.includes(a.platform)) {
       if (!a.notThere) return { sending: false, why: `${maybeText(a.platform)} Look there first.` };
       p = await isntThere(ctx, p, a.platform, me.name || "Someone");

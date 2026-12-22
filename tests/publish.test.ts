@@ -414,7 +414,74 @@ describe("Marketing: posting on time (MK4)", () => {
     expect((await get(w, id)).sends).toMatchObject([{ state: "failed" }]);
     await w.t.run(async (ctx) => { await ctx.db.patch(w.A, { marketing: undefined }); });
     down = false;
-    await expect(w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram" })).rejects.toThrow(/owner has to approve/);
+    const kim = w.t.withIdentity({ subject: await w.t.run(async (ctx) => {
+      const u = await ctx.db.insert("users", { email: "kim@w.example", name: "Kim", role: "team", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: w.A, email: "kim@w.example", userId: u, role: "team", teamRole: "producer", perms: Object.fromEntries(PERMS.map((x) => [x, x === "marketing"])) as never, createdAt: 1 });
+      return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 9e8 })}`;
+    }) });
+    const { stamp } = await get(w, id);
+    await expect(kim.mutation(api.publish.tryAgain, { postId: id, platform: "instagram", seen: stamp })).rejects.toThrow(/owner has to approve/);
+    // The owner's own press is their approval, of what the page shows.
+    await expect(w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram", seen: stamp + 1 })).rejects.toThrow(/changed since/);
+    expect(await w.heston.mutation(api.publish.tryAgain, { postId: id, platform: "instagram", seen: stamp })).toMatchObject({ sending: true });
+    await pass(w, 4);
+    expect((await get(w, id)).status).toBe("posted");
+  });
+
+  test("whatever is said after a lost answer, it's 'look first', never a plain Try again (second review)", async () => {
+    const again = async (w: W, id: string, platform: string) => { expect((await get(w, id)).sends.filter((s: any) => s.platform === platform)).toMatchObject([{ state: "failed", unsure: true }]); expect(await w.heston.mutation(api.publish.tryAgain, { postId: id, platform })).toMatchObject({ sending: false }); };
+    // Instagram: told to publish and cut off; asked how it went, it refuses the question, or the second telling.
+    for (const refuse of ["status", "publish"] as const) {
+      vi.setSystemTime(new Date("2027-01-05T15:00:00Z"));
+      const w = await start();
+      let asked = 0;
+      const no = () => new Response(JSON.stringify({ error: { code: 100, message: "x" } }), { status: 400 });
+      const f = platforms({ trip: (u, i) => {
+        if (u.endsWith("/media_publish")) { asked++; return asked === 1 ? new TypeError("fetch failed") : no(); }
+        return asked && refuse === "status" && /graph\.instagram\.com\/c\d/.test(u) && (i.method ?? "GET") === "GET" ? no() : undefined;
+      } });
+      await connect(w);
+      const id = await post(w, [["instagram", "reel"]]);
+      await pass(w, 60);
+      await again(w, id, "instagram");
+      expect(f.to("/media_publish").length).toBe(refuse === "status" ? 1 : 2);
+    }
+    // YouTube: it took every byte, and its answer can't be read.
+    vi.setSystemTime(new Date("2027-01-05T15:00:00Z"));
+    const w = await start();
+    platforms({ trip: (u, i) => (u.includes("upload_id=") && /bytes \d+-999\/1000/.test(new Headers(i.headers).get("content-range") ?? "") ? new Response("<html>", { status: 200 }) : undefined) });
+    await connect(w);
+    const id = await post(w, [["tiktok", "video"], ["youtube", "video"]]);
+    await pass(w, 40);
+    await again(w, id, "youtube");
+    // Taken off and put on again, it still says so.
+    await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "youtube", format: null } });
+    await w.heston.mutation(api.posts.update, { postId: id, where: { platform: "youtube", format: "video" } });
+    expect((await get(w, id)).sends).toMatchObject([{ platform: "tiktok" }, { platform: "youtube", state: "reminder", unsure: true }]);
+  });
+
+  test("a status Instagram doesn't make clear is never a go", async () => {
+    const w = await start();
+    let ready = 0;
+    const f = platforms({ trip: (u, i) => (/graph\.instagram\.com\/c\d/.test(u) && (i.method ?? "GET") === "GET" && ++ready > 1 ? new Response("{}") : undefined) });
+    await connect(w);
+    await post(w, [["instagram", "reel"]]);
+    await pass(w, 60);
+    expect(f.to("/media_publish")).toEqual([]);
+  });
+
+  test("marks taken off: WP asks before it posts to any of those places", async () => {
+    const w = await start(), f = platforms();
+    const id = await post(w, [["instagram", "reel"], ["tiktok", "video"]]); // nothing connected yet: both are a person's
+    await pass(w, 32);
+    await w.heston.mutation(api.posts.markPosted, { postId: id, places: [{ platform: "instagram" }, { platform: "tiktok" }] });
+    await w.heston.mutation(api.posts.unmarkPosted, { postId: id });
+    await connect(w);
+    expect(await get(w, id)).toMatchObject({ status: "approved", how: [{ platform: "instagram", maybe: true }, { platform: "tiktok" }] });
+    await w.heston.mutation(api.posts.schedule, { postId: id, day: "2027-01-05", time: "10:00" });
+    await pass(w, 32);
+    expect(f.to("/media_publish")).toEqual([]);
+    expect((await get(w, id)).sends).toHaveLength(2);
   });
 
   test("YouTube keeping a public video private is said in the bell; a Dropbox file downloads from the reminder", async () => {

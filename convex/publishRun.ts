@@ -50,12 +50,14 @@ export const step = internalAction({
     const job: Job | null = await ctx.runMutation(internal.publish.claim, { sendId });
     if (!job) return "nothing";
     const s = job.send, run = s.run;
+    // Told to publish, or given the whole file, by an earlier run: whatever is said now, it may be up already.
+    const before = !!s.askedAt || !!s.videoId || (!!s.total && s.offset === s.total);
     const record = async (end: End | { is: "later"; text: string; restart: boolean } | { is: "signin"; text: string }) => { await ctx.runMutation(internal.publish.record, { sendId, run, end }); return end.is; };
     if (demoFlag()) return await record({ is: "failed", text: "Posting is off in the demo." });
     try {
       let { token, accountId } = await useAccount(ctx as ActionCtx, s.platform);
       // The post was started for one account; if another has been connected since, that's a person's call.
-      if (accountId !== s.accountId) return await record({ is: "failed", text: "Another account was connected while it was going out.", ...(s.askedAt || s.videoId || (s.total && s.offset === s.total) ? { unsure: true } : {}) });
+      if (accountId !== s.accountId) return await record({ is: "failed", text: "Another account was connected while it was going out.", ...(before ? { unsure: true } : {}) });
       const go = async () => await (s.platform === "instagram" ? instagram : youtube)({ ctx: ctx as ActionCtx, job, token, account: accountId, note: async (patch) => { if (!(await ctx.runMutation(internal.publish.note, { sendId, run, patch }))) throw new Lost(); } });
       let end: End;
       try { end = await go(); } catch (e) {
@@ -79,7 +81,7 @@ export const step = internalAction({
       }
       const r = e.refusal;
       if (r.kind === "signin") { await refused(ctx as ActionCtx, s.platform, s.accountId, r.text); return await record({ is: "signin", text: r.text }); }
-      if (r.kind === "no") return await record({ is: "failed", text: r.text, ...(r.unsure ? { unsure: true } : {}) });
+      if (r.kind === "no") return await record({ is: "failed", text: r.text, ...(r.unsure || before ? { unsure: true } : {}) });
       // Told to publish already: making it again could post it twice.
       if (r.restart && (s.askedAt || s.videoId)) return await record({ is: "failed", text: r.text, unsure: true });
       return await record({ is: "later", text: r.text, restart: !!r.restart });
@@ -207,6 +209,7 @@ async function instagram(r: Run): Promise<End> {
   const at = await stateOf(s.container!);
   if (at.code === "PUBLISHED") return { is: "done", ...(await newest(ask, account, s.startedAt)), notes: [] };
   bad(at);
+  if (at.code !== "FINISHED") throw fail("later", "Instagram isn't answering properly right now."); // no clear answer is never a go
   if (s.askedAt && Date.now() - s.askedAt < 3 * MIN) return { is: "next", patch: {}, wait: 3 * MIN, keep: true }; // it may still be going up
   await r.note({ askedAt: Date.now() });
   s.askedAt = Date.now();
@@ -258,12 +261,13 @@ async function youtube(r: Run): Promise<End> {
     const until = Date.now() + WORK_MS;
     /** What YouTube has: the finished video, or how many bytes. */
     const heard = async (x: Response, sent: boolean): Promise<{ id: string } | { offset: number }> => {
-      if (x.status === 200 || x.status === 201) { const id = (await json(x))?.id; if (id) return { id: String(id) }; throw fail("no", "YouTube took the file but didn't say where it is."); }
+      if (x.status === 200 || x.status === 201) { const id = (await json(x))?.id; if (id) return { id: String(id) }; throw new PlatformError({ kind: "no", text: "YouTube took the file but didn't say where it is.", unsure: true }); }
       if (x.status === 308) { const m = /bytes=0-(\d+)/.exec(x.headers.get("range") ?? ""); return { offset: m ? Number(m[1]) + 1 : 0 }; }
       const b = await json(x);
       // Its address stopped working. With every byte sent, the video may be there all the same.
       if (x.status === 404 || x.status === 410) throw sent ? new PlatformError({ kind: "no", text: "YouTube stopped answering at the end of the upload.", unsure: true }) : fail("later", "The upload has to start again.", true);
-      throw new PlatformError(ytRefusal(x.status, b));
+      const r = ytRefusal(x.status, b);
+      throw new PlatformError(sent && r.kind === "no" ? { ...r, unsure: true } : r);
     };
     // Always asked first where it had got to: the last run may have sent more than was written down.
     let at = await heard(await fetch(to, { method: "PUT", headers: { ...auth, "Content-Range": `bytes */${total}` } }), (s.offset ?? 0) >= total);

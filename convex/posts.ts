@@ -22,6 +22,7 @@ import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { signStillUrl, signedThumbUrl, versionMedia } from "./lib/media";
 import { tidyName } from "./lib/noteBody";
 import { addDays, isDay, isTime } from "./lib/gcal";
+import { connects } from "./lib/social";
 import { approvalOff, bodyOf, sendingNow, stillInReview, withLines, wordsOf } from "./lib/postRows";
 import {
   MAX_COVER_BYTES, MAX_MEDIA, MAX_PHOTO_BYTES, MAX_TITLE, MAX_VIDEO_BYTES, PLATFORM_NAMES, STATUS_NAMES,
@@ -183,7 +184,10 @@ async function settle(ctx: MutationCtx, me: Me, p: Post, patch: Partial<Post>, o
     if (problems.length) back = `It's back in Drafting: ${problems[0]!.text.replace(/\.$/, "")}.`;
     else if (me.team && !off && next.status !== "review") back = "It's back in Drafting, because it changed after it was approved.";
   }
-  if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); lines.push("moved it back to Drafting"); }
+  // A teammate approved it while approval was off, and it's on again: the owner's turn.
+  const unapproved = !back && !off && (next.status === "approved" || next.status === "scheduled") && !next.approvedByOwner && !sendingNow(next);
+  if (unapproved) { Object.assign(next, { status: "review" as const, sentStamp: next.stamp ?? 0, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); back = "It's in Ready for review, because the owner hasn't approved it yet."; lines.push("moved it to Ready for review"); }
+  else if (back) { Object.assign(next, { status: "drafting" as const, approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }); lines.push("moved it back to Drafting"); }
   else if (next.status === "scheduled" && !next.at) { next.status = "approved"; back = "It's off the schedule, because it has no day and time."; lines.push("took it off the schedule"); }
   // Off the schedule, or set for a later time: what happened at the old time is over. Picked up at `sendAt` (publish.ts);
   // once it has been, only a new time still to come sets it again.
@@ -192,7 +196,7 @@ async function settle(ctx: MutationCtx, me: Me, p: Post, patch: Partial<Post>, o
   next.sendAt = on ? (next.at && next.at > now ? next.at : p.sendAt) : undefined;
   // Its time has been and gone, and a place it goes to has heard nothing (added since, or its mark was taken off): that
   // one waits for a person, who can post it or let WP. It never goes public because of a switch.
-  if (on && !next.sendAt) for (const x of next.places) if (!next.results?.some((r) => r.platform === x.platform) && !next.sends?.some((s) => s.platform === x.platform)) next.sends = [...(next.sends ?? []), { platform: x.platform, state: "reminder", text: "Its time had already passed.", at: now }];
+  if (on && !next.sendAt) for (const x of next.places) if (!next.results?.some((r) => r.platform === x.platform) && !next.sends?.some((s) => s.platform === x.platform)) next.sends = [...(next.sends ?? []), { platform: x.platform, state: "reminder", text: "Its time had already passed.", at: now, ...(next.maybeUp?.some((m) => m === x.platform) ? { unsure: true } : {}) }];
   const checks = checklistOf(next, w, true); // "Approved" is counted when it's read (rowsOf): the owner can turn it off
   await ctx.db.patch(p._id, {
     ...patch, status: next.status, approvedAt: next.approvedAt, approvedBy: next.approvedBy, approvedByOwner: next.approvedByOwner, stamp: next.stamp, sentStamp: next.sentStamp, at: next.at, sends: next.sends, sendAt: next.sendAt,
@@ -304,7 +308,7 @@ export const setStatus = mutation({
     const w = wordsOf(await bodyOf(ctx, p));
     const no = whyNot(p, a.status, problemsOf(p, w), { owner: !me.team, approvalOff: await approvalOff(ctx), now: Date.now() });
     if (no) throw new ConvexError(no);
-    const approves = (a.status === "approved" || a.status === "scheduled") && !p.approvedAt;
+    const approves = (a.status === "approved" || a.status === "scheduled") && (!p.approvedAt || (!me.team && !p.approvedByOwner && !(await approvalOff(ctx))));
     if (approves && a.seen !== (p.stamp ?? 0)) throw new ConvexError("It changed since you opened it. Look at it again, then approve it.");
     if (a.status === "review" || a.status === "approved" || a.status === "scheduled") await mustBeInReview(ctx, p);
     const patch: Partial<Post> = { status: a.status, ...(a.status === "review" ? { sentStamp: p.stamp ?? 0 } : {}), ...(approves ? { approvedAt: Date.now(), approvedBy: who(me), approvedByOwner: !me.team } : a.status === "approved" || a.status === "scheduled" ? {} : { approvedAt: undefined, approvedBy: undefined, approvedByOwner: undefined }) };
@@ -375,7 +379,9 @@ export const unmarkPosted = mutation({
     notNow(p);
     const auto = p.results.filter((r) => r.auto);
     if (auto.length === p.results.length) throw new ConvexError("WP posted it itself, so it is up. Duplicate it to post it again.");
-    await settle(ctx, me, p, { results: auto.length ? auto : undefined, postedAt: undefined, ...(p.status === "posted" ? { status: auto.length ? "scheduled" as const : "approved" as const } : {}) }, { log: "said it isn't posted after all" });
+    // Every hand-made mark comes off, so WP doesn't know which one was wrong: it asks before it posts to any of them.
+    const maybeUp = [...new Set([...(p.maybeUp ?? []), ...p.results.flatMap((r) => (!r.auto && connects(r.platform) ? [r.platform] : []))])];
+    await settle(ctx, me, p, { results: auto.length ? auto : undefined, postedAt: undefined, ...(maybeUp.length ? { maybeUp } : {}), ...(p.status === "posted" ? { status: auto.length ? "scheduled" as const : "approved" as const } : {}) }, { log: "said it isn't posted after all" });
     return null;
   },
 });
