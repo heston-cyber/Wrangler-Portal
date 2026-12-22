@@ -151,6 +151,8 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   "delivery.downloaded",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice",
+  // Dec 22: a second step on their own sign-in (secondStep.test.ts)
+  "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 16: Delete my account, their own login only (accountDeletion.test.ts)
   "accountDeletion.deleteMine",
   // Phase 7 step 3: a client's own onboarding answers only a client who is a person of a company of their business (their
@@ -172,6 +174,8 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   "work.forVendor", "work.vendorDone",
   // Phase 7 step 4: their own onboarding for a business they work for (vendorOnboard.test.ts)
   "vendorOnboard.state", "vendorOnboard.step", "vendorOnboard.tour", "vendorOnboard.profile", "vendorOnboard.payMethod",
+  // Dec 22: a second step on their own sign-in (secondStep.test.ts)
+  "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
   "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
 
@@ -496,7 +500,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT,
     "shares.create": SHARES,
     "shares.update": SHARES,
     "shares.setOff": SHARES,
@@ -568,7 +572,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT,
     "users.setName": ACCOUNT,
   },
   bookkeeper: {
@@ -624,7 +628,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT,
     "subscriptions.start": PAYMENTS,
     "subscriptions.list": PAYMENTS,
     "subscriptions.get": PAYMENTS,

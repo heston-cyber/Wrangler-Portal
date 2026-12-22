@@ -1126,6 +1126,14 @@ export function accountDeletedMail(b: MailBrand, d: { email: string; on: string;
     { t: "small", text: "Didn't do this? Reply to this email and we'll look into it." },
   ], [{ t: "small", text: `WranglerPortal · ${SITE_HOST()}` }], "You're signed out on every device.");
 }
+/** The 6-digit code that proves it's them, before they set up Face ID or a passkey for a second step (secondStep.ts). */
+export function secondStepMail(b: MailBrand, d: { code: string; minutes: number }): Mail {
+  return mk(b, "review", `${d.code} is your code to confirm it's you`, [
+    { t: "p", text: "Enter this code in WranglerPortal to confirm it's you:" }, { t: "code", code: d.code },
+    { t: "p", text: `It works for ${d.minutes} minutes. Don't share it with anyone.` },
+    { t: "small", text: "If you didn't ask for this, someone may be signed in as you. Change your password in WranglerPortal." },
+  ], [{ t: "small", text: `WranglerPortal · ${SITE_HOST()}` }], `It works for ${d.minutes} minutes.`);
+}
 /** The 6-digit code that confirms a new email address (Change email, step 2). */
 export function newEmailCodeMail(b: MailBrand, d: { code: string; minutes: number }): Mail {
   return mk(b, "review", `${d.code} is your code to confirm your new email`, [

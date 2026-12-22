@@ -8,6 +8,7 @@ import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { errText } from "../../lib/errText";
 import { CatSelect, Cancel, Frame, TZ, day, plural, type Setup, type Show } from "./common";
 import { ImportDialog, KINDS } from "./Import";
+import { Banks } from "./Banks";
 
 type Account = Setup["accounts"][number];
 type Rule = NonNullable<ReturnType<typeof useQuery<typeof api.budgetImport.rules>>>[number];
@@ -21,11 +22,16 @@ export default function SetUp() {
   const close = () => setOpen(null), lineOf = (c: Category) => (c.line ? `Line ${c.line}${c.pct !== 100 ? `, ${c.pct}% written off` : ""}${c.car ? ", a car cost" : ""}` : "Not on Schedule C");
   const takeBack = async (i: NonNullable<typeof imports>[number]) => {
     if (await ask({ title: `Undo ${i.fileName}?`, body: `The ${plural(i.added, "transaction")} it brought into ${i.account} are taken out, with any sorting, notes and receipts you've added to them. ${i.filled ? "Ones you typed in stay." : ""}`, yes: "Undo it" })) {
-      try { show(`Undone. ${plural(await undo({ id: i._id }), "transaction")} taken out.`); } catch (e) { show(errText(e)); }
+      try {
+        let n = 0;
+        for (let more = true; more;) { const r = await undo({ id: i._id }); n += r.n; more = r.more; } // a connected bank's can be thousands
+        show(`Undone. ${plural(n, "transaction")} taken out.`);
+      } catch (e) { show(errText(e)); }
     }
   };
   return (
     <Frame tab="setup" sub={SUB} actions={<Button variant="primary" icon="upload" onClick={() => setOpen({ at: "import" })}>Bring in a bank file</Button>}>
+      <Banks show={show} />
       <Card label="Accounts" head={<SectionHead label="Accounts" count={s.accounts.length} action={<Button size="sm" variant="ghost" icon="plus" onClick={() => setOpen({ at: "account", a: null })}>Add an account</Button>} />}>
         {s.accounts.length ? <div className="bgt-budgets">{s.accounts.map((a) => (
           <div key={a._id} className="bgt-out"><button type="button" className="p" onClick={() => setOpen({ at: "account", a })}><b>{a.name}</b><small>{KINDS.find(([k]) => k === a.kind)?.[1]}{a.last4 ? ` ending ${a.last4}` : ""}</small></button>{a.closed ? <StatusChip tone="neutral">Closed</StatusChip> : <Button size="sm" variant="ghost" onClick={() => setOpen({ at: "import", accountId: a._id })}>Bring in a file</Button>}</div>
@@ -71,7 +77,7 @@ function Dialog({ title, body, onClose, go, ready, label, children }: { title: s
   );
 }
 function AccountDialog({ a, onClose, show }: { a: Account | null; onClose: () => void; show: Show }) {
-  const save = useMutation(api.budget.saveAccount), [f, setF] = useState({ name: a?.name ?? "", kind: a?.kind ?? ("checking" as Account["kind"]), last4: a?.last4 ?? "", closed: a?.closed ?? false });
+  const save = useMutation(api.budget.saveAccount), remove = useMutation(api.budget.removeAccount), [no, setNo] = useState<string | null>(null), [f, setF] = useState({ name: a?.name ?? "", kind: a?.kind ?? ("checking" as Account["kind"]), last4: a?.last4 ?? "", closed: a?.closed ?? false });
   return (
     <Dialog title={a ? a.name : "Add an account"} onClose={onClose} ready={!!f.name.trim()} label={a ? "Save" : "Add it"} go={async () => { await save({ ...(a ? { id: a._id } : {}), name: f.name, kind: f.kind, last4: f.last4 || null, closed: f.closed }); show(a ? "Saved." : "Added."); }}>
       <TextField label="Name" value={f.name} maxLength={60} placeholder="Business checking" autoFocus={!a} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -80,6 +86,7 @@ function AccountDialog({ a, onClose, show }: { a: Account | null; onClose: () =>
         <TextField label="Last four digits" inputMode="numeric" value={f.last4} maxLength={4} placeholder="1234" hint="Only these four. Never the whole number." onChange={(e) => setF({ ...f, last4: e.target.value.replace(/\D/g, "") })} />
       </div>
       {a && <Checkbox checked={f.closed} onChange={(closed) => setF({ ...f, closed })} label="This account is closed" hint="Its transactions stay. It's left out of the menus." />}
+      {a && <div><Button size="sm" variant="ghost" onClick={async () => { setNo(null); try { await remove({ id: a._id }); show("Removed."); onClose(); } catch (e) { setNo(errText(e)); } }}>Remove this account</Button>{no && <p className="error" role="alert">{no}</p>}</div>}
     </Dialog>
   );
 }
