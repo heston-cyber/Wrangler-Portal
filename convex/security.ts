@@ -28,6 +28,7 @@ import { freshStep, owedBy } from "./lib/twoStep";
 import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
+import { changed, named, pageSignedIn, quietly, signedOut } from "./lib/signInLog";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -40,7 +41,7 @@ const NO_CODE = "pending";
 
 /** The signed-in person (owner, team member, client, vendor or, MT1 review, the platform admin). A call-sheet guest or a
  *  removed team member is refused. */
-async function whoAmI(ctx: Ctx) {
+export async function whoAmI(ctx: Ctx) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Sign in first.");
   const u = await ctx.db.get(userId);
@@ -132,7 +133,7 @@ export const changePassword = rawAction({
     if (tooLong(next)) throw new ConvexError(TOO_LONG); // the sign-in page wouldn't take it
     if (next === current) return { error: "same" };
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; await quietly("a wrong password", () => ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email })); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
     const sessionId = await getAuthSessionId(ctx);
     // Fable re-check L2: changed in a page the app opened, that page and the app stay signed in; every other device ends,
@@ -154,6 +155,7 @@ export const passwordChanged = internalMutation({
   args: { userId: v.id("users"), at: v.number() },
   handler: async (ctx, { userId, at }) => {
     await ctx.db.patch(userId, { passwordChangedAt: at });
+    await changed(ctx, userId, "password");
     for (const r of await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) if (!(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
   },
 });
@@ -195,7 +197,7 @@ export const startEmailChange = rawAction({
   handler: async (ctx, { newEmail, current }): Promise<{ ok: true; until: number } | { error: "wrong" | "locked" }> => {
     const me: { email: string } = await ctx.runQuery(internal.security.who, {});
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { const no = saysNo(e); if (!no) throw e; return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; await quietly("a wrong password", () => ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email })); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     return ctx.runMutation(internal.security.startEmailChangeCore, { newEmail });
   },
 });
@@ -281,6 +283,7 @@ export const confirmEmailChange = rawMutation({
     }
     // The person's rows in each business (trusted code: every business, not only the caller's), and email 50 to the old address.
     await moveContacts(ctx, old, next);
+    await changed(ctx, me.userId, "email");
     if (me.businessId) await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
     // MT3: every other business they own or work in has the change in its own Activity too.
     for (const m of await placesOf(ctx, next)) {
@@ -369,6 +372,7 @@ export const seenDevice = mutation({
       // pages are announced (Fable re-check L-1). The apps always send the flag.
       else if (!app && here.deviceKey === `app:${sessionId}`) Object.assign(patch, { label: lbl, deviceKey, app: undefined });
       if (Object.keys(patch).length) await ctx.db.patch(here._id, patch);
+      await named(ctx, sessionId, { label: patch.label, businessId: me.businessId });
       return null;
     }
     // Dec 17 (app thread's Mac test; Fable review): each page the iPhone or Mac app opens is a new web session with a
@@ -382,12 +386,13 @@ export const seenDevice = mutation({
     if (fam.isPage) {
       const appKey = `app:${fam.root}`;
       const rootRow = mine.find((r) => r.sessionId === fam.root);
-      if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); return null; }
+      if (rootRow && (rootRow.deviceKey === appKey || rootRow.app)) { if (now - rootRow.lastSeen > 60_000) await ctx.db.patch(rootRow._id, { lastSeen: now }); await named(ctx, fam.root, { businessId: me.businessId }); return null; }
       if (!rootRow) {
         await clearSilent(ctx, me.userId, sessionId);
         await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
         const seen = mine.length > 0 || !!me.user.seenDeviceAt;
         if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
+        await named(ctx, fam.root, { label: lbl, isNew: seen, businessId: me.businessId });
         if (seen && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
         if (seen && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) {
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
@@ -405,6 +410,8 @@ export const seenDevice = mutation({
     for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
     await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
+    if (fam.isPage) await pageSignedIn(ctx, me.userId, sessionId, now);
+    await named(ctx, sessionId, { label: lbl, isNew: !known && seenBefore, businessId: me.businessId });
     if (!known && seenBefore && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
@@ -476,6 +483,7 @@ async function tellSilent(ctx: MutationCtx, r: Doc<"silentSignins">): Promise<bo
     if (f.isPage && rows.some((x) => x.sessionId === f.root && (x.app || x.deviceKey === `app:${f.root}`))) return false;
   }
   if (r.page && !sess) return false; // a page that ended is its app's business
+  if (r.page && sess) await pageSignedIn(ctx, userId, sess._id, r.since);
   const now = Date.now();
   const ended = !sess || sess.expirationTime < now;
   const email = u.email.toLowerCase();
@@ -522,6 +530,7 @@ export const signOutDevice = rawMutation({
     const own = mineNow ? await familyOf(ctx, mineNow) : null;
     const myPage = target.isPage && target.root === mineNow;
     if (!myPage && own?.members.includes(sessionId)) throw new ConvexError("Use Sign out for this device.");
+    await signedOut(ctx, sessionId, "device");
     if (target.isPage) {
       // A page with a row of its own is a device of its own (another browser's page): end only it, never the session that
       // opened it (Fable review L3).

@@ -13,6 +13,7 @@ import { internal } from "./_generated/api";
 import { requireOwner, viewerOf } from "./lib/access";
 import { endSessionFamily, familyOf, lockOf } from "./lib/sessionLock";
 import { STEP_NEEDED, stepLogin, stepPassed } from "./lib/secondStep";
+import { signedOut } from "./lib/signInLog";
 import { freshStep, hasStrong, mayChange } from "./lib/twoStep";
 import { audit } from "./lib/audit";
 import { randomToken, sha256Hex } from "./lib/hash";
@@ -111,6 +112,7 @@ async function liveLock(ctx: Ctx) {
 async function signOutLocked(ctx: MutationCtx, lock: Doc<"sessionLocks">) {
   await ctx.db.patch(lock._id, { signedOut: true, signedOutAt: Date.now(), tries: PIN_TRIES, challenge: undefined });
   // App build N2 (Fable review H2): a phone's app and every page it opened sign out together.
+  await signedOut(ctx, lock.sessionId, "pins");
   await endSessionFamily(ctx, lock.sessionId);
 }
 
