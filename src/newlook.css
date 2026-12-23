@@ -2032,7 +2032,7 @@ a.nt-fact { text-decoration: none; }
 .lut-head, .lut-under { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 34px; } .lut-edit .sp { flex: 1; }
 .lut-head h1 { margin: 0; font: 600 22px/28px var(--font-display, var(--font-body)); overflow-wrap: anywhere; } .lut-head > span { font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
 .lut-picture { height: min(64vh, 720px); border-radius: 12px; overflow: hidden; background: #161514; }
-.lut-canvas { width: 100%; height: 100%; } .lut-canvas canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lut-canvas { width: 100%; height: 100%; } .lut-canvas canvas { width: 100%; height: 100%; object-fit: contain; display: block; } .lut-canvas canvas[hidden] { display: none; }
 .lut-wait { width: 100%; height: 100%; border-radius: 0; }
 .lut-patches { display: grid; height: 100%; gap: 6px; padding: 12px; box-sizing: border-box; } .lut-patches i { border-radius: 4px; }
 .lut-patches.chart { grid-template-columns: repeat(6, 1fr); } .lut-patches.skin { grid-template-columns: repeat(3, 1fr); }
