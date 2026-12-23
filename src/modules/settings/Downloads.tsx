@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { Button, ListRow } from "../../ui/wp";
+import { Button, ListRow, Toggle } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { desktop } from "../../lib/desktop";
 import { inIphoneApp } from "../../lib/inApp";
@@ -80,11 +80,35 @@ const ScanIt = ({ url }: { url: string }) => (
   </div>
 );
 
+/** The Mac app's own switch (Heston, Dec 23: "we need automatic updates on as a option"); the WP menu has the same one.
+ *  `on` is null where there's none to show: a browser, or a copy that can't say. */
+function useAutoUpdate(show: (m: string) => void) {
+  const d = desktop(), [on, setOn] = useState<boolean | null>(null), [busy, setBusy] = useState(false);
+  const able = !!d?.autoUpdate && !!d.setAutoUpdate;
+  useEffect(() => {
+    if (!able) return;
+    let gone = false;
+    const read = () => { void Promise.resolve().then(() => desktop()!.autoUpdate!()).then((v) => { if (!gone) setOn(v ?? null); }, () => undefined); };
+    read();
+    window.addEventListener("focus", read); // it may have been changed in the WP menu meanwhile
+    return () => { gone = true; window.removeEventListener("focus", read); };
+  }, [able]);
+  const set = async (want: boolean) => {
+    setBusy(true);
+    try {
+      const now = await desktop()!.setAutoUpdate!(want);
+      setOn(now ?? null);
+      if (now !== want) show("That didn't change. Try Update Automatically in the WP menu.");
+    } catch { show("That didn't change. Try Update Automatically in the WP menu."); } finally { setBusy(false); }
+  };
+  return { on, busy, set };
+}
+
 /** The owner's and team's page. */
 export function DownloadsSection({ show }: { show: (m: string) => void }) {
   const st = useQuery(api.macDownload.state, {}), may = st?.me?.may === "yes";
   const apps = useQuery(api.myApps.mine, may ? {} : "skip"), url = apps?.iphone.url;
-  const m = useMacDownload(show), where = macPlace();
+  const m = useMacDownload(show), where = macPlace(), auto = useAutoUpdate(show);
   const newest = useAction(api.macDownload.newest), asked = useRef(false);
   const [build, setBuild] = useState<{ version: string; size: number } | null | undefined>(undefined);
   useEffect(() => {
@@ -103,7 +127,11 @@ export function DownloadsSection({ show }: { show: (m: string) => void }) {
           <span className="pl">WP for Mac<span className="psub" role="status">{about}</span><Had text={macHad(apps?.mac)} /></span>
           <span className="pr">{where === "mac" ? <FileButton m={m} again={!!apps?.mac.downloadedAt} /> : <EmailButton m={m} />}</span>
         </div>
-        {where === "app" && <p className="wp-small secondary" style={UNDER}>You're using WP for Mac {desktop()!.appVersion} now, and it updates itself. For another Mac, open this page there, or email yourself the link.</p>}
+        {where === "app" && <p className="wp-small secondary" style={UNDER}>You're using WP for Mac {desktop()!.appVersion} now{auto.on === false ? "" : ", and it updates itself"}. For another Mac, open this page there, or email yourself the link.</p>}
+        {where === "app" && auto.on !== null && <div className="prow">
+          <span className="pl">Update automatically<span className="psub">{auto.on ? "WP gets new versions by itself and installs them when you quit." : "Off. Choose Check for Updates in the WP menu to get a new version."}</span></span>
+          <span className="pr"><Toggle label="Update automatically" checked={auto.on} disabled={auto.busy} onChange={(on) => void auto.set(on)} /></span>
+        </div>}
         {where === "elsewhere" && <p className="wp-small secondary" style={UNDER}>It installs on the Mac you'll use it on. Open this page there, or email yourself the link.</p>}
         {where === "mac" && <ol className="wp-small secondary" style={{ ...UNDER, paddingLeft: 36, display: "grid", gap: 4 }}>
           <li>Open WP.dmg in your Downloads folder.</li>
