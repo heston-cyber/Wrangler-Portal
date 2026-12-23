@@ -28,7 +28,7 @@ vi.mock("convex/react", async (orig) => {
     "twoStep:newCodes": () => ({ codes: CODES }),
   };
   const useSave = (f: never) => async (a: { code?: string }) => { const n = getFunctionName(f); s.calls.push(n); await Promise.resolve(); return CALLS[n]?.(a) ?? null; };
-  return { ...(await orig<typeof import("convex/react")>()), useConvexAuth: () => { live(); return s.auth; }, useQuery: (f: never) => { live(); return ANSWERS[getFunctionName(f)]?.(); }, useMutation: useSave, useAction: useSave };
+  return { ...(await orig<typeof import("convex/react")>()), useConvexAuth: () => { live(); return s.auth; }, useQuery: (f: never) => { live(); return ANSWERS[getFunctionName(f)]?.(); }, useQueries: () => ({}), useMutation: useSave, useAction: useSave };
 });
 vi.mock("@convex-dev/auth/react", async (orig) => ({ ...(await orig<typeof import("@convex-dev/auth/react")>()), useAuthActions: () => ({ signIn: async () => ({}), signOut: async () => { s.auth = { isLoading: false, isAuthenticated: false }; change(); } }) }));
 vi.mock("../src/modules/demo/Demo", async (orig) => ({ ...(await orig<typeof import("../src/modules/demo/Demo")>()), isDemoSite: () => s.demo, DemoBar: () => <div data-x="demo-bar" />, DemoSignedOut: () => <p>Signed out</p> }));
