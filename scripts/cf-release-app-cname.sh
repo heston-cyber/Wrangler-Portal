@@ -7,7 +7,8 @@
 # (.github/workflows/hosting-way-back.yml). Needs CLOUDFLARE_API_TOKEN with DNS edit on wranglerportal.com.
 set -euo pipefail
 grep -q 'pattern = "app.wranglerportal.com", custom_domain = true' infra/cloudflare-app/wrangler.toml || { echo "app. is not on the Worker: nothing to release"; exit 0; }
-api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
+# One bad answer from Cloudflare turned a good deploy red on Dec 23: busy and server errors are tried again.
+api() { curl -sS --retry 4 --retry-delay 2 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"; }
 zone="$(api "https://api.cloudflare.com/client/v4/zones?name=wranglerportal.com" | jq -r '.result[0].id // empty')"
 [ -n "$zone" ] || { echo "::error::Couldn't find the wranglerportal.com zone with this token."; exit 1; }
 list="$(api "https://api.cloudflare.com/client/v4/zones/$zone/dns_records?type=CNAME&name=app.wranglerportal.com")"
