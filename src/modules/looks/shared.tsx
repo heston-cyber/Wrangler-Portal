@@ -37,7 +37,7 @@ export function Patches({ kind, made, fx, ev }: { kind: "chart" | "skin"; made: 
 
 /** A picture through a recipe, redrawn as it changes. */
 export function LookView({ still, made, fx, ev, onProblem }: { still: Still; made: Made; fx: Fx; ev: number; onProblem: (why: "picture" | "chip") => void }) {
-  const room = useRef<HTMLDivElement>(null), chip = useRef<{ d: Drawer; w: number; h: number } | null>(null);
+  const room = useRef<HTMLDivElement>(null), chip = useRef<{ canvas: HTMLCanvasElement; d: Drawer; w: number; h: number } | null>(null);
   const [round, setRound] = useState(0), [ready, setReady] = useState(0), now = useRef(onProblem);
   now.current = onProblem;
   // The canvas is made here, not by React: a graphics context that has been given back can't be asked for again.
@@ -46,17 +46,17 @@ export function LookView({ still, made, fx, ev, onProblem }: { still: Still; mad
     if (!d) { now.current("chip"); return; }
     let on = true;
     const lost = (e: Event) => { e.preventDefault(); if (on) setRound((n) => n + 1); };
-    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextlost", lost); canvas.hidden = true; setReady(0); // black until the picture is here
     room.current?.append(canvas);
-    void imageFor(still.url, LARGE).then((b) => { if (!on) return; d.picture(b); chip.current = { d, w: b.width, h: b.height }; setReady((n) => n + 1); }, () => { if (on) now.current("picture"); });
+    void imageFor(still.url, LARGE).then((b) => { if (!on) return; d.picture(b); chip.current = { canvas, d, w: b.width, h: b.height }; setReady((n) => n + 1); }, () => { if (on) now.current("picture"); });
     return () => { on = false; canvas.removeEventListener("webglcontextlost", lost); chip.current = null; canvas.remove(); d.end(); };
   }, [still.url, round]);
   useEffect(() => {
     if (!ready) return;
-    const frame = requestAnimationFrame(() => { const c = chip.current; if (c) c.d.draw(c.w, c.h, made, fx, ev); });
+    const frame = requestAnimationFrame(() => { const c = chip.current; if (c) { c.d.draw(c.w, c.h, made, fx, ev); c.canvas.hidden = false; } });
     return () => cancelAnimationFrame(frame);
   }, [ready, made, fx, ev]);
-  return <div ref={room} className="lut-canvas" role="img" aria-label={`${still.name} through this recipe`} />;
+  return <div ref={room} className="lut-canvas" role="img" aria-label={`${still.name} through this recipe`} aria-busy={!ready}>{!ready && <div className="wp-skel lut-wait" />}</div>;
 }
 
 // One hidden canvas draws every card, one after another.
