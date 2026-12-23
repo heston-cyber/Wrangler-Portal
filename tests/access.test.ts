@@ -308,6 +308,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "calendarAccounts.remove": SHOOTS,
     "calendarSync.linkOptions": SHOOTS,
     "calendarSync.setShown": SHOOTS,
+    "calendarSync.readForPart": SHOOTS, // C-174: a calendar someone else hid stays hidden (calendarSync.test.ts, calendarAccounts.test.ts)
     "calendarSync.create": SHOOTS,
     "calendarSync.update": SHOOTS,
     "calendarSync.move": SHOOTS,

@@ -361,7 +361,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "callSheets.forClient": { callSheetId: ids.callSheetId }, "callSheets.forClientProject": { projectId: ids.projectId }, "callSheets.opened": { callSheetId: ids.callSheetId },
     "vendorPortal.callSheet": { callSheetId: ids.callSheetId }, "vendorPortal.callSheets": { businessId: ids.businessId }, "vendorPortal.openCallSheet": { callSheetId: ids.callSheetId },
     // Phase 5b step 5: Production › Calendar (owner only)
-    "calendarSync.range": { from: "2030-01-01", to: "2030-01-31" }, "calendarSync.linkOptions": {}, "calendarSync.setShown": { calendarId: "cal@x", on: false },
+    // C-174 (Dec 23): range also asks for a hidden calendar by name, as a part of WP does; readForPart starts reading one.
+    "calendarSync.range": { from: "2030-01-01", to: "2030-01-31", also: ["cal@x"] }, "calendarSync.readForPart": { calendarId: "cal@x" }, "calendarSync.linkOptions": {}, "calendarSync.setShown": { calendarId: "cal@x", on: false },
     "calendarSync.create": { title: "T", date: "2030-01-02", endDate: "2030-01-02", start: "10:00", end: "11:00", guests: [] },
     "calendarSync.update": { eventId: ids.calendarEventId, title: "T", date: "2030-01-02", endDate: "2030-01-02", start: "10:00", end: "11:00", guests: [], notify: false },
     "calendarSync.move": { eventId: ids.calendarEventId, date: "2030-01-03", endDate: "2030-01-03", start: "10:00", end: "11:00", notify: false },
