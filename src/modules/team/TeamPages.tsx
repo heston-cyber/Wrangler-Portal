@@ -14,6 +14,7 @@ import { DeleteAccountRow } from "../account/DeleteAccount";
 import { ActivityCard } from "../security/Activity";
 import { DevicesCard, SignInRows } from "../security/Security";
 import { TwoStepCard } from "../security/TwoStep";
+import { AppRows } from "../settings/Downloads";
 import { OutstandingCard, RevenueYearCard } from "../payments/ReportsWidgets";
 
 const ROLE: Record<string, string> = { producer: "Producer", editor: "Editor", bookkeeper: "Bookkeeper" };
@@ -102,7 +103,7 @@ export function TeamAccount({ me }: { me: { name: string | null; email: string }
             <div className="team-acts"><Button variant="primary" loading={busy} disabled={!name.trim() || name.trim() === (me.name ?? "")} onClick={() => void save()}>Save</Button>{msg && <span className="wp-small secondary">{msg}</span>}</div>
           </div>
         </Card>
-        <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={(m) => setMsg(m)} /></Card>
+        <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={(m) => setMsg(m)} /><AppRows show={(m) => setMsg(m)} /></Card>
         <TwoStepCard show={(m) => setMsg(m)} />
         <DevicesCard show={(m) => setMsg(m)} />
         <ActivityCard show={(m) => setMsg(m)} />

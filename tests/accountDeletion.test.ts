@@ -87,6 +87,7 @@ describe("Delete my account", () => {
     const w = await world();
     stub();
     const { maya, note, hestonNote } = await seedMaya(w);
+    await w.t.run(async (ctx) => { await ctx.db.insert("myApps", { userId: maya, app: "mac", downloadedAt: 1, version: "0.1.19" }); });
     const keepTables = Object.entries(ACCOUNT_MAP).filter(([t, m]) => m.action === "keep" && t !== "accountDeletions").map(([t]) => t);
     const before = await dump(w, keepTables);
     expect(await w.maya.query(api.accountDeletion.preview, {})).toMatchObject({ kind: "client", label: "Former client", businesses: ["Wrangler Productions"], blocked: null });
@@ -115,6 +116,7 @@ describe("Delete my account", () => {
       run: (await ctx.db.query("accountDeletions").collect())[0],
     }));
     expect(left.user).toBeNull();
+    expect(await w.t.run((ctx) => ctx.db.query("myApps").collect())).toEqual([]);
     expect([left.sessions, left.accounts, left.ms.length, left.invites.length, left.prefs.length, left.opens.length, left.reads.length]).toEqual([0, 0, 0, 0, 0, 0, 0]);
     expect(left.note).toMatchObject({ authorName: "Former client", text: "Tighten the intro" });
     expect(left.note!.authorId).toBeUndefined();

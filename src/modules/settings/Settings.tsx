@@ -31,6 +31,7 @@ import { ToolsSettings } from "./ToolsSettings";
 import { IntegrationsSection } from "./Integrations";
 import { SocialSettings } from "./SocialSettings";
 import { AppearanceSection } from "./Appearance";
+import { DownloadsSection } from "./Downloads";
 import RatesSection from "./RatesSection";
 import { BrandKitEditor } from "./BrandKit";
 import { ClientsSettings } from "../clients/Clients";
@@ -132,6 +133,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
       {key === "brief" && <KickoffSettings />}
       {key === "tools" && <ToolsSettings show={show} />}
       {key === "appearance" && <AppearanceSection />}
+      {key === "downloads" && <DownloadsSection show={show} />}
       {key === "account" && <AccountSection me={me} show={show} />}
       {key === "notifications" && <OwnerNotifications show={show} />}
       {key === "integrations" && <IntegrationsSection />}

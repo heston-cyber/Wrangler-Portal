@@ -13,6 +13,7 @@ import { linkProps } from "../../lib/router";
 import { useSignOutAsk } from "../../shell/SignOut";
 import { DeleteAccountRow } from "../account/DeleteAccount";
 import { SetUpAgainRow } from "../../shell/DeviceSetup";
+import { AppRows } from "../settings/Downloads";
 
 export default function ClientSettings({ me }: { me: { name: string | null; email: string } }) {
   const [signOut, signOutDialog] = useSignOutAsk();
@@ -41,6 +42,7 @@ export default function ClientSettings({ me }: { me: { name: string | null; emai
           <SignInRows rows show={show} />
           <TwoStepRow rows show={show} />
           <SetUpAgainRow plain />
+          <AppRows plain show={show} />
           <div className="r"><span className="l"><b>Help</b><span>Short guides: signing, paying, uploading and more.</span></span><span className="v"><a className="btn sm" {...linkProps("/help")}>Open Help</a></span></div>
           <div className="r"><span className="l"><b>Sign out</b></span><span className="v"><Button size="sm" onClick={signOut}>Sign out</Button></span></div>{signOutDialog}
           {/* Dec 16: Delete my account, last, below a divider (1314:9683) */}

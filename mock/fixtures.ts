@@ -284,6 +284,12 @@ export const store = {
     if (name.startsWith("social:")) return socialQuery(name);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
+      case "macDownload:state": return { open: true, anyone: false, me: { email: "someone@example.com", name: null, may: new URLSearchParams(location.search).has("nodownload") ? "notInvited" : "yes" } };
+      case "myApps:mine": {
+        const none = new URLSearchParams(location.search).has("noapps"), at = Date.now();
+        return { mac: { may: true, downloadedAt: none ? null : at - 3 * 3_600_000, version: none ? null : "0.1.18", openedAt: none ? null : at - 3_600_000, openedVersion: none ? null : "0.1.18" },
+          iphone: { url: none ? null : "https://beta.itunes.apple.com/v1/app/6849289675", openedAt: none ? null : at - 86_400_000 } };
+      }
       case "users:me": return new URLSearchParams(location.search).has("asclient")
         ? { id: "u2", email: "maya@harborcoffee.example", name: "Maya Chen", allowed: false, role: "client" }
         : { id: "u1", email: "heston@wranglerproductions.com", name: "Heston", allowed: true, role: "owner" };
@@ -494,6 +500,7 @@ export const store = {
     bump();
   },
   async action(name: string, args: any): Promise<any> {
+    if (name === "macDownload:newest") return { version: "0.1.18", size: 220e6 };
     if (name.startsWith("social:") || name === "publish:saveLink") { const out = await socialAction(name, args); bump(); return out; }
     { const out = postsAction(name); if (out !== undefined) return out; }
     if (name.startsWith("sunPlanner:") || name.startsWith("vendorSun:")) return sunAction(name, args);

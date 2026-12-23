@@ -3137,6 +3137,12 @@ export default defineSchema({
     userId: v.id("users"), sessionId: v.id("authSessions"), platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string(),
     lastSeenAt: v.number(), fails: v.optional(v.number()),
   }).index("by_user", ["userId"]).index("by_token", ["token"]).index("by_session", ["sessionId"]),
+  // Dec 23 (Heston: Settings › Downloads keeps track of what you have downloaded): one row per login and app (lib/myApps.ts).
+  myApps: defineTable({
+    userId: v.id("users"), app: v.union(v.literal("mac"), v.literal("iphone")),
+    downloadedAt: v.optional(v.number()), version: v.optional(v.string()), // the last download started (the Mac app)
+    openedAt: v.optional(v.number()), openedVersion: v.optional(v.string()), // last seen open, signed in
+  }).index("by_user", ["userId"]),
   // Apple's push sign-in token, kept for its hour (Apple refuses a new one more often than every 20 minutes).
   apnsTokens: defineTable({ keyId: v.string(), jwt: v.string(), issuedAt: v.number() }).index("by_key", ["keyId"]),
   accountDeletions: defineTable({

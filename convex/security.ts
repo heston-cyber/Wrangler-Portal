@@ -29,6 +29,7 @@ import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
 import { changed, named, pageSignedIn, quietly, signedOut } from "./lib/signInLog";
+import { isIphoneApp, noteOpened } from "./lib/myApps";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -356,6 +357,7 @@ export const seenDevice = mutation({
     const now = Date.now();
     const mine = await ctx.db.query("sessionDevices").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect();
     const here = mine.find((r) => r.sessionId === sessionId);
+    if (app && isIphoneApp(lbl)) await noteOpened(ctx, me.userId, "iphone", undefined, now); // Settings › Downloads (Dec 23)
     // The login has been seen on a device, for good (re-check M-B: stamped on every check-in, not only a new row's).
     // Its sign-in's silent row is cleared only by the check-in that lists the session (below): a later page load would
     // otherwise clear an older sign-in's row once this one's is gone (re-check N1). A listed session isn't told (L3).
