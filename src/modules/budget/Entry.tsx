@@ -11,7 +11,7 @@ import { linkProps } from "../../lib/router";
 import { errText } from "../../lib/errText";
 import { DateInput } from "../../ui/pickers";
 import { MoneyInput } from "../payments/common";
-import { CatSelect, Cancel, ProjectSelect, TZ, day, exact, signed, today, type Setup, type Show } from "./common";
+import { everyStep, CatSelect, Cancel, ProjectSelect, TZ, day, exact, signed, today, type Setup, type Show } from "./common";
 
 type Full = NonNullable<ReturnType<typeof useQuery<typeof api.budget.entry>>>;
 const MAX_FILE = 15 * 1024 * 1024;
@@ -39,7 +39,7 @@ function Form({ e, setup, onClose, show }: { e: Full | null; setup: Setup; onClo
   const run = async (f: () => Promise<unknown>, said: string, close = true) => { setBusy(true); setError(null); try { await f(); show(said); if (close) { onClose(); return; } } catch (x) { setError(errText(x)); } setBusy(false); };
   const go = () => run(async () => {
     await save({ ...(e ? { id: e._id } : {}), day: on, cents: signedCents, payee, note: note || null, ...(paired ? {} : { category, ...(category === "income_tax" ? { taxYear: forYear } : {}) }), ...(bank ? {} : { accountId: accountId || null }), ...(setup.canProjects && !paired ? { projectId } : {}) });
-    if (always && category && e?.words) await rule({ match: e.words, category, tz: TZ });
+    if (always && category && e?.words) await everyStep(() => rule({ match: e.words!, category, tz: TZ }));
   }, e ? "Saved." : "Added.");
   // Answering a question about the line keeps what was typed in the form so far.
   const answer = (f: () => Promise<unknown>, said: string, close = true) => run(async () => {

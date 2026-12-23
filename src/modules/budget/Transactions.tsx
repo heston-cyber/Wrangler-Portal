@@ -8,7 +8,8 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/kit";
 import { linkProps, useLocation } from "../../lib/router";
 import { errText } from "../../lib/errText";
-import { CatSelect, Frame, PickRange, RangeBar, RangeBoundary, TZ, amountClass, day, exact, plural, signed, useRange, useSettled, type Range, type Setup, type Show } from "./common";
+import { WRITES } from "../../../convex/lib/bankFile";
+import { CatSelect, Frame, PickRange, RangeBar, RangeBoundary, TZ, amountClass, day, everyStep, exact, plural, signed, useRange, useSettled, type Range, type Setup, type Show } from "./common";
 import { EntryDialog } from "./Entry";
 import { ImportDialog } from "./Import";
 
@@ -66,13 +67,13 @@ function List({ range, f, setup, show, open, clear, importFile }: { range: Range
   const ready = t.rows.filter((x) => x.id && x.unsorted && x.guess && !x.twice && (x.guess === "income_tax" || !neutral(x.guess)));
   const acceptAll = async () => {
     setBusy(true);
-    try { const n = await sort({ items: ready.slice(0, 500).map((x) => ({ id: x.id!, category: x.guess })) }); show(`Sorted ${plural(n, "transaction")}.`); } catch (e) { show(errText(e)); }
+    try { let n = 0; for (let at = 0; at < ready.length; at += WRITES) n += await sort({ items: ready.slice(at, at + WRITES).map((x) => ({ id: x.id!, category: x.guess })) }); show(`Sorted ${plural(n, "transaction")}.`); } catch (e) { show(errText(e)); }
     setBusy(false);
   };
   const always = async () => {
     if (!offer) return;
     setBusy(true);
-    try { const n = await makeRule({ match: offer.words, category: offer.category, tz: TZ }); show(n ? `Done. ${plural(n, "more transaction")} sorted too.` : "Done. New ones sort themselves from now on."); setOffer(null); } catch (e) { show(errText(e)); }
+    try { const n = await everyStep(() => makeRule({ match: offer.words, category: offer.category, tz: TZ })); show(n ? `Done. ${plural(n, "more transaction")} sorted too.` : "Done. New ones sort themselves from now on."); setOffer(null); } catch (e) { show(errText(e)); }
     setBusy(false);
   };
   const filtered = f.show !== "all" || !!f.accountId || !!f.category || !!f.text.trim();
