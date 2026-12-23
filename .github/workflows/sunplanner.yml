@@ -7,8 +7,8 @@ name: Sun Planner map maker
 # First deploy: Dec 23, from the branch claude/project-thread-xg5nw5, run 51368905531.
 on:
   push:
-    branches: [main]
-    paths: ["infra/sunplanner/**", ".github/workflows/sunplanner.yml"]
+    branches: [claude/project-thread-xg5nw5]
+    paths: [".github/workflows/sunplanner.yml"]
   workflow_dispatch:
 
 permissions:
@@ -52,7 +52,7 @@ jobs:
           trap 'npx --yes wrangler@4 secret delete KEY <<< y' EXIT
           printf %s "$key" | npx --yes wrangler@4 secret put KEY
           sleep 15
-          ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -t area.gz; }
+          ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -dc area.gz | python3 -c 'import json,sys; t=json.load(sys.stdin)["trees"]; print("  trees", len(t), "mean top", round(sum(x[3] for x in t)/max(1,len(t)),3))'; }
           ask "first ever, makes the index too" "lat=35.4676&lng=-97.5164"
           ask "same place again" "lat=35.4676&lng=-97.5164"
           ask "new US place" "lat=39.9526&lng=-75.1652"
