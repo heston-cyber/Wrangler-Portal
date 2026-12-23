@@ -65,9 +65,9 @@ export async function liveLines(ctx: Ctx, tz: string): Promise<LiveLine[]> {
 export async function liveByKey(ctx: Ctx, key: string, tz: string): Promise<LiveLine | null> {
   const [kind, id] = key.split(":");
   const rows = async (): Promise<LiveLine[]> => {
-    if (kind === "inv") { const d = ctx.db.normalizeId("invoices", id ?? ""), i = d && await ctx.db.get(d); return i ? invoiceLines(i, tz) : []; }
-    if (kind === "past") { const d = ctx.db.normalizeId("pastInvoices", id ?? ""), r = d && await ctx.db.get(d); return r ? pastLines(r) : []; }
-    if (kind === "vendor") { const d = ctx.db.normalizeId("vendorInvoices", id ?? ""), x = d && await ctx.db.get(d); return x ? vendorLines(x, tz) : []; }
+    if (kind === "inv") { const d = ctx.db.normalizeId("invoices", id ?? ""), i = d && await ctx.db.get("invoices", d); return i ? invoiceLines(i, tz) : []; }
+    if (kind === "past") { const d = ctx.db.normalizeId("pastInvoices", id ?? ""), r = d && await ctx.db.get("pastInvoices", d); return r ? pastLines(r) : []; }
+    if (kind === "vendor") { const d = ctx.db.normalizeId("vendorInvoices", id ?? ""), x = d && await ctx.db.get("vendorInvoices", d); return x ? vendorLines(x, tz) : []; }
     return [];
   };
   return (await rows()).find((l) => l.key === key) ?? null;
@@ -100,7 +100,7 @@ export async function catsOf(ctx: Ctx): Promise<{ list: Category[]; map: Map<str
 }
 export async function settingsOf(ctx: Ctx) {
   const biz = businessInScope(ctx);
-  const s = await ctx.db.query("moneySettings").first(), b = biz ? await ctx.db.get(biz) : null;
+  const s = await ctx.db.query("moneySettings").first(), b = biz ? await ctx.db.get("businesses", biz) : null;
   // BG-D4: each business's own percent; until it picks one, the business reserve in its pricing, else 25.
   const reserve = (b?.estimateRates as { reservePct?: number } | undefined)?.reservePct;
   return { row: s, setAsidePct: s?.setAsidePct ?? (typeof reserve === "number" && reserve > 0 && reserve <= 60 ? reserve : 25), car: s?.car ?? ("miles" as const), notBills: s?.notBills ?? [] };
@@ -147,7 +147,7 @@ export async function twiceIn(ctx: Ctx, m: { live: LiveLine[]; keys: ReadonlySet
   }
   // An income tax payment is in no total, but it does count toward what's set aside, so it's asked about too.
   const taxed = open.filter((e) => e.category === "income_tax"), here = new Map(near.entries.map((e) => [e._id as string, e]));
-  for (const e of [...asked, ...taxed]) if (e.twin && !flags.has(e._id) && isTwin(e, here.get(e.twin) ?? await ctx.db.get(e.twin))) flags.set(e._id, "twin");
+  for (const e of [...asked, ...taxed]) if (e.twin && !flags.has(e._id) && isTwin(e, here.get(e.twin) ?? await ctx.db.get("moneyEntries", e.twin))) flags.set(e._id, "twin");
   return flags;
 }
 /** Whether the other line WP asked about can still be the same money: it's there, and it's the same amount, or it's paired
@@ -158,6 +158,7 @@ export const isTwin = (e: Entry, t: Entry | null | undefined): t is Entry => !!t
  *  vendor's needs Vendor payments, a project's needs Projects. */
 export async function namer(ctx: Ctx, many: number) {
   const can = { pay: (await has(ctx, "payments")) || (await has(ctx, "reports")), vendor: await has(ctx, "vendorPayments"), projects: await has(ctx, "projects") };
+  // Its get remembers by id alone, so no table name here.
   const db = (await recalling(ctx, ["clients", "vendors", "projects"], many)).db;
   return {
     can,

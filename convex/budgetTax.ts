@@ -51,11 +51,11 @@ export const saveTrip = mutation({
     const miles10 = Math.round(a.miles * 10) * (a.roundTrip ? 2 : 1), purpose = one(a.purpose, 160);
     if (!(miles10 > 0 && miles10 <= 50_000)) throw new ConvexError("Type the miles you drove.");
     if (!purpose) throw new ConvexError("Say what the drive was for. The IRS asks for it.");
-    const id = a.id ? ctx.db.normalizeId("moneyTrips", a.id) : null, cur = id ? await ctx.db.get(id) : null;
+    const id = a.id ? ctx.db.normalizeId("moneyTrips", a.id) : null, cur = id ? await ctx.db.get("moneyTrips", id) : null;
     if (a.id && !cur) throw new ConvexError("That drive isn't here any more.");
     const p: Partial<Doc<"moneyTrips">> = { day: a.day, miles10, purpose, from: one(a.from, 100) || undefined, to: one(a.to, 100) || undefined };
     if (a.projectId !== undefined && (a.projectId ?? null) !== (cur?.projectId ?? null)) { if (!a.projectId) await requireAll(ctx, "projects"); p.projectId = a.projectId ? await projectFor(ctx, a.projectId) : undefined; }
-    if (cur) { await ctx.db.patch(cur._id, p); return cur._id; }
+    if (cur) { await ctx.db.patch("moneyTrips", cur._id, p); return cur._id; }
     if ((await tripsIn(ctx, `${a.day.slice(0, 4)}-01-01`, `${a.day.slice(0, 4)}-12-31`)).length >= MAX_TRIPS) throw new ConvexError("That's the most drives one year can hold.");
     return await ctx.db.insert("moneyTrips", { createdBy: me.name?.trim() || me.email, createdAt: Date.now(), ...p } as never);
   },
@@ -64,9 +64,9 @@ export const removeTrip = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "budget");
-    const id = ctx.db.normalizeId("moneyTrips", a.id), t = id ? await ctx.db.get(id) : null;
+    const id = ctx.db.normalizeId("moneyTrips", a.id), t = id ? await ctx.db.get("moneyTrips", id) : null;
     if (!id || !t) return null;
-    await ctx.db.delete(id);
+    await ctx.db.delete("moneyTrips", id);
     await audit(ctx, { kind: "deleted", text: `removed a drive (${t.miles10 / 10} miles, ${t.day})`, where: "Budget", link: "/budget/taxes" });
     return null;
   },
@@ -130,7 +130,7 @@ export const setBill = mutation({
     await requireAll(ctx, "budget");
     const key = one(a.key, 100), row = await ctx.db.query("moneySettings").first(), now = (row?.notBills ?? []).filter((k) => k !== key), next = a.bill || !key ? now : [...now, key];
     if (next.length > 500) throw new ConvexError("That's too many to leave out.");
-    if (row) await ctx.db.patch(row._id, { notBills: next }); else await ctx.db.insert("moneySettings", { notBills: next });
+    if (row) await ctx.db.patch("moneySettings", row._id, { notBills: next }); else await ctx.db.insert("moneySettings", { notBills: next });
     return null;
   },
 });

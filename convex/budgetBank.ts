@@ -79,16 +79,16 @@ const couldBe = (a: { kind: string; last4?: string | null }, b: { kind: string; 
 async function leftFor(ctx: QueryCtx | MutationCtx, live: Bank[]) {
   const room = MAX_BANKS - live.length;
   if (plaidEnv() === "sandbox") return Math.max(0, room);
-  const b = await ctx.db.get(scoped(ctx)), has = b?.bankLogins ?? { limit: 0, used: 0 };
+  const b = await ctx.db.get("businesses", scoped(ctx)), has = b?.bankLogins ?? { limit: 0, used: 0 };
   return Math.max(0, Math.min(room, has.limit - has.used));
 }
 /** Run from the Convex dashboard: how many real bank logins a business may use, ever. */
 export const allow = internalMutation({
   args: { limit: v.number() },
   handler: async (ctx, { limit }) => {
-    const id = scoped(ctx), b = await ctx.db.get(id);
+    const id = scoped(ctx), b = await ctx.db.get("businesses", id);
     if (!b || !Number.isInteger(limit) || limit < 0 || limit > 1000) throw new Error("Give a business and a whole number.");
-    await ctx.db.patch(id, { bankLogins: { limit, used: b.bankLogins?.used ?? 0 } });
+    await ctx.db.patch("businesses", id, { bankLogins: { limit, used: b.bankLogins?.used ?? 0 } });
     return { limit, used: b.bankLogins?.used ?? 0 };
   },
 });
@@ -105,7 +105,7 @@ export const ownerHere = internalQuery({
     return { businessId: w.businessId as Biz, by: w.name?.trim() || w.email };
   },
 });
-const mine = async (ctx: QueryCtx | MutationCtx, id: string) => { const n = ctx.db.normalizeId("moneyBanks", id); return n ? await ctx.db.get(n) : null; };
+const mine = async (ctx: QueryCtx | MutationCtx, id: string) => { const n = ctx.db.normalizeId("moneyBanks", id); return n ? await ctx.db.get("moneyBanks", n) : null; };
 
 /** Where to send the owner: Plaid's own page, for a new bank or (bankId) to sign in to one again. */
 export const connect = action({
@@ -165,21 +165,21 @@ async function agreed(ctx: MutationCtx, a: { by: string; agree?: string }, alway
   }
   if (last && Date.now() - last.at < 3600_000) return; // another try at the same thing
   const bankAgreed = [...(s?.bankAgreed ?? []), { at: Date.now(), by: a.by, email: me.email, userId: me.userId, version: a.agree }];
-  if (s) await ctx.db.patch(s._id, { bankAgreed }); else await ctx.db.insert("moneySettings", { bankAgreed });
+  if (s) await ctx.db.patch("moneySettings", s._id, { bankAgreed }); else await ctx.db.insert("moneySettings", { bankAgreed });
   await audit(ctx, { kind: "settings", text: `agreed that WP gets and keeps their bank's data through Plaid (wording of ${BANK_AGREE.version})`, where: "Budget › Set up", link: "/budget/setup" });
 }
 export const sent = internalMutation({
   args: { bankId: v.id("moneyBanks"), linkToken: v.string() },
   handler: async (ctx, a) => {
     scoped(ctx);
-    if (!(await ctx.db.get(a.bankId))) return;
-    await ctx.db.patch(a.bankId, { linkToken: a.linkToken, linkAt: Date.now() });
+    if (!(await ctx.db.get("moneyBanks", a.bankId))) return;
+    await ctx.db.patch("moneyBanks", a.bankId, { linkToken: a.linkToken, linkAt: Date.now() });
     for (const [i, m] of LOOKS.entries()) await ctx.scheduler.runAfter(m * 60_000, internal.budgetBank.settle, { bankId: a.bankId, last: i === LOOKS.length - 1 });
   },
 });
 export const giveUp = internalMutation({
   args: { bankId: v.id("moneyBanks") },
-  handler: async (ctx, { bankId }) => { scoped(ctx); const b = await ctx.db.get(bankId); if (b?.status === "linking") { await endAtPlaid(ctx, b); await ctx.db.delete(bankId); } },
+  handler: async (ctx, { bankId }) => { scoped(ctx); const b = await ctx.db.get("moneyBanks", bankId); if (b?.status === "linking") { await endAtPlaid(ctx, b); await ctx.db.delete("moneyBanks", bankId); } },
 });
 
 /** Back from Plaid's page: did it work? */
@@ -243,9 +243,9 @@ export const claim = internalMutation({
   args: { bankId: v.id("moneyBanks") },
   handler: async (ctx, { bankId }) => {
     scoped(ctx);
-    const b = await ctx.db.get(bankId);
+    const b = await ctx.db.get("moneyBanks", bankId);
     if (!plaidReady() || b?.status !== "linking" || !b.linkToken || b.env !== plaidEnv() || (b.claimedAt && Date.now() - b.claimedAt < 5 * 60_000)) return null;
-    await ctx.db.patch(bankId, { claimedAt: Date.now() });
+    await ctx.db.patch("moneyBanks", bankId, { claimedAt: Date.now() });
     return { linkToken: b.linkToken, sealed: b.sealed ?? null };
   },
 });
@@ -253,16 +253,16 @@ export const claim = internalMutation({
 export const traded = internalMutation({
   args: { bankId: v.id("moneyBanks"), sealed: v.string() },
   handler: async (ctx, { bankId, sealed }) => {
-    const biz = scoped(ctx), b = await ctx.db.get(bankId);
-    if (b?.status === "linking") await ctx.db.patch(bankId, { sealed });
+    const biz = scoped(ctx), b = await ctx.db.get("moneyBanks", bankId);
+    if (b?.status === "linking") await ctx.db.patch("moneyBanks", bankId, { sealed });
     else await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId, sealed, env: plaidEnv() }); // given up on meanwhile
-    if (plaidEnv() === "production") { const x = await ctx.db.get(biz); await ctx.db.patch(biz, { bankLogins: { limit: x?.bankLogins?.limit ?? 0, used: (x?.bankLogins?.used ?? 0) + 1 } }); }
+    if (plaidEnv() === "production") { const x = await ctx.db.get("businesses", biz); await ctx.db.patch("businesses", biz, { bankLogins: { limit: x?.bankLogins?.limit ?? 0, used: (x?.bankLogins?.used ?? 0) + 1 } }); }
     return b?.status === "linking";
   },
 });
 export const unclaim = internalMutation({
   args: { bankId: v.id("moneyBanks") },
-  handler: async (ctx, { bankId }) => { scoped(ctx); if ((await ctx.db.get(bankId))?.status === "linking") await ctx.db.patch(bankId, { claimedAt: undefined }); },
+  handler: async (ctx, { bankId }) => { scoped(ctx); if ((await ctx.db.get("moneyBanks", bankId))?.status === "linking") await ctx.db.patch("moneyBanks", bankId, { claimedAt: undefined }); },
 });
 
 const accountV = v.object({ id: v.string(), name: v.string(), kind: v.union(v.literal("checking"), v.literal("savings"), v.literal("card"), v.literal("other")), last4: v.optional(v.string()), cents: v.optional(v.number()) });
@@ -270,15 +270,15 @@ export const connected = internalMutation({
   args: { bankId: v.id("moneyBanks"), itemId: v.string(), name: v.string(), institution: v.optional(v.string()), accounts: v.array(accountV) },
   handler: async (ctx, a): Promise<"ok" | "ask" | "twice"> => {
     scoped(ctx);
-    const b = await ctx.db.get(a.bankId);
+    const b = await ctx.db.get("moneyBanks", a.bankId);
     if (b?.status !== "linking" || !b.sealed) throw new Error("That connection was given up on.");
     const same = (await ctx.db.query("moneyBanks").collect()).filter((o) => o._id !== b._id && o.status !== "linking" && o.env === b.env && !!a.institution && o.institution === a.institution
       && [...o.accounts, ...(o.waiting ?? [])].some((x) => a.accounts.some((y) => (x.last4 === y.last4 && x.name === y.name) || (o.status === "gone" && (x.name === y.name || (!!x.last4 && x.last4 === y.last4)))))); // renamed, or a new card
-    if (same.some((o) => o.status === "ok")) { await endAtPlaid(ctx, b); await ctx.db.delete(b._id); return "twice"; }
+    if (same.some((o) => o.status === "ok")) { await endAtPlaid(ctx, b); await ctx.db.delete("moneyBanks", b._id); return "twice"; }
     for (const o of same) { await endAtPlaid(ctx, o); await dropBank(ctx, o, "keep"); } // one that had ended, or wanted a sign-in: this takes its place
     const name = one(a.name, 60) || "Your bank";
-    await ctx.db.patch(b._id, { status: "ok", name, institution: a.institution, itemId: a.itemId, linkToken: undefined, linkAt: undefined, claimedAt: undefined, connectedAt: Date.now() });
-    const r = await keepAccounts(ctx, (await ctx.db.get(b._id))!, a.accounts, same.flatMap((o) => o.accounts));
+    await ctx.db.patch("moneyBanks", b._id, { status: "ok", name, institution: a.institution, itemId: a.itemId, linkToken: undefined, linkAt: undefined, claimedAt: undefined, connectedAt: Date.now() });
+    const r = await keepAccounts(ctx, (await ctx.db.get("moneyBanks", b._id))!, a.accounts, same.flatMap((o) => o.accounts));
     await audit(ctx, { kind: "settings", text: `connected ${name} to Budget${b.env === "sandbox" ? " (a test bank)" : ""}`, where: "Budget › Set up", link: "/budget/setup" });
     if (r.waiting.length) return "ask";
     await ctx.scheduler.runAfter(0, internal.budgetBank.pull, { bankId: b._id });
@@ -297,14 +297,14 @@ async function keepAccounts(ctx: MutationCtx, b: Bank, list: BankAccount[], befo
     if (known || sure.length === 1) accounts = [...accounts, await putOn(ctx, b, a, (known ?? sure[0])._id)]; else left.push(a);
   }
   if (!(await free()).length) { for (const a of left) accounts = [...accounts, await putOn(ctx, b, a, null)]; left = []; }
-  await ctx.db.patch(b._id, { accounts, waiting: left.length ? left : undefined });
+  await ctx.db.patch("moneyBanks", b._id, { accounts, waiting: left.length ? left : undefined });
   return { accounts, waiting: left };
 }
 /** Puts one of the bank's accounts on one of WP's, or on a new one. */
 async function putOn(ctx: MutationCtx, b: Bank, a: BankAccount, on: Id<"moneyAccounts"> | null): Promise<Bank["accounts"][number]> {
   const name = one(a.name, 60) || "Account", all = await ctx.db.query("moneyAccounts").collect(), taken = all.some((x) => !x.closed && x.name.toLowerCase() === name.toLowerCase());
   const accountId = on ?? await ctx.db.insert("moneyAccounts", { name: taken ? one(`${b.name} ${name}`, 60) : name, kind: a.kind, ...(a.last4 ? { last4: a.last4 } : {}), createdAt: Date.now() });
-  if (on && a.last4 && !all.find((x) => x._id === on)?.last4) await ctx.db.patch(on, { last4: a.last4 });
+  if (on && a.last4 && !all.find((x) => x._id === on)?.last4) await ctx.db.patch("moneyAccounts", on, { last4: a.last4 });
   const day = new Date().toISOString().slice(0, 10);
   const importId = await ctx.db.insert("moneyImports", { accountId, fileName: `${b.name} (connected)`, from: day, to: day, added: 0, filled: 0, skipped: 0, bankId: b._id, createdBy: b.createdBy, createdAt: Date.now() });
   return { id: a.id, name: a.name, ...(a.last4 ? { last4: a.last4 } : {}), accountId, importId, ...(a.cents !== undefined ? { cents: a.cents } : {}) };
@@ -325,7 +325,7 @@ export const choose = mutation({
       if (pick.accountId && !on) throw new ConvexError("Pick a different account for each one.");
       accounts = [...accounts, await putOn(ctx, b, w, on?._id ?? null)];
     }
-    await ctx.db.patch(b._id, { accounts, waiting: undefined, run: undefined, runAt: undefined }); // a read that's still going stops at its next step
+    await ctx.db.patch("moneyBanks", b._id, { accounts, waiting: undefined, run: undefined, runAt: undefined }); // a read that's still going stops at its next step
     await ctx.scheduler.runAfter(0, internal.budgetBank.pull, { bankId: b._id });
     return null;
   },
@@ -345,7 +345,7 @@ export const queue = internalMutation({
   handler: async (ctx) => {
     scoped(ctx);
     const all = await ctx.db.query("moneyBanks").collect();
-    for (const b of all) if (b.status === "linking" && Date.now() - b.createdAt > 2 * 3600_000) { await endAtPlaid(ctx, b); await ctx.db.delete(b._id); } // never finished
+    for (const b of all) if (b.status === "linking" && Date.now() - b.createdAt > 2 * 3600_000) { await endAtPlaid(ctx, b); await ctx.db.delete("moneyBanks", b._id); } // never finished
     const due = all.filter((b) => b.status === "ok" || b.status === "login"); // one signed in to again somewhere else mends itself
     for (const b of due) await ctx.scheduler.runAfter(0, internal.budgetBank.pull, { bankId: b._id });
     return due.length;
@@ -432,13 +432,13 @@ export const start = internalMutation({
   args: { bankId: v.id("moneyBanks"), ifAsked: v.optional(v.boolean()) },
   handler: async (ctx, { bankId, ifAsked }) => {
     scoped(ctx);
-    const b = await ctx.db.get(bankId), now = Date.now();
+    const b = await ctx.db.get("moneyBanks", bankId), now = Date.now();
     if (!plaidReady() || !b || !b.sealed || b.status === "linking" || b.status === "gone" || b.waiting?.length || (ifAsked && b.status !== "login")) return null; // ifAsked: only while it still waits to be signed in to
     if (b.run && now - (b.runAt ?? 0) < BUSY) return null;
     // A test bank is over once WP is on real ones. The other way round is a setting gone wrong: real banks wait for it.
-    if (b.env !== plaidEnv()) { if (b.env === "sandbox") await ctx.db.patch(b._id, { status: "gone" }); return null; }
+    if (b.env !== plaidEnv()) { if (b.env === "sandbox") await ctx.db.patch("moneyBanks", b._id, { status: "gone" }); return null; }
     const run = token();
-    await ctx.db.patch(b._id, { run, runAt: now, runFrom: b.runFrom ?? now });
+    await ctx.db.patch("moneyBanks", b._id, { run, runAt: now, runFrom: b.runFrom ?? now });
     return { run, sealed: b.sealed, cursor: b.cursor ?? null, env: b.env, redo: b.runFrom ?? null };
   },
 });
@@ -446,11 +446,11 @@ export const end = internalMutation({
   args: { bankId: v.id("moneyBanks"), run: v.string(), status: v.optional(v.union(v.literal("login"), v.literal("gone"))), error: v.optional(v.string()), cursor: v.optional(v.string()), history: v.optional(v.boolean()), foreign: v.optional(v.number()), stopped: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     scoped(ctx);
-    const b = await ctx.db.get(a.bankId);
+    const b = await ctx.db.get("moneyBanks", a.bankId);
     if (!b || b.run !== a.run) return;
-    if (a.stopped) { await ctx.db.patch(b._id, { run: undefined, runAt: undefined }); return; }
+    if (a.stopped) { await ctx.db.patch("moneyBanks", b._id, { run: undefined, runAt: undefined }); return; }
     const ok = !a.status && !a.error;
-    await ctx.db.patch(b._id, { run: undefined, runAt: undefined, lastError: a.error, ...(ok ? { status: "ok", lastSyncedAt: Date.now(), runFrom: undefined } : a.status ? { status: a.status } : {}), ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.history ? { history: true } : {}), ...(a.foreign ? { foreign: (b.foreign ?? 0) + a.foreign } : {}) });
+    await ctx.db.patch("moneyBanks", b._id, { run: undefined, runAt: undefined, lastError: a.error, ...(ok ? { status: "ok", lastSyncedAt: Date.now(), runFrom: undefined } : a.status ? { status: a.status } : {}), ...(a.cursor ? { cursor: a.cursor } : {}), ...(a.history ? { history: true } : {}), ...(a.foreign ? { foreign: (b.foreign ?? 0) + a.foreign } : {}) });
   },
 });
 
@@ -459,7 +459,7 @@ export const addedSince = internalQuery({
   args: { bankId: v.id("moneyBanks"), since: v.number(), at: v.number(), after: v.number() },
   handler: async (ctx, a) => {
     scoped(ctx);
-    const x = (await ctx.db.get(a.bankId))?.accounts[a.at];
+    const x = (await ctx.db.get("moneyBanks", a.bankId))?.accounts[a.at];
     if (!x) return null;
     const rows = await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", x.importId).gt("_creationTime", Math.max(a.since - 1, a.after))).take(500);
     return { keys: rows.flatMap((e) => (e.bankKey && !e.gone ? [e.bankKey] : [])), next: rows.length === 500 ? rows[499]._creationTime : null };
@@ -472,9 +472,9 @@ const bankRowV = v.object({ id: v.string(), account: v.string(), key: v.string()
 export const apply = internalMutation({
   args: { bankId: v.id("moneyBanks"), run: v.string(), accounts: v.array(accountV), removed: v.array(v.string()), rows: v.array(bankRowV), others: v.optional(v.array(v.object({ day: v.string(), cents: v.number() }))) },
   handler: async (ctx, a): Promise<boolean> => {
-    const biz = scoped(ctx), b = await ctx.db.get(a.bankId);
+    const biz = scoped(ctx), b = await ctx.db.get("moneyBanks", a.bankId);
     if (!b || b.run !== a.run) return false;
-    await ctx.db.patch(b._id, { runAt: Date.now() }); // still going
+    await ctx.db.patch("moneyBanks", b._id, { runAt: Date.now() }); // still going
     const { accounts, waiting } = a.accounts.length ? await keepAccounts(ctx, b, a.accounts) : { accounts: b.accounts, waiting: [] };
     if (waiting.length) return false; // the owner says which account it is first; then this is read again from the same place
     for (const k of a.removed) { const e = await byKey(ctx, biz, k); if (e) await takeBack(ctx, e); }
@@ -485,18 +485,18 @@ export const apply = internalMutation({
       if (e) await change(ctx, e, row); else fresh.set(r.account, [...(fresh.get(r.account) ?? []), row]);
     }
     for (const [plaidId, rows] of fresh) {
-      const at = accounts.find((x) => x.id === plaidId), account = at ? await ctx.db.get(at.accountId) : null;
+      const at = accounts.find((x) => x.id === plaidId), account = at ? await ctx.db.get("moneyAccounts", at.accountId) : null;
       if (!at || !account) continue; // an investment or a loan
       // This connection's own lines are known by name alone: two coffees for the same price on one day are two coffees.
       const keys = importKeys(rows), w = windowOf(rows), near = await rawIn(ctx, addDays(w.from, -PAIR_DAYS), addDays(w.to, PAIR_DAYS));
-      const m = await ctx.db.get(at.importId), plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to && !e.bankKey?.startsWith(prefixOf(b._id))), account._id), m && (m.added || m.filled || m.skipped) ? m.from : undefined);
+      const m = await ctx.db.get("moneyImports", at.importId), plan = planImport(rows, haves(near.filter((e) => e.day >= w.from && e.day <= w.to && !e.bankKey?.startsWith(prefixOf(b._id))), account._id), m && (m.added || m.filled || m.skipped) ? m.from : undefined);
       await place(ctx, { account, rows, keys, plan, near, importId: at.importId, source: "bank", by: b.createdBy, tz: b.tz, rivals: [...(a.others ?? []), ...[...fresh].flatMap(([id, l]) => (id === plaidId ? [] : l))] });
       for (const h of plan.had) { // here already, from a file or an earlier connection: known by this name too from now on
-        const e = await ctx.db.get(h.id as Id<"moneyEntries">);
-        if (e) await ctx.db.patch(e._id, { bankKey: keys[h.row], ...(e.bankGone ? { gone: undefined, bankGone: undefined } : {}) });
+        const e = await ctx.db.get("moneyEntries", h.id as Id<"moneyEntries">);
+        if (e) await ctx.db.patch("moneyEntries", e._id, { bankKey: keys[h.row], ...(e.bankGone ? { gone: undefined, bankGone: undefined } : {}) });
       }
       const days = rows.map((r) => r.day).sort();
-      if (m) await ctx.db.patch(m._id, { from: !m.added && !m.filled && !m.skipped ? days[0] : days[0] < m.from ? days[0] : m.from, to: days[days.length - 1] > m.to ? days[days.length - 1] : m.to, added: m.added + plan.add.length, filled: m.filled + plan.fill.length, skipped: m.skipped + plan.dup.length });
+      if (m) await ctx.db.patch("moneyImports", m._id, { from: !m.added && !m.filled && !m.skipped ? days[0] : days[0] < m.from ? days[0] : m.from, to: days[days.length - 1] > m.to ? days[days.length - 1] : m.to, added: m.added + plan.add.length, filled: m.filled + plan.fill.length, skipped: m.skipped + plan.dup.length });
     }
     return true;
   },
@@ -507,16 +507,16 @@ async function change(ctx: MutationCtx, e: Entry, r: { day: string; cents: numbe
   if (e.bankText !== r.text) p.bankText = r.text;
   if ((e.bankDay ?? e.day) !== r.day) Object.assign(p, e.source === "bank" ? { day: r.day, bankDay: undefined } : { bankDay: r.day });
   if (e.cents !== r.cents) Object.assign(p, { cents: r.cents, pair: undefined, twin: undefined, apart: undefined });
-  if (Object.keys(p).length) await ctx.db.patch(e._id, { ...p, updatedAt: Date.now() });
+  if (Object.keys(p).length) await ctx.db.patch("moneyEntries", e._id, { ...p, updatedAt: Date.now() });
 }
 /** The bank took a transaction back. One typed in is typed again; one a file brought in stays, because the bank's own file says
  *  so; one that came only from here goes out of sight, with what was written on it, in case the bank sends it again. */
 async function takeBack(ctx: MutationCtx, e: Entry) {
-  if (e.gone || (e.source !== "hand" && !e.importKey?.startsWith("bnk:"))) { await ctx.db.patch(e._id, { bankKey: undefined }); return; }
+  if (e.gone || (e.source !== "hand" && !e.importKey?.startsWith("bnk:"))) { await ctx.db.patch("moneyEntries", e._id, { bankKey: undefined }); return; }
   await release(ctx, e);
-  if (e.source === "hand") await ctx.db.patch(e._id, typedAgain(e));
-  else if (e.absorbed?.length) await ctx.db.delete(e._id); // the line it stood for is back on its own
-  else await ctx.db.patch(e._id, { gone: true, bankGone: true, bankKey: undefined, pair: undefined, twin: undefined, updatedAt: Date.now() });
+  if (e.source === "hand") await ctx.db.patch("moneyEntries", e._id, typedAgain(e));
+  else if (e.absorbed?.length) await ctx.db.delete("moneyEntries", e._id); // the line it stood for is back on its own
+  else await ctx.db.patch("moneyEntries", e._id, { gone: true, bankGone: true, bankKey: undefined, pair: undefined, twin: undefined, updatedAt: Date.now() });
 }
 
 // ---------- disconnecting ----------
@@ -547,18 +547,18 @@ export const drop = internalMutation({
   args: { bankId: v.id("moneyBanks"), lines: v.union(v.literal("keep"), v.literal("delete")) },
   handler: async (ctx, a) => {
     scoped(ctx);
-    const b = await ctx.db.get(a.bankId);
+    const b = await ctx.db.get("moneyBanks", a.bankId);
     if (!b) return;
     await dropBank(ctx, b, a.lines);
     await audit(ctx, { kind: "deleted", text: `disconnected ${b.name} from Budget and ${a.lines === "delete" ? "took its transactions out" : "kept its transactions"}`, where: "Budget › Set up", link: "/budget/setup" });
   },
 });
 async function dropBank(ctx: MutationCtx, b: Bank, lines: "keep" | "delete") {
-  await ctx.db.delete(b._id);
+  await ctx.db.delete("moneyBanks", b._id);
   for (const x of b.accounts) {
-    if (!(await ctx.db.get(x.importId))) continue;
-    if (await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", x.importId)).first()) await ctx.db.patch(x.importId, { bankId: undefined, fileName: `${b.name} (was connected)` }); // from now on it's undone like a file
-    else await ctx.db.delete(x.importId);
+    if (!(await ctx.db.get("moneyImports", x.importId))) continue;
+    if (await ctx.db.query("moneyEntries").withIndex("by_import", (q) => q.eq("importId", x.importId)).first()) await ctx.db.patch("moneyImports", x.importId, { bankId: undefined, fileName: `${b.name} (was connected)` }); // from now on it's undone like a file
+    else await ctx.db.delete("moneyImports", x.importId);
   }
   if (lines === "delete") await ctx.scheduler.runAfter(0, internal.budgetBank.clear, { imports: b.accounts.map((x) => x.importId) });
 }
@@ -568,8 +568,8 @@ export const clear = internalMutation({
     scoped(ctx);
     const [id, ...rest] = imports;
     if (!id) return;
-    const m = await ctx.db.get(id), more = m ? (await takeOut(ctx, id)).more : false;
-    if (m && !more) await ctx.db.delete(id);
+    const m = await ctx.db.get("moneyImports", id), more = m ? (await takeOut(ctx, id)).more : false;
+    if (m && !more) await ctx.db.delete("moneyImports", id);
     if (more || rest.length) await ctx.scheduler.runAfter(0, internal.budgetBank.clear, { imports: more ? imports : rest });
   },
 });
