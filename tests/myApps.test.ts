@@ -46,6 +46,28 @@ describe("MA what a login has of WP's own apps", () => {
     expect(await w.rows()).toHaveLength(1);
     expect(await w.heston.query(api.myApps.mine, {})).toEqual(NOTHING); // nobody else's page says anything of it
   });
+  test("MA1 opened again within 6 hours isn't written again; later, or as another version, it is", async () => {
+    const w = await open(), at = async () => (await w.rows())[0].openedAt!;
+    const back = async (ms: number) => { const [r] = await w.rows(); await w.t.run((ctx) => ctx.db.patch(r._id, { openedAt: Date.now() - ms })); return await at(); };
+    await w.maya.mutation(api.myApps.opened, { version: "1.2.0" });
+    const lately = await back(5 * 3_600_000);
+    await w.maya.mutation(api.myApps.opened, { version: "1.2.0" });
+    expect(await at()).toBe(lately);
+    await w.maya.mutation(api.myApps.opened, { version: "1.3.0" });
+    expect(await at()).toBeGreaterThan(lately);
+    const long = await back(7 * 3_600_000);
+    await w.maya.mutation(api.myApps.opened, { version: "1.3.0" });
+    expect(await at()).toBeGreaterThan(long);
+  });
+  test("MA1 taken off the list, or signed out, while the file was looked up: no link, nothing kept", async () => {
+    const w = await open(), id = await w.idOf(MAYA);
+    vi.stubGlobal("fetch", async () => {
+      await w.t.run((ctx) => ctx.db.patch(id, { role: "guest" }));
+      return new Response(JSON.stringify({ version: "1.2.0", file: "WP 1.2.0.dmg", size: 5 }));
+    });
+    await expect(w.maya.action(api.macDownload.start, {})).rejects.toThrow(/Sign in first/);
+    expect(await w.rows()).toEqual([]);
+  });
   test("MA2 what was there before still counts", async () => {
     const w = await open();
     await w.t.run(async (ctx) => { await ctx.db.insert("macDownloadPeople", { email: MAYA, createdAt: 1, sentAt: 1, expiresAt: 2, firstAt: 3, lastAt: 4, lastVersion: "0.1.18" }); });
@@ -55,6 +77,7 @@ describe("MA what a login has of WP's own apps", () => {
   test("MA2 the iPhone app's own check-in is kept, and stays after that phone is signed out", async () => {
     const w = await open();
     await w.maya.mutation(api.security.seenDevice, { deviceKey: "a".repeat(20), label: "Mac · Chrome" });
+    await w.maya.mutation(api.security.seenDevice, { deviceKey: "c".repeat(20), label: "iPhone app · only a name" }); // without the app's own flag
     expect((await w.maya.query(api.myApps.mine, {})).iphone).toEqual({ url: null, openedAt: null });
     await w.maya.mutation(api.security.seenDevice, { deviceKey: "b".repeat(20), label: "iPhone app · Maya's iPhone", app: true });
     await w.t.run(async (ctx) => { for (const d of await ctx.db.query("sessionDevices").collect()) await ctx.db.delete(d._id); });

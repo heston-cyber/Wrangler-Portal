@@ -129,11 +129,11 @@ export const newest = action({
 export const start = action({
   args: {},
   handler: async (ctx): Promise<{ url: string; version: string }> => {
-    const { userId, email } = await ctx.runMutation(internal.macDownload.check, { what: "file" });
+    await ctx.runMutation(internal.macDownload.check, { what: "file" });
     const b = await newestBuild();
     if (!b) throw new ConvexError("There's nothing to download yet. Try again a little later.");
     // Checked again as it's written down, so a link is never made for someone taken off the list in between.
-    await ctx.runMutation(internal.macDownload.started, { userId, email, version: b.version });
+    await ctx.runMutation(internal.macDownload.started, { version: b.version });
     return { url: await signedDownload(b.file), version: b.version };
   },
 });
@@ -154,22 +154,24 @@ export const emailMe = mutation({
 
 export const check = internalMutation({
   args: { ...asBusinessArg, what: v.union(v.literal("page"), v.literal("file")) },
-  handler: async (ctx, { what }): Promise<{ userId: Id<"users">; email: string }> => {
+  handler: async (ctx, { what }): Promise<null> => {
     const me = await callerOf(ctx);
     if (!me) throw new ConvexError("Sign in first.");
     const may = await mayDownload(ctx, me.email);
     if (may !== "yes") throw new ConvexError(NO[may]);
     await bump(ctx, what === "file" ? "macDownload" : "macDownloadPage", me.email);
-    return { userId: me.userId, email: me.email };
+    return null;
   },
 });
 export const started = internalMutation({
-  args: { ...asBusinessArg, userId: v.id("users"), email: v.string(), version: v.string() },
-  handler: async (ctx, { userId, email, version }) => {
-    const now = Date.now(), may = await mayDownload(ctx, email, now);
+  args: { ...asBusinessArg, version: v.string() },
+  handler: async (ctx, { version }) => {
+    const me = await callerOf(ctx), now = Date.now();
+    if (!me) throw new ConvexError("Sign in first."); // signed out, or the account deleted, in between
+    const may = await mayDownload(ctx, me.email, now);
     if (may !== "yes") throw new ConvexError(NO[may]);
-    for (const p of await rowsOf(ctx, email)) if (live(p, now)) await ctx.db.patch(p._id, { firstAt: p.firstAt ?? now, lastAt: now, lastVersion: version });
-    await noteDownload(ctx, userId, version, now); // their own Settings › Downloads
+    for (const p of await rowsOf(ctx, me.email)) if (live(p, now)) await ctx.db.patch(p._id, { firstAt: p.firstAt ?? now, lastAt: now, lastVersion: version });
+    await noteDownload(ctx, me.userId, version, now); // their own Settings › Downloads
     return null;
   },
 });

@@ -9,7 +9,7 @@ import { navigate } from "./router";
 import { safeAppPath } from "./inApp";
 
 export type DesktopBridge = {
-  v: 1; platform: string; appVersion: string;
+  v: 1; platform: "mac" | "windows" | "linux"; appVersion: string;
   setUnread(n: number): void;
   alert(a: { id: string; title: string; body?: string; link?: string }): void;
   onNavigate(handler: (path: string) => void): void;
@@ -82,10 +82,11 @@ export function useDesktopBridge(me: Me) {
   // Settings › Downloads keeps track of the apps a person has (Dec 23): once a page load, this one is open.
   const opened = useMutation(api.myApps.opened);
   useEffect(() => {
-    if (!d || d.platform !== "darwin" || !me?.id || told.has(me.id)) return;
+    // Only once they're in: with a second step still owed the server knows nobody yet, and this is said only once.
+    if (!d || d.platform !== "mac" || !me?.id || !me.role || told.has(me.id)) return;
     told.add(me.id);
     void opened({ version: d.appVersion }).catch(() => undefined);
-  }, [!!d, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!d, me?.id, me?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigation from the app (a tapped alert, the menu): this site's own pages only.
   useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps

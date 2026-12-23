@@ -7,7 +7,8 @@
 //   F4 open at login: already on is skipped and shown; a Mac that refuses says so; a call that never answers is left out
 //   F5 a client's new Inbox items alert on the Mac, once each, opening the item in the Inbox and never its own link
 //   F6 pages the steps never cover
-//   F7 (Dec 23) the setup tracker hears what the Mac really has: alerts on, open at login on, also when it already was
+//   F7 the app says it's open (Settings › Downloads), once, and only after a second step that was owed is passed
+//   F8 (Dec 23) the setup tracker hears what the Mac really has: alerts on, open at login on, also when it already was
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -202,7 +203,7 @@ describe("F6 pages the steps never cover", () => {
   });
 });
 
-describe("F7 the setup tracker's Mac steps", () => {
+describe("F8 the setup tracker's Mac steps", () => {
   const ticks = () => q.sent.filter((x) => (x as [string])[0] === "setupTrack:macDone").map((x) => (x as [string, { step: string }])[1].step);
   it("ticks each step once the Mac says it's on", async () => {
     mac(); await open(person("owner")); await press("Continue");
@@ -218,5 +219,24 @@ describe("F7 the setup tracker's Mac steps", () => {
   it("already opening at login counts", async () => {
     mac({ openAtLogin: vi.fn(async () => true) }); await open(person("vendor"));
     expect(ticks()).toEqual(["login"]);
+  });
+});
+
+describe("F7 the Mac app says it's open", () => {
+  function Bridge({ me }: { me: SetupMe }) { useDesktopBridge(me); return null; }
+  const draw = (me: SetupMe) => act(async () => { root.render(<Bridge me={me} />); });
+  const said = () => q.sent.filter((x) => (x as [string])[0] === "myApps:opened");
+  it("once they're in, not while the second step is owed, and once a page load", async () => {
+    mac({ platform: "mac", appVersion: "0.1.19" }); const me = person("owner");
+    await draw({ ...me, role: null } as SetupMe);
+    expect(said()).toEqual([]);
+    await draw(me); await draw({ ...me });
+    expect(said()).toEqual([["myApps:opened", { version: "0.1.19" }]]);
+  });
+  it("a browser and the Windows app say nothing", async () => {
+    await draw(person("owner"));
+    mac({ platform: "windows", appVersion: "0.1.19" });
+    await draw(person("owner"));
+    expect(said()).toEqual([]);
   });
 });
