@@ -1,5 +1,6 @@
 import { internalQuery, mutation, query } from "./lib/functions";
-import { lockOf, sessionBlocked } from "./lib/sessionLock";
+import { lockOf, sessionDead } from "./lib/sessionLock";
+import { owedStep } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
 import { platformAdminOf, projectOf, projectsFor, requireMe, requireSignedIn, viewerOf, whyNobody } from "./lib/access";
 import { pauseOf } from "./lib/paused";
@@ -23,13 +24,16 @@ export const me = query({
     const local = email.split("@")[0] ?? "";
     const fallback = local ? local[0].toUpperCase() + local.slice(1) : null;
     // Second review L1: a session ended on the server (any way) tells the browser to sign out.
-    if (await sessionBlocked(ctx) && !(await lockOf(ctx))) return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: null, ended: true };
+    if (await sessionDead(ctx) && !(await lockOf(ctx))) return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: null, ended: true };
     // Q2 (Nov 17): a phone handed over for a release shows its release and the hand-back, whatever page is opened.
     const lock = await lockOf(ctx);
     if (lock && lock.userId === userId) {
       const r = await ctx.db.get(lock.releaseId);
       return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: { releaseId: lock.releaseId, signer: r?.name ?? "the signer", signedOut: !!lock.signedOut } };
     }
+    // Two-step sign-in (Dec 22): only the password so far, and a second step is due. Nobody until it's passed: the page asks.
+    const step = await owedStep(ctx);
+    if (step) return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: null, step };
     const v = await viewerOf(ctx);
     // MT4: the business they're in is paused: the page says so (src/shell/Paused.tsx), and what a client or vendor can still get.
     if (v.kind === "nobody" && v.paused) {

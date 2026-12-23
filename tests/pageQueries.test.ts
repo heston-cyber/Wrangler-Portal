@@ -307,6 +307,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "budget.entry": { pages: ["owner"], args: () => "skip" },
   "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
   "budgetBank.banks": { pages: ["owner"], args: () => ({}) },
+  "twoStep.mine": { pages: ["owner"], args: () => ({}) },
+  "twoStep.adminLook": { pages: ["admin"], args: () => ({ email: "x@example.com" }) },
   "secondStep.state": { pages: ["owner"], args: () => ({}) },
   "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
   "budgetImport.imports": { pages: ["owner"], args: () => ({}) },

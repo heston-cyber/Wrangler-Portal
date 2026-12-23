@@ -34,6 +34,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { viewerOf } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
+import { freshStep } from "./lib/twoStep";
 import { isPlatformAdmin } from "./lib/owners";
 import { isDemoDeployment } from "./lib/demo";
 import { bump } from "./lib/rate";
@@ -184,7 +185,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     await ctx.db.delete(s._id);
   }
   // 2. The login's own settings.
-  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "projectTeam", "appHandoffs", "appDevices"] as const)
+  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "projectTeam", "appHandoffs", "appDevices"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   // C-058: calendar accounts they added (their own Google or Apple sign-in), and the copies of those events.
@@ -270,6 +271,7 @@ export const deleteMine = rawMutation({
     const f = await factsOf(ctx);
     if (!f) throw new ConvexError((await getAuthUserId(ctx)) ? "Not allowed." : "Sign in first.");
     if (f.blocked) throw new ConvexError(BLOCKED_TEXT(f)[f.blocked]);
+    await freshStep(ctx);
     await bump(ctx, "accountDelete", f.userId); // AD-T8: counted before the word is checked, and kept (a wrong word returns, it doesn't throw)
     if (typed.trim() !== CONFIRM_WORD) return { error: "typed" };
     await lockOut(ctx, f, true);

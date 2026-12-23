@@ -7,11 +7,12 @@ import { v, ConvexError } from "convex/values";
 import { requireOwner } from "./lib/access";
 import { base64url, sha256Hex } from "./lib/hash";
 import { audit } from "./lib/audit";
+import { freshStep } from "./lib/twoStep";
 
 export const KEY_PREFIX = "wp_";
 
 /** The owner only (not a team member, client or vendor). */
-export const ownerCheck = internalQuery({ args: {}, handler: async (ctx) => { await requireOwner(ctx); return null; } });
+export const ownerCheck = internalQuery({ args: {}, handler: async (ctx) => { await requireOwner(ctx); await freshStep(ctx); return null; } });
 
 /** 8d: how long a key works: 30 or 90 days, a year, or until revoked (null). */
 const daysArg = v.optional(v.union(v.literal(30), v.literal(90), v.literal(365), v.null()));
@@ -32,6 +33,7 @@ export const createKey = action({
 export const insertKey = internalMutation({
   args: { hash: v.string(), prefix: v.string(), label: v.string(), days: v.union(v.literal(30), v.literal(90), v.literal(365), v.null()) },
   handler: async (ctx, a) => {
+    await freshStep(ctx);
     const me = await requireOwner(ctx); // the same caller as createKey: the row is stamped with the owner's business
     const now = Date.now();
     await ctx.db.insert("portalKeys", { hash: a.hash, prefix: a.prefix, label: a.label, createdAt: now, madeBy: me.userId, ...(a.days ? { expiresAt: now + a.days * 86_400_000 } : {}) });

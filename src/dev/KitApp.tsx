@@ -47,6 +47,8 @@ function mockClient(side: Side) {
   };
   // "loading": only the signed-in user and the brand answer, so the shell opens and each page waits for the rest.
   const answerFor = (name: string, args?: Record<string, unknown>) => (side === "loading" && !/^(users[.:]me|business[.:]brand)$/.test(name) ? undefined : answer(name, args));
+  // A screenshot script can answer a save or an action too: window.__kitSay(name, args) (two-step sign-in's steps need it).
+  const say = (f: unknown, args?: unknown) => (window as unknown as { __kitSay?: (n: string, a: unknown) => unknown }).__kitSay?.(getFunctionName(f as never), args) ?? null;
   return {
     watchQuery: (query: unknown, args?: Record<string, unknown>) => {
       const name = getFunctionName(query as never);
@@ -54,9 +56,9 @@ function mockClient(side: Side) {
     },
     query: async (query: unknown, args?: Record<string, unknown>) => answer(getFunctionName(query as never), args),
     // D177: a test can set window.__kitCalls = [] to see what the page would have sent
-    mutation: async (m: unknown, args?: unknown) => { (window as unknown as { __kitCalls?: unknown[] }).__kitCalls?.push({ name: getFunctionName(m as never), args }); return null; },
+    mutation: async (m: unknown, args?: unknown) => { (window as unknown as { __kitCalls?: unknown[] }).__kitCalls?.push({ name: getFunctionName(m as never), args }); return say(m, args); },
     // A call-sheet guest's "Email me a code" answers as the server does (guests.sendCode).
-    action: async (a: unknown) => (getFunctionName(a as never) === "guests:sendCode" ? { to: "r•••@example.com", minutes: 10 } : getFunctionName(a as never) === "delivery:assetUrl" ? { url: STILLS.premiere, name: "still.jpg", download: true } : null),
+    action: async (a: unknown, args?: unknown) => (getFunctionName(a as never) === "guests:sendCode" ? { to: "r•••@example.com", minutes: 10 } : getFunctionName(a as never) === "delivery:assetUrl" ? { url: STILLS.premiere, name: "still.jpg", download: true } : say(a, args)),
     connectionState: () => ({ hasInflightRequests: false, isWebSocketConnected: true, timeOfOldestInflightRequest: null, hasEverConnected: true, connectionCount: 1, connectionRetries: 0, inflightMutations: 0, inflightActions: 0 }),
     subscribeToConnectionState: () => () => {},
     prewarmQuery: () => {},

@@ -14,6 +14,7 @@ import { Modal, useIsNarrow } from "../../ui/kit";
 import { Icon, type IconName } from "../../ui/Icon";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "./Frame";
+import { useStepUp } from "../../ui/StepUp";
 
 const TZ = "America/Chicago";
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
@@ -34,8 +35,8 @@ function Notice({ tone, icon, title, text, action }: { tone: Tone; icon: IconNam
 
 /** Download: a fresh link from the server each time (it checks it's the owner and the 7 days aren't up). */
 function useDownload(show: (m: string) => void) {
-  const link = useMutation(api.yourData.exportLink);
-  const final = useMutation(api.yourData.finalExportLink);
+  const link = useStepUp(useMutation(api.yourData.exportLink));
+  const final = useStepUp(useMutation(api.yourData.finalExportLink));
   const [busy, setBusy] = useState<string | null>(null);
   const go = async (key: string, get: () => Promise<string | null>) => {
     setBusy(key);
@@ -67,7 +68,7 @@ export function DeletedBusinesses({ show }: { show: (m: string) => void }) {
 
 export function YourDataSection({ me, show }: { me: { email: string }; show: (m: string) => void }) {
   const st = useQuery(api.yourData.state);
-  const request = useMutation(api.yourData.requestExport);
+  const request = useStepUp(useMutation(api.yourData.requestExport));
   const cancel = useMutation(api.yourData.cancelExport);
   const dl = useDownload(show);
   const narrow = useIsNarrow();
@@ -135,7 +136,7 @@ export function YourDataSection({ me, show }: { me: { email: string }; show: (m:
 }
 
 function ExportDialog({ email, onClose, show }: { email: string; onClose: () => void; show: (m: string) => void }) {
-  const request = useMutation(api.yourData.requestExport);
+  const request = useStepUp(useMutation(api.yourData.requestExport));
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   const go = async () => {
     setBusy(true); setErr(null);
@@ -160,7 +161,7 @@ function ExportDialog({ email, onClose, show }: { email: string; onClose: () => 
 }
 
 function DeleteDialog({ name, onClose, show }: { name: string; onClose: () => void; show: (m: string) => void }) {
-  const schedule = useMutation(api.yourData.scheduleDeletion);
+  const schedule = useStepUp(useMutation(api.yourData.scheduleDeletion));
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   const ok = typed.trim() === name.trim();

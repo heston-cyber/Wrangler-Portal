@@ -184,6 +184,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "passkeys.registerOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.register": { origin: "https://app.wranglerportal.com", response: {}, device: "iPhone" },
     "passkeys.unlockOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.unlock": { origin: "https://app.wranglerportal.com", response: {} },
     // Dec 22: a second step, each login's own (secondStep.test.ts).
+    "twoStep.mine": {}, "twoStep.startApp": {}, "twoStep.confirmApp": { code: "000000" }, "twoStep.newCodes": {}, "twoStep.keptCodes": {},"twoStep.enter": { code: "000000" }, "twoStep.removeApp": {}, "twoStep.removeKey": { id: "nope" }, "twoStep.turnOff": {},
+    "twoStep.resetMember": { membershipId: ids.teamMemberId }, "twoStep.adminLook": { email: "x@example.com" }, "twoStep.adminReset": { email: "x@example.com" }, "twoStep.adminStop": { email: "x@example.com" }, "twoStep.stopMine": {}, "twoStep.stopReset": { token: "0".repeat(64) },
     "secondStep.state": {}, "secondStep.sendCode": {}, "secondStep.checkCode": { code: "000000" }, "passkeys.stepOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.step": { origin: "https://app.wranglerportal.com", response: {} },
     "releases.markShot": { shotId: ids.shotId, needed: true }, "releases.remove": { releaseId: ids.releaseId },
     "packing.lists": {}, "packing.get": { listId: ids.packListId }, "packing.gearChoices": { listId: ids.packListId }, "packing.create": { name: "Kit 2" }, "packing.rename": { listId: ids.packListId, name: "Kit" },
@@ -389,7 +391,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "yourData.scheduleDeletion": { typedName: "Matrix" }, "yourData.cancelDeletion": {}, "yourData.finalExportLink": { deletionId: ids.deletionId }, "yourData.safetyExports": {}, // MT1: the platform admin's page
     "bell.feed": {}, "bell.unread": {}, "bell.markRead": { itemId: ids.bellItemId }, "bell.markAllRead": {}, "bell.prefs": {}, "bell.setPref": { kind: "notes", bell: false },
     "bell.phoneAllOff": {}, "bell.subscribe": { endpoint: "https://push.example/matrixmatrix", p256dh: "p", auth: "a", label: "Test" }, "bell.unsubscribe": { endpoint: "https://push.example/matrixmatrix" },
-    "bell.pushKey": {}, "push.ensureKey": {},
+    "bell.pushKey": {}, "push.ensureKey": {}, "bell.here": { endpoint: "https://push.example/matrixmatrix" },
     // Phase 5e step 2: Security (one's own account)
     "security.state": {}, "security.changePassword": { current: "x", next: "yyyyyyyyyyyy" }, "security.signInLocked": { email: "x@example.com" },
     "security.startEmailChange": { newEmail: "brand.new@example.com", current: "x" }, "security.confirmEmailChange": { code: "000000" }, "security.cancelEmailChange": {},
@@ -413,7 +415,7 @@ export function publicFunctions(): Array<{ key: string; ref: any }> {
     const src = readFileSync(join(dir, file), "utf8");
     // Phase 7b reviews (M2, Nov 18): a function made with an aliased wrapper (`import { query as rawQuery }`: platform.otherInvites,
     // clients.canSignUp) was never found, so the tests never called it. Every alias of query/mutation/action counts too.
-    const wrappers = ["query", "mutation", "action", ...[...src.matchAll(/\b(?:query|mutation|action) as (\w+)/g)].map((a) => a[1]), ...[...src.matchAll(/\b(raw(?:Query|Mutation|Action))\b/g)].map((a) => a[1])];
+    const wrappers = ["query", "mutation", "action", "tokenAction", ...[...src.matchAll(/\b(?:query|mutation|action) as (\w+)/g)].map((a) => a[1]), ...[...src.matchAll(/\b(raw(?:Query|Mutation|Action))\b/g)].map((a) => a[1])];
     const made = new RegExp(`^export const (\\w+) = (${[...new Set(wrappers)].join("|")})\\(`, "gm");
     for (const m of src.matchAll(made)) out.push({ key: `${mod}.${m[1]}`, ref: (anyApi as any)[mod][m[1]] });
   }

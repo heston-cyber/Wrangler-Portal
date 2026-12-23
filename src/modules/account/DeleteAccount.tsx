@@ -12,6 +12,7 @@ import { Button } from "../../ui/wp";
 import { linkProps, navigate } from "../../lib/router";
 import { errText } from "../../lib/errText";
 import { TopBar } from "../../shell/Shell";
+import { useStepUp } from "../../ui/StepUp";
 
 export const DELETE_PATH = "/settings/delete-account";
 export const DONE_PATH = "/account-deleted";
@@ -64,7 +65,7 @@ export function DeleteAccountPage() {
 }
 function DeleteAccountBody() {
   const p = useQuery(api.accountDeletion.preview, {});
-  const del = useMutation(api.accountDeletion.deleteMine);
+  const del = useStepUp(useMutation(api.accountDeletion.deleteMine));
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

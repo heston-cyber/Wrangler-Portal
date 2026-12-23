@@ -194,7 +194,7 @@ export async function staffHere(ctx: QueryCtx | MutationCtx): Promise<{ name: st
   const uid = await getAuthUserId(ctx);
   const u = uid ? await ctx.db.get(uid) : null;
   const email = (u?.email ?? "").toLowerCase();
-  if (!u || (s.visit && !(await placesOf(ctx, email)).some((m) => m.businessId === s.only && (m.role === "owner" || m.role === "team")))) return null;
+  if (!u || (await sessionBlocked(ctx)) || (s.visit && !(await placesOf(ctx, email)).some((m) => m.businessId === s.only && (m.role === "owner" || m.role === "team")))) return null;
   return { name: (u.name as string | undefined) || fallbackName(email), email };
 }
 

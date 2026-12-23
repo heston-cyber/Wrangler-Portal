@@ -24,6 +24,12 @@ export async function bumpDay(ctx: MutationCtx, what: keyof typeof LIMITS, who: 
   if (row) await ctx.db.patch(row._id, { count: n }); else await ctx.db.insert("rateLimits", { key, count: 1, hour: day * 24 });
 }
 
+/** Today's count starts again. */
+export async function clearDay(ctx: MutationCtx, what: keyof typeof LIMITS, who: string) {
+  const row = await ctx.db.query("rateLimits").withIndex("by_key", (q) => q.eq("key", `${what}:${who}:d${Math.floor(Date.now() / 86_400_000)}`)).unique();
+  if (row) await ctx.db.delete(row._id);
+}
+
 /** Phase 7 reviews (M4): now that other businesses' owners send invites from WranglerPortal's address, each business
  *  sends at most 150 portal invites a day, and at most 3 a day to any one address. */
 export async function inviteCap(ctx: MutationCtx, business: string, email: string) {

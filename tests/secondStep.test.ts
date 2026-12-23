@@ -9,12 +9,12 @@ import { world } from "./payHarness";
 const api = anyApi, ORIGIN = "https://app.wranglerportal.com";
 type W = Awaited<ReturnType<typeof world>>;
 type Who = W["heston"];
-let mails: Array<{ to: string; subject: string }> = [];
+let mails: Array<{ to: string; subject: string; text: string }> = [];
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-07-01T17:00:00Z") });
   Object.assign(process.env, { SITE_URL: ORIGIN, RESEND_API_KEY: "re_test" });
   mails = [];
-  vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init?: RequestInit) => { const b = JSON.parse(String(init?.body ?? "{}")); mails.push({ to: [b.to].flat()[0], subject: b.subject }); return new Response(JSON.stringify({ id: "em" }), { status: 200 }); }));
+  vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init?: RequestInit) => { const b = JSON.parse(String(init?.body ?? "{}")); mails.push({ to: [b.to].flat()[0], subject: b.subject, text: String(b.text ?? b.html) }); return new Response(JSON.stringify({ id: "em" }), { status: 200 }); }));
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); delete process.env.RESEND_API_KEY; });
 
@@ -22,7 +22,7 @@ const settle = (w: W) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const state = (who: Who) => who.query(api.secondStep.state, {});
 const enter = (who: Who, code: string) => who.mutation(api.secondStep.checkCode, { code });
-async function code(w: W, who: Who) { mails = []; await who.mutation(api.secondStep.sendCode, {}); await settle(w); return /^(\d{6}) is your code/.exec(mails.at(-1)?.subject ?? "")![1]; }
+async function code(w: W, who: Who) { mails = []; await who.mutation(api.secondStep.sendCode, {}); await settle(w); return mails.filter((m) => m.subject === "Your code to confirm it's you").map((m) => /\b(\d{6})\b/.exec(m.text)?.[1]).filter(Boolean).at(-1)!; }
 const other = (c: string) => String((Number(c) + 1) % 1_000_000).padStart(6, "0");
 
 // ---------- a made-up device ----------
@@ -99,9 +99,47 @@ describe("a second step", () => {
     expect(await answer(w.heston, good)).toEqual({ ok: true });
     expect((await state(w.heston)).passed).toBe(true);
     await expect(answer(w.heston, good)).rejects.toThrow(/took too long/); // the same answer again
-    // While it stands, a code doesn't replace it.
-    expect(await enter(w.heston, await code(w, w.heston))).toEqual({ ok: true });
-    expect((await state(w.heston)).passed).toBe(true);
+    // From the first one on, the inbox alone is never enough again: no code is sent, and one that was isn't proof.
+    await expect(w.heston.mutation(api.secondStep.sendCode, {})).rejects.toThrow(/only works before/);
+    later(11 * 60_000);
+    await add(w.heston, await device());
+    expect(await state(w.heston)).toMatchObject({ passed: false, proved: false }); // that one only hands a phone back
+  });
+
+  test("a pass isn't stretched: adding more keys never restarts its ten minutes, and nothing takes a key's place", async () => {
+    const w = await world(), d = await device(), more = await device();
+    await enter(w.heston, await code(w, w.heston)); await add(w.heston, d);
+    later(9 * 60_000);
+    await add(w.heston, more); // still inside them: it counts, and that's all
+    expect((await options(w.heston)).allowCredentials).toHaveLength(2);
+    later(2 * 60_000);
+    expect(await state(w.heston)).toMatchObject({ passed: false, proved: false });
+    // The owner's own hand-back page, with nothing proved: it can't take the place of one that counts, nor take it off.
+    await expect(add(w.heston, d)).rejects.toThrow(/set up already/);
+    await expect(w.heston.mutation(api.handBack.removePasskey, { id: d.id })).rejects.toThrow(/Settings › Security/);
+    await expect(w.heston.mutation(api.secondStep.sendCode, {})).rejects.toThrow(/only works before/);
+    expect((await options(w.heston)).allowCredentials).toHaveLength(2);
+    await settle(w);
+  });
+
+  test("a device that already hands the phone back can be set up to count, and running out of time says so", async () => {
+    const w = await world(), plain = await device(), d = await device(), begin = (step?: true) => w.heston.action(api.passkeys.registerOptions, { origin: ORIGIN, ...(step ? { step } : {}) });
+    await add(w.heston, plain);
+    expect((await begin()).excludeCredentials.map((k: { id: string }) => k.id)).toEqual([plain.id]);
+    await expect(begin(true)).rejects.toThrow(/Confirm it's you/); // meant to count, so not added as one that doesn't
+    await enter(w.heston, await code(w, w.heston));
+    const slow = await d.create(await begin(true));
+    later(10 * 60_000 - 1);
+    later(2);
+    await expect(w.heston.action(api.passkeys.register, { origin: ORIGIN, response: slow, device: "Mac" })).rejects.toThrow(/Confirm it's you/);
+    expect(await state(w.heston)).toMatchObject({ passkey: false });
+    await enter(w.heston, await code(w, w.heston));
+    const o = await begin(true);
+    expect(o.excludeCredentials).toEqual([]); // the device isn't told to refuse
+    await w.heston.action(api.passkeys.register, { origin: ORIGIN, response: await d.create(o), device: "Mac" });
+    expect(await state(w.heston)).toMatchObject({ passed: true, passkey: true });
+    expect((await begin(true)).excludeCredentials.map((k: { id: string }) => k.id)).toEqual([d.id]);
+    await settle(w);
   });
 
   test("a wrong answer never passes: another key, another site, nobody looked at, a stale one, a key taken off", async () => {
@@ -119,10 +157,13 @@ describe("a second step", () => {
     const slow = await d.get(await options(w.heston));
     later(5 * 60_000);
     await expect(answer(w.heston, slow)).rejects.toThrow(/took too long/);
+    await expect(w.heston.mutation(api.twoStep.removeKey, { id: d.id })).rejects.toThrow(/Confirm it's you/);
+    expect(await answer(w.heston, await d.get(await options(w.heston)))).toEqual({ ok: true });
     const gone = await d.get(await options(w.heston));
-    await w.heston.mutation(api.handBack.removePasskey, { id: d.id });
+    await w.heston.mutation(api.twoStep.removeKey, { id: d.id });
     expect(await answer(w.heston, gone)).toEqual({ ok: false });
-    expect(await state(w.heston)).toMatchObject({ passed: false, passkey: false });
+    expect(await state(w.heston)).toMatchObject({ passkey: false });
+    await settle(w);
   });
 
   test("it's this sign-in's alone: not another device's, not another person's, and not a phone that's handed over", async () => {
