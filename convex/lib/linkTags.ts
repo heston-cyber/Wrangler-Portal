@@ -28,8 +28,7 @@ export function okUrl(raw: string): URL | null {
 export function mayLook(raw: string): URL | null {
   const u = okUrl(raw);
   if (!u || OURS.test(u.hostname) || ONCE.test(u.hostname)) return null;
-  let said = raw.replace(/^[a-z]+:\/\/[^/?#]*/i, "");
-  try { said = decodeURIComponent(said); } catch { /* as it's written */ }
+  const said = raw.replace(/^[a-z]+:\/\/[^/?#]*/i, "").replace(/%([2-7][0-9a-f])/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))); // letter by letter, so one bad escape can't hide the rest
   return KEYED.test(said) ? null : u;
 }
 /** The first address in a message worth a card, or null. */
@@ -102,7 +101,7 @@ export function pictureSize(b: Uint8Array): { w: number; h: number } | null {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength), type = pictureType(b);
   try {
     if (type === "image/png") return { w: v.getUint32(16), h: v.getUint32(20) };
-    if (type === "image/gif") return { w: v.getUint16(6, true), h: v.getUint16(8, true) };
+    if (type === "image/gif") return null; // each of its pictures says its own size, whatever the file says: not used
     if (type === "image/webp") {
       const kind = String.fromCharCode(...b.subarray(12, 16)), three = (i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
       if (kind === "VP8X" && b.length > 29) return { w: three(24) + 1, h: three(27) + 1 };
@@ -115,6 +114,8 @@ export function pictureSize(b: Uint8Array): { w: number; h: number } | null {
       if (b[i] !== 0xff) return null;
       const m = b[i + 1];
       if (m === 0xff) { i++; continue; }
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // these say no length
+      if (m === 0xd8) return null; // a second picture inside
       if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: v.getUint16(i + 7), h: v.getUint16(i + 5) };
       const n = v.getUint16(i + 2);
       if (n < 2) return null;

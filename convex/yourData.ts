@@ -323,7 +323,8 @@ export const exportPage = internalQuery({
       if (await directMessage(ctx, table, d as never, direct)) continue;
       docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
       // C-096 (Dec 22): a delivered file's small pictures are made from it, so they aren't put in the export.
-      for (const f of filesOf(table, d)) if (table !== "deliveryAssets" || f.field === "fileId") files.push({ table, record: d._id, field: f.field, storageId: f.id });
+      // C-181 (Dec 23): nor a message's small pictures; its files are.
+      for (const f of filesOf(table, d)) if ((table !== "deliveryAssets" || f.field === "fileId") && (table !== "channelMessages" || f.field.endsWith(".storageId"))) files.push({ table, record: d._id, field: f.field, storageId: f.id });
     }
     return { docs, files, secrets: [...secrets], cursor: r.continueCursor, done: r.isDone };
   },

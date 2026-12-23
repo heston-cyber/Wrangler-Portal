@@ -30,7 +30,7 @@ describe("LP1: which addresses", () => {
     expect(linkIn("https://youtu.be/abc?t=30 and https://b.com")).toBe("https://youtu.be/abc?t=30");
     for (const s of ["", "no links", "http://a.com/x", "https://app.wranglerportal.com/v/1", "https://wranglerportal.com", "https://brave-cat-1.convex.site/fl/x/1/y/z", "https://a.com/reset?token=1", "https://a.com/magic/xyz", "https://a.com/?sig=1", "https://a.com/unsubscribe/9", "https://a.com/x#access_token=1"]) expect(linkIn(s), s).toBeNull();
     for (const s of ["https://a.com/unsubscribe?id=9", "https://a.com/verify?t=abc", "https://a.com/confirm-email/abc", "https://a.com/reset-password/abc", "https://a.com/magic-link/abc", "https://a.com/activate/abc", "https://a.com/?api_key=1", "https://a.com/?id_token=1",
-      "https://a.com/?session_id=1", "https://a.com/?X-Amz-Signature=1", "https://a.com/?%74oken=1", "https://a.com/invites/abc", "https://a.com/invitation/abc", "https://pwpush.com/p/abc", "https://u1.ct.sendgrid.net/ls/x", "https://app.wranglerportal.com./s/abc", "https://x.convex.site./fl/1"]) expect(linkIn(s), s).toBeNull();
+      "https://a.com/?session_id=1", "https://a.com/?X-Amz-Signature=1", "https://a.com/?%74oken=1", "https://a.com/%72eset/abc?x=%E9", "https://a.com/invites/abc", "https://a.com/invitation/abc", "https://pwpush.com/p/abc", "https://u1.ct.sendgrid.net/ls/x", "https://app.wranglerportal.com./s/abc", "https://x.convex.site./fl/1"]) expect(linkIn(s), s).toBeNull();
     for (const s of ["https://a.com/keynote/2026", "https://a.com/passengers", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://a.com/clicks-and-mortar", "https://a.com/authors/9"]) expect(linkIn(s), s).toBe(s);
     expect(linkIn("https://site.org/app#/page/2")).toBe("https://site.org/app#/page/2"); // the card leads where they meant
     const t0 = Date.now(); linkIn(`https://${"a.".repeat(50_000)}`); linkIn("https://".repeat(20_000)); expect(Date.now() - t0).toBeLessThan(500);
@@ -151,7 +151,10 @@ describe("LP4: what's kept", () => {
     const x = Buffer.alloc(34); x.write("RIFF", 0); x.write("WEBPVP8X", 8); x.writeUIntLE(1199, 24, 3); x.writeUIntLE(629, 27, 3);
     const l = Buffer.alloc(34); l.write("RIFF", 0); l.write("WEBPVP8L", 8); l.writeUInt32LE((99 | (49 << 14)) >>> 0, 21);
     const o = Buffer.alloc(34); o.write("RIFF", 0); o.write("WEBPVP8 ", 8); o.writeUInt16LE(640, 26); o.writeUInt16LE(360, 28);
-    expect([png(1200, 630), jpg(4000, 3000), gif, x, l, o].map((b) => pictureSize(new Uint8Array(b)))).toEqual([{ w: 1200, h: 630 }, { w: 4000, h: 3000 }, { w: 320, h: 200 }, { w: 1200, h: 630 }, { w: 100, h: 50 }, { w: 640, h: 360 }]);
+    expect([png(1200, 630), jpg(4000, 3000), gif, x, l, o].map((b) => pictureSize(new Uint8Array(b)))).toEqual([{ w: 1200, h: 630 }, { w: 4000, h: 3000 }, null, { w: 1200, h: 630 }, { w: 100, h: 50 }, { w: 640, h: 360 }]);
+    // A length read where a decoder reads none would hide the real size further on.
+    const rst = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xd0]), Buffer.from(jpg(60_000, 60_000)).subarray(2)]), two = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from(jpg(9, 9))]);
+    expect([rst, two].map((b) => pictureSize(new Uint8Array(b)))).toEqual([{ w: 60_000, h: 60_000 }, null]);
     expect([png(1200, 630), jpg(960, 720)].every((b) => showable(b, 2000))).toBe(true);
     for (const b of [png(30_000, 30_000), png(0, 5), png(5999, 5999), jpg(65_000, 10), png(1, 1).subarray(0, 18), new Uint8Array(), new Uint8Array(Buffer.from("<svg/>")), jpg(9, 9).subarray(0, 12)]) expect(showable(b, 6000)).toBe(false);
   });
