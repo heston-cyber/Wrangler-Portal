@@ -40,3 +40,13 @@ test("the chart and the skin tones look nearly the same from either kind of came
     near(log, plain, 2e-4, hex);
   }
 });
+
+test("a finished picture comes out of a log LUT as Apple Log does: its contrast isn't put on twice (C-185)", () => {
+  for (const key of ["slog3-cine", "logc3"] as const) for (const x of [0.01, 0.03, 0.09, 0.18, 0.36, 0.72, 1.4]) {
+    const into = toTarget(key), log = into([x, x, x])[1], shown = toView709([x, x, x])[1], back = into(toScene("sRGB")([shown, shown, shown]))[1];
+    assert.ok(Math.abs(back - log) < 0.04, `${key} ${x}: ${log.toFixed(3)} and ${back.toFixed(3)}`);
+  }
+  let last = -1;
+  for (let i = 0; i <= 200; i++) { const v = toScene("sRGB")([i / 200, i / 200, i / 200])[1]; assert.ok(Number.isFinite(v) && v >= last - 1e-12, `at ${i}`); last = v; }
+  assert.ok(last > 8 && last < 13, `white: ${last}`);
+});
