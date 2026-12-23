@@ -120,7 +120,7 @@ export function DeskMonth({ anchor, today, items, selected, onOpen, onAdd, onDro
             <div key={week[0]} className="cdm-week">
               {week.map((day) => (
                 <div key={day} data-cal-day={day} className={cls("cdm-day", monthOf(day) !== monthOf(anchor) && "out", to && onDay(to, day) && "target")} onClick={(e) => { if (e.target === e.currentTarget && !click.wasDrag()) onAdd(day); }}>
-                  <button type="button" className={cls("num", day === today && "today")} aria-label={`${dayShort(day)}: see the day`} onClick={() => openDay(day)}>{dayNum(day) === 1 && <b>{monthName(day)}</b>}<span>{dayNum(day)}</span></button>
+                  <button type="button" className={cls("num", day === today && "today")} aria-label={`${dayShort(day)}: see the day`} onClick={() => openDay(day)}>{dayNum(day) === 1 && <><b>{monthName(day)}</b><b>{monthName(day).slice(0, 3)}</b></>}<span>{dayNum(day)}</span></button>
                 </div>
               ))}
               {shown.map((p) => <RowItem key={`${p.item.key}:${week[0]}`} p={p} days={week} now={now} selected={selected === p.item.key} ghost={!!dr?.moved && dr.item.key === p.item.key} onOpen={(x) => { if (!click.wasDrag()) onOpen(x); }} onDown={down(p.item)} />)}

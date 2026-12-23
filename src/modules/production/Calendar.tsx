@@ -250,7 +250,7 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
   // Dec 19 (app Figma check): the button never looks faded (it read as broken on phones). Without Google Calendar
   // it says why and where to connect it, instead of doing nothing.
   const cantAdd = () => { if (d !== undefined) taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."); };
-  const newEvent = mayMain && <Button variant={narrow && !part ? "primary" : "secondary"} size={narrow ? "md" : "sm"} icon={narrow ? undefined : "plus"} className={narrow ? undefined : "cdk-new"} onClick={() => (canAdd ? startForm({ init: {} }) : cantAdd())}>New event</Button>;
+  const newEvent = mayMain && <Button variant={narrow && !part ? "primary" : "secondary"} size={narrow && !part ? "md" : "sm"} icon={narrow ? undefined : "plus"} className={narrow ? undefined : "cdk-new"} onClick={() => (canAdd ? startForm({ init: {} }) : cantAdd())}>New event</Button>;
   const [manage, setManage] = useState(false);
   const openItem = (item: Item) => {
     if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; }
@@ -282,9 +282,9 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
     <>
       {!part && <TopBar><span className="here">Calendar</span></TopBar>}
       <div className={part ? "cal cal-in" : "wp-page cal"}>
-        {!part ? <PageHeader title="Calendar." sub={view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)} actions={<div className="cal-acts">{newEvent}</div>} /> : newEvent && !onAdd && <div className="cal-acts">{newEvent}</div>}
+        {!part ? <PageHeader title="Calendar." sub={view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)} actions={<div className="cal-acts">{newEvent}</div>} /> : null}
         {d && d.conn.state === "disconnected" && <Disconnected />}
-        <div className="cal-phone-bar"><PillTabs label="Calendar view" value={span ? "week" : view} onChange={setView} items={[{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]} /></div>
+        <div className="cal-phone-bar"><PillTabs label="Calendar view" value={span ? "week" : view} onChange={setView} items={[{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]} />{part && !onAdd && newEvent}</div>
         {d === undefined ? <Card label="Loading"><SkeletonRows n={5} /></Card>
           : view === "month" ? <>
             <div className="cal-phone-nav"><button className="btn ghost sm cal-arrow" type="button" aria-label="Previous month" onClick={() => step(-1)}><Icon name="arrow-left" size={16} /></button><b>{monthTitle(anchor)}</b><button className="btn ghost sm cal-arrow" type="button" aria-label="Next month" onClick={() => step(1)}><Icon name="arrow-right" size={16} /></button></div>

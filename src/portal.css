@@ -2789,7 +2789,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .prod-sync { padding: 0 20px 16px; }
 .need-acts { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 /* phone */
-.cal-phone-bar { margin: -4px 0 14px; }
+.cal-phone-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 14px; }
 .cal-phone-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: var(--fs-text-small); }
 .cal-pmonth { margin-bottom: 16px; }
 .cal-pmonth > .wp-rows { padding: 12px 10px 10px; }
