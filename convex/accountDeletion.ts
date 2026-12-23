@@ -230,7 +230,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     // Their place on the Mac download list (the platform's own).
     for (const r of await ctx.db.query("macDownloadPeople").withIndex("by_email", (q) => q.eq("email", e)).collect()) if (r._creationTime <= x.until) await ctx.db.delete(r._id);
     // A platform invite to start a business, not yet used.
-    for (const t of ["accessRequests", "signupStarts"] as const) for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", e)).collect()) if (r._creationTime <= x.until) await ctx.db.delete(r._id); // MT4
+    for (const t of ["accessRequests", "signupStarts", "agencyAsks"] as const) for (const r of await ctx.db.query(t).withIndex("by_email", (q) => q.eq("email", e)).collect()) if (r._creationTime <= x.until) await ctx.db.delete(r._id); // MT4, MT5
     for (const r of await ctx.db.query("businessInvites").withIndex("by_email", (q) => q.eq("email", e)).collect())
       if (!r.acceptedAt && !r.revokedAt && r._creationTime <= x.until) await ctx.db.patch(r._id, { revokedAt: now });
   }

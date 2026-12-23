@@ -986,7 +986,7 @@ export default defineSchema({
   agencyAsks: defineTable({
     businessId: v.id("businesses"), email: v.string(), people: v.number(), about: v.optional(v.string()), at: v.number(),
     status: v.union(v.literal("new"), v.literal("done")), answeredAt: v.optional(v.number()),
-  }).index("by_business", ["businessId"]).index("by_status", ["status", "at"]),
+  }).index("by_business", ["businessId"]).index("by_status", ["status", "at"]).index("by_email", ["email"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end

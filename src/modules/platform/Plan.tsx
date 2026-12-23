@@ -1,10 +1,11 @@
 // MT5 step 2 (Heston, Dec 23): the plan a business is on, set by the platform admin. No frame of its own: the kit's
-// dialog, like Pause. Saving it charges nobody and emails nobody (an Agency price waits for its owner to start paying); a business that isn't on a plan has no limits.
+// dialog, like Pause. Saving it charges nobody and emails nobody (its owner is given two weeks to start paying, unless Free
+// is ticked); a business that isn't on a plan has no limits.
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import { Button, Field, Segmented, TextField } from "../../ui/wp";
+import { Button, Checkbox, Field, Segmented, TextField } from "../../ui/wp";
 import { Modal } from "../../ui/kit";
 import { errLine } from "../../ui/hold";
 import { dayOf, money } from "../plan/words";
@@ -35,7 +36,7 @@ export function PlanDialog({ business, info, onClose, show }: { business: { _id:
   const save = useMutation(api.platform.setPlan), was = info.plan, agreed = was?.kind === "agency" ? was : null;
   const [kind, setKind] = useState<Pick>(was?.kind ?? "none");
   const [n, setN] = useState({ seats: String(agreed?.seats ?? Math.max(5, info.used)), mobile: String(agreed?.mobile ?? 1), desktop: String(agreed?.desktop ?? 1), web: String(agreed?.web ?? 1), dollars: agreed?.cents != null ? String(agreed.cents / 100) : "" });
-  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const [free, setFree] = useState(info.free), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   const box = (k: keyof typeof n, label: string, hint?: string) => <TextField label={label} hint={hint} inputMode={k === "dollars" ? "decimal" : "numeric"} value={n[k]} onChange={(e) => setN({ ...n, [k]: e.target.value })} required={k !== "dollars"} />;
   const go = async () => {
     setBusy(true); setErr(null);
@@ -43,7 +44,7 @@ export function PlanDialog({ business, info, onClose, show }: { business: { _id:
       const dollars = n.dollars.replace(/[$,\s]/g, "");
       if (kind === "agency" && dollars && !/^\d+(\.\d{1,2})?$/.test(dollars)) throw new Error("Type a price a month, like 249, or leave it empty.");
       const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s) : 0); // (0 is refused with what's allowed)
-      await save({ businessId: business._id, plan: kind === "none" ? null : kind === "agency"
+      await save({ businessId: business._id, ...(info.open && free ? { free: true } : {}), plan: kind === "none" ? null : kind === "agency"
         ? { kind, seats: num(n.seats), mobile: num(n.mobile), desktop: num(n.desktop), web: num(n.web), ...(dollars ? { cents: Math.round(Number(dollars) * 100) } : {}) } : { kind } });
       show(kind === "none" ? `${business.name} isn't on a plan now. It has no limits.` : `Plan saved for ${business.name}.`); onClose();
     } catch (e) { setErr(errLine(e)); } finally { setBusy(false); }
@@ -52,11 +53,15 @@ export function PlanDialog({ business, info, onClose, show }: { business: { _id:
     <Modal onClose={onClose} label={`Plan for ${business.name}`} width={560}>
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <div className="dhead"><div><h2 className="headline">{`Plan for ${business.name}.`}</h2>
-          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is emailed. With a price on an Agency plan, its owner is asked to start paying in Settings; nothing is charged until they do. The device numbers are only counted for now: nobody is asked to sign out.</p></div></div>
+          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is emailed. The device numbers are only counted for now: nobody is asked to sign out.</p></div></div>
         <Field label="Plan" className="pa-seg">{() => <Segmented label="Plan" value={kind} onChange={(k) => { setKind(k); setErr(null); }} items={[{ key: "none", label: "No plan" }, { key: "freelancer", label: "Freelancer" }, { key: "multi", label: "Multi-user" }, { key: "agency", label: "Agency" }]} />}</Field>
         {kind !== "agency" ? <p className="wp-small">{SAYS[kind]}</p> : <>
           <div className="pa-plan">{box("seats", "Seats")}{box("dollars", "Price a month", agreed?.cents != null ? `Now ${price(agreed.cents)}` : "Optional, in dollars")}</div>
           <div className="pa-plan three">{box("mobile", "Mobile apps each")}{box("desktop", "Desktop apps each")}{box("web", "Browsers each")}</div>
+        </>}
+        {info.open && <>
+          <Checkbox checked={free} onChange={(on) => { setFree(on); setErr(null); }} label="Free: this business never pays for WP" />
+          {!free && (kind !== "none" || info.free) && <p className="wp-small">{kind === "none" ? "Its owner gets two weeks to choose a plan and pay. Then it's read-only until they do." : "Its owner is asked to start paying in Settings, and has two weeks. Then it's read-only until they do. Nothing is charged until they pay there."}</p>}
         </>}
         <p className="wp-small secondary">{planLine(info)}</p>
         {asksLine(info) && <p className="wp-small secondary">{asksLine(info)}</p>}

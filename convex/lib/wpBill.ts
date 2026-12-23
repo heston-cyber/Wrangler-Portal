@@ -4,14 +4,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { deletionAgain } from "../yourData";
-import { isDemoDeployment } from "./demo";
 import { BY_BILLING, pauseOf } from "./paused";
 import { keyMode, platformKey } from "./stripeApi";
+import { billingOn } from "./wpOn";
 import { DAY, TRIAL_DAYS, standingOf, type Standing } from "./wpStage";
-
-/** Is WP charging for itself here? Off until WP_BILLING is "on": then no trial starts, nothing lapses and there's no Plan
- *  page. What's kept already still counts, so switching it off frees everyone at once (stageNow). */
-export const billingOn = () => process.env.WP_BILLING === "on" && !isDemoDeployment();
+export { billingOn };
 
 export const billOf = async (ctx: { db: Pick<QueryCtx["db"], "query"> }, businessId: Id<"businesses">) =>
   await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", businessId)).first();

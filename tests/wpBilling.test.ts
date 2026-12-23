@@ -37,7 +37,7 @@ async function start(trialDays: number | null = 14) {
   const biz = () => t.run(async (ctx) => (await ctx.db.get(a.biz))!) as Promise<Doc<"businesses">>;
   const settle = async () => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await t.finishAllScheduledFunctions(vi.runAllTimers, 3000); vi.useRealTimers(); };
   const event = async (type: string, object: unknown, more = {}, secret = SECRET) => {
-    const body = JSON.stringify({ id: `evt_${Math.random()}`, type, livemode: false, data: { object }, ...more });
+    const body = JSON.stringify({ id: `evt_${Math.random()}`, type, livemode: process.env.STRIPE_PLATFORM_KEY!.startsWith("sk_live"), data: { object }, ...more });
     const r = await (t as unknown as { fetch: (p: string, i: RequestInit) => Promise<Response> }).fetch("/stripe/billing", { method: "POST", body, headers: { "stripe-signature": await signForTest(body, secret) } });
     await settle();
     return `${r.status} ${await r.text()}`;
@@ -356,10 +356,12 @@ describe("the Agency plan", () => {
     await expect(set({ kind: "multi" })).rejects.toThrow(/pays for its plan at Stripe/);
     await expect(set(null)).rejects.toThrow(/pays for its plan at Stripe/);
   });
-  test("a plan the admin gives with no price is free and never lapses", async () => {
-    const w = await start(-90);
+  test("a plan the admin gives as free never lapses", async () => {
+    const w = await start(-90), set = (free?: boolean, more = {}) => w.admin.mutation(api.platform.setPlan, { businessId: w.a.biz, plan: { ...TERMS, ...more }, free });
     await w.tick();
-    await w.admin.mutation(api.platform.setPlan, { businessId: w.a.biz, plan: TERMS });
+    await expect(set()).rejects.toThrow(/price a month, or tick Free/);
+    await expect(set(true, { cents: 100 })).rejects.toThrow(/Not both/);
+    await set(true);
     expect(await paused(w)).toHaveLength(0);
     expect(await page(w.boss)).toMatchObject({ stage: "none", plan: { kind: "agency" } });
   });
@@ -420,7 +422,7 @@ describe("the review's findings", () => {
     const w = await start(-60), sub: Sub = await w.buy(), id = await deleting(w);
     w.stripe.down = true;
     expect((await run(w, id)).stripe).toEqual({ customerId: sub.customer, live: false });
-    expect(await findings(w)).toContain(sub.customer);
+    expect(await findings(w)).toContain("Alpha Films was deleted, but its plan is still going at Stripe");
     w.stripe.down = false;
     await w.t.run((ctx) => ctx.db.patch(id, { doneAt: Date.now() - 2 * DAY }));
     await w.t.mutation(internal.yourData.purge, {}); await w.settle();
@@ -648,5 +650,166 @@ describe("the review's findings", () => {
     await w.tick();
     await w.boss.mutation(api.vendors.archive, { vendorId: v, archived: true });
     await expect(w.boss.mutation(api.vendors.archive, { vendorId: v, archived: false })).rejects.toThrow(/read-only/);
+  });
+});
+
+describe("the security review's findings", () => {
+  type W = Awaited<ReturnType<typeof start>>;
+  type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const finding = (w: W, part: string) => w.t.run(async (ctx) => (await ctx.db.query("siteWatchFindings").collect()).find((x) => x.key.includes(part)));
+  const hold = async (w: W) => { await w.admin.mutation(api.platform.pause, { businessId: w.a.biz, reason: "Reported", hard: false }); await w.settle(); };
+  const LIVE_SITE = "https://app.wranglerportal.com", PREVIEW = "https://preview.wranglerportal.com";
+  afterEach(() => { process.env.SITE_URL = PREVIEW; });
+
+  test("H1 with a test key in by mistake, the customer who really pays never makes way for a made-up one", async () => {
+    process.env.STRIPE_PLATFORM_KEY = "sk_live_x";
+    const w = await start(-60), sub: Any = await w.buy(), had = await w.bill();
+    expect(had).toMatchObject({ customerId: sub.customer, live: true });
+    process.env.STRIPE_PLATFORM_KEY = "sk_test_x";
+    await expect(w.choose("freelancer")).rejects.toThrow(/being worked on/);
+    await expect(w.boss.action(api.wpBilling.manage, { what: "receipts" })).rejects.toThrow(/being worked on/);
+    expect(await w.t.mutation(internal.wpBilling.note, { billId: had._id, customerId: "cus_test" })).toBe(false);
+    process.env.STRIPE_PLATFORM_KEY = "sk_live_x";
+    expect(await w.bill()).toMatchObject({ customerId: sub.customer, live: true });
+    expect(await page(w.boss)).toMatchObject({ stage: "paid" });
+  });
+
+  test("H2 on the live site a test key opens no plans: no trial starts, nobody is held, and a test card buys nothing", async () => {
+    process.env.SITE_URL = LIVE_SITE;
+    const w = await start(-20);
+    expect(await w.bill()).toBeFalsy();
+    await expect(w.choose()).rejects.toThrow(/aren't open yet/);
+    process.env.STRIPE_PLATFORM_KEY = "sk_live_x";
+    await w.t.run((ctx) => startTrial(ctx as never, w.a.biz, Date.now() - 34 * DAY));
+    await w.tick();
+    expect((await w.bill()).stage).toBe("readonly");
+    await expect(w.boss.mutation(api.team.invite, { email: "x@x.example", role: "editor" })).rejects.toThrow(/read-only/);
+    process.env.STRIPE_PLATFORM_KEY = "sk_test_x";
+    await w.boss.mutation(api.team.invite, { email: "x@x.example", role: "editor" });
+  });
+
+  test("M1 an admin's pause and a deletion close the payment page that's open, so nobody pays for what they can't use", async () => {
+    const w = await start(-20);
+    await w.choose();
+    await hold(w);
+    expect(() => w.stripe.pay(Object.keys(w.stripe.checkouts)[0])).toThrow(/closed/);
+    await w.admin.mutation(api.platform.unpause, { businessId: w.a.biz }); await w.settle();
+    await w.choose();
+    const id = await w.t.run((ctx) => ctx.db.insert("businessDeletions", { businessId: w.a.biz, name: "Alpha Films", ownerEmail: "boss@alpha.example", requestedBy: "Boss", requestedAt: 0, deleteAt: 1, status: "scheduled" }));
+    await w.t.action(internal.yourData.runDeletion, { deletionId: id, asBusiness: w.a.biz }); await w.settle();
+    expect(() => w.stripe.pay(Object.keys(w.stripe.checkouts)[1])).toThrow(/closed/);
+  });
+  test("M1 a page still being made when the admin pauses the business is closed too", async () => {
+    const w = await start(-20), real = w.stripe.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (u: unknown, i?: RequestInit) => {
+      const r = await real(u, i);
+      if (i?.method === "POST" && String(u).endsWith("/checkout/sessions")) await w.t.run((ctx) => ctx.db.insert("businessPauses", { businessId: w.a.biz, at: Date.now(), by: ADMIN, reason: "Reported" }));
+      return r;
+    }));
+    await expect(w.choose()).rejects.toThrow(/already opening/);
+    expect(Object.values(w.stripe.checkouts).map((c) => (c as Any).status)).toEqual(["expired"]);
+  });
+  test("small: when Stripe is slow, the page whose turn was over is closed, and only the newer one is left", async () => {
+    const w = await start(-20), real = w.stripe.fetch;
+    await w.choose();
+    let slow = true;
+    vi.stubGlobal("fetch", vi.fn(async (u: unknown, i?: RequestInit) => {
+      const r = await real(u, i);
+      if (slow && i?.method === "POST" && String(u).endsWith("/checkout/sessions")) { slow = false; await w.patch({ busyAt: Date.now() - 61_000 }); await w.choose("freelancer"); }
+      return r;
+    }));
+    await expect(w.choose("multi")).rejects.toThrow(/already opening/);
+    expect(Object.values(w.stripe.checkouts).filter((c) => (c as Any).status === "open").length).toBeLessThan(2);
+    await w.choose("multi");
+    expect(Object.values(w.stripe.checkouts).filter((c) => (c as Any).status === "open")).toHaveLength(1);
+  });
+
+  test("M2 the admin's Plan box: free only when it says so, no plan leaves a trial alone, and free can be undone", async () => {
+    const w = await start(5), set = (plan: unknown, free?: boolean) => w.admin.mutation(api.platform.setPlan, { businessId: w.a.biz, plan, free });
+    const ends = (await w.bill()).trialEndsAt!;
+    await set(null);
+    expect(await w.bill()).toMatchObject({ stage: "trial", trialEndsAt: ends });
+    await set({ kind: "multi" });
+    const two = (await w.bill()).trialEndsAt!;
+    expect(two).toBeGreaterThan(Date.now() + 13 * DAY);
+    await w.patch({ trialEndsAt: two - DAY });
+    await set({ kind: "multi" }); // saved again: its time runs on
+    expect((await w.bill()).trialEndsAt).toBe(two - DAY);
+    await w.patch({ trialEndsAt: 1 }); await w.tick();
+    expect(await w.bill()).toMatchObject({ stage: "lapsed" });
+    await set({ kind: "multi" }, true);
+    expect(await w.bill()).toMatchObject({ stage: "none", free: true });
+    expect((await w.admin.query(api.platform.plans, {}) as Any)[w.a.biz]).toMatchObject({ free: true, open: true });
+    await set(null);
+    expect(await w.bill()).toMatchObject({ stage: "trial" });
+    expect((await w.bill()).free).toBeUndefined();
+    const old = await start(null); // from before plans: no plan is as it was
+    await old.admin.mutation(api.platform.setPlan, { businessId: old.a.biz, plan: null });
+    expect(await old.bill()).toBeFalsy();
+  });
+
+  test("M3 what the admin must put right is urgent when it's money, says who, and isn't written over by the next thing", async () => {
+    const w = await start(-60);
+    const id = await w.t.run((ctx) => ctx.db.insert("businessDeletions", { businessId: w.a.biz, name: "Beta Films", ownerEmail: "b@x.example", requestedBy: "B", requestedAt: 0, deleteAt: 1, status: "done" }));
+    await w.t.mutation(internal.wpBilling.ended, { deletionId: id, left: "cus_QwErTy1234AbCd" }); await w.settle();
+    expect(await finding(w, "payment after deletion, Beta Films")).toMatchObject({ urgent: true, detail: expect.stringMatching(/Beta Films was deleted.*ends in 4AbCd/) });
+    await w.event("charge.dispute.created", { object: "dispute" });
+    expect((await finding(w, "Beta Films"))?.detail).toContain("Beta Films was deleted");
+  });
+
+  test("M4 Stripe being busy isn't the card saying no: a new card is tried again", async () => {
+    const w = await start(-60), sub: Any = await w.buy();
+    sub.status = "past_due";
+    const inv = w.stripe.bill(sub, "open", Math.floor(Date.now() / 1000) - 5 * 86_400);
+    w.stripe.cards[sub.default_payment_method].created -= 100 * 86_400;
+    await w.event("invoice.payment_failed", { object: "invoice", customer: sub.customer });
+    w.stripe.customers[sub.customer].invoice_settings.default_payment_method = w.stripe.card("1111");
+    w.stripe.busy = true;
+    await w.event("customer.updated", { object: "customer", id: sub.customer });
+    expect(inv.status).toBe("open");
+    expect((await w.bill()).tried).toBeUndefined();
+    w.stripe.busy = false;
+    await w.event("customer.updated", { object: "customer", id: sub.customer });
+    expect(inv.status).toBe("paid");
+  });
+
+  test("M5 a read-only business's staff can't add through one of their own links, or get an address to upload to", async () => {
+    const w = await start(-20);
+    const v = await w.t.run(async (ctx) => {
+      const c = await ctx.db.insert("clients", { businessId: w.a.biz, name: "C", createdAt: 0 } as never), p = await ctx.db.insert("projects", { businessId: w.a.biz, clientId: c, name: "P", createdAt: 0 } as never);
+      const video = await ctx.db.insert("videos", { businessId: w.a.biz, projectId: p, title: "V", createdAt: 0, updatedAt: 0 } as never);
+      return await ctx.db.insert("versions", { businessId: w.a.biz, videoId: video, number: 1, status: "ready", bunnyGuid: "", fileName: "v.mp4", startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
+    });
+    const still = () => w.boss.action(api.stills.upload, { dataBase64: "aGVsbG8=", contentType: "image/png", versionId: v, share: { token: "anything" } });
+    await still();
+    await w.tick();
+    await expect(still()).rejects.toThrow(/read-only/);
+    await expect(w.boss.mutation(api.places.uploadUrl, {})).rejects.toThrow(/read-only/);
+  });
+
+  test("M6 while the admin has them paused no bill is collected; after, what was owed is, and a year that came due isn't free", async () => {
+    const w = await start(-60), sub: Any = await w.buy("multi", "year"), open = w.stripe.bill(sub, "open");
+    await hold(w);
+    expect(sub.pause_collection).toEqual({ behavior: "keep_as_draft" });
+    expect(open).toMatchObject({ status: "open", auto_advance: "false" });
+    const year = w.stripe.bill(sub, "draft"); // it renewed meanwhile
+    await w.admin.mutation(api.platform.unpause, { businessId: w.a.biz }); await w.settle();
+    expect(year).toMatchObject({ status: "open", auto_advance: "true" });
+    expect(open).toMatchObject({ status: "open", auto_advance: "true" });
+    expect(sub.pause_collection).toBe("");
+  });
+
+  test("small: a disputed payment reaches the admin at once; a paused team isn't told that paying would help; two plans are told of", async () => {
+    const w = await start(-60), sub: Any = await w.buy();
+    expect(await w.event("charge.dispute.created", { object: "dispute", charge: "ch_1" }, { account: "acct_1" })).toBe("200 not ours");
+    expect(await finding(w, "disputed")).toBeFalsy();
+    expect(await w.event("charge.dispute.created", { object: "dispute", charge: "ch_1" })).toBe("200 ok");
+    expect(await finding(w, "disputed")).toMatchObject({ urgent: true });
+    w.stripe.subs.sub_two = { ...sub, id: "sub_two", created: 1 };
+    await w.event("customer.subscription.created", { object: "subscription", customer: sub.customer });
+    expect(await finding(w, "payment twice, Alpha Films")).toMatchObject({ urgent: true });
+    await w.patch({ stage: "readonly" }); await hold(w);
+    await w.patch({ stage: "readonly", ok: undefined, endedAt: 1 });
+    expect(await w.boss.query(api.wpBilling.notice, {})).toBeNull();
   });
 });

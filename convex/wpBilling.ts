@@ -94,7 +94,7 @@ export const notice = query({
   handler: async (ctx) => {
     if (!billingOn()) return null;
     const me = await staffOf(ctx);
-    if (!me) return null;
+    if (!me || (await heldBy(ctx, me.place.businessId))) return null; // (paused by the platform admin: paying wouldn't help)
     const row = await billOf(ctx, me.place.businessId);
     if (!row || (row.stage !== "grace" && row.stage !== "readonly" && row.stage !== "lapsed")) return null;
     const b = await ctx.db.get(me.place.businessId), s = stageNow(row, b);
@@ -124,19 +124,23 @@ export const askAgency = mutation({
 
 // ---------- the ways to Stripe ----------
 
-type Door = { businessId: Id<"businesses">; billId: Id<"wpBilling">; name: string; email: string };
-/** Every way to a Stripe page starts here. `lock`: one payment page is made at a time, so nobody ends up with two plans. */
+type Door = { businessId: Id<"businesses">; billId: Id<"wpBilling">; name: string; email: string; busy: number };
+const OPENING = "The payment page is already opening. Give it a moment.";
+/** Every way to a Stripe page starts here. `lock`: one payment page is made at a time, so nobody ends up with two plans; `busy`
+ *  says whose turn it is, for one that took longer than its minute. */
 export const door = internalMutation({
   args: { place: v.optional(v.string()), lock: v.optional(v.boolean()), leaving: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<Door> => {
     const { user, b } = await ownerOf(ctx, a.place, a.leaving);
     await bump(ctx, "planPage", b._id);
-    const row = await ensureBill(ctx, b._id);
+    const row = await ensureBill(ctx, b._id), busy = Math.max(Date.now(), (row.busyAt ?? 0) + 1);
+    // Security review: with a test key in by mistake, the customer who really pays must never make way for a made-up one.
+    if (row.customerId && row.live && !isLive()) throw new ConvexError("Payments for WP are being worked on. Nothing about your plan changed. Try again later.");
     if (a.lock) {
-      if (row.busyAt && row.busyAt > Date.now() - 60_000) throw new ConvexError("The payment page is already opening. Give it a moment.");
-      await ctx.db.patch(row._id, { busyAt: Date.now() });
+      if (row.busyAt && row.busyAt > Date.now() - 60_000) throw new ConvexError(OPENING);
+      await ctx.db.patch(row._id, { busyAt: busy });
     }
-    return { businessId: b._id, billId: row._id, name: b.name, email: user.email };
+    return { businessId: b._id, billId: row._id, name: b.name, email: user.email, busy };
   },
 });
 export const row = internalQuery({
@@ -159,14 +163,18 @@ export const hold = internalMutation({
     await ctx.db.patch(r._id, { wants: { seats: a.seats, until: Date.now() + PAGE_FOR } });
   },
 });
+/** `busy`: from the one opening a payment page, whose turn may be over. false: it is, or the business was paused or deleted
+ *  meanwhile; then nothing is kept, and the page it made has to be closed. */
 export const note = internalMutation({
-  args: { billId: v.id("wpBilling"), customerId: v.optional(v.string()), checkoutId: v.optional(v.string()), tried: v.optional(v.string()), done: v.optional(v.boolean()), failed: v.optional(v.boolean()) },
-  handler: async (ctx, a) => {
+  args: { billId: v.id("wpBilling"), busy: v.optional(v.number()), customerId: v.optional(v.string()), checkoutId: v.optional(v.string()), tried: v.optional(v.string()), done: v.optional(v.boolean()), failed: v.optional(v.boolean()) },
+  handler: async (ctx, a): Promise<boolean> => {
     const r = await ctx.db.get(a.billId);
-    if (!r) return;
+    if (!r || (a.busy !== undefined && r.busyAt !== a.busy) || (a.checkoutId && (await heldBy(ctx, r.businessId)))) return false;
+    if (a.customerId && r.customerId && r.live && !isLive()) return false;
     await ctx.db.patch(r._id, { ...(a.checkoutId ? { checkoutId: a.checkoutId } : {}), ...(a.tried ? { tried: a.tried } : {}), ...(a.done ? { busyAt: undefined } : {}), ...(a.failed ? { wants: undefined } : {}),
       // A new customer starts clean: what was read of one in the other mode isn't theirs.
       ...(a.customerId ? { customerId: a.customerId, live: isLive(), checkoutId: undefined, sub: undefined, ok: undefined, card: undefined, pm: undefined, tried: undefined, ...(r.customerId ? { failedAt: undefined, endedAt: undefined } : {}) } : {}) });
+    return true;
   },
 });
 
@@ -195,7 +203,7 @@ export const choose = action({
       const page = await said(async () => {
         let r = await ctx.runQuery(internal.wpBilling.row, { billId: d.billId });
         // A payment page opened before is closed first, and then Stripe is asked what they have: whatever was paid there counts.
-        if (r.checkoutId && customerIn(r)) await shut(r.checkoutId);
+        if (customerIn(r)) await closePages(customerIn(r)!);
         await syncNow(ctx, d.billId);
         r = await ctx.runQuery(internal.wpBilling.row, { billId: d.billId });
         const sub = customerIn(r) && r.sub?.alive ? r.sub : null, name = PLAN_NAMES[a.kind];
@@ -214,8 +222,8 @@ export const choose = action({
         if (sub) return { url: await portal(customerIn(r)!, { type: "subscription_update_confirm", subscription_update_confirm: { subscription: sub.id, items: [{ id: sub.itemId, price, quantity: 1 }] } }, a.kind === "agency" ? price : undefined) };
         let customer = customerIn(r);
         if (!customer) {
-          customer = String((await stripeCall("POST", "customers", { form: { name: d.name, email: d.email, metadata: { wp_business: d.businessId } }, idem: `wp-customer-${d.billId}-${isLive() ? "live" : "test"}-${r.endedAt ?? 0}` })).id);
-          await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, customerId: customer });
+          customer = String((await stripeCall("POST", "customers", { form: { name: d.name, email: d.email, metadata: { wp_business: d.businessId } } })).id);
+          if (!(await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, busy: d.busy, customerId: customer }))) throw new ConvexError(OPENING);
         }
         // What's left of a free trial stays free. Stripe takes an end at least 48 hours off, so the last two days aren't kept.
         const free = r.trialEndsAt && r.trialEndsAt > Date.now() + 49 * HOUR ? Math.floor(r.trialEndsAt / 1000) : undefined;
@@ -225,28 +233,34 @@ export const choose = action({
           subscription_data: { metadata: meta, ...(free ? { trial_end: free } : {}) }, expires_at: Math.floor(Date.now() / 1000) + 3600,
           success_url: `${SITE()}/settings/plan?back=1`, cancel_url: `${SITE()}/settings/plan/choose`,
         } });
-        await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, checkoutId: String(s.id) });
+        if (!(await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, busy: d.busy, checkoutId: String(s.id) }))) { await closePages(customer); throw new ConvexError(OPENING); }
         return { url: String(s.url) };
       });
       opened = true;
       return page;
-    } finally { await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, done: true, failed: !opened }); }
+    } finally { await ctx.runMutation(internal.wpBilling.note, { billId: d.billId, busy: d.busy, done: true, failed: !opened }); }
   },
 });
 
-/** Closes a payment page. One that's paid or ran out already says so, and that's fine; anything else is a failure, because an
- *  open page can still be paid on. */
-async function shut(checkoutId: string) {
-  try { await stripeCall("POST", `checkout/sessions/${checkoutId}/expire`); }
-  catch (e) { if (!(e instanceof StripeError) || (e.status !== 400 && e.status !== 404)) throw e; }
+/** Closes every payment page a customer still has open. One paid or run out a moment ago says no, and that's fine; one that's
+ *  still open after this is a failure, because it can still be paid on. */
+async function closePages(customer: string) {
+  const open = async () => ((await stripeCall("GET", "checkout/sessions", { form: { customer, status: "open", limit: 100 } })).data ?? []) as StripeResult[];
+  let no: unknown = null;
+  for (const s of await open()) try { await stripeCall("POST", `checkout/sessions/${s.id}/expire`); } catch (e) { no = e; }
+  if (no && (await open()).length) throw no;
 }
-/** The platform admin changed what a business pays: a payment page it still has open, at the old price, is closed. */
+/** The platform admin paused a business or changed what it pays: a payment page it still has open is closed. */
 export const closePage = internalAction({
-  args: { ...asBusinessArg, billId: v.id("wpBilling"), checkoutId: v.string(), tries: v.optional(v.number()) },
-  handler: async (ctx, { billId, checkoutId, tries = 0 }) => {
-    try { await shut(checkoutId); await syncNow(ctx, billId); } catch (e) {
+  args: { ...asBusinessArg, billId: v.id("wpBilling"), tries: v.optional(v.number()) },
+  handler: async (ctx, { billId, tries = 0 }) => {
+    try {
+      const customer = customerIn(await ctx.runQuery(internal.wpBilling.row, { billId }));
+      if (customer) await closePages(customer);
+      await syncNow(ctx, billId);
+    } catch (e) {
       console.error("wpBilling close:", e instanceof Error ? e.message : e);
-      if (tries < 4) await ctx.scheduler.runAfter(60_000 * 2 ** tries, internal.wpBilling.closePage, { billId, checkoutId, tries: tries + 1 });
+      if (tries < 4) await ctx.scheduler.runAfter(60_000 * 2 ** tries, internal.wpBilling.closePage, { billId, tries: tries + 1 });
     }
   },
 });
@@ -284,12 +298,12 @@ export const startRead = internalMutation({
     const r = await ctx.db.get(billId);
     if (!r) return null;
     await ctx.db.patch(billId, { seq: r.seq + 1 });
-    return { seq: r.seq + 1, customer: customerIn(r), failedAt: r.failedAt ?? null, pm: r.pm, tried: r.tried ?? null, held: await heldBy(ctx, r.businessId) };
+    return { seq: r.seq + 1, customer: customerIn(r), failedAt: r.failedAt ?? null, pm: r.pm ?? (r.syncedAt ? null : undefined), tried: r.tried ?? null, held: await heldBy(ctx, r.businessId) };
   },
 });
 
 type All = { r: Read | null; card: Read["card"]; gone: boolean };
-const everything = async (customer: string, seen: string | undefined): Promise<All> => {
+const everything = async (customer: string, seen: string | null | undefined): Promise<All> => {
   const [c, s] = await Promise.all([
     stripeCall("GET", `customers/${customer}`, { form: { expand: ["invoice_settings.default_payment_method"] } }),
     stripeCall("GET", "subscriptions", { form: { customer, status: "all", limit: 20, expand: ["data.default_payment_method", "data.latest_invoice"] } }),
@@ -301,13 +315,16 @@ const everything = async (customer: string, seen: string | undefined): Promise<A
 
 /** Reads a customer from Stripe and saves it. When they gave a newer card, the plan is moved to it, and what they owe is
  *  tried once on it: the newest bill only. Older ones are let go, so months they couldn't use WP aren't charged. While the
- *  platform admin has the business paused, Stripe is told not to charge (its bills are let go), and to go on after. */
+ *  platform admin has the business paused, Stripe is told not to charge, and to go on after: a month that starts while it's
+ *  paused is let go, a year isn't (it would be a free year) but waits, and so does what was owed before. */
 async function syncNow(ctx: Pick<ActionCtx, "runMutation">, billId: Id<"wpBilling">): Promise<void> {
   const at = await ctx.runMutation(internal.wpBilling.startRead, { billId });
   if (!at?.customer) return;
   let now = await everything(at.customer, at.pm), changed = false;
   if (now.r?.alive && now.r.held !== at.held) {
-    await stripeCall("POST", `subscriptions/${now.r.subId}`, { form: at.held ? { pause_collection: { behavior: "void" }, metadata: { wp_held: "1" } } : { pause_collection: "", metadata: { wp_held: "" } } });
+    // The bills first: if this stops halfway, the subscription still says it has to be done.
+    for (const i of await billsOf({ subscription: now.r.subId })) await stripeCall("POST", i.status === "draft" && !at.held ? `invoices/${i.id}/finalize` : `invoices/${i.id}`, { form: { auto_advance: !at.held } });
+    await stripeCall("POST", `subscriptions/${now.r.subId}`, { form: at.held ? { pause_collection: { behavior: now.r.every === "year" ? "keep_as_draft" : "void" }, metadata: { wp_held: "1" } } : { pause_collection: "", metadata: { wp_held: "" } } });
     changed = true;
   }
   if (now.r?.alive && now.r.newCard) {
@@ -328,11 +345,16 @@ async function syncNow(ctx: Pick<ActionCtx, "runMutation">, billId: Id<"wpBillin
   }
   await ctx.runMutation(internal.wpBilling.apply, { billId, seq, read: now.r, card: now.card, gone: now.gone });
 }
+/** The bills that still wait to be paid. */
+async function billsOf(of: Record<string, string>): Promise<StripeResult[]> {
+  const out: StripeResult[] = [];
+  for (const status of ["draft", "open"]) out.push(...(((await stripeCall("GET", "invoices", { form: { ...of, status, limit: 100 } })).data ?? []) as StripeResult[]));
+  return out;
+}
 /** `refused`: which bill the card said no to, and with which card, so it isn't tried again until one of them is another. */
 async function payNewest(r: Read, tried: string | null): Promise<{ paid?: true; refused?: string }> {
-  const owed = ((await stripeCall("GET", "invoices", { form: { subscription: r.subId, limit: 20 } })).data ?? []) as StripeResult[];
   // "unpaid": bills made after the retries stopped wait as drafts, and one has to be finished before it can be paid.
-  const open = owed.filter((i) => i.status === "open" || i.status === "draft").sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
+  const open = (await billsOf({ subscription: r.subId })).sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
   if (!open.length) return {};
   const [first, ...older] = open, key = `${first.id}:${r.cardId}`;
   if (tried === key) return {};
@@ -340,8 +362,10 @@ async function payNewest(r: Read, tried: string | null): Promise<{ paid?: true; 
     if (first.status === "draft") await stripeCall("POST", `invoices/${first.id}/finalize`, { form: { auto_advance: false } });
     await stripeCall("POST", `invoices/${first.id}/pay`, { idem: `wp-pay-${first.id}-${r.cardId}` }); // once for each card, however many times this runs
   } catch (e) {
-    if (!(e instanceof StripeError) || e.status >= 500 || e.status === 0) throw e;
-    return { refused: key }; // the card said no: it stays as it was
+    if (e instanceof StripeError && e.status === 402) return { refused: key }; // the card said no: it stays as it was
+    if (!(e instanceof StripeError) || e.status === 0 || e.status === 409 || e.status === 429 || e.status >= 500) throw e; // Stripe is busy: all of it again in a minute
+    console.error("wpBilling: a bill couldn't be tried:", first.id, e.message);
+    return {}; // anything else says nothing about the card, so it's tried again next time
   }
   for (const i of older) try { await letGo(i); } catch (e) { console.error("wpBilling: an older bill stays open:", i.id, e instanceof Error ? e.message : e); }
   return { paid: true };
@@ -374,7 +398,7 @@ export const apply = internalMutation({
       set.failedAt = r.ok || past ? undefined : row.failedAt ?? (r.failedAt ? Math.max(r.failedAt, row.resetAt ?? 0) : undefined);
       set.endedAt = r.alive || past ? undefined : r.endedAt ?? row.endedAt ?? now;
       if (r.ok) Object.assign(set, { free: undefined, resetAt: undefined });
-      if (r.more) console.error("wpBilling: two plans at Stripe for one business:", row.customerId);
+      if (r.more && !row.sub?.more) await tellAdmin(ctx, `payment twice, ${b.name}`, `${b.name} has two plans at Stripe and pays for both. End one there, and give back what it paid for it.`);
     }
     if (r?.ok && r.kind) {
       const offer = r.kind === "agency" && row.offer?.cents === r.cents ? row.offer : null;
@@ -387,10 +411,10 @@ export const apply = internalMutation({
         const { used } = await seatsOf(ctx, b._id), seats = termsOf({ plan })!.seats;
         if (used > seats) {
           await ctx.scheduler.runAfter(0, internal.bell.post, { asBusiness: b._id, businessId: b._id, kind: "payments", title: `Your ${PLAN_NAMES[r.kind]} plan is for ${seats === 1 ? "1 person" : `${seats} people`}, and you have ${used}. Remove someone, or choose a bigger plan.`, key: `plan-small:${r.subId}:${r.kind}`, link: "/settings/plan" });
-          await tellAdmin(ctx, `${b.name} has ${used} people on a plan with ${seats} seats.`);
+          await tellAdmin(ctx, `seats, ${b.name}`, `${b.name} has ${used} people on a plan with ${seats} seats.`);
         }
       }
-      if (r.kind === "agency" && !offer && agreed?.cents !== r.cents) await tellAdmin(ctx, `${b.name} pays ${r.cents / 100} dollars for Agency, which isn't the price it was given.`);
+      if (r.kind === "agency" && !offer && agreed?.cents !== r.cents) await tellAdmin(ctx, `payment, ${b.name}`, `${b.name} pays ${r.cents / 100} dollars for Agency, which isn't the price it was given.`);
       if (offer) set.offer = undefined;
       if (r.charged && b.newLimits) await ctx.db.patch(b._id, { newLimits: undefined }); // MT4-D5: paid for, so the plan's own limits take over
     }
@@ -401,8 +425,9 @@ export const apply = internalMutation({
     if (back && !terms) await ctx.db.patch(b._id, { plan: undefined });
   },
 });
-/** What only the platform admin can put right: on Site watch. */
-const tellAdmin = async (ctx: MutationCtx, error: string) => { await ctx.scheduler.runAfter(0, internal.siteWatch.jobFailed, { name: "WP's plans", error }); };
+/** What only the platform admin can put right: on Site watch, a line of its own for each thing and business. One with
+ *  "payment" in `what` is urgent there (siteWatch.ts isUrgent). */
+const tellAdmin = async (ctx: Pick<MutationCtx, "scheduler">, what: string, error: string) => { await ctx.scheduler.runAfter(0, internal.siteWatch.jobFailed, { name: `WP's plans: ${what}`, error }); };
 
 /** From an event, or the clock. Stripe not answering is tried again, a little later each time. */
 export const sync = internalAction({
@@ -424,8 +449,9 @@ export const stillLapsed = internalQuery({
 export const ended = internalMutation({
   args: { ...asBusinessArg, deletionId: v.optional(v.id("businessDeletions")), left: v.optional(v.string()) },
   handler: async (ctx, { deletionId, left }) => {
-    if (left) await tellAdmin(ctx, `A deleted business's plan is still going at Stripe, for the customer ${left}. End it there.`);
-    else if (deletionId && (await ctx.db.get(deletionId))) await ctx.db.patch(deletionId, { stripe: undefined });
+    const d = deletionId ? await ctx.db.get(deletionId) : null, name = d?.name ?? "A business"; // (Site watch hides whole customer numbers)
+    if (left) await tellAdmin(ctx, `payment after deletion, ${name}`, `${name} was deleted, but its plan is still going at Stripe, so it may still be charged. Find the customer there by that name (its number ends in ${left.slice(-5)}) and end the plan.`);
+    else if (deletionId && d) await ctx.db.patch(deletionId, { stripe: undefined });
   },
 });
 /** Ends plans at Stripe now and lets go of what's unpaid. `lapsed`: the business is paused for not paying, so only that plan,
@@ -434,9 +460,7 @@ export const ended = internalMutation({
 export const endAtStripe = internalAction({
   args: { ...asBusinessArg, customerId: v.string(), live: v.boolean(), lapsed: v.optional(v.object({ billId: v.id("wpBilling"), subId: v.string() })), deletionId: v.optional(v.id("businessDeletions")), tries: v.optional(v.number()) },
   handler: async (ctx, { asBusiness: _, tries = 0, ...a }) => {
-    const { customerId, live, lapsed, deletionId } = a, bills = async (of: Record<string, string>) => {
-      for (const status of ["draft", "open"]) for (const i of ((await stripeCall("GET", "invoices", { form: { ...of, status, limit: 100 } })).data ?? []) as StripeResult[]) await letGo(i);
-    };
+    const { customerId, live, lapsed, deletionId } = a, bills = async (of: Record<string, string>) => { for (const i of await billsOf(of)) await letGo(i); };
     if (live !== isLive()) {
       if (!lapsed) await ctx.runMutation(internal.wpBilling.ended, { deletionId, ...(live ? { left: customerId } : {}) }); // (a test plan costs nobody anything)
       return;
@@ -452,6 +476,7 @@ export const endAtStripe = internalAction({
         await syncNow(ctx, lapsed.billId);
         return;
       }
+      await closePages(customerId); // or it could still be paid on, for a business that's gone
       for (const s of ((await stripeCall("GET", "subscriptions", { form: { customer: customerId, limit: 100 } })).data ?? []) as StripeResult[]) await stripeCall("DELETE", `subscriptions/${s.id}`);
       await bills({ customer: customerId });
       await ctx.runMutation(internal.wpBilling.ended, { deletionId });
@@ -481,6 +506,8 @@ export const billingWebhook = httpAction(async (ctx, req) => {
   try { ev = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
   if (!keyMode(platformKey())) return new Response("no key", { status: 500 });
   if (!!ev.livemode !== isLive()) return new Response("other mode", { status: 200 });
+  // A payment for WP disputed at the bank: Stripe has a deadline for the answer, and only the platform admin can give it.
+  if (!ev.account && ev.type === "charge.dispute.created") { await tellAdmin(ctx, "payment disputed", "Someone disputed a payment for WP with their bank. Open Disputes in Stripe to see whose it is, and answer it before its date."); return new Response("ok", { status: 200 }); }
   const o = (ev.data?.object ?? {}) as StripeResult, was = ev.data?.previous_attributes as StripeResult | undefined;
   const raw = o.object === "customer" ? o.id : o.customer ?? was?.customer, customerId = typeof raw === "string" ? raw : raw?.id;
   if (ev.account || !EVENTS.test(String(ev.type)) || !customerId) return new Response("not ours", { status: 200 });
@@ -506,7 +533,7 @@ export const tick = internalMutation({
       const due = alive ? to !== "lapsed" && (read < now - DAY || (!!row.sub!.periodEnd && row.sub!.periodEnd < now && read < row.sub!.periodEnd + HOUR)) : !!row.checkoutId && read < now - HOUR;
       if (first || (asks && due)) await ctx.scheduler.runAfter(1000 * n++, internal.wpBilling.sync, { billId: row._id });
       const late = asks && alive && read ? Math.floor((now - read) / HOUR) : 0; // three days without an answer, then once a day
-      if (late >= 72 && late % 24 === 0) await tellAdmin(ctx, `Stripe hasn't answered for ${late / 24} days about the customer ${row.customerId}.`);
+      if (late >= 72 && late % 24 === 0) await tellAdmin(ctx, "payment checks", `Stripe hasn't answered for ${late / 24} days about ${(await ctx.db.get(row.businessId))?.name ?? "a business"}'s plan.`);
     }
   },
 });

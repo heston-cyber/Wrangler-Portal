@@ -9,17 +9,18 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { READ_ONLY } from "./readOnlyText";
+import { billingOn } from "./wpOn";
 export { READ_ONLY };
 export const readOnlyError = () => new ConvexError(READ_ONLY);
 
 type Db = Pick<QueryCtx["db"] | MutationCtx["db"], "query">;
 export async function isReadOnly(ctx: { db: Db }, businessId: Id<"businesses"> | null | undefined): Promise<boolean> {
-  if (!businessId || process.env.WP_BILLING !== "on") return false; // (off: nobody is held, whatever was kept)
+  if (!businessId || !billingOn()) return false; // (off: nobody is held, whatever was kept)
   return (await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", businessId)).first())?.stage === "readonly";
 }
 /** Every business that's read-only now, for the jobs that go through all of them. */
 export async function readOnlyNow(ctx: { db: Db }): Promise<Set<string>> {
-  if (process.env.WP_BILLING !== "on") return new Set();
+  if (!billingOn()) return new Set();
   return new Set((await ctx.db.query("wpBilling").withIndex("by_stage", (q) => q.eq("stage", "readonly")).collect()).map((b) => b.businessId as string));
 }
 /** For what staff may still do one way only while read-only: take a link or someone's access away, but not give it back. */

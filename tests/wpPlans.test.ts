@@ -97,7 +97,7 @@ describe("MT5 step 2 · plans and seats", () => {
     await agency(5, { cents: 24900 });
     for (const e of ["a", "b", "c", "d"]) await invite(`${e}@team.example`);
     await expect(invite("e@team.example")).rejects.toThrow(/Every seat on your Agency plan/);
-    expect((await admin.query(api.platform.plans, {}))[biz]).toEqual({ plan: { kind: "agency", name: "Agency", seats: 5, mobile: 2, desktop: 3, web: 3, cents: 24900, bytes: null, seconds: null }, used: 5, waiting: 4, pays: null, asks: { people: 0, times: 0 } });
+    expect((await admin.query(api.platform.plans, {}))[biz]).toEqual({ open: false, free: false, plan: { kind: "agency", name: "Agency", seats: 5, mobile: 2, desktop: 3, web: 3, cents: 24900, bytes: null, seconds: null }, used: 5, waiting: 4, pays: null, asks: { people: 0, times: 0 } });
     await expect(set({ kind: "multi" })).rejects.toThrow(/has 5 people \(4 still invited\) and this plan has 3 seats/);
     await expect(agency(4)).rejects.toThrow(/make room first/);
     for (const [n, more] of [[0, {}], [2.5, {}], [501, {}], [9, { web: 0 }], [9, { mobile: 21 }], [9, { cents: -1 }], [9, { cents: 1.5 }]] as const) await expect(agency(n, more)).rejects.toThrow(/whole number|price/);

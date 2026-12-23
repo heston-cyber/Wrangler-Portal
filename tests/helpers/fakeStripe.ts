@@ -22,7 +22,7 @@ export function fakeStripe() {
   const s = {
     calls: [] as Array<{ method: string; path: string; form: R; idem: string | null; account: string | null }>,
     customers: {} as R, cards: {} as R, products: {} as R, prices: {} as R, configs: {} as R, subs: {} as R, invoices: {} as R, checkouts: {} as R, portals: [] as R[],
-    down: false, declined: new Set<string>(), idems: {} as Record<string, R>,
+    down: false, busy: false, declined: new Set<string>(), idems: {} as Record<string, R>,
     count: (method: string, path: RegExp) => s.calls.filter((c) => c.method === method && path.test(c.path)).length,
     card(last4: string, created = now()) { const c = { id: id("pm"), created, card: { brand: "visa", last4 } }; s.cards[c.id] = c; return c.id; },
     /** They paid on the Checkout page. */
@@ -69,13 +69,17 @@ export function fakeStripe() {
       if (method === "DELETE") return no(400, "invoice_not_editable"); // a subscription's draft is never deleted
       if (c === "void") { if (inv.status !== "open") return no(400, "invoice_not_editable"); inv.status = "void"; }
       if (c === "finalize") inv.status = "open";
+      if (method === "POST" && !c) Object.assign(inv, f);
+      if (c === "finalize" && f.auto_advance) inv.auto_advance = f.auto_advance;
       if (c === "pay") {
+        if (s.busy) return no(429, "lock_timeout");
         if (s.declined.has(sub.default_payment_method)) return no(402, "card_declined");
         Object.assign(inv, { status: "paid", amount_paid: 3900 }); if (inv.id === sub.latest_invoice) sub.status = "active";
       }
       return inv;
     }
     if (a === "checkout") {
+      if (!c && method === "GET") return { data: values(s.checkouts).filter((x) => x.form.customer === f.customer && x.status === f.status) };
       if (!c) return made({ id: id("cs"), status: "open", url: `https://checkout.stripe.com/${n}`, form: f }, s.checkouts);
       if (d === "expire") { if (s.checkouts[c].status !== "open") return no(400, "not_open"); s.checkouts[c].status = "expired"; }
       return s.checkouts[c];
@@ -96,5 +100,5 @@ export function fakeStripe() {
     if (idem) s.idems[idem] = out;
     return new Response(JSON.stringify(out));
   };
-  return { ...s, get down() { return s.down; }, set down(x: boolean) { s.down = x; }, fetch };
+  return { ...s, get down() { return s.down; }, set down(x: boolean) { s.down = x; }, get busy() { return s.busy; }, set busy(x: boolean) { s.busy = x; }, fetch };
 }
