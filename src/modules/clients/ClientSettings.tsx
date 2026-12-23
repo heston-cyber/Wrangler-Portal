@@ -1,5 +1,6 @@
 // The client's Settings (P1 / Client / Settings): their name, email, password, Sign out, and (Nov 2) Notifications.
 import { useState } from "react";
+import { ActivityCard } from "../security/Activity";
 import { SignInRows } from "../security/Security";
 import { TwoStepRow } from "../security/TwoStep";
 import { useMutation, useQuery } from "convex/react";
@@ -45,6 +46,7 @@ export default function ClientSettings({ me }: { me: { name: string | null; emai
           {/* Dec 16: Delete my account, last, below a divider (1314:9683) */}
           <DeleteAccountRow />
         </section>
+        <ActivityCard show={show} />
         {/* Nov 2: every email, each with its own switch (it replaces the one "Email me when something new arrives" switch) */}
         <header className="wp-sethead cset-ntf"><span className="wp-eyebrow">Notifications</span><h2 className="wp-h4">The emails you get.</h2>
           <p className="wp-body">{`Each one is on until you switch it off. Bills and documents from ${business} always arrive.`}</p></header>

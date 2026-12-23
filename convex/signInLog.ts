@@ -1,0 +1,140 @@
+// MT5 step 1 (Heston, Dec 23): Settings › Security › Sign-in activity: what the page reads, and Sign out everywhere else.
+// What writes the lines is lib/signInLog.ts. Everyone sees their own login's; an owner also sees when their team signed in to
+// their business, and nothing else about those logins (their wrong passwords, their other businesses).
+import { getAuthSessionId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation as rawInternalMutation, mutation as rawMutation, type MutationCtx } from "./_generated/server";
+import { requireOwner } from "./lib/access";
+import { audit } from "./lib/audit";
+import { businessInScope } from "./lib/business";
+import { placeArg, query } from "./lib/functions";
+import { ROLE_NAMES } from "./lib/perms";
+import { stepLogin } from "./lib/secondStep";
+import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
+import { KEEP_DAYS, MOST, changed, othersOut, signedOut, wrongTry, type SignInLine } from "./lib/signInLog";
+import { whoAmI } from "./security";
+
+const DAY = 86_400_000, PAGE = 20, MAX = 300;
+const pageOf = (limit?: number) => Math.max(1, Math.min(MAX, Math.round(limit ?? PAGE)));
+/** A sign-in's own device names itself moments later: until then the line doesn't say "didn't say". */
+const NAMING_MS = 120_000;
+const line = (r: SignInLine) => ({
+  _id: r._id, kind: r.kind, at: r.at, since: r.since, count: r.count ?? 1, many: (r.count ?? 1) >= MOST,
+  device: r.device ?? null, isNew: !!r.isNew, step: r.step ?? null, by: r.by ?? null,
+});
+
+/** The caller's own history, newest first. `team`: they own the business they're in, so the page offers its team's too. */
+export const mine = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    const me = await whoAmI(ctx), n = pageOf(limit), here = await getAuthSessionId(ctx), now = Date.now();
+    const root = here ? (await familyOf(ctx, here)).root : null;
+    const rows = await ctx.db.query("signInLog").withIndex("by_user", (q) => q.eq("userId", me.userId).gte("at", now - KEEP_DAYS * DAY)).order("desc").take(n + 1);
+    return {
+      team: me.kind === "owner" && !!me.businessId, more: rows.length > n && n < MAX,
+      rows: rows.slice(0, n).map((r) => ({ ...line(r), current: r.kind === "in" && !!r.sessionId && (r.sessionId === here || r.sessionId === root), naming: r.kind === "in" && !r.device && now - r.at < NAMING_MS })),
+    };
+  },
+});
+
+/** The team's sign-ins to this business: who, when they opened it, and on what. Only its owner. */
+export const team = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    await requireOwner(ctx);
+    const biz = businessInScope(ctx), n = pageOf(limit), from = Date.now() - KEEP_DAYS * DAY;
+    if (!biz) return { rows: [], more: false, people: 0 };
+    const members = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "team" && !m.revokedAt && m.userId);
+    const all: Array<{ _id: Id<"signInLog">; at: number; who: string; role: string; device: string | null; isNew: boolean }> = [];
+    for (const m of members) {
+      const u = await ctx.db.get(m.userId!);
+      if (!u) continue;
+      const who = (u.name as string | undefined) || m.email, role = m.teamRole ? ROLE_NAMES[m.teamRole] : "Team";
+      // A sign-in lasts 30 days, so one that opened this business lately may have started a little before the 90.
+      for (const r of await ctx.db.query("signInLog").withIndex("by_user_kind", (q) => q.eq("userId", u._id).eq("kind", "in")).order("desc").take(MAX)) {
+        const o = r.opened?.find((x) => x.businessId === biz);
+        // Before they were on this team is their own business.
+        if (o && o.at >= from && o.at >= m._creationTime) all.push({ _id: r._id, at: o.at, who, role, device: r.device ?? null, isNew: !!r.isNew });
+      }
+    }
+    all.sort((a, b) => b.at - a.at);
+    return { rows: all.slice(0, n), more: all.length > n && n < MAX, people: members.length };
+  },
+});
+
+/** Every other device of this login is signed out: all but the one this comes from (in a page one of the apps opened, that
+ *  page and the app). As a password change does, but the password stays. */
+export const signOutOthers = rawMutation({
+  args: { ...placeArg },
+  handler: async (ctx): Promise<{ count: number }> => {
+    const me = await whoAmI(ctx), { here, root } = await stepLogin(ctx);
+    const count = await endOthers(ctx, me.userId, [here, root], Date.now());
+    await othersOut(ctx, me.userId, count);
+    if (count && me.businessId) await audit(ctx, { kind: "signin", text: "signed out every other device", where: "Settings › Security", businessId: me.businessId });
+    if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() });
+    return { count };
+  },
+});
+const BATCH = 150;
+/** Ends the login's sessions made before `before`, but `keep`. Counts devices: a page goes with what opened it. */
+async function endOthers(ctx: MutationCtx, userId: Id<"users">, keep: Array<Id<"authSessions">>, before: number) {
+  const kept = new Set<string>(keep);
+  const list = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).lte("_creationTime", before)).order("desc").filter((q) => q.gte(q.field("expirationTime"), Date.now())).take(BATCH + keep.length + 1)).filter((s) => !kept.has(s._id));
+  let count = 0;
+  for (const s of list.slice(0, BATCH)) {
+    if (!(await ctx.db.get(s._id))) continue; // went with its app, a moment ago
+    const f = await familyOf(ctx, s._id);
+    if (f.isPage && kept.has(f.root)) { await endPage(ctx, s._id); continue; } // another page this very app or browser opened: it opens a fresh one
+    await endSessionFamily(ctx, f.root);
+    count++;
+  }
+  if (list.length > BATCH) await ctx.scheduler.runAfter(0, internal.signInLog.moreOthers, { userId, keep, before });
+  return count;
+}
+export const moreOthers = rawInternalMutation({
+  args: { userId: v.id("users"), keep: v.array(v.id("authSessions")), before: v.number() },
+  handler: async (ctx, a): Promise<null> => { await endOthers(ctx, a.userId, a.keep, a.before); return null; },
+});
+
+// ---------- what an action can't write itself ----------
+
+/** A sign-in's wrong password. Takes as long for an email with no login (whose email is kept nowhere): both look it up and
+ *  leave one job behind. */
+export const wrongPassword = rawInternalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }): Promise<null> => {
+    const a = await ctx.db.query("authAccounts").withIndex("providerAndAccountId", (q) => q.eq("provider", "password").eq("providerAccountId", email)).unique();
+    await ctx.scheduler.runAfter(0, internal.signInLog.wrongNoted, { userId: a?.userId ?? null });
+    return null;
+  },
+});
+export const wrongNoted = rawInternalMutation({
+  args: { userId: v.union(v.id("users"), v.null()) },
+  handler: async (ctx, { userId }): Promise<null> => { if (userId) await wrongTry(ctx, userId, "wrong"); return null; },
+});
+export const wrongPasskey = rawInternalMutation({
+  args: {},
+  handler: async (ctx): Promise<null> => { await wrongTry(ctx, (await stepLogin(ctx)).userId, "stepWrong"); return null; },
+});
+export const passwordReset = rawInternalMutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }): Promise<null> => { await changed(ctx, userId, "password", true); return null; },
+});
+/** Sign out (auth.ts): this session is about to go. */
+export const leaving = rawInternalMutation({
+  args: {},
+  handler: async (ctx): Promise<null> => { const s = await getAuthSessionId(ctx); if (s) await signedOut(ctx, s, "you"); return null; },
+});
+
+/** Daily: lines older than 90 days go. */
+export const purge = rawInternalMutation({
+  args: {},
+  handler: async (ctx): Promise<number> => {
+    const old: Doc<"signInLog">[] = await ctx.db.query("signInLog").withIndex("by_at", (q) => q.lt("at", Date.now() - KEEP_DAYS * DAY)).take(1000);
+    for (const r of old) await ctx.db.delete(r._id);
+    if (old.length === 1000) await ctx.scheduler.runAfter(0, internal.signInLog.purge, {});
+    return old.length;
+  },
+});

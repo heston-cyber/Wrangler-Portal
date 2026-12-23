@@ -177,6 +177,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // Phase 5e step 2: Settings › Security, and a client's and vendor's account page (their own account)
   "security.state": { pages: ["owner", "clientHome"], args: () => ({}) },
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
+  "signInLog.mine": { pages: ["owner", "clientHome"], args: () => ({}) }, // MT5 step 1: Settings › Security, and a client's account
+  "signInLog.team": { pages: ["owner"], args: () => ({}) },
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
   "platform.limitsUsed": { pages: [], args: () => ({}) }, "platform.requests": { pages: [], args: () => ({}) }, "platform.signupState": { pages: [], args: () => ({}) }, // MT4: the platform admin only (signup.test.ts)

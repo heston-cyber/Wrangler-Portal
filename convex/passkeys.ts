@@ -109,6 +109,7 @@ export const step = rawAction({
     if (!challenge) throw new ConvexError("That took too long. Try again.");
     const ok = await checked(keys, a.response, challenge, at);
     if (ok) await ctx.runMutation(internal.secondStep.byPasskey, ok);
+    else await ctx.runMutation(internal.signInLog.wrongPasskey, {});
     return { ok: !!ok };
   },
 });
