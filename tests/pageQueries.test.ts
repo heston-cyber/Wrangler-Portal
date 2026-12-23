@@ -274,6 +274,12 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.search": { pages: ["owner"], args: () => "skip" },
   "workNotes.get": { pages: ["owner"], args: () => "skip" },
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
+  // C-153: the Pictures page asks its folders and its first page on load; the rest need a picture, a folder or a thing open.
+  "pictures.folders": { pages: ["owner"], args: () => ({}) },
+  "pictures.library": { pages: ["owner"], args: () => ({ cursor: null }) },
+  "pictureLinks.targets": { pages: ["owner"], args: () => ({}) },
+  "pictureLinks.of": { pages: ["owner"], args: () => "skip" },
+  "pictureLinks.on": { pages: ["owner"], args: () => "skip" },
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
   "mktFiles.homes": { pages: ["owner"], args: () => "skip" },

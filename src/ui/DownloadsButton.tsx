@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { swallowNextClick } from "./kit";
-import { cancelDownload, canReveal, clearFinished, overall, reveal, rowText, showsDownloads, useDownloads, type DownloadRow } from "../lib/downloads";
+import { cancelDownload, canReveal, clearFinished, isMissing, overall, reveal, rowText, showsDownloads, useDownloads, type DownloadRow } from "../lib/downloads";
 
 export function DownloadsButton() {
   return showsDownloads() ? <Status /> : null;
@@ -58,7 +58,7 @@ function Status() {
 function Row({ r }: { r: DownloadRow }) {
   const going = r.state === "downloading";
   const { title, line } = rowText(r);
-  const [gone, setGone] = useState(false);
+  const gone = isMissing(r.id);
   const pct = r.state === "done" ? 100 : r.total ? Math.min(100, (100 * r.received) / r.total) : null;
   return (
     <div className={`dls-row ${r.state}`}>
@@ -73,7 +73,7 @@ function Row({ r }: { r: DownloadRow }) {
         )}
         <span className="s" role={gone ? "status" : undefined}>{gone ? "It’s been moved or deleted." : line}</span>
       </span>
-      {!gone && canReveal(r) && <button type="button" className="dls-act" aria-label={`Reveal ${r.name} in Finder`} onClick={() => { void reveal(r.id).then((ok) => { if (!ok) setGone(true); }); }}>Reveal in Finder</button>}
+      {canReveal(r) && <button type="button" className="dls-act" aria-label={`Reveal ${r.name} in Finder`} onClick={() => void reveal(r.id)}>Reveal in Finder</button>}
     </div>
   );
 }

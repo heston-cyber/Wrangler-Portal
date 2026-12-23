@@ -32,6 +32,7 @@ function changed(now = Date.now()) {
     marks.set(r.id, m);
   }
   for (const id of marks.keys()) if (!list.some((r) => r.id === id)) marks.delete(id);
+  for (const id of missing) if (!list.some((r) => r.id === id)) missing.delete(id);
   heard.forEach((f) => f());
 }
 
@@ -77,10 +78,17 @@ export function cancelDownload(id: string) {
 
 /** C-119 (Heston, Dec 22): "a little button next to the downloaded files that says reveal in Finder". Only for a file the
  *  app saved, in an app new enough to do it. */
-export const canReveal = (r?: DownloadRow) => typeof bridge()?.revealDownload === "function" && (!r || (r.state === "done" && fromApp.some((a) => a.id === r.id)));
+export const canReveal = (r?: DownloadRow) => typeof bridge()?.revealDownload === "function" && (!r || (r.state === "done" && !missing.has(r.id) && fromApp.some((a) => a.id === r.id)));
+/** C-134: files that weren't where they were saved. Kept here, not in the list's own window, so closing and opening it
+ *  doesn't offer the button again. */
+const missing = new Set<string>();
+export const isMissing = (id: string) => missing.has(id);
 /** False: the file isn't where it was saved any more. Call it straight from a click. */
 export async function reveal(id: string): Promise<boolean> {
-  try { return (await bridge()?.revealDownload?.(id)) === true; } catch { return false; }
+  let there = false;
+  try { there = (await bridge()?.revealDownload?.(id)) === true; } catch { /* the app went away */ }
+  if (!there) { missing.add(id); changed(); }
+  return there;
 }
 /** Takes what's finished, failed or stopped off the list. The files stay where they are. */
 export function clearFinished() {

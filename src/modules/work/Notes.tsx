@@ -12,6 +12,7 @@ import { Menu, MenuGroup, MenuItem, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, EmptyState, PageHeader, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
+import { usePicturesWindow } from "../pictures/shared";
 import { changedAt, sections, uniqueNames, viewName, type NoteRow, type NoteView } from "../../lib/noteList";
 import { NoteEditor } from "./NoteEditor";
 import { held, useAutosave } from "./autosave";
@@ -107,6 +108,7 @@ function NoteSheet({ note, folders, tags, show, onGone }: { note: Full; folders:
   const noteId = note._id as string;
   const s = useAutosave(note, { what: "note", save: (rev, title, body) => save({ noteId, rev, title, body }), copy: (title, body) => create({ title, body }) }, show);
   const [ask, confirmNode] = useConfirm();
+  const pictures = usePicturesWindow({ kind: "note", id: noteId, where: s.title || "this note", show }); // C-153
   const f = useFiles({ s, what: "note", list: note.fileList, show, attachUrl: () => attachUrl({ noteId }), attach: (x) => attach({ noteId, ...x }) });
   const up = (p: Omit<Parameters<typeof update>[0], "noteId">, done?: string) => void update({ noteId, ...p }).then(() => { if (done) show(done); }, (e) => show(errLine(e)));
 
@@ -139,6 +141,7 @@ function NoteSheet({ note, folders, tags, show, onGone }: { note: Full; folders:
         <Menu label="Note options" align="end" trigger={(p) => <button {...p} type="button" className="nt-tool" aria-label="Note options"><Icon name="more" size={16} /></button>}>
           <MenuItem icon={<Icon name="bookmark-plus" size={16} />} onSelect={() => up({ pinned: !note.pinned })}>{note.pinned ? "Unpin" : "Pin to the top"}</MenuItem>
           <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void navigator.clipboard.writeText(`${location.origin}${noteLink(noteId)}`).then(() => show(note.private ? "Copied. Only you can open it while the note is private." : "Copied. It opens for your team."), () => show("The link couldn't be copied."))}>Copy link</MenuItem>
+          {pictures.has && <MenuItem icon={<Icon name="image" size={16} />} onSelect={pictures.open}>Pictures</MenuItem>}
           {note.canDelete && <><hr className="sep" /><MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={() => void remove()}>Delete</MenuItem></>}
         </Menu>
       </header>
@@ -148,7 +151,7 @@ function NoteSheet({ note, folders, tags, show, onGone }: { note: Full; folders:
       <NoteEditor body={s.body} pictures={f.pictures} tasks={tasks} makeTask={note.canMakeTask ? makeTask : undefined}
         onReady={(e) => { s.editor.current = e; }} onChange={s.onWords} onFiles={(files, inline) => void f.add(files, inline)} />
       <FileList files={files} busy={f.busy} what="note" ask={ask} show={show} detach={(fileId) => detach({ noteId, fileId })} />
-      {confirmNode}
+      {confirmNode}{pictures.node}
     </section>
   );
 }

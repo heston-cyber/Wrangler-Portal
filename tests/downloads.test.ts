@@ -82,5 +82,16 @@ describe("download status (C-088)", () => {
       await vi.advanceTimersByTimeAsync(m.KEEP_MS); expect(m.downloads()).toEqual([]);
       const c = m.trackDownload("C.mov", 10); c.end("cancelled"); await vi.advanceTimersByTimeAsync(500); expect(saved).toHaveLength(2);
     });
+    it("DL-T11 a file that was moved or deleted isn't offered again when the list is opened again (C-134)", async () => {
+      const here = row({ state: "done" }), gone = row({ id: "d9", state: "done" });
+      m.hearApp(); tell([here, gone]);
+      expect([m.canReveal(here), m.canReveal(gone)]).toEqual([true, true]);
+      await m.reveal("d1"); await m.reveal("d9");
+      for (let i = 0; i < 2; i++) { // now, and after the app has sent its list again
+        expect([m.canReveal(here), m.canReveal(gone)]).toEqual([true, false]); expect([m.isMissing("d1"), m.isMissing("d9")]).toEqual([false, true]);
+        tell([here, gone]);
+      }
+      tell([here]); expect(m.isMissing("d9")).toBe(false); // off the list: forgotten
+    });
   });
 });

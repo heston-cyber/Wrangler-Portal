@@ -1,6 +1,7 @@
 // A pipeline card's page. A website lead is P3 / Owner / Lead (265:2749): what they sent, and next steps (New
 // estimate, Add follow-up, Not a lead). Every other card uses the same layout with its company, estimates, project and
 // history (build addition, no frame: the board's cards need somewhere to open). Back office only.
+import { PicturesOn } from "../pictures/shared";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -73,6 +74,7 @@ export default function DealPage({ dealId }: { dealId: string }) {
               {d.estimates.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "invoice" }} title="No estimate yet. Saving one moves the card to Quoted." />
                 : d.estimates.map((e, i) => <div key={e._id} className="wp-rowwrap">{i > 0 && <Divider />}<ListRow className="ilead" lead={{ icon: "invoice" }} to={`/clients/estimates/${e._id}`} title={e.title} meta={`${money(e.priceCents)} · saved ${dateShort(e.updatedAt)}`} chevron /></div>)}
             </Card>
+            <PicturesOn kind="lead" id={id} where={name} show={show} />
             <Card label="History" head={<SectionHead label="History" />}>
               {[...d.history].reverse().slice(0, 12).map((h, i) => (
                 <div key={i} className="wp-rowwrap">{i > 0 && <Divider />}

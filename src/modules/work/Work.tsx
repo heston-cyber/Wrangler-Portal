@@ -15,6 +15,7 @@ import { DragScope, Holdable, dropZone, reorder, type DropAt } from "../../ui/ho
 import { usePerms } from "../../lib/teamAccess";
 import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { AttachDialog } from "../projects/Homes";
+import { usePicturesWindow } from "../pictures/shared";
 import { HomeSelect, homeLink } from "../creative/parts";
 
 import type { Priority } from "../../../convex/lib/tasks";
@@ -59,6 +60,7 @@ export function TodoLists() {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const sorted = [...(lists ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const open = sorted.find((l) => l._id === openId) ?? sorted[0];
+  const pictures = usePicturesWindow(open ? { kind: "todoList", id: open._id, where: open.name, show } : null); // C-153
   type Item = { id: string; text: string; done: boolean; due?: string };
   const setItems = (items: Item[]) => open && void save({ listId: open._id, items }).catch((e) => show(errLine(e)));
   const patch = (id: string, p: Partial<Item>) => open && setItems(open.items.map((x: Item) => (x.id === id ? { ...x, ...p } : x)).map(({ due, ...x }) => (due ? { ...x, due } : x)));
@@ -145,6 +147,7 @@ export function TodoLists() {
                 <Menu label="List options" align="end" trigger={(p) => <button type="button" className="td-more on" aria-label="List options" {...p}><Icon name="more" size={20} /></button>}>
                   <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setRenaming(open.name)}>Rename</MenuItem>
                   <MenuItem icon={<Icon name="attach" size={16} />} onSelect={() => setMoving(true)}>{open.home ? "Move to…" : "Link to a project or client"}</MenuItem>
+                  {pictures.has && <MenuItem icon={<Icon name="image" size={16} />} onSelect={pictures.open}>Pictures</MenuItem>}
                   <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => void dup({ listId: open._id }).then((id) => setOpenId(id), (e) => show(errLine(e)))}>Duplicate</MenuItem>
                   <MenuItem icon={<Icon name="check" size={16} />} disabled={!open.items.some((i) => i.done)} onSelect={() => setItems(open.items.filter((i) => !i.done))}>Clear done</MenuItem>
                   <hr className="sep" />
@@ -169,6 +172,7 @@ export function TodoLists() {
       {renaming !== null && open && <Modal onClose={() => setRenaming(null)} label="Rename" width={440}><form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void save({ listId: open._id, name: renaming }).then(() => setRenaming(null), (er) => show(errLine(er))); }}>
         <DialogHeader title="Rename the list" onClose={() => setRenaming(null)} /><TextField label="Name" value={renaming} onChange={(e) => setRenaming(e.target.value)} autoFocus />
         <div className="dfoot"><button type="button" className="btn ghost" onClick={() => setRenaming(null)}>Cancel</button><Button variant="primary" type="submit" disabled={!renaming.trim()}>Save</Button></div></form></Modal>}
+      {pictures.node}
       {moving && open && <AttachDialog kind="todoList" id={open._id} name={open.name} hasHome={!!open.home} onClose={() => setMoving(false)} show={show} />}
       {confirmNode}{toast}
     </>

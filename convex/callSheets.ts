@@ -51,7 +51,7 @@ const hist = (cs: Sheet, kind: string, me: { name?: string | null; email: string
   [...cs.history, { at: Date.now(), kind, ...(me ? { by: by(me) } : {}), ...(detail ? { detail: detail.slice(0, 200) } : {}) }].slice(-80);
 const openBooking = (k: Doc<"vendorBookings"> | null) => !!k && (k.status === "offered" || k.status === "accepted");
 /** A booking that puts this vendor on this shoot: still open, and named on the shoot or covering its day. */
-const coversShoot = (k: Doc<"vendorBookings"> | null, s: Doc<"shoots">) =>
+export const coversShoot = (k: Doc<"vendorBookings"> | null, s: Doc<"shoots">) =>
   !!k && openBooking(k) && (s.crew.some((c) => String(c.bookingId ?? "") === String(k._id)) || (k.start <= s.date && s.date <= k.end));
 
 // ---------- the shoot, and who can be on its sheet ----------

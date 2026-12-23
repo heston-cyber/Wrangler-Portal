@@ -366,7 +366,7 @@ describe("Dec 9: paid outside Stripe", () => {
       const page = await w.t.query(api.invoicePay.page, { token });
       expect(page).toMatchObject({ status: "paid", canPay: false, amountRemainingCents: 0, paidOutside: true });
       expect(page.payments).toEqual([{ id: "outside", at: noon("2026-12-01"), method: "Check", cents: 500000, status: "paid" }]);
-      expect(JSON.stringify(page)).not.toContain("1042");
+      expect(JSON.stringify(page)).not.toMatch(/(?<!\d)1042(?!\d)/); // the check's number on its own: a time in milliseconds can hold these digits by chance
       // A final invoice paid in full opens the project's final files and tells the client in their Inbox (the dialog says so).
       expect((await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.deliveryUnlockedAt))).toBeTruthy();
       expect(inv.history.map((h: { kind: string }) => h.kind)).toContain("delivery_opened");
