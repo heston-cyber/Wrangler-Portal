@@ -1,5 +1,5 @@
 // C-168, Sun Planner (Heston, Dec 23: "Approve, one sun planner"): where the shadows fall for a place, a day and a time,
-// inside Production tools. It opens on a saved view (?view=), a shoot (?shoot=) or a saved place (?place=); a spot itself
+// inside Scout tools. It opens on a saved view (?view=), a shoot (?shoot=) or a saved place (?place=); a spot itself
 // never goes in the address. "It passes when a view saved on the computer opens the same for the crew."
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -109,7 +109,7 @@ export default function SunPage() {
 
   return (
     <>
-      <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep />{now ? <><a {...linkProps(PAGE)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (location.search) navigate(PAGE); else close(); }}>Sun Planner</a>{view && <><Sep /><span className="here">{view.name}</span></>}</> : <span className="here">Sun Planner</span>}</TopBar>
+      <TopBar><a {...linkProps("/production/tools")}>Scout tools</a><Sep />{now ? <><a {...linkProps(PAGE)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (location.search) navigate(PAGE); else close(); }}>Sun Planner</a>{view && <><Sep /><span className="here">{view.name}</span></>}</> : <span className="here">Sun Planner</span>}</TopBar>
       {now ? (
         <MapRoom>
           <MapView key={now.n} area={now.area} start={now.start} marks={shoot} title="Your spot" handle={handle} onTouch={() => setChanged(true)} show={show} search={finder(false)}

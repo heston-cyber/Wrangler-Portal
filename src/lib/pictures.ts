@@ -1,4 +1,4 @@
-// C-153: what the Pictures page and every "Pictures" block share that isn't a screen: small copies, uploading, and doing
+// C-153, C-184: what the Gallery and every "Pictures" block share that isn't a screen: small copies, uploading, and doing
 // something to many pictures a few at a time (the server takes 20 a call).
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -7,6 +7,9 @@ import type { IconName } from "../ui/Icon";
 
 export type Shown = NonNullable<FunctionReturnType<typeof api.pictures.library>>["pictures"][number];
 export type Folder = FunctionReturnType<typeof api.pictures.folders>[number];
+export type Groups = FunctionReturnType<typeof api.pictures.groups>;
+/** Which pictures a grid shows: a folder's, a client's or project's, the loose ones, or all. */
+export type Which = { folderId?: string; clientId?: string; projectId?: string; unfiled?: boolean; loose?: boolean };
 export type Kind = FunctionReturnType<typeof api.pictureLinks.targets>["kinds"][number]["kind"];
 
 export const AT_ONCE = 20, DELETE_AT_ONCE = 5;
@@ -14,7 +17,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
   project: "folder", shoot: "camera", task: "flag", canvas: "canvas", client: "building", lead: "funnel", place: "map-pin",
   shotList: "shot-list", creativeDoc: "document", todoList: "check", note: "note", meeting: "users",
 };
-export const TOOL_NAME: Record<Shown["tool"], string> = { viewfinder: "Viewfinder", meter: "Light Meter", sun: "Sun Tracker", upload: "Added on the website" };
+export const TOOL_NAME: Record<Shown["tool"], string> = { viewfinder: "Viewfinder", meter: "Light Meter", sun: "Sun Tracker", planner: "Sun Planner", upload: "Added on the website" };
 export const pics = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "picture" : "pictures"}`;
 
 /** Runs `go` on the ids a few at a time, in order. One that fails stops the rest. */
@@ -60,4 +63,25 @@ export async function sendPicture(file: File, calls: {
   const r = await calls.save({ storageId, thumbId, key: crypto.randomUUID(), tool: "upload", name: p.name, facts: [], at: p.at, w: p.w, h: p.h });
   if ("error" in r) throw new Error(r.error);
   return r.id;
+}
+
+// ---------- downloading (C-184) ----------
+
+const EXT: Record<string, string> = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+/** A picture's file name: its own name and the ending of what it really is. */
+export const fileName = (name: string, type: string | null) => `${name.replace(/[\\/:*?"<>|]+/g, "-").replace(/\.(jpe?g|png|webp)$/i, "").trim() || "Picture"}${EXT[(type ?? "").split(";")[0]!.trim().toLowerCase()] ?? ".jpg"}`;
+/** The file's own kind, asked without taking all of it. */
+export async function kindOf(url: string): Promise<string | null> {
+  const stop = new AbortController(), r = await fetch(url, { signal: stop.signal });
+  if (!r.ok) throw new Error("That picture couldn't be fetched. Try again.");
+  const type = r.headers.get("content-type");
+  stop.abort();
+  return type;
+}
+export async function savePicture(p: { url: string | null; name: string }): Promise<void> {
+  const r = p.url ? await fetch(p.url) : null;
+  if (!r?.ok) throw new Error("That picture couldn't be fetched. Try again.");
+  const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = fileName(p.name, blob.type); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

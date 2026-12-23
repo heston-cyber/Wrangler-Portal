@@ -25,16 +25,16 @@ export default function ToolsHome() {
   const recipes = [...(looks?.recipes ?? [])].sort((a, b) => Number(b.star) - Number(a.star)).slice(0, SOME);
 
   return <>
-    <Landing section="prodtools" title="Production tools" sub="Pictures from the phone's tools, the looks its Viewfinder uses, and a shoot's sun and shadows."
+    <Landing section="prodtools" title="Scout tools" sub="Everything the phone's tools save, the looks its Viewfinder uses, and a shoot's sun and shadows."
       action={<><UploadButton up={up} label="Upload pictures" /><ButtonLink variant="primary" icon="plus" to="/production/looks/new" iconEnd={false}>New recipe</ButtonLink></>} cards={[
-        { to: "/production/pictures", title: "Pictures", line: "", icon: "image" },
+        { to: "/production/pictures", title: "Gallery", line: "", icon: "image" },
         { to: "/production/looks", title: "LUTs and recipes", line: "", icon: "palette" },
         { to: "/production/sun", title: "Sun Planner", line: "", icon: "cloud-sun" },
       ]}>
       <div className="nl-two">
         <div className="nl-stackcol">
           <section aria-label="Newest pictures">
-            <Head label="Newest pictures" to="/production/pictures" action="All pictures" />
+            <Head label="Newest pictures" to="/production/pictures" action="Gallery" />
             {lib && !pictures.length ? <p className="secondary">No pictures yet. Save a still in the phone&apos;s Viewfinder, Light Meter or Sun Tracker, or upload some here.</p>
               : <div className="pic-grid small">{pictures.map((p) => <Tile key={p._id} p={p} onOpen={() => setOpen(p._id)} />)}</div>}
           </section>

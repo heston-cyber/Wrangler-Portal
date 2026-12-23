@@ -199,11 +199,11 @@ const PRE_PRO: Sub[] = [
 ];
 const inPrePro = (p: string) => starts(p, "/pre-pro", "/production/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors") && !starts(p, "/vendors/payments", "/vendors/overview");
 const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/prin-pro"); // the old Production overview sits here
-// Heston (Dec 23): "production tools" is a top-level item of its own, with its own dashboard, holding the desktop's tools.
+// Heston (Dec 23): "production tools", since renamed "Scout tools" (C-173; its addresses stay), is a top-level item of its own, with its own dashboard, holding the desktop's tools.
 // The Viewfinder, Light Meter and Sun Tracker need the phone's camera, so they're only in the iPhone app.
 const inTools = (p: string) => starts(p, "/production/tools", "/production/pictures", "/production/looks", "/production/sun");
-const PRODUCTION_TOOLS: Sub[] = [
-  { to: "/production/pictures", label: "Pictures", match: (p) => starts(p, "/production/pictures") },
+const SCOUT_TOOLS: Sub[] = [
+  { to: "/production/pictures", label: "Gallery", match: (p) => starts(p, "/production/pictures") },
   { to: "/production/looks", label: "LUTs and recipes", match: (p) => starts(p, "/production/looks") }, // C-166 (Dec 23): "Keep on the Mac: editor and importer for luts and recipes"
   { to: "/production/sun", label: "Sun Planner", match: (p) => starts(p, "/production/sun") }, // C-168 (Dec 23): "Approve, one sun planner"
 ];
@@ -262,7 +262,7 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
     creative: { to: "/creative", label: "Creative planning", icon: "creative", match: () => false, tab: inCreative, layer: NEW_CREATIVE, layerHas: inCreative, group: g("creative") },
     prepro: { to: "/pre-pro", label: "Pre pro", icon: "clipboard", match: () => false, tab: inPrePro, layer: PRE_PRO, layerHas: inPrePro, group: g("prepro") },
     shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: inShoots, group: g("shoots") },
-    prodtools: { to: "/production/tools", label: "Production tools", icon: "crosshair", match: () => false, tab: inTools, layer: PRODUCTION_TOOLS, layerHas: inTools, group: g("prodtools") },
+    prodtools: { to: "/production/tools", label: "Scout tools", icon: "crosshair", match: () => false, tab: inTools, layer: SCOUT_TOOLS, layerHas: inTools, group: g("prodtools") },
     review: { to: "/review/overview", label: "Review", icon: "review", match: () => false, tab: inReview, layer: NEW_REVIEW, layerHas: inReview, group: g("review") },
     delivery: { to: "/delivery", label: "Delivery", icon: "package", match: inDelivery, group: g("delivery") },
     clients: { to: "/clients/overview", label: "Clients", icon: "building", match: inClientsTabs, tab: (p) => starts(p, "/clients") && !inSales(p), tree: true, layerHas: (p) => starts(p, "/clients") && !inSales(p), group: g("clients") },

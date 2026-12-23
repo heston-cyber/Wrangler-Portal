@@ -14,7 +14,7 @@ const app = readFileSync("src/App.tsx", "utf8");
 describe("Phase 9 step 3: the new menu", () => {
   it("T2 the owner menu is Heston's list, in order, with Marketing last", () => {
     // D248 (Dec 6): Tasks is Manager, and Projects lives inside it
-    expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar", "Creative planning", "Pre pro", "Shoots", "Production tools", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
+    expect(owner.main.map((i) => i.label)).toEqual(["Dashboard", "Messages", "Manager", "Calendar", "Creative planning", "Pre pro", "Shoots", "Scout tools", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
     const sub = (l: string) => owner.main.find((i) => i.label === l)!.layer!.map((s) => s.label);
     expect(sub("Manager")).toEqual(["To-do lists", "Tasks", "Notes", "Meetings", "Projects"]);
     expect(owner.main.find((i) => i.label === "Manager")!.layer!.map((s) => s.to)).toEqual(["/work/lists", "/work", "/work/notes", "/work/meetings", "/projects"]); // Notes: M1 (Heston, Dec 21)
@@ -38,7 +38,7 @@ describe("Phase 9 step 3: the new menu", () => {
   it("T2c a menu saved before D248 keeps its order; its Projects folds into Manager, and Projects having been off hides nothing", () => {
     const old = { order: ["dashboard", "messages", "calendar", "projects", "work", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"], hidden: ["projects"], widgets: [] };
     const m = ownerItems(true, old as never).main.map((i) => i.label);
-    expect(m).toEqual(["Dashboard", "Messages", "Calendar", "Manager", "Creative planning", "Pre pro", "Shoots", "Production tools", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
+    expect(m).toEqual(["Dashboard", "Messages", "Calendar", "Manager", "Creative planning", "Pre pro", "Shoots", "Scout tools", "Review", "Delivery", "Clients", "Sales", "Finances", "Marketing"]);
   });
   it("T3 every old address still lands inside some menu item", () => {
     const old = ["/", "/messages", "/sent", "/work", "/work/all", "/work/lists", "/work/templates", "/production/calendar", "/projects", "/projects/not-attached", "/production", "/production/shoots", "/production/shot-lists", "/production/call-sheets",

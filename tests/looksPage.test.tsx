@@ -20,8 +20,8 @@ const file = (name: string, text: string, size?: number) => { const f = new File
 const row = (id: string, url: string | null): LutRow => ({ id, name: "Print", made: null, points: 2, size: 90, at: 1, url, by: "Heston", mine: true }) as LutRow;
 
 describe("LUTs and recipes page", () => {
-  it("is in the menu under Production tools, for those who have Shoots", () => {
-    const tools = ownerItems().main.find((i) => i.label === "Production tools")!;
+  it("is in the menu under Scout tools, for those who have Shoots", () => {
+    const tools = ownerItems().main.find((i) => i.label === "Scout tools")!;
     expect(tools.layerHas!("/production/looks/rx-abc")).toBe(true);
     expect(tools.layer!.filter((x) => x.match("/production/looks/rx-abc")).map((x) => x.label)).toEqual(["LUTs and recipes"]);
     expect(subIcon("/production/looks")).toBe("palette");
