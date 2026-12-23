@@ -23,7 +23,8 @@ import { heldBack, spanError, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { meetingsOf, onAccount } from "./lib/meetingLink";
 import { createEvent, listedOf, zoomIn } from "./calendarSync";
-import { calKey, sees } from "./calendarAccounts";
+import { sees } from "./calendarAccounts";
+import { calKey } from "./lib/gcal";
 import { nextOrder } from "./work";
 
 type Ctx = QueryCtx | MutationCtx;

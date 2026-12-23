@@ -29,7 +29,7 @@ import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { freshStep } from "./lib/twoStep";
 import { endAtPlaid } from "./budgetBank";
-import { calKey } from "./calendarAccounts";
+import { calKey } from "./lib/gcal";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
 import { SITE } from "./lib/email";

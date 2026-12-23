@@ -25,7 +25,7 @@ import { startedHere } from "./lib/business";
 import { pausedNow } from "./lib/paused";
 import { placesOf } from "./lib/place";
 import { calendarsOf, inSteps, isRead, listedOf, meetOf, slim, type Slim } from "./calendarSync";
-import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { NO_TITLE, addDays, calKey, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
 import { canSeal, open, seal } from "./lib/secretBox";
@@ -44,7 +44,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Apple ID password here by mistake.
 const APP_PASSWORD = /^[a-z]{4}-?[a-z]{4}-?[a-z]{4}-?[a-z]{4}$/i;
 
-export const calKey = (accountId: string, raw: string) => `acct:${accountId}:${raw}`;
 export function splitKey(k: string): { accountId: string; raw: string } | null {
   const m = /^acct:([^:]+):([\s\S]+)$/.exec(k);
   return m ? { accountId: m[1], raw: m[2] } : null;
