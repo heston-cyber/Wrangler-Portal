@@ -419,7 +419,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "looks.list": {}, "looks.saveRecipe": { id: "matrixrecipe01", name: "Changed", recipe: "{\"ev\":1}", at: 9e15 }, "looks.starRecipe": { id: "matrixrecipe01", on: true }, "looks.removeRecipe": { id: "matrixrecipe01" },
     "looks.uploadUrl": {}, "looks.saveLut": { id: "matrixlut02", name: "L", points: 2, storageId: ids.storageId, at: 1 }, "looks.changeLut": { id: "matrixlut01", name: "Changed", at: 9e15 }, "looks.removeLut": { id: "matrixlut01" },
     // C-168 (Dec 23): a Sun Planner view of the owner's, for the shoot, and the crew's side (Vee isn't booked: sunPlanner.test.ts has one who is).
-    "sunPlanner.area": { lat: 35.4676, lng: -97.5164 }, "sunPlanner.find": { text: "1 Main St, Tulsa, OK" }, "sunPlanner.shoot": { shootId: ids.shootId }, "sunPlanner.views": { shootId: ids.shootId },
+    "sunPlanner.area": { lat: 35.4676, lng: -97.5164 }, "sunPlanner.find": { text: "1 Main St, Tulsa, OK" }, "sunPlanner.shoot": { shootId: ids.shootId }, "sunPlanner.shoots": {}, "sunPlanner.views": { shootId: ids.shootId },
     "sunPlanner.saveView": { id: ids.sunViewId, name: "Changed", shootId: ids.shootId, ...SUN_VIEW }, "sunPlanner.renameView": { id: ids.sunViewId, name: "Changed" }, "sunPlanner.deleteView": { id: ids.sunViewId },
     "vendorSun.views": { businessId: ids.businessId }, "vendorSun.area": { viewId: ids.sunViewId },
         "team.resetRoles": {}, "team.projectPeople": { projectId: ids.projectId }, "team.assign": { projectId: ids.projectId, userIds: [] }, "team.joinPage": { token: "nope" },

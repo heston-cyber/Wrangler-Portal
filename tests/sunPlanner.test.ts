@@ -180,4 +180,16 @@ describe("Sun Planner (C-168): the server", () => {
     expect(await w.heston.action(api.sunPlanner.find, { text: "1 N Robinson Ave, Oklahoma City" })).toEqual({ lat: 35.468, lng: -97.516 });
     expect(await w.heston.action(api.sunPlanner.find, { text: "Nowhere at all" })).toBeNull();
   });
+
+  test("S8 the shoots a view can be saved to: this business's scheduled ones from yesterday on, the next one first", async () => {
+    const w = await world(), day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const [soon] = await w.t.run(async (ctx) => {
+      const one = (date: string, more: object = {}) => ctx.db.insert("shoots", { businessId: w.A, projectId: w.p, date, call: "07:00", location: "Lobby", prepare: [], crew: [], status: "scheduled", history: [], createdAt: 0, updatedAt: 0, ...more } as never) as Promise<Id<"shoots">>;
+      return [await one(day(3)), await one(day(-9)), await one(day(4), { status: "cancelled" })] as const;
+    });
+    expect((await w.heston.query(api.sunPlanner.shoots, {})).map((s: any) => s.id)).toEqual([soon, w.shoot, w.later]);
+    expect((await w.heston.query(api.sunPlanner.shoots, {}))[1]).toMatchObject({ date: "2030-01-02", call: "07:00", wrap: "18:30" });
+    expect(await w.boss.query(api.sunPlanner.shoots, {})).toEqual([]);
+    for (const who of [w.t, w.maya, await teamUser(w, "typist@x.example", ["docs", "projects"]), await crew(w, "gaffer@x.example", "accepted")]) await expect(who.query(api.sunPlanner.shoots, {})).rejects.toThrow(denied);
+  });
 });
