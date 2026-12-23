@@ -13,7 +13,7 @@ import { TopBar } from "../../shell/Shell";
 import { linkProps, navigate, useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { ChannelIcon, Conversation, channelAt } from "./Conversation";
-import { ChannelInfo } from "./ChannelInfo";
+import { ChannelInfo, PANELS, type Panel } from "./ChannelInfo";
 import { Find, NewDirect, NewProjectChannel, NewTeam } from "./StartChannel";
 import { channelTitle, firstName, listTime, type Side } from "./lib";
 import "./channels.css";
@@ -68,7 +68,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
   const [toast, show] = useToast();
   const [find, setFind] = useState("");
   const page = useRef<HTMLDivElement>(null);
-  const isOpen = !!sel || !!thread, infoOpen = !!sel && (panel === "info" || panel === "files");
+  const isOpen = !!sel || !!thread, infoOpen = !!sel && !!panel && panel in PANELS;
   useScreenHeight(isOpen, page);
 
   const rows = d?.channels ?? [], of = (...kinds: string[]) => rows.filter((c) => kinds.includes(c.kind));
@@ -108,7 +108,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
         </nav>
         {sel ? <>
           <Conversation key={sel} channelId={sel} side={side} at={at} info={info} infoOpen={infoOpen} />
-          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} files={panel === "files"} at={at} />}
+          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} panel={panel as Panel} at={at} />}
         </> : thread && old ? <div className="ch-talk ch-old">{old.pane(thread)}</div>
           : <section className="ch-talk ch-pick" aria-label="Conversation">{nothing
             ? <EmptyState icon="mail" title="No messages yet" body={side === "owner" ? addTeam ? "Each project can have its own channel. You can also start a team channel or message someone directly." : "You can message someone on the team directly." : `Write to ${business ?? "the business"}, or wait for them to write to you.`} actions={first} />

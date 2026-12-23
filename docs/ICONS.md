@@ -42,3 +42,5 @@ Heston's rule: the portal uses only this set ("custom made to look like masking 
   To refresh after a Figma change: export the component's SVG, update the entry in the json, run the script.
 - **Layout crawl:** `scripts/layout-crawl/` opens every page of the sample-data harness at 375 and 390 wide and reports anything cut off,
   covered, crowded, under 44 pt or in a wrong icon size (see the header of `crawl.cjs`).
+- **Stand-ins waiting for Figma (Dec 23):** `smile` (add a reaction, add an emoji) and `pin` (pinned to a channel's top), drawn by
+  `scripts/icons/make-messages.py` in the set's style. When they're drawn in Figma, read the paths back as above.

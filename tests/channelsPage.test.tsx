@@ -9,6 +9,10 @@
 //   CP6  writing: Enter sends once with its mentions, Shift+Enter doesn't, a refusal keeps the words, a draft stays
 //   CP10 sending with files: what's added meanwhile stays, another channel in between neither loses nor repeats it, and a
 //        reply from an older page goes to the newest
+//   CP11 reactions: beside a message for a mouse, under it with a count, by holding it for a finger; none when it's closed
+//   CP12 the top: its name opens the quick settings, what's pinned is under it, and who runs it writes and pins
+//   CP13 pictures open over the page, files have their kind's mark, a link's card says where it really goes; a small picture
+//        goes up beside a picture, and without one the file still goes
 //   CP7  an archived channel, one they can't open, and an earlier conversation's old link
 //   CP8  info: only who was added can be taken out, after asking
 //   CP9  everyone on the team opens Messages; crew's calls name the business
@@ -18,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(URL, { createObjectURL: () => "blob:here", revokeObjectURL: () => {} }); // jsdom has no pictures to show
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 type Answer = unknown | ((args: Record<string, unknown>) => unknown);
 const S = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, asked: [] as [string, unknown][], calls: [] as [string, Record<string, unknown>][], saves: {} as Record<string, unknown> }));
@@ -40,7 +45,7 @@ import { PERMS, SUGGESTED, type Perms } from "../convex/lib/perms";
 const P = (id: string, name: string, role: string): Person => ({ id, name, role });
 const maya = P("m", "Maya Brooks", "Client"), alex = P("a", "Alex Moreno", "Editor"), boss = P("h", "Heston Hill", "Owner"), sam = P("s", "Sam Ortiz", "Crew");
 const row = (o: object) => ({ _id: "c1", kind: "project", title: "Spring spot", sub: "Harbor Coffee", projectId: "p1", archived: false, lastAt: Date.now(), lastText: "Got them", lastName: "Maya Brooks", lastMine: false, unread: 0, mention: false, alerts: "mentions", ...o });
-const msg = (seq: number, by: Person, text: string, o: object = {}) => ({ _id: `m${seq}`, seq, mine: by.id === "h", by, text, at: Date.now() - 1000, files: [], link: null, mentions: [], mentionsMe: false, ...o });
+const msg = (seq: number, by: Person, text: string, o: object = {}) => ({ _id: `m${seq}`, seq, mine: by.id === "h", by, text, at: Date.now() - 1000, files: [], link: null, mentions: [], mentionsMe: false, previews: [], reactions: [], ...o });
 const channel = (o: object = {}) => ({ _id: "c1", kind: "project", title: "Spring spot", sub: "Harbor Coffee", projectId: "p1", me: "h", canWrite: true, shut: null, alerts: "mentions", readSeq: 0, seq: 2, messages: [msg(1, maya, "Hello"), msg(2, alex, "@Heston it's up", { mentions: ["h"], mentionsMe: true })], more: false, newer: false, seenBy: [], seenAt: null, ...o });
 const info = (o: object = {}) => ({ _id: "c1", kind: "project", title: "Spring spot", sub: "Harbor Coffee", projectId: "p1", archived: false, alerts: "mentions", files: 0, people: [{ ...boss, me: true }, { ...alex, me: false }, { ...maya, me: false }, { ...sam, me: false }], canEdit: false, canAdd: true, canLeave: false, ...o });
 
@@ -217,6 +222,77 @@ describe("a conversation", () => {
     S.answers["messages.thread"] = { _id: "t1", kind: "lead", title: "Tom Silva", sub: "Lead", dealId: "d1", projectId: null, linkOff: false, people: 0, messages: [{ _id: "x", side: "lead", mine: false, name: "Tom", text: "From before", createdAt: 1, files: [], call: null }], more: false, readBy: null };
     HTMLElement.prototype.scrollIntoView ??= () => {};
     await go("/messages?thread=t1"); expect(host.textContent).toContain("From before"); expect(host.querySelector(".ch-old .msg-input")).toBeTruthy();
+  });
+});
+
+describe("the round of Dec 23", () => {
+  const pdf = { name: "Call sheet.pdf", size: 5000, type: "application/pdf", url: "https://f.example/a", thumb: null, w: null, h: null, secs: null };
+  const pic = { ...pdf, name: "Look.jpg", type: "image/jpeg", url: "https://f.example/full", thumb: "https://f.example/small", w: 1600, h: 900 };
+  const top = (o: object = {}) => ({ about: "One film, three cutdowns.", aboutOld: false, canPin: true, canDescribe: true, pins: [{ _id: "p1", at: 1, kind: "link", label: "Shot list", url: "https://docs.example.org/x" }, { _id: "p2", at: 1, kind: "message", seq: 1, name: "Maya Brooks", text: "Hello" }], ...o });
+  const at1 = (o: object) => channel({ messages: [msg(1, maya, "Hello", o)], seq: 1 });
+  const show = async () => { window.history.replaceState(null, "", "/messages?channel=c1"); await draw(<OwnerMessages />); };
+  it("CP11 a reaction is added, and your own taken back", async () => {
+    S.answers["channels.get"] = at1({ reactions: [{ emoji: "❤️", n: 3, mine: true, names: ["Alex Moreno", "Maya Brooks"] }, { emoji: "👍", n: 1, mine: false, names: ["Alex Moreno"] }] });
+    await show();
+    expect([...host.querySelectorAll(".ch-reacts button")].map((b) => b.getAttribute("aria-label"))).toEqual(["❤️ 3, You, Alex Moreno and Maya Brooks", "👍 1, Alex Moreno", "Add a reaction"]);
+    await press("❤️ 3, You, Alex Moreno and Maya Brooks"); await press("React with ❤️"); await press("React with 😂");
+    await act(async () => { host.querySelector<HTMLElement>('.ch-tools [aria-label="Add a reaction"]')!.click(); });
+    const find = document.querySelector<HTMLInputElement>(".ch-emoji input")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(find, "rock"); find.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...document.querySelectorAll(".ch-emoji .grid button")].map((x) => x.textContent)).toEqual(["🤘", "🚀"]);
+    await act(async () => { document.querySelectorAll<HTMLElement>(".ch-emoji .grid button")[1].click(); }); expect(document.querySelector(".ch-emoji")).toBeNull();
+    expect(saves("channelTools.react").map((a) => [a.seq, a.emoji, a.on])).toEqual([[1, "❤️", false], [1, "❤️", false], [1, "😂", true], [1, "🚀", true]]);
+    S.saves["channelTools.react"] = new Error("Pick an emoji."); await press("React with 👍"); expect(document.body.textContent).toContain("Pick an emoji.");
+  });
+  it("CP11 archived: the counts are read, and nothing is offered", async () => {
+    S.answers["channels.get"] = { ...at1({ reactions: [{ emoji: "👍", n: 1, mine: false, names: ["Alex Moreno"] }] }), canWrite: false, shut: "archived" }; S.answers["channelTools.top"] = top({ canPin: false, canDescribe: false });
+    await show();
+    expect(host.querySelector(".ch-tools")).toBeNull(); expect([...host.querySelectorAll<HTMLButtonElement>(".ch-reacts button")].map((b) => b.disabled)).toEqual([true]);
+    expect(host.querySelector(".ch-pins .ed")).toBeNull(); expect(host.textContent).not.toContain("Edit description");
+  });
+  it("CP11 a finger holds a message for the same", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} })); vi.useFakeTimers();
+    try {
+      S.answers["channelTools.top"] = top({ pins: [] }); await show();
+      expect(host.querySelector(".ch-tools")).toBeNull();
+      await act(async () => { const e = new MouseEvent("pointerdown", { bubbles: true, clientX: 5, clientY: 5 }); Object.defineProperty(e, "pointerType", { value: "touch" }); host.querySelector('[data-seq="1"] .bubble')!.dispatchEvent(e); vi.advanceTimersByTime(700); });
+      await press("👀"); expect(saves("channelTools.react")).toEqual([{ channelId: "c1", seq: 1, emoji: "👀", on: true }]);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+  it("CP12 the top", async () => {
+    S.answers["channelTools.top"] = top(); await show();
+    expect([...host.querySelectorAll(".ch-pins a")].map((a) => a.getAttribute("href"))).toEqual(["https://docs.example.org/x", "/messages?channel=c1&at=1", "/messages?channel=c1&panel=pins"]);
+    expect(host.querySelector(".ch-start")?.textContent).toContain("One film, three cutdowns.");
+    await act(async () => { host.querySelectorAll<HTMLElement>('.ch-tools [aria-label="Unpin"], .ch-tools [aria-label="Pin to the top"]').forEach((b) => b.click()); });
+    expect(saves("channelTools.unpin")).toEqual([{ channelId: "c1", pinId: "p2" }]); expect(saves("channelTools.pin")).toEqual([{ channelId: "c1", seq: 2 }]);
+    await act(async () => { host.querySelector<HTMLElement>(".ch-name")!.click(); });
+    expect([...document.querySelectorAll(".ch-quick .mitem > span:not(.wp-icon):not(.kbd):not(.msub-now):not(.msub-arrow)")].map((x) => x.textContent)).toEqual(["Add people", "Search", "Messages", "Files", "Pinned", "Members", "Notifications", "Settings and details"]);
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".ch-quick .mitem")].find((x) => x.textContent?.trim().startsWith("Pinned"))!.click(); });
+    expect(location.search).toBe("?channel=c1&panel=pins"); await draw(<OwnerMessages />);
+    await press("Unpin Shot list"); expect(saves("channelTools.unpin").at(-1)).toEqual({ channelId: "c1", pinId: "p1" });
+    await press("Edit description"); const about = document.querySelector<HTMLTextAreaElement>(".dialog textarea")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(about, "Two films."); about.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { about.form!.requestSubmit(); }); expect(saves("channelTools.describe")).toEqual([{ channelId: "c1", about: "Two films." }]);
+  });
+  it("CP13 what's shared", async () => {
+    S.answers["channels.get"] = at1({ files: [pic, { ...pic, name: "Two.jpg" }, pdf], previews: [{ url: "https://short.example/x", site: "vimeo.com", title: "<b>The film</b>", text: null, image: null }] }); await show();
+    expect([...host.querySelectorAll(".ch-pic img")].map((i) => i.getAttribute("src"))).toEqual(["https://f.example/small", "https://f.example/small"]);
+    expect(host.querySelector(".ch-doc .ch-mark")?.textContent).toBe("PDF"); expect(host.querySelector(".ch-doc")?.getAttribute("download")).toBe("Call sheet.pdf");
+    const card = host.querySelector(".ch-link")!; expect(card.textContent?.replace(/\s+/g, " ")).toBe("<b>The film</b> vimeo.com"); expect(card.getAttribute("rel")).toBe("noopener noreferrer"); expect(card.querySelector("b b")).toBeNull();
+    await press("Open Look.jpg"); expect(document.querySelector(".ch-look img")?.getAttribute("src")).toBe("https://f.example/full"); await press("Next"); expect(document.querySelector(".ch-look")?.textContent).toContain("2 of 2");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); }); expect(document.querySelector(".ch-look")).toBeNull();
+  });
+  it("CP13 a small picture goes up with it; when it can't, the picture still does", async () => {
+    S.saves["channels.uploadUrl"] = "https://up.example"; S.saves["channels.post"] = { error: null, seq: 3 };
+    let n = 0, bad = false; vi.stubGlobal("fetch", async () => ({ ok: !(bad && n % 2 === 1), json: async () => ({ storageId: `f${++n}` }) })); vi.stubGlobal("createImageBitmap", async () => ({ width: 4000, height: 3000, close() {} }));
+    const size: number[] = [], was = [HTMLCanvasElement.prototype.getContext, HTMLCanvasElement.prototype.toBlob] as const;
+    HTMLCanvasElement.prototype.getContext = (() => ({ fillRect() {}, drawImage: (_: unknown, _x: number, _y: number, w: number, h: number) => size.push(w, h) })) as never; HTMLCanvasElement.prototype.toBlob = (f) => f(new Blob(["s"], { type: "image/jpeg" }));
+    try {
+      await show();
+      const go1 = async () => { await act(async () => { const i = host.querySelector<HTMLInputElement>('input[type="file"]')!; Object.defineProperty(i, "files", { value: [new File(["x"], "a.png", { type: "image/png" })], configurable: true }); i.dispatchEvent(new Event("change", { bubbles: true })); }); await key("Enter"); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+      await go1(); expect(saves("channels.post")[0].files).toEqual([{ storageId: "f1", name: "a.png", thumb: "f2", w: 4000, h: 3000 }]); expect(size).toEqual([960, 720]);
+      n = 0; bad = true; await go1(); expect(saves("channels.post")[1].files).toEqual([{ storageId: "f1", name: "a.png", w: 4000, h: 3000 }]);
+    } finally { [HTMLCanvasElement.prototype.getContext, HTMLCanvasElement.prototype.toBlob] = was as never; vi.unstubAllGlobals(); }
   });
 });
 

@@ -172,6 +172,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   channelReads: { action: "delete", why: "what they had read, and their alerts, in each channel" },
   channelMessages: { action: "rename", why: "messages they sent in channels: the words and files stay, their name and login id go" },
   channels: { action: "rename", why: "a channel's \"last from\" name, when their message is the latest" },
+  channelPins: { action: "keep", why: "what's pinned to the top of a channel: a pointer to a message, or a web address and its label" },
   // ---- Pictures (C-153, Dec 23) ----
   pictures: { action: "rename", why: "pictures they saved are the business's and stay; their name and login id go" },
   pictureFolders: { action: "unlink", why: "a picture folder they made stays; their login id goes" },

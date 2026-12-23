@@ -31,7 +31,7 @@ export const BUSINESS_TABLES = [
   "meetings", "meetingBodies", // WP Meetings (M2, Dec 22)
   "posts", "postBodies", // Marketing: Planner (MK2, Dec 22)
   "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
-  "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
+  "channels", "channelMembers", "channelMessages", "channelReads", "channelPins", // Channels (Dec 22; pins Dec 23)
   "pictureFolders", "pictures", "pictureLinks", // C-153 (Dec 23)
   "recipes", "luts", "looksGone", // C-166 (Dec 23)
   "sunViews", // C-168 (Dec 23)
