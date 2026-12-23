@@ -15,7 +15,7 @@ import { AddPeople, Describe, Find, RenameChannel } from "./StartChannel";
 import { Back, ChannelIcon, channelAt, channelLine, useFresh, useKept } from "./Conversation";
 import { FileMark } from "./media";
 import { pinIcon, pinLabel, pinLink } from "./Top";
-import { channelTitle, dayWord, firstName, hm, mb, openPath, roleWord, type Side } from "./lib";
+import { channelTitle, dayWord, firstName, hm, mb, openPath, roleWord, unstyled, type Side } from "./lib";
 
 type Info = NonNullable<FunctionReturnType<typeof api.channels.info>>;
 type Member = Info["people"][number];
@@ -135,6 +135,6 @@ function Search({ channelId }: { channelId: string }) {
   return <>
     <Find q={q} setQ={setQ} what="this conversation" />
     {!ask ? <p className="ch-quiet ch-hint">Words in a message, or a file's name.</p> : r === undefined ? <SkeletonRows n={4} label="Searching" /> : !r.found.length ? <p className="ch-quiet ch-hint">Nothing found for “{text}”.</p>
-      : <ul className="ch-files ch-found">{r.found.map((m) => <li key={m.seq}><a {...linkProps(channelAt(channelId, `&at=${m.seq}&panel=search`))}><b>{m.mine ? "You" : m.name}</b><small>{dayWord(m.at)}, {hm(m.at)}</small><span>{m.text || m.files.join(", ")}</span></a></li>)}</ul>}
+      : <ul className="ch-files ch-found">{r.found.map((m) => <li key={m.seq}><a {...linkProps(channelAt(channelId, `&at=${m.seq}&panel=search`))}><b>{m.mine ? "You" : m.name}</b><small>{dayWord(m.at)}, {hm(m.at)}</small><span>{unstyled(m.text) || m.files.join(", ")}</span></a></li>)}</ul>}
   </>;
 }

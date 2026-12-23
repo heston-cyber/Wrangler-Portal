@@ -102,3 +102,20 @@ export function openPath(path: string, side: Side, projectId: string | null): st
   if (/^\/delivery(\/|$)/.test(path)) return side === "client" ? "/delivery" : null;
   return null;
 }
+
+/** Text style (C-180, the phone's Aa): *bold*, _italic_ and ~struck~, each around whole words on one line. A star or a line
+ *  anywhere else is just that ("5 * 4", "file_name_2"). The app has the same rule (mobile/src/lib/textStyle.ts). */
+export type Styled = { text: string; b?: true; i?: true; s?: true };
+const STYLE = /(^|[\s([{"'“‘])([*_~])(?=\S)([^\n]*?\S)\2(?=$|[\s)\]}"'”’.,!?;:…])/, WHICH = { "*": "b", _: "i", "~": "s" } as const;
+export function styled(text: string, on: Omit<Styled, "text"> = {}, deep = 0): Styled[] {
+  const out: Styled[] = [], plain = (t: string) => { if (t) out.push({ text: t, ...on }); };
+  for (let rest = text; ;) {
+    const m = deep < 3 ? STYLE.exec(rest) : null;
+    if (!m) { plain(rest); return out; }
+    plain(rest.slice(0, m.index) + m[1]);
+    out.push(...styled(m[3], { ...on, [WHICH[m[2] as "*"]]: true }, deep + 1));
+    rest = rest.slice(m.index + m[0].length);
+  }
+}
+/** The same words without the marks, where they're only a line in a list. */
+export const unstyled = (text: string) => styled(text).map((x) => x.text).join("");

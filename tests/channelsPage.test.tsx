@@ -38,7 +38,7 @@ vi.mock("convex/react", () => ({
 
 import { ChannelsPage } from "../src/modules/messages/Channels";
 import { ClientMessages, OwnerMessages } from "../src/modules/messages/Messages";
-import { addFiles, listTime, mentionDone, mentionPieces, mentionTyped, mentionedIn, mentionName, nameList, openPath, type Person } from "../src/modules/messages/lib";
+import { addFiles, listTime, mentionDone, mentionPieces, mentionTyped, mentionedIn, mentionName, nameList, openPath, styled, unstyled, type Person } from "../src/modules/messages/lib";
 import { canOpen } from "../src/lib/teamAccess";
 import { PERMS, SUGGESTED, type Perms } from "../convex/lib/perms";
 
@@ -281,6 +281,12 @@ describe("the round of Dec 23", () => {
     const card = host.querySelector(".ch-link")!; expect(card.textContent?.replace(/\s+/g, " ")).toBe("<b>The film</b> vimeo.com"); expect(card.getAttribute("rel")).toBe("noopener noreferrer"); expect(card.querySelector("b b")).toBeNull();
     await press("Open Look.jpg"); expect(document.querySelector(".ch-look img")?.getAttribute("src")).toBe("https://f.example/full"); await press("Next"); expect(document.querySelector(".ch-look")?.textContent).toContain("2 of 2");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); }); expect(document.querySelector(".ch-look")).toBeNull();
+  });
+  it("CP13 text style", async () => {
+    expect(styled("a *b _c_* ~d~, 5 * 4 * 3 file_name_2 **e** _*f*_")).toEqual([{ text: "a " }, { text: "b ", b: true }, { text: "c", b: true, i: true }, { text: " " }, { text: "d", s: true }, { text: ", 5 * 4 * 3 file_name_2 " }, { text: "e", b: true }, { text: " " }, { text: "f", i: true, b: true }]);
+    expect(unstyled("*Hi* @Maya, https://x.example/_a_/*b* ~no~")).toBe("Hi @Maya, https://x.example/_a_/*b* no"); expect(unstyled("*one\ntwo* and * three*")).toBe("*one\ntwo* and * three*");
+    S.answers["channels.get"] = channel({ messages: [msg(1, maya, "*Call @Alex* at https://x.example/a_b _today_", { mentions: [alex.id] })], seq: 1 }); await show();
+    expect(host.querySelector(".bubble p .b .ch-at")?.textContent).toBe("@Alex"); expect(host.querySelector(".bubble p a")?.getAttribute("href")).toBe("https://x.example/a_b"); expect(host.querySelector(".bubble p .i")?.textContent).toBe("today");
   });
   it("CP13 a small picture goes up with it; when it can't, the picture still does", async () => {
     S.saves["channels.uploadUrl"] = "https://up.example"; S.saves["channels.post"] = { error: null, seq: 3 };
