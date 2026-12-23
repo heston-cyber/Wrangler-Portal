@@ -10,6 +10,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
+import { dropPictureLinks } from "./lib/links";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { businessInScope } from "./lib/business";
 import { geocode } from "./lib/weather";
@@ -143,6 +144,7 @@ export const remove = mutation({
     const p = await placeOf(ctx, placeId);
     for (const l of await ctx.db.query("placeLinks").withIndex("by_place", (q) => q.eq("placeId", p._id)).collect()) await ctx.db.delete(l._id);
     for (const ph of p.photos) await deleteFile(ctx, ph.fileId, businessInScope(ctx));
+    await dropPictureLinks(ctx, "place", p._id); // C-153
     await ctx.db.delete(p._id);
     return null;
   },

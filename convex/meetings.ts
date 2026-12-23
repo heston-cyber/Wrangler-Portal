@@ -15,6 +15,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, type Me } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
+import { dropPictureLinks } from "./lib/links";
 import { deleteFile } from "./lib/fileOwners";
 import { DAY, attachArgs, cans, fileTaken, filesKept, filesShown, filesWithout, filesWithoutGone, has, inlineIds, linksOf, namesOf, pickList, relink, who, type Can } from "./lib/noteShared";
 import { MAX_NOTE_SEARCH, MAX_NOTE_TITLE, cleanBody, snippetOf, tidyName, whole } from "./lib/noteBody";
@@ -394,6 +395,7 @@ export async function clearMeeting(ctx: MutationCtx, m: Meeting) {
   for (const t of await ctx.db.query("tasks").withIndex("by_meeting", (q) => q.eq("meetingId", m._id)).collect()) await ctx.db.patch(t._id, { meetingId: undefined });
   for (const f of m.files ?? []) await deleteFile(ctx, f.storageId, m.businessId ?? null);
   for (const b of await ctx.db.query("meetingBodies").withIndex("by_meeting", (q) => q.eq("meetingId", m._id)).collect()) await ctx.db.delete(b._id);
+  await dropPictureLinks(ctx, "meeting", m._id); // C-153
   await ctx.db.delete(m._id);
 }
 

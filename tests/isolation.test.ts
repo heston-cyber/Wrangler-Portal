@@ -175,7 +175,7 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
     const rowsOf = async () => { const s = await snapshot(t, a, true); const m = new Map<string, string>(); for (const [table, rows] of Object.entries(s)) for (const r of rows as Array<Record<string, unknown>>) if (!mineVee(r)) m.set(`${table}:${String(r._id)}`, JSON.stringify(r)); return m; };
     const before = await rowsOf();
     const table = argsFor(ids);
-    const theirs = ["vendorId", "bookingId", "briefingId", "vendorInvoiceId", "clientRecId", "personId", "invoiceId", "quoteId", "proposalId", "subscriptionId", "dealId", "estimateId", "entryId", "inboxItemId", "inboxNoteId", "threadId", "deliveryId", "releaseId", "testimonialId", "callId"];
+    const theirs = ["vendorId", "bookingId", "briefingId", "vendorInvoiceId", "clientRecId", "personId", "invoiceId", "quoteId", "proposalId", "subscriptionId", "dealId", "estimateId", "entryId", "inboxItemId", "inboxNoteId", "threadId", "deliveryId", "releaseId", "testimonialId", "callId", "pictureId", "pictureFolderId"];
     const vIds = [...theirs.map((k) => String((ids as Record<string, unknown>)[k])).filter((x) => x && x !== "undefined"), ...vDetails];
     const aIds = Object.entries(ids).filter(([k]) => !/Sub$/.test(k) && k !== "storageId").map(([, v]) => String(v));
     const leaks: string[] = [];
