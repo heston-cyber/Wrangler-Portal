@@ -16,6 +16,7 @@ from shared import Picture, r1, r2
 STEP = 0.5
 NOT_TREES = [2, 6, 9, 17, 20]  # ground, building, water, bridge
 TALLEST = 45
+LIFT = 0.6  # share of a crown's points that end up under its dome
 
 
 def covered(outlines, half, room):
@@ -50,7 +51,11 @@ def dome(cells, height, at, number, half, top):
     x, y, z = (i[keep] + i0 + 0.5) * STEP - half, (j[keep] + j0 + 0.5) * STEP - half, z[keep]
     mx, my, r = x.mean(), y.mean(), min(math.sqrt(keep.sum() * STEP * STEP / math.pi), 9)
     rise = np.sqrt(np.maximum(0, 1 - ((x - mx) ** 2 + (y - my) ** 2) / r**2))
-    low, more = np.linalg.lstsq(np.c_[np.ones(len(rise)), rise], z, rcond=None)[0]
+    fit = np.c_[np.ones(len(rise)), rise]
+    low, more = np.linalg.lstsq(fit, z, rcond=None)[0]
+    # A shadow ends where a crown's peaks are, and a dome through the middle of the points runs below them. This much lift makes
+    # its shadow as long as the one the scan's own points cast, checked against photos of nine towns in summer leaf.
+    low += max(0.0, float(np.quantile(z - fit @ [low, more], LIFT)))
     edge = float(max(low, 1.5))
     high = float(np.clip(low + max(more, 0.3), edge + 0.3, max(top, edge + 0.3)))
     if high > top:
