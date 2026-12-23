@@ -285,6 +285,13 @@ export const store = {
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
       case "macDownload:state": return { open: true, anyone: false, me: { email: "someone@example.com", name: null, may: new URLSearchParams(location.search).has("nodownload") ? "notInvited" : "yes" } };
+      case "setupTrack:progress": { // ?setup: a new owner's tracker, 5 of 12 done
+        if (!new URLSearchParams(location.search).has("setup")) return null;
+        const step = (key: string, title: string, done = false, sub?: string) => ({ key, title, sub, done, skipped: false, canSkip: !done && key !== "business", to: "/setup" });
+        const steps = [step("email", "Confirm your email", true), step("business", "Add your business and logo", true), step("emails", "Set how your emails look", true), step("rates", "Set your rates", true), step("stripe", "Connect Stripe", false, "Send invoices and get paid"), step("calendar", "Connect Google Calendar", true),
+          step("dropbox", "Connect Dropbox"), step("claude", "Connect Claude"), step("client", "Invite your first client"), step("mac", "Get WP for Mac"), step("macAlerts", "Turn on alerts on your Mac"), step("macLogin", "Open WP when your Mac starts")];
+        return { businessId: "b1", seen: true, total: 12, done: 5, steps, walk: null };
+      }
       case "myApps:mine": {
         const none = new URLSearchParams(location.search).has("noapps"), at = Date.now();
         return { mac: { may: true, downloadedAt: none ? null : at - 3 * 3_600_000, version: none ? null : "0.1.18", openedAt: none ? null : at - 3_600_000, openedVersion: none ? null : "0.1.18" },

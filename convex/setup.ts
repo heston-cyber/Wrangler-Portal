@@ -1,8 +1,9 @@
 // Phase 7 step 2 (D109, D111, D113, D114; Heston, Nov 18: "Approved"): a new business's setup, frames 750:916–750:2099
 // and the Home checklist 751:1096. Steps (after the sign-in, step 1): 2 the business and its look, 3 email, 4 pricing,
 // 5 connections, 6 the first client. Every step can be finished later (D111); the Home checklist shows what's left until
-// it's all done or hidden. Wrangler (the default business) never sees any of it (D114). The owner only: a team member
-// doesn't set up the business.
+// it's all done or hidden. The owner only: a team member doesn't set up the business.
+// Dec 23 (Heston: "Approve it all"; plan "WP setup tracker"): the setup tracker (setupTrack.ts) took the checklist's place,
+// and every business's owner has these pages, Wrangler's too (that part of D114 is replaced).
 import { refuseOverEmails } from "./lib/newLimits";
 import { nameKey } from "./lib/names";
 import { v, ConvexError } from "convex/values";
@@ -29,35 +30,39 @@ async function mine(ctx: QueryCtx | MutationCtx) {
   const id = businessInScope(ctx);
   const b = id ? await ctx.db.get(id) : null;
   if (!b) throw new ConvexError("Not allowed.");
-  // MT1 (Dec 21): a business set up before the setup steps existed (finished, never walked through: Wrangler, whose
-  // setup the MT1 migration marked done) has no setup to show, the same as Wrangler always had.
-  return { me, b, setUpElsewhere: !!b.setupDoneAt && !b.setup };
+  return { me, b };
 }
 
 const dollars = (c: number | undefined) => (c && c > 0 ? Math.round(c) / 100 : null);
 
-/** Where setup is. null for a business set up outside these steps (Wrangler) and for anyone but the owner. */
+/** Which of the business's tools are connected (its own only: the caller reads under the guard). */
+export async function connectionsOf(ctx: QueryCtx | MutationCtx, b: Doc<"businesses">) {
+  return {
+    stripe: b.stripe?.status === "connected",
+    dropbox: !!(await ctx.db.query("dropbox").first()),
+    // 8f review M1: the one connector's live keys (the old Review keys can't be made or used any more).
+    claude: (await ctx.db.query("portalKeys").collect()).some((k) => !k.revokedAt && !!k.madeBy && (!k.expiresAt || k.expiresAt > Date.now())),
+    calendar: !!(await ctx.db.query("calendars").first()),
+  };
+}
+
+/** Where setup is. null for anyone but the owner. */
 export const state = query({
   args: {},
   handler: async (ctx) => {
     let m;
     try { m = await mine(ctx); } catch { return null; }
-    const { b, setUpElsewhere, me } = m;
-    if (setUpElsewhere) return null;
+    const { b, me } = m;
     const s = b.setup ?? { step: 0 };
     const r = await ratesOf(ctx, b);
     const kind = (id: string) => r.kinds.find((k) => k.id === id && k.unit === "hour");
-    const connections = {
-      stripe: b.stripe?.status === "connected",
-      dropbox: !!(await ctx.db.query("dropbox").first()),
-      // 8f review M1: the one connector's live keys (the old Review keys can't be made or used any more).
-      claude: (await ctx.db.query("portalKeys").collect()).some((k) => !k.revokedAt && !!k.madeBy && (!k.expiresAt || k.expiresAt > Date.now())),
-      calendar: !!(await ctx.db.query("calendars").first()),
-    };
+    const daily = (id: string) => dollars(r.kinds.find((k) => k.id === id && k.unit === "day")?.clientCents);
+    const connections = await connectionsOf(ctx, b);
     const done = { business: !!s.business, email: !!s.email, pricing: !!s.pricing, connections: !!s.connections, client: !!s.client };
     return {
       business: b.name, first: (me.name || "").split(" ")[0] || null, step: s.step, hidden: !!s.hidden, finished: !!b.setupDoneAt, done,
       rates: { hourly: dollars(r.defaults?.hourlyCents), daily: dollars(r.defaults?.dailyCents), shooting: dollars(kind("shooting")?.clientCents), editing: dollars(kind("editing")?.clientCents) },
+      perDay: { shooting: daily("shooting"), editing: daily("editing") }, // charged by the day: the page shows it, Settings › Pricing changes it
       connections,
     };
   },
@@ -74,8 +79,8 @@ export const next = query({
     const who = await viewerOf(ctx);
     try {
       if (who.kind === "owner") {
-        const { b, setUpElsewhere } = await mine(ctx), s = b.setup;
-        return setUpElsewhere || b.setupDoneAt || s?.hidden || s?.step || STEPS.some((k) => s?.[k]) ? null : "/setup";
+        const { b } = await mine(ctx), s = b.setup;
+        return b.setupDoneAt || s?.hidden || s?.step || STEPS.some((k) => s?.[k]) ? null : "/setup";
       }
       if (who.kind === "client") return await clientNotStarted(ctx) ? "/welcome" : null;
       if (who.kind === "vendor") return await vendorNotStarted(ctx) ? "/welcome" : null;
@@ -96,8 +101,7 @@ async function mark(ctx: MutationCtx, b: Doc<"businesses">, key: StepKey | null,
 export const step = mutation({
   args: { done: v.optional(stepArg), at: v.number() },
   handler: async (ctx, a) => {
-    const { b, setUpElsewhere } = await mine(ctx);
-    if (setUpElsewhere) return null;
+    const { b } = await mine(ctx);
     await mark(ctx, b, a.done ?? null, a.at);
     return null;
   },
@@ -107,8 +111,7 @@ export const step = mutation({
 export const saveRates = mutation({
   args: { hourly: v.optional(v.number()), daily: v.optional(v.number()), shooting: v.optional(v.number()), editing: v.optional(v.number()) },
   handler: async (ctx, a) => {
-    const { b, setUpElsewhere } = await mine(ctx);
-    if (setUpElsewhere) throw new ConvexError("Change your rates in Settings › Pricing.");
+    const { b } = await mine(ctx);
     for (const x of [a.hourly, a.daily, a.shooting, a.editing]) if (x !== undefined && !(x >= 0 && x <= 1_000_000)) throw new ConvexError("Rates are $0 or more.");
     const cents = (x: number) => Math.round(x * 100);
     const r: Rates = JSON.parse(JSON.stringify(b.estimateRates ?? EMPTY_RATES));
@@ -116,7 +119,8 @@ export const saveRates = mutation({
     for (const [id, name, x] of [["shooting", "Shooting", a.shooting], ["editing", "Editing", a.editing]] as const) {
       if (x === undefined) continue;
       const k = r.kinds.find((y) => y.id === id);
-      if (k) { k.clientCents = cents(x); k.unit = "hour"; } else r.kinds.push({ id, name, unit: "hour", clientCents: cents(x) });
+      if (k?.unit === "day") throw new ConvexError(`Your ${name.toLowerCase()} rate is per day. Change it in Settings › Pricing.`);
+      if (k) k.clientCents = cents(x); else r.kinds.push({ id, name, unit: "hour", clientCents: cents(x) });
     }
     const problems = ratesProblems(r);
     if (problems.length) throw new ConvexError(problems[0]);
@@ -131,8 +135,7 @@ export const saveRates = mutation({
 export const firstClient = mutation({
   args: { company: v.string(), name: v.string(), email: v.string() },
   handler: async (ctx, a) => {
-    const { b, setUpElsewhere } = await mine(ctx);
-    if (setUpElsewhere) throw new ConvexError("Invite clients from Clients › Companies.");
+    const { b } = await mine(ctx);
     const company = a.company.replace(/\s+/g, " ").trim().slice(0, 80), name = a.name.replace(/\s+/g, " ").trim().slice(0, 60);
     if (company.length < 2) throw new ConvexError("Type the company's name.");
     const named = (await ctx.db.query("clients").collect()).filter((c) => nameKey(c.name) === nameKey(company));
@@ -153,12 +156,11 @@ export const firstClient = mutation({
   },
 });
 
-/** The Home checklist's Hide (it can be shown again from Settings › Business). */
+/** The old Home checklist's Hide: only a page still open from before the tracker calls it. */
 export const hide = mutation({ whenReadOnly: true,
   args: { hidden: v.boolean() },
   handler: async (ctx, { hidden }) => {
-    const { b, setUpElsewhere } = await mine(ctx);
-    if (setUpElsewhere) return null;
+    const { b } = await mine(ctx);
     await ctx.db.patch(b._id, { setup: { ...(b.setup ?? { step: 0 }), hidden } });
     return null;
   },

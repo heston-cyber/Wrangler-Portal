@@ -333,6 +333,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "vendorOnboard.state": { businessId: ids.businessId }, "vendorOnboard.step": { businessId: ids.businessId, at: 1 }, "vendorOnboard.tour": { businessId: ids.businessId, skipped: true },
     "vendorOnboard.profile": { businessId: ids.businessId, name: "Vee", roles: [] }, "vendorOnboard.payMethod": { businessId: ids.businessId, method: "ACH" },
     "setup.state": {}, "setup.next": {}, "setup.step": { at: 1 }, "setup.saveRates": { hourly: 150 }, "setup.firstClient": { company: "Fern & Field", name: "Priya Shah", email: "priya@fernandfield.example" }, "setup.hide": { hidden: true },
+    // The setup tracker (Dec 23): each person's own steps in the business they're in (setupTrack.test.ts)
+    "setupTrack.progress": { businessId: ids.businessId }, "setupTrack.skip": { businessId: ids.businessId, key: "stripe" }, "setupTrack.walked": { businessId: ids.businessId }, "setupTrack.finish": { businessId: ids.businessId }, "setupTrack.macDone": { step: "alerts" },
     // Phase 8a (Nov 18): the one connector's keys and the Confirm page (owner only; waiting answers [] to anyone else)
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
     "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },

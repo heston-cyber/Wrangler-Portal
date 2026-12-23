@@ -55,7 +55,7 @@ const ALWAYS = `
   invoicePay.refresh library.downloadLink library.markOpened library.reportFrameCount messages.read notifications.setOwner payments.disconnect
   payments.refresh player.fileFailed player.log portalKeys.revokeKey posts.dropboxThumbs posts.fileUrl prefs.set projects.dropboxFiles
   proposals.markViewed proposals.stopLink push.ensureKey quotes.markViewed quotes.stopLink r1results.report register.removeSheetKey reports.logExport
-  secondStep.checkCode security.seenDevice setup.hide shares.remove shares.removeMember shares.setOff shares.touch shares.unlock signCopies.opened
+  secondStep.checkCode security.seenDevice setup.hide setupTrack.finish setupTrack.macDone setupTrack.skip setupTrack.walked shares.remove shares.removeMember shares.setOff shares.touch shares.unlock signCopies.opened
   signDone.downloadAudit social.disconnect subscriptions.cancel subscriptions.pause sunPlanner.area sunPlanner.find team.cancelInvite team.remove
   testimonials.markRead twoStep.resetMember users.setName users.setTools users.switchSide vendorPayouts.balance vendorPayouts.checkNow vendorSun.area
   vendors.archive views.beat wsArchive.disconnect yourData.cancelDeletion yourData.cancelExport yourData.exportLink yourData.finalExportLink

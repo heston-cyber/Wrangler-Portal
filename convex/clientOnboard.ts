@@ -1,7 +1,7 @@
 // Phase 7 step 3 (D107, D111, D112, D114; Heston, Nov 18: "Approved"): a new client's onboarding, frames 747:10–748:384
 // and email 39 (753:2144). After the sign-in: About you, Your company (billing and their brand kit), Preferences (which
 // emails, and asking to add people from their company), and a short tour of their portal. Every step can be finished
-// later; the Getting started card on their Home shows what's left. Clients who were here before Phase 7 (their invite has
+// later; the setup tracker shows what's left (setupTrack.ts; before Dec 23, a card on their Home). Clients who were here before Phase 7 (their invite has
 // no end date) see only the tour (D114). People a client asks to add wait for the owner (D112): nothing reaches them until
 // the owner approves, which adds them to the company and sends their invite.
 import { refuseOverEmails } from "./lib/newLimits";
@@ -31,7 +31,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const STEPS = ["about", "company", "prefs", "tour"] as const;
 
 /** The signed-in client's person row (and company) in the business they're looking at. */
-async function mine(ctx: QueryCtx | MutationCtx) {
+export async function mine(ctx: QueryCtx | MutationCtx) {
   const v = await viewerOf(ctx);
   // Review (Dec 22): a client whose access was taken back, or who left, still has their login but no business. Their row on
   // the company stays, so it must not let them read or change that company any more.
@@ -51,7 +51,7 @@ async function mustMine(ctx: QueryCtx | MutationCtx) {
 }
 
 /** Here before Phase 7: their invite (in this business) has no end date (D114: they see only the tour). */
-async function wasHere(ctx: QueryCtx | MutationCtx, email: string) {
+export async function wasHere(ctx: QueryCtx | MutationCtx, email: string) {
   const inv = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt);
   return inv.length > 0 && inv.every((i) => i.expiresAt === undefined);
 }

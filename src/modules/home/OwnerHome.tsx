@@ -1,7 +1,6 @@
 // The back-office Home (P1 / Owner / Home, page "S5 · Phase 1"): what needs you today, your clients, and recent
 // activity across Review, Docs and the Inbox.
 import { linkProps } from "../../lib/router";
-import { SetupChecklist } from "../setup/Setup";
 import { CallNeedRow } from "../calls/Calls";
 import { money } from "../payments/common";
 import { Suspense, useState } from "react";
@@ -393,7 +392,6 @@ export default function OwnerHome() {
     <div className="wp-page wp-home pov">
       <PageHeader title="Dashboard" sub="What needs you today." actions={<ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink>} />
       <ClaudeWaiting /> {/* Phase 8a: connector requests waiting for the owner's Confirm; nothing when there are none */}
-      <SetupChecklist /> {/* Phase 7: a new business only; null for Wrangler and for a team member (setup.state) */}
       {watch && watch.open > 0 && <SiteWatchRow w={watch} />}
       {dash && dash.coming[0] && (() => { // Phase 9 (D232): the What's next card: the next shoot, with its sheet one press away
         const c = dash.coming[0]; const b = sheetBits(c, dash.today, true);
