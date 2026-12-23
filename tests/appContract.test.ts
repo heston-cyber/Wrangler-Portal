@@ -229,6 +229,15 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "pictureLinks:link": { kind: "mutation", args: { ids: { type: "strings", optional: true }, folderId: { type: "string", optional: true }, kind: PICTURE_ON, itemId: { type: "string" } } },
   "pictureLinks:unlink": { kind: "mutation", args: { id: { type: "string", optional: true }, folderId: { type: "string", optional: true }, kind: PICTURE_ON, itemId: { type: "string" } } },
   "pictureLinks:of": { kind: "query", args: { id: { type: "string", optional: true }, folderId: { type: "string", optional: true } } },
+  // C-166 (Dec 23, Production tools thread): the recipes and LUTs the phone's Viewfinder shares with the website, from build 23.
+  "looks:list": { kind: "query", args: {} },
+  "looks:saveRecipe": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string", optional: true }, recipe: { type: "string", optional: true }, at: { type: "number", optional: true }, star: { type: "boolean", optional: true } } },
+  "looks:starRecipe": { kind: "mutation", args: { id: { type: "string" }, on: { type: "boolean" } } },
+  "looks:removeRecipe": { kind: "mutation", args: { id: { type: "string" } } },
+  "looks:uploadUrl": { kind: "mutation", args: {} },
+  "looks:saveLut": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string" }, made: { type: "orNull:string", optional: true }, points: { type: "number" }, storageId: { type: "id:_storage" }, at: { type: "number", optional: true } } },
+  "looks:changeLut": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string", optional: true }, made: { type: "orNull:string", optional: true }, at: { type: "number", optional: true } } },
+  "looks:removeLut": { kind: "mutation", args: { id: { type: "string" } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };
@@ -388,6 +397,15 @@ describe("app contract", () => {
     for (const p of ["/s/*", "/review/*", "/inbox", "/sign/*"]) expect(paths).toContain(p);
     // The page an app opens for itself is never a link back into the app.
     expect(paths.some((p: string) => p.startsWith("/app-handoff"))).toBe(false);
+  });
+
+  test("the saves for Pictures and for recipes and LUTs still take the business they're for", async () => {
+    const saves = Object.entries(APP_CONTRACT).filter(([n, f]) => /^(pictures|pictureLinks|looks):/.test(n) && f.kind === "mutation").map(([n]) => n);
+    expect(saves).toHaveLength(17); // 8 + 2 + 7
+    for (const n of saves) {
+      const place = (JSON.parse((await load(n))!.exportArgs()) as { value: Record<string, Field> }).value.place;
+      expect([place?.optional, place?.fieldType.type], `${n} no longer takes "place"`).toEqual([true, "string"]);
+    }
   });
 
   test("pictures.save's `to` still takes what a picture is saved for", async () => {
