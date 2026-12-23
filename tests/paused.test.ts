@@ -159,7 +159,7 @@ describe("T4.4 a paused business", { timeout: 60_000 }, () => {
     const s = await setup(), { t } = s;
     const a = await business(t, "Alpha Films"), { subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"]], 3);
     await pauseRow(s, a.biz);
-    const [me, phone] = subs.map((x) => t.withIdentity({ subject: x })), lines = () => t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).length), before = await lines();
+    const [me, phone] = subs.map((x) => t.withIdentity({ subject: x })), lines = () => t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).length), before = await lines();
     const st = await me.query(api.security.state, {});
     expect(st).toMatchObject({ email: "robin@reyes.example" });
     expect(await me.mutation(api.security.signOutDevice, { sessionId: subs[1].split("|")[1], place: "the page's own" } as never)).toEqual({ ok: true });

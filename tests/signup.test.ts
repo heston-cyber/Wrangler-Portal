@@ -423,6 +423,7 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
       const guid = /videos\/(\w+)$/.exec(String(url))?.[1];
       if (!guid) return new Response("{}", { status: 500 });
+      if (guid === "g5") return new Response("{}", { status: 404 }); // never got there, or already gone
       if (init?.method === "DELETE") { gone.push(guid); return new Response("{}"); }
       if (away.has(guid)) return new Response("{}", { status: 503 });
       return new Response(JSON.stringify({ guid, status: status[guid] ?? 0, encodeProgress: 0, storageSize: 30e9 }));
@@ -433,10 +434,12 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
         const videoId = await ctx.db.insert("videos", { businessId: x.biz, projectId: x.project, title: "V", createdAt: 0, updatedAt: 0 });
         return await ctx.db.insert("versions", { businessId: x.biz, videoId, number: 1, status: "uploading", bunnyGuid: `g${n}`, fileName: "a.mp4", fileSize: 1000, startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
       };
-      return { failed: await make(b, 1), never: await make(b, 2), arrived: await make(b, 3), older: await make(old, 4) };
+      return { failed: await make(b, 1), never: await make(b, 2), arrived: await make(b, 3), older: await make(old, 4), absent: await make(b, 5) };
     });
     const boss = t.withIdentity({ subject: b.bossSub }), used = async () => (await boss.query(api.limits.mine, {})).used.bytes;
-    expect(await used()).toBe(3000);
+    expect(await used()).toBe(4000);
+    await t.action(internal.uploads.leftBehind, { versionId: ids.absent, asBusiness: b.biz } as never);
+    expect([gone, await used()]).toEqual([[], 3000]);
     await boss.action(api.uploads.uploadFailed, { versionId: ids.failed, error: "The connection dropped." });
     await t.withIdentity({ subject: old.bossSub }).action(api.uploads.uploadFailed, { versionId: ids.older, error: "The connection dropped." });
     expect([gone, await used()]).toEqual([["g1"], 2000]); // an older business's stays as it always did

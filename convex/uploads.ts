@@ -69,6 +69,7 @@ async function takeOut(ctx: ActionCtx, versionId: Id<"versions">) {
   const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
   if (!row) return;
   await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" })
+    .catch((e) => { if (!/^Bunny 404/.test(String((e as Error).message))) throw e; }) // already gone there: that's what we wanted
     .then(() => ctx.runMutation(internal.library.patchVersion, { versionId, patch: { takenOut: true } })).catch(() => null);
 }
 /** MT4-D5: a day after a new business's upload began, when nothing more can be sent for it: one the browser never came back

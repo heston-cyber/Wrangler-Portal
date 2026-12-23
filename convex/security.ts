@@ -49,7 +49,8 @@ async function whoAmI(ctx: Ctx) {
   const v = await viewerOf(ctx);
   // MT1 review: the platform admin's login has its devices, password, sign-in alerts and device sign-out like any other.
   // MT4 review: someone whose business is paused still looks after their own login. No business comes with it (businessId is
-  // null), so nothing of the paused one is read or written.
+  // null), so nothing of the paused one is read. The one thing that reaches it is an email change they finish: their own address
+  // moves in its records too, with its Activity line, so they're still theirs when it's turned back on.
   const place = v.kind === "nobody" && v.paused ? (await placeOf(ctx, u)).place : null;
   const kind = v.kind !== "nobody" ? v.kind : place ? place.role : (await platformAdminOf(ctx)) ? "admin" as const : null;
   if (!kind) throw new ConvexError("Not allowed.");
