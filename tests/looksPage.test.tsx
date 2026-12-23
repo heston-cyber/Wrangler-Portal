@@ -19,10 +19,10 @@ const file = (name: string, text: string, size?: number) => { const f = new File
 const row = (id: string, url: string | null): LutRow => ({ id, name: "Print", made: null, points: 2, size: 90, at: 1, url, by: "Heston", mine: true }) as LutRow;
 
 describe("LUTs and recipes page", () => {
-  it("is in the menu under Shoots, for those who have Shoots", () => {
-    const shoots = ownerItems().main.find((i) => i.label === "Shoots")!;
-    expect(shoots.layerHas!("/production/looks/rx-abc")).toBe(true);
-    expect(shoots.layer!.filter((x) => x.match("/production/looks/rx-abc")).map((x) => x.label)).toEqual(["LUTs and recipes"]);
+  it("is in the menu under Production tools, for those who have Shoots", () => {
+    const tools = ownerItems().main.find((i) => i.label === "Production tools")!;
+    expect(tools.layerHas!("/production/looks/rx-abc")).toBe(true);
+    expect(tools.layer!.filter((x) => x.match("/production/looks/rx-abc")).map((x) => x.label)).toEqual(["LUTs and recipes"]);
     expect(subIcon("/production/looks")).toBe("palette");
     expect(pathNeeds("/production/looks/new")).toEqual(["shoots"]);
     expect(canOpen("/production/looks", only("shoots"), true, "producer")).toBe(true);
