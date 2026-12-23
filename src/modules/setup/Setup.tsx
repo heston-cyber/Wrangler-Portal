@@ -1,32 +1,44 @@
 // Phase 7 step 2 (D109, D111): a new business's setup, frames 750:1123 (2 Your business), 750:1399 (3 Email), 750:1649
-// (4 Pricing), 750:1885 (5 Connections), 750:2099 (6 First client), and the Home checklist (751:1096). Step 1 is the
-// sign-in (SignIn's owner Welcome). Every step has Finish later; Continue saves and moves on. From step 3 the page wears
-// the colours just chosen (Q33: it starts in the WranglerPortal look and becomes theirs).
+// (4 Pricing), 750:1885 (5 Connections), 750:2099 (6 First client). Step 1 is the sign-in (SignIn's owner Welcome). Every
+// step has Finish later; Continue saves and moves on to the next page with something left. From step 3 the page wears the
+// colours just chosen (Q33: it starts in the WranglerPortal look and becomes theirs).
+// Dec 23 (Heston; Figma 1379:176663): the pages show the setup tracker's own count (lib/setupTrack.ts), which replaced
+// Home's checklist (751:1096); Wrangler Productions has them too; and page 7 is WP's own apps, for a team member as well.
 // Not built from the frames: step 2's Time zone. Every date the portal shows is in Central Time today; a per-business
 // time zone is a separate change (reported to Heston, Nov 18).
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, ListRow, StatusChip, TextArea, TextField } from "../../ui/wp";
+import { Button, StatusChip, TextArea, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { navigate, linkProps } from "../../lib/router";
-import { placeKey } from "../../lib/place";
 import { Frame } from "../payments/ClientInvoice";
+import { isOver, nextPage, openOnMac, useTrack, type Track } from "../../lib/setupTrack";
+import { SetupHead, SkipStep } from "./SetupHead";
 
 type Step = 2 | 3 | 4 | 5 | 6;
+const APPS = ["mac", "macAlerts", "macLogin", "iphone"];
+/** Each page's own steps in the tracker. */
+const PAGES: { page: Step | 7; keys: string[] }[] = [{ page: 2, keys: ["business"] }, { page: 3, keys: ["emails"] }, { page: 4, keys: ["rates"] }, { page: 5, keys: ["stripe", "dropbox", "claude", "calendar"] }, { page: 6, keys: ["client"] }, { page: 7, keys: APPS }];
 const TITLES: Record<Step, [string, string, string]> = {
   2: ["Your business", "Your business and its look.", "Clients see this on every page and email."],
   3: ["Email", "How your emails look.", "Invoices, invites and updates go out under your name."],
   4: ["Pricing", "Your rates.", "Quotes, proposals and estimates suggest prices from these. Fill in what you know; the rest lives in Settings › Pricing."],
-  5: ["Connections", "Connect your tools.", "All optional. Each one turns on a part of the portal; you can connect them later in Settings."],
+  5: ["Connect your tools", "Connect your tools.", "All optional. Skip any you don't use; you can connect them later in Settings."],
   6: ["First client", "Invite your first client.", "They get a welcome email in your look and set up their side."],
 };
 const KEY: Record<Step, "business" | "email" | "pricing" | "connections" | "client"> = { 2: "business", 3: "email", 4: "pricing", 5: "connections", 6: "client" };
 const hex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
 
-export default function Setup({ start }: { start: number | null }) {
+/** `team`: a team member sets up only WP's own apps; the rest is the owner's. */
+export default function Setup({ start, team }: { start: number | null; team?: boolean }) {
+  return team || start === 7 ? <AppsPage team={!!team} /> : <OwnerSetup key={start ?? ""} start={start} />;
+}
+
+function OwnerSetup({ start }: { start: number | null }) {
+  const track = useTrack();
   const st = useQuery(api.setup.state, {});
   const biz = useQuery(api.business.settings, {});
   const mark = useMutation(api.setup.step);
@@ -42,9 +54,13 @@ export default function Setup({ start }: { start: number | null }) {
   if (!st || !biz) return <Frame inShell={false} bar={null}><p className="wp-small secondary">Loading…</p></Frame>;
   const themed = step >= 3 && hex(biz.accent ?? "");
   const later = async () => { await mark({ at: step - 2 }).catch(() => undefined); navigate("/"); };
+  const on = () => { // the next page with something left; with nothing left, their Home
+    const n = nextPage(track, PAGES, step);
+    if (n === null || (n === 7 && !track)) navigate("/"); else if (n === 7) navigate("/setup?step=7"); else { setErr(null); setStep(n as Step); window.scrollTo(0, 0); }
+  };
   const go = async (save: () => Promise<unknown>) => {
     setBusy(true); setErr(null);
-    try { await save(); await mark({ done: KEY[step], at: step - 1 }); if (step === 6) navigate("/"); else setStep((step + 1) as Step); }
+    try { await save(); await mark({ done: KEY[step], at: step - 1 }); on(); }
     catch (e) { setErr(errLine(e)); } finally { setBusy(false); }
   };
   const [label, title, sub] = TITLES[step];
@@ -52,30 +68,30 @@ export default function Setup({ start }: { start: number | null }) {
     <Frame inShell={false} bar={null} brand={step >= 3 ? { name: biz.name, logoUrl: biz.logoUrl } : null}>
       <div className="ob" style={themed ? { ["--accent" as string]: biz.accent!, ["--ob-bg" as string]: hex(biz.background ?? "") ? biz.background! : undefined } : undefined}>
         {step < 3 && <span className="ob-brand">WranglerPortal</span>}
-        <span className="ob-prog" aria-label={`Step ${step} of 6`}>{[1, 2, 3, 4, 5, 6].map((n) => <i key={n} className={n <= step ? "on" : ""} />)}</span>
-        <span className="wp-small secondary">Step {step} of 6 · {label}</span>
+        <SetupHead t={track} label={label} />
         <h1 className="wp-h2">{title}</h1>
         <p className="wp-body secondary">{sub}</p>
         {step === 2 && <BusinessStep biz={biz} busy={busy} err={err} onNext={go} onLater={later} onBack={null} />}
-        {step === 3 && <EmailStep biz={biz} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(2)} />}
-        {step === 4 && <PricingStep rates={st.rates} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(3)} />}
-        {step === 5 && <ConnectStep c={st.connections} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(4)} />}
-        {step === 6 && <ClientStep busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(5)} />}
+        {step === 3 && <EmailStep skip={<SkipStep t={track} k="emails" onSkip={on} />} biz={biz} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(2)} />}
+        {step === 4 && <PricingStep skip={<SkipStep t={track} k="rates" onSkip={on} />} rates={st.rates} perDay={st.perDay} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(3)} />}
+        {step === 5 && <ConnectStep t={track} c={st.connections} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(4)} />}
+        {step === 6 && <ClientStep skip={<SkipStep t={track} k="client" onSkip={on} />} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(5)} />}
       </div>
     </Frame>
   );
 }
 
 type Biz = NonNullable<ReturnType<typeof useQuery<typeof api.business.settings>>>;
-type StepProps = { busy: boolean; err: string | null; onNext: (save: () => Promise<unknown>) => Promise<void>; onLater: () => Promise<void>; onBack: (() => void) | null };
+type StepProps = { busy: boolean; err: string | null; onNext: (save: () => Promise<unknown>) => Promise<void>; onLater: () => Promise<void>; onBack: (() => void) | null; skip?: React.ReactNode };
 
-function Foot({ busy, err, onLater, onBack, next = "Continue", disabled }: Omit<StepProps, "onNext"> & { next?: string; disabled?: boolean }) {
+function Foot({ busy, err, onLater, onBack, skip, next = "Continue", disabled }: Omit<StepProps, "onNext"> & { next?: string; disabled?: boolean }) {
   return (
     <>
       {err && <p className="error" role="alert">{err}</p>}
       <div className="ob-foot">
         <button type="button" className="linkbtn" onClick={() => void onLater()}>Finish later</button>
         <span className="sp" />
+        {skip}
         {onBack && <Button variant="ghost" onClick={onBack}>Back</Button>}
         <Button type="submit" variant="primary" loading={busy} disabled={disabled}>{next}</Button>
       </div>
@@ -154,17 +170,19 @@ function EmailStep({ biz, ...p }: { biz: Biz } & StepProps) {
 }
 
 type RatesIn = { hourly: number | null; daily: number | null; shooting: number | null; editing: number | null };
-function PricingStep({ rates, ...p }: { rates: RatesIn } & StepProps) {
+/** `perDay`: a kind of work charged by the day, which this page (rates per hour) only shows. */
+function PricingStep({ rates, perDay, ...p }: { rates: RatesIn; perDay: Record<"shooting" | "editing", number | null> } & StepProps) {
   const save = useMutation(api.setup.saveRates);
   const [f, setF] = useState(() => Object.fromEntries(Object.entries(rates).map(([k, x]) => [k, x === null ? "" : String(x)])) as Record<keyof RatesIn, string>);
   const num = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(/[$,]/g, "")));
   const bad = Object.values(f).some((s) => s.trim() !== "" && !(Number(s.replace(/[$,]/g, "")) >= 0));
   const field = (k: keyof RatesIn, label: string, ph: string) => <TextField label={label} inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={ph} />;
+  const kind = (k: "shooting" | "editing", label: string) => perDay[k] === null ? field(k, label, "$000 / hour") : <TextField label={label} value={`$${perDay[k]!.toLocaleString("en-US")} / day`} disabled readOnly />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); void p.onNext(() => save({ hourly: num(f.hourly), daily: num(f.daily), shooting: num(f.shooting), editing: num(f.editing) })); }}>
       <div className="ob-card glass">
         <div className="ob-two">{field("hourly", "Hourly rate", "$000")}{field("daily", "Daily rate", "$0,000")}</div>
-        <div className="ob-two">{field("shooting", "Shooting rate", "$000 / hour")}{field("editing", "Editing rate", "$000 / hour")}</div>
+        <div className="ob-two">{kind("shooting", "Shooting rate")}{kind("editing", "Editing rate")}</div>
         <p className="wp-small secondary">Discounts, multipliers, subcontractor costs and a custom formula are in Settings › Pricing.</p>
       </div>
       <Foot {...p} disabled={bad} />
@@ -178,15 +196,15 @@ const TOOLS = [
   { k: "claude", name: "Claude connectors", sub: "Draft proposals, notes and ledger entries from your own Claude app", to: "/settings/connectors", verb: "Set up" },
   { k: "calendar", name: "Google Calendar", sub: "Put shoots on your calendar", to: "/settings/calendar", verb: "Connect" },
 ] as const;
-function ConnectStep({ c, ...p }: { c: Record<"stripe" | "dropbox" | "claude" | "calendar", boolean> } & StepProps) {
+function ConnectStep({ t: track, c, ...p }: { t: Track | null | undefined; c: Record<"stripe" | "dropbox" | "claude" | "calendar", boolean> } & StepProps) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void p.onNext(async () => null); }}>
       <div className="ob-card glass ob-tools">
         {TOOLS.map((t) => (
           <div key={t.k} className="ob-tool"><span><b>{t.name}</b><span className="wp-small secondary">{t.sub}</span></span>
-            {c[t.k] ? <StatusChip tone="success">Connected</StatusChip> : <Button size="sm" onClick={() => navigate(t.to)}>{t.verb}</Button>}</div>
+            {c[t.k] ? <StatusChip tone="success">Connected</StatusChip> : <span className="ob-toolacts"><Skippable t={track} k={t.k} /><Button size="sm" onClick={() => navigate(t.to)}>{t.verb}</Button></span>}</div>
         ))}
-        <p className="wp-small secondary">Each one opens its page in Settings. The checklist on your Home brings you back here.</p>
+        <p className="wp-small secondary">Each one opens its page in Settings. The setup icon at the top right shows what's left.</p>
       </div>
       <Foot {...p} />
     </form>
@@ -204,43 +222,46 @@ function ClientStep(p: StepProps) {
           <TextField label="Contact name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={60} />
           <TextField label="Email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
         </div>
-        <p className="wp-small secondary">Or skip this and invite clients from Clients › Companies.</p>
+        <p className="wp-small secondary">Or skip this and invite clients later from Clients › Companies.</p>
       </div>
       <Foot {...p} next="Send invite" disabled={!f.company.trim() || !f.email.trim()} />
     </form>
   );
 }
 
-/** 751:1096: the setup checklist at the top of a new business's Home, until it's done or hidden. */
-export function SetupChecklist() {
-  const st = useQuery(api.setup.state, {});
-  const hide = useMutation(api.setup.hide);
-  const asked = useRef(false);
-  useEffect(() => { // the first time in, setup opens by itself (once per browser session)
-    if (!st || asked.current || st.finished || st.hidden || st.step > 0 || Object.values(st.done).some(Boolean)) return;
-    asked.current = true;
-    try { const k = placeKey("wp.setupOpened"); if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* ignore */ }
-    navigate("/setup");
-  }, [st]);
-  if (!st || st.finished || st.hidden) return null;
-  const r = st.rates, rateCount = [r.hourly, r.daily, r.shooting, r.editing].filter((x) => x !== null).length;
-  const rows = [
-    { t: "Your business and its look", done: st.done.business, sub: st.done.business ? "Done" : "Name, logo and colours", to: "/setup?step=2", verb: "Finish" },
-    { t: "Email", done: st.done.email, sub: st.done.email ? "Done" : "Who your emails come from", to: "/setup?step=3", verb: "Finish" },
-    { t: "Pricing", done: st.done.pricing && rateCount === 4, sub: rateCount ? `${rateCount} rate${rateCount === 1 ? "" : "s"} set${rateCount < 4 ? " · add the rest" : ""}` : "Your rates", to: rateCount ? "/settings/rates" : "/setup?step=4", verb: "Finish" },
-    { t: "Stripe", done: st.connections.stripe, sub: st.connections.stripe ? "Connected" : "Needed to send invoices and take payments", to: "/settings/payments", verb: "Connect" },
-    { t: "Google Calendar", done: st.connections.calendar, sub: st.connections.calendar ? "Connected" : "Optional · put shoots on your calendar", to: "/settings/calendar", verb: "Connect" },
-    { t: "Invite your first client", done: st.done.client, sub: st.done.client ? "Done" : "They get a welcome email in your look", to: "/setup?step=6", verb: "Invite" },
-  ];
-  const n = rows.filter((x) => x.done).length;
+/** Skip, or "Skipped" once it is (the step can still be done). */
+function Skippable({ t, k }: { t: Track | null | undefined; k: string }) {
+  return t?.steps.some((s) => s.key === k && s.skipped) ? <span className="wp-small secondary">Skipped</span> : <SkipStep t={t} k={k} />;
+}
+
+/** Page 7: WP's own apps, for whoever they're open to. The Mac's own two steps can only be done in the Mac app. */
+const VERB: Record<string, string> = { mac: "Get it", macAlerts: "Turn on", macLogin: "Turn on", iphone: "Get it" };
+function AppsPage({ team }: { team: boolean }) {
+  const track = useTrack(), me = useQuery(api.users.me), brand = useQuery(api.business.brand)?.[0] ?? null;
+  const rows = track?.steps.filter((s) => APPS.includes(s.key)) ?? [];
+  if (track === undefined) return <Frame inShell={false} bar={null}><p className="wp-small secondary">Loading…</p></Frame>;
+  if (!track || !rows.length) return <Frame inShell={false} bar={null}><p className="wp-body">You're all set up. <a {...linkProps("/")}>Back to the portal</a></p></Frame>;
+  const mac = rows.some((s) => s.key === "mac"), themed = hex(brand?.accent ?? "");
+  const title = !mac ? "Get WP on your iPhone" : rows.length === 4 ? "Get WP on your Mac and iPhone" : "Get WP on your Mac";
   return (
-    <section className="wp-card glass ob-check" aria-label="Set up">
-      <div className="ob-checkhead"><span className="wp-eyebrow">Set up {st.business}</span><span className="wp-small secondary">{n} of {rows.length} done</span><span className="sp" />
-        <button type="button" className="linkbtn wp-small" onClick={() => void hide({ hidden: true })}>Hide</button></div>
-      {rows.map((x) => (
-        <ListRow key={x.t} lead={{ icon: x.done ? "check-circle" : "clock" }} title={x.t} meta={x.sub}
-          action={x.done ? undefined : <Button size="sm" onClick={() => navigate(x.to)}>{x.verb}</Button>} />
-      ))}
-    </section>
+    <Frame inShell={false} bar={null} brand={brand ? { name: brand.name, logoUrl: brand.logoUrl } : null}>
+      <div className="ob" style={themed ? { ["--accent" as string]: brand!.accent!, ["--ob-bg" as string]: hex(brand!.background ?? "") ? brand!.background! : undefined } : undefined}>
+        <SetupHead t={track} label={title} />
+        <h1 className="wp-h2">{title}.</h1>
+        <p className="wp-body secondary">All optional. Skip any you don't use; you can get them later in {team ? "your Account page" : "Settings › Downloads"}.</p>
+        <form onSubmit={(e) => { e.preventDefault(); navigate("/"); }}>
+          <div className="ob-card glass ob-tools">
+            {rows.map((s) => {
+              const here = openOnMac(s.key, me), only = !here && (s.key === "macAlerts" || s.key === "macLogin");
+              return (
+                <div key={s.key} className="ob-tool"><span><b>{s.title}</b><span className="wp-small secondary">{only ? "Open WP on your Mac to turn it on" : here ? "WP asks your Mac for you" : s.sub}</span></span>
+                  {s.done ? <StatusChip tone="success">Done</StatusChip> : <span className="ob-toolacts"><Skippable t={track} k={s.key} />{!only && <Button size="sm" onClick={here ?? (() => navigate(s.to))}>{VERB[s.key]}</Button>}</span>}</div>
+              );
+            })}
+          </div>
+          <Foot busy={false} err={null} onLater={async () => navigate("/")} onBack={team ? null : () => navigate("/setup?step=6")} next={rows.every(isOver) ? "Done" : "Continue"} />
+        </form>
+      </div>
+    </Frame>
   );
 }

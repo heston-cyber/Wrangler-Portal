@@ -7,11 +7,12 @@
 //   SC2 every create the menu reaches refuses a signed-out visitor, a client and a share-link guest
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("convex/react", async (orig) => ({
   ...(await orig<typeof import("convex/react")>()),
-  useQuery: () => ({}), // the owner's profile: every Create item allowed
+  useQuery: (f: never) => (getFunctionName(f) === "setupTrack:progress" ? null : {}), // the owner's profile: every Create item allowed; no setup steps left
   useMutation: () => async () => null,
   useAction: () => async () => null,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),

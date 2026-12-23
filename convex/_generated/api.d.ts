@@ -131,6 +131,7 @@ import type * as handBack from "../handBack.js";
 import type * as passkeys from "../passkeys.js";
 import type * as platform from "../platform.js";
 import type * as setup from "../setup.js";
+import type * as setupTrack from "../setupTrack.js";
 import type * as clientOnboard from "../clientOnboard.js";
 import type * as shootPage from "../shootPage.js";
 import type * as packing from "../packing.js";
@@ -397,6 +398,7 @@ declare const fullApi: ApiFromModules<{
   passkeys: typeof passkeys;
   platform: typeof platform;
   setup: typeof setup;
+  setupTrack: typeof setupTrack;
   clientOnboard: typeof clientOnboard;
   shootPage: typeof shootPage;
   packing: typeof packing;

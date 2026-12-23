@@ -6,14 +6,16 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, Card, ListRow, SectionHead, StatusChip, TextArea, TextField } from "../../ui/wp";
+import { Button, StatusChip, TextArea, TextField } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { navigate, linkProps } from "../../lib/router";
 import { MoneyInput } from "../payments/common";
 import { uploadToStorage } from "../docs/pages/common";
 import { Ctx } from "../vendor/ctx";
-import { Tour, UploadError, type Stop } from "./ClientOnboard";
+import { Tour, UploadError, useTour, type Stop } from "./ClientOnboard";
+import { nextPage, useTrack } from "../../lib/setupTrack";
+import { SetupHead, SkipStep } from "../setup/SetupHead";
 
 type St = NonNullable<ReturnType<typeof useQuery<typeof api.vendorOnboard.state>>>;
 type Page = "profile" | "w9" | "pay";
@@ -28,7 +30,7 @@ const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "sho
 export default function VendorOnboard({ start }: { start: number | null }) {
   const { biz, list } = useContext(Ctx);
   const st = useQuery(api.vendorOnboard.state, biz ? { businessId: biz } : "skip");
-  const mark = useMutation(api.vendorOnboard.step);
+  const mark = useMutation(api.vendorOnboard.step), track = useTrack(true);
   const [at, setAt] = useState<number | null>(start);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (st && at === null) setAt(st.step); }, [st, at]);
@@ -37,28 +39,31 @@ export default function VendorOnboard({ start }: { start: number | null }) {
   const pages = PAGES[st.kind];
   const i = Math.max(0, Math.min(pages.length - 1, at));
   const page = pages[i];
-  const total = st.kind === "full" ? 5 : 2, n = st.kind === "full" ? i + 2 : i + 1;
-  const last = i === pages.length - 1;
   const later = async () => { await mark({ businessId: biz, at: i }).catch(() => undefined); navigate("/"); };
+  const on = () => { // the next page with something left, then the tour (not in the short setup), then Home
+    const n = nextPage(track, [...pages.map((p, k) => ({ page: k, keys: [p as string] })), ...(st.kind === "full" ? [{ page: -1, keys: ["tour"] }] : [])], i);
+    setErr(null);
+    if (n === null) navigate("/"); else if (n === -1) navigate("/?tour=1"); else setAt(n);
+  };
   const go = async (save?: () => Promise<unknown>) => {
     setBusy(true); setErr(null);
     try {
       if (save) await save();
       await mark({ businessId: biz, at: i + 1 });
-      if (last) navigate(st.kind === "full" ? "/?tour=1" : "/"); else setAt(i + 1);
+      on();
     } catch (e) { setErr(errLine(e)); } finally { setBusy(false); }
   };
   const foot = (next: string, disabled = false) => (
     <>{err && <p className="error" role="alert">{err}</p>}
       <div className="ob-foot"><button type="button" className="linkbtn" onClick={() => void later()}>Finish later</button><span className="sp" />
+        <SkipStep t={track} k={page} vendor onSkip={on} />
         {i > 0 && <Button variant="ghost" onClick={() => { setErr(null); setAt(i - 1); }}>Back</Button>}
         <Button type="submit" variant="primary" loading={busy} disabled={disabled}>{next}</Button></div></>
   );
   const others = list.filter((b) => b.businessId !== biz).map((b) => b.name);
   return (
     <div className="ob ob-client">
-      <span className="ob-prog" style={{ gridTemplateColumns: `repeat(${total}, 1fr)` }} aria-label={`Step ${n} of ${total}`}>{Array.from({ length: total }, (_, k) => <i key={k} className={k < n ? "on" : ""} />)}</span>
-      <span className="wp-small secondary">Step {n} of {total} · {LABEL[page]}</span>
+      <SetupHead t={track} label={LABEL[page]} vendor />
       {page === "profile" && <Profile key={biz} st={st} foot={foot} go={go} />}
       {page === "w9" && <W9 key={biz} st={st} foot={foot} go={go} others={others} />}
       {page === "pay" && <Pay key={biz} st={st} foot={foot} go={go} />}
@@ -180,7 +185,7 @@ function Pay({ st, foot, go }: Part) {
   );
 }
 
-// ---------- Getting started on the vendor's Home, and the tour (749:1187) ----------
+// ---------- the tour (749:1187) ----------
 
 const STOPS: Stop[] = [
   { href: "/vendor/bookings", title: "Bookings", text: "New jobs land here. Accept or decline each one." },
@@ -188,47 +193,13 @@ const STOPS: Stop[] = [
   { href: "/vendor/invoices", title: "Invoices", text: "Log hours or send an invoice for a booking, and see when it's approved and paid." },
 ];
 
-/** The Home card until everything is done (or only the tour, for a vendor from before Phase 7); opens /welcome on a new
- *  vendor's first visit to that business, and the tour after the last step. */
-export function VendorGettingStarted() {
+/** The tour on the vendor's Home: when the setup tracker or the last setup page asks for it (/?tour=1), and once for a
+ *  vendor from before setup existed (D114's rule). The setup tracker replaced the Home card (Dec 23). */
+export function VendorTour() {
   const { biz } = useContext(Ctx);
   const st = useQuery(api.vendorOnboard.state, biz ? { businessId: biz } : "skip");
   const tourDone = useMutation(api.vendorOnboard.tour);
-  const [touring, setTouring] = useState(() => new URLSearchParams(location.search).get("tour") === "1");
-  const opened = useRef<string | null>(null);
-  useEffect(() => {
-    if (!st || opened.current === st.businessId) return;
-    opened.current = st.businessId;
-    if (st.kind === "existing") { if (!st.done.tour && !st.tourSkipped) setTouring(true); return; } // D114's rule, for vendors
-    const fresh = !st.started && !st.done.w9 && !st.done.pay && (st.kind === "short" || !st.done.profile);
-    if (!fresh) return;
-    const key = `wp.vwelcome.${st.businessId}`;
-    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch { /* private window */ }
-    navigate("/welcome");
-  }, [st]);
-  if (!st || !biz) return null;
-  const end = (skipped: boolean) => {
-    setTouring(false); void tourDone({ businessId: biz, skipped });
-    if (new URLSearchParams(location.search).has("tour")) window.history.replaceState(null, "", location.pathname);
-  };
-  const tour = touring && st.kind !== "short" ? <Tour stops={STOPS} count onEnd={end} /> : null;
-  const full = st.kind === "full";
-  const rows = st.kind === "existing" ? [] : [
-    ...(full ? [{ t: "Sign in", done: true, sub: "Done" },
-      { t: "Your profile", done: st.done.profile, sub: st.done.profile ? "Done" : "Roles, rate, gear and portfolio", go: () => navigate("/welcome?step=0") }] : []),
-    { t: `W-9 for ${st.business}`, done: st.done.w9, sub: st.done.w9 ? "On file" : "Needed before your first payment", go: () => navigate(`/welcome?step=${full ? 1 : 0}`) },
-    { t: "How you like to be paid", done: st.done.pay, sub: st.done.pay ? `Done · ${st.pay?.method}` : "The method and a note", go: () => navigate(`/welcome?step=${full ? 2 : 1}`) },
-    ...(full ? [{ t: "Tour", done: st.done.tour, sub: st.done.tour ? "Done" : st.tourSkipped ? "Skipped · take it any time" : "A minute around your portal", go: () => setTouring(true), verb: "Start" }] : []),
-  ];
-  const left = rows.filter((x) => !x.done).length;
-  if (!left) return tour;
-  return (
-    <>
-      <Card label="Getting started" head={<SectionHead label="Getting started" count={`${left} left`} />}>
-        {rows.map((x) => <ListRow key={x.t} lead={{ icon: x.done ? "check-circle" : "clock" }} title={x.t} meta={x.sub}
-          action={x.done || !("go" in x) || !x.go ? undefined : <Button size="sm" onClick={x.go}>{"verb" in x && x.verb ? x.verb : "Finish"}</Button>} />)}
-      </Card>
-      {tour}
-    </>
-  );
+  const [touring, setTouring] = useTour(!!st && st.kind === "existing" && !st.done.tour && !st.tourSkipped);
+  if (!st || !biz || !touring || st.kind === "short") return null;
+  return <Tour stops={STOPS} count onEnd={(skipped) => { setTouring(false); void tourDone({ businessId: biz, skipped }); }} />;
 }

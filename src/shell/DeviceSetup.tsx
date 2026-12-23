@@ -3,7 +3,7 @@
 // why first and the question comes from the person's own click. Then their usual pages open, which start a new owner's,
 // client's or vendor's own setup as before.
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { desktop, getsAlerts } from "../lib/desktop";
 import { markSeen, setUpAgain, stepsFor, type SetupMe, type SetupRun, type SetupStep } from "../lib/deviceSetup";
@@ -29,6 +29,8 @@ export default function DeviceSetup({ me, run }: { me: SetupMe; run: SetupRun })
   const [alerts, setAlerts] = useState<Alerts | null>(null);
   const [login, setLogin] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState(false);
+  const macDone = useMutation(api.setupTrack.macDone); // Dec 23: the setup tracker ticks these two on the website as well
+  const tick = (step: SetupStep) => void macDone({ step }).catch(() => undefined);
   const [opened, setOpened] = useState(false); // System Settings was opened, so the next press checks the answer
   const step = steps?.[at];
   const now = useRef<SetupStep | undefined>(step); now.current = step;
@@ -40,7 +42,7 @@ export default function DeviceSetup({ me, run }: { me: SetupMe; run: SetupRun })
     let gone = false;
     void within(Promise.resolve().then(() => d?.openAtLogin?.()), LOGIN_CHECK_MS, undefined).then((on) => {
       if (gone) return;
-      if (on === true) { setLogin(true); markSeen(me.id, "login"); }
+      if (on === true) { setLogin(true); markSeen(me.id, "login"); tick("login"); }
       const left = on === false ? run.steps : run.steps.filter((s) => s !== "login");
       if (!left.length && !run.again) run.close(); else setSteps(left);
     });
@@ -58,6 +60,7 @@ export default function DeviceSetup({ me, run }: { me: SetupMe; run: SetupRun })
     setView("checking");
     void within(answer, ANSWER_MS, "unknown" as const).then((r) => {
       const a = r === "on" || r === "off" ? r : "unknown";
+      if (a === "on") tick("alerts");
       setAlerts(a); // also when they've moved on, so the last screen tells the truth
       if (now.current !== "alerts") return;
       if (a === "on") next(); else setView(a);
@@ -68,7 +71,7 @@ export default function DeviceSetup({ me, run }: { me: SetupMe; run: SetupRun })
     setBusy(true); setErr(false);
     const on = await within(Promise.resolve().then(() => d?.setOpenAtLogin?.(true)), 10_000, false);
     setBusy(false); setLogin(on === true);
-    if (on === true) next(); else setErr(true);
+    if (on === true) { tick("login"); next(); } else setErr(true);
   };
 
   if (!steps) return <main className="dset" aria-busy="true" />;

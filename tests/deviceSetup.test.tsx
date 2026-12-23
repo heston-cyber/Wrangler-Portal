@@ -6,8 +6,9 @@
 //   F3 the alerts step says what the Mac answered: on, off (System Settings, then Check again), no answer (Try again), late
 //   F4 open at login: already on is skipped and shown; a Mac that refuses says so; a call that never answers is left out
 //   F5 a client's new Inbox items alert on the Mac, once each, opening the item in the Inbox and never its own link
-//   F7 the app says it's open (Settings › Downloads), once, and only after a second step that was owed is passed
 //   F6 pages the steps never cover
+//   F7 the app says it's open (Settings › Downloads), once, and only after a second step that was owed is passed
+//   F8 (Dec 23) the setup tracker hears what the Mac really has: alerts on, open at login on, also when it already was
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -199,6 +200,25 @@ describe("F6 pages the steps never cover", () => {
     expect(keepsPage("/confirm/abc", "")).toBe(true);
     expect(keepsPage("/settings/calendar", "?gcode=1&gstate=2")).toBe(true);
     expect(keepsPage("/", "")).toBe(false);
+  });
+});
+
+describe("F8 the setup tracker's Mac steps", () => {
+  const ticks = () => q.sent.filter((x) => (x as [string])[0] === "setupTrack:macDone").map((x) => (x as [string, { step: string }])[1].step);
+  it("ticks each step once the Mac says it's on", async () => {
+    mac(); await open(person("owner")); await press("Continue");
+    expect(ticks()).toEqual(["alerts"]);
+    await press("Open at login");
+    expect(ticks()).toEqual(["alerts", "login"]);
+  });
+  it("a no, no answer and Not now tick nothing", async () => {
+    mac({ askAlerts: vi.fn(async () => "off"), setOpenAtLogin: vi.fn(async () => false) }); await open(person("owner"));
+    await press("Continue"); await press("Not now"); await press("Open at login"); await press("Not now");
+    expect(title()).toBe("This Mac is ready"); expect(ticks()).toEqual([]);
+  });
+  it("already opening at login counts", async () => {
+    mac({ openAtLogin: vi.fn(async () => true) }); await open(person("vendor"));
+    expect(ticks()).toEqual(["login"]);
   });
 });
 

@@ -578,7 +578,8 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   const releaseSign = /^\/releases\/([^/]+)\/sign\/?$/.exec(path);
   // Phase 7 (D110): the platform admin page stands on its own (frame 751:1808); it answers only for Heston.
   // Phase 7 step 2 (D109): a new business's setup (steps 2–6) stands on its own like Welcome.
-  if (/^\/setup\/?$/.test(path) && !team) return <Suspense fallback={<Loading />}><Setup start={Number(params.get("step")) || null} /></Suspense>;
+  // Dec 23: a team member has its last page only (WP's own apps).
+  if (/^\/setup\/?$/.test(path)) return <Suspense fallback={<Loading />}><Setup team={team} start={Number(params.get("step")) || null} /></Suspense>;
   if (/^\/admin\/?$/.test(path) && !team) return <Suspense fallback={<Loading />}><PlatformAdmin me={me} /></Suspense>;
   if (releaseSign && !team) return <Suspense fallback={<Loading />}><ReleaseSigning key={releaseSign[1]} releaseId={releaseSign[1]} /></Suspense>;
   // Work surfaces get no background light, so nothing competes with the video or the document.
