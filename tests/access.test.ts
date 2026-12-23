@@ -746,6 +746,8 @@ for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["myApps.o
 // C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.
 for (const f of ["list", "saveRecipe", "starRecipe", "removeRecipe", "uploadUrl", "saveLut", "changeLut", "removeLut"]) TEAM.producer[`looks.${f}`] = "Shoots: the team's look recipes and LUTs; deleting only their own (lookLibrary.test.ts L5)";
 
+// C-184 (Dec 23): the Gallery's clients and projects: the same people as its folders.
+TEAM.producer["pictures.groups"] = "Shoots: only clients and projects they may see (pictures.test.ts G3)";
 // C-168 (Dec 23): Sun Planner is the owner's and the Producer's (the Shoots switch); booked crew open a shoot's views (vendorSun).
 for (const f of ["area", "find", "shoot", "shoots", "views", "saveView", "renameView", "deleteView"]) TEAM.producer[`sunPlanner.${f}`] = "Shoots: the sun on a place, and its saved views; deleting only their own (sunPlanner.test.ts)";
 

@@ -216,11 +216,13 @@ export const APP_CONTRACT: Record<string, Fn> = {
   // C-153 (Dec 23, Production tools thread): the phone's captures saved to WP's Pictures, from iPhone build 23.
   "pictures:have": { kind: "query", args: { keys: { type: "strings" } } },
   "pictures:folders": { kind: "query", args: {} },
+  "pictures:groups": { kind: "query", args: {} }, // C-184, the Gallery
+  "pictures:library": { kind: "query", args: Object.fromEntries([["folderId", "string"], ["clientId", "string"], ["projectId", "string"], ["unfiled", "boolean"], ["loose", "boolean"], ["cursor", "orNull:string"]].map(([k, type]) => [k, { type, optional: true }])) },
   "pictures:addFolder": { kind: "mutation", args: { name: { type: "string" }, key: { type: "string", optional: true } } },
   "pictures:renameFolder": { kind: "mutation", args: { folderId: { type: "string" }, name: { type: "string" } } },
   "pictures:removeFolder": { kind: "mutation", args: { folderId: { type: "string" } } },
   "pictures:uploadUrl": { kind: "mutation", args: {} },
-  "pictures:save": { kind: "mutation", args: { storageId: { type: "id:_storage" }, thumbId: { type: "id:_storage", optional: true }, key: { type: "string" }, tool: { type: "oneOf:viewfinder,meter,sun" }, name: { type: "string" }, facts: { type: "strings" },
+  "pictures:save": { kind: "mutation", args: { storageId: { type: "id:_storage" }, thumbId: { type: "id:_storage", optional: true }, key: { type: "string" }, tool: { type: "oneOf:viewfinder,meter,sun,planner" }, name: { type: "string" }, facts: { type: "strings" },
     at: { type: "number" }, w: { type: "number" }, h: { type: "number" }, folderId: { type: "string", optional: true }, to: { type: "object", optional: true } } },
   "pictures:rename": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string" } } },
   "pictures:move": { kind: "mutation", args: { ids: { type: "strings" }, folderId: { type: "orNull:string" } } },

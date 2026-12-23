@@ -2140,7 +2140,7 @@ export default defineSchema({
     by: v.string(),
     createdAt: v.number(),
   }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]).index("by_business", ["businessId"]),
-  // C-153 (Dec 23): the team's pictures: stills from the phone's Production tools and ones added on the site, in folders,
+  // C-153 (Dec 23): the team's pictures: stills from the phone's Scout tools and ones added on the site, in folders,
   // each shown on other things by links (lib/pictures.ts). The team's own: nothing a client or guest reads touches these;
   // a crew vendor only reaches their own (vendorPictures.ts).
   pictureFolders: defineTable({
@@ -2157,7 +2157,7 @@ export default defineSchema({
     byId: v.optional(v.id("users")),             // missing: they deleted their account
     by: v.string(),
     key: v.string(),                             // the phone's own id for it, so saving it twice makes one
-    tool: v.union(v.literal("viewfinder"), v.literal("meter"), v.literal("sun"), v.literal("upload")),
+    tool: v.union(v.literal("viewfinder"), v.literal("meter"), v.literal("sun"), v.literal("planner"), v.literal("upload")), // planner: Sun Planner and its shadow map (C-184)
     name: v.string(),
     facts: v.array(v.string()),                  // the lines under it (lens, light, place), up to 8
     at: v.number(),                              // when it was taken

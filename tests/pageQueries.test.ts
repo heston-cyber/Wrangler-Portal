@@ -281,6 +281,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "workNotes.linked": { pages: ["owner"], args: () => "skip" },
   // C-153: the Pictures page asks its folders and its first page on load; the rest need a picture, a folder or a thing open.
   "pictures.folders": { pages: ["owner"], args: () => ({}) },
+  "pictures.groups": { pages: ["owner"], args: () => ({}) }, // C-184
   "pictures.library": { pages: ["owner"], args: () => ({ cursor: null }) },
   "pictureLinks.targets": { pages: ["owner"], args: () => ({}) },
   "pictureLinks.of": { pages: ["owner"], args: () => "skip" },

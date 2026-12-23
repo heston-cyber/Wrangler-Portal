@@ -1,4 +1,4 @@
-// C-153: the team's pictures: stills the phone's Production tools keep (Viewfinder, Light Meter, Sun Tracker) and ones
+// C-153: the team's pictures: stills the phone's Scout tools keep (Viewfinder, Light Meter, Sun Tracker) and ones
 // added on the site, in folders. The rules are in lib/pictures.ts; the phone's contract is in the project's files
 // ("WP - Pictures contract (C-153)"), so a change here is a change for phones already out.
 import { v, ConvexError } from "convex/values";
@@ -11,7 +11,7 @@ import { businessInScope } from "./lib/business";
 import { bump } from "./lib/rate";
 import { dropPictureLinks } from "./lib/links";
 import { tidyName } from "./lib/noteBody";
-import { FOLDER_GONE, GONE, MAX_FOLDERS, MAX_IN_FOLDER, PAGE, STEP, STEP_REMOVE, byKey, clearPicture, folderOf, goodKey, kindArg, linkOn, mayCount, noRoomOn, pictureName, pictureOf, recount, saveArgs, showAll, takePicture, target, type Ctx, type Picture, type Saved } from "./lib/pictures";
+import { FOLDER_GONE, GONE, MAX_FOLDERS, MAX_IN_FOLDER, PAGE, STEP, STEP_REMOVE, byKey, clearPicture, folderOf, goodKey, groupsOf, inGroup, kindArg, linkOn, looseOnes, mayCount, noRoomOn, pictureName, pictureOf, recount, saveArgs, showAll, takePicture, target, type Ctx, type Group, type Picture, type Saved } from "./lib/pictures";
 
 async function team(ctx: Ctx) {
   const me = await requireAll(ctx, "shoots"), biz = businessInScope(ctx);
@@ -53,16 +53,34 @@ export const folders = query({
   },
 });
 
-/** Pictures, the newest first, a page at a time: all of them, one folder's, or the ones in no folder. */
+/** C-184: the clients and projects with pictures, for the Gallery's own way in. */
+export const groups = query({ args: {}, handler: async (ctx) => { const { me, biz } = await team(ctx); return await groupsOf(ctx, me, biz); } });
+
+/** Pictures, the newest first, a page at a time: all of them, one folder's, one client's or project's (C-184), the ones in
+ *  no folder, or the loose ones (no folder, client or project). */
 export const library = query({
-  args: { folderId: v.optional(v.string()), unfiled: v.optional(v.boolean()), cursor: v.optional(v.union(v.string(), v.null())) },
+  args: { folderId: v.optional(v.string()), clientId: v.optional(v.string()), projectId: v.optional(v.string()), unfiled: v.optional(v.boolean()), loose: v.optional(v.boolean()), cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, a) => {
     const { me, biz } = await team(ctx);
     const f = a.folderId ? await folderOf(ctx, a.folderId) : null;
     if (a.folderId && !f) return null;
+    if (a.clientId || a.projectId || a.loose) {
+      // Its name is checked as its own page has it: a client needs Clients, a project Projects (or a shoot of it).
+      let g: Group | null = null, group: { kind: "client" | "project"; _id: string; name: string } | null = null;
+      if (a.clientId || a.projectId) {
+        const kind = a.clientId ? "client" as const : "project" as const, gid = a.clientId ?? a.projectId!;
+        const all = await groupsOf(ctx, me, biz), hit = kind === "client" ? all.clients.find((c) => c._id === gid) : [...all.projects, ...all.clients.flatMap((c) => c.projects)].find((p) => p._id === gid);
+        const own = hit ? null : await target(ctx, me, kind, gid); // one with no pictures yet
+        if (!hit && !own) return null;
+        group = { kind, _id: gid, name: hit?.name ?? own!.title };
+        g = kind === "client" ? { clientId: gid as Id<"clients"> } : { projectId: gid as Id<"projects"> };
+      }
+      const r = g ? await inGroup(ctx, me, biz, g, a.cursor ?? null) : await looseOnes(ctx, me, biz, a.cursor ?? null);
+      return { folder: null, group, pictures: await showAll(ctx, r.pictures, me.userId), next: r.next };
+    }
     const q = f || a.unfiled ? inFolder(ctx, biz, f?._id) : ctx.db.query("pictures").withIndex("by_business_at", (x) => x.eq("businessId", biz)).order("desc");
     const r = await q.paginate({ cursor: a.cursor ?? null, numItems: PAGE });
-    return { folder: f ? { _id: f._id, name: f.name, count: f.count } : null, pictures: await showAll(ctx, r.page, me.userId), next: r.isDone ? null : r.continueCursor };
+    return { folder: f ? { _id: f._id, name: f.name, count: f.count } : null, group: null, pictures: await showAll(ctx, r.page, me.userId), next: r.isDone ? null : r.continueCursor };
   },
 });
 
