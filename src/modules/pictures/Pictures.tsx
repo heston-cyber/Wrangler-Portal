@@ -55,12 +55,11 @@ export default function Pictures({ folderId }: { folderId?: string }) {
 
         {folder && !!links?.length && <div className="pic-links"><span className="secondary">Linked to</span>{links.map((l) => <span key={`${l.kind}:${l.itemId}`} className="pic-chip"><a {...linkProps(l.path)}><Icon name={KIND_ICON[l.kind]} size={14} />{l.title}</a><button type="button" aria-label={`Unlink from ${l.title}`} title="Unlink" onClick={() => void unlink({ folderId: folder._id, kind: l.kind, itemId: l.itemId }).catch((e) => show(errLine(e)))}><Icon name="close" size={14} /></button></span>)}</div>}
 
-        {!folderId && !!folders?.length && <>
+        {!folderId && !!folders?.length && <section aria-label="Folders">
           <SectionHead label="Folders" count={folders.length} />
           <div className="pic-folders">{folders.map((f) => <FolderCard key={f._id} f={f} onDrop={(some) => void inSteps(some, (few) => move({ ids: few, folderId: f._id })).then(() => { show(`Moved ${pics(some.length)} to ${f.name}.`); stop(); }, (e) => show(errLine(e)))} />)}</div>
-        </>}
-        {!folderId && !nothing && <div className="pic-bar"><PillTabs label="Which pictures" value={only} onChange={(k) => { setOnly(k); setPages(1); stop(); }} items={[{ key: "all", label: "All pictures" }, { key: "none", label: "Not in a folder" }]} /></div>}
-        {!nothing && seen.all.length > 0 && !on && <div className="pic-pickline"><Button size="sm" variant="ghost" icon="select" onClick={() => setOn(true)}>Select</Button></div>}
+        </section>}
+        {!nothing && <div className="pic-bar">{!folderId && <PillTabs label="Which pictures" value={only} onChange={(k) => { setOnly(k); setPages(1); stop(); }} items={[{ key: "all", label: "All pictures" }, { key: "none", label: "Not in a folder" }]} />}<span className="sp" />{seen.all.length > 0 && !on && <Button size="sm" icon="select" onClick={() => setOn(true)}>Select</Button>}</div>}
         {nothing && <EmptyState icon="image" title={folder ? "Nothing in this folder yet." : "No pictures yet."} body={folder ? "Upload some, or move pictures here from Pictures." : "Save a still in the phone's Viewfinder, Light Meter or Sun Tracker, or upload some here."} actions={<UploadButton up={up} variant="primary" />} />}
         {(!folderId || folder) && <div className="pic-grid" hidden={nothing}>
           <LibraryPages key={`${folderId ?? ""}:${only}`} {...(folderId ? { folderId } : only === "none" ? { unfiled: true } : {})} pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put}

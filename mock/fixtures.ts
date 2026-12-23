@@ -1,3 +1,4 @@
+import { picturesQuery } from "./picturesFixtures";
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
 import { homesQuery, meetingsMutation, meetingsQuery, notesMutation, notesQuery } from "./notesFixtures";
@@ -272,6 +273,7 @@ export const store = {
   query(name: string, args: any): any {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
+    if (name.startsWith("pictures:") || name.startsWith("pictureLinks:")) return picturesQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
     if (name.startsWith("social:")) return socialQuery(name);

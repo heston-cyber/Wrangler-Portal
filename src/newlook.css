@@ -1958,7 +1958,7 @@ a.nt-fact { text-decoration: none; }
 .pic-over .icon-btn { background: var(--fill-glass-strong); }
 .pic-tile:hover :is(.pic-tick, .pic-over), .pic-tile:focus-within :is(.pic-tick, .pic-over), .pic-tile.picking .pic-tick { opacity: 1; }
 @media (hover: none) { .pic-over { opacity: 1; } .pic-tile:not(.picking) .pic-tick { display: none; } }
-.pic-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin: 10px 0 24px; }
+.pic-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin: 10px 0 0; }
 .pic-folders.small { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 132px; overflow-x: auto; margin: 0; padding-bottom: 6px; }
 .pic-folder { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--border-hairline); border-radius: 12px; background: var(--surface-card, var(--surface-block)); color: var(--text-primary); text-align: left; text-decoration: none; cursor: pointer; font: inherit; }
 .pic-folder.over { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
@@ -1969,8 +1969,10 @@ a.nt-fact { text-decoration: none; }
 .pic-folder .t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pic-folder .t b { font: 600 14px/20px var(--font-body); }
 .pic-folder .t span { font: 400 12px/16px var(--font-body); color: var(--text-faint); }
-.pic-pickline { display: flex; justify-content: flex-end; margin: 0 0 8px; }
-.pic-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; font: 400 13px/18px var(--font-body); }
+.pic-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
+.pic-bar .sp { flex: 1; }
+.pic-bar > * { margin: 0; }
+.pic-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font: 400 13px/18px var(--font-body); }
 .pic-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--border-strong); border-radius: 14px; }
 .pic-chip a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 2px 4px 10px; color: var(--text-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pic-chip button { display: inline-flex; padding: 6px 8px 6px 4px; border: 0; background: none; color: var(--text-faint); cursor: pointer; }
@@ -1979,6 +1981,7 @@ a.nt-fact { text-decoration: none; }
 .pic-new .input { flex: 1 1 200px; min-width: 0; width: auto; }
 .pic-linked { font: 400 13px/18px var(--font-body); color: var(--mg-green, var(--text-secondary)); }
 .lkp-list.pic-short { min-height: 120px; }
+.lkp-list.pic-pick { max-height: min(40vh, 380px); padding: 4px; }
 .pic-view { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
 .pic-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; border-radius: 10px; overflow: hidden; background: var(--surface-media); }
 .pic-stage img { max-width: 100%; max-height: 74vh; object-fit: contain; display: block; }
