@@ -141,12 +141,13 @@ describe("WT1 the walk-through", () => {
     expect(location.pathname + location.search).toBe(at); expect(sent("walked")).toEqual([{}]);
   });
   it("does nothing once the server has none", async () => { q.data[PROGRESS] = list(FIVE); await show(<Walk />); expect(location.pathname).toBe("/"); expect(q.sent).toEqual([]); });
+  it("never moves an open Home when a step turns up later", async () => { q.data[PROGRESS] = list(FIVE); await show(<Walk />); q.data[PROGRESS] = list(FIVE, { walk: "/setup?step=5" }); await show(<Walk n={2} />); expect(location.pathname).toBe("/"); expect(q.sent).toEqual([]); });
 });
 
 describe("WT2 the setup pages", () => {
   const BIZ = { name: "Harbor Films", legalName: "", accent: "", background: "", logoUrl: null, logoLightUrl: null };
   const OWNER = [step("email", { done: true }), step("business", { done: true }), step("emails", { done: true }), step("rates"), step("stripe"), step("calendar", { done: true }), step("dropbox"), step("claude"), step("client", { done: true }), step("mac"), step("macAlerts"), step("macLogin")];
-  beforeEach(() => { q.data["setup:state"] = { step: 0, done: {}, rates: { hourly: null, daily: null, shooting: null, editing: null }, connections: { stripe: false, dropbox: false, claude: false, calendar: true } }; q.data["business:settings"] = BIZ; q.data["business:brand"] = [{ name: "Harbor Films", logoUrl: null, accent: null, background: null }]; });
+  beforeEach(() => { q.data["setup:state"] = { step: 0, done: {}, rates: { hourly: null, daily: null, shooting: null, editing: null }, perDay: { shooting: null, editing: null }, connections: { stripe: false, dropbox: false, claude: false, calendar: true } }; q.data["business:settings"] = BIZ; q.data["business:brand"] = [{ name: "Harbor Films", logoUrl: null, accent: null, background: null }]; });
   const pages = [{ page: 2, keys: ["business"] }, { page: 3, keys: ["emails"] }, { page: 4, keys: ["rates"] }];
   it("the next page is the next with something left", () => {
     expect(nextPage(list(OWNER), pages, 2)).toBe(4); expect(nextPage(list(OWNER), pages, 4)).toBeNull(); expect(nextPage(null, pages, 2)).toBe(3);

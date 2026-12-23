@@ -73,7 +73,7 @@ function OwnerSetup({ start }: { start: number | null }) {
         <p className="wp-body secondary">{sub}</p>
         {step === 2 && <BusinessStep biz={biz} busy={busy} err={err} onNext={go} onLater={later} onBack={null} />}
         {step === 3 && <EmailStep skip={<SkipStep t={track} k="emails" onSkip={on} />} biz={biz} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(2)} />}
-        {step === 4 && <PricingStep skip={<SkipStep t={track} k="rates" onSkip={on} />} rates={st.rates} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(3)} />}
+        {step === 4 && <PricingStep skip={<SkipStep t={track} k="rates" onSkip={on} />} rates={st.rates} perDay={st.perDay} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(3)} />}
         {step === 5 && <ConnectStep t={track} c={st.connections} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(4)} />}
         {step === 6 && <ClientStep skip={<SkipStep t={track} k="client" onSkip={on} />} busy={busy} err={err} onNext={go} onLater={later} onBack={() => setStep(5)} />}
       </div>
@@ -170,17 +170,19 @@ function EmailStep({ biz, ...p }: { biz: Biz } & StepProps) {
 }
 
 type RatesIn = { hourly: number | null; daily: number | null; shooting: number | null; editing: number | null };
-function PricingStep({ rates, ...p }: { rates: RatesIn } & StepProps) {
+/** `perDay`: a kind of work charged by the day, which this page (rates per hour) only shows. */
+function PricingStep({ rates, perDay, ...p }: { rates: RatesIn; perDay: Record<"shooting" | "editing", number | null> } & StepProps) {
   const save = useMutation(api.setup.saveRates);
   const [f, setF] = useState(() => Object.fromEntries(Object.entries(rates).map(([k, x]) => [k, x === null ? "" : String(x)])) as Record<keyof RatesIn, string>);
   const num = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(/[$,]/g, "")));
   const bad = Object.values(f).some((s) => s.trim() !== "" && !(Number(s.replace(/[$,]/g, "")) >= 0));
   const field = (k: keyof RatesIn, label: string, ph: string) => <TextField label={label} inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={ph} />;
+  const kind = (k: "shooting" | "editing", label: string) => perDay[k] === null ? field(k, label, "$000 / hour") : <TextField label={label} value={`$${perDay[k]!.toLocaleString("en-US")} / day`} disabled readOnly />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); void p.onNext(() => save({ hourly: num(f.hourly), daily: num(f.daily), shooting: num(f.shooting), editing: num(f.editing) })); }}>
       <div className="ob-card glass">
         <div className="ob-two">{field("hourly", "Hourly rate", "$000")}{field("daily", "Daily rate", "$0,000")}</div>
-        <div className="ob-two">{field("shooting", "Shooting rate", "$000 / hour")}{field("editing", "Editing rate", "$000 / hour")}</div>
+        <div className="ob-two">{kind("shooting", "Shooting rate")}{kind("editing", "Editing rate")}</div>
         <p className="wp-small secondary">Discounts, multipliers, subcontractor costs and a custom formula are in Settings › Pricing.</p>
       </div>
       <Foot {...p} disabled={bad} />
@@ -246,7 +248,7 @@ function AppsPage({ team }: { team: boolean }) {
       <div className="ob" style={themed ? { ["--accent" as string]: brand!.accent!, ["--ob-bg" as string]: hex(brand!.background ?? "") ? brand!.background! : undefined } : undefined}>
         <SetupHead t={track} label={title} />
         <h1 className="wp-h2">{title}.</h1>
-        <p className="wp-body secondary">All optional. Skip any you don't use; you can get them later in Settings › Downloads.</p>
+        <p className="wp-body secondary">All optional. Skip any you don't use; you can get them later in {team ? "your Account page" : "Settings › Downloads"}.</p>
         <form onSubmit={(e) => { e.preventDefault(); navigate("/"); }}>
           <div className="ob-card glass ob-tools">
             {rows.map((s) => {

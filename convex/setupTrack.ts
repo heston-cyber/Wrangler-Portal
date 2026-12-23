@@ -18,6 +18,7 @@ import { ratesOf } from "./crm";
 import { connectionsOf } from "./setup";
 import { mine as clientMine, wasHere } from "./clientOnboard";
 import { me as vendorMe } from "./vendorOnboard";
+import { familyOf } from "./lib/sessionLock";
 import { appsOf, macSetupOf, noteMacSetup } from "./lib/myApps";
 import { mayDownload } from "./macDownload";
 
@@ -25,7 +26,7 @@ type Ctx = QueryCtx | MutationCtx;
 /** `to`: where the tracker's link goes. `page`: the walk-through's page for it (none: only the tracker shows it). */
 type Step = { key: string; title: string; sub?: string; done: boolean; skipped: boolean; canSkip: boolean; to: string; page: string | null };
 type Raw = Omit<Step, "skipped" | "canSkip"> & { must?: boolean; skipped?: boolean };
-type Track = { businessId: Id<"businesses">; userId: Id<"users">; row: Doc<"setupTracks"> | null; steps: Step[] };
+type Track = { businessId: Id<"businesses">; userId: Id<"users">; as: string; row: Doc<"setupTracks"> | null; steps: Step[] };
 const bizArg = { businessId: v.optional(v.id("businesses")) };
 const EMAIL: Raw = { key: "email", title: "Confirm your email", done: true, to: "/settings", page: null }; // the sign-up code proved it
 
@@ -60,21 +61,23 @@ async function appSteps(ctx: Ctx, who: { userId: Id<"users">; email: string }, o
   ];
 }
 
-const rowOf = async (ctx: Ctx, userId: Id<"users">, businessId: Id<"businesses">) =>
-  await ctx.db.query("setupTracks").withIndex("by_user", (q) => q.eq("userId", userId).eq("businessId", businessId)).first();
+/** `as`: what they are there, since a finished client's list says nothing about their W-9 once they're a vendor too. */
+const rowOf = async (ctx: Ctx, userId: Id<"users">, businessId: Id<"businesses">, as: string) =>
+  await ctx.db.query("setupTracks").withIndex("by_user", (q) => q.eq("userId", userId).eq("businessId", businessId).eq("as", as)).first();
 
 /** The caller's own steps, or null: nobody, a demo copy, or a person from before setup existed (D114). Once they've
  *  finished, nothing more is read. */
 async function trackOf(ctx: Ctx, asked: Id<"businesses"> | undefined): Promise<Track | null> {
   const who = await viewerOf(ctx);
   if (who.kind === "nobody" || !who.businessId) return null;
-  let businessId = who.businessId, raw: Raw[];
-  const finished = (row: Doc<"setupTracks"> | null): Track | null => (row?.finishedAt ? { businessId, userId: who.userId, row, steps: [] } : null);
+  let businessId = who.businessId, as: string = who.kind, raw: Raw[];
+  const finished = (row: Doc<"setupTracks"> | null): Track | null => (row?.finishedAt ? { businessId, userId: who.userId, as, row, steps: [] } : null);
   let row: Doc<"setupTracks"> | null;
   if (who.kind === "vendor") {
     const m = await vendorMe(ctx, asked).catch((e) => { if (e instanceof ConvexError) return null; throw e; }); // not (any more) that business's vendor
-    if (!m || m.kind === "existing" || (await ctx.db.get(m.biz))?.demo) return null;
-    businessId = m.biz; row = await rowOf(ctx, who.userId, businessId);
+    if (!m || m.vendor.inviteExpiresAt === undefined || // from before setup, in this business (D114)
+       (await ctx.db.get(m.biz))?.demo) return null;
+    businessId = m.biz; as = m.vendor._id; row = await rowOf(ctx, who.userId, businessId, as);
     const over = finished(row); if (over) return over;
     const x = m.vendor, o = x.onboard, full = m.kind === "full";
     raw = [
@@ -88,7 +91,7 @@ async function trackOf(ctx: Ctx, asked: Id<"businesses"> | undefined): Promise<T
     if (asked && asked !== businessId) return null;
     const b = await ctx.db.get(businessId);
     if (!b || b.demo) return null;
-    row = await rowOf(ctx, who.userId, businessId);
+    row = await rowOf(ctx, who.userId, businessId, as);
     const over = finished(row); if (over) return over;
     if (who.kind === "client") {
       const m = await clientMine(ctx);
@@ -103,18 +106,21 @@ async function trackOf(ctx: Ctx, asked: Id<"businesses"> | undefined): Promise<T
         ...await appSteps(ctx, who, { alerts: true, to: "/settings", page: null }),
       ];
     } else {
-      const apps = await appSteps(ctx, who, { alerts: true, to: "/settings/downloads", page: "/setup?step=7" });
+      const apps = await appSteps(ctx, who, { alerts: true, to: who.kind === "team" ? "/settings/account" : "/settings/downloads", page: "/setup?step=7" });
       if (who.kind === "team" && !apps.length) return null; // nothing for them to set up (yet)
       raw = [...(who.kind === "owner" ? await ownerSteps(ctx, b) : [EMAIL]), ...apps];
     }
   }
   const skipped = new Set(row?.skipped ?? []);
   return {
-    businessId, userId: who.userId, row,
+    businessId, userId: who.userId, as, row,
     steps: raw.map(({ must, skipped: s, ...x }) => ({ ...x, canSkip: !must && !x.done, skipped: !x.done && !must && (!!s || skipped.has(x.key)) })),
   };
 }
 const over = (s: Step) => s.done || s.skipped;
+/** This sign-in: an app and the pages it opens are one. */
+async function signIn(ctx: Ctx) { const s = await getAuthSessionId(ctx); return s ? (await familyOf(ctx, s)).root : null; }
+const WALKS = 10; // someone on more devices than this may be walked through twice on one
 
 /** The tracker's list, or null when there's nothing (left) to show. `walk`: the page to open after this sign-in, once.
  *  `seen`: they've had the tracker before, so its last step gets a moment ("All set up"); someone who was already set up
@@ -124,11 +130,11 @@ export const progress = query({
   handler: async (ctx, { businessId }) => {
     const t = await trackOf(ctx, businessId);
     if (!t || t.row?.finishedAt) return null;
-    const session = await getAuthSessionId(ctx), left = t.steps.filter((s) => !over(s));
+    const session = await signIn(ctx), left = t.steps.filter((s) => !over(s));
     return {
       businessId: t.businessId, seen: !!t.row, total: t.steps.length, done: t.steps.length - left.length,
       steps: t.steps.map(({ page: _, ...s }) => s),
-      walk: session && t.row?.walked !== session ? left.find((s) => s.page)?.page ?? null : null,
+      walk: session && !t.row?.walked?.includes(session) ? left.find((s) => s.page)?.page ?? null : null,
     };
   },
 });
@@ -145,7 +151,7 @@ async function mustTrack(ctx: MutationCtx, businessId: Id<"businesses"> | undefi
 }
 async function save(ctx: MutationCtx, t: Track, set: Partial<Pick<Doc<"setupTracks">, "skipped" | "finishedAt" | "walked">>) {
   if (t.row) await ctx.db.patch(t.row._id, set);
-  else await ctx.db.insert("setupTracks", { businessId: t.businessId, userId: t.userId, skipped: [], ...set });
+  else await ctx.db.insert("setupTracks", { businessId: t.businessId, userId: t.userId, as: t.as, skipped: [], ...set });
 }
 
 /** Skip: an optional step counts as finished. It can still be done later. */
@@ -165,8 +171,8 @@ export const walked = mutation({
   args: bizArg,
   handler: async (ctx, { businessId }): Promise<null> => {
     await signedIn(ctx);
-    const t = await trackOf(ctx, businessId), session = await getAuthSessionId(ctx);
-    if (t && session && !t.row?.finishedAt && t.row?.walked !== session) await save(ctx, t, { walked: session });
+    const t = await trackOf(ctx, businessId), session = await signIn(ctx), had = t?.row?.walked ?? [];
+    if (t && session && !t.row?.finishedAt && !had.includes(session)) await save(ctx, t, { walked: [...had, session].slice(-WALKS) });
     return null;
   },
 });

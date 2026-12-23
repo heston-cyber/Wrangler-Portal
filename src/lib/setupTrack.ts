@@ -29,13 +29,14 @@ export const countText = (t: Pick<Track, "done" | "total">) => `${t.done} of ${t
 export function useWalkThrough(vendor: boolean) {
   const t = useTrack(vendor), { path } = useLocation();
   const which = useTrackBiz(vendor), walked = useMutation(api.setupTrack.walked), went = useRef<string | null>(null);
-  const walk = t?.walk ?? null, businessId = t?.businessId ?? null;
-  useEffect(() => {
-    if (!walk || !businessId || which === "skip" || went.current === businessId) return;
-    went.current = businessId;
+  const walk = t?.walk ?? null, at = t === undefined || which === "skip" ? null : which.businessId ?? "mine";
+  useEffect(() => { // only on the page's first answer: a step that turns up later never pulls them away from an open Home
+    if (!at || which === "skip" || went.current === at) return;
+    went.current = at;
+    if (!walk) return;
     void walked(which).catch(() => undefined);
     if (/^\/(dashboard\/?)?$/.test(path) && !location.search) navigate(walk);
-  }, [walk, businessId]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the server says there's one
+  }, [walk, at]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each business they open
 }
 
 /** The setup pages opened any other way (a link, the tracker) count as this sign-in's walk-through too. */

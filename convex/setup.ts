@@ -56,11 +56,13 @@ export const state = query({
     const s = b.setup ?? { step: 0 };
     const r = await ratesOf(ctx, b);
     const kind = (id: string) => r.kinds.find((k) => k.id === id && k.unit === "hour");
+    const daily = (id: string) => dollars(r.kinds.find((k) => k.id === id && k.unit === "day")?.clientCents);
     const connections = await connectionsOf(ctx, b);
     const done = { business: !!s.business, email: !!s.email, pricing: !!s.pricing, connections: !!s.connections, client: !!s.client };
     return {
       business: b.name, first: (me.name || "").split(" ")[0] || null, step: s.step, hidden: !!s.hidden, finished: !!b.setupDoneAt, done,
       rates: { hourly: dollars(r.defaults?.hourlyCents), daily: dollars(r.defaults?.dailyCents), shooting: dollars(kind("shooting")?.clientCents), editing: dollars(kind("editing")?.clientCents) },
+      perDay: { shooting: daily("shooting"), editing: daily("editing") }, // charged by the day: the page shows it, Settings › Pricing changes it
       connections,
     };
   },
@@ -117,7 +119,8 @@ export const saveRates = mutation({
     for (const [id, name, x] of [["shooting", "Shooting", a.shooting], ["editing", "Editing", a.editing]] as const) {
       if (x === undefined) continue;
       const k = r.kinds.find((y) => y.id === id);
-      if (k) { k.clientCents = cents(x); k.unit = "hour"; } else r.kinds.push({ id, name, unit: "hour", clientCents: cents(x) });
+      if (k?.unit === "day") throw new ConvexError(`Your ${name.toLowerCase()} rate is per day. Change it in Settings › Pricing.`);
+      if (k) k.clientCents = cents(x); else r.kinds.push({ id, name, unit: "hour", clientCents: cents(x) });
     }
     const problems = ratesProblems(r);
     if (problems.length) throw new ConvexError(problems[0]);

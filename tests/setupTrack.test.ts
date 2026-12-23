@@ -9,6 +9,8 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world } from "./payHarness";
+import { OMIT_TABLES } from "../convex/yourData";
+import { canOpen } from "../src/lib/teamAccess";
 
 const api = anyApi;
 beforeAll(() => { process.env.ALLOWED_EMAILS = "heston@wranglerproductions.com"; process.env.RESEND_API_KEY = "re_test"; process.env.EMAIL_ONLY_TO = ""; });
@@ -113,6 +115,34 @@ describe("ST the setup tracker's record", () => {
     await w.t.run(async (ctx) => { await ctx.db.patch(n.biz, { setup: { step: 1, business: 1 }, replyTo: "a@b.example" }); });
     await laptop.mutation(api.setupTrack.skip, { key: "rates" });
     expect((await other.query(api.setupTrack.progress, {}))!.walk).toBe("/setup?step=5");
+    await other.mutation(api.setupTrack.walked, {});
+    for (const d of [laptop, other]) expect((await d.query(api.setupTrack.progress, {}))!.walk).toBeNull(); // each device keeps its own
+    for (let i = 0; i < 12; i++) await (await n.session()).mutation(api.setupTrack.walked, {});
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("setupTracks").collect()).map((r) => r.walked!.length))).toEqual([10]);
+  });
+
+  test("ST4 a page the app opened is the app's own sign-in", async () => {
+    const w = await world(), n = await someone(w, "nora@juniperash.example", "owner"), app = await n.session(), page = await n.session();
+    await w.t.run(async (ctx) => {
+      const [a, p] = (await ctx.db.query("authSessions").collect()).filter((s) => s.userId === n.u);
+      await ctx.db.insert("appHandoffs", { userId: n.u, parentSessionId: a._id, childSessionId: p._id, codeHash: "h", createdAt: 1, expiresAt: 2, usedAt: 1 } as never);
+    });
+    await app.mutation(api.setupTrack.walked, {});
+    expect((await page.query(api.setupTrack.progress, {}))!.walk).toBeNull();
+  });
+
+  test("ST3 finished as a client, then a vendor there too, and again as a new vendor record: the W-9 still shows", async () => {
+    const w = await world(), v = await someone(w, "riley@cuts.example", "vendor", w.A), riley = await v.session();
+    const add = () => w.t.run((ctx) => ctx.db.insert("vendors", { businessId: w.A, name: "Riley", email: "riley@cuts.example", roles: [], rates: [], createdAt: 1, updatedAt: 1, inviteExpiresAt: Date.now() + 1e9 } as never)) as Promise<Id<"vendors">>;
+    await w.t.run((ctx) => ctx.db.insert("setupTracks", { businessId: w.A, userId: v.u, as: "client", skipped: ["tour"], finishedAt: 5 }));
+    const first = await add();
+    let p: Got = await riley.query(api.setupTrack.progress, { businessId: w.A });
+    expect(left(p)).toEqual(["profile", "w9", "pay", "tour"]);
+    await w.t.run((ctx) => ctx.db.insert("setupTracks", { businessId: w.A, userId: v.u, as: first, skipped: [], finishedAt: 5 }));
+    expect(await riley.query(api.setupTrack.progress, { businessId: w.A })).toBeNull();
+    await w.t.run((ctx) => ctx.db.delete(first)); await add();
+    p = await riley.query(api.setupTrack.progress, { businessId: w.A });
+    expect(left(p)).toContain("w9");
   });
 
   test("ST5 a new client and one from before; a vendor; a team member", async () => {
@@ -141,6 +171,7 @@ describe("ST the setup tracker's record", () => {
     p = await tess.query(api.setupTrack.progress, {});
     expect(p!.steps.map((s) => s.key)).toEqual(["email", "mac", "macAlerts", "macLogin"]);
     expect(p!.walk).toBe("/setup?step=7");
+    for (const s of p!.steps.filter((x) => x.key !== "email")) expect(canOpen(s.to, {} as never, true, "producer")).toBe(true); // a page they may open
   });
 
   test("ST5 the Mac's steps carry over, for a vendor without alerts; the iPhone's shows once it's open to them", async () => {
@@ -173,5 +204,6 @@ describe("ST the setup tracker's record", () => {
     expect(await w.t.run(async (ctx) => (await ctx.db.query("setupTracks").collect()).length)).toBe(1);
     await w.t.run(async (ctx) => { const linkId = await ctx.db.insert("demoLinks", { token: "t", tag: "t", name: "Sam", createdAt: 1, endsAt: 2, visits: 0, sides: [] } as never); await ctx.db.patch(n.biz, { demo: { linkId } }); });
     expect(await nora.query(api.setupTrack.progress, {})).toBeNull();
+    expect(OMIT_TABLES.has("setupTracks")).toBe(true); // nobody's steps or sign-ins are in the business's export
   });
 });

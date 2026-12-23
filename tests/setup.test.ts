@@ -88,6 +88,14 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     const r = await nora.query(api.crm.rates, {});
     expect(r.rates.kinds).toEqual([{ id: "shooting", name: "Shooting", unit: "hour", clientCents: 20000 }]);
     expect(r.rates.defaults).toEqual({ hourlyCents: 15000, dailyCents: 120000 });
+    // A rate charged by the day stays that way: shown here, changed in Settings › Pricing (review, Dec 23).
+    const nb = await w.t.run(async (ctx) => (await ctx.db.query("businesses").collect()).find((x) => x.name === "Juniper & Ash Studio")!);
+    const byDay = JSON.parse(JSON.stringify(nb.estimateRates)); byDay.kinds.push({ id: "editing", name: "Editing", unit: "day", clientCents: 150_000 });
+    await w.t.run((ctx) => ctx.db.patch(nb._id, { estimateRates: byDay }));
+    expect(await nora.query(api.setup.state, {})).toMatchObject({ rates: { editing: null }, perDay: { shooting: null, editing: 1500 } });
+    await expect(nora.mutation(api.setup.saveRates, { editing: 200 })).rejects.toThrow(/per day/);
+    await nora.mutation(api.setup.saveRates, { shooting: 210 });
+    await w.t.run((ctx) => ctx.db.patch(nb._id, { estimateRates: nb.estimateRates }));
     // Wrangler's rates are untouched.
     expect((await w.heston.query(api.crm.rates, {})).rates.kinds.find((k: { id: string }) => k.id === "travel")).toBeTruthy();
     await nora.mutation(api.setup.step, { done: "connections", at: 4 });
