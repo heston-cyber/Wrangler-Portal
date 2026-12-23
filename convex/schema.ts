@@ -2171,6 +2171,30 @@ export default defineSchema({
     itemId: v.string(),
     createdAt: v.number(),
   }).index("by_item", ["kind", "itemId"]).index("by_picture", ["pictureId", "kind", "itemId"]).index("by_folder", ["folderId", "kind", "itemId"]).index("by_business", ["businessId"]),
+  // C-166 (Dec 23): the recipes and .cube LUTs the phone's Viewfinder and the site's editor share (looks.ts). `recipe` is
+  // the phone's own JSON (its mobile/src/tools/recipe.ts, copied in src/lib/look), kept as it was sent; `key` is the id the
+  // phone or the editor gave it, which is also how a recipe names its LUTs. The team's own, as pictures are.
+  recipes: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    key: v.string(), name: v.string(), recipe: v.string(),
+    starBy: v.array(v.id("users")),              // who marked it a favorite
+    byId: v.optional(v.id("users")), by: v.string(), // missing: they deleted their account
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()), // who changed it last, when that isn't who made it
+    at: v.number(),                              // when it was last changed: the later change wins
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
+  // What was deleted, kept a year: a phone that was offline can't bring it back by sending its old copy.
+  looksGone: defineTable({ businessId: v.optional(v.id("businesses")), key: v.string(), at: v.number() }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
+  luts: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    key: v.string(), name: v.string(),
+    made: v.optional(v.string()),                // the log it was made for (src/lib/look/looks.ts TARGETS)
+    points: v.number(),                          // a side, as the file says
+    storageId: v.id("_storage"), size: v.number(),
+    byId: v.optional(v.id("users")), by: v.string(),
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()),
+    at: v.number(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
   // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
   // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the

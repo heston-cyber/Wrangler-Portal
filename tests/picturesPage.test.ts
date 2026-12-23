@@ -12,7 +12,7 @@ const only = (...on: string[]) => Object.fromEntries(PERMS.map((p) => [p, on.inc
 describe("Pictures page", () => {
   it("is in the menu under Shoots, and lights Shoots up", () => {
     const shoots = ownerItems().main.find((i) => i.label === "Shoots")!;
-    expect(shoots.layer!.map((x) => [x.label, x.to])).toEqual([["All shoots", "/production/shoots"], ["Pictures", "/production/pictures"]]);
+    expect(shoots.layer!.map((x) => [x.label, x.to])).toEqual([["All shoots", "/production/shoots"], ["Pictures", "/production/pictures"], ["LUTs and recipes", "/production/looks"]]);
     for (const p of ["/production/pictures", "/production/pictures/abc", "/production/shoots/abc"]) expect(shoots.layerHas!(p)).toBe(true);
     expect(shoots.layer!.filter((x) => x.match("/production/pictures/abc")).map((x) => x.label)).toEqual(["Pictures"]);
     expect(subIcon("/production/pictures")).toBe("image");
