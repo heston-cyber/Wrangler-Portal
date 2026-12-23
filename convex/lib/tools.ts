@@ -11,16 +11,17 @@
 // and Sales and money is Sales and Finances. Menus saved before keep their order and what was hidden.
 // Dec 8 (D248, Heston Dec 6): Tasks is Manager and holds To-do lists, Tasks and Projects, so Projects leaves the menu's
 // own list (thirteen tools). A saved menu's "projects" folds into Manager; Projects having been off a menu hides nothing now.
-export const TOOLS = ["dashboard", "messages", "work", "calendar", "creative", "prepro", "shoots", "review", "delivery", "clients", "sales", "finances", "marketing"] as const;
+// Dec 23 (Heston): Production tools is a tool of its own, below Shoots (fourteen again). Menus saved before get it there.
+export const TOOLS = ["dashboard", "messages", "work", "calendar", "creative", "prepro", "shoots", "prodtools", "review", "delivery", "clients", "sales", "finances", "marketing"] as const;
 export type ToolKey = (typeof TOOLS)[number];
 export const TOOL_LABEL: Record<ToolKey, string> = {
   dashboard: "Dashboard", messages: "Messages", work: "Manager", calendar: "Calendar",
-  creative: "Creative planning", prepro: "Pre pro", shoots: "Shoots", review: "Review", delivery: "Delivery",
+  creative: "Creative planning", prepro: "Pre pro", shoots: "Shoots", prodtools: "Production tools", review: "Review", delivery: "Delivery",
   clients: "Clients", sales: "Sales", finances: "Finances", marketing: "Marketing",
 };
 export const TOOL_GROUPS = [
   { label: "Every day", tools: ["dashboard", "messages", "work", "calendar"] },
-  { label: "Making the work", tools: ["creative", "prepro", "shoots", "review", "delivery"] },
+  { label: "Making the work", tools: ["creative", "prepro", "shoots", "prodtools", "review", "delivery"] },
   { label: "Running the business", tools: ["clients", "sales", "finances", "marketing"] },
 ] as const satisfies ReadonlyArray<{ label: string; tools: readonly ToolKey[] }>;
 export const groupOf = (k: ToolKey) => TOOL_GROUPS.findIndex((g) => (g.tools as readonly string[]).includes(k));
@@ -28,7 +29,7 @@ export const REQUIRED_TOOLS: ToolKey[] = ["dashboard"]; // always on the menu
 // Tools from earlier menus, and where they are now (the first of them in a saved menu keeps the place).
 const FOLDED: Record<string, ToolKey> = { projects: "work", post: "review", vendors: "prepro", proposals: "sales", people: "clients", docs: "sales", payments: "finances", sent: "messages", production: "prepro", money: "sales" };
 // What an old tool being off the menu turns off now.
-const HIDES: Record<string, ToolKey[]> = { production: ["creative", "prepro", "shoots", "review", "delivery"], money: ["sales", "finances"] }; // only the two tools of the Nov 17 menu; older hiding is dropped
+const HIDES: Record<string, ToolKey[]> = { production: ["creative", "prepro", "shoots", "prodtools", "review", "delivery"], money: ["sales", "finances"] }; // only the two tools of the Nov 17 menu; older hiding is dropped
 // "creative" and "review" were tools in menus before Nov 17 (then folded into Production) and are tools again now. A saved menu
 // that has none of the Phase 9 tools is an old one: its creative and review entries are the old ones, so they start at their default place.
 const PHASE9 = new Set(["prepro", "shoots", "delivery", "sales", "finances", "marketing"]);

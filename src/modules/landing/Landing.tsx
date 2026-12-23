@@ -19,7 +19,7 @@ import { RecentStrip } from "../../ui/RecentStrip";
 import type { SectionKey } from "../../lib/recent";
 type Card = { to: string; title: string; line: string; icon: IconName; soon?: boolean };
 
-function Landing({ title, sub, cards, action, children, flat, section }: { title: string; sub: string; cards: Card[]; action?: React.ReactNode; children?: React.ReactNode; flat?: boolean; section: SectionKey }) {
+export function Landing({ title, sub, cards, action, children, flat, section }: { title: string; sub: string; cards: Card[]; action?: React.ReactNode; children?: React.ReactNode; flat?: boolean; section: SectionKey }) {
   const { perms, team, role } = usePerms();
   const shown = cards.filter((c) => canOpen(c.to, perms, team, role));
   return (
@@ -44,10 +44,10 @@ function Landing({ title, sub, cards, action, children, flat, section }: { title
   );
 }
 const mdy = (t: number) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
-function Head({ label, count, to, action }: { label: string; count?: number; to?: string; action?: string }) {
+export function Head({ label, count, to, action }: { label: string; count?: number; to?: string; action?: string }) {
   return <div className="nl-sechead"><b>{label}</b>{count ? <span className="nl-count">{count}</span> : null}{to && <a className="nl-link nl-right" {...linkProps(to)}>{action}</a>}</div>;
 }
-function SideList({ label, to, action, rows }: { label: string; to?: string; action?: string; rows: [string, React.ReactNode][] }) {
+export function SideList({ label, to, action, rows }: { label: string; to?: string; action?: string; rows: [string, React.ReactNode][] }) {
   return <div className="nl-side"><Head label={label} to={to} action={action} />{rows.map(([k, v]) => <div key={k} className="nl-siderow"><span className="secondary">{k}</span><span>{v}</span></div>)}</div>;
 }
 
