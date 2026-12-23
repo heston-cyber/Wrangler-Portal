@@ -51,7 +51,9 @@ jobs:
           key=$(openssl rand -hex 32); echo "::add-mask::$key"
           trap 'npx --yes wrangler@4 secret delete KEY <<< y' EXIT
           printf %s "$key" | npx --yes wrangler@4 secret put KEY
-          sleep 15
+          # A new key takes a few seconds to reach Cloudflare. A place that can't exist answers 400 once it has, and makes nothing.
+          for i in $(seq 24); do [ "$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $key" 'https://areas.wranglerportal.com/area?lat=999&lng=0')" = 400 ] && break; sleep 5; done
+          sleep 10
           ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -dc area.gz | python3 -c 'import json,sys; t=json.load(sys.stdin)["trees"]; print("  trees", len(t), "mean top", round(sum(x[3] for x in t)/max(1,len(t)),3))'; }
           ask "first ever, makes the index too" "lat=35.4676&lng=-97.5164"
           ask "same place again" "lat=35.4676&lng=-97.5164"
