@@ -5,6 +5,7 @@ name: Sun Planner map maker
 # for this run alone, which is deleted at the end unless the real one is already there.
 # Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit (added Dec 23).
 # First deploy: Dec 23, from the branch claude/project-thread-xg5nw5, run 51368905531.
+# Tree shadow fix: Dec 23, from the same branch on Heston's go, run 51380736373.
 on:
   push:
     branches: [main]
@@ -51,7 +52,15 @@ jobs:
           key=$(openssl rand -hex 32); echo "::add-mask::$key"
           trap 'npx --yes wrangler@4 secret delete KEY <<< y' EXIT
           printf %s "$key" | npx --yes wrangler@4 secret put KEY
-          sleep 15
+          # A new key reaches Cloudflare's servers one by one. A place that can't exist answers 400 where it has arrived, and makes
+          # nothing, so wait for twelve of those in a row.
+          good=0
+          for i in $(seq 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $key" 'https://areas.wranglerportal.com/area?lat=999&lng=0')" = 400 ] && good=$((good + 1)) || good=0
+            [ $good = 12 ] && break
+            sleep 4
+          done
+          echo "key ready after $i tries"
           ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -t area.gz; }
           ask "first ever, makes the index too" "lat=35.4676&lng=-97.5164"
           ask "same place again" "lat=35.4676&lng=-97.5164"
