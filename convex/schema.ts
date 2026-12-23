@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server";
 import { v } from "convex/values";
+import { camera, layers, point } from "./lib/sunShape";
 
 // Frames are always stored as integers counted from the first frame of the version (frame 0).
 // Timecode is derived from frames + the version's start timecode, never from seconds.
@@ -2195,6 +2196,17 @@ export default defineSchema({
     lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()),
     at: v.number(), createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
+  // C-168 (Dec 23): Sun Planner's saved views (sunPlanner.ts; the crew's side, vendorSun.ts). What was on the map: the spot, the
+  // area it's on (`middle`), the day and the time there, the camera and the layers. Crew booked on `shootId` can open it.
+  sunViews: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    name: v.string(), shootId: v.optional(v.id("shoots")),
+    lat: v.number(), lng: v.number(), up: v.number(), about: v.optional(v.string()), // the spot, its height over the area's ground, and what it's called
+    middle: point, zone: v.string(), date: v.string(), minute: v.number(), camera, layers,
+    byId: v.optional(v.id("users")), by: v.string(), // missing: they deleted their account
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()), // who changed it last, when that isn't who saved it
+    at: v.number(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_shoot", ["shootId"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
   // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
   // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the

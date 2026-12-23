@@ -34,6 +34,7 @@ export const BUSINESS_TABLES = [
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
   "pictureFolders", "pictures", "pictureLinks", // C-153 (Dec 23)
   "recipes", "luts", "looksGone", // C-166 (Dec 23)
+  "sunViews", // C-168 (Dec 23)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

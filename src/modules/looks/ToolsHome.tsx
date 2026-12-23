@@ -25,10 +25,11 @@ export default function ToolsHome() {
   const recipes = [...(looks?.recipes ?? [])].sort((a, b) => Number(b.star) - Number(a.star)).slice(0, SOME);
 
   return <>
-    <Landing section="prodtools" title="Production tools" sub="Pictures from the phone's tools, and the looks its Viewfinder uses."
+    <Landing section="prodtools" title="Production tools" sub="Pictures from the phone's tools, the looks its Viewfinder uses, and a shoot's sun and shadows."
       action={<><UploadButton up={up} label="Upload pictures" /><ButtonLink variant="primary" icon="plus" to="/production/looks/new" iconEnd={false}>New recipe</ButtonLink></>} cards={[
         { to: "/production/pictures", title: "Pictures", line: "", icon: "image" },
         { to: "/production/looks", title: "LUTs and recipes", line: "", icon: "palette" },
+        { to: "/production/sun", title: "Sun Planner", line: "", icon: "cloud-sun" },
       ]}>
       <div className="nl-two">
         <div className="nl-stackcol">
