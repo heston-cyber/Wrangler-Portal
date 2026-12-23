@@ -39,6 +39,8 @@ function Codes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
 
 // ---------- Settings › Security ----------
 
+/** Said before it goes on, whichever way they come to it. */
+const TURN_ON = "After your password, WP asks for your phone or this device too. It asks once on each device, then again before big changes. Do you use the WP app on an iPhone? Wait for its next update: today's can't ask you, so it wouldn't open.";
 type Open = null | "on" | "app" | { codes: string[] };
 /** The rows, for anyone signed in. */
 function Rows({ show }: { show: (m: string) => void }) {
@@ -55,10 +57,10 @@ function Rows({ show }: { show: (m: string) => void }) {
   const passkey = () => run(async () => { await stepUp(addKey); show(`This ${deviceName()} can confirm it's you now.`); });
   return (
     <>
-      <p className="wp-small secondary team-pad">{st.on ? "After your password, WP asks for one of these: once on each device, then again before big changes." : ways ? "Almost there: save your recovery codes to turn it on." : `${st.required && !need ? `You'll need it from ${day(st.required.from)}. ` : ""}After your password, WP asks for your phone too, so a stolen password isn't enough.`}</p>
+      <p className="wp-small secondary team-pad">{st.on ? "After your password, WP asks for one of these: once on each device, then again before big changes." : ways ? "You have a way to confirm it's you. Turn this on to be asked when you sign in too." : `${st.required && !need ? `You'll need it from ${day(st.required.from)}. ` : ""}After your password, WP asks for your phone too, so a stolen password isn't enough.`}</p>
       <ListRow lead={{ icon: "lock" }} title="Two-step sign-in" chip={<StatusChip tone={st.on ? "success" : "neutral"}>{st.on ? "On" : "Off"}</StatusChip>}
         action={st.on ? (need ? undefined : <Button size="sm" disabled={busy} onClick={() => void sure("Turn off two-step sign-in?", "Your password alone will open your account again. Your recovery codes stop working.", "Turn off", () => turnOff({}), "Two-step sign-in is off.")}>Turn off</Button>)
-          : ways ? <Button size="sm" variant="primary" loading={busy} onClick={() => void makeCodes()}>Save my codes</Button> : <Button size="sm" variant="primary" onClick={() => setOpen("on")}>Turn on</Button>} />
+          : ways ? <Button size="sm" variant="primary" loading={busy} onClick={() => void sure("Turn on two-step sign-in?", TURN_ON, "Turn on", makeCodes, "")}>Turn on</Button> : <Button size="sm" variant="primary" onClick={() => setOpen("on")}>Turn on</Button>} />
       {st.resetDue && <ListRow lead={{ icon: "alert" }} title={`Resets ${dayTime(st.resetDue)}`} meta="Someone asked WP support for this." action={<Button size="sm" variant="primary" onClick={() => void run(() => stopMine({}), "Stopped. Now change your password.")}>This wasn't me</Button>} />}
       {ways > 0 && <>
         <ListRow lead={{ icon: "phone" }} title="Authenticator app" meta={st.app ? `Added ${day(st.app.at)}` : "Shows a new code every 30 seconds."}
@@ -83,7 +85,7 @@ function TurnOn({ email, proved, onClose }: { email: string; proved: boolean; on
   return (
     <Modal onClose={codes ? () => undefined : onClose} label="Turn on two-step sign-in" width={520}>
       <div className="crm-dialog team-dialog">
-        <DialogHeader eyebrow="Security" title={codes ? "Your recovery codes" : "Turn on two-step sign-in"} body={codes ? undefined : "After your password, WP asks for your phone or this device too. It asks once on each device, then again before big changes. Do you use the WP app on an iPhone? Wait for its next update: today's can't ask you, so it wouldn't open."} onClose={codes ? undefined : onClose} />
+        <DialogHeader eyebrow="Security" title={codes ? "Your recovery codes" : "Turn on two-step sign-in"} body={codes ? undefined : TURN_ON} onClose={codes ? undefined : onClose} />
         {codes ? <Codes codes={codes} onDone={onClose} /> : <FirstWay email={email} proved={proved} onCancel={onClose} onDone={async () => setCodes((await newCodes({})).codes)} />}
       </div>
     </Modal>
