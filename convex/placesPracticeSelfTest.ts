@@ -58,3 +58,27 @@ export const inboxSelfTest = internalMutation({
     return { ok: true };
   },
 });
+
+/** The setup tracker's client and vendor checks (Dec 23): that same person as a client and a vendor invited after setup
+ *  existed, with nothing done yet. North Fork Media gets them as its client's contact; Red Barn Studio's vendor record gets
+ *  an invite date. Run again to start both over. No email. */
+export const setupTrackSelfTest = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (!process.env.EMAIL_ONLY_TO) throw new Error("Only on the practice deployment.");
+    const biz = (slug: string) => ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", slug)).first();
+    const north = await biz("practice-north"), barn = await biz("practice-redbarn");
+    const invite = north && await ctx.db.query("invites").withIndex("by_business", (q) => q.eq("businessId", north._id)).first();
+    const client = north && await ctx.db.query("clients").withIndex("by_business", (q) => q.eq("businessId", north._id)).first();
+    const vendor = barn && await ctx.db.query("vendors").withIndex("by_business", (q) => q.eq("businessId", barn._id)).first();
+    if (!north || !barn || !invite || !client || !vendor) throw new Error("The practice businesses aren't there.");
+    const people = await ctx.db.query("clientPeople").withIndex("by_business", (q) => q.eq("businessId", north._id)).collect();
+    for (const p of people) await ctx.db.delete(p._id);
+    await ctx.db.insert("clientPeople", { businessId: north._id, clientId: client._id, email: invite.email, role: "contact", createdAt: Date.now() });
+    await ctx.db.patch(invite._id, { expiresAt: Date.now() + 86_400_000 });
+    await ctx.db.patch(vendor._id, { inviteExpiresAt: Date.now() + 86_400_000, onboard: undefined, w9: undefined, payMethod: undefined });
+    let gone = 0;
+    for (const b of [north, barn]) for (const r of await ctx.db.query("setupTracks").withIndex("by_business", (q) => q.eq("businessId", b._id)).collect()) { await ctx.db.delete(r._id); gone++; }
+    return { ok: true, gone };
+  },
+});
