@@ -30,18 +30,18 @@ export function lineText(r: Line): { title: string; meta: string; icon: IconName
     case "in":
       // The password was right and the second step hasn't come: the one line that says someone may know the password.
       if (r.step === "waiting") return { title: "Right password, no second step", meta: join(whenText(r.at), "They didn't get in. If that wasn't you, change your password"), icon: "lock", chip: { tone: "warning", text: "Not signed in" } };
-      return { title: "Signed in", meta: join(device, whenText(r.at), r.step && STEP[r.step]), icon: phone(r.device) ? "phone" : "globe", chip: r.current ? { tone: "success", text: "This device" } : r.isNew ? { tone: "warning", text: "New device" } : undefined };
+      return { title: "Signed in", meta: join(whenText(r.at), device, r.step && STEP[r.step]), icon: phone(r.device) ? "phone" : "globe", chip: r.current ? { tone: "success", text: "This device" } : r.isNew ? { tone: "warning", text: "New device" } : undefined };
     case "wrong":
       return { title: r.count === 1 ? "Wrong password" : `Wrong password, ${n(r)} times`, meta: span(r), icon: "lock" };
     case "stepWrong":
       return { title: r.count === 1 ? "Wrong second step" : `Wrong second step, ${n(r)} times`, meta: join(span(r), "After the right password"), icon: "lock" };
     case "password":
-      return { title: r.by === "reset" ? "Password reset with an emailed code" : "Password changed", meta: join(r.device, whenText(r.at), "Other devices were signed out"), icon: "lock" };
+      return { title: r.by === "reset" ? "Password reset with an emailed code" : "Password changed", meta: join(whenText(r.at), r.device, "Other devices were signed out"), icon: "lock" };
     case "email":
-      return { title: "Email changed", meta: join(r.device, whenText(r.at), "Other devices were signed out"), icon: "mail" };
+      return { title: "Email changed", meta: join(whenText(r.at), r.device, "Other devices were signed out"), icon: "mail" };
     case "out":
-      if (r.by === "others") return { title: "Signed out everywhere else", meta: join(r.count && `${r.count} ${r.count === 1 ? "device" : "devices"}`, whenText(r.at)), icon: "globe" };
-      return { title: r.by === "device" ? "Signed out from another device" : r.by === "pins" ? "Signed out after too many wrong PINs" : "Signed out", meta: join(r.device ?? SILENT, whenText(r.at)), icon: phone(r.device) ? "phone" : "globe" };
+      if (r.by === "others") return { title: "Signed out everywhere else", meta: join(whenText(r.at), r.count && `${r.count} ${r.count === 1 ? "device" : "devices"}`), icon: "globe" };
+      return { title: r.by === "device" ? "Signed out from another device" : r.by === "pins" ? "Signed out after too many wrong PINs" : "Signed out", meta: join(whenText(r.at), r.device ?? SILENT), icon: phone(r.device) ? "phone" : "globe" };
   }
 }
 
@@ -66,15 +66,16 @@ export function ActivityCard({ show }: { show: (m: string) => void }) {
       {whose === "team" && mine.team ? (team === undefined ? null : !team.rows.length
         ? <p className="wp-small secondary team-pad">{team.people ? "Your team's sign-ins to this business show here, from their next one on." : "When someone joins your team, their sign-ins to this business show here."}</p>
         : team.rows.map((r) => (
-          <ListRow key={r._id} lead={{ icon: phone(r.device) ? "phone" : "globe" }} title={r.who} meta={`${r.role} · ${r.device ?? SILENT} · ${whenText(r.at)}`} chip={r.isNew ? <StatusChip tone="warning">New device</StatusChip> : undefined} />
+          <ListRow key={r._id} lead={{ icon: phone(r.device) ? "phone" : "globe" }} title={r.who} className="sia-row" meta={`${whenText(r.at)} · ${r.device ?? SILENT} · ${r.role}`} chip={r.isNew ? <StatusChip tone="warning">New device</StatusChip> : undefined} />
         ))) : !mine.rows.length
         ? <p className="wp-small secondary team-pad">Sign-ins, wrong passwords and sign-outs show here, from your next one on.</p>
         : mine.rows.map((r) => {
           const t = lineText(r);
-          return <ListRow key={r._id} lead={{ icon: t.icon }} title={t.title} meta={t.meta} chip={t.chip ? <StatusChip tone={t.chip.tone}>{t.chip.text}</StatusChip> : undefined} />;
+          return <ListRow key={r._id} className="sia-row" lead={{ icon: t.icon }} title={t.title} meta={t.meta} chip={t.chip ? <StatusChip tone={t.chip.tone}>{t.chip.text}</StatusChip> : undefined} />;
         })}
       {last?.more ? <div className="team-pad"><Button size="sm" onClick={() => setLimit(limit + 50)}>Show earlier</Button></div> : null}
-      <p className="wp-small secondary team-pad">Kept for 90 days. WP can't tell which device a wrong password came from. Don't recognize something? Change your password: it signs every other device out.</p>
+      <p className="wp-small secondary team-pad">{whose === "team" && mine.team ? "Kept for 90 days. You see when each person signed in to this business and on what, never their other businesses or their wrong passwords."
+        : "Kept for 90 days. WP can't tell which device a wrong password came from. Don't recognize something? Change your password: it signs every other device out."}</p>
       {confirmNode}
     </Card>
   );

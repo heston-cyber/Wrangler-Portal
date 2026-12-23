@@ -284,10 +284,10 @@ test("the words on the page", () => {
   expect(whenText(at, now)).toBe("Today, 2:05 PM");
   expect(whenText(at - 86_400_000, now)).toBe("Yesterday, 2:05 PM");
   const line = (x: Partial<Row>) => { const t = lineText({ _id: "x", kind: "in", at, since: at, count: 1, many: false, device: "Mac · Chrome", isNew: false, step: null, by: null, current: false, naming: false, ...x } as never); return [t.title, t.meta, t.chip?.text]; };
-  expect(line({})).toEqual(["Signed in", "Mac · Chrome · Today, 2:05 PM", undefined]);
-  expect(line({ isNew: true, step: "app" })).toEqual(["Signed in", "Mac · Chrome · Today, 2:05 PM · Passed with the authenticator app", "New device"]);
+  expect(line({})).toEqual(["Signed in", "Today, 2:05 PM · Mac · Chrome", undefined]);
+  expect(line({ isNew: true, step: "app" })).toEqual(["Signed in", "Today, 2:05 PM · Mac · Chrome · Passed with the authenticator app", "New device"]);
   expect(line({ step: "waiting", device: null })[0]).toBe("Right password, no second step");
   expect(line({ kind: "wrong", device: null, count: 12, since: at - 600_000 })).toEqual(["Wrong password, 12 times", "Today, 1:55 PM to 2:05 PM", undefined]);
-  expect(line({ kind: "out", by: "others", device: null, count: 3 })).toEqual(["Signed out everywhere else", "3 devices · Today, 2:05 PM", undefined]);
-  expect(line({ device: null })[1]).toMatch(/^A device that didn't say which it is/);
+  expect(line({ kind: "out", by: "others", device: null, count: 3 })).toEqual(["Signed out everywhere else", "Today, 2:05 PM · 3 devices", undefined]);
+  expect(line({ device: null })[1]).toMatch(/A device that didn't say which it is$/);
 });
