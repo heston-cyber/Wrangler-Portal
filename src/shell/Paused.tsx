@@ -9,11 +9,12 @@ import { chunkSafe } from "../lib/chunkReload";
 import { errText } from "../lib/errText";
 import { Modal, useToast } from "../ui/kit";
 import { Button, DialogHeader } from "../ui/wp";
+import { chunkSafe } from "../lib/chunkReload";
 import { ResetNotice } from "../modules/security/TwoStep";
 import { InviteCards, PlaceSwitch } from "./Places";
 import { SystemPage } from "./SignIn";
 
-const SecuritySection = lazy(() => import("../modules/security/Security").then((m) => ({ default: m.SecuritySection })));
+const SecuritySection = lazy(() => chunkSafe(import("../modules/security/Security")).then((m) => ({ default: m.SecuritySection })));
 
 type Papers = NonNullable<FunctionReturnType<typeof api.pausedPapers.mine>>;
 export type PausedAs = { name: string; kind: "owner" | "team" | "client" | "vendor"; papers: boolean };
