@@ -13,6 +13,10 @@ import { canOpen, usePerms } from "../../lib/teamAccess";
 import { errText } from "../docs/pages/common";
 import "./calendar.css";
 import type { Data, Layers, Span } from "./Calendar";
+import { Mark } from "../marketing/planner/parts";
+import { platformWord } from "../marketing/calendar/model";
+import { PLATFORMS, type Platform } from "../../../convex/lib/posts";
+import type { Part } from "./calendarParts";
 import {
   TZ, ZONES, addDays, addMonths, barPieces, clock, clockRange, colorVar, dayLine, dayNum, dayShort, daysBetween, firstOfMonth, fitRows, holdAttrs, isBar, isPast, layerDay,
   monthGrid, monthName, monthOf, monthTitle, nowLocal, onDay, packDays, secondZone, snap15, toHHMM, toMin, zoneClock, zoneName, type Item, type Placed,
@@ -115,7 +119,7 @@ export function DeskMonth({ anchor, today, items, selected, onOpen, onAdd, onDro
           return (
             <div key={week[0]} className="cdm-week">
               {week.map((day) => (
-                <div key={day} className={cls("cdm-day", monthOf(day) !== monthOf(anchor) && "out", to && onDay(to, day) && "target")} onClick={(e) => { if (e.target === e.currentTarget && !click.wasDrag()) onAdd(day); }}>
+                <div key={day} data-cal-day={day} className={cls("cdm-day", monthOf(day) !== monthOf(anchor) && "out", to && onDay(to, day) && "target")} onClick={(e) => { if (e.target === e.currentTarget && !click.wasDrag()) onAdd(day); }}>
                   <button type="button" className={cls("num", day === today && "today")} aria-label={`${dayShort(day)}: see the day`} onClick={() => openDay(day)}>{dayNum(day) === 1 && <b>{monthName(day)}</b>}<span>{dayNum(day)}</span></button>
                 </div>
               ))}
@@ -241,13 +245,13 @@ export function DeskWeek({ start, n, today, items, selected, folded, setFolded, 
       <div className="cdw-strip">
         <div className="cdw-gut">{canFold && <button type="button" className="cdw-fold" aria-expanded={!folded} aria-label={folded ? "Show every all-day event" : "Fold the all-day events"} title={folded ? "Show all" : "Fold"} onClick={() => setFolded(!folded)}><Icon name={folded ? "chevron-down" : "chevron-up"} size={16} /></button>}</div>
         <div className="cdw-bars" ref={strip} style={{ height: Math.max(1, folded && canFold ? FOLD : rows) * 24 + 6 }}>
-          {days.map((day, i) => <div key={day} className="cdw-bday" style={{ left: pct(i / n), width: pct(1 / n) }} onClick={(e) => { if (e.target === e.currentTarget && !click.wasDrag()) onAdd(day); }} />)}
+          {days.map((day, i) => <div key={day} data-cal-day={day} data-cal-loose="" className="cdw-bday" style={{ left: pct(i / n), width: pct(1 / n) }} onClick={(e) => { if (e.target === e.currentTarget && !click.wasDrag()) onAdd(day); }} />)}
           {shown.map((p) => <RowItem key={p.item.key} p={p} days={days} now={now} selected={selected === p.item.key} ghost={ghostOf(p.item)} onOpen={open} onDown={down(p.item, "bar")} />)}
           {more.map((k, c) => k > 0 && <button key={`m${c}`} type="button" className="cdm-more" style={{ left: pct(c / n), width: pct(1 / n), "--row": FOLD - 1 } as React.CSSProperties} aria-label={`${k} more on ${dayShort(days[c])}`} onClick={() => setFolded(false)}>{k} more</button>)}
           {carry && <span className="cd-carry" style={{ ...tone(carry.item), left: pct(carry.from / n), width: pct((carry.to - carry.from + 1) / n) }}><b>{carry.item.title}</b> {dayShort(dr!.span.date)}</span>}
         </div>
       </div>
-      <div className="cdw-scroll" ref={scroller}>
+      <div className="cdw-scroll" data-cal-scroll="" ref={scroller}>
         <div className="cdw-body" style={{ height: 24 * H }}>
           <div className="cdw-hours" aria-hidden>
             {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => <span key={h} className={showNow && Math.abs(now.min - h * 60) < 16 ? "hid" : ""} style={{ top: h * H }}>{zone && <i>{zoneClock(zone, start, h * 60)}</i>}<b>{clock(hourMark(h), true)}</b></span>)}
@@ -255,7 +259,7 @@ export function DeskWeek({ start, n, today, items, selected, folded, setFolded, 
           </div>
           <div className="cdw-cols" ref={cols}>
             {days.map((day) => (
-              <div key={day} className={cls("cdw-col", dr?.moved && dr.mode !== "bar" && dr.span.date === day && "target")} onPointerDown={mkDown(day)} onPointerMove={mkMove} onPointerUp={mkUp} onPointerCancel={() => setMk(null)} onClick={mkClick(day)}>
+              <div key={day} data-cal-day={day} data-cal-hour={H} className={cls("cdw-col", dr?.moved && dr.mode !== "bar" && dr.span.date === day && "target")} onPointerDown={mkDown(day)} onPointerMove={mkMove} onPointerUp={mkUp} onPointerCancel={() => setMk(null)} onClick={mkClick(day)}>
                 {layerDay(items, day).map(({ item: x, top, bottom, left, width, text, clear, z }) => {
                   const h = ((bottom - top) / 60) * H - 2, free = selected === x.key ? h : (clear / 60) * H - 2, /* opened, it lies on top of the rest */ short = h < 34, tight = !short && free < 34, draft = x.key === "draft";
                   const time = x.kind === "shoot" && !x.hasEnd ? `Call ${clock(x.start!, true)}` : clockRange(x.start!, x.end);
@@ -265,7 +269,7 @@ export function DeskWeek({ start, n, today, items, selected, folded, setFolded, 
                       style={{ ...tone(x), top: (top / 60) * H + 1, height: h, left: pct(left), width: `calc(${pct(width)} - 6px)`, zIndex: selected === x.key ? 40 : z, "--tx": pct(text), "--lines": Math.max(1, Math.floor((Math.min(h, free) - 22) / 16)) } as React.CSSProperties}
                       onPointerDown={down(x, "move")} onClick={() => { if (!draft) open(x); }}>
                       <span className="tx"><b>{x.title}</b><small>{short || tight ? clock(x.start!, true) : time}</small>{x.where && !tight && Math.min(h, free) > 76 && <small className="at">{x.where}</small>}</span>
-                      {x.canDrag && x.endDate === x.date && !draft && <i className="cd-grip" onPointerDown={down(x, "resize")} aria-hidden />}
+                      {x.canDrag && x.kind !== "post" && x.endDate === x.date && !draft && <i className="cd-grip" onPointerDown={down(x, "resize")} aria-hidden />}
                     </button>
                   );
                 })}
@@ -325,8 +329,12 @@ function ZoneMenu({ zone, day, prefs }: { zone: string | null; day: string; pref
 
 // ---------- the panel on the left (C-121) ----------
 
-export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, onPick, onFold, foot }: {
+export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, onCal, mayShow, only, platforms, onPick, onFold, foot }: {
   d: Data | undefined; anchor: string; shown: { from: string; to: string } | null; today: string; layers: Layers; setLayers: (l: Layers) => void; social?: boolean; onPick: (day: string) => void; onFold: () => void; foot?: React.ReactNode;
+  /** In a part of WP (C-174): shows or hides a calendar there, leaving the main calendar's own choice alone. */ onCal?: (id: string, on: boolean) => void;
+  /** With onCal: whether this added account's calendar can be shown there (one a teammate hid can't). */ mayShow?: (id: string) => boolean;
+  /** They can't open the main calendar: only this part's own things. */ only?: Part;
+  /** Marketing: a switch for each place posts go. */ platforms?: { on: Record<Platform, boolean>; set: (p: Record<Platform, boolean>) => void };
 }) {
   const setShown = useMutation(api.calendarSync.setShown);
   const setExtra = useMutation(api.calendarAccounts.setCalendar);
@@ -343,16 +351,20 @@ export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, o
     <aside className="cdk-panel" aria-label="Calendars">
       <PanelMonth anchor={anchor} shown={shown} today={today} onPick={onPick} onFold={onFold} />
       {canOpen("/settings/calls", perms, team, role) && <a className="cdp-link" {...linkProps("/settings/calls")}><Icon name="link" size={16} /><span>Scheduling</span></a>}
-      <div className="cdp-group"><h3>WP</h3>
-        {layer("shoots", "Shoots", "var(--cal-shoot)")}{layer("dates", "Edit dates", "var(--cal-date)")}{layer("projects", "Projects", "var(--tag-orange-fg)")}{layer("tasks", "Tasks", "var(--border-heavy)")}{social && layer("social", "Social posts", "var(--tag-blue-fg)")}
-      </div>
+      {platforms && <div className="cdp-group"><h3>Social posts</h3>
+        {PLATFORMS.map((p) => <CalRow key={p} name={platformWord(p)} mark={<Mark platform={p} size={16} />} color="var(--tag-blue-fg)" on={platforms.on[p] && !!layers.social} onChange={(on) => platforms.set({ ...platforms.on, ...(layers.social ? {} : Object.fromEntries(PLATFORMS.map((x) => [x, false]))), [p]: on })} />)}
+        <p className="cdp-key">{POST_KEY.map(([name, c]) => <span key={name} style={{ "--c": c } as React.CSSProperties}>{name}</span>)}</p>
+      </div>}
+      {!(only === "marketing") && <div className="cdp-group"><h3>WP</h3>
+        {!only && <>{layer("shoots", "Shoots", "var(--cal-shoot)")}{layer("dates", "Edit dates", "var(--cal-date)")}{layer("projects", "Projects", "var(--tag-orange-fg)")}</>}{layer("tasks", "Tasks", "var(--border-heavy)")}{social && !platforms && layer("social", "Social posts", "var(--tag-blue-fg)")}
+      </div>}
       {!!d?.conn.calendars.length && <div className="cdp-group"><h3 title={d.conn.email ?? undefined}>{d.conn.email ?? "Google Calendar"}</h3>
-        {d.conn.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={off} onChange={(on) => void run(() => setShown({ calendarId: c.id, on }))} />)}
+        {d.conn.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={off} onChange={(on) => (onCal ? onCal(c.id, on) : void run(() => setShown({ calendarId: c.id, on })))} />)}
       </div>}
       {d?.extra.filter((a) => a.calendars.length).map((a) => (
         <div key={a.id} className="cdp-group"><h3 title={a.email}>{a.email}{a.provider === "apple" ? " · Apple" : ""}</h3>
           {a.disconnected && <a className="cdp-note" {...linkProps("/settings/calendar")}>Disconnected. Reconnect it</a>}
-          {a.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={a.disconnected || !a.mine} onChange={(on) => void run(() => setExtra({ calendarId: c.id, on }))} />)}
+          {a.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={a.disconnected || (onCal ? !mayShow?.(c.id) : !a.mine)} onChange={(on) => (onCal ? onCal(c.id, on) : void run(() => setExtra({ calendarId: c.id, on })))} />)}
         </div>
       ))}
       {canOpen("/settings/calendar", perms, team, role) && <a className="cdp-link quiet" {...linkProps("/settings/calendar")}><Icon name="plus" size={16} /><span>Add calendar account</span></a>}
@@ -362,10 +374,12 @@ export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, o
   );
 }
 
-function CalRow({ name, color, ring, on, first, disabled, onChange }: { name: string; color: string; ring?: boolean; on: boolean; first?: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+/** What a post's color says about it (model.ts toneOf). */
+const POST_KEY: Array<[string, string]> = [["Drafting or posted", "var(--tag-gray-fg)"], ["In review", "var(--tag-orange-fg)"], ["Approved", "var(--tag-green-fg)"], ["Scheduled", "var(--tag-blue-fg)"], ["Time to post", "var(--tag-red-fg)"]];
+function CalRow({ name, color, ring, mark, on, first, disabled, onChange }: { name: string; color: string; ring?: boolean; mark?: React.ReactNode; on: boolean; first?: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={`Show ${name}`} title={on ? `Hide ${name}` : `Show ${name}`} disabled={disabled} className={cls("cdp-row", !on && "hid")} onClick={() => onChange(!on)}>
-      <i className={cls("sq", ring && "ring", first && "def")} style={{ "--c": color } as React.CSSProperties} aria-hidden /><span className="nm">{name}</span>
+      {mark ?? <i className={cls("sq", ring && "ring", first && "def")} style={{ "--c": color } as React.CSSProperties} aria-hidden />}<span className="nm">{name}</span>
       {first && on && <small>Default</small>}{!on && <Icon name="eye-off" size={16} />}{on && <Icon name="eye" size={16} className="peek" />}
     </button>
   );

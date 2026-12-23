@@ -1,3 +1,4 @@
+import { openAppCalendar } from "./inApp";
 import { useEffect, useState } from "react";
 
 // A tiny path router (GitHub Pages serves index.html for unknown paths via 404.html).
@@ -8,6 +9,7 @@ export const cameBackByBrowser = () => byBrowser;
 if (typeof window !== "undefined") window.addEventListener("popstate", () => { byBrowser = true; }); // added first, so it runs before the hooks' own
 export function navigate(to: string) {
   if (to === location.pathname + location.search) return;
+  if (/^\/marketing\/calendar(\?|$)/.test(to) && openAppCalendar("marketing")) return; // C-174: the iPhone app's own calendar
   byBrowser = false;
   history.pushState(null, "", to);
   window.dispatchEvent(new Event("wr:navigate"));

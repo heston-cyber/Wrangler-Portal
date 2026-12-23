@@ -7,7 +7,9 @@
 // form, a day's list) sits in a panel on the right, in place of the pop-ups and the Expand view. Phones are as they were.
 // Dragging (computer, pointer events): move to another time or day, drag the bottom edge to resize, 15-minute snap; click
 // an empty slot to add. The keyboard way to do the same is Edit (every event is a button). Phones use Edit.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// C-174 (Heston, Dec 23): Tasks, Marketing and Shoots open this same calendar in their own page (PartCalendar), with only
+// their own things on. What's switched on there is theirs alone (calendarParts.ts).
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { TaskPanel } from "../work/Tasks";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -23,7 +25,8 @@ import { googleInApp } from "../../lib/inApp";
 import { errText } from "../docs/pages/common";
 import { usePerms } from "../../lib/teamAccess";
 import { PLATFORM_NAMES } from "../../../convex/lib/posts";
-import { spot, toneOf } from "../marketing/calendar/model";
+import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
+import { isShown, planDrop, spot, toneOf } from "../marketing/calendar/model";
 import type { Row as PostRow } from "../marketing/planner/parts";
 import { ShootDialog } from "../projects/Shoots";
 import { CalPanel, DeskMonth, DeskWeek, DeskYear } from "./DeskCalendar";
@@ -31,7 +34,7 @@ import {
   addDays, addMonths, clock, colorVar, dayHead, dayNum, dayShort, holdAttrs, markOn, monthGrid, monthOf, monthTitle, moveNeedsAsk, nowLocal,
   onDay, sortItems, spanTitle, startOfWeek, toHHMM, toMin, weekTitle, weekday, type Item,
 } from "./calendarModel";
-export { colorVar } from "./calendarModel"; // Marketing's calendar takes it from here
+import { calsOf, partData, readShown, shownKey, type Layers, type Part, type PartShown } from "./calendarParts";
 import { DateInput, TimeInput } from "../../ui/pickers";
 
 export type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
@@ -42,7 +45,7 @@ const SPAN: Partial<Record<View, number>> = { week: 7, "3day": 3, "2day": 2, "1d
 const VIEWS: View[] = ["year", "month", "week", "3day", "2day", "1day", "agenda"];
 const isView = (v: unknown): v is View => VIEWS.includes(v as View);
 export type Span = { date: string; endDate: string; start?: string; end?: string };
-export type Layers = { shoots: boolean; dates: boolean; tasks: boolean; projects: boolean; social?: boolean }; // social: Marketing's posts (MK3), off until turned on
+export type { Layers };
 // R2: a project's bar takes its stage's colour (the same tones as the stage chips on Projects).
 const STAGE_TONE: Record<string, string> = { discovery: "gray", strategy: "orange", production: "red", polish: "blue", delivery: "green" };
 const STAGE_NAME = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -66,8 +69,8 @@ const spanText = (s: { date: string; endDate: string; start?: string | null; end
   `${dayShort(s.date)}${s.endDate !== s.date ? ` – ${dayShort(s.endDate)}` : ""}${s.start ? ` · ${clock(s.start)}${s.end ? ` – ${clock(s.end)}` : ""}` : ""}`;
 const timeText = (x: Item) => (x.kind === "post" ? (x.start ? clock(x.start) : "No time yet") : x.start ? `${clock(x.start)}${x.end && x.end !== x.start ? ` – ${clock(x.end)}` : ""}` : "All day");
 
-/** Everything on the calendar, as one list. */
-export function toItems(d: Data, layers: Layers): Item[] {
+/** Everything on the calendar, as one list. `moveTasks`: this person can give a task another day. */
+export function toItems(d: Data, layers: Layers, moveTasks = false): Item[] {
   const names = new Map([...d.conn.calendars, ...d.extra.flatMap((a) => a.calendars)].map((c) => [c.id, c] as const)); // C-058: added accounts too
   const out: Item[] = [];
   if (layers.shoots) for (const s of d.shoots) {
@@ -86,7 +89,7 @@ export function toItems(d: Data, layers: Layers): Item[] {
   // D248 step 8: tasks by their date (and their deadline, when it's another day), with the priority ring.
   if (layers.tasks) for (const t of d.tasks ?? []) {
     out.push({ key: `t:${t._id}:${t.deadline ? "dl" : "d"}`, kind: "task", title: t.deadline ? `Deadline · ${t.title}` : t.title, date: t.date, endDate: t.date, start: null, end: null, color: "task",
-      where: null, source: "Portal", guests: [], canDrag: false, prio: t.priority, ref: { taskId: t._id } });
+      where: null, source: "Portal", guests: [], canDrag: moveTasks && !t.deadline, prio: t.priority, ref: { taskId: t._id } });
   }
   for (const e of d.events) {
     const cal = names.get(e.calendarId);
@@ -96,11 +99,11 @@ export function toItems(d: Data, layers: Layers): Item[] {
   return out.sort(sortItems);
 }
 
-/** MK3: a social post on this calendar, in its status's colour. Marketing › Calendar is where it's moved. */
+/** MK3: a social post on this calendar, in its status's colour. One that's posted stays on its day. */
 function postItem(p: PostRow): Item {
   const { day, time } = spot(p);
   return { key: `m:${p._id}`, kind: "post", title: p.title || "Untitled post", date: day!, endDate: day!, start: time, end: time ? toHHMM(toMin(time) + 45) : null, color: `p-${toneOf(p)}`,
-    where: p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", ") || null, source: "Marketing", guests: [], canDrag: false, ref: { postId: p._id } };
+    where: p.places.map((x) => PLATFORM_NAMES[x.platform]).join(", ") || null, source: "Marketing", guests: [], canDrag: p.status !== "posted", ref: { postId: p._id } };
 }
 
 // ---------- the page ----------
@@ -109,38 +112,91 @@ function postItem(p: PostRow): Item {
 type Side = { kind: "event"; item: Item } | { kind: "form"; edit?: Item; init?: Init; n: number } | { kind: "day"; day: string } | null;
 const VIEW_NAMES: Array<[View, string]> = [["1day", "Day"], ["2day", "2 days"], ["3day", "3 days"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["agenda", "Agenda"]];
 
-export default function CalendarPage() {
+/** A task as the page around the calendar has it. */
+type OwnTask = { _id: Id<"tasks">; title: string; priority: NonNullable<Item["prio"]>; status: string; due: string | null; deadline: string | null };
+type InPart = {
+  part: Part;
+  /** The tasks to show, already filtered by the page (My tasks, a label…), in place of every task. */ tasks?: OwnTask[];
+  onTask?: (id: string) => void;
+  /** An empty day or time was pressed: the part's own new thing, instead of a calendar event. */ onAdd?: (day: string, time?: string) => void;
+  /** The view to open in, over the one last used there. */ first?: string | null;
+};
+/** Someone who can't open the main calendar (Projects or Marketing on its own) sees the part's own things and nothing else. */
+const nothing = (): Data => ({ today: nowLocal().date, tasks: [], projects: [], zoomOn: false, conn: { state: "none", email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: false, lastError: null, calendars: [] }, extra: [], events: [], shoots: [], dates: [] });
+
+/** The main calendar inside another page (C-174): the page's own menus stay where they are. */
+export function PartCalendar(p: InPart) { return <Calendar key={p.part} {...p} />; }
+export default function CalendarPage() { return <Calendar />; }
+
+/** What a part has switched on, kept in this browser. */
+function usePart(part: Part | undefined) {
+  const [shown, setRaw] = useState<PartShown | null>(() => { try { return part ? readShown(part, localStorage.getItem(shownKey(part))) : null; } catch { return part ? readShown(part, null) : null; } });
+  const set = (s: PartShown) => { setRaw(s); if (part) try { localStorage.setItem(shownKey(part), JSON.stringify(s)); } catch { /* not kept */ } };
+  return [shown, set] as const;
+}
+/** In a page, it fills the window from where it starts, and never gets too small to use. */
+function useFill(on: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, page = el?.closest<HTMLElement>(".wp-page");
+    if (!on || !el || !page) return;
+    const fit = () => { const top = el.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop; el.style.height = `${Math.max(520, Math.floor(page.clientHeight - top - 20))}px`; };
+    fit();
+    const o = new ResizeObserver(fit);
+    o.observe(page); for (const c of page.children) if (c !== el) o.observe(c);
+    return () => o.disconnect();
+  }, [on]);
+  return ref;
+}
+
+function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
   const narrow = useIsNarrow();
   const small = useIsNarrow(1240); // a small window: the panels lie over the calendar instead of beside it
-  const [viewAs, setViewRaw] = useState<View>(() => { const v = store.get<View>("wp.cal.view", "month"); return isView(v) ? v : "month"; });
-  const setView = (v: View) => { setViewRaw(v); store.set("wp.cal.view", v); };
+  const at_ = (k: string) => (part ? `wp.cal.${part}.${k}` : `wp.cal.${k}`); // each part keeps its own view and panel
+  const [viewAs, setViewRaw] = useState<View>(() => { const v = isView(first) ? first : store.get<View>(at_("view"), "month"); return isView(v) ? v : "month"; });
+  const setView = (v: View) => { setViewRaw(v); store.set(at_("view"), v); };
   const view = narrow && viewAs === "year" ? "month" : viewAs; // the Year view is for computers (and the iPhone app's own)
   const [anchor, setAnchor] = useState(() => nowLocal().date);
-  const [layers, setLayersRaw] = useState<Layers>(() => ({ shoots: true, dates: true, tasks: true, projects: true, ...store.get<Partial<Layers>>("wp.cal.layers", {}) }));
+  const [mine, setMine] = usePart(part);
+  const [mainLayers, setLayersRaw] = useState<Layers>(() => ({ shoots: true, dates: true, tasks: true, projects: true, ...store.get<Partial<Layers>>("wp.cal.layers", {}) }));
   const [task, setTask] = useState<string | null>(null); // D248 step 8: a task opens beside the calendar
   const [taskToast, taskSay] = useToast();
-  const setLayers = (l: Layers) => { setLayersRaw(l); store.set("wp.cal.layers", l); };
+  const layers = mine?.layers ?? mainLayers;
+  const setLayers = (l: Layers) => { if (mine) { setMine({ ...mine, layers: l }); return; } setLayersRaw(l); store.set("wp.cal.layers", l); };
   const [picked, setPicked] = useState(() => nowLocal().date); // the phone month's selected day
-  const [panel, setPanelRaw] = useState(() => store.get("wp.cal.panel", true)); // C-121: the left panel, as last left
+  const [panel, setPanelRaw] = useState(() => store.get(at_("panel"), true)); // C-121: the left panel, as last left
   const [over, setOver] = useState(false);                                       // and in a small window: open over the calendar
-  const setPanel = (on: boolean) => { if (small) setOver(on); else { setPanelRaw(on); store.set("wp.cal.panel", on); } };
+  const setPanel = (on: boolean) => { if (small) setOver(on); else { setPanelRaw(on); store.set(at_("panel"), on); } };
   const panelOn = small ? over : panel;
-  const [folded, setFoldedRaw] = useState(() => store.get("wp.cal.allday", false)); // C-122: the all-day strip
-  const setFolded = (f: boolean) => { setFoldedRaw(f); store.set("wp.cal.allday", f); };
+  const [folded, setFoldedRaw] = useState(() => store.get(at_("allday"), false)); // C-122: the all-day strip
+  const setFolded = (f: boolean) => { setFoldedRaw(f); store.set(at_("allday"), f); };
   const { from, to } = useMemo(() => {
     if (view === "month" || view === "year") { const g = monthGrid(anchor); return { from: g[0], to: g[41] }; }
     const n = SPAN[view];
     if (n) { const s = view === "week" ? startOfWeek(anchor) : anchor; return { from: s, to: addDays(s, n - 1) }; }
     return { from: anchor, to: addDays(anchor, 6) };
   }, [view, anchor]);
-  const live = useQuery(api.calendarSync.range, { from, to });
+  const { perms, team, role, loading } = usePerms();
+  const mayMain = !part || perms.shoots || perms.production; // the main calendar's own rule (calendarSync.range)
+  const also = mine?.cals ?? null;
+  const live = useQuery(api.calendarSync.range, mayMain && !(part && loading) ? { from, to, ...(also?.length ? { also } : {}) } : "skip");
   // On a computer the grid stays up while the next days load: they fill in when they come.
   const kept = useRef<Data | undefined>(undefined);
   if (live) kept.current = live;
-  const d = live ?? (narrow ? undefined : kept.current);
-  const { perms } = usePerms();
+  const main = loading && part ? undefined : mayMain ? live ?? (narrow ? undefined : kept.current) : nothing();
+  const on = part && mine && main ? calsOf(part, mine, main.conn.picked) : null, onKey = on?.join("|");
+  const shootsGoOn = main?.conn.picked ?? null;
+  // The shoots' calendar comes even while the main calendar hides it, once we know which one it is.
+  const missing = useQuery(api.calendarSync.range, part === "shoots" && mine && !mine.cals && mayMain && main && shootsGoOn && main.conn.calendars.some((c) => c.id === shootsGoOn && !c.on) ? { from, to, also: [shootsGoOn] } : "skip");
+  const src = missing ?? main;
+  const d = useMemo(() => (src && on ? { ...partData(src, on), ...(own ? { tasks: own.filter((t) => t.status !== "done").flatMap((t) => [...(t.due ? [{ _id: t._id, title: t.title, priority: t.priority, date: t.due, deadline: false }] : []), ...(t.deadline && t.deadline !== t.due ? [{ _id: t._id, title: t.title, priority: t.priority, date: t.deadline, deadline: true }] : [])]) } : {}) } as Data : src), [src, onKey, own]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readForPart = useMutation(api.calendarSync.readForPart);
+  /** A calendar shown or hidden in this part only. */
+  const flipCal = mine && on ? (id: string, show: boolean) => { setMine({ ...mine, cals: show ? [...on, id] : on.filter((x) => x !== id) }); if (show) void readForPart({ calendarId: id }).catch((e) => taskSay(errText(e))); } : undefined;
+  const moveTasks = perms.projects && !(team && assignedOnly(role as TeamRole));
   const social = useQuery(api.posts.range, perms.marketing && layers.social ? { from, to } : "skip"); // MK3: Marketing's posts, for people who may see them
-  const items = useMemo(() => (d ? [...toItems(d, layers), ...(social && layers.social ? social.posts.map(postItem) : [])].sort(sortItems) : []), [d, layers, social]);
+  const platforms = part === "marketing" ? mine?.platforms : undefined;
+  const items = useMemo(() => (d ? [...toItems(d, layers, moveTasks), ...(social && layers.social ? social.posts.filter((p) => !platforms || isShown(p, platforms)).map(postItem) : [])].sort(sortItems) : []), [d, layers, social, moveTasks, platforms]);
   const [open, setOpen] = useState<{ item: Item } | null>(null); // phones: an event opened
   const [form, setForm] = useState<{ edit?: Item; init?: Init; n?: number } | null>(null); // phones: the form page
   const [side, setSide] = useState<Side>(null);
@@ -158,17 +214,19 @@ export default function CalendarPage() {
   const startForm = (f: { edit?: Item; init?: Init }) => { if (narrow) setForm(f); else void goSide({ kind: "form", ...f, n: Date.now() }); };
   const duplicate = (init: Init) => { if (narrow) setForm({ init, n: Date.now() }); else { touched.current = false; void goSide({ kind: "form", init, n: Date.now() }); } };
   const [editShoot, setEditShoot] = useState<Item | null>(null);
-  const moves = useMover(d);
+  const moves = useMover(d, social?.posts);
   const span = SPAN[view];
+  const fill = useFill(!!part && !narrow);
   const step = (n: number) => setAnchor(view === "year" ? addMonths(anchor, 12 * n) : view === "month" ? addMonths(anchor, n) : addDays(view === "week" ? startOfWeek(anchor) : anchor, (span ?? 7) * n));
   const title = view === "year" ? anchor.slice(0, 4) : view === "month" ? monthTitle(anchor) : spanTitle(from, to);
   const today = d?.today ?? nowLocal().date;
   const state = d?.conn.state;
-  const canAdd = state === "ok";
+  const canAdd = state === "ok" && mayMain;
   // Dec 15 (Heston): the phone tab bar's hold menu opens a view (?view=week) or a new event (?new=1). The address is
   // tidied once used, so going back or reloading doesn't open the form again.
   const { search } = useLocation();
   useEffect(() => {
+    if (part) return; // the page around it reads its own address
     const q = new URLSearchParams(search);
     const v = q.get("view");
     if (isView(v)) setView(v);
@@ -192,20 +250,24 @@ export default function CalendarPage() {
   // Dec 19 (app Figma check): the button never looks faded (it read as broken on phones). Without Google Calendar
   // it says why and where to connect it, instead of doing nothing.
   const cantAdd = () => { if (d !== undefined) taskSay(state === "disconnected" ? "Reconnect Google Calendar to add events (the banner above)." : "Connect Google Calendar in Settings › Calendar to add events."); };
-  const newEvent = <Button variant={narrow ? "primary" : "secondary"} size={narrow ? "md" : "sm"} icon={narrow ? undefined : "plus"} className={narrow ? undefined : "cdk-new"} onClick={() => (canAdd ? startForm({ init: {} }) : cantAdd())}>New event</Button>;
+  const newEvent = mayMain && <Button variant={narrow && !part ? "primary" : "secondary"} size={narrow ? "md" : "sm"} icon={narrow ? undefined : "plus"} className={narrow ? undefined : "cdk-new"} onClick={() => (canAdd ? startForm({ init: {} }) : cantAdd())}>New event</Button>;
   const [manage, setManage] = useState(false);
   const openItem = (item: Item) => {
     if (item.kind === "project") { navigate(`/projects/${item.ref.projectId}`); return; }
     if (item.kind === "post") { navigate(`/marketing/planner/${item.ref.postId}`); return; }
-    if (item.kind === "task") { setTask(item.ref.taskId ?? null); return; }
+    if (item.kind === "task") { if (onTask && item.ref.taskId) onTask(item.ref.taskId); else setTask(item.ref.taskId ?? null); return; }
     if (narrow) setOpen({ item }); else void goSide({ kind: "event", item });
   };
   const edit = (it: Item) => { if (it.kind === "shoot") setEditShoot(it); else if (it.kind === "event") startForm({ edit: it }); };
   // M1 (C-059): a click on a month day or a time slot opens a new event there; dragging over empty time gives its range.
   const add = (date: string, start?: string, end?: string) => {
+    if (onAdd) { onAdd(date, start); return; }
+    if (!mayMain) return;
     if (!canAdd) { cantAdd(); return; }
     startForm({ init: { date, endDate: date, ...(start ? { start, end: end ?? toHHMM(Math.min(toMin(start) + 60, 23 * 60 + 59)) } : {}) } });
   };
+  /** Made from a part: its calendar goes on there, so what was just made shows. */
+  const made = (id: string) => { if (flipCal && on && id && !on.includes(id)) flipCal(id, true); };
   const extras = <>
     {task && <TaskPanel taskId={task} onClose={() => setTask(null)} show={taskSay} />}{taskToast}
     {editShoot && <EditShoot item={editShoot} onClose={() => setEditShoot(null)} />}
@@ -214,12 +276,13 @@ export default function CalendarPage() {
   </>;
 
   // ----- phones -----
-  if (narrow && form) return <EventForm key={form.n} data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} onDuplicate={duplicate} page />;
+  const goesOn = part === "shoots" ? shootsGoOn : null; // a new event in Shoots starts on the shoots' calendar
+  if (narrow && form && !part) return <EventForm key={form.n} data={d} edit={form.edit} init={form.init} onClose={() => setForm(null)} onDuplicate={duplicate} page />;
   if (narrow) return (
     <>
-      <TopBar><span className="here">Calendar</span></TopBar>
-      <div className="wp-page cal">
-        <PageHeader title="Calendar." sub={view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)} actions={<div className="cal-acts">{newEvent}</div>} />
+      {!part && <TopBar><span className="here">Calendar</span></TopBar>}
+      <div className={part ? "cal cal-in" : "wp-page cal"}>
+        {!part ? <PageHeader title="Calendar." sub={view === "agenda" ? "Next 7 days" : span ? weekTitle(startOfWeek(anchor)) : monthTitle(anchor)} actions={<div className="cal-acts">{newEvent}</div>} /> : newEvent && !onAdd && <div className="cal-acts">{newEvent}</div>}
         {d && d.conn.state === "disconnected" && <Disconnected />}
         <div className="cal-phone-bar"><PillTabs label="Calendar view" value={span ? "week" : view} onChange={setView} items={[{ key: "month", label: "Month" }, { key: "week", label: "Week" }, { key: "agenda", label: "Agenda" }]} /></div>
         {d === undefined ? <Card label="Loading"><SkeletonRows n={5} /></Card>
@@ -232,8 +295,9 @@ export default function CalendarPage() {
             </Card>
           </>
           : <Agenda from={span ? startOfWeek(anchor) : anchor} today={today} items={items} onOpen={openItem} />}
-        {d && <SyncCard d={d} />}
+        {d && !part && <SyncCard d={d} />}
       </div>
+      {form && part && <Modal onClose={() => setForm(null)} label="Event" width={520}><EventForm key={form.n} data={d} edit={form.edit} init={form.init} first={goesOn} onMade={made} onClose={() => setForm(null)} onDuplicate={duplicate} /></Modal>}
       {open && <Popover item={open.item} d={d} narrow onClose={() => setOpen(null)} onEdit={() => { const it = open.item; setOpen(null); edit(it); }} />}
       {extras}
     </>
@@ -253,36 +317,39 @@ export default function CalendarPage() {
   const opened = side?.kind === "event" ? items.find((x) => x.key === side.item.key) ?? side.item : null;
   return (
     <>
-      <TopBar><span className="here">Calendar</span></TopBar>
-      <div className={`wp-page cdk${panelOn ? " p-on" : ""}${side ? " s-on" : ""}${small ? " small" : ""}`}>
+      {!part && <TopBar><span className="here">Calendar</span></TopBar>}
+      <div ref={fill} className={`${part ? "cdk in" : "wp-page cdk"}${panelOn ? " p-on" : ""}${side ? " s-on" : ""}${small ? " small" : ""}`}>
         {small && (panelOn || side) && <div className="cdk-shade" onClick={() => { setOver(false); if (side) void goSide(null); }} aria-hidden />}
-        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={upDown ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && <SyncLine d={d} />} />}
+        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={upDown ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onCal={flipCal} mayShow={src ? (id) => src.extra.some((a) => a.calendars.some((c) => c.id === id && (a.mine || c.on))) : undefined} only={mayMain ? undefined : part}
+          platforms={platforms && mine ? { on: platforms, set: (p) => setMine({ ...mine, platforms: p, layers: { ...layers, social: Object.values(p).some(Boolean) } }) } : undefined} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && mayMain && <SyncLine d={d} />} />}
         <section className="cdk-main" aria-label="Calendar">
           <header className="cdk-bar">
             {!panelOn && <IconButton icon="panel-right" label="Show the calendar panel" className="sm flip" onClick={() => setPanel(true)} />}
-            <h1 aria-live="polite">{title}</h1>
+            {part ? <h2 aria-live="polite">{title}</h2> : <h1 aria-live="polite">{title}</h1>}
             {newEvent}
             <Menu align="end" label="Calendar view" trigger={(p) => <button {...p} type="button" className="btn sm cdk-view">{VIEW_NAMES.find(([v]) => v === view)![1]}<Icon name="chevron-down" size={14} /></button>}>
               {VIEW_NAMES.map(([v, name]) => <MenuItem key={v} checked={v === view} onSelect={() => setView(v)}>{name}</MenuItem>)}
             </Menu>
             <button className="btn sm" type="button" onClick={() => { setAnchor(today); setPicked(today); }}>Today</button>
             <span className="cdk-steps"><IconButton icon={upDown ? "chevron-up" : "chevron-left"} label="Back" className="sm" onClick={() => step(-1)} /><IconButton icon={upDown ? "chevron-down" : "chevron-right"} label="Next" className="sm" onClick={() => step(1)} /></span>
-            <Menu align="end" label="Calendar options" trigger={(p) => <button {...p} type="button" className="icon-btn sm" aria-label="Calendar options" title="Calendar options"><Icon name="more" size={20} /></button>}>
-              <MenuItem onSelect={() => setManage(true)}>Manage calendars</MenuItem>
+            {mayMain && <Menu align="end" label="Calendar options" trigger={(p) => <button {...p} type="button" className="icon-btn sm" aria-label="Calendar options" title="Calendar options"><Icon name="more" size={20} /></button>}>
+              {!part && <MenuItem onSelect={() => setManage(true)}>Manage calendars</MenuItem>}
+              {part && <MenuItem onSelect={() => navigate("/production/calendar")}>Open the main calendar</MenuItem>}
               <MenuItem onSelect={() => navigate("/settings/calendar")}>Calendar settings</MenuItem>
-            </Menu>
+            </Menu>}
             <IconButton icon="panel-right" label={side ? "Hide the side panel" : "Show the day beside the calendar"} on={!!side} className="sm" onClick={() => void goSide(side ? null : { kind: "day", day: today >= from && today <= to ? today : from })} />
           </header>
           {d && d.conn.state === "disconnected" && <Disconnected />}
           {grid}
+          {part === "marketing" && social?.more && <p className="cdk-note">Only some of these posts are shown. Look at a week to see the rest.</p>}
         </section>
         {side && <aside className="cdk-side" aria-label={side.kind === "event" ? "Event" : side.kind === "form" ? "Event form" : "Day"}>
           {side.kind === "event" && opened ? <Popover key={opened.key} item={opened} d={d} narrow={false} onClose={() => void goSide(null)} onEdit={() => edit(opened)} />
-            : side.kind === "form" ? <EventForm key={side.n} data={d} edit={side.edit} init={side.init} onClose={doneSide} onDuplicate={duplicate} onDraft={side.edit ? undefined : setDraft} onTouched={() => { touched.current = true; }} />
+            : side.kind === "form" ? <EventForm key={side.n} data={d} edit={side.edit} init={side.init} first={goesOn} onMade={made} onClose={doneSide} onDuplicate={duplicate} onDraft={side.edit ? undefined : setDraft} onTouched={() => { touched.current = true; }} />
             : side.kind === "day" ? <>
               <div className="cdk-shead"><h2>{dayShort(side.day)}{side.day === today ? " · Today" : ""}</h2><IconButton icon="close" label="Close" bare iconSize={20} onClick={() => void goSide(null)} /></div>
               <div className="cdk-dayrows"><AgendaRows items={items.filter((x) => onDay(x, side.day))} onOpen={openItem} empty="Nothing on this day." /></div>
-              <div><Button size="sm" icon="plus" onClick={() => add(side.day)}>Add to this day</Button></div>
+              {(mayMain || onAdd) && <div><Button size="sm" icon="plus" onClick={() => add(side.day)}>Add to this day</Button></div>}
             </> : null}
         </aside>}
       </div>
@@ -296,7 +363,7 @@ export default function CalendarPage() {
 // Review fix M2: the toast follows the change to Google: "Saving…" until Google has it, then "Saved to Google", or
 // Google's error. Undo stays for about 8 seconds (a shoot's only while its email 30 is still held).
 type Watch = { kind: "event"; id: string } | { kind: "shoot"; id: string } | { kind: "date"; projectId: string; label: string; date: string };
-type MoveToast = { text: string; undo?: () => Promise<unknown>; undoUntil?: number; watch?: Watch; error?: boolean };
+type MoveToast = { text: string; /** Nothing to do with Google: no "Saved to Google". */ undo?: () => Promise<unknown>; undoUntil?: number; watch?: Watch; error?: boolean };
 type SaveState = "saving" | "saved" | "local" | "later" | { error: string } | null;
 const UNDO_FOR = 8000;
 function saveState(d: Data | undefined, w: Watch | undefined): SaveState {
@@ -319,7 +386,8 @@ function saveState(d: Data | undefined, w: Watch | undefined): SaveState {
 }
 const saveText = (st: SaveState) => st === "saving" ? "Saving…" : st === "saved" ? "Saved to Google." : st === "later" ? "Google gets it when you reconnect." : st && typeof st === "object" ? `Not saved to Google: ${st.error}` : "";
 
-function useMover(d: Data | undefined) {
+function useMover(d: Data | undefined, posts?: PostRow[]) {
+  const placeTask = useMutation(api.work.place), movePost = useMutation(api.posts.update);
   const move = useMutation(api.calendarSync.move);
   const undoMove = useMutation(api.calendarSync.undoMove);
   const moveShoot = useMutation(api.calendarSync.moveShoot);
@@ -338,12 +406,23 @@ function useMover(d: Data | undefined) {
     const u = left > 0 ? setTimeout(() => tick((n) => n + 1), left) : null; // the Undo button goes when its time is up
     return () => { clearTimeout(t); if (u) clearTimeout(u); };
   }, [toast, stKey, failed]);
-  const offer = (text: string, watch: Watch, undo: () => Promise<unknown>) => setToast({ text, watch, undo, undoUntil: Date.now() + UNDO_FOR });
+  const offer = (text: string, watch: Watch | undefined, undo?: () => Promise<unknown>) => setToast({ text, watch, undo, undoUntil: Date.now() + UNDO_FOR });
 
   const commit = useCallback(async (item: Item, span: Span, notify: boolean) => {
     const where = spanText(span);
     try {
-      if (item.kind === "event") {
+      if (item.kind === "task") {
+        if (span.date === item.date) return;
+        await placeTask({ taskId: item.ref.taskId!, due: span.date });
+        offer(`Moved to ${dayShort(span.date)}.`, undefined, () => placeTask({ taskId: item.ref.taskId!, due: item.date }));
+      } else if (item.kind === "post") {
+        const p = posts?.find((x) => x._id === item.ref.postId), plan = p && planDrop(p, false, { day: span.date, time: span.start ?? null }, nowLocal());
+        if (!p || !plan || "stay" in plan) return;
+        if ("no" in plan) { setToast({ text: plan.no, error: true }); return; }
+        await movePost({ postId: p._id, ...plan.save });
+        const back = plan.undo;
+        offer(`Moved to ${dayShort(plan.save.day)}${plan.save.time ? ` · ${clock(plan.save.time)}` : ""}.`, undefined, back ? () => movePost({ postId: p._id, ...back }) : undefined);
+      } else if (item.kind === "event") {
         await move({ eventId: item.ref.eventId!, ...span, notify });
         offer(`Moved to ${where}.`, { kind: "event", id: item.ref.eventId! }, () => undoMove({ eventId: item.ref.eventId! }));
       } else if (item.kind === "shoot") {
@@ -358,7 +437,7 @@ function useMover(d: Data | undefined) {
           () => moveDate({ projectId: item.ref.projectId!, label: item.ref.label!, from: span.date, to: item.date }));
       }
     } catch (e) { setToast({ text: errText(e), error: true }); }
-  }, [move, undoMove, moveShoot, undoShoot, moveDate]);
+  }, [move, undoMove, moveShoot, undoShoot, moveDate, placeTask, movePost, posts]);
 
   const drop = useCallback((item: Item, span: Span) => {
     if (span.date === item.date && span.endDate === item.endDate && (span.start ?? null) === item.start && (span.end ?? null) === item.end) return;
@@ -719,7 +798,7 @@ const repeatLabel = (r: string | null | undefined) => (!r ? REPEATS[0] : REPEATS
 
 /** New event, or an event's Edit. `page`: a phone's own page. Otherwise it's the panel beside the calendar: `onDraft` gets
  *  the days and times as they're filled in (shown on the calendar), `onTouched` says something was changed. */
-function EventForm({ data, edit, init, onClose, onDuplicate, page, onDraft, onTouched }: { data: Data | undefined; edit?: Item; init?: Init; onClose: () => void; onDuplicate?: (init: Init) => void; page?: boolean; onDraft?: (d: Span & { title: string }) => void; onTouched?: () => void }) {
+function EventForm({ first, onMade, data, edit, init, onClose, onDuplicate, page, onDraft, onTouched }: { data: Data | undefined; /** The calendar it starts on, over the usual one. */ first?: string | null; /** Made, on this calendar. */ onMade?: (calendarId: string) => void; edit?: Item; init?: Init; onClose: () => void; onDuplicate?: (init: Init) => void; page?: boolean; onDraft?: (d: Span & { title: string }) => void; onTouched?: () => void }) {
   const create = useMutation(api.calendarSync.create);
   const update = useMutation(api.calendarSync.update);
   const links = useQuery(api.calendarSync.linkOptions, {});
@@ -739,7 +818,7 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page, onDraft, onTo
   const [calendarId, setCalendarId] = useState(ev?.calendarId ?? (data?.conn.picked ?? ""));
   // M3: the default chosen in Manage calendars (or on the iPhone) once the settings load, if it can still take events.
   const [calTouched, setCalTouched] = useState(false);
-  useEffect(() => { if (!ev && !calTouched && typeof prefCal === "string" && cals.some((c) => c.id === prefCal)) setCalendarId(prefCal); }, [prefCal, cals.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!ev && !calTouched && typeof prefCal === "string" && cals.some((c) => c.id === prefCal)) setCalendarId(prefCal); if (!ev && !calTouched && first && cals.some((c) => c.id === first)) setCalendarId(first); }, [prefCal, cals.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [where, setWhere] = useState(edit?.where ?? init?.where ?? "");
   const [guests, setGuests] = useState((ev?.guestEmails ?? []).join(", "));
   const [link, setLink] = useState(ev?.shootId ? `s:${ev.shootId}` : ev?.projectId ? `p:${ev.projectId}` : "");
@@ -783,7 +862,7 @@ function EventForm({ data, edit, init, onClose, onDuplicate, page, onDraft, onTo
         const timeChanged = s.date !== edit.date || s.endDate !== edit.endDate || (s.start ?? null) !== edit.start || (s.end ?? null) !== edit.end;
         if (notify === undefined && ((timeChanged && emails.length) || added.length || removed.length)) { setAsk(s); setBusy(false); return; }
         await update({ eventId: edit.ref.eventId!, ...base, notify: !!notify });
-      } else await create({ ...base, ...(calendarId ? { calendarId } : {}) });
+      } else { await create({ ...base, ...(calendarId ? { calendarId } : {}) }); onMade?.(calendarId); }
       onClose();
     } catch (e) { setErr(errText(e)); setBusy(false); }
   };

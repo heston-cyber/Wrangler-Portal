@@ -36,7 +36,7 @@ import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireMe, requireAll, type Me } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
 import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
-import { calendarFor, extraCalendars, queueExtraPush, rowAccount } from "./calendarAccounts";
+import { calendarFor, extraCalendars, queueExtraPush, readExtraForPart, rowAccount } from "./calendarAccounts";
 import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
@@ -88,6 +88,8 @@ export function calendarsOf(c: Doc<"calendars">) {
   if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false, removed: false }, ...list];
   return list;
 }
+/** Whether its events are kept here: the main calendar shows it, or a part of WP does (readForPart). */
+export const isRead = (x: { on: boolean; parts?: boolean }) => x.on || !!x.parts;
 /** The ones not removed (calendarAccounts.setRemoved): all anyone is shown or can use. */
 export const listedOf = (c: Doc<"calendars">) => calendarsOf(c).filter((x) => !x.removed);
 function state(c: Doc<"calendars"> | null): "none" | "disconnected" | "ok" {
@@ -114,9 +116,12 @@ const dateSig = (calendarId: string, title: string, date: string) => `${calendar
 // ---------- what the pages read ----------
 
 /** Production › Calendar: one stretch of days (a month, a week, the agenda's next days). */
+/** `also` (C-174, Dec 23): calendars whose events come too though the main calendar hides them, for a part of WP that shows
+ *  them there (Tasks, Marketing, Shoots). The main account's, and this person's own added ones: a calendar someone else
+ *  hid on an account they share stays hidden. The `on` in the answer is always the main calendar's own. */
 export const range = query({
-  args: { from: v.string(), to: v.string() },
-  handler: async (ctx, { from, to }) => {
+  args: { from: v.string(), to: v.string(), also: v.optional(v.array(v.string())) },
+  handler: async (ctx, { from, to, also: more }) => {
     const me = await requireAll(ctx, ["shoots", "production"]);
     const biz = bizOf(ctx);
     if (!isDay(from) || !isDay(to) || to < from) throw new ConvexError("Pick the days to show.");
@@ -124,13 +129,14 @@ export const range = query({
     const c = await conn(ctx);
     const ok = !!c && !c.disconnectedAt;
     const cals = c ? listedOf(c) : [];
-    const on = new Set(cals.filter((x) => x.on).map((x) => x.id));
+    const also = new Set((more ?? []).slice(0, 200));
+    const on = new Set(cals.filter((x) => x.on || also.has(x.id)).map((x) => x.id));
     const busyOnly = new Set(cals.filter((x) => x.busyOnly).map((x) => x.id)); // C-083
     const now = Date.now();
     const events = [];
     // C-058: the added accounts' calendars this person sees (their own, and the team's), with the shown ones' events.
     const extra = await extraCalendars(ctx, me);
-    const extraOn = new Set(extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((x) => x.on).map((x) => x.id)));
+    const extraOn = new Set(extra.filter((a) => !a.disconnected).flatMap((a) => a.calendars.filter((x) => x.on || (a.mine && also.has(x.id))).map((x) => x.id)));
     for (const x of extra.flatMap((a) => a.calendars)) if (x.busyOnly) busyOnly.add(x.id);
     if (ok || extraOn.size) {
       for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_date", (q) => q.eq("businessId", biz).gte("date", addDays(from, -62)).lte("date", to)).collect()) {
@@ -253,10 +259,27 @@ export const setShown = mutation({
     const list = calendarsOf(c);
     if (!list.some((x) => x.id === calendarId && !x.removed)) throw new ConvexError("That calendar isn't on your Google account any more.");
     const picked = calendarId === c.calendarId;
-    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
+    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked && !x.parts ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
     if (on) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
-    // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it). Deleted in batches.
-    else if (!picked) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
+    // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it; so is one a part of
+    // WP shows). Deleted in batches.
+    else if (!picked && !list.find((x) => x.id === calendarId)?.parts) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
+    return null;
+  },
+});
+
+/** C-174 (Dec 23): a part of WP (Tasks, Marketing, Shoots) shows this calendar. It's read from now on even while the main
+ *  calendar hides it, so its events are there for `range`'s `also`. The main calendar's own choice doesn't change. */
+export const readForPart = mutation({
+  args: { calendarId: v.string() },
+  handler: async (ctx, { calendarId }) => {
+    const me = await requireAll(ctx, ["shoots", "production"]);
+    if (calendarId.startsWith("acct:")) return await readExtraForPart(ctx, me, calendarId);
+    const c = await conn(ctx), x = c && listedOf(c).find((y) => y.id === calendarId);
+    if (!c || !x) throw new ConvexError("That calendar isn't on your Google account any more.");
+    if (x.parts) return null;
+    await ctx.db.patch(c._id, { list: calendarsOf(c).map((y) => (y.id === calendarId ? { ...y, parts: true, ...(isRead(y) ? {} : { shownAt: Date.now() }) } : y)) });
+    if (!isRead(x) && calendarId !== c.calendarId) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
     return null;
   },
 });
@@ -844,21 +867,21 @@ export const setList = internalMutation({
       // in Google, so a sync token would bring nothing).
       // C-123: and once more for events read before the portal noted unanswered invites.
       if (o && (!!o.busyOnly !== !!x.busyOnly || !o.answers)) { delete o.syncToken; delete o.page; }
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, answers: true, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, answers: true, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), ...(o?.parts ? { parts: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
     });
     // Dec 22: a removed one stays removed even while Google leaves it off the list (it would come back as a new calendar).
     for (const o of c.list ?? []) if (o.removed && !list.some((x) => x.id === o.id)) list.push(o as (typeof list)[number]);
     await ctx.db.patch(c._id, { list });
     // A calendar gone from the account: its events go too (in batches).
     for (const o of c.list ?? []) if (!list.some((x) => x.id === o.id)) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "gone", calendarId: o.id, before: Date.now() });
-    return list.filter((x) => x.on || x.id === c.calendarId).map((x) => ({ id: x.id, ...(x.syncToken ? { syncToken: x.syncToken } : {}), ...(x.page ? { page: x.page } : {}) }));
+    return list.filter((x) => isRead(x) || x.id === c.calendarId).map((x) => ({ id: x.id, ...(x.syncToken ? { syncToken: x.syncToken } : {}), ...(x.page ? { page: x.page } : {}) }));
   },
 });
 /** Dec 22 (review M1, M2): a read that began before its calendar was hidden, removed, or shown again: its events may have
  *  been deleted since, so it saves nothing and the next pull reads the calendar in full. */
 function stale(c: Doc<"calendars">, calendarId: string, began?: number) {
   const x = calendarsOf(c).find((y) => y.id === calendarId);
-  return !!x && calendarId !== c.calendarId && (!x.on || (began !== undefined && (x.shownAt ?? 0) >= began));
+  return !!x && calendarId !== c.calendarId && (!isRead(x) || (began !== undefined && (x.shownAt ?? 0) >= began));
 }
 /** A finished read: its sync token (none: read it in full next time). Either way the saved page is done with. */
 export const saveToken = internalMutation({
@@ -915,7 +938,7 @@ export const purge = internalMutation({
     if (a.why !== "all") {
       const c = await conn(ctx);
       const x = c ? calendarsOf(c).find((y) => y.id === a.calendarId) : undefined;
-      if (c && (a.calendarId === c.calendarId || (x && !x.removed && (x.on || x.syncToken || x.page)))) return 0;
+      if (c && (a.calendarId === c.calendarId || (x && !x.removed && (isRead(x) || x.syncToken || x.page)))) return 0;
       removed = !!x?.removed;
     }
     const q = a.calendarId !== undefined

@@ -25,6 +25,23 @@
 .cdk-agenda > * { max-width: 860px; }
 .cdk-agenda .cal-sday b { border-radius: 8px; }
 
+/* inside another page (C-174): a card of its own under that page's heading, filling the window (Calendar.tsx useFill) */
+.wp-page:has(> .cdk.in) { padding-bottom: 20px; }
+.cdk.in { position: relative; box-sizing: border-box; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 520px; border: 1px solid var(--border-hairline); border-radius: 12px; overflow: hidden; background: var(--surface-base); }
+.cdk.in.p-on { grid-template-columns: 224px minmax(0, 1fr); }
+.cdk.in.s-on { grid-template-columns: minmax(0, 1fr) 340px; }
+.cdk.in.p-on.s-on { grid-template-columns: 224px minmax(0, 1fr) 340px; }
+.cdk.in.small { grid-template-columns: minmax(0, 1fr); }
+.cdk.in > :is(.cdk-main, .cdk-panel, .cdk-side) { border-top: 0; }
+.cdk.in > .cdk-shade { inset: 0; } .cdk.in.small > :is(.cdk-panel, .cdk-side) { top: 0; }
+.cdk.in .cdk-bar { min-height: 52px; padding: 0 12px 0 16px; }
+.cdk-bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 18px/26px var(--font-body); color: var(--text-primary); }
+.cdk-note { margin: 0; padding: 8px 16px; border-top: 1px solid var(--border-hairline); font: 400 12px/16px var(--font-body); color: var(--text-secondary); }
+.cdp-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 8px 0; font: 400 11px/16px var(--font-body); color: var(--text-secondary); }
+.cdp-key span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 2px; background: var(--c); }
+/* a post waiting for a date, held over a day or an hour (Marketing) */
+.cdm-day[data-cal-over], .cdw-bday[data-cal-over], .cdw-col[data-cal-over] { background-color: var(--accent-tint); }
+
 /* a small window: the panels lie over the calendar */
 .cdk-shade { position: absolute; z-index: 60; inset: 52px 0 0; background: var(--surface-overlay); opacity: .5; animation: cdkFade .16s var(--ease-out); }
 .cdk.small > .cdk-panel, .cdk.small > .cdk-side { position: absolute; z-index: 61; top: 52px; bottom: 0; box-shadow: var(--shadow-float); background: var(--surface-base); }

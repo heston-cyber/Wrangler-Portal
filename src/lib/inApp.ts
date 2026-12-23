@@ -53,6 +53,15 @@ export function appMenu(open: boolean) {
   try { const m = bridge()?.menu; if (typeof m === "function") (m as (o: boolean) => void)(open); } catch { /* the menu still works */ }
 }
 
+/** C-174 (Dec 23): the iPhone app has the main calendar as its own page, opened on one part's things. When it can
+ *  (window.wranglerApp.openCalendar), a tap that would show that part's calendar opens the app's instead. False: this
+ *  page shows its own (a browser, the Mac, an older build). Only ever from a tap, never as a page loads. */
+export function openAppCalendar(part: "tasks" | "marketing"): boolean {
+  const open = (bridge() as { openCalendar?: unknown } | null)?.openCalendar;
+  if (typeof open !== "function") return false;
+  try { (open as (p: string) => void)(part); return true; } catch { return false; }
+}
+
 /** C-082 on the iPhone (Dec 22, apps 04bcfc0, build 15): Google's sign-in runs in the app's own sign-in sheet, which
  *  comes back to the app; sent to a browser instead, the answer ends up where nobody is signed in to the portal.
  *  "add" is another Google account (More calendars), "connect" is the business's own calendar. The app says how it ended

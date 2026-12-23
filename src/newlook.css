@@ -1022,7 +1022,6 @@ a.mg-home:hover { color: var(--text-primary); text-decoration: underline; }
 .mg-card .top .mg-dot { margin-top: 5px; }
 .mg-card .ttl { flex: 1; font: 500 14px/20px var(--font-body); color: var(--text-primary); overflow-wrap: anywhere; }
 .mg-drop { height: 40px; border: 1px dashed var(--border-heavy); border-radius: 6px; }
-.wk-chip.dl { display: flex; align-items: center; gap: 4px; background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
 /* a task open */
 .mg-panel { display: flex; flex-direction: column; gap: 12px; }
 .mg-phead { display: flex; align-items: center; gap: 6px; margin: -6px -6px 0 0; padding-bottom: 10px; border-bottom: 1px solid var(--border-hairline); min-height: 30px; }

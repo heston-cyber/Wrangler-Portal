@@ -2,7 +2,7 @@
 // 769:6647, 771:8608, 771:8851) and Production › Shoots (763:2708). Step 3 added call sheets: the fourth tile, the Call
 // sheets card, each shoot's sheet chip and button, "Needs a call sheet". Step 5: the Google Calendar card's Last synced
 // and Sync now, and Production › Calendar (Calendar.tsx).
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { PIPELINE } from "../../shell/pipeline";
 import { CreateMenu, PRODUCTION_CREATE } from "../home/CreateMenu";
 import { canOpen, usePerms } from "../../lib/teamAccess";
@@ -17,6 +17,8 @@ import { linkProps, navigate } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { sheetBits } from "./sheetBits";
 import { ShootDialog, clock, shootDay } from "../projects/Shoots";
+
+const PartCalendar = lazy(() => import("./Calendar").then((m) => ({ default: m.PartCalendar })));
 
 type Overview = NonNullable<ReturnType<typeof useQuery<typeof api.production.overview>>>;
 type ShootRow = Overview["shoots"][number];
@@ -225,18 +227,27 @@ export default function ProductionOverview() {
 
 type Show = "upcoming" | "today" | "past" | "needs";
 
+/** List or the calendar (C-174, Dec 23: the main calendar in place, with only the shoots and the calendar they go on). */
+const SHOOTS_VIEW = "wp.shoots.view";
+const keptView = () => { try { return localStorage.getItem(SHOOTS_VIEW); } catch { return null; } };
+
 export function ProductionShoots() {
   const d = useQuery(api.production.shoots, {});
   const first = new URLSearchParams(location.search).get("show");
   const [show, setShow] = useState<Show>(first === "today" || first === "past" || first === "needs" ? first : "upcoming");
   const [adding, setAdding] = useState(false);
+  const [view, setViewRaw] = useState<"list" | "calendar">(() => { const v = new URLSearchParams(location.search).get("view") ?? keptView(); return v === "calendar" ? v : "list"; });
+  const setView = (v: "list" | "calendar") => { setViewRaw(v); try { localStorage.setItem(SHOOTS_VIEW, v); } catch { /* not kept */ } };
   const rows = !d ? [] : show === "past" ? d.past : show === "today" ? d.upcoming.filter((s) => s.date === d.today) : show === "needs" ? d.upcoming.filter((s) => s.sheet?.state !== "sent") : d.upcoming;
   return (
     <>
       <TopBar><span className="here">Shoots</span></TopBar>
       <div className="wp-page prod">
-        <PageHeader title="Shoots" sub="Every shoot, with its call sheet." actions={<Button variant="primary" icon="plus" onClick={() => setAdding(true)}>New shoot</Button>} />
-        {d === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : d === null ? null : <>
+        <PageHeader title="Shoots" sub="Every shoot, with its call sheet." actions={<>
+          <div className="mg-views" role="group" aria-label="View">{([["list", "List", "check"], ["calendar", "Calendar", "calendar"]] as const).map(([k, label, icon]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}><Icon name={icon} size={14} /><span>{label}</span></button>)}</div>
+          <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>New shoot</Button>
+        </>} />
+        {view === "calendar" ? <Suspense fallback={<Card label="Loading"><SkeletonRows n={4} /></Card>}><PartCalendar part="shoots" /></Suspense> : d === undefined ? <Card label="Loading"><SkeletonRows n={4} /></Card> : d === null ? null : <>
           <PillTabs label="Which shoots" value={show} onChange={setShow} items={[
             { key: "upcoming", label: "Upcoming", count: d.upcoming.length },
             { key: "today", label: "Today", count: d.upcoming.filter((s) => s.date === d.today).length },
