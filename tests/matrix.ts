@@ -14,6 +14,12 @@ export const modules = Object.fromEntries(Object.entries(import.meta.glob("../co
 
 export type Ids = { portalKeyId: Id<"portalKeys">; pendingId: Id<"pendingActions">; requestId: Id<"wsRequests">; buildId: Id<"wsBuilds">; templateId: Id<"wsTemplates">; clauseId: Id<"wsClauses">; styleId: Id<"wsStyles">; docId: Id<"wsDocuments">; wsVersionId: Id<"wsVersions">; projectId: Id<"projects">; videoId: Id<"videos">; shareId: Id<"shares">; replyId: Id<"replies">; versionId: Id<"versions">; noteId: Id<"notes">; fileId: Id<"dropFiles">; inviteId: Id<"invites">; keyId: Id<"connectorKeys">; storageId: Id<"_storage">; clientRecId: Id<"clients">; personId: Id<"clientPeople">; inboxItemId: Id<"inboxItems">; inboxNoteId: Id<"inboxNotes">; deliveryFileId: Id<"deliveryFiles">; invoiceId: Id<"invoices">; planId: Id<"plans">; productId: Id<"products">; subscriptionId: Id<"subscriptions">; dealId: Id<"deals">; followUpId: Id<"followUps">; estimateId: Id<"estimates">; entryId: Id<"ledgerEntries">; quoteId: Id<"quotes">; proposalId: Id<"proposals">; offerPersonId: Id<"offerRecipients">; vendorId: Id<"vendors">; bookingId: Id<"vendorBookings">; briefingId: Id<"briefings">; businessId: Id<"businesses">; vendorInvoiceId: Id<"vendorInvoices">; shootId: Id<"shoots">; fileRequestId: Id<"fileRequests">; fileUploadId: Id<"fileUploads">; briefId: Id<"briefs">; testimonialId: Id<"testimonials">; callSheetId: Id<"callSheets">; calendarEventId: Id<"calendarEvents">; gearId: Id<"gear">; callId: Id<"calls">; callToken: string; threadId: Id<"msgThreads">; guestToken: string; guestInvitedSub: string; teamInviteId: Id<"teamInvites">; teamMemberId: Id<"memberships">; bellItemId: Id<"bellItems">; dataExportId: Id<"dataExports">; deletionId: Id<"businessDeletions">; shotListId: Id<"shotLists">; shotSetupId: Id<"shotSetups">; shotId: Id<"shots">; channelId: Id<"channels">; vendorMemberId: Id<"memberships">; producerSub: string; editorSub: string; bookkeeperSub: string };
 
+/** What's on Sun Planner's map in a saved view (C-168). */
+export const SUN_VIEW = {
+  lat: 35.4676, lng: -97.5164, up: 0, about: "Matrix corner", middle: { lat: 35.468, lng: -97.515742 }, date: "2030-01-02", minute: 990,
+  camera: { x: 2, y: -14, dist: 270, az: 296, tilt: 54 }, layers: { look: "streets" as const, detailed: true, trees: true, seasons: true, path: true, beam: true, hold: true },
+};
+
 // Minimal valid arguments for each function, so the access check (not argument validation) is what refuses.
 export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
   return {
@@ -412,6 +418,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     // C-166 (Dec 23): the team's look recipes and LUTs, by the key the phone or the editor gave them.
     "looks.list": {}, "looks.saveRecipe": { id: "matrixrecipe01", name: "Changed", recipe: "{\"ev\":1}", at: 9e15 }, "looks.starRecipe": { id: "matrixrecipe01", on: true }, "looks.removeRecipe": { id: "matrixrecipe01" },
     "looks.uploadUrl": {}, "looks.saveLut": { id: "matrixlut02", name: "L", points: 2, storageId: ids.storageId, at: 1 }, "looks.changeLut": { id: "matrixlut01", name: "Changed", at: 9e15 }, "looks.removeLut": { id: "matrixlut01" },
+    // C-168 (Dec 23): a Sun Planner view of the owner's, for the shoot, and the crew's side (Vee isn't booked: sunPlanner.test.ts has one who is).
+    "sunPlanner.area": { lat: 35.4676, lng: -97.5164 }, "sunPlanner.find": { text: "1 Main St, Tulsa, OK" }, "sunPlanner.shoot": { shootId: ids.shootId }, "sunPlanner.views": { shootId: ids.shootId },
+    "sunPlanner.saveView": { id: ids.sunViewId, name: "Changed", shootId: ids.shootId, ...SUN_VIEW }, "sunPlanner.renameView": { id: ids.sunViewId, name: "Changed" }, "sunPlanner.deleteView": { id: ids.sunViewId },
+    "vendorSun.views": { businessId: ids.businessId }, "vendorSun.area": { viewId: ids.sunViewId },
         "team.resetRoles": {}, "team.projectPeople": { projectId: ids.projectId }, "team.assign": { projectId: ids.projectId, userIds: [] }, "team.joinPage": { token: "nope" },
   };
 }
@@ -625,7 +635,9 @@ export async function setup() {
     // C-166 (Dec 23): a recipe and a LUT of the owner's.
     await ctx.db.insert("recipes", { businessId: teamBiz, key: "matrixrecipe01", name: "Warm", recipe: "{\"ev\":0}", starBy: [], byId: owner, by: "Heston", at: 1, createdAt: 0 });
     await ctx.db.insert("luts", { businessId: teamBiz, key: "matrixlut01", name: "Print", points: 2, storageId: await ctx.storage.store(new Blob(["l"])), size: 1, byId: owner, by: "Heston", at: 1, createdAt: 0 });
-    const mktIds = { pictureId, pictureFolderId, postId, mktFlowId, mktRunId, mktContactId, mktBlastId, mktIdeaId, mktKitId, mktArticleId, mktPacketId };
+    // C-168 (Dec 23): a Sun Planner view of the owner's, saved to the shoot.
+    const sunViewId = await ctx.db.insert("sunViews", { businessId: teamBiz, name: "Matrix sun", shootId, ...SUN_VIEW, zone: "America/Chicago", byId: owner, by: "Heston", at: 1, createdAt: 0 });
+    const mktIds = { sunViewId, pictureId,pictureFolderId, postId, mktFlowId, mktRunId, mktContactId, mktBlastId, mktIdeaId, mktKitId, mktArticleId, mktPacketId };
     return { ...mktIds, channelId, vendorMemberId, moneyAccountId, moneyImportId, moneyEntryId, moneyRuleId, moneyTripId, workNoteId, meetingId, shotListId, shotSetupId, shotId, releaseId, packListId, packLineId, placeId, creativeDocId, kitId, canvasId, canvasPersonId, taskId, taskCommentId, todoListId, taskTemplateId, deliveryId, deliveryItemId, deliveryAssetId, deliveryLinkId, deliveryPageLinkId, deliveryCommentId, deliveryUploadId, teamInviteId, bellItemId, dataExportId, deletionId, teamMemberId: producer.m, producerSub: producer.sub, editorSub: editor.sub, bookkeeperSub: bookkeeper.sub, threadId, callId, callToken, gearId, offerPersonId, calendarEventId, guestToken, guestInvitedSub: await sess(invitedGuest), guestSub: await sess(guestUser), callSheetId, testimonialId, vendorSub: await sess(vendorUser), briefId, fileRequestId, fileUploadId, shootId, vendorInvoiceId, businessId, briefingId, bookingId, vendorId, proposalId, quoteId, dealId, followUpId, estimateId, entryId, subscriptionId, planId, productId, invoiceId, deliveryFileId, clientRecId, personId, inboxItemId, inboxNoteId, requestId, buildId, templateId, clauseId, styleId, docId, wsVersionId, wsKeyId, portalKeyId, pendingId, projectId, videoId, versionId, noteId, fileId, inviteId, keyId, storageId, shareId, replyId, ownerSub: await sess(owner), strangerSub: await sess(stranger), clientSub: await sess(client) };
   });
   return { t, ids };

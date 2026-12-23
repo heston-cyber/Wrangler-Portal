@@ -281,6 +281,9 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "pictureLinks.of": { pages: ["owner"], args: () => "skip" },
   "pictureLinks.on": { pages: ["owner"], args: () => "skip" },
   "looks.list": { pages: ["owner"], args: () => ({}) }, // C-166: LUTs and recipes
+  "sunPlanner.shoot": { pages: ["owner"], args: () => "skip" }, // C-168: Sun Planner, opened from a shoot (tests/sunPlanner.test.ts fires it)
+  "sunPlanner.views": { pages: ["owner"], args: () => ({}) },
+  "vendorSun.views": { pages: ["vendor"], args: () => "skip" }, // the crew's views, for one business
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
   "mktFiles.homes": { pages: ["owner"], args: () => "skip" },

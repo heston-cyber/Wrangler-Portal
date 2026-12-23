@@ -181,6 +181,8 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   "vendorPortal.tickShot",
   // C-153 (Dec 23): their own pictures, on a shoot they're booked on (pictures.test.ts)
   "vendorPictures.shoots", "vendorPictures.list", "vendorPictures.uploadUrl", "vendorPictures.save", "vendorPictures.rename", "vendorPictures.remove",
+  // C-168 (Dec 23): the Sun Planner views saved to a shoot they're booked on, and those views' maps (sunPlanner.test.ts)
+  "vendorSun.views", "vendorSun.area",
   // 5m (D199): tasks given to them on purpose (For a vendor), with Done (work.test.ts)
   "work.forVendor", "work.vendorDone",
   // Phase 7 step 4: their own onboarding for a business they work for (vendorOnboard.test.ts)
@@ -731,6 +733,9 @@ for (const f of ["newest", "start", "emailMe"]) {
 
 // C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.
 for (const f of ["list", "saveRecipe", "starRecipe", "removeRecipe", "uploadUrl", "saveLut", "changeLut", "removeLut"]) TEAM.producer[`looks.${f}`] = "Shoots: the team's look recipes and LUTs; deleting only their own (lookLibrary.test.ts L5)";
+
+// C-168 (Dec 23): Sun Planner is the owner's and the Producer's (the Shoots switch); booked crew open a shoot's views (vendorSun).
+for (const f of ["area", "find", "shoot", "views", "saveView", "renameView", "deleteView"]) TEAM.producer[`sunPlanner.${f}`] = "Shoots: the sun on a place, and its saved views; deleting only their own (sunPlanner.test.ts)";
 
 // MT4 (Dec 22): signup.startMine (another business of their own) is refused here: the matrix's logins never confirmed their
 // email, and sign-up is closed. Someone who did, while it's open, is tested in signup.test.ts.
