@@ -419,11 +419,12 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
   });
 
   test("an upload that fails or is left behind: nothing stays at Bunny and nothing counts; one that did arrive counts by its real size", async () => {
-    const { t } = await world(), b = await business(t, "Beta Films"), old = await business(t, "Old Films"), gone: string[] = [], status: Record<string, number> = { g2: 0, g3: 1 };
+    const { t } = await world(), b = await business(t, "Beta Films"), old = await business(t, "Old Films"), gone: string[] = [], status: Record<string, number> = { g2: 0, g3: 1 }, away = new Set(["g2"]);
     vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
       const guid = /videos\/(\w+)$/.exec(String(url))?.[1];
       if (!guid) return new Response("{}", { status: 500 });
       if (init?.method === "DELETE") { gone.push(guid); return new Response("{}"); }
+      if (away.has(guid)) return new Response("{}", { status: 503 });
       return new Response(JSON.stringify({ guid, status: status[guid] ?? 0, encodeProgress: 0, storageSize: 30e9 }));
     }));
     const ids = await t.run(async (ctx) => {
@@ -439,6 +440,9 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     await boss.action(api.uploads.uploadFailed, { versionId: ids.failed, error: "The connection dropped." });
     await t.withIdentity({ subject: old.bossSub }).action(api.uploads.uploadFailed, { versionId: ids.older, error: "The connection dropped." });
     expect([gone, await used()]).toEqual([["g1"], 2000]); // an older business's stays as it always did
+    await t.action(internal.uploads.leftBehind, { versionId: ids.never, asBusiness: b.biz } as never); // Bunny can't say: nothing is taken out on a guess
+    expect([gone, await used()]).toEqual([["g1"], 2000]);
+    away.clear();
     for (const versionId of [ids.failed, ids.never, ids.arrived]) await t.action(internal.uploads.leftBehind, { versionId, asBusiness: b.biz } as never);
     expect([gone, await used()]).toEqual([["g1", "g2"], 1000]);
     await t.action(internal.uploads.poll, { versionId: ids.arrived, asBusiness: b.biz } as never);
@@ -487,7 +491,7 @@ describe("names that would look like us", () => {
     for (const x of ["Wrangler Portal", "WRANGLER-PRODUCTIONS", "W r a n g l e r p o r t a l", "Wrang1er Producti0ns", "Ｗrangler Portal", "Wránglér Productions", "Hill Creative LLC", "WP", "The WranglerPortal Team"]) expect([x, takenName(x)]).toEqual([x, true]);
     for (const x of ["Wrangler Review", "Wrangler Support", "The Wrangler Billing Team", "VVrangler Portal", "Wranɡler Portaɭ Production", "Wrangler Slgn", "WP Support", "wp billing", "Hi11 Creative", "Hill Creative Films", "Heston Hill", "Hest0n Hi!l's business", "Wrangler",
       "Heston J. Hill", "Hill, Heston", "The Hill Creative", "Hills Creative", "Wrangler LLC", "Wrangler Inc", "Wrangler Client Portal", "Wrangler Customer Support", "Wrangler Prod", "Ꮃrangler Portal", "Wrangller Portal", "WP Portal", "My Wrangler Portal",
-      "Wrangler Support Center", "Wrangler Billing Department", "Wrangler Security Alerts", "Wrangler Service Desk", "Official Wrangler Productions", "Team Wrangler Productions", "Heston Hill Support", "Hill Creative Billing"]) expect([x, takenName(x)]).toEqual([x, true]);
+      "Wrangler Support Center", "Wrangler Billing Department", "Wrangler Security Alerts", "Wrangler Service Desk", "Official Wrangler Productions", "Team Wrangler Productions", "Heston Hill Support", "Hill Creative Billing", "Wrangler Customer Care", "Wrangler Verification"]) expect([x, takenName(x)]).toEqual([x, true]);
     for (const x of ["Northline Creative", "Hillside Films", "Wrangler Ranch Weddings", "WPA Films", "Portal Pictures", "Uphill Creative", "Wes Wrangler", "Heston Blum",
       "Cheston Hill", "Heston Hillard", "Hill Creative Arts", "Cat Wrangler Productions", "Wrangler Apparel", "Wrangler Apple Farm", "Wrangler Services LLC", "Wrangler Signs & Graphics", "Wrangler Accounting", "Code Wrangler Apps", "WP Apps", "HL Creative", "Hi Creative", "WP Video", "Wrangler Video", "Wrangler Service"]) expect([x, takenName(x)]).toEqual([x, false]);
     // Long made-up names are read as fast as any (a pattern that doubled its work each letter took 39 seconds for one of these).

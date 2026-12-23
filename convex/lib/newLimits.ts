@@ -15,7 +15,7 @@ export const ALWAYS_A_DAY = 200, ALL_NEW_A_DAY = 1000, ALL_MUST_A_DAY = 3000, AL
 export const ALWAYS_SENT: ReadonlySet<string> = new Set(["guest-code", "call_code", "ws-code", "ws-copy", "ws-copy-owner", "receipt"]);
 /** Emails about a person's own login, or from the portal to a business's owner about deleting it. They go out whatever the
  *  business this ran in is: paused or at its limit. */
-export const PORTALS_OWN: ReadonlySet<string> = new Set(["code", "reset", "password_changed", "email_changed", "new_device", "account_deleted", "deletion_scheduled", "deletion_reminder", "mac_download"]);
+export const PORTALS_OWN: ReadonlySet<string> = new Set(["code", "reset", "password_changed", "email_changed", "new_device", "account_deleted", "deletion_scheduled", "deletion_reminder", "mac_download", "two_step"]);
 export const OVER_EMAILS = `You've sent today's ${EMAILS_A_DAY} emails, the limit for a new business. This one wasn't sent. Try again tomorrow, or ask WranglerPortal support to lift the limit.`;
 export const OVER_ALL = "New businesses have sent all the email they can today, so this one wasn't sent. Try again tomorrow.";
 export const OVER_ALWAYS = "This business has sent all the email a new business can in one day, so this one wasn't sent. Try again tomorrow.";

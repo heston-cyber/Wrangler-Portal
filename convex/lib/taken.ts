@@ -33,7 +33,7 @@ const LEAD = words("the", "official", "team", "mr"); // in front of ours
 const END = words("inc", "llc", "ltd", "co", "corp", "company", "com"); // how a company's name ends
 const ends = (k: string, at: At) => or(at, next(k, at, END)).has(k.length);
 const FILL = words("the", "client", "customer", "video", "online", "by", "from"); // words that change nothing
-const OURS = words("portal", "production", "prod", "review", "sign", "support", "team", "help", "desk", "service desk", "admin", "billing", "security", "payment", "account", "official", "inbox", "docs", "login", "hq"); // what makes "Wrangler …" sound like the portal
+const OURS = words("portal", "production", "prod", "review", "sign", "support", "team", "help", "desk", "service desk", "admin", "billing", "security", "payment", "account", "official", "inbox", "docs", "login", "hq", "care", "verification"); // what makes "Wrangler …" sound like the portal
 const AFTER = words("center", "department", "dept", "alert", "notice", "line", "office"); // after one of those
 const HILL = words("group", "studio", "agency", "media", "film", "video", "production", "creative", "business", "owner", "jr", "sr");
 const WRANGLER = words("wrangler"), PRODUCTION = words("production"), APP = words("app"), CREATIVE = words("creative"), HESTON = [fold("heston")], HILLS = words("hill"), WP = [fold("wp")], PORTALS = [fold("wrangler portal"), fold("wranglers portal")];

@@ -8,7 +8,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation as rawInternalMutation, mutation as rawMutation, query as rawQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { deliverOnce } from "./invoiceReminders";
+import { deliverOnce, gotIt } from "./invoiceReminders";
 import { requireOwner, requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { internalAction, internalQuery, mutation } from "./lib/functions";
@@ -346,7 +346,7 @@ export const resetMail = internalAction({
     try {
       const brand = await ctx.runQuery(internal.security.brand, {});
       const went = await deliverOnce(ctx, `two-step-reset:${a.userId}:${a.due}`, "two_step", d.to, stepResetMail(brand, { name: d.name, when: when(a.due), link: `${SITE()}/?keep=${token}` }), brand.replyTo, null);
-      if (went === "held" || went === "off") await ctx.runMutation(internal.twoStep.setReset, { ...a, hash: null });
+      if (went === "held" || went === "off" || !gotIt(went)) await ctx.runMutation(internal.twoStep.setReset, { ...a, hash: null });
     } catch (e) { await ctx.runMutation(internal.twoStep.setReset, { ...a, hash: null }); throw e; }
   },
 });

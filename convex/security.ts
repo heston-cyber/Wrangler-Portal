@@ -3,7 +3,7 @@
 // Sign-in › Too many tries 819:14019, emails 47, 50, 51; D145 (email and password, the code only at sign-up and reset),
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; MT1: the platform admin's email, PLATFORM_ADMINS, is Heston's to update).
-import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, placeArg, query } from "./lib/functions";
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action as rawAction, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -48,7 +48,10 @@ async function whoAmI(ctx: Ctx) {
   if (!u || !email || u.role === "guest") throw new ConvexError("Not allowed.");
   const v = await viewerOf(ctx);
   // MT1 review: the platform admin's login has its devices, password, sign-in alerts and device sign-out like any other.
-  const kind = v.kind !== "nobody" ? v.kind : (await platformAdminOf(ctx)) ? "admin" as const : null;
+  // MT4 review: someone whose business is paused still looks after their own login. No business comes with it (businessId is
+  // null), so nothing of the paused one is read or written.
+  const place = v.kind === "nobody" && v.paused ? (await placeOf(ctx, u)).place : null;
+  const kind = v.kind !== "nobody" ? v.kind : place ? place.role : (await platformAdminOf(ctx)) ? "admin" as const : null;
   if (!kind) throw new ConvexError("Not allowed.");
   // The business an owner or team member acts for (their Activity line names it).
   const businessId = v.kind === "owner" || v.kind === "team" ? v.businessId : null;
@@ -116,14 +119,14 @@ export const state = query({
 // ---------- password ----------
 
 /** Who's changing their password or email. A login with two-step sign-in gives its second step again first (freshStep). */
-export const who = internalQuery({ args: {}, handler: async (ctx) => { const m = await whoAmI(ctx); await freshStep(ctx); return { userId: m.userId, email: m.email, name: m.name, kind: m.kind }; } });
+export const who = internalQuery({ args: {}, handler: async (ctx) => { const m = await whoAmI(ctx); await freshStep(ctx); return { userId: m.userId, email: m.email, name: m.name, kind: m.kind, businessId: m.businessId }; } });
 
 /** Change password: the current one (wrong ones count toward the 5 tries), then a new one of 10+ characters. Other devices are signed out; email 51. */
 // (rawAction, MT3: it's about their login, not a business. The sign-in library's own functions take no business either.)
 export const changePassword = rawAction({
   args: { current: v.string(), next: v.string() },
   handler: async (ctx, { current, next }): Promise<{ ok: true } | { error: "short" | "wrong" | "locked" | "same" }> => {
-    const me: { userId: Id<"users">; email: string; name: string | null; kind: string } = await ctx.runQuery(internal.security.who, {});
+    const me: { userId: Id<"users">; email: string; name: string | null; kind: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.security.who, {});
     if (next.length < 10) return { error: "short" };
     if (tooLong(next)) throw new ConvexError(TOO_LONG); // the sign-in page wouldn't take it
     if (next === current) return { error: "same" };
@@ -138,7 +141,7 @@ export const changePassword = rawAction({
     await invalidateSessions(ctx, { userId: me.userId, except: keep });
     const at = Date.now();
     await ctx.runMutation(internal.security.passwordChanged, { userId: me.userId, at });
-    if (me.kind === "owner" || me.kind === "team") await ctx.runMutation(internal.auditLog.log, { kind: "signin", text: "changed their password", where: "Settings › Security" });
+    if (me.businessId) await ctx.runMutation(internal.auditLog.log, { kind: "signin", text: "changed their password", where: "Settings › Security" });
     const brand = await ctx.runQuery(internal.security.brand, {});
     // The password is changed by now: an email that couldn't go out (a failed send is counted in Site watch) isn't the page's error.
     try { await deliverOnce(ctx, `password-changed:${me.userId}:${at}`, "password_changed", me.email, passwordChangedMail(brand, { name: me.name, when: when(at), resetLink: `${SITE()}/?reset=${encodeURIComponent(me.email)}` }), brand.replyTo, null); }
@@ -277,7 +280,7 @@ export const confirmEmailChange = rawMutation({
     }
     // The person's rows in each business (trusted code: every business, not only the caller's), and email 50 to the old address.
     await moveContacts(ctx, old, next);
-    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
+    if (me.businessId) await audit(ctx, { kind: "signin", text: `changed their sign-in email to ${next}`, where: "Settings › Security", businessId: me.businessId });
     // MT3: every other business they own or work in has the change in its own Activity too.
     for (const m of await placesOf(ctx, next)) {
       if ((m.role !== "owner" && m.role !== "team") || m.businessId === me.businessId) continue;
@@ -289,8 +292,8 @@ export const confirmEmailChange = rawMutation({
 });
 
 /** Cancel a change still waiting for its code. */
-export const cancelEmailChange = mutation({
-  args: {},
+export const cancelEmailChange = rawMutation({
+  args: placeArg, // (their login, not a business: taken and not used, so it works while theirs is paused)
   handler: async (ctx) => {
     const me = await whoAmI(ctx);
     const row = await ctx.db.query("emailChanges").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
@@ -384,7 +387,7 @@ export const seenDevice = mutation({
         await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId: fam.root, deviceKey: appKey, label: lbl, firstSeen: now, lastSeen: now, app: true });
         const seen = mine.length > 0 || !!me.user.seenDeviceAt;
         if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
-        if (seen && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+        if (seen && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
         if (seen && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) {
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
         }
@@ -401,7 +404,7 @@ export const seenDevice = mutation({
     for (const r of mine) if ((r.deviceKey === deviceKey || r.deviceKey.startsWith("nostorage") || r.deviceKey.startsWith("app:")) && !(await ctx.db.get(r.sessionId))) await ctx.db.delete(r._id);
     await clearSilent(ctx, me.userId, sessionId); // this session said which device it is: not a silent sign-in (M-C)
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
-    if (!known && seenBefore && (me.kind === "owner" || me.kind === "team")) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
+    if (!known && seenBefore && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;
   },
@@ -502,8 +505,8 @@ export const deviceMail = internalAction({
 });
 
 /** Sign one of your own devices out (not the one you're on: that's Sign out). */
-export const signOutDevice = mutation({
-  args: { sessionId: v.id("authSessions") },
+export const signOutDevice = rawMutation({
+  args: { sessionId: v.id("authSessions"), ...placeArg }, // (as cancelEmailChange)
   handler: async (ctx, { sessionId }) => {
     const me = await whoAmI(ctx);
     const row = await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).unique();
@@ -529,7 +532,7 @@ export const signOutDevice = mutation({
     if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() }); // re-check M-B
     if (row && (await ctx.db.get(row._id))) await ctx.db.delete(row._id);
     // Review M3: signing another device out is worth a line, so it can't go unseen.
-    if (me.kind === "owner" || me.kind === "team") await audit(ctx, { kind: "signin", text: `signed out a device (${row?.label ?? "one that didn't say which it is"})`, where: "Settings › Security" });
+    if (me.businessId) await audit(ctx, { kind: "signin", text: `signed out a device (${row?.label ?? "one that didn't say which it is"})`, where: "Settings › Security", businessId: me.businessId });
     return { ok: true as const };
   },
 });

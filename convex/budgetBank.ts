@@ -246,6 +246,7 @@ export const claim = internalMutation({
     scoped(ctx);
     const b = await ctx.db.get("moneyBanks", bankId);
     if (!plaidReady() || b?.status !== "linking" || !b.linkToken || b.env !== plaidEnv() || (b.claimedAt && Date.now() - b.claimedAt < 5 * 60_000)) return null;
+    if (await pauseOf(ctx, b.businessId)) return null; // MT4: paused since. Plaid's code runs out unused; a bank already traded for is ended by the timer (queue) once it's back
     await ctx.db.patch("moneyBanks", bankId, { claimedAt: Date.now() });
     return { linkToken: b.linkToken, sealed: b.sealed ?? null };
   },
@@ -257,7 +258,7 @@ export const traded = internalMutation({
     const biz = scoped(ctx), b = await ctx.db.get("moneyBanks", bankId);
     if (b?.status === "linking") await ctx.db.patch("moneyBanks", bankId, { sealed });
     else await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId, sealed, env: plaidEnv() }); // given up on meanwhile
-    if (plaidEnv() === "production") { const x = await ctx.db.get("businesses", biz); await ctx.db.patch("businesses", biz, { bankLogins: { limit: x?.bankLogins?.limit ?? 0, used: (x?.bankLogins?.used ?? 0) + 1 } }); }
+    if (plaidEnv() === "production") { const x = await ctx.db.get("businesses", biz); if (x) await ctx.db.patch("businesses", biz, { bankLogins: { limit: x.bankLogins?.limit ?? 0, used: (x.bankLogins?.used ?? 0) + 1 } }); }
     return b?.status === "linking";
   },
 });
@@ -576,11 +577,9 @@ export const clear = internalMutation({
   },
 });
 /** A bank whose row is going: ends its access at Plaid from the locked key, trying again if Plaid doesn't answer. */
-async function endAtPlaid(ctx: MutationCtx, b: Bank) {
+export async function endAtPlaid(ctx: MutationCtx, b: Bank) {
   if (b.sealed) await ctx.scheduler.runAfter(0, internal.budgetBank.forget, { bankId: b._id as string, sealed: b.sealed, env: b.env });
 }
-/** For a business being deleted: every bank's access at Plaid. Call before its records go. */
-export async function endBanks(ctx: MutationCtx) { for (const b of await ctx.db.query("moneyBanks").collect()) await endAtPlaid(ctx, b); }
 export const forget = internalAction({
   args: { bankId: v.string(), sealed: v.string(), env: v.string(), tries: v.optional(v.number()) },
   handler: async (ctx, a): Promise<void> => {
