@@ -157,7 +157,7 @@ export const firstClient = mutation({
 });
 
 /** The old Home checklist's Hide: only a page still open from before the tracker calls it. */
-export const hide = mutation({
+export const hide = mutation({ whenReadOnly: true,
   args: { hidden: v.boolean() },
   handler: async (ctx, { hidden }) => {
     const { b } = await mine(ctx);

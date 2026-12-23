@@ -2,6 +2,7 @@
 // someone outside see it. Owner functions make and manage shares; `open` and `touch` are what a share link
 // calls (anyone, gated by lib/shareAccess). Share links look like review.wranglerportal.com/s/<token>.
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { refuseReadOnly } from "./lib/readOnly";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -156,18 +157,19 @@ export const update = mutation({
   },
 });
 
-export const setOff = mutation({
+export const setOff = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares"), off: v.boolean() },
   handler: async (ctx, { shareId, off }) => {
     await requireAll(ctx, "review");
     const s = await ctx.db.get(shareId);
     if (!s) throw new ConvexError("That share is gone.");
+    if (!off) await refuseReadOnly(ctx, s.businessId); // MT5: that gives access back
     await ctx.db.patch(shareId, { offAt: off ? Date.now() : undefined });
     if (!!s.offAt !== off) await audit(ctx, { kind: "settings", text: `turned the review link for ${(await labelOf(ctx, s)).label} ${off ? "off" : "back on"}`, where: "Review › Shares" });
   },
 });
 
-export const remove = mutation({
+export const remove = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares") },
   handler: async (ctx, { shareId }) => {
     await requireAll(ctx, "review");
@@ -208,7 +210,7 @@ export const resendInvite = mutation({
   },
 });
 
-export const removeMember = mutation({
+export const removeMember = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares"), email: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "review");
@@ -324,7 +326,7 @@ export const open = query({
 
 // The passcode box on a link share. Five wrong tries lock the share for a minute, doubling each time (an hour at
 // most); the page keeps the proof it gets back, never the passcode (security review, Oct 23).
-export const unlock = mutation({
+export const unlock = mutation({ whenReadOnly: true,
   args: { token: v.string(), passcode: v.string() },
   handler: async (ctx, { token, passcode }) => {
     const s = await shareByToken(ctx, token);
@@ -345,7 +347,7 @@ export const unlock = mutation({
 
 // Records an open or a view on a share (the link page calls it). Same gate as `open`; one row per person, kind and
 // video per half hour, so a page that refreshes doesn't pile up rows.
-export const touch = mutation({
+export const touch = mutation({ whenReadOnly: true,
   args: { token: v.string(), passcode: v.optional(v.string()), kind: v.union(v.literal("opened"), v.literal("viewed")), videoId: v.optional(v.id("videos")), guestName: v.optional(v.string()), guestKey: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const g = await gateShare(ctx, a.token, a.passcode);
@@ -412,7 +414,9 @@ export const assertCanComment = internalMutation({
     const { access } = await accessToVersion(ctx, versionId, share, "comment");
     if (count && access.kind !== "owner") await bump(ctx, count, limitKey(access));
     // Step 6: the version's business, so the calling action acts for it (asBusiness) from here on.
-    return (await ctx.db.get(versionId))?.businessId ?? null;
+    const biz = (await ctx.db.get(versionId))?.businessId ?? null;
+    if (access.kind === "owner") await refuseReadOnly(ctx, biz); // MT5: its own staff, through one of its links (lib/functions.ts lets those by)
+    return biz;
   },
 });
 

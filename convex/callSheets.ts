@@ -389,7 +389,7 @@ export const addGuest = mutation({
   },
 });
 
-export const removeGuest = mutation({
+export const removeGuest = mutation({ whenReadOnly: true,
   args: { callSheetId: v.id("callSheets"), id: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "shoots");
@@ -402,7 +402,7 @@ export const removeGuest = mutation({
 });
 
 /** End a guest's access by hand (the Detail page's Guest access). Their link and login then show Access ended. */
-export const endGuest = mutation({
+export const endGuest = mutation({ whenReadOnly: true,
   args: { callSheetId: v.id("callSheets"), id: v.string() },
   handler: async (ctx, a) => {
     const me = await requireAll(ctx, "shoots");
@@ -721,7 +721,7 @@ export const forClientProject = query({
 });
 
 /** Opening it records "opened" for that person (the owner's Detail page shows who has). */
-export const opened = mutation({
+export const opened = mutation({ whenReadOnly: true,
   args: { callSheetId: v.string() },
   handler: async (ctx, { callSheetId }) => {
     const me = await requireSignedIn(ctx);

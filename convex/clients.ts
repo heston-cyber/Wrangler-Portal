@@ -64,7 +64,7 @@ export const invite = mutation({
   },
 });
 
-export const revokeInvite = mutation({
+export const revokeInvite = mutation({ whenReadOnly: true,
   args: { inviteId: v.id("invites") },
   handler: async (ctx, { inviteId }) => {
     await requireAll(ctx, "clients");
@@ -188,7 +188,7 @@ export const updatePerson = mutation({
 });
 
 /** Takes the person off this client. Their portal access is separate (revoke the invite in Settings › Clients). */
-export const removePerson = mutation({
+export const removePerson = mutation({ whenReadOnly: true,
   args: { personId: v.id("clientPeople") },
   handler: async (ctx, { personId }) => {
     await requireAll(ctx, "clients");

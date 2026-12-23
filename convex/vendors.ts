@@ -7,6 +7,7 @@ import { INVITE_MS } from "./lib/invites";
 import { inviteCap } from "./lib/rate";
 import { isPlatformAdmin } from "./lib/owners";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
+import { refuseReadOnly } from "./lib/readOnly";
 import { holdDevices, placesOf } from "./lib/place";
 import { internal } from "./_generated/api";
 import { ensureMembership, syncVendorMemberships } from "./lib/business";
@@ -200,10 +201,11 @@ export const w9Link = mutation({
 });
 
 /** Take a vendor off the list (their bookings, invoices and 1099 totals stay). */
-export const archive = mutation({
+export const archive = mutation({ whenReadOnly: true,
   args: { vendorId: v.id("vendors"), archived: v.boolean() },
   handler: async (ctx, { vendorId, archived }) => {
     const b = await ownerBiz(ctx);
+    if (!archived) await refuseReadOnly(ctx, b._id); // MT5: that gives access back
     const x = await ctx.db.get(vendorId);
     if (!x) throw new ConvexError("That vendor isn't here.");
     const wasIn = !!x.joinedAt || (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", b._id).eq("email", x.email)).collect()).some((m) => m.role === "vendor" && !m.revokedAt);

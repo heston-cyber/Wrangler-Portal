@@ -1,13 +1,16 @@
 // MT4 (Heston, Dec 22: "looks good"): the page people see while their business is paused by WranglerPortal. Staff get
 // nothing of it; clients and vendors can still download what they signed and their receipts, unless everyone was shut out
 // (MT4-D2). No frame of its own: built from the kit's system page.
-import { Suspense, useState } from "react";
-import { useConvex, useQuery } from "convex/react";
+import { Suspense, useEffect, useState } from "react";
+import { useAction, useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { chunkSafe } from "../lib/chunkReload";
 import { errText } from "../lib/errText";
+import { inIphoneApp } from "../lib/inApp";
 import { lazy } from "../lib/lazy";
+import { PlanCards, type Plan } from "../modules/plan/Plan";
+import { dayOf } from "../modules/plan/words";
 import { Modal, useToast } from "../ui/kit";
 import { Button, DialogHeader } from "../ui/wp";
 import { ResetNotice } from "../modules/security/TwoStep";
@@ -21,16 +24,34 @@ export type PausedAs = { name: string; kind: "owner" | "team" | "client" | "vend
 
 export function PausedHome({ paused, onSignOut }: { paused: PausedAs; onSignOut: () => void }) {
   const staff = paused.kind === "owner" || paused.kind === "team";
+  const plan = useQuery(api.wpBilling.mine, paused.kind === "owner" ? {} : "skip"), unpaid = plan?.stage === "lapsed" ? plan : null; // MT5-D9: paused for not paying, and its owner can
   return (
     <SystemPage icon="lock" eyebrow="WranglerPortal" title={`${paused.name} is paused.`}
-      body={staff ? "Nobody can use it right now and it isn't sending anything. Everything in it is kept, and it comes back as you left it. Reply to any email from WranglerPortal to ask about it."
+      body={unpaid ? "Its plan isn't paid. Everything in it is kept, and it comes back as you left it when you choose a plan." : staff ? "Nobody can use it right now and it isn't sending anything. Everything in it is kept, and it comes back as you left it. Reply to any email from WranglerPortal to ask about it."
         : `You can't open it right now. If you need something, ask ${paused.name}.`}>
+      {unpaid?.deleteAt && <p className="wp-small secondary">You asked to delete it, and that happens {dayOf(unpaid.deleteAt)}. To keep it, choose a plan before then and cancel the deletion in Settings, Your data.</p>}
+      {unpaid && !inIphoneApp() && <ChooseToReturn plan={unpaid} />}
       <PlaceSwitch />
       {paused.papers && <PausedPapers />}
       <InviteCards inCard />
       <ResetNotice />
       <span className="wp-inviteacts"><Button onClick={onSignOut}>Sign out</Button><YourLogin /></span>
     </SystemPage>
+  );
+}
+
+/** MT5-D9: the way back in for a business paused for not paying. */
+function ChooseToReturn({ plan }: { plan: Plan }) {
+  const [open, setOpen] = useState(false), [toast, show] = useToast(), refresh = useAction(api.wpBilling.refresh);
+  useEffect(() => { if (new URLSearchParams(window.location.search).has("back")) void refresh({}).catch(() => {}); }, [refresh]); // back from Stripe: this page gives way to the business
+  return (
+    <>
+      <Button variant="primary" onClick={() => setOpen(true)}>Choose a plan</Button>
+      {open && <Modal onClose={() => setOpen(false)} label="Choose a plan" width={920}>
+        <div className="crm-dialog"><DialogHeader title="Choose a plan." onClose={() => setOpen(false)} /><PlanCards p={plan} show={show} /></div>
+      </Modal>}
+      {toast}
+    </>
   );
 }
 

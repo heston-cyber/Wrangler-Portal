@@ -399,9 +399,9 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     await t.run(async (ctx) => { for (const x of await ctx.db.query("versions").collect()) await ctx.db.patch(x._id, { status: "ready" }); });
     await expect(make(VIDEO_BYTES)).rejects.toThrow(/20 GB/);
     const v = await t.run(async (ctx) => { const x = (await ctx.db.query("versions").first())!; await ctx.db.patch(x._id, { storageBytes: VIDEO_BYTES + 1 }); return x._id; });
-    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(true);
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toMatch(/20 GB/);
     await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: undefined }));
-    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(false);
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBeNull();
   });
 
   test("the 20 GB can't be talked down: what a browser says about an upload never takes a finished video out of the count", async () => {
@@ -461,7 +461,7 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
       return await ctx.db.insert("versions", { businessId: b.biz, videoId, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", lengthSeconds: 3600, startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
     });
     const used = () => t.run(async (ctx) => (await ctx.db.get(b.biz))!.sentSeconds ?? 0);
-    const go = async () => { expect(await t.mutation(internal.limits.takeHours, { versionId, asBusiness: b.biz } as never)).toBe(true); await t.mutation(internal.transcripts.begin, { versionId, asBusiness: b.biz } as never); };
+    const go = async () => { expect(await t.mutation(internal.limits.takeHours, { versionId, asBusiness: b.biz } as never)).toBeNull(); await t.mutation(internal.transcripts.begin, { versionId, asBusiness: b.biz } as never); };
     await go();
     expect(await used()).toBe(3600);
     await t.run(async (ctx) => { const r = (await ctx.db.query("transcripts").first())!; expect([r.attempts, r.businessId]).toEqual([1, b.biz]); await ctx.db.patch(r._id, { updatedAt: 0 }); });
@@ -536,11 +536,11 @@ describe("T4.7 a new business's starting limits", { timeout: 60_000 }, () => {
     await t.run((c) => c.db.patch(b.biz, { sentSeconds: 7200 }));
     const next = (s?: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", ...(s ? { lengthSeconds: s } : {}), startTimecode: "01:00:00:00", createdAt: 0 } as never));
     const take = (id: unknown) => t.mutation(internal.limits.takeHours, { versionId: id as Id<"versions">, asBusiness: b.biz } as never), hour = await next(3600);
-    expect(await take(await next(3601))).toBe(false);
-    expect(await take(hour)).toBe(true);
-    for (const id of [hour, versionId, await next()]) expect(await take(id)).toBe(false); // again counts again; an unknown length is half an hour
+    expect(await take(await next(3601))).toMatch(/3 hours/);
+    expect(await take(hour)).toBeNull();
+    for (const id of [hour, versionId, await next()]) expect(await take(id)).toMatch(/3 hours/); // again counts again; an unknown length is half an hour
     await t.mutation(internal.limits.giveHours, { versionId: hour as Id<"versions">, asBusiness: b.biz } as never);
-    expect(await take(await next())).toBe(true);
+    expect(await take(await next())).toBeNull();
     expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { seconds: 9000 } });
     expect((await admin.query(api.platform.limitsUsed, {}))[b.biz]).toMatchObject({ emails: 50 });
     await expect(boss.mutation(api.platform.trust, { businessId: b.biz })).rejects.toThrow(/Not allowed/);

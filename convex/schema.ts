@@ -961,6 +961,32 @@ export default defineSchema({
     businessId: v.id("businesses"), at: v.number(), by: v.string(), reason: v.string(), hard: v.optional(v.boolean()),
     endedAt: v.optional(v.number()), endedBy: v.optional(v.string()),
   }).index("by_business_ended", ["businessId", "endedAt"]).index("by_ended", ["endedAt"]),
+  // MT5 step 4 (Heston, Dec 23): what a business pays for WP: one row each, only once it has a trial, a plan it buys or one
+  // the platform admin priced (none: nothing to pay, no limits in time). Stripe holds the money; this is WP's copy, always
+  // read back from Stripe (wpBilling.ts). `stage` is lib/wpStage.ts's answer, kept so the guard and open pages see it move.
+  // seq, applied: readings of Stripe in the order they were started, so an older answer never replaces a newer one.
+  wpBilling: defineTable({
+    businessId: v.id("businesses"),
+    stage: v.union(v.literal("none"), v.literal("trial"), v.literal("paid"), v.literal("grace"), v.literal("readonly"), v.literal("lapsed")),
+    free: v.optional(v.boolean()), ok: v.optional(v.boolean()), failedAt: v.optional(v.number()), endedAt: v.optional(v.number()), trialEndsAt: v.optional(v.number()),
+    customerId: v.optional(v.string()), live: v.optional(v.boolean()), // live: the customer is in Stripe's live mode
+    sub: v.optional(v.object({ id: v.string(), itemId: v.optional(v.string()), status: v.string(), alive: v.boolean(), kind: v.optional(v.union(v.literal("freelancer"), v.literal("multi"), v.literal("agency"))),
+      every: v.union(v.literal("month"), v.literal("year")), cents: v.number(), periodEnd: v.optional(v.number()), cancelAt: v.optional(v.number()), more: v.optional(v.boolean()) })),
+    card: v.optional(v.object({ brand: v.string(), last4: v.string() })),
+    // The Agency terms the platform admin set, until they're paid for at that price (then they're the business's plan).
+    offer: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.number() })),
+    checkoutId: v.optional(v.string()), busyAt: v.optional(v.number()), // the last payment page opened; one is being opened now
+    wants: v.optional(v.object({ seats: v.number(), until: v.number() })), // the plan being paid for on a page that's open: no more people than it has meanwhile
+    resetAt: v.optional(v.number()), // the platform admin gave it a new start then: what failed or ended before doesn't count
+    pm: v.optional(v.string()), tried: v.optional(v.string()), // the customer's own card as last read; the bill and card last tried, so a refused one isn't tried daily
+    seq: v.number(), applied: v.number(), syncedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_customer", ["customerId"]).index("by_stage", ["stage"]),
+  // MT5 step 4: an owner asked about the Agency plan (frame 7, "Tell us about your agency"). The platform admin answers it on
+  // the Requests tab by setting the plan, or closes it.
+  agencyAsks: defineTable({
+    businessId: v.id("businesses"), email: v.string(), people: v.number(), about: v.optional(v.string()), at: v.number(),
+    status: v.union(v.literal("new"), v.literal("done")), answeredAt: v.optional(v.number()),
+  }).index("by_business", ["businessId"]).index("by_status", ["status", "at"]).index("by_email", ["email"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
@@ -972,6 +998,11 @@ export default defineSchema({
     terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms its owner agreed to when they made it
     sentSeconds: v.optional(v.number()), // MT4: how much a business on the starting limits has had transcribed, all told
     newLimits: v.optional(v.boolean()), // MT4-D5: on a new business's starting limits (lib/newLimits.ts) until the platform admin lifts them
+    monthSeconds: v.optional(v.object({ month: v.string(), n: v.number() })), // MT5: transcripts sent this month, on a plan with a limit
+    // MT5 step 2 (Heston, Dec 23): WP's own plan it's on (lib/wpPlans.ts); none: no limits. The platform admin sets it, or Stripe's word that it's bought (wpBilling.ts).
+    // agreed: an Agency's own numbers (seats, and devices for each person) and its price a month, if there is one yet.
+    plan: v.optional(v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi"), v.literal("agency")), at: v.number(),
+      agreed: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.optional(v.number()) })) })),
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
     setup: v.optional(v.object({ step: v.number(), business: v.optional(v.number()), email: v.optional(v.number()), pricing: v.optional(v.number()),
@@ -2969,6 +3000,7 @@ export default defineSchema({
     emails: v.optional(v.array(v.string())),
     heartbeat: v.optional(v.number()),
     attempts: v.optional(v.number()),
+    stripe: v.optional(v.object({ customerId: v.string(), live: v.boolean() })), // MT5: its plan at Stripe, until Stripe says that's ended
   }).index("by_business", ["businessId"]).index("by_purge", ["purgeAt"]).index("by_status", ["status"]),
 
   // Review fix (Nov 6): which business each stored file belongs to (lib/fileOwners.ts).
@@ -3058,7 +3090,8 @@ export default defineSchema({
     step: v.optional(v.union(v.literal("waiting"), v.literal("app"), v.literal("passkey"), v.literal("recovery"))), // its second step, if it owed one
     by: v.optional(v.union(v.literal("you"), v.literal("device"), v.literal("others"), v.literal("pins"), v.literal("reset"))),
     opened: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))), // the businesses it opened as staff, and when
-  }).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
+    over: v.optional(v.object({ businessId: v.id("businesses"), kind: v.union(v.literal("mobile"), v.literal("desktop"), v.literal("web")), used: v.number(), allowed: v.number() })), // MT5 step 5: one device more than their plan has room for (lib/deviceLimit.ts; counted, never stopped)
+  }).index("by_over", ["over.businessId", "at"]).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),

@@ -130,7 +130,7 @@ export const list = query({
   },
 });
 
-export const markRead = mutation({
+export const markRead = mutation({ whenReadOnly: true,
   args: { testimonialId: v.id("testimonials") },
   handler: async (ctx, { testimonialId }) => {
     await requireAll(ctx, "clients");

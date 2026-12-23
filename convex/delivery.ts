@@ -12,7 +12,7 @@
 // password, end date, what people may do). Uploads and pictures are deliveryMedia.ts. Still one file, no copies: what's
 // delivered points at the cut or the Dropbox file, and Download gives that very file.
 import { shownName } from "./lib/names";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
+import { forBusiness, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit, action } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
@@ -670,7 +670,7 @@ export const assetFor = internalQuery({
 /** Dec 14 (step 9): the page says a Download was pressed (the file's address is the same one it plays from, so the
  *  server can't tell a download from a play by itself). Same check as the file's address; written only when this
  *  caller may download it. The owner side's own are kept but never counted. */
-export const downloaded = mutation({
+export const downloaded = mutation({ whenReadOnly: true,
   args: askArgs,
   handler: async (ctx, a) => {
     const f = await assetAccess(ctx, a);
@@ -686,7 +686,7 @@ export const downloaded = mutation({
  *  playing); "download" for the file itself, refused when downloads are off. Pages open from before Dec 22 send neither
  *  and get the file as before, unless downloads are off. `attach`: for a browser with no save box (a phone), whether the
  *  link really comes back as a download (as library.downloadLink). */
-export const assetUrl = action({
+export const assetUrl = action({ whenReadOnly: true,
   args: { ...askArgs, use: v.optional(v.union(v.literal("view"), v.literal("download"))), attach: v.optional(v.boolean()) },
   handler: async (ctx, { attach, ...rest }): Promise<FileLink> => {
     const r = await linkTo(ctx, rest, attach === true && rest.use === "download");

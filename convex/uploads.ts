@@ -3,7 +3,6 @@
 import { action, forBusiness, internalAction, internalQuery } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
-import { OVER_VIDEO } from "./lib/newLimits";
 import { v, ConvexError } from "convex/values";
 import { bunnyCall, bunnyEnv, getBunnyVideo, type BunnyVideo } from "./bunny";
 import { fpsFromFloat } from "./lib/frames";
@@ -158,8 +157,9 @@ export const poll = internalAction({
     }
     if (stages) patch.stages = stages;
     await ctx.runMutation(internal.library.patchVersion, { versionId, patch });
-    if (ready && !row.version.dropboxPath && (await ctx.runQuery(internal.limits.tooMuch, { versionId }))) { // MT4: the browser gave a smaller size than the file had
-      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: OVER_VIDEO, takenOut: true } });
+    const over: string | null = ready && !row.version.dropboxPath ? await ctx.runQuery(internal.limits.tooMuch, { versionId }) : null; // MT4: the browser gave a smaller size than the file had
+    if (over) {
+      await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "failed", error: over, takenOut: true } });
       await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" }).catch(() => null);
       return;
     }

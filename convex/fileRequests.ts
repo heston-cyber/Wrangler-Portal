@@ -12,6 +12,7 @@ import { action, forBusiness, internalAction, internalMutation, internalQuery, m
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { pauseOf } from "./lib/paused";
+import { isReadOnly } from "./lib/readOnly";
 import { eachBusiness } from "./lib/eachBusiness";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -531,6 +532,7 @@ export const remindDue = internalAction({
 export const dueTomorrow = internalQuery({
   args: {},
   handler: async (ctx): Promise<Array<{ requestId: Id<"fileRequests">; emails: string[] }>> => {
+    if (await isReadOnly(ctx, ctx.asBusiness)) return []; // MT5-D9: it sends nothing now
     const t = new Date(`${todayCentral()}T12:00:00Z`);
     t.setUTCDate(t.getUTCDate() + 1);
     const tomorrow = t.toISOString().slice(0, 10);

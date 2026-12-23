@@ -1,0 +1,42 @@
+/* MT5 step 4 (Dec 23): Settings › Plan and the read-only notices (Figma "MT5 · Plans, seats and devices"). */
+.pl-sec { display: grid; gap: 0; max-width: 720px; margin-top: 28px; }
+.pl-sec > .wp-eyebrow { margin: 0 0 4px; color: var(--text-accent); font-weight: 600; }
+.pl-row { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border-hairline); }
+.pl-row .txt { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.pl-row .txt > b, .pl-bar .h > b { font: 500 14px/20px var(--font-body); color: var(--text-primary); }
+.pl-row .txt > span, .pl-bar .h > span, .pl-bar .under { font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
+.pl-row .btn { flex: 0 0 auto; }
+.pl-row .brand { text-transform: capitalize; }
+.pl-bar { display: grid; gap: 8px; padding: 14px 0; }
+.pl-bar .h { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.pl-bar .h > span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-bar .track { display: block; height: 5px; border-radius: 3px; background: var(--border-hairline); overflow: hidden; }
+.pl-bar .track i { display: block; height: 100%; border-radius: 3px; background: var(--text-primary); }
+.pl-cancel { margin-top: 28px; padding: 6px 0; border: 0; background: none; cursor: pointer; font: 400 13px/18px var(--font-body); color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; }
+.pl-cancel:hover { color: var(--text-primary); }
+.wp-setback.always { display: inline-flex; align-items: center; gap: 8px; }
+.pl-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.pl-card { display: flex; flex-direction: column; gap: 8px; padding: 20px; border-radius: 12px; background: var(--surface-block); }
+.wp-sethead + .wp-seg { margin-top: 20px; }
+.dialog .pl-dialog .headline { font: 400 28px/34px var(--font-serif); letter-spacing: 0; }
+.pl-card h2 { margin: 0; font: 500 15px/20px var(--font-body); color: var(--text-primary); }
+.pl-card .price { margin: 0; font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
+.pl-card .price > span { font: 400 34px/38px var(--font-serif); color: var(--text-primary); margin-right: 4px; }
+.pl-card .line { margin: 0; font: 400 13px/18px var(--font-body); color: var(--text-secondary); }
+.pl-card ul { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 8px; }
+.pl-card li { display: flex; gap: 10px; font: 400 13px/18px var(--font-body); color: var(--text-primary); }
+.pl-card li .wp-icon { flex: 0 0 16px; margin-top: 1px; color: var(--text-secondary); }
+.pl-card > .btn { margin-top: auto; width: 100%; justify-content: center; }
+.pl-foot { max-width: 720px; margin-top: 16px; }
+.pl-notice { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 14px 16px; border-radius: 12px; }
+.pl-notice.warn { background: var(--status-warning-tint); } .pl-notice.danger { background: var(--status-danger-tint); }
+.pl-notice > .wp-icon { flex: 0 0 20px; align-self: flex-start; color: var(--text-danger); } .pl-notice.warn > .wp-icon { color: var(--text-warning); }
+.pl-notice .txt { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; font: 400 14px/20px var(--font-body); color: var(--text-primary); }
+.pl-notice .txt b { font-weight: 500; }
+.pl-notice > .btn { flex: 0 0 auto; background: var(--surface-base); }
+@media (max-width: 1080px) { .pl-cards { grid-template-columns: 1fr; } }
+@media (max-width: 820px) {
+  .pl-notice { flex-wrap: wrap; margin: 0 16px 16px; }
+  .pl-notice .txt { flex-basis: calc(100% - 40px); }
+  .pl-notice > .btn { flex: 1 1 100%; justify-content: center; }
+}

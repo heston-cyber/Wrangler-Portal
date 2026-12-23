@@ -12,6 +12,7 @@ import { internal } from "./_generated/api";
 import { MOVED, NOWHERE, internalQuery, stampFor } from "./lib/functions";
 import { stopBusinessKeys } from "./lib/businessKeys";
 import { pausedError } from "./lib/paused";
+import { isReadOnly, readOnlyError } from "./lib/readOnly";
 import { goTo, holdDevices, placeOf, placesOf, type Place } from "./lib/place";
 import { join, waitingFor, waitingOne } from "./lib/joining";
 import { ROLE_NAMES, type TeamRole } from "./lib/perms";
@@ -164,11 +165,12 @@ export const leave = rawMutation({
  *  moved to another since. Without `place`: the business this device is in now (NOWHERE: signed in, in none; null: signed
  *  out). `vendorOf`: a business the call names, for a vendor who works for it too. */
 export const here = internalQuery({
-  args: { place: v.optional(v.string()), vendorOf: v.optional(v.string()) },
-  handler: async (ctx, { place, vendorOf }): Promise<Id<"businesses"> | typeof NOWHERE | null> => {
+  args: { place: v.optional(v.string()), vendorOf: v.optional(v.string()), always: v.optional(v.boolean()) },
+  handler: async (ctx, { place, vendorOf, always }): Promise<Id<"businesses"> | typeof NOWHERE | null> => {
     const other = vendorOf && ctx.scope && !ctx.scope.client ? ctx.db.normalizeId("businesses", vendorOf) : null; // (members: only a vendor's or a client's place has any)
     const named = other && ctx.scope?.members.has(other) ? other : null;
     if (ctx.scope?.paused && !named) throw pausedError(); // MT4
+    if (!always && (ctx.scope?.isOwner || ctx.scope?.isTeam) && (await isReadOnly(ctx, ctx.scope.owner))) throw readOnlyError(); // MT5-D9
     if (place === undefined) return ctx.scope?.place ? named ?? stampFor(ctx.scope) : (await ctx.auth.getUserIdentity()) ? NOWHERE : null;
     const biz = ctx.scope?.place === place ? named ?? stampFor(ctx.scope) : null;
     if (!biz) throw new ConvexError(MOVED);

@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { accessToVersion, shareArg } from "./lib/viewer";
 
-export const log = mutation({
+export const log = mutation({ whenReadOnly: true,
   args: {
     versionId: v.id("versions"), kind: v.string(), code: v.optional(v.number()), msg: v.optional(v.string()),
     t: v.optional(v.number()), src: v.optional(v.string()), ua: v.optional(v.string()), share: shareArg,
@@ -24,7 +24,7 @@ export const log = mutation({
 
 // Oct 26: only a decode error (code 3) marks a version stream-only. Code 4 (no source / not supported) with nothing
 // loaded usually means the MP4 copy wasn't there yet, so the copies are re-checked instead and the list corrected.
-export const fileFailed = mutation({
+export const fileFailed = mutation({ whenReadOnly: true,
   args: { versionId: v.id("versions"), share: shareArg, code: v.optional(v.number()) },
   handler: async (ctx, { versionId, share, code }) => {
     const { version: ver, access } = await accessToVersion(ctx, versionId, share);

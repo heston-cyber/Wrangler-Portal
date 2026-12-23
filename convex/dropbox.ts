@@ -9,7 +9,8 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import { pausedNow } from "./lib/paused";
-import { OVER_VIDEO, UPLOADS_GOING, noRoomFor } from "./lib/newLimits";
+import { readOnlyNow } from "./lib/readOnly";
+import { UPLOADS_GOING, isNoRoom, noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -346,7 +347,7 @@ export const patchConnection = internalMutation({
   },
 });
 
-export const disconnect = action({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
@@ -1011,7 +1012,7 @@ export const repathMore = internalMutation({
 export const connectedBusinesses = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const off = await pausedNow(ctx); // MT4
+    const off = new Set([...(await pausedNow(ctx)), ...(await readOnlyNow(ctx))]); // MT4; MT5-D9: nothing new comes in, and it catches up when it's back
     return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b && !off.has(b)))];
   },
 });
@@ -1508,7 +1509,7 @@ export const importFile = internalAction({
         await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: "Removed from Dropbox before it was imported." } });
         return { result: "removed before import" };
       }
-      const limit = e instanceof ConvexError && (e.data === OVER_VIDEO || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
+      const limit = e instanceof ConvexError && (isNoRoom(e.data) || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
       await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: limit === UPLOADS_GOING ? later() : { status: limit ? "skipped" : "failed", reason: limit ?? errText(e) } });
       return { result: `failed: ${errText(e)}` };
     }

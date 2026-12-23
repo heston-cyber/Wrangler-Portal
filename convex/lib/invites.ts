@@ -2,6 +2,7 @@
 // An invite works 14 days from when it was sent (or sent again), unless it was already accepted. Invites sent before
 // Nov 18 have no end date and keep working. The same rule for a client's invite, a vendor's portal invite, a team
 // invite and a business invite (Heston's, from the platform admin page).
+import { startTrial } from "./wpBill";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isPlatformAdmin } from "./owners";
@@ -55,6 +56,7 @@ export async function makeBusiness(ctx: MutationCtx, inv: Doc<"businessInvites">
   let slug = base;
   for (let n = 2; await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", slug)).first(); n++) slug = `${base}-${n}`;
   const businessId = await ctx.db.insert("businesses", { slug, name, createdAt: now, invitedFrom: inv._id, newLimits: true, ...(inv.terms ? { terms: inv.terms } : {}), ...(user.name ? { ownerName: user.name as string } : {}) });
+  await startTrial(ctx, businessId, now); // MT5-D8 (only once plans are open)
   await ensureMembership(ctx, businessId, email, "owner", user._id);
   await ctx.db.patch(inv._id, { acceptedAt: now, businessId });
   return businessId;

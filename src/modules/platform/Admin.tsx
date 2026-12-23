@@ -9,6 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import { Button, Checkbox, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
 import { DemosTab } from "./Demos";
 import { MacDownloadTab } from "./MacDownload";
+import { PlanDialog, planLine } from "./Plan";
 import { day, RequestsTab, type Request } from "./Requests";
 import { limitsLine } from "../../shell/Limits";
 import { SecuritySection } from "../security/Security"; // MT1 review: the admin login's own password, devices and sign-outs
@@ -35,8 +36,10 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const revoke = useMutation(api.platform.revoke);
   const requests = useQuery(api.platform.requests, admin?.admin ? {} : "skip");
   const used = useQuery(api.platform.limitsUsed, admin?.admin ? {} : "skip");
+  const plans = useQuery(api.platform.plans, admin?.admin ? {} : "skip");
+  const asks = useQuery(api.wpBilling.asks, admin?.admin ? {} : "skip"), waiting = (requests?.waiting ?? 0) + (asks?.filter((x) => x.status === "new").length ?? 0); // MT5: Agency requests wait here too
   const unpause = useMutation(api.platform.unpause), trust = useMutation(api.platform.trust);
-  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null);
+  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null), [planning, setPlanning] = useState<{ _id: string; name: string } | null>(null);
   const [ask, dialog] = useConfirm();
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
@@ -74,10 +77,10 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
         <div className="actions">{out}
           {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "mac" ? <Button variant="primary" onClick={() => setAsking(true)}>Invite someone</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
       </header>
-      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "requests", label: requests?.waiting ? `Requests ${requests.waiting}` : "Requests" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
+      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "requests", label: waiting ? `Requests ${waiting}` : "Requests" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
       {/* Dec 22: no tab asks for its list until it's known this is the admin. Asked sooner, anyone else who opened /admin?tab=… got the error page instead of "Not available." */}
       {!admin ? <SkeletonRows n={3} />
-        : shownTab === "requests" ? <RequestsTab show={show} onInvite={setInviting} />
+        : shownTab === "requests" ? <RequestsTab show={show} onInvite={setInviting} onPlan={(_id, name) => setPlanning({ _id, name })} />
         : shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
         : shownTab === "mac" ? <MacDownloadTab show={show} asking={asking} setAsking={setAsking} />
         : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />
@@ -101,13 +104,15 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
                 {r.paused && <span>{`Paused ${day(r.paused.at)}: ${r.paused.reason}${r.paused.hard ? " Everyone is shut out." : " Clients and vendors can still get their signed papers and receipts."}`}</span>}
                 {r.deleting && <span>{r.paused ? "Its owner asked to delete it. That waits while it's paused; turned back on, they get another 7 days." : `Its owner asked to delete it. It goes on ${day(r.deleting)}.`}</span>}
                 {r.limits && <span>{used?.[r._id] ? limitsLine(used[r._id]!) : "Starting limits"}</span>}
-                {!r.yours && <span className="pa-acts">
-                  {r.paused ? <>
+                {plans?.[r._id] && <span>{planLine(plans[r._id]!)}</span>}
+                <span className="pa-acts">
+                  {plans?.[r._id] && <button type="button" className="linkbtn" aria-label={`Plan for ${r.name}`} onClick={() => setPlanning(r)}>Plan</button>}
+                  {r.yours ? null : r.paused ? <>
                     <button type="button" className="linkbtn" onClick={() => void turnOn(r)}>Turn back on</button>
                     <button type="button" className="linkbtn" onClick={() => setPausing(r)}>Change</button>
                   </> : <button type="button" className="linkbtn" onClick={() => setPausing(r)}>Pause</button>}
                   {r.limits && <button type="button" className="linkbtn" onClick={() => void lift(r)}>Lift the limits</button>}
-                </span>}</span>}
+                </span></span>}
             trailing={<span className="pa-kind wp-small secondary">{r.yours ? "Owner" : "Beta"}</span>}
             chip={r.paused ? <StatusChip tone="danger">Paused</StatusChip> : <StatusChip tone={r.status === "active" ? "success" : r.status === "setting_up" ? "warning" : "neutral"}>{r.status === "active" ? "Active" : r.status === "setting_up" ? "Setting up" : r.status === "invited" ? "Invited" : "Expired"}</StatusChip>} />
         ))}
@@ -115,6 +120,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
       </>}
       {inviting && <InviteBusiness request={inviting === true ? null : inviting} onClose={() => setInviting(null)} show={show} />}
       {pausing && <PauseBusiness row={pausing} onClose={() => setPausing(null)} show={show} />}
+      {planning && plans?.[planning._id] && <PlanDialog business={planning} info={plans[planning._id]!} onClose={() => setPlanning(null)} show={show} />}
       {dialog}
       {toast}
     </Frame>

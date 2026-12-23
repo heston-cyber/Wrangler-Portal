@@ -12,6 +12,7 @@ import { businessContact, businessInScope, legacyOf } from "./lib/business";
 import { textOn } from "./lib/color";
 import { mailBrandOf } from "./lib/mail";
 import { pauseOf, pausedNow } from "./lib/paused";
+import { isReadOnly } from "./lib/readOnly";
 import { TAKEN, TAKEN_PERSON, takenName } from "./lib/taken";
 import { nameKey } from "./lib/names";
 
@@ -19,6 +20,12 @@ import { nameKey } from "./lib/names";
 export const paused = internalQuery({
   args: { businessId: v.optional(v.union(v.id("businesses"), v.null())) },
   handler: async (ctx, { businessId }) => !!(await pauseOf(ctx, businessId ?? ctx.asBusiness)),
+});
+
+/** MT5-D9: is it read-only? For the connector, which is trusted code. */
+export const readOnly = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => await isReadOnly(ctx, businessId),
 });
 
 /** MT2: every business that isn't paused (MT4), for the jobs that run once per business (lib/eachBusiness.ts). */

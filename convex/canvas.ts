@@ -272,7 +272,7 @@ export const setRole = mutation({
   },
 });
 
-export const removePerson = mutation({
+export const removePerson = mutation({ whenReadOnly: true,
   args: { personId: v.id("canvasPeople") },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
@@ -294,7 +294,7 @@ export const setLink = mutation({
 });
 
 /** Stop sharing: everyone's links and the view-only link stop working. */
-export const stopSharing = mutation({
+export const stopSharing = mutation({ whenReadOnly: true,
   args: { canvasId: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
@@ -337,7 +337,7 @@ export const sharedSave = mutation({
   },
 });
 
-export const opened = mutation({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, a) => {
     const f = await byToken(ctx, a.token);

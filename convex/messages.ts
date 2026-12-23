@@ -363,7 +363,7 @@ export const leadUploadUrl = mutation({
 });
 
 /** Opening a thread marks it read (the owner's or a client's). */
-export const read = mutation({
+export const read = mutation({ whenReadOnly: true,
   args: { threadId: v.id("msgThreads") },
   handler: async (ctx, { threadId }) => {
     const v0 = await viewerOf(ctx);

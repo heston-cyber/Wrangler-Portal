@@ -2,7 +2,7 @@
 // shoot still on), and the map each was drawn on. They change nothing, and they can't ask for a map of anywhere else: a
 // map is asked for by its view, never by a spot. No other shoot's views, another vendor's or another business's.
 import { v, ConvexError } from "convex/values";
-import { action, internalMutation, query } from "./lib/functions";
+import { internalMutation, query, action } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { bump, bumpDay } from "./lib/rate";
 import { MAX_VIEWS, crewView, fetchArea, shootLine } from "./lib/sunViews";
@@ -34,7 +34,7 @@ export const allow = internalMutation({
 });
 
 /** `businessId`: the business the view is from, for crew who work for more than one (as in `views`). */
-export const area = action({
+export const area = action({ whenReadOnly: true,
   args: { viewId: v.string(), businessId: v.optional(v.id("businesses")) },
   handler: async (ctx, a): Promise<{ zone: string; file: ArrayBuffer }> => {
     const x: { middle: { lat: number; lng: number }; zone: string } = await ctx.runMutation(internal.vendorSun.allow, { viewId: a.viewId });

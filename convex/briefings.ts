@@ -32,6 +32,7 @@ import { briefingLinkMail, briefingUpdatedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
 import { didntGo } from "./lib/email";
 import { PAUSED } from "./lib/paused";
+import { refuseReadOnly } from "./lib/readOnly";
 import { SITE } from "./lib/site";
 import { randomToken } from "./lib/hash";
 import { bump } from "./lib/rate";
@@ -289,7 +290,7 @@ export const copy = mutation({
 });
 
 /** Turn the link off (every link, emailed ones too) or back on (Q91 a, b). */
-export const setLinkOff = mutation({
+export const setLinkOff = mutation({ whenReadOnly: true,
   args: { briefingId: v.id("briefings"), off: v.boolean() },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -297,6 +298,7 @@ export const setLinkOff = mutation({
     if (!x) throw new ConvexError("That briefing isn't here.");
     if (x.status !== "sent") throw new ConvexError("It hasn't been shared yet.");
     if (!!x.linkOff === a.off) return null;
+    if (!a.off) await refuseReadOnly(ctx, x.businessId); // MT5: that gives access back
     const now = Date.now();
     await ctx.db.patch(x._id, { linkOff: a.off, updatedAt: now, history: [...x.history, { kind: a.off ? "link_off" : "link_on", at: now, by: by(me) }].slice(-60) });
     return null;
@@ -531,7 +533,7 @@ export const page = query({
 });
 
 /** The page opened: counted for its person (named) or for the copied link (not named). The owner looking isn't counted. */
-export const opened = mutation({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);
@@ -548,7 +550,7 @@ export const opened = mutation({
 });
 
 /** "I've read it": named on a person's own link (and the owner is emailed), counted on a copied link. */
-export const markRead = mutation({
+export const markRead = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);

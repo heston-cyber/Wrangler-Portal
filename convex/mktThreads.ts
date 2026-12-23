@@ -12,6 +12,7 @@
 // People who unsubscribe while it runs are left out from then on.
 import { ALL_BLASTS_A_DAY, EMAILS_A_DAY, OVER_ALL, allBlastsKey, countOf, emailKey, emailsLeft, onNewLimits } from "./lib/newLimits";
 import { pauseOf } from "./lib/paused";
+import { isReadOnly } from "./lib/readOnly";
 import { v, ConvexError } from "convex/values";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -264,6 +265,7 @@ export const nextBatch = internalMutation({
     const x = await ctx.db.get(a.blastId);
     if (!x?.businessId || x.status !== "sending" || x.beat !== a.beat) return null;
     if (await pauseOf(ctx, x.businessId)) { await halt(ctx, x, "Stopped while your business was paused. Carry on when you're ready."); return null; } // MT4
+    if (await isReadOnly(ctx, x.businessId)) { await halt(ctx, x, "Stopped while WP was read-only. Carry on when you're ready."); return null; } // MT5-D9
     const now = Date.now(), bad = badList(x.counts), counts = { ...x.counts };
     if (bad) { await halt(ctx, x, bad, true); return null; }
     const rowsOf = (n: number) => ctx.db.query("mktBlastSends").withIndex("by_blast", (q) => q.eq("blastId", a.blastId).eq("batch", n)).collect();

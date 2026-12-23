@@ -527,7 +527,7 @@ async function takeBack(ctx: MutationCtx, e: Entry) {
 /** Ends the access at Plaid, then deletes the key. lines: keep what came in, or take it out (typed lines stay, as typed).
  *  A real bank whose key can't be opened stays: its row holds the only way to end the access. If the key is lost for good, end the
  *  access in Plaid's dashboard and run drop from Convex's. */
-export const disconnect = action({
+export const disconnect = action({ whenReadOnly: true,
   args: { id: v.string(), lines: v.union(v.literal("keep"), v.literal("delete")) },
   handler: async (ctx, a): Promise<null> => {
     const me: { businessId: Biz } = await ctx.runQuery(internal.budgetBank.ownerHere, {}), as = { asBusiness: me.businessId };

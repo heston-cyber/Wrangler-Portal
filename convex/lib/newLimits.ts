@@ -1,8 +1,9 @@
 // MT4-D5 (Heston, Dec 22): what a brand-new business may do until the platform admin trusts it: 50 emails a day, 20 GB of
 // video and 3 hours of transcripts. One click on the admin page lifts all three (platform.ts trust). Only a business made
-// since MT4 has them (`newLimits` on its record, set when it's made); the ones from before keep what they had. MT5's plan
-// limits replace these.
+// since MT4 has them (`newLimits` on its record, set when it's made); the ones from before keep what they had. A paid
+// plan's own video and transcript limits (lib/wpPlans.ts, MT5) take over from these.
 import { ConvexError } from "convex/values";
+import { termsOf, type PlanTerms } from "./wpPlans";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
@@ -20,8 +21,12 @@ export const OVER_EMAILS = `You've sent today's ${EMAILS_A_DAY} emails, the limi
 export const OVER_ALL = "New businesses have sent all the email they can today, so this one wasn't sent. Try again tomorrow.";
 export const OVER_ALWAYS = "This business has sent all the email a new business can in one day, so this one wasn't sent. Try again tomorrow.";
 export const OVER_VIDEO = "Your videos have reached 20 GB, the limit for a new business. Delete some, or ask WranglerPortal support to lift the limit.";
+export const OVER_PLAN_VIDEO = (p: PlanTerms) => `Your videos have reached ${p.bytes! >= 1e12 ? `${p.bytes! / 1e12} TB` : `${p.bytes! / 1e9} GB`}, the most your ${p.name} plan holds. Delete some, or move to a bigger plan.`;
+/** Said for no room left: the starting limit or a plan's own. */
+export const isNoRoom = (x: unknown) => x === OVER_VIDEO || (typeof x === "string" && x.startsWith("Your videos have reached "));
 export const UPLOADS_GOING = "Let the uploads that are going finish first.";
 export const OVER_TRANSCRIPTS = "This business has used its 3 hours of transcripts, the limit for a new business. Ask WranglerPortal support to lift it.";
+export const OVER_PLAN_TRANSCRIPTS = "Your plan's transcripts for this month are used up. More come on the 1st, or move to a bigger plan.";
 
 export const onNewLimits = async (ctx: Ctx, businessId: Id<"businesses">) => !!(await ctx.db.get(businessId))?.newLimits;
 const today = (now = Date.now()) => `d${Math.floor(now / 86_400_000)}`;
@@ -42,8 +47,12 @@ export const countOf = async (ctx: Ctx, key: string) => (await ctx.db.query("rat
 /** Why a video of this size can't come in, or null. Asked again in the same step that makes the version (library.ts
  *  insertVersion), so uploads started together can't all pass; and once it's in, by its real size (uploads.ts poll). */
 export async function noRoomFor(ctx: Ctx, businessId: Id<"businesses"> | null | undefined, size: number | undefined): Promise<string | null> {
-  if (!businessId || !(await onNewLimits(ctx, businessId))) return null;
+  const b = businessId ? await ctx.db.get(businessId) : null;
+  if (!businessId || !b) return null;
+  const plan = b.newLimits ? null : termsOf(b); // MT5: the plan's own room, once the starting limits are lifted
+  if (!b.newLimits && !plan?.bytes) return null;
   if (!size || size < 0) return "This file's size couldn't be read. Try again.";
+  if (plan?.bytes) return (await usedOf(ctx, businessId)).bytes + size > plan.bytes ? OVER_PLAN_VIDEO(plan) : null;
   if ((await usedOf(ctx, businessId)).bytes + size > VIDEO_BYTES) return OVER_VIDEO;
   const going = (await ctx.db.query("versions").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect()).filter((x) => x.status === "uploading" && x.createdAt > Date.now() - 86_400_000).length;
   return going >= UPLOADS_AT_ONCE ? UPLOADS_GOING : null;

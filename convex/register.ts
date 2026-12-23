@@ -245,7 +245,7 @@ export const sheetKey = query({
   },
 });
 
-export const removeSheetKey = mutation({
+export const removeSheetKey = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     await requireMe(ctx);

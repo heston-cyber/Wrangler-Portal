@@ -9,8 +9,9 @@ import { internalMutation as rawInternalMutation, mutation as rawMutation, type 
 import { requireOwner } from "./lib/access";
 import { audit } from "./lib/audit";
 import { isDemoDeployment } from "./lib/demo";
+import { countDevice } from "./lib/deviceLimit";
 import { businessInScope } from "./lib/business";
-import { placeArg, query } from "./lib/functions";
+import { asBusinessArg, placeArg, query } from "./lib/functions";
 import { ROLE_NAMES } from "./lib/perms";
 import { owedBy } from "./lib/twoStep";
 import { stepLogin } from "./lib/secondStep";
@@ -169,4 +170,10 @@ export const purge = rawInternalMutation({
     if (old.length === 1000) await ctx.scheduler.runAfter(0, internal.signInLog.purge, {});
     return old.length;
   },
+});
+
+/** MT5 step 5: a device was just listed; would the person's plan have had room for it? It only counts (lib/deviceLimit.ts). */
+export const countOne = rawInternalMutation({
+  args: { ...asBusinessArg, sessionId: v.id("authSessions") }, // (the scheduler adds the business it was called in; unused)
+  handler: async (ctx, { sessionId }): Promise<null> => { await countDevice(ctx, sessionId); return null; },
 });
