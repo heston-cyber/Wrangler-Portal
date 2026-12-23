@@ -28,7 +28,7 @@ import { freshStep, owedBy } from "./lib/twoStep";
 import { TOO_LONG, saysNo, tooLong } from "./lib/passwordKey";
 import { ROLE_NAMES } from "./lib/perms";
 import { SILENT_MAIL_GAP_MS } from "./lib/silent";
-import { changed, named, pageSignedIn, signedOut } from "./lib/signInLog";
+import { changed, named, pageSignedIn, quietly, signedOut } from "./lib/signInLog";
 
 type Ctx = QueryCtx | MutationCtx;
 const CODE_MIN = 10;
@@ -133,7 +133,7 @@ export const changePassword = rawAction({
     if (tooLong(next)) throw new ConvexError(TOO_LONG); // the sign-in page wouldn't take it
     if (next === current) return { error: "same" };
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { const no = saysNo(e); if (!no) throw e; await ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email }); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; await quietly("a wrong password", () => ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email })); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     await modifyAccountCredentials(ctx, { provider: "password", account: { id: me.email, secret: next } });
     const sessionId = await getAuthSessionId(ctx);
     // Fable re-check L2: changed in a page the app opened, that page and the app stay signed in; every other device ends,
@@ -197,7 +197,7 @@ export const startEmailChange = rawAction({
   handler: async (ctx, { newEmail, current }): Promise<{ ok: true; until: number } | { error: "wrong" | "locked" }> => {
     const me: { email: string } = await ctx.runQuery(internal.security.who, {});
     try { await retrieveAccount(ctx, { provider: "password", account: { id: me.email, secret: current } }); }
-    catch (e) { const no = saysNo(e); if (!no) throw e; await ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email }); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
+    catch (e) { const no = saysNo(e); if (!no) throw e; await quietly("a wrong password", () => ctx.runMutation(internal.signInLog.wrongPassword, { email: me.email })); return { error: no === "TooManyFailedAttempts" ? "locked" : "wrong" }; }
     return ctx.runMutation(internal.security.startEmailChangeCore, { newEmail });
   },
 });

@@ -11,11 +11,11 @@ import { familyOf } from "./sessionLock";
 type Ctx = QueryCtx | MutationCtx;
 export type SignInLine = Doc<"signInLog">;
 export const KEEP_DAYS = 90;
-/** Wrong tries join one line while they keep coming (an hour's quiet ends it, and so does a day), so nobody can flood the list. */
-const QUIET_MS = 3_600_000, LINE_MS = 24 * 3_600_000;
+/** Wrong tries share one line a day, however they're spread, so a stranger can't bury the lines that matter. */
+const LINE_MS = 24 * 3_600_000;
 export const MOST = 1_000; // counting stops here ("1,000 or more")
 
-const quietly = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`sign-in history: ${what} not written`, String(e).slice(0, 200)); } };
+export const quietly = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`sign-in history: ${what} not written`, String(e).slice(0, 200)); } };
 
 /** The password (or the emailed code) was right and a session is about to be made, in this same transaction. `owes`: it still
  *  has a second step to give. Reads nothing a stranger's wrong tries write, so they can't make a sign-in wait. */
@@ -46,6 +46,7 @@ export const named = (ctx: MutationCtx, sessionId: Id<"authSessions">, d: { labe
   if (r.sessionId !== sessionId) patch.sessionId = sessionId;
   if (d.label && d.label !== r.device) patch.device = d.label;
   if (d.isNew && !r.isNew) patch.isNew = true;
+  if (r.step === "waiting") patch.step = undefined; // it's in after all: two-step sign-in was turned off while it waited (independent review M1)
   if (d.businessId && !r.opened?.some((o) => o.businessId === d.businessId)) patch.opened = [...(r.opened ?? []), { businessId: d.businessId, at: Date.now() }].slice(-50);
   if (Object.keys(patch).length) await ctx.db.patch(r._id, patch);
 });
@@ -63,12 +64,25 @@ export const stepGiven = (ctx: MutationCtx, sessionId: Id<"authSessions">, step:
   if (r?.step === "waiting") await ctx.db.patch(r._id, { step, sessionId });
 });
 
+/** Two-step sign-in was turned off: a sign-in still waiting for its second step is in now, whether or not it ever says which
+ *  device it is, so its line can't go on saying it isn't (independent review M1). */
+export const waitingIsIn = (ctx: MutationCtx, userId: Id<"users">) => quietly("who got in", async () => {
+  for (const r of await ctx.db.query("signInLog").withIndex("by_user_kind", (q) => q.eq("userId", userId).eq("kind", "in")).order("desc").take(200))
+    if (r.step === "waiting" && (await sessionOf(ctx, r))) await ctx.db.patch(r._id, { step: undefined });
+});
+/** The session a sign-in's line belongs to, while it lasts (lineOf, the other way round). */
+export async function sessionOf(ctx: Ctx, r: SignInLine) {
+  const s = r.sessionId ? await ctx.db.get(r.sessionId)
+    : await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", r.userId).gte("_creationTime", r._creationTime).lt("_creationTime", r._creationTime + 5_000)).first();
+  return s && s.expirationTime > Date.now() ? s : null;
+}
+
 /** A wrong password, or a wrong second step. */
 export const wrongTry = (ctx: MutationCtx, userId: Id<"users">, kind: "wrong" | "stepWrong") => quietly("a wrong try", async () => {
   if (isDemoDeployment()) return;
   const now = Date.now();
   const r = await ctx.db.query("signInLog").withIndex("by_user_kind", (q) => q.eq("userId", userId).eq("kind", kind)).order("desc").first();
-  if (r && now - r.at < QUIET_MS && now - r.since < LINE_MS) { if ((r.count ?? 1) < MOST) await ctx.db.patch(r._id, { count: (r.count ?? 1) + 1, at: now }); return; }
+  if (r && now - r.since < LINE_MS) { if ((r.count ?? 1) < MOST) await ctx.db.patch(r._id, { count: (r.count ?? 1) + 1, at: now }); return; }
   const u = await ctx.db.get(userId);
   if (u && u.role !== "guest") await ctx.db.insert("signInLog", { userId, kind, at: now, since: now, count: 1 });
 });
@@ -91,10 +105,10 @@ export const signedOut = (ctx: MutationCtx, sessionId: Id<"authSessions">, by: "
   const device = r?.device ?? (await deviceOf(ctx, sessionId));
   await ctx.db.insert("signInLog", { userId: s.userId, kind: "out", by, at: now, since: now, ...(device ? { device } : {}) });
 });
-/** Sign out everywhere else: one line for all of them. */
-export const othersOut = (ctx: MutationCtx, userId: Id<"users">, count: number) => quietly("a sign-out", async () => {
+/** Sign out everywhere else: one line for all of them. No count when there were too many for one go. */
+export const othersOut = (ctx: MutationCtx, userId: Id<"users">, count?: number) => quietly("a sign-out", async () => {
   const now = Date.now();
-  if (count) await ctx.db.insert("signInLog", { userId, kind: "out", by: "others", at: now, since: now, count });
+  await ctx.db.insert("signInLog", { userId, kind: "out", by: "others", at: now, since: now, ...(count ? { count } : {}) });
 });
 
 const deviceOf = async (ctx: Ctx, sessionId: Id<"authSessions">) => (await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).first())?.label;

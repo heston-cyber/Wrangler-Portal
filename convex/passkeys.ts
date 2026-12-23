@@ -3,6 +3,7 @@
 // needs the owner signed in and not handed over; unlocking needs this sign-in's own lock (handBack.ts). The checks run
 // here (Node) with @simplewebauthn/server; every read and write goes through handBack.ts with the caller's sign-in.
 import { placeArg } from "./lib/functions";
+import { quietly } from "./lib/signInLog";
 import { action as rawAction } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -109,7 +110,7 @@ export const step = rawAction({
     if (!challenge) throw new ConvexError("That took too long. Try again.");
     const ok = await checked(keys, a.response, challenge, at);
     if (ok) await ctx.runMutation(internal.secondStep.byPasskey, ok);
-    else await ctx.runMutation(internal.signInLog.wrongPasskey, {});
+    else await quietly("a wrong passkey", () => ctx.runMutation(internal.signInLog.wrongPasskey, {}));
     return { ok: !!ok };
   },
 });

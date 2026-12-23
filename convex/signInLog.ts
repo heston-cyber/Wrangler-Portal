@@ -8,12 +8,14 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation as rawInternalMutation, mutation as rawMutation, type MutationCtx } from "./_generated/server";
 import { requireOwner } from "./lib/access";
 import { audit } from "./lib/audit";
+import { isDemoDeployment } from "./lib/demo";
 import { businessInScope } from "./lib/business";
 import { placeArg, query } from "./lib/functions";
 import { ROLE_NAMES } from "./lib/perms";
+import { owedBy } from "./lib/twoStep";
 import { stepLogin } from "./lib/secondStep";
-import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
-import { KEEP_DAYS, MOST, changed, othersOut, signedOut, wrongTry, type SignInLine } from "./lib/signInLog";
+import { familyOf } from "./lib/sessionLock";
+import { KEEP_DAYS, MOST, changed, othersOut, sessionOf, signedOut, wrongTry, type SignInLine } from "./lib/signInLog";
 import { whoAmI } from "./security";
 
 const DAY = 86_400_000, PAGE = 20, MAX = 300;
@@ -21,7 +23,7 @@ const pageOf = (limit?: number) => Math.max(1, Math.min(MAX, Math.round(limit ??
 /** A sign-in's own device names itself moments later: until then the line doesn't say "didn't say". */
 const NAMING_MS = 120_000;
 const line = (r: SignInLine) => ({
-  _id: r._id, kind: r.kind, at: r.at, since: r.since, count: r.count ?? 1, many: (r.count ?? 1) >= MOST,
+  _id: r._id, kind: r.kind, at: r.at, since: r.since, count: r.count ?? (r.by === "others" ? null : 1), many: (r.count ?? 1) >= MOST,
   device: r.device ?? null, isNew: !!r.isNew, step: r.step ?? null, by: r.by ?? null,
 });
 
@@ -32,9 +34,13 @@ export const mine = query({
     const me = await whoAmI(ctx), n = pageOf(limit), here = await getAuthSessionId(ctx), now = Date.now();
     const root = here ? (await familyOf(ctx, here)).root : null;
     const rows = await ctx.db.query("signInLog").withIndex("by_user", (q) => q.eq("userId", me.userId).gte("at", now - KEEP_DAYS * DAY)).order("desc").take(n + 1);
+    // "They didn't get in" is only ever said of a sign-in that still owes its second step, or has ended (independent review M1:
+    // two-step sign-in turned off, for one login or for everyone, lets one that was waiting in).
+    const isIn = new Set<string>();
+    for (const r of rows) if (r.step === "waiting") { const s = await sessionOf(ctx, r); if (s && !(await owedBy(ctx, me.userId, s._id))) isIn.add(r._id); }
     return {
       team: me.kind === "owner" && !!me.businessId, more: rows.length > n && n < MAX,
-      rows: rows.slice(0, n).map((r) => ({ ...line(r), current: r.kind === "in" && !!r.sessionId && (r.sessionId === here || r.sessionId === root), naming: r.kind === "in" && !r.device && now - r.at < NAMING_MS })),
+      rows: rows.slice(0, n).map((r) => ({ ...line(isIn.has(r._id) ? { ...r, step: undefined } : r), current: r.kind === "in" && !!r.sessionId && (r.sessionId === here || r.sessionId === root), naming: r.kind === "in" && !r.device && now - r.at < NAMING_MS })),
     };
   },
 });
@@ -48,12 +54,13 @@ export const team = query({
     if (!biz) return { rows: [], more: false, people: 0 };
     const members = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "team" && !m.revokedAt && m.userId);
     const all: Array<{ _id: Id<"signInLog">; at: number; who: string; role: string; device: string | null; isNew: boolean }> = [];
+    const each = Math.max(20, Math.min(MAX, Math.floor(6_000 / Math.max(1, members.length)))); // what one page may read
     for (const m of members) {
       const u = await ctx.db.get(m.userId!);
       if (!u) continue;
       const who = (u.name as string | undefined) || m.email, role = m.teamRole ? ROLE_NAMES[m.teamRole] : "Team";
       // A sign-in lasts 30 days, so one that opened this business lately may have started a little before the 90.
-      for (const r of await ctx.db.query("signInLog").withIndex("by_user_kind", (q) => q.eq("userId", u._id).eq("kind", "in")).order("desc").take(MAX)) {
+      for (const r of await ctx.db.query("signInLog").withIndex("by_user_kind", (q) => q.eq("userId", u._id).eq("kind", "in")).order("desc").take(each)) {
         const o = r.opened?.find((x) => x.businessId === biz);
         // Before they were on this team is their own business.
         if (o && o.at >= from && o.at >= m._creationTime) all.push({ _id: r._id, at: o.at, who, role, device: r.device ?? null, isNew: !!r.isNew });
@@ -65,37 +72,62 @@ export const team = query({
 });
 
 /** Every other device of this login is signed out: all but the one this comes from (in a page one of the apps opened, that
- *  page and the app). As a password change does, but the password stays. */
+ *  page and the app). As a password change does, but the password stays. `more`: too many to count in one go. */
 export const signOutOthers = rawMutation({
   args: { ...placeArg },
-  handler: async (ctx): Promise<{ count: number }> => {
+  handler: async (ctx): Promise<{ count: number; more: boolean }> => {
     const me = await whoAmI(ctx), { here, root } = await stepLogin(ctx);
-    const count = await endOthers(ctx, me.userId, [here, root], Date.now());
-    await othersOut(ctx, me.userId, count);
-    if (count && me.businessId) await audit(ctx, { kind: "signin", text: "signed out every other device", where: "Settings › Security", businessId: me.businessId });
+    if (isDemoDeployment()) return { count: 0, more: false }; // everyone on a demo link shares its logins
+    const { count, more } = await endOthers(ctx, me.userId, [here, root], Date.now());
+    if (count || more) {
+      await othersOut(ctx, me.userId, more ? undefined : count);
+      if (me.businessId) await audit(ctx, { kind: "signin", text: "signed out every other device", where: "Settings › Security", businessId: me.businessId });
+    }
     if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: Date.now() });
-    return { count };
+    return { count, more };
   },
 });
-const BATCH = 150;
-/** Ends the login's sessions made before `before`, but `keep`. Counts devices: a page goes with what opened it. */
+const BATCH = 500, TOKENS = 2_000;
+/** Ends the login's sessions made before `before`, but `keep`. The session rows go here, which is what shuts every device
+ *  out at once (sessionLock.sessionDead); what hangs off them (a much-used one has thousands of refresh tokens) goes in jobs
+ *  of its own, or one login's could be more than a save may read (independent review M2). Expired ones go too: their token
+ *  can answer for up to an hour more. Counts what the list calls a device: a page goes with what opened it, unless another
+ *  browser opened it. */
 async function endOthers(ctx: MutationCtx, userId: Id<"users">, keep: Array<Id<"authSessions">>, before: number) {
-  const kept = new Set<string>(keep);
-  const list = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).lte("_creationTime", before)).order("desc").filter((q) => q.gte(q.field("expirationTime"), Date.now())).take(BATCH + keep.length + 1)).filter((s) => !kept.has(s._id));
+  const kept = new Set<string>(keep), now = Date.now();
+  const list = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId).lte("_creationTime", before)).order("desc").take(BATCH + keep.length + 1)).filter((s) => !kept.has(s._id));
+  const end = list.slice(0, BATCH), more = list.length > BATCH;
   let count = 0;
-  for (const s of list.slice(0, BATCH)) {
-    if (!(await ctx.db.get(s._id))) continue; // went with its app, a moment ago
-    const f = await familyOf(ctx, s._id);
-    if (f.isPage && kept.has(f.root)) { await endPage(ctx, s._id); continue; } // another page this very app or browser opened: it opens a fresh one
-    await endSessionFamily(ctx, f.root);
-    count++;
+  for (const s of end) {
+    const page = await ctx.db.query("appHandoffs").withIndex("by_child", (q) => q.eq("childSessionId", s._id)).first();
+    if (s.expirationTime > now && (!page || (await ctx.db.query("sessionDevices").withIndex("by_session", (q) => q.eq("sessionId", s._id)).first()))) count++;
+    await ctx.db.delete(s._id);
   }
-  if (list.length > BATCH) await ctx.scheduler.runAfter(0, internal.signInLog.moreOthers, { userId, keep, before });
-  return count;
+  if (end.length) await ctx.scheduler.runAfter(0, internal.signInLog.clearEnded, { sessions: end.map((s) => s._id) });
+  if (more) await ctx.scheduler.runAfter(0, internal.signInLog.moreOthers, { userId, keep, before });
+  return { count, more };
 }
 export const moreOthers = rawInternalMutation({
   args: { userId: v.id("users"), keep: v.array(v.id("authSessions")), before: v.number() },
   handler: async (ctx, a): Promise<null> => { await endOthers(ctx, a.userId, a.keep, a.before); return null; },
+});
+/** What an ended session leaves (sessionLock.endSessionFamily's list), one session after another, so many tokens at a time. */
+export const clearEnded = rawInternalMutation({
+  args: { sessions: v.array(v.id("authSessions")) },
+  handler: async (ctx, { sessions }): Promise<null> => {
+    let left = TOKENS, i = 0;
+    for (; i < sessions.length && i < 100 && left > 0; i++) {
+      const m = sessions[i]!, tokens = await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", m)).take(left);
+      for (const t of tokens) await ctx.db.delete(t._id);
+      left -= tokens.length;
+      if (left <= 0) break; // this one may have more
+      for (const t of ["sessionDevices", "appDevices", "stepDoors"] as const) for (const d of await ctx.db.query(t).withIndex("by_session", (q) => q.eq("sessionId", m)).collect()) await ctx.db.delete(d._id);
+      for (const h of await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", m)).collect()) await ctx.db.delete(h._id);
+      for (const h of await ctx.db.query("appHandoffs").withIndex("by_child", (q) => q.eq("childSessionId", m)).collect()) await ctx.db.delete(h._id);
+    }
+    if (i < sessions.length) await ctx.scheduler.runAfter(0, internal.signInLog.clearEnded, { sessions: sessions.slice(i) });
+    return null;
+  },
 });
 
 // ---------- what an action can't write itself ----------

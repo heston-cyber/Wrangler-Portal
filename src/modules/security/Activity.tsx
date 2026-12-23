@@ -20,12 +20,12 @@ export function whenText(ms: number, now = Date.now()) {
 }
 /** When a line's tries happened: one time, or from the first to the last. */
 const span = (r: Pick<Line, "at" | "since">) => (r.at - r.since < 60_000 ? whenText(r.at) : `${whenText(r.since)} to ${new Date(r.since).toDateString() === new Date(r.at).toDateString() ? clock(r.at) : whenText(r.at)}`);
-const n = (r: Line) => (r.many ? `${r.count.toLocaleString("en-US")} or more` : String(r.count));
+const n = (r: Line) => (r.many ? `${(r.count ?? 1).toLocaleString("en-US")} or more` : String(r.count));
 const phone = (device: string | null) => !!device && /iPhone|Android|iPad/.test(device);
 
 /** What a line says: its title, what's under it, its icon and its chip. */
 export function lineText(r: Line): { title: string; meta: string; icon: IconName; chip?: { tone: "success" | "warning"; text: string } } {
-  const device = r.device ?? (r.naming ? null : SILENT), join = (...x: Array<string | null | undefined>) => x.filter(Boolean).join(" · ");
+  const device = r.device ?? (r.naming ? null : SILENT), join = (...x: Array<string | number | null | undefined>) => x.filter(Boolean).join(" · ");
   switch (r.kind) {
     case "in":
       // The password was right and the second step hasn't come: the one line that says someone may know the password.
@@ -40,7 +40,7 @@ export function lineText(r: Line): { title: string; meta: string; icon: IconName
     case "email":
       return { title: "Email changed", meta: join(r.device, whenText(r.at), "Other devices were signed out"), icon: "mail" };
     case "out":
-      if (r.by === "others") return { title: "Signed out everywhere else", meta: join(`${r.count} ${r.count === 1 ? "device" : "devices"}`, whenText(r.at)), icon: "globe" };
+      if (r.by === "others") return { title: "Signed out everywhere else", meta: join(r.count && `${r.count} ${r.count === 1 ? "device" : "devices"}`, whenText(r.at)), icon: "globe" };
       return { title: r.by === "device" ? "Signed out from another device" : r.by === "pins" ? "Signed out after too many wrong PINs" : "Signed out", meta: join(r.device ?? SILENT, whenText(r.at)), icon: phone(r.device) ? "phone" : "globe" };
   }
 }
@@ -56,7 +56,7 @@ export function ActivityCard({ show }: { show: (m: string) => void }) {
   const out = async () => {
     if (!(await ask({ title: "Sign out everywhere else?", body: "Every other phone, computer and browser will need your email and password to come back in. This one stays signed in.", yes: "Sign out" }))) return;
     setBusy(true);
-    try { const { count } = await others({}); show(count ? `Signed out of ${count} other ${count === 1 ? "device" : "devices"}.` : "You weren't signed in anywhere else."); }
+    try { const { count, more } = await others({}); show(more ? "Signed out of every other device." : count ? `Signed out of ${count} other ${count === 1 ? "device" : "devices"}.` : "You weren't signed in anywhere else."); }
     catch (e) { show(errText(e)); } finally { setBusy(false); }
   };
   if (!mine) return null;

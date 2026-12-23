@@ -7,7 +7,7 @@ import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { internal } from "./_generated/api";
 import { silentStart } from "./lib/silent";
-import { signedIn } from "./lib/signInLog";
+import { quietly, signedIn } from "./lib/signInLog";
 import { loginRow, mustStep } from "./lib/twoStep";
 import { clearDay } from "./lib/rate";
 import type { Id } from "./_generated/dataModel";
@@ -68,8 +68,6 @@ const LibraryPassword = Password({
 });
 // Dec 22: a "no" is said in words the page gets. Every other failure reaches it as "Server Error": ours, not a wrong password.
 const library = (LibraryPassword as unknown as { options: Parameters<typeof ConvexCredentials>[0] }).options;
-/** Settings › Security's history: a line that can't be written changes nothing about the sign-in. */
-const noted = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error("sign-in history not written", String(e).slice(0, 200)); } };
 const WranglerPassword = ConvexCredentials({
   ...library,
   authorize: async (params, ctx) => {
@@ -89,16 +87,18 @@ const WranglerPassword = ConvexCredentials({
         await take();
       }
       const done = await library.authorize(params, ctx);
-      if (params.flow === "reset-verification" && done) await noted(() => run.runMutation(internal.signInLog.passwordReset, { userId: done.userId as Id<"users"> }));
+      if (params.flow === "reset-verification" && done) await quietly("a reset", () => run.runMutation(internal.signInLog.passwordReset, { userId: done.userId as Id<"users"> }));
       return done;
     }
     catch (e) {
+      // The sign-up form checks the password of an email that has a login, too: a wrong one is a wrong one.
+      if (params.flow === "signUp" && /already exists|TooManyFailedAttempts/.test(String((e as Error)?.message))) await quietly("a wrong password", () => run.runMutation(internal.signInLog.wrongPassword, { email }));
       const no = params.flow === "signIn" ? saysNo(e) : null;
       if (!no) throw e;
       // The library checks no password for an email with no login, or one that's resting: do the same work, so the answer
       // comes no sooner (and a slow server says the same thing for both).
       if (no !== "InvalidSecret") await passwordCrypto.hashSecret(String(params.password ?? "") || "x");
-      await noted(() => run.runMutation(internal.signInLog.wrongPassword, { email })); // the same work whether the email has a login or not
+      await quietly("a wrong password", () => run.runMutation(internal.signInLog.wrongPassword, { email })); // the same work whether the email has a login or not
       throw new ConvexError(NO_MATCH);
     }
   },
@@ -295,7 +295,7 @@ export const { auth, signIn, store, isAuthenticated } = convexAuth({
 export const signOut = action({
   args: {},
   handler: async (ctx): Promise<void> => {
-    await noted(() => ctx.runMutation(internal.signInLog.leaving, {}));
+    await quietly("a sign-out", () => ctx.runMutation(internal.signInLog.leaving, {}));
     await ctx.runMutation(internal.auth.store, { args: { type: "signOut" } });
   },
 });

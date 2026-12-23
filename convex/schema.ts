@@ -3029,6 +3029,11 @@ export default defineSchema({
   // Dec 17 (Fable review M-C; Heston "onward"): one row per sign-in, written as it happens. Its session's first check-in
   // clears it; two minutes on, one still not cleared is told to the owner or team member (Activity line and email 47).
   // A row lasts until its own two-minute check, which removes it.
+  silentSignins: defineTable({
+    userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()),
+    // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
+    cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
+  }).index("by_user", ["userId"]),
   // MT5 step 1 (Dec 23): Settings › Security's history of sign-ins (lib/signInLog.ts), a login's own, kept 90 days.
   signInLog: defineTable({
     userId: v.id("users"),
@@ -3042,11 +3047,6 @@ export default defineSchema({
     by: v.optional(v.union(v.literal("you"), v.literal("device"), v.literal("others"), v.literal("pins"), v.literal("reset"))),
     opened: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))), // the businesses it opened as staff, and when
   }).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
-  silentSignins: defineTable({
-    userId: v.id("users"), since: v.number(), page: v.optional(v.boolean()),
-    // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
-    cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
-  }).index("by_user", ["userId"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),
