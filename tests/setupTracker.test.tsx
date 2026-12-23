@@ -6,6 +6,7 @@
 //   TR4 the last step: "All set up" for a moment, then finished on the server; someone already set up sees nothing
 //   TR5 the Mac's own steps open its setup screens inside the Mac app, and the Downloads page anywhere else
 //   TR6 nothing in the iPhone app, or when there's no list
+//   TR7 a failed answer hides the tracker and stops the walk-through; the page itself carries on, and it comes back
 //   WT1 the walk-through: Home as the first page opens the first step left, once; any other first page stays put
 //   WT2 the setup pages go on to the next page with something left, and Skip moves on
 import { act } from "react";
@@ -17,6 +18,7 @@ import { getFunctionName } from "convex/server";
 const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, args: {} as Record<string, unknown>, sent: [] as [string, unknown][] }));
 vi.mock("convex/react", () => ({
   useQuery: (f: never, a: unknown) => { if (a === "skip") return undefined; const n = getFunctionName(f); q.args[n] = a; return q.data[n]; },
+  useQueries: (r: Record<string, { query: never; args: unknown }>) => Object.fromEntries(Object.entries(r).map(([k, v]) => { const n = getFunctionName(v.query); q.args[n] = v.args; return [k, q.data[n]]; })), // a failure comes back as an Error
   useMutation: (f: never) => async (a: unknown) => { q.sent.push([getFunctionName(f), a]); return null; },
   useAction: () => async () => null,
 }));
@@ -126,6 +128,16 @@ describe("TR6 nowhere to show", () => {
   it("no list, or the iPhone app", async () => {
     await tracker(null); expect(host.textContent).toBe("");
     (window as unknown as { wranglerApp: unknown }).wranglerApp = { v: 1 }; q.args = {}; await tracker(list(FIVE)); expect(host.textContent).toBe(""); expect(q.args[PROGRESS]).toBeUndefined();
+  });
+});
+
+describe("TR7 the server doesn't answer", () => {
+  function Page() { useWalkThrough(false); return <main>The page<SetupTracker side="owner" /></main>; }
+  it("the page carries on without the tracker, and the tracker comes back with the next good answer", async () => {
+    q.data[PROGRESS] = new Error("[CONVEX Q(setupTrack:progress)] Server Error"); await show(<Page />);
+    expect(textOf(host)).toBe("The page"); expect(q.sent).toEqual([]); expect(location.pathname).toBe("/");
+    q.data[PROGRESS] = list(FIVE); await show(<Page key="again" />);
+    expect(textOf(pill()!)).toBe("2/5");
   });
 });
 

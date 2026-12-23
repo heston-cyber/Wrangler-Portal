@@ -1,12 +1,13 @@
 // The setup tracker's list (convex/setupTrack.ts), for the tracker at the top right, the walk-through after sign-in and the
 // setup pages, which all show the same count. Null (nothing to show) once it's all done, for a demo copy, and inside the
 // iPhone app, which has its own steps (Heston, Dec 23: "Approve it all"; the iPhone app comes later).
-import { useContext, useEffect, useRef } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useContext, useEffect, useMemo, useRef } from "react";
+import { useMutation, useQueries, type RequestForQueries, type useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Ctx } from "../modules/vendor/ctx";
 import { inIphoneApp } from "./inApp";
+import { captureError } from "./sentry";
 import { desktop } from "./desktop";
 import { setUpAgain, stepsFor } from "./deviceSetup";
 import { navigate, useLocation } from "./router";
@@ -18,8 +19,15 @@ export function useTrackBiz(vendor: boolean): { businessId?: Id<"businesses"> } 
   const { biz } = useContext(Ctx);
   return inIphoneApp() || (vendor && !biz) ? "skip" : vendor ? { businessId: biz! } : {};
 }
+/** Asked with useQueries, which hands a failure back instead of throwing it: the tracker sits on every page, so a slow or
+ *  failed answer (a release under way, say) only leaves the tracker out, and never takes the page down with it. */
+function useAnswer(vendor: boolean): Track | null | undefined | Error {
+  const which = useTrackBiz(vendor), biz = which === "skip" ? which : which.businessId;
+  return useQueries(useMemo((): RequestForQueries => (biz === "skip" ? {} : { t: { query: api.setupTrack.progress, args: biz ? { businessId: biz } : {} } }), [biz])).t;
+}
 export function useTrack(vendor = false): Track | null | undefined {
-  return useQuery(api.setupTrack.progress, useTrackBiz(vendor));
+  const a = useAnswer(vendor);
+  return a instanceof Error ? null : a;
 }
 export const isOver = (s: TrackStep) => s.done || s.skipped;
 export const countText = (t: Pick<Track, "done" | "total">) => `${t.done} of ${t.total} done`;
@@ -27,7 +35,8 @@ export const countText = (t: Pick<Track, "done" | "total">) => `${t.done} of ${t
 /** After sign-in, once: their first page is Home, so the first step that's left opens. Someone who came to a page of its
  *  own (a link from an email, a shared link) stays on it, and isn't walked through until they next sign in. */
 export function useWalkThrough(vendor: boolean) {
-  const t = useTrack(vendor), { path } = useLocation();
+  const a = useAnswer(vendor), failed = a instanceof Error ? a : null, t = failed ? null : a as Track | null | undefined, { path } = useLocation();
+  useEffect(() => { if (failed) captureError(failed); }, [failed]); // here only: this is on every page, once
   const which = useTrackBiz(vendor), walked = useMutation(api.setupTrack.walked), went = useRef<string | null>(null);
   const walk = t?.walk ?? null, at = t === undefined || which === "skip" ? null : which.businessId ?? "mine";
   useEffect(() => { // only on the page's first answer: a step that turns up later never pulls them away from an open Home
