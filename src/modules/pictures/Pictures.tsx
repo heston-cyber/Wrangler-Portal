@@ -28,7 +28,7 @@ export default function Pictures({ folderId }: { folderId?: string }) {
   const links = useQuery(api.pictureLinks.of, folderId && folder ? { folderId } : "skip");
   const close = useCallback(() => setOpen(null), []);
 
-  const top = <TopBar><a {...linkProps("/production/shoots")}>Shoots</a><Sep />{folderId ? <><a {...linkProps("/production/pictures")}>Pictures</a><Sep /><span className="here">{folder?.name ?? "…"}</span></> : <span className="here">Pictures</span>}</TopBar>;
+  const top = <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep />{folderId ? <><a {...linkProps("/production/pictures")}>Pictures</a><Sep /><span className="here">{folder?.name ?? "…"}</span></> : <span className="here">Pictures</span>}</TopBar>;
   if (folderId && folders && !folder) return <>{top}<div className="wp-page prod"><EmptyState icon="folder" title="This folder isn't here any more." body="Its pictures are still in Pictures." actions={<Button onClick={() => navigate("/production/pictures")}>All pictures</Button>} /></div></>;
 
   const picked = seen.all.filter((p) => ids.includes(p._id)); // one that's gone from the page leaves the selection

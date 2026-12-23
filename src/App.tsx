@@ -106,6 +106,7 @@ const ReviewOverview = lazy(() => import("./modules/overviews/Overviews").then((
 const DocsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.DocsOverview })));
 const ProposalsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.ProposalsOverview })));
 const VendorsOverview = lazy(() => import("./modules/overviews/Overviews").then((m) => ({ default: m.VendorsOverview })));
+const ProductionTools = lazy(() => import("./modules/looks/ToolsHome"));
 const PreProLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.PreProLanding }))); // Phase 9 (D240)
 const SalesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.SalesLanding })));
 const FinancesLanding = lazy(() => import("./modules/landing/Landing").then((m) => ({ default: m.FinancesLanding })));
@@ -486,6 +487,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/messages\/?$/.test(path)) page = <Suspense fallback={<Loading />}><OwnerMessages /></Suspense>;
   else if (/^\/production\/(pre-pro|prin-pro|post-pro)\/?$/.test(path)) { const k = path.split("/")[2] as "pre-pro" | "prin-pro" | "post-pro"; page = <Suspense fallback={<Loading />}><ProductionStage key={k} stage={k} /></Suspense>; }
   else if (/^\/production\/delivery\/?$/.test(path)) page = <Moved to="/delivery" />; // the old "Coming soon" page (D150): old links and bookmarks open Delivery (5n)
+  else if (/^\/production\/tools\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionTools /></Suspense>;
   else if (/^\/production\/looks(\/[^/]+)?\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}>{id ? <RecipeEditor key={id} id={id} lut={params.get("lut")} /> : <Looks />}</Suspense>; }
   else if (/^\/production\/pictures(\/[^/]+)?\/?$/.test(path)) { const id = path.split("/")[3] || undefined; page = <Suspense fallback={<Loading />}><Pictures key={id ?? ""} folderId={id} /></Suspense>; }
   else if (/^\/production\/shoots\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3]; const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ShootPage key={id} shootId={id} tab={(["callsheet", "shotlist", "gear", "releases", "locations", "pictures"].includes(t ?? "") ? t : "overview") as ShootTab} /></Suspense>; } // 5i (D203)
