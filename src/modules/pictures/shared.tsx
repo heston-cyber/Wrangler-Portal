@@ -291,7 +291,7 @@ function PicturePicker({ kind, itemId, where, has, onClose, show }: { kind: Kind
           <UploadButton up={up} />
         </div>
         {from === "all" && !!folders?.length && <div className="pic-folders small">{folders.map((f) => <FolderCard key={f._id} f={f} onOpen={() => { setFrom(f._id); setPages(1); }} />)}</div>}
-        <div className="lkp-list"><div className="pic-grid small">
+        <div className="lkp-list pic-pick"><div className="pic-grid small">
           <LibraryPages key={from} {...(folder ? { folderId: folder._id } : from === "none" ? { unfiled: true } : {})} pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put}
             render={(p) => <Tile key={p._id} p={p} picking picked={ids.includes(p._id) || has.pictures.includes(p._id)} onPick={() => { if (!has.pictures.includes(p._id)) flip(p._id); }} />} />
           {folders !== undefined && !seen.all.length && <p className="lk-none pic-wide">{folder ? "Nothing in this folder yet." : "Pictures you save from the phone's Production tools, or upload, show here."}</p>}

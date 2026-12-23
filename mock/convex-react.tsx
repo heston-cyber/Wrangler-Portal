@@ -49,3 +49,4 @@ export function useConvex() { return client; }
 // Dec 19: the app now uses these too (dev kit, production tick queue).
 export function ConvexProviderWithAuth({ children }: { children: React.ReactNode }) { return <>{children}</>; }
 export function useConvexConnectionState() { return { isWebSocketConnected: true, hasInflightRequests: false, hasEverConnected: true, connectionCount: 1, connectionRetries: 0, inflightMutations: 0, inflightActions: 0, timeOfOldestInflightRequest: null }; }
+export function useQueries(all: Record<string, { query: any; args: any }>) { return Object.fromEntries(Object.entries(all).map(([k, q]) => [k, store.query(getFunctionName(q.query), q.args ?? {})])); } // eslint-disable-line @typescript-eslint/no-explicit-any

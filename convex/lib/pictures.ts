@@ -138,6 +138,9 @@ export const canKind = (me: Me, k: TargetKind) => !me.team || (me.team.perms[TAR
 /** May this person be told that something is linked to a thing of this kind, without looking at the thing? */
 export const mayCount = (me: Me, k: string) => (TARGET_KINDS as readonly string[]).includes(k) && !TARGETS[k as TargetKind].private && canKind(me, k as TargetKind);
 
+/** "2026-12-29" as "Dec 29, 2026". */
+const dayName = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }) : d);
+
 async function describe(ctx: Ctx, me: Me, k: TargetKind, d: Row, memo: Map<string, unknown>): Promise<Target | null> {
   const def = TARGETS[k];
   if (def.private && d.private !== false && d.authorId !== me.userId) return null;
@@ -149,11 +152,11 @@ async function describe(ctx: Ctx, me: Me, k: TargetKind, d: Row, memo: Map<strin
   const project = await once(pid, () => ctx.db.get("projects", pid!));
   const title =
     k === "project" ? label(d as unknown as Doc<"projects">)
-    : k === "shoot" ? `${project ? label(project) : "Shoot"} · ${String(d.date)}`
-    : k === "shotList" ? String(d.title || (shoot ? `Shot list · ${shoot.date}` : "Shot list"))
+    : k === "shoot" ? `${project ? label(project) : "Shoot"} · ${dayName(String(d.date))}`
+    : k === "shotList" ? String(d.title || (shoot ? `Shot list · ${dayName(shoot.date)}` : "Shot list"))
     : k === "creativeDoc" ? (await once(d.buildId, () => ctx.db.get("wsBuilds", d.buildId as Id<"wsBuilds">)))?.title || "Creative doc"
     : String(d.title || d.name || "Untitled");
-  const sub = k === "project" ? null : k === "shoot" ? String(d.location ?? "") || null : k === "place" ? String(d.address ?? "") || null : k === "meeting" ? String(d.date) : project ? label(project) : k === "canvas" ? (d.kind === "mood" ? "Mood board" : "Canvas") : null;
+  const sub = k === "project" ? null : k === "shoot" ? String(d.location ?? "") || null : k === "place" ? String(d.address ?? "") || null : k === "meeting" ? dayName(String(d.date)) : project ? label(project) : k === "canvas" ? (d.kind === "mood" ? "Mood board" : "Canvas") : null;
   return { id: d._id, title: title.slice(0, 200), sub: sub?.slice(0, 200) ?? null, path: def.path(d._id) };
 }
 
