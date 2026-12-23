@@ -1,4 +1,5 @@
 import { looksMutation, looksQuery } from "./looksFixtures";
+import { sunAction, sunMutation, sunQuery } from "./sunFixtures";
 import { picturesQuery } from "./picturesFixtures";
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
@@ -275,6 +276,7 @@ export const store = {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
     if (name.startsWith("looks:")) return looksQuery(name);
+    if (name.startsWith("sunPlanner:") || name === "vendorSun:views") return sunQuery(name, args);
     if (name.startsWith("pictures:") || name.startsWith("pictureLinks:")) return picturesQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
@@ -397,6 +399,7 @@ export const store = {
   async mutation(name: string, args: any): Promise<any> {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
     if (name.startsWith("looks:")) { const out = looksMutation(name, args); bump(); return out; }
+    if (name.startsWith("sunPlanner:")) { const out = sunMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
     if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
     if (name.startsWith("posts:") || name.startsWith("publish:")) { const out = postsMutation(name, args); bump(); return out; }
@@ -492,6 +495,7 @@ export const store = {
   async action(name: string, args: any): Promise<any> {
     if (name.startsWith("social:") || name === "publish:saveLink") { const out = await socialAction(name, args); bump(); return out; }
     { const out = postsAction(name); if (out !== undefined) return out; }
+    if (name.startsWith("sunPlanner:") || name.startsWith("vendorSun:")) return sunAction(name, args);
     if (name === "stills:upload") return `data:${args.contentType};base64,${args.dataBase64}`;
     if (name === "uploads:startUpload") throw new Error("Uploads are off in this demo.");
     if (name === "dropbox:authUrl") throw new Error("Connecting Dropbox is off in this demo.");

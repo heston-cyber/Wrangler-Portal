@@ -30,8 +30,6 @@ export function keep(a: Area) { const i = kept.findIndex((x) => same(x.w, a.w));
 export const same = (a: Point, b: Point) => Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lng - b.lng) < 1e-5;
 /** An area that's here already: this very one (`middle`), or one with the spot well inside it. */
 export const keptArea = (p: Point, middle = false): Area | null => kept.find((x) => { if (middle) return same(x.w, p); const at = placeOnMap(x.w, p); return Math.max(Math.abs(at.x), Math.abs(at.y)) < x.w.half * 0.6; }) ?? null;
-/** For another sign-in or business: nothing carries over. */
-export const forget = () => { kept.length = 0; };
 
 const day = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 /** What the map was made from, and how far to trust it. */

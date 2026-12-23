@@ -112,7 +112,7 @@ export const STAGE_TO: Record<string, string> = { "Creative planning": "/creativ
 // D176 (Nov 15): every submenu item gets an icon, one per kind of thing (the same kind has the same icon wherever it appears).
 export const SUB_ICON: Record<string, IconName> = {
   "/production": "overview", "/payments": "overview", "/projects": "folder", "/vendors/bookings": "booking", "/vendors/briefings": "briefing",
-  "/production/call-sheets": "call-sheet", "/production/shot-lists": "shot-list", "/production/shoots": "clapper", "/production/pictures": "image", "/production/looks": "palette", "/production/calendar": "calendar", "/production/gear": "case",
+  "/production/call-sheets": "call-sheet", "/production/shot-lists": "shot-list", "/production/shoots": "clapper", "/production/pictures": "image", "/production/looks": "palette", "/production/sun": "cloud-sun", "/production/calendar": "calendar", "/production/gear": "case",
   "/review/overview": "review", "/activity": "activity", "/production/delivery": "package",
   "/clients/pipeline": "funnel", "/clients": "building", "/clients/follow-ups": "flag", "/clients/testimonials": "star",
   "/vendors": "users", "/vendors/payments": "wallet", "/proposals/new": "plus", "/sign/new": "plus", "/proposals": "register", "/sign/docs": "register",
@@ -199,10 +199,11 @@ const inPrePro = (p: string) => starts(p, "/pre-pro", "/production/pre-pro", "/p
 const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/prin-pro"); // the old Production overview sits here
 // Heston (Dec 23): "production tools" is a top-level item of its own, with its own dashboard, holding the desktop's tools.
 // The Viewfinder, Light Meter and Sun Tracker need the phone's camera, so they're only in the iPhone app.
-const inTools = (p: string) => starts(p, "/production/tools", "/production/pictures", "/production/looks");
+const inTools = (p: string) => starts(p, "/production/tools", "/production/pictures", "/production/looks", "/production/sun");
 const PRODUCTION_TOOLS: Sub[] = [
   { to: "/production/pictures", label: "Pictures", match: (p) => starts(p, "/production/pictures") },
   { to: "/production/looks", label: "LUTs and recipes", match: (p) => starts(p, "/production/looks") }, // C-166 (Dec 23): "Keep on the Mac: editor and importer for luts and recipes"
+  { to: "/production/sun", label: "Sun Planner", match: (p) => starts(p, "/production/sun") }, // C-168 (Dec 23): "Approve, one sun planner"
 ];
 const NEW_REVIEW: Sub[] = [
   { to: "/review/overview", label: "Overview", match: (p) => starts(p, "/review", "/v") && !starts(p, "/review/library") },

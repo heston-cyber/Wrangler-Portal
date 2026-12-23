@@ -17,7 +17,7 @@ export function Search({ w, places, busy, onPoint, onAddress, start = "", autoFo
     const p = pointIn(t), q = t.toLowerCase();
     if (p) return [{ key: "point", icon: "map-pin", name: `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`, sub: "Coordinates", go: () => onPoint(p, "") } as Hit];
     for (const x of places.filter((x) => `${x.name} ${x.address}`.toLowerCase().includes(q)).slice(0, 4)) out.push({ key: x.id, icon: "star", name: x.name, sub: x.address || "Your places", go: () => onPoint(x, x.name) });
-    if (w) for (const m of onMap(w, t, 5)) out.push({ key: `${m.kind}${m.name}`, icon: m.kind === "Street" ? "map" : "map-pin", name: m.name, sub: `${m.kind} on this map`, go: () => onPoint({ lat: w.lat + m.y / 111_195, lng: w.lng + m.x / (111_320 * Math.cos((w.lat * Math.PI) / 180)) }, m.name) });
+    if (w) for (const m of onMap(w, t, 5)) out.push({ key: `${m.kind}${m.name}`, icon: m.kind === "Street" ? "location" : "map-pin", name: m.name, sub: `${m.kind} on this map`, go: () => onPoint({ lat: w.lat + m.y / 111_195, lng: w.lng + m.x / (111_320 * Math.cos((w.lat * Math.PI) / 180)) }, m.name) });
     if (t.length > 4) out.push({ key: "address", icon: "search", name: t, sub: "Look up this address", go: () => onAddress(t) });
     return out;
   }, [text, w, places, onPoint, onAddress]);
