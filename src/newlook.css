@@ -866,6 +866,13 @@ textarea.input { height: auto; }
 .wp-twrap.l2 > .stage-toggle { left: 40px; }
 .wp-sub.wp-tproject.in { color: var(--text-primary); font-weight: 500; }
 .wp-sub.wp-tclient.none { color: var(--text-faint); }
+/* C-178: Messages' conversations, one level in: the group's name folds, its rows open. The dot (unread) sits at the right. */
+.wp-sub.wp-chead { position: relative; display: flex; align-items: center; width: 100%; padding-left: 40px; border: 0; background: none; text-align: left; cursor: pointer; }
+.wp-sub.wp-chead > .wp-icon { position: absolute; left: 24px; width: 14px; height: 14px; color: var(--text-faint); }
+.wp-sub.wp-chat { padding-left: 40px; }
+.wp-sub.wp-chat.new { color: var(--text-primary); font-weight: 500; }
+.wp-sub.wp-chat.more { padding-left: 62px; color: var(--text-faint); }
+.wp-sub > .wp-dot { width: 7px; height: 7px; margin: 0 6px 0 auto; }
 @media (max-width: 820px), (pointer: coarse) {
   /* on a touch screen the fold arrow keeps a 28px tap area without growing */
   .wp-twrap > .layer-toggle.stage-toggle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }

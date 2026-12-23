@@ -408,6 +408,9 @@ export const store = {
         // As the server does it: the shown calendars' events, and those a part of WP asks for by name (C-174).
         const on = new Set([...out.conn.calendars, ...out.extra.flatMap((x: any) => x.calendars)].filter((c: any) => c.on || (args.also ?? []).includes(c.id)).map((c: any) => c.id));
         return { ...out, events: out.events.filter((e: any) => on.has(e.calendarId)) }; }
+      case "channels:list": { const c = (_id: string, kind: string, title: string, x: any = {}) => ({ _id, kind, title, sub: "", projectId: null, archived: false, lastAt: Date.now() - 36e5, lastText: "See you there", lastName: "Sam", lastMine: false, unread: 0, mention: false, alerts: "all", ...x });
+        return { me: null, canMake: true, channels: [c("c1", "team", "Everyone"), c("c2", "team", "Editors", { unread: 3 }), c("c3", "project", "Harbor Coffee Launch", { sub: "Harbor Coffee", unread: 1 }), c("c4", "project", "Northline Spring Campaign", { sub: "Northline" }), c("c5", "project", "Spec reel", { unread: 2, alerts: "none" }), c("c6", "project", "Old promo", { archived: true }), ...[1, 2, 3, 4].map((n) => c(`d${n}`, "project", `Bakery film ${n}`)), c("c7", "direct", "Sam Rivera", { mention: true, unread: 1 })] }; }
+      case "messages:threads": return [{ _id: "th1", kind: "lead", title: "Priya at Corner Books", sub: "Lead", lastAt: Date.now() - 72e5, lastText: "Sounds good", lastSide: "lead", unread: true, picture: null }];
       case "calendarSync:linkOptions": return { shoots: [], projects: [{ _id: "p1", label: "Spring launch" }] };
       case "zoom:settings": return { keys: true, redirect: "", connection: { email: "heston@wranglerproductions.com", connectedAt: Date.now(), disconnected: false, lastError: null } };
       default: console.warn("mock query", name); return null;
