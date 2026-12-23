@@ -172,7 +172,7 @@ describe("reactions", () => {
     const before = await t.run(async (ctx) => ({ c: await ctx.db.get(c), jobs: (await ctx.db.system.query("_scheduled_functions").collect()).length, reads: await ctx.db.query("channelReads").collect() }));
     await react(boss, c, 1, "🎉"); await react(boss, c, 1, "🎉"); await react(editor, c, 1, "🎉"); await react(client, c, 1, "❤️"); await react(boss, c, 1, "❤");
     expect((await see(client, c)).messages[0].reactions).toEqual([
-      { emoji: "🎉", n: 2, mine: false, names: ["North Films boss", "ed"] }, { emoji: "❤️", n: 2, mine: true, names: ["cass", "North Films boss"] }]);
+      { emoji: "🎉", n: 2, mine: false, names: ["North Films boss", "ed"] }, { emoji: "❤️", n: 2, mine: true, names: ["North Films boss"] }]);
     const after = await t.run(async (ctx) => ({ c: await ctx.db.get(c), jobs: (await ctx.db.system.query("_scheduled_functions").collect()).length, reads: await ctx.db.query("channelReads").collect() }));
     expect(after).toEqual(before); // nothing unread, nothing sent, not moved up the list
     await react(boss, c, 1, "🎉", false); await react(editor, c, 1, "🎉", false); await react(editor, c, 1, "🎉", false);

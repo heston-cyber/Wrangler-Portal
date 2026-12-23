@@ -316,7 +316,7 @@ export const get = query({
       _id: m._id, seq: m.seq - from, mine: m.memberId === me.m._id, by: { id: m.memberId, name: m.name, role: m.role }, text: m.text, at: m.createdAt,
       files: await Promise.all(m.files.map(fileView)), link: m.link ?? null, mentions: m.mentions ?? [], mentionsMe: !!m.mentions?.includes(me.m._id),
       previews: await Promise.all((m.previews ?? []).map(previewView)),
-      reactions: await Promise.all((m.reactions ?? []).map(async (r) => ({ emoji: r.emoji, n: r.by.length, mine: r.by.includes(me.m._id), names: await Promise.all(r.by.slice(0, 12).map(nameOf)) }))),
+      reactions: await Promise.all((m.reactions ?? []).map(async (r) => ({ emoji: r.emoji, n: r.by.length, mine: r.by.includes(me.m._id), names: await Promise.all(r.by.filter((x) => x !== me.m._id).slice(0, 12).map(nameOf)) /* the others' */ }))),
     });
     // "Seen by": who else has read the channel's last message.
     const last = page.at(-1);

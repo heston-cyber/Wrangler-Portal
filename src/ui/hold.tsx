@@ -516,7 +516,7 @@ const abs = (href: string) => (/^https?:/.test(href) ? href : `${location.origin
 const singular = (name: string) => (name.endsWith("ies") ? `${name.slice(0, -3)}y` : name.endsWith("s") ? name.slice(0, -1) : name);
 export const errLine = (e: unknown) => errText(e); // Dec 9: the server's own words, on live too (src/lib/errText.ts)
 
-async function copy(text: string) {
+export async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 /** The phone's share sheet where there is one; otherwise the link is copied. */
