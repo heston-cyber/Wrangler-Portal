@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { linkProps, navigate } from "../../lib/router";
-import { cubesFrom, draftOf, keepDraft, newId, readRecipe, useMade, writeRecipe, type Library, type RecipeRow } from "../../lib/look/library";
+import { PORTRAIT, cubesFrom, draftOf, keepDraft, newId, readRecipe, useMade, writeRecipe, type Library, type RecipeRow } from "../../lib/look/library";
 import { LOOKS } from "../../lib/look/looks";
 import { PLAIN, PROFILES, STRAIGHT, bendWord, curveAt, evWord, flip, hasLut, inUse, isStraight, lutWord, missing, profileName, sameRecipe, slopes, tintWord, wake, warmWord, works, type Effect, type Off, type Recipe } from "../../lib/look/recipe";
 import { Sep, TopBar } from "../../shell/Shell";
@@ -77,11 +77,12 @@ function Editor({ all, row, lut }: { all: Library; row: RecipeRow | null; lut: s
   if (!dirty) began.current = row && { at: row.at, id: row.id };
   const change = (part: Partial<Recipe>, e?: Effect) => { setMine((m) => ({ ...(m ?? kept), ...part })); if (e) setOff((o) => wake(o, e)); };
 
-  const [still, pick] = useStill(), [picking, setPicking] = useState(false), [what, setWhat] = useState<"picture" | "chart" | "skin">("picture"), [problem, setProblem] = useState<"picture" | "chip" | null>(null);
-  useEffect(() => setProblem((p) => (p === "picture" ? null : p)), [still?.url]);
+  const [still, pick] = useStill(), [picking, setPicking] = useState(false), [what, setWhat] = useState<"picture" | "portrait" | "chart" | "skin">("picture"), [problem, setProblem] = useState<"picture" | "chip" | null>(null);
   const { made, without, busy } = useMade(r, off, all.luts);
   const { fx, ev } = useMemo(() => lookOf(r, off), [r, off]);
-  const shown = what === "picture" && (still === null || problem) ? "chart" : what;
+  const wanted = what === "picture" && still === null ? "portrait" : what, sight = wanted === "portrait" ? PORTRAIT : still; // no pictures yet: the portrait
+  useEffect(() => setProblem((p) => (p === "picture" ? null : p)), [sight?.url]);
+  const shown = problem && (wanted === "picture" || wanted === "portrait") ? "chart" : wanted;
 
   const up = useImport(show), saveRecipe = useMutation(api.looks.saveRecipe), changeLut = useMutation(api.looks.changeLut);
   const [naming, setNaming] = useState(false), [saving, setSaving] = useState(false);
@@ -114,17 +115,17 @@ function Editor({ all, row, lut }: { all: Library; row: RecipeRow | null; lut: s
             <Button size="sm" variant="primary" loading={saving && !naming} disabled={!!row && !dirty} onClick={() => (row ? void save(row.id, row.name) : setNaming(true))}>Save</Button>
           </div>
           <div className="lut-picture" aria-busy={busy}>
-            {shown !== "picture" ? <Patches kind={shown} made={made ?? EMPTY} fx={fx} ev={ev} /> : !still || !made ? <div className="wp-skel lut-wait" /> : <LookView still={still} made={made} fx={fx} ev={ev} onProblem={setProblem} />}
+            {shown === "chart" || shown === "skin" ? <Patches kind={shown} made={made ?? EMPTY} fx={fx} ev={ev} /> : !sight || !made ? <div className="wp-skel lut-wait" /> : <LookView still={sight} made={made} fx={fx} ev={ev} onProblem={setProblem} />}
           </div>
           <div className="lut-under">
-            <Segmented label="Show" value={shown} onChange={(k) => { if (k !== "picture") setWhat(k); else if (still && problem !== "chip") { setProblem(null); setWhat(k); } else setPicking(true); }} items={[{ key: "picture", label: "Picture" }, { key: "chart", label: "Color chart" }, { key: "skin", label: "Skin tones" }]} />
+            <Segmented label="Show" value={shown} onChange={(k) => { if (k !== "picture") { if (k === "portrait" && problem === "picture") setProblem(null); setWhat(k); } else if (still && problem !== "chip") { setProblem(null); setWhat(k); } else setPicking(true); }} items={[{ key: "picture", label: "Picture" }, { key: "portrait", label: "Portrait" }, { key: "chart", label: "Color chart" }, { key: "skin", label: "Skin tones" }]} />
             <button type="button" className={`btn sm${off.all ? " primary" : ""}`} aria-pressed={!!off.all} onClick={() => setOff(flip(off, "all", now))}>{off.all ? "Effects are off" : "See without"}</button>
             <span className="sp" />
             <Button size="sm" variant="ghost" icon="image" onClick={() => setPicking(true)}>{still ? "Change the picture" : "Choose a picture"}</Button>
           </div>
           {problem === "chip" ? <p className="lut-say">This browser can&apos;t draw pictures through a recipe, so you see the color chart. The recipe works the same.</p>
             : problem === "picture" ? <p className="lut-say">That picture couldn&apos;t be opened, so you see the color chart. Choose another one.</p>
-            : still === null && <p className="lut-say">There are no pictures yet, so you see the color chart. Upload a still to see the recipe on it.</p>}
+            : still === null && shown === "portrait" && <p className="lut-say">There are no pictures yet, so you see WP&apos;s test portrait. Upload a still to see the recipe on your own.</p>}
           {gone ? <p className="lut-say">A LUT in this recipe was deleted. You see it without that one; pick another, or save it as it is.</p> : without && !off.all && !off.lut && <p className="lut-say">The LUT&apos;s file couldn&apos;t be read just now, so you see the recipe without it.</p>}
         </div>
         <div className="lut-steps">
