@@ -4,7 +4,7 @@
 import type { IconName } from "../../ui/Icon";
 import { REGISTER_ON } from "../../../convex/lib/register";
 
-export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "social" | "sheet" | "clients" | "shares" | "help" | "calls" | "data";
+export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "social" | "sheet" | "clients" | "shares" | "help" | "calls" | "data" | "downloads";
 export type GroupKey = "you" | "connections" | "business" | "how" | "records";
 export type Section = { key: SectionKey; label: string; icon: IconName; group: GroupKey; /** reached from this page instead of the menu */ under?: SectionKey };
 
@@ -21,6 +21,7 @@ export const SECTIONS: Section[] = [
   { key: "appearance", label: "Appearance", icon: "eye", group: "you" }, // Phase 9 (Heston, Dec 5): Light, Dark or System
   { key: "notifications", label: "Notifications", icon: "bell", group: "you" }, // Nov 2 (Heston): every email, with a switch
   { key: "security", label: "Security", icon: "lock", group: "you" }, // Phase 5e step 2: password, email, devices
+  { key: "downloads", label: "Downloads", icon: "download", group: "you" }, // Dec 23 (Heston): WP for Mac, for whoever may have it
 
   { key: "tools", label: "Tools", icon: "menu", group: "connections" }, // Nov 2 (Heston): your menu's order, tools on it, Dashboard widgets
   { key: "integrations", label: "Integrations", icon: "link", group: "connections" }, // C-076: every outside service on one page
@@ -50,11 +51,11 @@ export const SECTIONS: Section[] = [
 ];
 
 /** Phase 5e: what a team member sees: their own pages, and with the Settings switch on, the sections it opens. */
-const TEAM_OWN: SectionKey[] = ["account", "security", "notifications"];
+const TEAM_OWN: SectionKey[] = ["account", "security", "notifications", "downloads"];
 const TEAM_SETTINGS: SectionKey[] = ["business", "brand", "calls"];
 
 /** The menu: each group with the pages this person can open. A group with none isn't shown. */
-export function menuFor(who: { team: boolean; settings: boolean; admin: boolean }) {
-  const can = (s: Section) => !s.under && (s.key !== "sitewatch" || who.admin) && (!who.team || TEAM_OWN.includes(s.key) || (who.settings && TEAM_SETTINGS.includes(s.key)));
+export function menuFor(who: { team: boolean; settings: boolean; admin: boolean; downloads?: boolean }) {
+  const can = (s: Section) => !s.under && (s.key !== "sitewatch" || who.admin) && (s.key !== "downloads" || !!who.downloads) && (!who.team || TEAM_OWN.includes(s.key) || (who.settings && TEAM_SETTINGS.includes(s.key)));
   return GROUPS.map((g) => ({ ...g, items: SECTIONS.filter((s) => s.group === g.key && can(s)) })).filter((g) => g.items.length);
 }
