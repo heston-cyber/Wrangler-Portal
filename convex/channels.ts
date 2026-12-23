@@ -16,7 +16,7 @@
 // that doesn't exist.
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { mutation, query } from "./lib/functions";
+import { mutation, query, mutationAlways } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { projectsFor, viewerOf, whyNobody } from "./lib/access";
@@ -526,7 +526,7 @@ async function drop(ctx: MutationCtx, c: Channel, memberId: Id<"memberships">) {
     for (const r of await ctx.db.query(t).withIndex("by_channel", (q) => q.eq("channelId", c._id).eq("memberId", memberId)).collect()) await ctx.db.delete(r._id);
 }
 /** Takes out someone who was added. The owners, a project's team and the client's people are in it by what they are. */
-export const removePerson = mutation({
+export const removePerson = mutationAlways({
   args: { channelId: v.id("channels"), person: v.id("memberships") },
   handler: async (ctx, a) => {
     const { me, c } = await toRun(ctx, a.channelId);
@@ -535,7 +535,7 @@ export const removePerson = mutation({
     await drop(ctx, c, a.person);
   },
 });
-export const leave = mutation({
+export const leave = mutationAlways({
   args: { channelId: v.id("channels") },
   handler: async (ctx, { channelId }) => {
     const { me, c } = await must(ctx, channelId);
@@ -554,7 +554,7 @@ async function mark(ctx: MutationCtx, c: Channel, p: Person, set: Partial<Pick<D
 }
 
 /** Read up to a message (the last one, when none is named). Never moves back. */
-export const read = mutation({
+export const read = mutationAlways({
   args: { channelId: v.id("channels"), seq: v.optional(v.number()) },
   handler: async (ctx, a) => {
     const { me, c, from } = await must(ctx, a.channelId);
@@ -564,7 +564,7 @@ export const read = mutation({
   },
 });
 
-export const setAlerts = mutation({
+export const setAlerts = mutationAlways({
   args: { channelId: v.id("channels"), alerts: v.union(v.literal("all"), v.literal("mentions"), v.literal("none"), v.literal("usual")) },
   handler: async (ctx, a) => {
     const { me, c } = await must(ctx, a.channelId);

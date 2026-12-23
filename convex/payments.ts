@@ -4,7 +4,7 @@
 // from onboarding, on "Check again" and by the Connect webhook (account.updated).
 import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, actionAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -98,7 +98,7 @@ export const connect = action({
 });
 
 /** "Check again" (and the return from Stripe): reads the account from Stripe and updates the mirror. */
-export const refresh = action({
+export const refresh = actionAlways({
   args: {},
   handler: async (ctx): Promise<{ status: string } | null> => {
     await ctx.runQuery(internal.payments.ownerEmail, {});

@@ -7,7 +7,7 @@ import { refuseOverEmails } from "./lib/newLimits";
 import { nameKey } from "./lib/names";
 import { v, ConvexError } from "convex/values";
 import { inviteCap } from "./lib/rate";
-import { mutation, query } from "./lib/functions";
+import { mutation, query, mutationAlways } from "./lib/functions";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -154,7 +154,7 @@ export const firstClient = mutation({
 });
 
 /** The Home checklist's Hide (it can be shown again from Settings › Business). */
-export const hide = mutation({
+export const hide = mutationAlways({
   args: { hidden: v.boolean() },
   handler: async (ctx, { hidden }) => {
     const { b, setUpElsewhere } = await mine(ctx);

@@ -1,7 +1,7 @@
 // Phase 8a (Heston, Nov 18, D207: "Business only can have Claude key"): the keys of the one Wrangler Portal connector
 // (<convex site>/portal-mcp). Only the business's owner makes, sees and revokes them; a team member can't. A key acts
 // for its own business only (lib/mcpServer.ts forBusiness). Stored only as a SHA-256 hash; the key is shown once.
-import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, query, mutationAlways } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { requireOwner } from "./lib/access";
@@ -53,7 +53,7 @@ export const listKeys = query({
   },
 });
 
-export const revokeKey = mutation({
+export const revokeKey = mutationAlways({
   args: { keyId: v.string() },
   handler: async (ctx, a) => {
     await requireOwner(ctx);

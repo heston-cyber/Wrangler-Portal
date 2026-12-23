@@ -3,12 +3,13 @@
 // file has stopped changing and is complete, Bunny pulls it through a share link → the link is deleted as soon as
 // Bunny has the file. Tokens stay in the backend; the Settings page only ever sees names, dates and statuses.
 import { httpAction } from "./_generated/server";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, actionAlways } from "./lib/functions";
 import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import { pausedNow } from "./lib/paused";
+import { readOnlyNow } from "./lib/readOnly";
 import { OVER_VIDEO, UPLOADS_GOING, noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
@@ -346,7 +347,7 @@ export const patchConnection = internalMutation({
   },
 });
 
-export const disconnect = action({
+export const disconnect = actionAlways({
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
@@ -1011,7 +1012,7 @@ export const repathMore = internalMutation({
 export const connectedBusinesses = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const off = await pausedNow(ctx); // MT4
+    const off = new Set([...(await pausedNow(ctx)), ...(await readOnlyNow(ctx))]); // MT4; MT5-D9: nothing new comes in, and it catches up when it's back
     return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b && !off.has(b)))];
   },
 });

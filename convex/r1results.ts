@@ -1,6 +1,6 @@
 // Phase R1 (Oct 22): the review-format test page posts its numbers here, so tests on Heston's phone reach Claude.
 // No sign-in on that page; the test link's folder key is the password (only its hash is in the code).
-import { internalQuery, mutation } from "./lib/functions";
+import { internalQuery, mutationAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 
 const KEY_SHA256 = "96fafcb8c881cd492226208ad38beee7a3f4cf3877858529bfe245c298492466";
@@ -10,7 +10,7 @@ async function sha256(s: string) {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export const report = mutation({
+export const report = mutationAlways({
   args: { k: v.string(), device: v.string(), rows: v.string() },
   handler: async (ctx, { k, device, rows }) => {
     if ((await sha256(k)) !== (process.env.R1_KEY_SHA256_TEST ?? KEY_SHA256)) throw new ConvexError("Not allowed.");

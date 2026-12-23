@@ -2,7 +2,7 @@
 // everything, with a notifications settings menu so every business, vendor and client can configure their
 // notifications"). The vendor's list is in vendorPortal.ts (it works per business they work for). Every email is in
 // lib/notify.ts; the check that skips a switched-off one is emails.switchedOff, on every send.
-import { mutation, query } from "./lib/functions";
+import { mutation, query, mutationAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -35,7 +35,7 @@ export const owner = query({
   },
 });
 
-export const setOwner = mutation({
+export const setOwner = mutationAlways({
   args: { key: v.string(), on: v.boolean() },
   handler: async (ctx, { key, on }) => {
     const { biz, to, team } = await ownerScope(ctx);

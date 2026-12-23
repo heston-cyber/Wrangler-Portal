@@ -14,7 +14,7 @@
 // so a change made on the iPhone meanwhile is read first, then the portal's edit is written over it (last write wins).
 // v1 limits (said in the app): Zoom meetings go on the main account's events; Meet on Google calendars only; a repeating
 // Apple event is shown but changed on the iPhone (the portal shows its occurrences read-only).
-import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, actionAlways, mutationAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -324,7 +324,7 @@ export const setCalendar = mutation({
 /** Takes one calendar off WP (Dec 22), or puts it back (shown). Nothing changes in Google or Apple: it leaves every list
  *  and view here, its copies of events are deleted and it isn't read again until it's back. The main account's: the
  *  owner, and never the one shoots go on. An added account's: the person who added it. */
-export const setRemoved = mutation({
+export const setRemoved = mutationAlways({
   args: { calendarId: v.string(), removed: v.boolean() },
   handler: async (ctx, { calendarId, removed }) => {
     const me = await requireAll(ctx, PERMS);
@@ -379,7 +379,7 @@ export const setShare = mutation({
 /** Removes an added account: its row (Google tokens or the sealed Apple password) is deleted and its events go (in
  *  batches). Google isn't asked to revoke (see below): the person can remove the portal at myaccount.google.com.
  *  The person who added it, or the owner (a team account someone left behind). */
-export const remove = action({
+export const remove = actionAlways({
   args: { accountId: v.string() },
   handler: async (ctx, { accountId }) => {
     // Review M2: the person who added an account can always remove it, even after losing the calendar switches.

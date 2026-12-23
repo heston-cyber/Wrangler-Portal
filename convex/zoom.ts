@@ -5,7 +5,7 @@
 // App Marketplace) with the redirect address below added to it, and the scopes user:read:user, meeting:write:meeting,
 // meeting:update:meeting, meeting:delete:meeting. Until then Settings says so and events offer Google Meet only.
 import { httpAction } from "./_generated/server";
-import { action, forBusiness, internalMutation, internalQuery, query, type Scope } from "./lib/functions";
+import { action, forBusiness, internalMutation, internalQuery, query, type Scope, actionAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -110,7 +110,7 @@ export const saveConnection = internalMutation({
   },
 });
 
-export const disconnect = action({
+export const disconnect = actionAlways({
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

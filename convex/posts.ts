@@ -10,7 +10,7 @@
 // The words live in their own table (postBodies), so a board of posts never reads them.
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalQuery, mutation, query } from "./lib/functions";
+import { internalQuery, mutation, query, actionAlways } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, requireOwner, type Me } from "./lib/access";
@@ -639,7 +639,7 @@ export const folderFor = internalQuery({
   },
 });
 /** Small pictures of a project's Dropbox photos (the files themselves come from projects.dropboxFiles). */
-export const dropboxThumbs = action({
+export const dropboxThumbs = actionAlways({
   args: { projectId: v.string(), paths: v.array(v.string()) },
   handler: async (ctx, a): Promise<{ path: string; image: string }[]> => {
     const f: { folder: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.posts.folderFor, { projectId: a.projectId });
@@ -662,7 +662,7 @@ export const fileFor = internalQuery({
   },
 });
 /** A link to play or show a post's Dropbox file (it lasts four hours). */
-export const fileUrl = action({
+export const fileUrl = actionAlways({
   args: { postId: v.string(), mediaId: v.string() },
   handler: async (ctx, a): Promise<string> => {
     const f: { path: string; businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.posts.fileFor, a);

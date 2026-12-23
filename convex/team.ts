@@ -9,7 +9,7 @@
 import { refuseOverEmails } from "./lib/newLimits";
 import { holdsSeat, refuseNoSeat, seatsOf, termsOf } from "./lib/wpPlans";
 import { dropAccountsOf } from "./calendarAccounts";
-import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
+import { internalAction, internalQuery, mutation, query, visit, mutationAlways } from "./lib/functions";
 import { audit } from "./lib/audit";
 import { sessionBlocked } from "./lib/sessionLock";
 import { freshStep, hasStrong, loginRow } from "./lib/twoStep";
@@ -168,7 +168,7 @@ export const resendInvite = mutation({
 });
 
 /** Cancel the invite: its link stops working. */
-export const cancelInvite = mutation({
+export const cancelInvite = mutationAlways({
   args: { inviteId: v.id("teamInvites") },
   handler: async (ctx, { inviteId }) => {
     await requireOwner(ctx);
@@ -182,7 +182,7 @@ export const cancelInvite = mutation({
 
 /** Take someone off the team: they can't open this business any more; their past work stays. They're signed out
  *  everywhere, unless they have other businesses on their login (MT3): then only this one closes, on every device at once. */
-export const remove = mutation({
+export const remove = mutationAlways({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
     await requireOwner(ctx);

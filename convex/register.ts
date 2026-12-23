@@ -3,7 +3,7 @@
 import { projectFolderName } from "./lib/dropboxPath";
 import { dropboxOn, folderNameProblem, pushFolder, renderPlace, renderWords } from "./dropboxOut";
 import { httpAction } from "./_generated/server";
-import { action, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query, mutationAlways } from "./lib/functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
@@ -245,7 +245,7 @@ export const sheetKey = query({
   },
 });
 
-export const removeSheetKey = mutation({
+export const removeSheetKey = mutationAlways({
   args: {},
   handler: async (ctx) => {
     await requireMe(ctx);

@@ -7,6 +7,7 @@ import type { ActionCtx } from "../_generated/server";
 import { forBusiness } from "./functions";
 import { internal } from "../_generated/api";
 import { PAUSED } from "./paused";
+import { READ_ONLY } from "./readOnlyText";
 import type { Id } from "../_generated/dataModel";
 
 export const MODERN = ["2026-07-28"];
@@ -133,6 +134,7 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
   // Phase 9 step 6b: the connector's wording is the same for every business ("the owner"); the one line that differs
   // says whose key this is, so Claude knows who the owner is.
   const whose: { business: string; owner: string | null } = await ctx.runQuery(internal.business.connectorOwner, {});
+  if (await ctx.runQuery(internal.business.readOnly, { businessId: who.businessId })) cfg = lookingOnly(cfg); // MT5-D9
   cfg = { ...cfg, instructions: `${whoseLine(whose)}\n${cfg.instructions}`, callTool: withOldNames(cfg.callTool) };
   let body: unknown;
   try { body = await req.json(); } catch { return rpcError(null, -32700, "Parse error", undefined, 400); }
@@ -147,6 +149,12 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
   if (!r) return new Response(null, { status: 202 });
   return json(r.body, r.status);
 }
+
+/** MT5-D9: while the business is read-only, only the tools that read (each says so in its annotations) run. */
+const lookingOnly = (cfg: McpConfig): McpConfig => ({ ...cfg, callTool: async (ctx, name, args) => {
+  const t = cfg.tools.find((x) => x.name === name) as { annotations?: { readOnlyHint?: boolean } } | undefined;
+  return t?.annotations?.readOnlyHint ? await cfg.callTool(ctx, name, args) : { content: [{ type: "text", text: READ_ONLY }], isError: true };
+} });
 
 /** The first line of the instructions: whose key this is. Names are one plain line (the owner sets them in Settings). */
 export const whoseLine = (w: { business: string; owner: string | null }) => {

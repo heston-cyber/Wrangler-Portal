@@ -50,6 +50,8 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   signupStarts: { action: "delete", why: "MT4: an unfinished Create account" },
   signupMode: { action: "keep", why: "MT4: who opened or closed sign-up is the platform admin, whose login can't be deleted" },
   businessPauses: { action: "keep", why: "MT4: who paused a business is the platform admin, whose login can't be deleted" },
+  wpBilling: { action: "keep", why: "MT5: what a business pays for WP; it names no person" },
+  agencyAsks: { action: "delete", why: "MT5: what they wrote when they asked about the Agency plan" },
   businessInvites: { action: "unlink", why: "an unused invite to start a business is revoked; used ones are the platform's record" },
   deliveryLinks: { action: "unlink", why: "download links they made: switched off and their email taken off" },
   // ---- what they wrote: kept, with the name replaced (AD-D2) ----

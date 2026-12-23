@@ -17,7 +17,7 @@
 //   6. The download is the portal's own link, given only to the signed-in owner; its file is removed after 7 days.
 import { strToU8, zipSync } from "fflate";
 import { pauseOf } from "./lib/paused";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, query, mutationAlways } from "./lib/functions";
 import { ownsFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -172,7 +172,7 @@ export const safetyExports = query({
   },
 });
 
-export const requestExport = mutation({
+export const requestExport = mutationAlways({
   args: {},
   handler: async (ctx) => {
     const { me } = await ownBiz(ctx);
@@ -186,7 +186,7 @@ export const requestExport = mutation({
   },
 });
 
-export const cancelExport = mutation({
+export const cancelExport = mutationAlways({
   args: { exportId: v.id("dataExports") },
   handler: async (ctx, { exportId }) => {
     await ownBiz(ctx);
@@ -196,7 +196,7 @@ export const cancelExport = mutation({
 });
 
 /** The download link: only for the signed-in owner, only while the export is good. */
-export const exportLink = mutation({
+export const exportLink = mutationAlways({
   args: { exportId: v.id("dataExports") },
   handler: async (ctx, { exportId }) => {
     await ownBiz(ctx);
@@ -208,7 +208,7 @@ export const exportLink = mutation({
   },
 });
 
-export const scheduleDeletion = mutation({
+export const scheduleDeletion = mutationAlways({
   args: { typedName: v.string() },
   handler: async (ctx, { typedName }) => {
     const { me, b, isProtected } = await ownBiz(ctx);
@@ -228,7 +228,7 @@ export const scheduleDeletion = mutation({
   },
 });
 
-export const cancelDeletion = mutation({
+export const cancelDeletion = mutationAlways({
   args: {},
   handler: async (ctx) => {
     const { b } = await ownBiz(ctx);
@@ -244,7 +244,7 @@ export const cancelDeletion = mutation({
 });
 
 /** The platform admin (MT1: its own login): the final export of a deleted business, while it's kept (30 days). */
-export const finalExportLink = mutation({
+export const finalExportLink = mutationAlways({
   args: { deletionId: v.id("businessDeletions") },
   handler: async (ctx, { deletionId }) => {
     await requirePlatformAdmin(ctx);
@@ -647,6 +647,12 @@ export const deleteStep = internalMutation({
         for (const o of owned) { await ctx.db.insert("deletionFiles", { deletionId, fileId: o.storageId, purgeAt: d.purgeAt ?? now + KEEP_FINAL_DAYS * DAY }); await ctx.db.delete(o._id); }
         return next({ tableIndex: list.length });
       }
+      // MT5: its plan ends at Stripe, so nobody pays for a business that's gone.
+      for (const w of await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).collect()) {
+        if (w.customerId) await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { customerId: w.customerId, live: !!w.live });
+        await ctx.db.delete(w._id);
+      }
+      for (const x of await ctx.db.query("agencyAsks").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).collect()) await ctx.db.delete(x._id);
       const b = await ctx.db.get(d.businessId);
       if (b) {
         for (const f of filesOf("businesses", b)) if (await ownsFile(ctx, f.id, d.businessId, { w9: true })) await ctx.db.insert("deletionFiles", { deletionId, fileId: f.id, purgeAt: d.purgeAt ?? now + KEEP_FINAL_DAYS * DAY }); // its logos

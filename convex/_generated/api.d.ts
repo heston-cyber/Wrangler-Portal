@@ -266,6 +266,7 @@ import type * as lib_board from "../lib/board.js";
 import type * as lib_fileOwners from "../lib/fileOwners.js";
 import type * as lib_posts from "../lib/posts.js";
 import type * as posts from "../posts.js";
+import type * as wpBilling from "../wpBilling.js";
 
 import type {
   ApiFromModules,
@@ -506,6 +507,7 @@ declare const fullApi: ApiFromModules<{
   "lib/fileOwners": typeof lib_fileOwners;
   "lib/posts": typeof lib_posts;
   posts: typeof posts;
+  wpBilling: typeof wpBilling;
   users: typeof users;
   views: typeof views;
   waveform: typeof waveform;

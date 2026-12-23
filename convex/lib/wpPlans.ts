@@ -1,6 +1,6 @@
 // MT5 step 2 (Heston, Dec 23): WP's own plans, what each one includes, and who takes a seat. The platform admin puts a
-// business on a plan (platform.ts setPlan); a business without one has no limits, as before. Nothing is charged here (that
-// comes with Stripe) and the device numbers aren't used yet (device limits go on last, on Heston's own go).
+// business on a plan (platform.ts setPlan), or its owner buys one (wpBilling.ts); a business without one has no limits, as
+// before. The device numbers aren't used yet (device limits go on last, on Heston's own go).
 // (The `plans` table is something else: a business's own service plans for its clients.)
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -10,12 +10,16 @@ type Ctx = QueryCtx | MutationCtx;
 export type PlanKind = "freelancer" | "multi" | "agency";
 /** `seats`: how many people (the owner, the team and invites still waiting). The device numbers are for each person
  *  (MT5-D1, D3). `cents`: a month's price; none: agreed later. */
-export type PlanTerms = { kind: PlanKind; name: string; seats: number; mobile: number; desktop: number; web: number; cents: number | null };
+export type PlanTerms = { kind: PlanKind; name: string; seats: number; mobile: number; desktop: number; web: number; cents: number | null;
+  /** Video kept, and transcripts a calendar month (UTC). none: as agreed, so WP doesn't stop at a number (Agency). */
+  bytes: number | null; seconds: number | null };
 export const PLAN_NAMES: Record<PlanKind, string> = { freelancer: "Freelancer", multi: "Multi-user", agency: "Agency" };
+/** MT5-D7: a month's price. A new price also needs a new version in lib/wpStripe.ts. */
+export const PLAN_CENTS = { freelancer: 3900, multi: 9900 } as const;
 /** The two plans with set terms (MT5-D1, D3, D7). An Agency's own are on its record, as agreed with it. */
 const SET: Record<Exclude<PlanKind, "agency">, Omit<PlanTerms, "kind" | "name">> = {
-  freelancer: { seats: 1, mobile: 1, desktop: 1, web: 1, cents: 3900 },
-  multi: { seats: 3, mobile: 1, desktop: 1, web: 1, cents: 9900 },
+  freelancer: { seats: 1, mobile: 1, desktop: 1, web: 1, cents: PLAN_CENTS.freelancer, bytes: 500e9, seconds: 20 * 3600 },
+  multi: { seats: 3, mobile: 1, desktop: 1, web: 1, cents: PLAN_CENTS.multi, bytes: 1500e9, seconds: 60 * 3600 },
 };
 export const MAX_SEATS = 500, MAX_DEVICES = 20, MAX_CENTS = 10_000_000;
 
@@ -25,8 +29,12 @@ export function termsOf(b: Pick<Doc<"businesses">, "plan"> | null | undefined): 
   if (!p) return null;
   if (p.kind !== "agency") return { kind: p.kind, name: PLAN_NAMES[p.kind], ...SET[p.kind] };
   const a = p.agreed;
-  return { kind: "agency", name: PLAN_NAMES.agency, seats: a?.seats ?? 1, mobile: a?.mobile ?? 1, desktop: a?.desktop ?? 1, web: a?.web ?? 1, cents: a?.cents ?? null };
+  return { kind: "agency", name: PLAN_NAMES.agency, seats: a?.seats ?? 1, mobile: a?.mobile ?? 1, desktop: a?.desktop ?? 1, web: a?.web ?? 1, cents: a?.cents ?? null, bytes: null, seconds: null };
 }
+
+/** Transcripts are counted by the calendar month (UTC). */
+export const monthOf = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
+export const monthSecondsOf = (b: Pick<Doc<"businesses">, "monthSeconds"> | null | undefined, now = Date.now()) => (b?.monthSeconds?.month === monthOf(now) ? b.monthSeconds.n : 0);
 
 /** An invite that holds a seat: it can still be accepted (the same test as lib/joining.ts waitingFor). */
 export const holdsSeat = (i: Doc<"teamInvites">, now = Date.now()) => !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > now;

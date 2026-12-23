@@ -5,7 +5,7 @@ import { mutation, internalMutation, internalQuery } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v, ConvexError } from "convex/values";
 import { bump } from "./lib/rate";
-import { asBusinessArg } from "./lib/functions";
+import { asBusinessArg, mutationAlways } from "./lib/functions";
 import { appCaller } from "./appHandoff";
 import type { Id } from "./_generated/dataModel";
 import { appBadge, liveIosDevices } from "./lib/appPush";
@@ -18,7 +18,7 @@ const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
 
 /** The app is signed in on this device: alerts for this login go to it. Only from the app's own session (not a page it
  *  opened, not a handed-over phone); the device stops getting alerts when that session ends (Fable review M3, L6). */
-export const registerDevice = mutation({
+export const registerDevice = mutationAlways({
   args: { platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string() },
   handler: async (ctx, a): Promise<null> => {
     const { userId, sessionId } = await appCaller(ctx);
@@ -36,7 +36,7 @@ export const registerDevice = mutation({
 });
 
 /** The app is signing out on this device: no more alerts here. Only the login's own device. */
-export const unregisterDevice = mutation({
+export const unregisterDevice = mutationAlways({
   args: { token: v.string() },
   handler: async (ctx, a): Promise<null> => {
     const userId = await getAuthUserId(ctx);

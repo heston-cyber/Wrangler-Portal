@@ -17,7 +17,7 @@
 // Who: the owner connects, signs in again and disconnects. Somebody with the Budget switch sees that a bank is connected and
 // can ask it to check. The access key is locked to its row and only opened inside these actions; no function returns it.
 import { v, ConvexError } from "convex/values";
-import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, actionAlways } from "./lib/functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -527,7 +527,7 @@ async function takeBack(ctx: MutationCtx, e: Entry) {
 /** Ends the access at Plaid, then deletes the key. lines: keep what came in, or take it out (typed lines stay, as typed).
  *  A real bank whose key can't be opened stays: its row holds the only way to end the access. If the key is lost for good, end the
  *  access in Plaid's dashboard and run drop from Convex's. */
-export const disconnect = action({
+export const disconnect = actionAlways({
   args: { id: v.string(), lines: v.union(v.literal("keep"), v.literal("delete")) },
   handler: async (ctx, a): Promise<null> => {
     const me: { businessId: Biz } = await ctx.runQuery(internal.budgetBank.ownerHere, {}), as = { asBusiness: me.businessId };

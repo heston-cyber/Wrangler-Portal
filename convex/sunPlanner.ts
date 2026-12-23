@@ -4,7 +4,7 @@
 // the same functions ("WP - Sun Planner contract (C-168)" in the project's files), so a change here is a change there.
 // The spots people look at are never logged; Activity names a view, not where it is.
 import { v, ConvexError } from "convex/values";
-import { action, internalMutation, mutation, query } from "./lib/functions";
+import { internalMutation, mutation, query, actionAlways } from "./lib/functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -48,7 +48,7 @@ export const allow = internalMutation({
 
 /** The map a spot is on: `file` is gzip JSON, {map, buildings, trees, source}. `zone`: the spot's time zone. A new area
  *  takes the map maker 10 to 30 seconds. */
-export const area = action({
+export const area = actionAlways({
   args: { lat: v.number(), lng: v.number() },
   handler: async (ctx, a): Promise<{ zone: string; file: ArrayBuffer }> => {
     await ctx.runMutation(internal.sunPlanner.allow, { what: "area" });
@@ -58,7 +58,7 @@ export const area = action({
 });
 
 /** A US street address to a point. Null: no such address. Coordinates are read on the page and never sent here. */
-export const find = action({
+export const find = actionAlways({
   args: { text: v.string() },
   handler: async (ctx, a): Promise<{ lat: number; lng: number } | null> => {
     await ctx.runMutation(internal.sunPlanner.allow, { what: "find" });

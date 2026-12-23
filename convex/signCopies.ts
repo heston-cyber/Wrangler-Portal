@@ -4,7 +4,7 @@
 // The signers' own email says who is copied. A copy link (/c/<token>) only reads: it never reaches the signing steps,
 // which take wsSignings tokens only (rule 9: signing is unchanged).
 import { fileLink } from "./lib/fileLinks";
-import { internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, query, focusBusiness, visit, mutationAlways } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -148,7 +148,7 @@ export const page = query({
 });
 
 /** The page opened (counted on the copy's row and in the trail once). */
-export const opened = mutation({
+export const opened = mutationAlways({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const c = await byToken(ctx, token);

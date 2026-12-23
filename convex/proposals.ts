@@ -9,7 +9,7 @@ import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
 import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, mutationAlways } from "./lib/functions";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -338,7 +338,7 @@ export const send = action({
 });
 
 /** "Stop this person's link" (Nov 4). */
-export const stopLink = mutation({
+export const stopLink = mutationAlways({
   args: { proposalId: v.id("proposals"), personId: v.id("offerRecipients") },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -503,7 +503,7 @@ export const page = query({
   },
 });
 
-export const markViewed = mutation({
+export const markViewed = mutationAlways({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await resolve(ctx, "proposal", token);

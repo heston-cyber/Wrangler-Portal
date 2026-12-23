@@ -11,7 +11,7 @@ import { internalMutation as rawInternalMutation, mutation as rawMutation, query
 import { deliverOnce, gotIt } from "./invoiceReminders";
 import { requireOwner, requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
-import { internalAction, internalQuery, mutation } from "./lib/functions";
+import { internalAction, internalQuery, mutationAlways } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { stepChangedMail, stepResetMail } from "./lib/mails";
 import { ROLE_NAMES } from "./lib/perms";
@@ -253,7 +253,7 @@ async function clearLogin(ctx: MutationCtx, userId: Id<"users">) {
 
 /** The owner, for someone on their team who lost everything. Only when this business is the only place they have: a login that
  *  opens somewhere else too isn't one owner's to reset (the admin's, below); the answer doesn't say that's why. */
-export const resetMember = mutation({
+export const resetMember = mutationAlways({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
     const me = await requireOwner(ctx);

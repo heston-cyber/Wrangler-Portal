@@ -461,7 +461,7 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
       return await ctx.db.insert("versions", { businessId: b.biz, videoId, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", lengthSeconds: 3600, startTimecode: "01:00:00:00", createdAt: 0 } as never) as Id<"versions">;
     });
     const used = () => t.run(async (ctx) => (await ctx.db.get(b.biz))!.sentSeconds ?? 0);
-    const go = async () => { expect(await t.mutation(internal.limits.takeHours, { versionId, asBusiness: b.biz } as never)).toBe(true); await t.mutation(internal.transcripts.begin, { versionId, asBusiness: b.biz } as never); };
+    const go = async () => { expect(await t.mutation(internal.limits.takeHours, { versionId, asBusiness: b.biz } as never)).toBeNull(); await t.mutation(internal.transcripts.begin, { versionId, asBusiness: b.biz } as never); };
     await go();
     expect(await used()).toBe(3600);
     await t.run(async (ctx) => { const r = (await ctx.db.query("transcripts").first())!; expect([r.attempts, r.businessId]).toEqual([1, b.biz]); await ctx.db.patch(r._id, { updatedAt: 0 }); });

@@ -1,7 +1,7 @@
 // Budget (B3): the year's write-offs by Schedule C line, mileage, what to set aside, the accountant's file, and the bills
 // that come back. It adds up what's recorded; it doesn't file anything, and the page says so. The sums are lib/money.ts.
 import { v, ConvexError } from "convex/values";
-import { mutation, query } from "./lib/functions";
+import { mutation, query, mutationAlways } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAll } from "./lib/access";
 import { businessInScope } from "./lib/business";
@@ -98,7 +98,7 @@ export const forAccountant = query({
     };
   },
 });
-export const logExport = mutation({
+export const logExport = mutationAlways({
   args: { year: v.number() },
   handler: async (ctx, a) => { await requireAll(ctx, "budget"); yearOk(a.year); await audit(ctx, { kind: "export", text: `downloaded the accountant's file for ${a.year}`, where: "Budget", link: "/budget/taxes" }); return null; },
 });
