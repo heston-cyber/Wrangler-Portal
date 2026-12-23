@@ -68,6 +68,7 @@ function TeamList({ show }: { show: (m: string) => void }) {
           {page.members.map((m) => (
             <ListRow key={m.membershipId} lead={{ icon: "user" }} title={m.name} meta={`${m.email} · ${signedIn(m.lastSignedIn)}`} chip={<StatusChip tone="neutral">{ROLE_NAMES[m.role as TeamRole]}</StatusChip>} to={`/settings/team/${m.membershipId}`} chevron />
           ))}
+          {page.seats && <p className="wp-small secondary team-pad" role="status">{`${page.seats.used} of ${page.seats.max} ${page.seats.max === 1 ? "seat" : "seats"} used on your ${page.seats.plan} plan${page.seats.waiting ? `, ${page.seats.waiting === 1 ? "1 of them by an invite" : `${page.seats.waiting} of them by invites`} still waiting` : ""}.`}</p>}
           {!page.members.length && <p className="wp-small secondary team-pad">Nobody else yet. Invite a Producer, an Editor or a Bookkeeper.</p>}
         </Card>
         {!!page.invites.length && (

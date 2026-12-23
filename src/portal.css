@@ -4276,6 +4276,9 @@ textarea.cv-boxtxt { pointer-events: auto; display: block; padding-top: calc(50%
 .pa-list { padding: 6px 0; }
 .pa-meta { display: grid; gap: 4px; }
 .pa-acts { display: inline-flex; gap: 14px; }
+.pa-plan { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pa-plan.three { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 560px) { .pa-plan.three { grid-template-columns: 1fr; } .pa-seg .wp-seg button { padding-inline: 8px; } }
 @media (max-width: 720px) { .pa-kind { display: none; } }
 @media (max-width: 720px) { .pa-stats { grid-template-columns: 1fr; } }
 @media (max-width: 720px) { .pa-list .meta { white-space: normal; overflow: visible; text-overflow: clip; } }

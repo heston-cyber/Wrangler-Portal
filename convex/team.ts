@@ -7,6 +7,7 @@
 // Memberships are global rows (not filtered by business like business records), so every function that takes one checks
 // it belongs to the caller's business by hand (mine()).
 import { refuseOverEmails } from "./lib/newLimits";
+import { holdsSeat, refuseNoSeat, seatsOf, termsOf } from "./lib/wpPlans";
 import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
@@ -93,7 +94,9 @@ export const page = query({
       .filter((i) => !i.revokedAt && !i.acceptedAt).sort((a, z) => z.sentAt - a.sentAt)
       .map((i) => ({ inviteId: i._id, email: i.email, name: i.name ?? null, role: i.teamRole, sentAt: i.sentAt, expiresAt: i.expiresAt, expired: i.expiresAt <= now, declined: !!i.declinedAt }));
     const roles = Object.fromEntries(TEAM_ROLES.map((r) => [r, rolePerms(b?.teamRoles, r)])) as Record<TeamRole, Record<Perm, boolean>>;
-    return { members, invites, roles, locked: LOCKED_OFF };
+    const plan = termsOf(b); // MT5: its WP plan and seats; null when it isn't on one (no limit)
+    const seats = plan ? { plan: plan.name, max: plan.seats, ...(await seatsOf(ctx, biz, now)) } : null;
+    return { members, invites, roles, locked: LOCKED_OFF, seats };
   },
 });
 
@@ -132,6 +135,7 @@ export const invite = mutation({
     // a login accepts the invite in their switcher; what else the address is used for is never said here.
     const pending = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((i) => i.businessId === biz && !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > Date.now());
     if (pending) return { error: "pending" as const, inviteId: pending._id };
+    await refuseNoSeat(ctx, biz); // MT5
     await refuseOverEmails(ctx, biz); // MT4
     const now = Date.now();
     const token = randomToken(24);
@@ -152,6 +156,7 @@ export const resendInvite = mutation({
     const i = await ctx.db.get(inviteId);
     if (!i || i.revokedAt || i.acceptedAt) throw new ConvexError("That invite isn't open any more.");
     await bumpDay(ctx, "teamInvite", myBusiness(ctx));
+    if (!holdsSeat(i)) await refuseNoSeat(ctx, myBusiness(ctx)); // MT5: one that ran out or was declined gave its seat back
     await refuseOverEmails(ctx, myBusiness(ctx)); // MT4: the old link keeps working
     const now = Date.now();
     const token = randomToken(24);

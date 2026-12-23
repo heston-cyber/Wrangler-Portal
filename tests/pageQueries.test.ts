@@ -181,7 +181,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "signInLog.team": { pages: ["owner"], args: () => ({}) },
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
-  "platform.limitsUsed": { pages: [], args: () => ({}) }, "platform.requests": { pages: [], args: () => ({}) }, "platform.signupState": { pages: [], args: () => ({}) }, // MT4: the platform admin only (signup.test.ts)
+  "platform.limitsUsed": { pages: [], args: () => ({}) }, "platform.plans": { pages: [], args: () => ({}) }, "platform.requests": { pages: [], args: () => ({}) }, "platform.signupState": { pages: [], args: () => ({}) }, // MT4: the platform admin only (signup.test.ts)
   "signup.page": { pages: [], args: () => ({}) }, // MT4: Request an invite and Create your account, open to anyone (signup.test.ts)
   "limits.mine": { pages: ["owner"], args: () => ({}) }, // MT4: null for a business without starting limits
   "pausedPapers.mine": { pages: [], args: () => ({}) }, // MT4: only on a paused business's page (paused.test.ts)

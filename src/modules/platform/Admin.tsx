@@ -9,6 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import { Button, Checkbox, EmptyState, ListRow, SkeletonRows, StatusChip, Tabs, TextArea, TextField } from "../../ui/wp";
 import { DemosTab } from "./Demos";
 import { MacDownloadTab } from "./MacDownload";
+import { PlanDialog, planLine } from "./Plan";
 import { day, RequestsTab, type Request } from "./Requests";
 import { limitsLine } from "../../shell/Limits";
 import { SecuritySection } from "../security/Security"; // MT1 review: the admin login's own password, devices and sign-outs
@@ -35,8 +36,9 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const revoke = useMutation(api.platform.revoke);
   const requests = useQuery(api.platform.requests, admin?.admin ? {} : "skip");
   const used = useQuery(api.platform.limitsUsed, admin?.admin ? {} : "skip");
+  const plans = useQuery(api.platform.plans, admin?.admin ? {} : "skip");
   const unpause = useMutation(api.platform.unpause), trust = useMutation(api.platform.trust);
-  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null);
+  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null), [planning, setPlanning] = useState<Row | null>(null);
   const [ask, dialog] = useConfirm();
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
@@ -101,13 +103,15 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
                 {r.paused && <span>{`Paused ${day(r.paused.at)}: ${r.paused.reason}${r.paused.hard ? " Everyone is shut out." : " Clients and vendors can still get their signed papers and receipts."}`}</span>}
                 {r.deleting && <span>{r.paused ? "Its owner asked to delete it. That waits while it's paused; turned back on, they get another 7 days." : `Its owner asked to delete it. It goes on ${day(r.deleting)}.`}</span>}
                 {r.limits && <span>{used?.[r._id] ? limitsLine(used[r._id]!) : "Starting limits"}</span>}
-                {!r.yours && <span className="pa-acts">
-                  {r.paused ? <>
+                {plans?.[r._id] && <span>{planLine(plans[r._id]!)}</span>}
+                <span className="pa-acts">
+                  {plans?.[r._id] && <button type="button" className="linkbtn" aria-label={`Plan for ${r.name}`} onClick={() => setPlanning(r)}>Plan</button>}
+                  {r.yours ? null : r.paused ? <>
                     <button type="button" className="linkbtn" onClick={() => void turnOn(r)}>Turn back on</button>
                     <button type="button" className="linkbtn" onClick={() => setPausing(r)}>Change</button>
                   </> : <button type="button" className="linkbtn" onClick={() => setPausing(r)}>Pause</button>}
                   {r.limits && <button type="button" className="linkbtn" onClick={() => void lift(r)}>Lift the limits</button>}
-                </span>}</span>}
+                </span></span>}
             trailing={<span className="pa-kind wp-small secondary">{r.yours ? "Owner" : "Beta"}</span>}
             chip={r.paused ? <StatusChip tone="danger">Paused</StatusChip> : <StatusChip tone={r.status === "active" ? "success" : r.status === "setting_up" ? "warning" : "neutral"}>{r.status === "active" ? "Active" : r.status === "setting_up" ? "Setting up" : r.status === "invited" ? "Invited" : "Expired"}</StatusChip>} />
         ))}
@@ -115,6 +119,7 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
       </>}
       {inviting && <InviteBusiness request={inviting === true ? null : inviting} onClose={() => setInviting(null)} show={show} />}
       {pausing && <PauseBusiness row={pausing} onClose={() => setPausing(null)} show={show} />}
+      {planning && plans?.[planning._id] && <PlanDialog business={planning} info={plans[planning._id]!} onClose={() => setPlanning(null)} show={show} />}
       {dialog}
       {toast}
     </Frame>

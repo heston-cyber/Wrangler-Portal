@@ -747,7 +747,7 @@ for (const f of ["area", "find", "shoot", "shoots", "views", "saveView", "rename
 
 import { argsFor as matrixArgs, call, publicFunctions, setup } from "./matrix";
 /** MT5 (Dec 23): these take nothing but the caller. They're called with no arguments wherever the matrix is. */
-const argsFor = (ids: Parameters<typeof matrixArgs>[0]): ReturnType<typeof matrixArgs> => ({ ...matrixArgs(ids), "signInLog.mine": {}, "signInLog.team": {}, "signInLog.signOutOthers": {} });
+const argsFor = (ids: Parameters<typeof matrixArgs>[0]): ReturnType<typeof matrixArgs> => ({ ...matrixArgs(ids), "signInLog.mine": {}, "signInLog.team": {}, "signInLog.signOutOthers": {}, "platform.plans": {}, "platform.setPlan": { businessId: ids.businessId, plan: { kind: "multi" } } });
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));
 
 describe("access matrix", () => {
