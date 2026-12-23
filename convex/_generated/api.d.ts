@@ -114,6 +114,8 @@ import type * as macDownload from "../macDownload.js";
 import type * as limits from "../limits.js";
 import type * as mailGate from "../mailGate.js";
 import type * as pausedPapers from "../pausedPapers.js";
+import type * as signInLog from "../signInLog.js";
+import type * as lib_signInLog from "../lib/signInLog.js";
 import type * as signup from "../signup.js";
 import type * as work from "../work.js";
 import type * as workNotes from "../workNotes.js";
@@ -376,6 +378,8 @@ declare const fullApi: ApiFromModules<{
   limits: typeof limits;
   mailGate: typeof mailGate;
   pausedPapers: typeof pausedPapers;
+  signInLog: typeof signInLog;
+  "lib/signInLog": typeof lib_signInLog;
   signup: typeof signup;
   work: typeof work;
   workNotes: typeof workNotes;

@@ -3046,6 +3046,19 @@ export default defineSchema({
     // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
     cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
   }).index("by_user", ["userId"]),
+  // MT5 step 1 (Dec 23): Settings › Security's history of sign-ins (lib/signInLog.ts), a login's own, kept 90 days.
+  signInLog: defineTable({
+    userId: v.id("users"),
+    kind: v.union(v.literal("in"), v.literal("wrong"), v.literal("stepWrong"), v.literal("password"), v.literal("email"), v.literal("out")),
+    at: v.number(), since: v.number(), // the last and the first of a line's tries (the same for everything else)
+    count: v.optional(v.number()),     // wrong tries on this line, or devices signed out at once
+    sessionId: v.optional(v.id("authSessions")),
+    device: v.optional(v.string()),    // "Mac · Chrome". None: it never said
+    isNew: v.optional(v.boolean()),
+    step: v.optional(v.union(v.literal("waiting"), v.literal("app"), v.literal("passkey"), v.literal("recovery"))), // its second step, if it owed one
+    by: v.optional(v.union(v.literal("you"), v.literal("device"), v.literal("others"), v.literal("pins"), v.literal("reset"))),
+    opened: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))), // the businesses it opened as staff, and when
+  }).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),

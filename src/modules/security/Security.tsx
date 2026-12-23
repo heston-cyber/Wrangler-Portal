@@ -10,6 +10,7 @@ import { CodeBoxes } from "../../shell/SignIn";
 import { errText } from "../docs/pages/common";
 import { ago } from "../../lib/format";
 import { useStepUp } from "../../ui/StepUp";
+import { ActivityCard } from "./Activity";
 import { TwoStepCard } from "./TwoStep";
 
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -154,6 +155,7 @@ export function SecuritySection({ show, head }: { show: (m: string) => void; hea
       <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={show} /></Card>
       <TwoStepCard show={show} />
       <DevicesCard show={show} />
+      <ActivityCard show={show} />
     </>
   );
 }

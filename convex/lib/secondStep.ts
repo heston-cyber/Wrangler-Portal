@@ -8,6 +8,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { fallbackName } from "./access";
 import { placesOf } from "./place";
 import { familyOf, sessionDead } from "./sessionLock";
+import { stepGiven } from "./signInLog";
 
 type Ctx = QueryCtx | MutationCtx;
 export type StepMethod = NonNullable<Doc<"secondSteps">["method"]>;
@@ -53,7 +54,8 @@ export async function stepPassed(ctx: MutationCtx, me: { userId: Id<"users">; ro
   // One that counts also opens two-step sign-in's door for as long as this sign-in lasts (lib/twoStep.ts), and shows they
   // aren't locked out: a reset someone asked for stops.
   const door = await ctx.db.query("stepDoors").withIndex("by_session", (q) => q.eq("sessionId", me.root)).unique();
-  if (door) await ctx.db.patch(door._id, { userId: me.userId, at: now }); else await ctx.db.insert("stepDoors", { userId: me.userId, sessionId: me.root, at: now });
+  if (door) await ctx.db.patch(door._id, { userId: me.userId, at: now });
+  else { await ctx.db.insert("stepDoors", { userId: me.userId, sessionId: me.root, at: now }); await stepGiven(ctx, me.root, method as "app" | "passkey" | "recovery"); }
   const login = await ctx.db.query("twoStep").withIndex("by_user", (q) => q.eq("userId", me.userId)).unique();
   if (login?.resetDue) await ctx.db.patch(login._id, { resetDue: undefined, resetHash: undefined, updatedAt: now });
 }
