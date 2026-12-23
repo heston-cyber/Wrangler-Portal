@@ -33,8 +33,8 @@ export default function CrewSun({ viewId }: { viewId: string }) {
   useEffect(() => {
     if (!v) { if (gone) { opened.current = ""; close(); } return; } // taken off the shoot while it's open: it closes
     const key = `${v.id}:${v.at}`; if (key === opened.current) return; // changed by the team while it's open: it opens again as it is now
-    opened.current = key; void open(v.middle, true, () => area({ viewId: v.id }), (a) => startOf(v, a), null);
-  }, [v, gone, open, close, area]);
+    opened.current = key; void open(v.middle, true, () => area({ viewId: v.id, ...(biz ? { businessId: biz } : {}) }), (a) => startOf(v, a), null);
+  }, [v, gone, open, close, area, biz]);
   return (
     <>
       <TopBar><a {...linkProps("/")}>Home</a><Sep /><span className="here">{v?.name ?? "Sun and shadows"}</span></TopBar>

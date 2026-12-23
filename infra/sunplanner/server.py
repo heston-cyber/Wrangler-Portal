@@ -11,7 +11,6 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -48,7 +47,7 @@ def new_area(lat, lng, data):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for f in FILES:
                 z.extract(f, d)
-        place = area.make(lat, lng, say=lambda *a: print(*a, flush=True), data=d)
+        place = area.make(lat, lng, say=lambda *a: None, data=d)
     return gzip.compress(json.dumps(place, separators=(",", ":")).encode(), 6)
 
 
@@ -91,8 +90,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(400, b"not a place")
             with one_at_a_time:
                 self.answer(200, new_area(*spot, body), "application/gzip")
-        except Exception:
-            traceback.print_exc()
+        except Exception as e:
+            print(f"failed: {type(e).__name__}", flush=True)  # what it says could have the area's own address in it
             self.answer(500, b"could not build this area")
 
     def log_message(self, *_):

@@ -48,7 +48,10 @@ jobs:
           echo "::error::expected 401, got $code"; exit 1
       - name: Makes areas, with a key for this run only
         run: |
-          if npx --yes wrangler@4 secret list | grep -q '"KEY"'; then echo "The real key is there, so there is nothing to test with."; exit 0; fi
+          # Only when the list says there is no key: a list that couldn't be read must never lead to writing over the real one.
+          list=$(npx --yes wrangler@4 secret list)
+          names=$(jq -er 'if type == "array" then map(.name) | join(" ") + " ." else error("not a list") end' <<< "$list")
+          if [[ " $names" == *" KEY "* ]]; then echo "The real key is there, so there is nothing to test with."; exit 0; fi
           key=$(openssl rand -hex 32); echo "::add-mask::$key"
           trap 'npx --yes wrangler@4 secret delete KEY <<< y' EXIT
           printf %s "$key" | npx --yes wrangler@4 secret put KEY

@@ -6,7 +6,9 @@ import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
 import { world as base } from "./payHarness";
 import { PERMS, type Perm } from "../convex/lib/perms";
-import { MAX_VIEWS } from "../convex/lib/sunViews";
+import { MAX_VIEWS, askFor } from "../convex/lib/sunViews";
+// @ts-expect-error plain JS Worker
+import { snap } from "../infra/sunplanner/handle.js";
 import { clock, dateAt, momentOf } from "../src/modules/sunplanner/sun";
 
 const api = anyApi, KEY = "test-key-that-stays-here", MAKER = "https://areas.wranglerportal.com";
@@ -191,5 +193,52 @@ describe("Sun Planner (C-168): the server", () => {
     expect((await w.heston.query(api.sunPlanner.shoots, {}))[1]).toMatchObject({ date: "2030-01-02", call: "07:00", wrap: "18:30" });
     expect(await w.boss.query(api.sunPlanner.shoots, {})).toEqual([]);
     for (const who of [w.t, w.maya, await teamUser(w, "typist@x.example", ["docs", "projects"]), await crew(w, "gaffer@x.example", "accepted")]) await expect(who.query(api.sunPlanner.shoots, {})).rejects.toThrow(denied);
+  });
+
+  test("S9 crew of two businesses open a view of either, whichever one their device is in", async () => {
+    const w = await world(), who = await crew(w, "both@x.example", "accepted"), { id } = await w.heston.mutation(api.sunPlanner.saveView, { ...VIEW, name: "Wide", shootId: w.shoot });
+    await w.t.run(async (ctx) => { // the same login works for the other business too, and is in it now
+      const u = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "both@x.example")).unique())!;
+      const other = await ctx.db.insert("memberships", { businessId: w.B, email: u.email!, userId: u._id, role: "vendor", createdAt: 2 } as never);
+      await ctx.db.insert("vendors", { businessId: w.B, name: "both", email: u.email!, roles: [], rates: [], joinedAt: 1, createdAt: 0, updatedAt: 0 } as never);
+      await ctx.db.patch(u._id, { lastPlace: other } as never);
+    });
+    expect((await who.query(api.vendorSun.views, { businessId: w.A })).map((x: any) => x.id)).toEqual([id]);
+    expect((await who.action(api.vendorSun.area, { viewId: id, businessId: w.A })).zone).toBe("America/Chicago");
+    // naming the other business doesn't open this one's, and theirs has nothing of ours
+    expect(await who.query(api.vendorSun.views, { businessId: w.B })).toEqual([]);
+    const stranger = await crew(w, "theirs@other.example", "accepted", w.B);
+    for (const businessId of [w.A, w.B]) await expect(stranger.action(api.vendorSun.area, { viewId: id, businessId })).rejects.toThrow();
+  });
+
+  test("S10 the crew aren't told who saved a view, and the map maker is asked for the map, not the spot", async () => {
+    const w = await world(), gaffer = await crew(w, "gaffer@x.example", "accepted");
+    await w.heston.mutation(api.sunPlanner.saveView, { ...VIEW, name: "Wide", shootId: w.shoot });
+    const [x] = await gaffer.query(api.vendorSun.views, {});
+    expect(Object.keys(x)).not.toContain("by"); expect(Object.keys(x)).not.toContain("changedBy"); expect(JSON.stringify(x)).not.toMatch(/heston/i);
+    await w.heston.action(api.sunPlanner.area, { lat: 35.4683127, lng: -97.5170244 });
+    const u = new URL(asked[0]!.url); expect([u.searchParams.get("lat"), u.searchParams.get("lng")].map(Number)).toEqual(askFor(35.4683127, -97.5170244)); expect(asked[0]!.url).not.toMatch(/35\.4683|97\.5170/);
+    // it's the very map the spot itself would give, right on the lines between two rows too
+    for (let i = 0; i < 4000; i++) { const lat = Math.sin(i * 12.9898) * 83.9, lng = Math.sin(i * 78.233) * 179.9; for (const y of [lat, Math.floor(lat) + 0.4998, Math.floor(lat) + 0.5, Math.floor(lat) + 0.5003]) if (Math.abs(y) < 84) expect(snap(...askFor(y, lng)), `${y}, ${lng}`).toEqual(snap(y, lng)); }
+  });
+
+  test("S11 a spot must be on its own map, and the demo asks nobody outside", async () => {
+    const w = await world(), save = (lat: number) => w.heston.mutation(api.sunPlanner.saveView, { ...VIEW, name: "x", lat });
+    await save(VIEW.middle.lat + 0.0036); await expect(save(VIEW.middle.lat + 0.018)).rejects.toThrow(/can't be saved/);
+    process.env.DEMO_MODE = "1";
+    try {
+      await expect(w.heston.action(api.sunPlanner.area, VIEW.middle)).rejects.toThrow(/isn't in the demo/); await expect(w.heston.action(api.sunPlanner.find, { text: "1 N Robinson Ave" })).rejects.toThrow(/isn't in the demo/);
+    } finally { delete process.env.DEMO_MODE; }
+    expect(asked).toEqual([]);
+  });
+
+  test("S12 the crew's maps count apart from the team's hour, and a business has a day's limit", async () => {
+    const w = await world(), gaffer = await crew(w, "gaffer@x.example", "accepted"), { id } = await w.heston.mutation(api.sunPlanner.saveView, { ...VIEW, name: "Wide", shootId: w.shoot });
+    for (let i = 0; i < 40; i++) await gaffer.action(api.vendorSun.area, { viewId: id });
+    await expect(gaffer.action(api.vendorSun.area, { viewId: id })).rejects.toThrow(/one hour/);
+    await w.heston.action(api.sunPlanner.area, VIEW.middle); // the crew can't use up the team's
+    await w.t.run(async (ctx) => { const row = (await ctx.db.query("rateLimits").collect()).find((r) => r.key.startsWith("sunDay:"))!; expect(row.count).toBe(41); await ctx.db.patch(row._id, { count: 400 }); });
+    await expect(w.heston.action(api.sunPlanner.area, VIEW.middle)).rejects.toThrow(/one day/);
+    await w.boss.action(api.sunPlanner.area, VIEW.middle);
   });
 });

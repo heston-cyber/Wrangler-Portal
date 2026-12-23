@@ -29,5 +29,9 @@ storage = "sqlite"
 binding = "STORE"
 bucket_name = "wrangler-sunplanner"
 
+# The spots people look at aren't written down, so Cloudflare keeps no request log for it either.
+[observability]
+enabled = false
+
 [triggers]
 crons = ["17 9 * * 1"]

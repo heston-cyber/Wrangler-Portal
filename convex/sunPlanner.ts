@@ -11,9 +11,10 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
 import { audit } from "./lib/audit";
 import { businessInScope } from "./lib/business";
-import { bump } from "./lib/rate";
+import { demoFlag } from "./lib/demo";
+import { bump, bumpDay } from "./lib/rate";
 import { drawn } from "./lib/sunShape";
-import { GONE, MAX_VIEWS, cleanDrawn, fetchArea, onEarth, shootLine, showView, words, zoneOf } from "./lib/sunViews";
+import { GONE, MAX_VIEWS, NO_DEMO, cleanDrawn, fetchArea, onEarth, shootLine, showView, words, zoneOf } from "./lib/sunViews";
 import { geocode } from "./lib/weather";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -34,12 +35,13 @@ async function shootOf(ctx: Ctx, shootId: string) {
 }
 const PAGE = "/production/sun";
 
-/** Whether the caller may, counted: each new area costs WP money, so a business gets 60 an hour; an address is per person. */
+/** Whether the caller may, counted: each new area costs WP money, so a business gets 60 an hour and,
+ *  with its crew, 400 a day; an address is per person. */
 export const allow = internalMutation({
   args: { what: v.union(v.literal("area"), v.literal("find")) },
   handler: async (ctx, a) => {
     const { me, biz } = await team(ctx);
-    if (a.what === "area") await bump(ctx, "sunArea", biz); else await bump(ctx, "sunFind", me.userId);
+    if (a.what === "area") { await bump(ctx, "sunArea", biz); await bumpDay(ctx, "sunDay", biz); } else await bump(ctx, "sunFind", me.userId);
     return null;
   },
 });
@@ -60,6 +62,7 @@ export const find = action({
   args: { text: v.string() },
   handler: async (ctx, a): Promise<{ lat: number; lng: number } | null> => {
     await ctx.runMutation(internal.sunPlanner.allow, { what: "find" });
+    if (demoFlag()) throw new ConvexError(NO_DEMO);
     const r = await geocode(words(a.text, 240));
     if (r.kind === "error") throw new ConvexError("The address search isn't answering. Try again in a minute.");
     return r.kind === "found" ? { lat: r.geo.lat, lng: r.geo.lon } : null;
