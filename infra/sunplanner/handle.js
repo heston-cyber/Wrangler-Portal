@@ -22,7 +22,8 @@ const area = (body) => new Response(body, { headers: { "content-type": "applicat
 export async function handle(request, env, build) {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.pathname !== "/area") return say(404, "Nothing here.");
-  if (!env.KEY || !(await same(request.headers.get("authorization") ?? "", `Bearer ${env.KEY}`))) return say(401, "Not allowed.");
+  const secret = env.KEY?.trim(); // a pasted key can carry the line end it was copied with, and a header never does
+  if (!secret || !(await same(request.headers.get("authorization") ?? "", `Bearer ${secret}`))) return say(401, "Not allowed.");
   const q = (k) => (url.searchParams.get(k)?.trim() ? Number(url.searchParams.get(k)) : NaN), lat = q("lat"), lng = q("lng");
   if (!(Math.abs(lat) <= 84 && Math.abs(lng) <= 180)) return say(400, "That isn't a place.");
   const [a, b] = snap(lat, lng), name = `${a}_${b}`, key = `areas/${VERSION}/${name}.json.gz`, kept = await env.STORE.get(key);
