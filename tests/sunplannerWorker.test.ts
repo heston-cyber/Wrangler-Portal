@@ -20,9 +20,16 @@ beforeEach(() => {
 describe("who may ask", () => {
   it("turns away everyone without the key, and everyone when no key is set", async () => {
     for (const k of [null, "", KEY, "Bearer ", "Bearer test-kez", `Bearer ${KEY} `.repeat(2)]) expect((await ask(undefined, k)).status).toBe(401);
+    env.KEY = " \n";
+    for (const k of [null, "", "Bearer", "Bearer "]) expect((await ask(undefined, k)).status).toBe(401);
     env.KEY = undefined;
     for (const k of [null, "Bearer undefined", "Bearer "]) expect((await ask(undefined, k)).status).toBe(401);
     expect(build).not.toHaveBeenCalled();
+  });
+  it("takes a key that was pasted with its line end, and still turns the others away", async () => {
+    env.KEY = `${KEY}\n`;
+    expect((await ask()).status).toBe(200);
+    for (const k of [null, "", KEY, "Bearer ", "Bearer test-kez"]) expect((await ask(undefined, k)).status).toBe(401);
   });
   it("only answers for real places", async () => {
     for (const q of ["", "?lat=35", "?lat=&lng=", "?lat=abc&lng=1", "?lat=85&lng=1", "?lat=1&lng=181", "?lat=NaN&lng=NaN", "?lat=Infinity&lng=0"]) expect((await ask(`/area${q}`)).status).toBe(400);

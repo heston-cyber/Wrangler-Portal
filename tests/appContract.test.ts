@@ -238,6 +238,17 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "looks:saveLut": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string" }, made: { type: "orNull:string", optional: true }, points: { type: "number" }, storageId: { type: "id:_storage" }, at: { type: "number", optional: true } } },
   "looks:changeLut": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string", optional: true }, made: { type: "orNull:string", optional: true }, at: { type: "number", optional: true } } },
   "looks:removeLut": { kind: "mutation", args: { id: { type: "string" } } },
+  // C-168 (Dec 23): Sun Planner, for the iPhone's step 4 ("WP - Sun Planner contract (C-168)"). The names are settled; no app version calls them yet.
+  "sunPlanner:area": { kind: "action", args: { lat: { type: "number" }, lng: { type: "number" } } },
+  "sunPlanner:find": { kind: "action", args: { text: { type: "string" } } },
+  "sunPlanner:shoots": { kind: "query", args: {} },
+  "sunPlanner:shoot": { kind: "query", args: { shootId: { type: "string" } } },
+  "sunPlanner:views": { kind: "query", args: { shootId: { type: "string", optional: true } } },
+  "sunPlanner:saveView": { kind: "mutation", args: { id: { type: "string", optional: true }, shootId: { type: "orNull:string", optional: true }, name: { type: "string" }, lat: { type: "number" }, lng: { type: "number" }, up: { type: "number" }, about: { type: "string", optional: true }, middle: { type: "object" }, date: { type: "string" }, minute: { type: "number" }, camera: { type: "object" }, layers: { type: "object" } } },
+  "sunPlanner:renameView": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string", optional: true }, shootId: { type: "orNull:string", optional: true } } },
+  "sunPlanner:deleteView": { kind: "mutation", args: { id: { type: "string" } } },
+  "vendorSun:views": { kind: "query", args: { businessId: { type: "id:businesses", optional: true } } },
+  "vendorSun:area": { kind: "action", args: { viewId: { type: "string" }, businessId: { type: "id:businesses", optional: true } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };
@@ -399,9 +410,9 @@ describe("app contract", () => {
     expect(paths.some((p: string) => p.startsWith("/app-handoff"))).toBe(false);
   });
 
-  test("the saves for Pictures and for recipes and LUTs still take the business they're for", async () => {
-    const saves = Object.entries(APP_CONTRACT).filter(([n, f]) => /^(pictures|pictureLinks|looks):/.test(n) && f.kind === "mutation").map(([n]) => n);
-    expect(saves).toHaveLength(17); // 8 + 2 + 7
+  test("the saves for Pictures, recipes and LUTs, and Sun Planner still take the business they're for", async () => {
+    const saves = Object.entries(APP_CONTRACT).filter(([n, f]) => /^(pictures|pictureLinks|looks|sunPlanner):/.test(n) && f.kind === "mutation").map(([n]) => n);
+    expect(saves).toHaveLength(20); // 8 + 2 + 7 + 3
     for (const n of saves) {
       const place = (JSON.parse((await load(n))!.exportArgs()) as { value: Record<string, Field> }).value.place;
       expect([place?.optional, place?.fieldType.type], `${n} no longer takes "place"`).toEqual([true, "string"]);
