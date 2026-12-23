@@ -69,16 +69,21 @@ async function takeOut(ctx: ActionCtx, versionId: Id<"versions">) {
   const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
   if (!row) return;
   await bunnyCall(`/library/${bunnyEnv().lib}/videos/${row.version.bunnyGuid}`, { method: "DELETE" })
+    .catch((e) => { if (!/^Bunny 404/.test(String((e as Error).message))) throw e; }) // already gone there: that's what we wanted
     .then(() => ctx.runMutation(internal.library.patchVersion, { versionId, patch: { takenOut: true } })).catch(() => null);
 }
 /** MT4-D5: a day after a new business's upload began, when nothing more can be sent for it: one the browser never came back
  *  about is looked at now, so its real size counts (poll) or, if nothing arrived, it's cleared. */
 export const leftBehind = internalAction({
-  args: { versionId: v.id("versions") },
-  handler: async (ctx, { versionId }) => {
+  args: { versionId: v.id("versions"), tries: v.optional(v.number()) },
+  handler: async (ctx, { versionId, tries }) => {
     const row = await ctx.runQuery(internal.library.getVersionInternal, { versionId });
     if (!row || (row.version.status !== "uploading" && row.version.status !== "processing")) return;
-    const b = await getBunnyVideo(row.version.bunnyGuid).catch(() => null);
+    const b = await getBunnyVideo(row.version.bunnyGuid).catch((e) => (/^Bunny 404/.test(String((e as Error).message)) ? null : "away" as const));
+    if (b === "away") { // Bunny didn't say: nothing is taken out on a guess. Asked again each hour, for two days.
+      if ((tries ?? 0) < 48) await ctx.scheduler.runAfter(3_600_000, internal.uploads.leftBehind, { versionId, tries: (tries ?? 0) + 1 });
+      return;
+    }
     if (b && b.status !== 0) {
       await ctx.runMutation(internal.library.patchVersion, { versionId, patch: { status: "processing", pollCount: 0 } });
       await ctx.scheduler.runAfter(0, internal.uploads.poll, { versionId });

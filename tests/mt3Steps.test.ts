@@ -93,7 +93,7 @@ describe("MT3: switching business while an action runs", { timeout: 115_000 }, (
     });
     const before = await rowsOf(t, b.biz);
     let made = 0;
-    for (const ref of [api.payments.connect, api.register.makeSheetKey, api.dropbox.disconnect, api.wsArchive.disconnect]) for (let d = 0; d < 540; d += 3) { // past the last step's own check (two-step sign-in and MT4, Dec 22, each added a few turns)
+    for (const ref of [api.payments.connect, api.register.makeSheetKey, api.dropbox.disconnect, api.wsArchive.disconnect]) for (let d = 0; d < 540; d += 3) { // past the last step's own check (two-step sign-in, Dec 22, added a few turns to each)
       await me.mutation(api.switcher.go, { to: places[0] });
       await t.run(async (ctx) => { await ctx.db.patch(a.biz, { stripe: undefined }); });
       const run = me.action(ref, {}).then(() => { made++; }, () => {});

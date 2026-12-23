@@ -155,6 +155,27 @@ describe("T4.4 a paused business", { timeout: 60_000 }, () => {
     expect((await me.query(api.users.me, {})).paused).toBeTruthy();
   });
 
+  test("someone whose business is paused still looks after their own login: devices, password, email, two-step; none of it touches the business", async () => {
+    const s = await setup(), { t } = s;
+    const a = await business(t, "Alpha Films"), { subs } = await person(t, "robin@reyes.example", [[a.biz, "owner"]], 3);
+    await pauseRow(s, a.biz);
+    const [me, phone] = subs.map((x) => t.withIdentity({ subject: x })), lines = () => t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).length), before = await lines();
+    const st = await me.query(api.security.state, {});
+    expect(st).toMatchObject({ email: "robin@reyes.example" });
+    expect(await me.mutation(api.security.signOutDevice, { sessionId: subs[1].split("|")[1], place: "the page's own" } as never)).toEqual({ ok: true });
+    expect((await phone.query(api.users.me, {}))?.role ?? null).toBeNull();
+    await me.mutation(api.security.seenDevice, { deviceKey: "abcdefghijklmnopqrstuvwx", label: "Mac · Safari" });
+    await me.mutation((await import("../convex/_generated/api")).internal.security.startEmailChangeCore, { newEmail: "robin@new.example" });
+    expect((await me.query(api.security.state, {})).pending).toMatchObject({ newEmail: "robin@new.example" });
+    await me.mutation(api.security.cancelEmailChange, {});
+    expect((await me.query(api.security.state, {})).pending).toBeNull();
+    expect(await me.query(api.twoStep.mine, {})).toMatchObject({ on: false });
+    expect(await lines()).toBe(before);
+    await expect(me.query(api.library.overview, {})).rejects.toThrow(PAUSED);
+    // A sign-in that ended, or one handed over, still gets nothing.
+    await expect(t.withIdentity({ subject: subs[1] }).query(api.security.state, {})).rejects.toThrow();
+  });
+
   test("the doors outside the pages: the connector, the video register's feed, a signing link and a link's preview card", async () => {
     const s = await setup(), { t, ids } = s;
     net();

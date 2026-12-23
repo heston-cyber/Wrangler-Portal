@@ -28,6 +28,7 @@ import { businessInScope } from "./lib/business";
 import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { freshStep } from "./lib/twoStep";
+import { endAtPlaid } from "./budgetBank";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
 import { SITE } from "./lib/email";
@@ -609,6 +610,7 @@ export const deleteStep = internalMutation({
         }
         if (table === "notes") { const nt = row as unknown as Doc<"notes">; for (const u of [nt.still, nt.stillIn, nt.stillOut, ...(nt.voice?.pointers ?? []).map((p) => p.still)]) if (u) stills.add(u); }
         if (table === "wsDocuments") for (const e of await ctx.db.query("wsEvents").withIndex("by_document", (q) => q.eq("documentId", row._id as unknown as Id<"wsDocuments">)).collect()) await ctx.db.delete(e._id);
+        if (table === "moneyBanks") await endAtPlaid(ctx as unknown as MutationCtx, row as unknown as Doc<"moneyBanks">); // Budget B4: its access at Plaid ends with it
         await ctx.db.delete(row._id);
         n++;
       }

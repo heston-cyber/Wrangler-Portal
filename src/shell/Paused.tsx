@@ -1,15 +1,20 @@
 // MT4 (Heston, Dec 22: "looks good"): the page people see while their business is paused by WranglerPortal. Staff get
 // nothing of it; clients and vendors can still download what they signed and their receipts, unless everyone was shut out
 // (MT4-D2). No frame of its own: built from the kit's system page.
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { chunkSafe } from "../lib/chunkReload";
 import { errText } from "../lib/errText";
-import { Button } from "../ui/wp";
+import { lazy } from "../lib/lazy";
+import { Modal, useToast } from "../ui/kit";
+import { Button, DialogHeader } from "../ui/wp";
+import { ResetNotice } from "../modules/security/TwoStep";
 import { InviteCards, PlaceSwitch } from "./Places";
 import { SystemPage } from "./SignIn";
+
+const SecuritySection = lazy(() => import("../modules/security/Security").then((m) => ({ default: m.SecuritySection })));
 
 type Papers = NonNullable<FunctionReturnType<typeof api.pausedPapers.mine>>;
 export type PausedAs = { name: string; kind: "owner" | "team" | "client" | "vendor"; papers: boolean };
@@ -23,8 +28,24 @@ export function PausedHome({ paused, onSignOut }: { paused: PausedAs; onSignOut:
       <PlaceSwitch />
       {paused.papers && <PausedPapers />}
       <InviteCards inCard />
-      <Button style={{ alignSelf: "flex-start" }} onClick={onSignOut}>Sign out</Button>
+      <ResetNotice />
+      <span className="wp-inviteacts"><Button onClick={onSignOut}>Sign out</Button><YourLogin /></span>
     </SystemPage>
+  );
+}
+
+/** Their login is theirs, not the business's: password, email, two-step sign-in and devices stay in reach. */
+function YourLogin() {
+  const [open, setOpen] = useState(false), [toast, show] = useToast();
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen(true)}>Password and devices</Button>
+      {open && <Modal onClose={() => setOpen(false)} label="Your login" width={620}>
+        <div className="crm-dialog team-dialog"><DialogHeader eyebrow="Security" title="Your login" onClose={() => setOpen(false)} />
+          <Suspense fallback={null}><SecuritySection show={show} head={null} /></Suspense></div>
+      </Modal>}
+      {toast}
+    </>
   );
 }
 

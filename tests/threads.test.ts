@@ -84,7 +84,7 @@ async function signed(body: string, at = Math.floor(Date.now() / 1000), id = "ms
 }
 const back = async (w: W, type: string, sendId: string, bounce?: unknown) => { const body = JSON.stringify({ type, data: { tags: { send: sendId }, ...(bounce ? { bounce } : {}) } }); return w.t.fetch("/blast/events", { method: "POST", body, headers: await signed(body) }); };
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); vi.setSystemTime(new Date().setUTCHours(12, 0, 0, 0)); env(true); }); // noon: sending moves the clock on a few minutes, and just before midnight UTC the day's limit started again (seen Dec 22)
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); vi.setSystemTime(new Date().setUTCHours(12, 0, 0, 0)); env(true); }); // midday: a day's count starts again at midnight UTC, and the tests move the clock
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("MT4: a paused business, and a new one", () => {
