@@ -8,6 +8,8 @@ import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
+import { pausedNow } from "./lib/paused";
+import { OVER_VIDEO, UPLOADS_GOING, noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -1009,7 +1011,8 @@ export const repathMore = internalMutation({
 export const connectedBusinesses = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b))];
+    const off = await pausedNow(ctx); // MT4
+    return [...new Set((await ctx.db.query("dropbox").collect()).map((d) => d.businessId).filter((b): b is Id<"businesses"> => !!b && !off.has(b)))];
   },
 });
 
@@ -1187,6 +1190,8 @@ export const FOLDER_RULE = {
   deep: "It's in a folder inside a video's folder. Only files directly in a video's folder are picked up.",
   outside: "It isn't in a video's folder (Clients/Client/Project/Video/ or Projects/Project/Video/).",
 };
+/** MT4-D5: a new business's uploads are all going at once: this file waits its turn and is looked at again. */
+const later = () => ({ status: "waiting" as const, reason: UPLOADS_GOING, lastChangeAt: Date.now() });
 export const folderTarget = internalMutation({
   args: { fileId: v.id("dropFiles") },
   handler: async (ctx, { fileId }): Promise<{ ok: true; videoId: Id<"videos">; projectId: Id<"projects">; version: number | null } | { ok: false; reason: string; wait?: boolean; rule?: boolean }> => {
@@ -1228,6 +1233,8 @@ export const folderTarget = internalMutation({
       if (known === true) return { ok: false, reason: `Already on the portal as v${x.number} (the same file).` };
       if (known === null && x.fileName === fileName && x.fileSize === f.size && at?.pathLower !== f.pathLower) return { ok: false, reason: `Already on the portal as v${x.number} (the same file, moved).` };
     }
+    const no = await noRoomFor(ctx, video.businessId, f.size);
+    if (no) return { ok: false, reason: no }; // MT4-D5
     return { ok: true, videoId: video._id, projectId: video.projectId, version: versionInName(fileName) };
   },
 });
@@ -1235,6 +1242,8 @@ export const folderTarget = internalMutation({
 export const addVersion = internalMutation({
   args: { fileId: v.id("dropFiles"), videoId: v.id("videos"), bunnyGuid: v.string(), fileName: v.string(), fileSize: v.number(), dropboxPath: v.string(), shareUrl: v.optional(v.string()), number: v.optional(v.number()), note: v.optional(v.string()) },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so imports going together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = a.number && !existing.some((x) => x.number === a.number) ? a.number : existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const now = Date.now();
@@ -1327,6 +1336,8 @@ export const addFileVersion = internalMutation({
     frames: v.number(), fpsNum: v.number(), fpsDen: v.number(), width: v.number(), height: v.number(), seconds: v.number(), note: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so imports going together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = a.number && !existing.some((x) => x.number === a.number) ? a.number : existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const now = Date.now();
@@ -1426,13 +1437,15 @@ export const importFile = internalAction({
         if (!t.ok) {
           const checks = f.checks + 1;
           await ctx.runMutation(internal.dropbox.patchFile, {
-            fileId, patch: t.wait && checks < 10 ? { status: "waiting", reason: t.reason, lastChangeAt: Date.now(), checks } : { status: "skipped", reason: t.wait ? FOLDER_RULE.outside : t.reason, ...(t.rule ? { folderRule: true } : {}) },
+            fileId, patch: t.reason === UPLOADS_GOING ? later() : t.wait && checks < 10 ? { status: "waiting", reason: t.reason, lastChangeAt: Date.now(), checks } : { status: "skipped", reason: t.wait ? FOLDER_RULE.outside : t.reason, ...(t.rule ? { folderRule: true } : {}) },
           });
           return { result: t.wait && checks < 10 ? "waiting for its folder" : `skipped: ${t.reason}` };
         }
         byFolder = t;
       }
       const to = (byNumber ?? byFolder)!;
+      const no: string | null = byNumber ? await ctx.runQuery(internal.limits.room, { videoId: byNumber.videoId, size: meta.size }) : null; // MT4-D5 (by its folder: folderTarget asked)
+      if (no) { await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: no === UPLOADS_GOING ? later() : { status: "skipped", reason: no } }); return { result: `skipped: ${no}` }; }
       const fileName = f.registerAs ? `${String(f.registerAs.number).padStart(5, "0")}_${f.registerAs.shortTitle}_v${f.registerAs.version}.${place.ext}` : place.fileName;
       let tempLink: string | null = null;
       if (place.checkIndex) {
@@ -1486,7 +1499,7 @@ export const importFile = internalAction({
       const { versionId } = await ctx.runMutation(internal.dropbox.addVersion, {
         fileId, videoId: target.videoId, bunnyGuid: guid, fileName, fileSize: f.size, dropboxPath: f.pathDisplay,
         shareUrl: link.shared ? link.url : undefined, number: to.version ?? undefined, note: `Converted by Bunny (not a review export: ${why})${folderNote ? ` · ${folderNote}` : ""}`,
-      });
+      }).catch(async (e) => { await bunnyCall(`/library/${lib}/videos/${guid}`, { method: "DELETE" }).catch(() => null); throw e; });
       await ctx.scheduler.runAfter(5000, internal.uploads.poll, { versionId });
       return { result: "imported" };
     } catch (e) {
@@ -1495,7 +1508,8 @@ export const importFile = internalAction({
         await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: "Removed from Dropbox before it was imported." } });
         return { result: "removed before import" };
       }
-      await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "failed", reason: errText(e) } });
+      const limit = e instanceof ConvexError && (e.data === OVER_VIDEO || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
+      await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: limit === UPLOADS_GOING ? later() : { status: limit ? "skipped" : "failed", reason: limit ?? errText(e) } });
       return { result: `failed: ${errText(e)}` };
     }
   },

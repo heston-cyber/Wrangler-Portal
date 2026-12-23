@@ -205,6 +205,8 @@ describe("MT1 re-review: the iPhone alert, run for a business", () => {
       "demoAssets.cuts", "demoAssets.list", "demoAssets.save", // demo.ts and demoAssets.ts
       "guests.dropCode", "guests.issueCode", // guests.ts's plain action
       "security.startEmailChangeCore", // security.startEmailChange, a plain action
+      "signup.takeCode", "signup.redeem", // MT4: auth.ts (codes and Create account)
+      "signup.begin", "signup.purge", "signup.requestRow", "signup.saveRequest", "signup.tellAdmin", // MT4: signup.ts's own plain actions, crons
       "twoStep.setReset", "twoStep.runReset", "twoStep.emergencyReset", // about a login, no business: twoStep.adminReset (plain), its jobs, and the Convex dashboard
     ]);
     const plain: string[] = [], missing: string[] = [];

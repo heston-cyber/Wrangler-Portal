@@ -37,8 +37,8 @@ export default function SignerApp({ token }: { token: string }) {
   if (!open) return <Frame><p className="wsx-wait"><Spinner /> Opening…</p></Frame>;
   if (open.error && !open.state) return <Frame><Notice icon="alert" title="Something's wrong with this link." text={open.error} /></Frame>;
   if (open.state !== "ready") {
-    const titles: Record<string, string> = { missing: "This link doesn't go anywhere.", voided: "This document was cancelled.", expired: "This link has expired.", superseded: "There's a newer version.", signed: "You've signed this document.", waiting: "Not your turn yet." };
-    return <Frame from={open.from} legal={open.legal} logo={open.logo}><Notice icon={open.state === "signed" ? "check-circle" : open.state === "waiting" ? "clock" : open.state === "expired" ? "calendar" : "alert"} ok={open.state === "signed"} title={titles[open.state] ?? "This link can't be used."} text={open.message ?? ""} sub={open.title ? `${open.title} · ${open.label}` : undefined} /></Frame>;
+    const titles: Record<string, string> = { missing: "This link doesn't go anywhere.", voided: "This document was cancelled.", expired: "This link has expired.", superseded: "There's a newer version.", signed: "You've signed this document.", waiting: "Not your turn yet.", paused: "This business is paused." };
+    return <Frame from={open.from} legal={open.legal} logo={open.logo}><Notice icon={open.state === "signed" ? "check-circle" : open.state === "waiting" ? "clock" : open.state === "expired" ? "calendar" : "alert"} ok={open.state === "signed"} title={titles[open.state] ?? "This link can't be used."} text={open.state === "paused" ? "The document can't be opened or signed right now. The same link works again once the business is turned back on." : open.message ?? ""} sub={open.title ? `${open.title} · ${open.label}` : undefined} /></Frame>;
   }
   if (!session) return <Frame from={open.from} legal={open.legal} logo={open.logo}><Verify token={token} open={open} onVerified={(s) => { setSession(token, s); setSess(s); }} /></Frame>;
   return <Signing brand={{ from: open.from, legal: open.legal, logo: open.logo }} token={token} session={session} onLost={() => { setSession(token, null); setSess(undefined); void load(); }} onDone={() => void load()} />;
@@ -118,7 +118,7 @@ function Signing({ brand, token, session, onLost, onDone }: { brand: { from?: st
   const [signed, setSigned] = useState<null | { complete: boolean }>(null);
   const call = useCallback(async (op: string, body: Record<string, unknown> = {}) => {
     const r = await ws(op, { token, session, ...body });
-    if (r.code === "session" || r.code === "voided" || r.code === "expired" || r.code === "superseded") { onLost(); }
+    if (r.code === "session" || r.code === "voided" || r.code === "expired" || r.code === "superseded" || r.code === "paused") { onLost(); }
     return r;
   }, [token, session, onLost]);
   const refresh = useCallback(async () => {

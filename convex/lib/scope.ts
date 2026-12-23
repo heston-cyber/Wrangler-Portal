@@ -12,6 +12,8 @@ export type Scope = {
   place?: string;                         // MT3: the membership this call is for
   isTeam?: boolean;                       // Phase 5e: a team member: exactly `owner`'s business, like the owner (not an owner)
   visit?: boolean;                        // MT3: here by a private link (lib/functions.ts visit): `only`'s business, as anyone with that link
+  paused?: boolean;                       // MT4: the business they're in is paused: `none` is set too, so they reach nothing (a vendor: only the other businesses they work for, when a call names one)
+  trusted?: boolean;                      // MT4: server code acting for one business (a job, Stripe's events): a pause doesn't stop it recording
   none?: boolean;                         // MT1: a job that acts for no business: it reaches none, ever (it never pins)
 };
 
@@ -22,6 +24,7 @@ export function allowed(scope: Scope, businessId: Id<"businesses"> | undefined |
   if (scope.isOwner || scope.isTeam) return b === scope.owner;
   if (scope.only) return b === scope.only;
   if (b && scope.members.has(b)) return true;
+  if (scope.paused) return false; // MT4: only the ones above; it never takes up the first it reads
   if (scope.pin === null) { scope.pin = b; return true; }
   return b === scope.pin;
 }

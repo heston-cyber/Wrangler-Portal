@@ -2,12 +2,17 @@
 // Q2 (Heston, Nov 17): Face ID or the phone's passcode hands the phone back (a passkey on the owner's device). Adding one
 // needs the owner signed in and not handed over; unlocking needs this sign-in's own lock (handBack.ts). The checks run
 // here (Node) with @simplewebauthn/server; every read and write goes through handBack.ts with the caller's sign-in.
-import { action } from "./lib/functions";
+import { placeArg } from "./lib/functions";
+import { action as rawAction } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
 import { isoBase64URL, isoUint8Array } from "@simplewebauthn/server/helpers";
 import { SITE } from "./lib/site";
+
+// About the person's login, not a business (MT4 review): someone whose device is in a paused business still signs in with
+// their passkey. So these are plain actions, and the page's place is taken and not used.
+const placed = <A extends Record<string, unknown>>(args: A) => ({ ...args, ...placeArg });
 
 /** Where the portal runs (SITE_URL: the live site, or the preview's own) and local development only. The passkey
  *  belongs to the site's parent domain, so one works on the live site and the preview alike. */
@@ -35,8 +40,8 @@ async function checked(keys: Key[], response: any, challenge: string, at: { orig
  *  offers post-quantum keys wherever the server can check them, and a later server that can't would refuse them. */
 const ALGORITHMS = [-8, -7, -257];
 
-export const registerOptions = action({
-  args: { origin: v.string(), step: v.optional(v.boolean()) }, // step: it's to be a second step, not only to hand a phone back
+export const registerOptions = rawAction({
+  args: placed({ origin: v.string(), step: v.optional(v.boolean()) }), // step: it's to be a second step, not only to hand a phone back
   handler: async (ctx, a) => {
     const forStep = a.step ? { step: true } : {};
     const me = await ctx.runQuery(internal.handBack.forRegister, forStep); // who's asking first, then where from
@@ -52,8 +57,8 @@ export const registerOptions = action({
   },
 });
 
-export const register = action({
-  args: { origin: v.string(), response: v.any(), device: v.string() },
+export const register = rawAction({
+  args: placed({ origin: v.string(), response: v.any(), device: v.string() }),
   handler: async (ctx, a) => {
     const challenge = await ctx.runMutation(internal.handBack.takeChallenge, {});
     const { origin, rpID } = site(a.origin);
@@ -72,8 +77,8 @@ export const register = action({
   },
 });
 
-export const unlockOptions = action({
-  args: { origin: v.string() },
+export const unlockOptions = rawAction({
+  args: placed({ origin: v.string() }),
   handler: async (ctx, a) => {
     const keys = await ctx.runQuery(internal.handBack.lockKeys, {});
     const { rpID } = site(a.origin);
@@ -85,8 +90,8 @@ export const unlockOptions = action({
 });
 
 /** A second step with a passkey (secondStep.ts): the challenge, then the answer. */
-export const stepOptions = action({
-  args: { origin: v.string() },
+export const stepOptions = rawAction({
+  args: placed({ origin: v.string() }),
   handler: async (ctx, a) => {
     const keys = await ctx.runQuery(internal.secondStep.keys, {});
     const { rpID } = site(a.origin);
@@ -96,8 +101,8 @@ export const stepOptions = action({
     return opts;
   },
 });
-export const step = action({
-  args: { origin: v.string(), response: v.any() },
+export const step = rawAction({
+  args: placed({ origin: v.string(), response: v.any() }),
   handler: async (ctx, a): Promise<{ ok: boolean }> => {
     const keys = await ctx.runQuery(internal.secondStep.keys, {}), challenge = await ctx.runMutation(internal.secondStep.takeChallenge, {});
     const at = site(a.origin);
@@ -108,8 +113,8 @@ export const step = action({
   },
 });
 
-export const unlock = action({
-  args: { origin: v.string(), response: v.any() },
+export const unlock = rawAction({
+  args: placed({ origin: v.string(), response: v.any() }),
   handler: async (ctx, a): Promise<{ ok: boolean }> => {
     const keys = await ctx.runQuery(internal.handBack.lockKeys, {});
     const { origin, rpID } = site(a.origin);

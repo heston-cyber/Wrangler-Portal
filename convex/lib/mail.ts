@@ -22,6 +22,7 @@ export type MailBrand = {
   ownerName: string | null; // "Heston Hill": who "shared" and "sent" things in client emails
   address?: string | null;  // Oct 30: on invoice and receipt emails
   privacyUrl?: string | null;
+  businessId?: Id<"businesses"> | null; // MT4: whose mail it is (lib/email.ts asks before it leaves); null = the platform's own
 };
 
 export type Block =
@@ -215,5 +216,5 @@ export async function mailBrandOf(ctx: QueryCtx, businessId: Id<"businesses"> | 
   const c = await businessContact(ctx, businessId ?? null);
   const b = c.businessId ? await ctx.db.get(c.businessId) : null; // a deleted (or unnamed) business never borrows another's brand (6b review, MT1)
   const logoUrl = b?.logoFileId ? await ctx.storage.getUrl(b.logoFileId) : null;
-  return brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.gone ? SUPPORT() : c.ownerEmail, logoUrl, noPoweredBy: !!c.legacy.noPoweredBy });
+  return { ...brandFrom(b ? { ...b, legalName: b.legalName ?? c.legalName } : { name: c.name, legalName: c.legalName }, { ownerEmail: c.gone ? SUPPORT() : c.ownerEmail, logoUrl, noPoweredBy: !!c.legacy.noPoweredBy }), businessId: c.businessId ?? null };
 }

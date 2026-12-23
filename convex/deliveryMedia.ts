@@ -8,6 +8,7 @@ import { httpAction } from "./_generated/server";
 import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
+import { pauseOf } from "./lib/paused";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll } from "./lib/access";
@@ -211,6 +212,7 @@ export const byToken = internalQuery({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const u = await ctx.db.query("deliveryUploads").withIndex("by_token", (q) => q.eq("token", token)).first();
+    if (await pauseOf(ctx, u?.businessId)) return null; // MT4: paused, the upload stops
     // Review L10: the token alone isn't enough once the person who started it no longer runs deliveries here.
     return u?.mode === "chunks" && (!u.email || await runsDeliveries(ctx, u.email, u.businessId)) ? u : null;
   },

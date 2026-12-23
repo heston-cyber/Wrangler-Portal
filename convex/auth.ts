@@ -1,7 +1,7 @@
 import { sidesOf } from "./lib/roles";
 import { placesOf } from "./lib/place";
 import { acceptBusinessInvite, inviteFor } from "./lib/invites";
-import { convexAuth } from "@convex-dev/auth/server";
+import { convexAuth, createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
@@ -18,15 +18,12 @@ import { SITE_HOST } from "./lib/site";
 import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
 import { syncClientMemberships, syncTeamMembership, syncVendorMemberships } from "./lib/business";
-import { nameKey } from "./lib/names";
+import { TOO_MANY_CODES } from "./signup";
 
 // Who may have an account: someone a business invited (as its owner, a client, a vendor or a team member), and the
 // platform's admin (PLATFORM_ADMINS; MT1, Dec 21). Nobody is an owner for being on a list (C1, Oct 23; MT1).
-/** Names a client may not use, lower-case (security review, Oct 23): OWNER_NAMES, else the portal's own list. */
-export const ownerNames = () => new Set((process.env.OWNER_NAMES || "Heston,Heston Hill,Wrangler,Wrangler Productions,Claude").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
-/** Is this one of them, compared the way company names are: spacing, invisible characters and lookalike letters don't get
- *  around it (review, Dec 22, L2). */
-export const reservedName = (name: string) => { const k = nameKey(name); return [...ownerNames()].some((n) => nameKey(n) === k); };
+export { ownerNames, reservedName } from "./lib/taken";
+import { reservedName } from "./lib/taken";
 
 const CODE_MINUTES = 10;
 
@@ -44,17 +41,18 @@ function codeByEmail(id: string, kind: "verify" | "reset") {
       const own: MailBrand | null = await (ctx as ActionCtx | undefined)?.runQuery(internal.platform.codeBrand, { email }).catch(() => null) ?? null; // reviews (L7): unknown → the neutral name
       const b = own ?? platformBrand(null);
       const m = kind === "verify" ? signInCodeMail(b, { code: token, minutes: CODE_MINUTES }) : resetMail(b, { code: token, minutes: CODE_MINUTES });
-      await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html }); // D151: replies reach the portal's support
+      await sendEmail({ from: m.from, to: email, tag: kind === "verify" ? "code" : "reset", replyTo: SUPPORT(), subject: m.subject, text: m.text, html: m.html, business: null }); // D151: replies reach the portal's support
     },
   });
 }
 
 /** What the page says for a wrong password, an email with no login, or too many tries (the same words for each). */
 export const NO_MATCH = "That email and password don't match.";
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LibraryPassword = Password({
   profile(params) {
     const email = String(params.email ?? "").trim().toLowerCase();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError("Enter a valid email.");
+    if (!EMAIL.test(email)) throw new ConvexError("Enter a valid email.");
     const profile: Record<string, string> & { email: string } = { email };
     if (typeof params.name === "string" && params.name.trim()) profile.name = params.name.trim().slice(0, 60);
     return profile;
@@ -72,7 +70,22 @@ const WranglerPassword = ConvexCredentials({
   ...library,
   authorize: async (params, ctx) => {
     if (tooLong(params.password) || tooLong(params.newPassword)) throw new ConvexError(TOO_LONG);
-    try { return await library.authorize(params, ctx); }
+    // MT4 step 2: at most 5 codes an hour to one address (signup.ts takeCode). This is the only door to a code: the library
+    // also sends one when a "…-verification" comes without its code, which no page of ours does.
+    if (/-verification$/.test(String(params.flow)) && typeof params.code !== "string") throw new Error("Could not verify code");
+    const email = String(params.email ?? "").trim().toLowerCase(), run = ctx as unknown as ActionCtx;
+    const take = async () => { if (!(await run.runMutation(internal.signup.takeCode, { email }))) throw new ConvexError(TOO_MANY_CODES); };
+    if (params.flow === "reset" || params.flow === "signUp") await take();
+    try {
+      // A sign-in: the password first, so a wrong one says only that. Then, only if its email was never confirmed, a code.
+      // (The library's own steps for a sign-in; done here so the account just read decides, not one read a moment before.)
+      if (params.flow === "signIn" && typeof params.password === "string" && EMAIL.test(email)) {
+        const { account, user } = await retrieveAccount(ctx as never, { provider: "password", account: { id: email, secret: params.password } });
+        if ((account as { emailVerified?: string }).emailVerified) return { userId: user._id as Id<"users"> };
+        await take();
+      }
+      return await library.authorize(params, ctx);
+    }
     catch (e) {
       const no = params.flow === "signIn" ? saysNo(e) : null;
       if (!no) throw e;
@@ -95,6 +108,22 @@ const GuestCode = ConvexCredentials({
     const r: { userId: Id<"users"> } | { error: string } = await ctx.runMutation(internal.guests.redeem, { token, code });
     if ("error" in r) throw new ConvexError(r.error);
     return { userId: r.userId };
+  },
+});
+
+// MT4 step 4 (Heston, Dec 22): Create account, step 2: the emailed code, with the name and password typed before it. Only
+// signup.redeem says yes, and only while the platform admin has sign-up open. The login is made with its email already
+// proved, and its business with it (createOrUpdateUser below, through the invite redeem leaves).
+const NewAccount = ConvexCredentials({
+  id: "new-account",
+  authorize: async (credentials, ctx) => {
+    const email = String(credentials.email ?? "").trim().toLowerCase(), password = String(credentials.password ?? "");
+    if (password.length < 10) throw new ConvexError("Use at least 10 characters.");
+    if (tooLong(password)) throw new ConvexError(TOO_LONG);
+    const r: { name: string } | { error: string } = await ctx.runMutation(internal.signup.redeem, { email, code: String(credentials.code ?? "").replace(/\D/g, "").slice(0, 6), name: String(credentials.name ?? ""), ...(typeof credentials.terms === "string" ? { terms: credentials.terms } : {}) });
+    if ("error" in r) throw new ConvexError(r.error);
+    const { user } = await createAccount(ctx as never, { provider: "password", account: { id: email, secret: password }, profile: { email, name: r.name, emailVerified: true } as never });
+    return { userId: user._id as Id<"users"> };
   },
 });
 
@@ -142,7 +171,7 @@ export const SIGN_IN_TRIES = 5;
 /** Phase 7 (D134): the sign-up page shows "Invite expired" for this. */
 export const EXPIRED_INVITE = "This invite has expired. Ask whoever invited you to send it again.";
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [WranglerPassword, GuestCode, DemoLink, AppHandoff],
+  providers: [WranglerPassword, GuestCode, NewAccount, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
     // Fable review M-C (Dec 17): every sign-in is noted, so one that never says which device it is is still told
@@ -227,12 +256,21 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       // Phase 5b step 4: a call-sheet guest who was invited since keeps one row per email: the password joins their guest
       // login, which becomes the full account once the email is proved (above), never before.
       const guestRow = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", email)).collect()).find((u) => u.role === "guest");
-      if (guestRow) return guestRow._id;
+      if (guestRow && !verified) return guestRow._id;
+      if (guestRow) { // MT4: Create account proves the email before the login is made: the guest login ends here (it only opens call sheets)
+        await endSessions(ctx, guestRow._id);
+        await ctx.db.delete(guestRow._id);
+      }
+      const was = guestRow?._id;
       const userId = await ctx.db.insert("users", {
         email, role: admin ? "admin" : bizOwner ? "owner" : invite ? "client" : vendor ? "vendor" : "team",
         name: (typeof args.profile.name === "string" && args.profile.name && !reservedName(args.profile.name) ? args.profile.name : undefined) || [invite?.name, vendor?.name, team?.name].find((n) => n && !reservedName(n)) || undefined,
         emailVerificationTime: verified ? Date.now() : undefined, lastSignInAt: Date.now(),
       });
+      if (was) { // what was already tied to the guest login follows to this one, as above
+        for (const m of await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", was)).collect()) await ctx.db.patch(m._id, { userId });
+        for (const i of await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()) if (i.userId === was) await ctx.db.patch(i._id, { userId });
+      }
       if (invite) await ctx.db.patch(invite._id, { acceptedAt: Date.now(), userId });
       // Step 6: a client belongs to each business that invited them; MT1: the platform admin to none.
       if (admin) { /* no business */ }

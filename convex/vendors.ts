@@ -2,6 +2,7 @@
 // 730:1153 the vendor page, 732:2909 Add vendor). A business's subcontractors with their roles, rates (shown beside the
 // business's own Pricing subcontractor costs), details, gear, W-9 status and notes. Bookings, briefings, the vendor
 // portal and payments build on this in the next steps. Owner only.
+import { refuseOverEmails } from "./lib/newLimits";
 import { INVITE_MS } from "./lib/invites";
 import { inviteCap } from "./lib/rate";
 import { isPlatformAdmin } from "./lib/owners";
@@ -239,6 +240,7 @@ export async function endAccess(ctx: MutationCtx, x: Doc<"vendors">) {
 /** Records the invite and emails them. MT3 (D3): someone who already has a login accepts it first, in their switcher. */
 async function inviteNow(ctx: MutationCtx, vendorId: Id<"vendors">) {
   const x = (await ctx.db.get(vendorId))!;
+  await refuseOverEmails(ctx, x.businessId); // MT4: nobody shows as invited when no email can go
   const now = Date.now();
   await ctx.db.patch(vendorId, { invitedAt: now, ...(x.joinedAt ? {} : { inviteExpiresAt: now + INVITE_MS, declinedAt: undefined }), updatedAt: now }); // Phase 7 (D134): 14 days
   const user = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", x.email)).unique();
@@ -286,7 +288,7 @@ export const mailEmailChanged = internalAction({
   handler: async (ctx, { vendorId, oldEmail, newEmail, at }) => {
     const d = await ctx.runQuery(internal.vendors.emailChangeData, { vendorId });
     if (!d) return;
-    await deliverOnce(ctx, `vendor-email-changed:${vendorId}:${at}`, "vendor_email_changed", oldEmail, vendorEmailChangedMail(d.brand, { name: d.name, newEmailMasked: maskEmail(newEmail) }), d.brand.replyTo);
+    await deliverOnce(ctx, `vendor-email-changed:${vendorId}:${at}`, "vendor_email_changed", oldEmail, vendorEmailChangedMail(d.brand, { name: d.name, newEmailMasked: maskEmail(newEmail) }), d.brand.replyTo, (d.brand.businessId ?? null) as Id<"businesses"> | null);
   },
 });
 
@@ -295,7 +297,7 @@ export const mailInvite = internalAction({
   handler: async (ctx, { vendorId, at }) => {
     const d = await ctx.runQuery(internal.vendors.inviteData, { vendorId });
     if (!d) return;
-    await deliverOnce(ctx, `vendor-invite:${vendorId}:${at}`, "vendor_invite", d.email, vendorInviteMail(d.brand, { name: d.name, email: d.email, hasAccount: d.hasAccount, vendorElsewhere: d.vendorElsewhere, roles: d.roles, businessId: d.businessId, until: d.until }), d.brand.replyTo);
+    await deliverOnce(ctx, `vendor-invite:${vendorId}:${at}`, "vendor_invite", d.email, vendorInviteMail(d.brand, { name: d.name, email: d.email, hasAccount: d.hasAccount, vendorElsewhere: d.vendorElsewhere, roles: d.roles, businessId: d.businessId, until: d.until }), d.brand.replyTo, d.businessId);
   },
 });
 

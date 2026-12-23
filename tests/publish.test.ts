@@ -149,6 +149,19 @@ const bells = (w: W) => w.t.run(async (ctx) => (await ctx.db.query("bellItems").
 const start = async () => { const w = await world(); test$ = w.t; return w; };
 
 describe("Marketing: posting on time (MK4)", () => {
+  test("MT4: a paused business posts nothing; turned back on long after, its post is left for a person", async () => {
+    const w = await start(), f = platforms();
+    await connect(w);
+    const id = await post(w, [["instagram", "reel"]]);
+    const p = await w.t.run((ctx) => ctx.db.insert("businessPauses", { businessId: w.A, at: 1, by: "a@b.example", reason: "Not paid" }));
+    await pass(w, 35);
+    expect(f.to("/IG1/media")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * 3_600_000);
+    await w.t.run((ctx) => ctx.db.patch(p, { endedAt: 2 }));
+    await pass(w, 2);
+    expect(f.to("/IG1/media")).toEqual([]);
+    expect((await get(w, id)).sends).toMatchObject([{ platform: "instagram", state: expect.stringMatching(/reminder|failed/) }]);
+  });
   test("T4.1 goes out on time to Instagram and YouTube with links; TikTok comes as a reminder", async () => {
     const w = await start(), f = platforms({ processed: () => ({ uploadStatus: "processed", privacyStatus: "unlisted" }) });
     await connect(w);

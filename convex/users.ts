@@ -2,7 +2,8 @@ import { internalQuery, mutation, query } from "./lib/functions";
 import { lockOf, sessionDead } from "./lib/sessionLock";
 import { owedStep } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
-import { platformAdminOf, projectOf, projectsFor, requireMe, requireSignedIn, viewerOf } from "./lib/access";
+import { platformAdminOf, projectOf, projectsFor, requireMe, requireSignedIn, viewerOf, whyNobody } from "./lib/access";
+import { pauseOf } from "./lib/paused";
 import { PERMS } from "./lib/perms";
 import { toolsOf } from "./lib/tools";
 import { BUSINESS_TABLES } from "./lib/tenancy";
@@ -34,6 +35,12 @@ export const me = query({
     const step = await owedStep(ctx);
     if (step) return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: null, step };
     const v = await viewerOf(ctx);
+    // MT4: the business they're in is paused: the page says so (src/shell/Paused.tsx), and what a client or vendor can still get.
+    if (v.kind === "nobody" && v.paused) {
+      const { place } = await placeOf(ctx, user);
+      const pause = await pauseOf(ctx, place?.businessId), b = place ? await ctx.db.get(place.businessId) : null;
+      return { id: userId, email, name: (user.name as string | undefined) || fallback, allowed: false, role: null, sides: [] as Awaited<ReturnType<typeof sidesOf>>, team: null, tools: undefined as ReturnType<typeof toolsOf> | undefined, locked: null, paused: { name: b?.name ?? "This business", kind: place!.role, papers: !pause?.hard && (place!.role === "client" || place!.role === "vendor") } };
+    }
     const owner = v.kind === "owner";
     // Phase 5b step 4: a call-sheet guest's login (D127): the page shows it the guest pages and nothing else.
     // MT1 (Dec 21): "admin", the platform admin's own login (lib/access.ts platformAdminOf): the page shows it the admin pages only.
@@ -75,7 +82,7 @@ export const assertAllowed = internalQuery({
   args: { ids: v.optional(v.array(v.string())), perm: v.optional(v.array(v.union(...PERMS.map((p) => v.literal(p))))) },
   handler: async (ctx, { ids, perm }) => {
     const v = await viewerOf(ctx);
-    if (v.kind === "nobody") throw new Error((await getAuthUserId(ctx)) ? "Not allowed." : "Sign in first.");
+    if (v.kind === "nobody") throw await whyNobody(ctx, v);
     if (v.kind === "team" && perm?.some((p) => v.team.perms[p])) {
       const only = await projectsFor(ctx, { userId: v.userId, name: v.name, email: v.email, team: v.team });
       if (only) for (const id of ids ?? []) { const p = await projectOf(ctx, id); if (!p || !only.has(p)) throw new Error("Not allowed."); }

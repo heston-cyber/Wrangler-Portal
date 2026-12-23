@@ -6,6 +6,7 @@ import { requireAll } from "./lib/access";
 //     paid or void. Email 09 before the due date, 10 once it's overdue.
 //   - Receipt (11) and Inbox "Payment received" when Stripe reports a payment; "Payment failed" (12) when an attempt
 //     fails and isn't followed by a payment within 15 minutes (so someone who retries on the page and pays isn't told).
+import { emailsLeft, refuseOverEmails } from "./lib/newLimits";
 import { internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -102,6 +103,7 @@ export const sendReminder = mutation({
     if (!i.payToken) throw new ConvexError("This invoice has no link yet. Open \"Client's invoice page\" once, then try again.");
     const last = Math.max(0, ...(i.reminders ?? []).map((r) => r.at));
     if (Date.now() - last < 10 * 60_000) throw new ConvexError("A reminder went out a few minutes ago.");
+    await refuseOverEmails(ctx, i.businessId); // MT4
     const userId = await getAuthUserId(ctx);
     const me = userId ? await ctx.db.get(userId) : null;
     const kind = isOverdue(i.dueDate) ? "overdue" : "before";
@@ -129,7 +131,9 @@ export const runOne = internalMutation({
     const b = ctx.asBusiness ? await ctx.db.get(ctx.asBusiness) : null;
     if (!b?.reminders?.on || b.stripe?.status !== "connected") return sent; // they couldn't pay otherwise
     const open = (await ctx.db.query("invoices").collect()).filter((i) => i.status === "open" && i.payToken && !i.quiet && i.kind !== "subscription"); // 2b: Stripe charges those itself
+    const left = await emailsLeft(ctx, b._id); // MT4: over a new business's daily limit, the rest stay due and go once there's room
     for (const i of open) {
+      if (sent >= left) break;
       if (!!i.stripe?.livemode !== live) continue; // a test-mode invoice never gets reminders once the portal is live (or the reverse)
       const next = nextReminder(i, b.reminders, now);
       if (!next || next.at > now) continue;
@@ -161,7 +165,9 @@ export const mailData = internalQuery({
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string; link?: string }, replyTo: string, businessId?: Id<"businesses"> | null, bell?: { link?: string | null; projectId?: Id<"projects"> | null }) {
+/** Did it go out, or is it on its way (or theirs to switch off)? "limit" and "paused" mean nobody was emailed (MT4). */
+export const gotIt = (r: string) => r !== "limit" && r !== "paused";
+export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => Promise<any> }, key: string, kind: string, to: string, m: { from: string; subject: string; text: string; html: string; link?: string }, replyTo: string, businessId: Id<"businesses"> | null | undefined, bell?: { link?: string | null; projectId?: Id<"projects"> | null }) {
   // Nov 2: an email the person switched off (Settings › Notifications) isn't sent, and isn't logged as sent.
   const biz = businessId ?? (ctx as { asBusiness?: Id<"businesses"> }).asBusiness ?? null; // the business this run acts for
   // Phase 5e step 4 (D146): every email to the owner also lands in the bell, even when its email is switched off.
@@ -177,8 +183,9 @@ export async function deliverOnce(ctx: { runMutation: (ref: any, args: any) => P
   if (!c) return "already";
   try {
     const id = await sendEmail({ from: m.from, to, subject: m.subject, text: m.text, html: m.html, tag: kind, replyTo, business: biz }, ctx);
-    await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
-    return id === "held" ? "held" : "sent";
+    if (id === "limit") { await ctx.runMutation(internal.emails.unclaim, { key, quiet: true }); return "limit"; } // MT4: a new business's daily limit; it can go again tomorrow
+    await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" }); // "paused" too: it's never sent late
+    return id === "paused" ? "paused" : id === "held" ? "held" : "sent";
   } catch (e) {
     await ctx.runMutation(internal.emails.unclaim, { key });
     throw e;
@@ -225,7 +232,7 @@ export const sendFailed = internalAction({
     if (!d || d.invoice.status !== "open" || d.invoice.processing) return "skipped";
     if (d.invoice.lastFailureKey !== failureKey) return "skipped"; // a later attempt replaced it
     if (d.invoice.payments.some((p) => p.status !== "failed" && p.at > failureAt - 60_000)) return "skipped";
-    const r = await deliverOnce(ctx, `failed:${invoiceId}:${failureKey}`, "payment-failed", d.to, paymentFailedMail(d.brand, { ...d, message }), d.brand.replyTo);
+    const r = await deliverOnce(ctx, `failed:${invoiceId}:${failureKey}`, "payment-failed", d.to, paymentFailedMail(d.brand, { ...d, message }), d.brand.replyTo, d.businessId);
     if (r === "held") await ctx.runMutation(internal.invoicePay.noteEmailed, { invoiceId, to: d.to, held: true });
     return r;
   },

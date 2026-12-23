@@ -6,6 +6,7 @@
 //
 // Memberships are global rows (not filtered by business like business records), so every function that takes one checks
 // it belongs to the caller's business by hand (mine()).
+import { refuseOverEmails } from "./lib/newLimits";
 import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
@@ -131,6 +132,7 @@ export const invite = mutation({
     // a login accepts the invite in their switcher; what else the address is used for is never said here.
     const pending = (await ctx.db.query("teamInvites").withIndex("by_email", (q) => q.eq("email", e)).collect()).find((i) => i.businessId === biz && !i.revokedAt && !i.acceptedAt && !i.declinedAt && i.expiresAt > Date.now());
     if (pending) return { error: "pending" as const, inviteId: pending._id };
+    await refuseOverEmails(ctx, biz); // MT4
     const now = Date.now();
     const token = randomToken(24);
     const n = name?.trim().slice(0, 60) || undefined;
@@ -150,6 +152,7 @@ export const resendInvite = mutation({
     const i = await ctx.db.get(inviteId);
     if (!i || i.revokedAt || i.acceptedAt) throw new ConvexError("That invite isn't open any more.");
     await bumpDay(ctx, "teamInvite", myBusiness(ctx));
+    await refuseOverEmails(ctx, myBusiness(ctx)); // MT4: the old link keeps working
     const now = Date.now();
     const token = randomToken(24);
     await ctx.db.patch(inviteId, { tokenHash: await tokenHash(token), sentAt: now, expiresAt: now + INVITE_DAYS * DAY, declinedAt: undefined });

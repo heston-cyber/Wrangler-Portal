@@ -119,3 +119,24 @@ test("a passkey made for another site, another challenge, of a kind not offered,
   }
   expect(await w.keys()).toEqual([]);
 });
+
+test("MT4: a device in a paused business still signs in with its passkey, and the phone it was handed over on comes back", async () => {
+  const { t, me, keys, locked, lock, save, userId } = await world();
+  const b = await business(t, "Beta Films");
+  await save({ ...SAVED, proved: true });
+  await t.run(async (ctx) => {
+    for (const m of await ctx.db.query("memberships").collect()) if (m.userId === userId) await ctx.db.insert("businessPauses", { businessId: m.businessId, at: 1, by: "a@b.example", reason: "Not paid" });
+    await ctx.db.insert("memberships", { businessId: b.biz, email: "mal@alpha.example", userId, role: "client", createdAt: 9 } as never);
+    await ctx.db.insert("twoStep", { userId, onAt: 1, fails: 0, updatedAt: 1 } as never); // two-step is on: this sign-in owes its second step
+  });
+  expect(await me.query(api.users.me, {})).toMatchObject({ role: null, step: "ask" });
+  const o = await me.action(api.passkeys.stepOptions, { origin: ORIGIN, place: "a page's own" });
+  expect(await me.action(api.passkeys.step, { origin: ORIGIN, response: answered(o.challenge, 1) })).toEqual({ ok: true });
+  expect(await me.query(api.users.me, {})).toMatchObject({ paused: { name: "Alpha Films", kind: "owner" } });
+  const mine = await me.query(api.switcher.mine, {});
+  expect(mine.places).toHaveLength(2); // and they can go to the other one
+  await lock();
+  const u = await me.action(api.passkeys.unlockOptions, { origin: ORIGIN });
+  expect(await me.action(api.passkeys.unlock, { origin: ORIGIN, response: answered(u.challenge, 2) })).toEqual({ ok: true });
+  expect([await locked(), (await keys())[0].counter]).toEqual([false, 2]);
+});

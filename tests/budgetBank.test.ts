@@ -341,6 +341,32 @@ describe("Budget B4: a connected bank (TB.7)", () => {
     expect(p.live.size).toBe(0);
   });
 
+  test("MT4: a paused business's banks aren't read; deleting a business ends its banks' access at Plaid", async () => {
+    const p = stand(), w = await world(), { internal } = await import("../convex/_generated/api");
+    const { id } = await connect(w);
+    p.log.push({ added: [tx("n", "2026-06-20", 10, "FEDEX")] });
+    const pause = await w.t.run((ctx) => ctx.db.insert("businessPauses", { businessId: w.A, at: Date.now(), by: "admin", reason: "Test" }));
+    const asked = p.calls.length;
+    expect(await w.t.action(internal.budgetBank.pullAll, {})).toBe(0);
+    await w.t.action(internal.budgetBank.pull, { bankId: id as never, asBusiness: w.A } as never).catch(() => null); // one already on its way when it was paused
+    await settle(w);
+    expect([p.calls.length - asked, (await w.t.run((ctx) => ctx.db.query("moneyEntries").collect())).length]).toEqual([0, 0]);
+    await w.t.run((ctx) => ctx.db.patch(pause, { endedAt: Date.now() }));
+    expect(await w.t.action(internal.budgetBank.pullAll, {})).toBe(1);
+    await settle(w);
+    expect(await list(w)).toHaveLength(1);
+    // The run itself, from after the final export (yourData.test.ts does the whole of it).
+    p.fail = { path: "/item/remove", code: "INTERNAL_SERVER_ERROR", type: "API_ERROR", times: 1 }; // Plaid is away at first
+    const deletionId = await w.t.run(async (ctx) => {
+      const now = Date.now(), finalExportId = await ctx.storage.store(new Blob(["zip"]));
+      return await ctx.db.insert("businessDeletions", { businessId: w.A, name: "A", ownerEmail: "a@x.example", requestedBy: "a", requestedAt: now, deleteAt: now, status: "running", finalExportId });
+    });
+    await w.t.mutation(internal.yourData.deleteStep, { deletionId, asBusiness: w.A });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers, 1000);
+    expect(await w.t.run(async (ctx) => [await ctx.db.get(w.A), (await ctx.db.query("moneyBanks").collect()).length])).toEqual([null, 0]);
+    expect([p.live.size, p.calls.filter((c) => c.path === "/item/remove").length]).toEqual([0, 2]);
+  });
+
   test("real banks: only once Heston turns them on, and only for a business given logins; a login is used up for good", async () => {
     const p = stand(), w = await world();
     expect(await banks(w)).toMatchObject({ ready: true, test: true, owner: true, left: 10 });

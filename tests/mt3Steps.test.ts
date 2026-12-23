@@ -65,7 +65,7 @@ describe("MT3: switching business while an action runs", { timeout: 115_000 }, (
     for (const f of publicFunctions()) {
       if (!actions.has(f.key) || /^(switcher|accountDeletion|yourData|demo|demoAdmin)\./.test(f.key)) continue;
       ran++;
-      for (let d = from; d <= 240; d += SETTINGS.includes(f.key) ? 2 : 9) {
+      for (let d = from; d <= 480; d += SETTINGS.includes(f.key) ? 3 : 12) /* MT4: each step also asks whether the business is paused, so a run takes longer */ {
         await me.mutation(api.switcher.go, { to: places[0] });
         const run = call(me, f.ref, table[f.key], "").then((out) => { if (JSON.stringify(out ?? null).includes(other.biz)) hits.push(`${f.key}: gave something of the other business`); }, () => {});
         await ticks(d);
@@ -93,7 +93,7 @@ describe("MT3: switching business while an action runs", { timeout: 115_000 }, (
     });
     const before = await rowsOf(t, b.biz);
     let made = 0;
-    for (const ref of [api.payments.connect, api.register.makeSheetKey, api.dropbox.disconnect, api.wsArchive.disconnect]) for (let d = 0; d < 480; d += 3) { // past the last step's own check (two-step sign-in, Dec 22, added a few turns to each)
+    for (const ref of [api.payments.connect, api.register.makeSheetKey, api.dropbox.disconnect, api.wsArchive.disconnect]) for (let d = 0; d < 540; d += 3) { // past the last step's own check (two-step sign-in, Dec 22, added a few turns to each)
       await me.mutation(api.switcher.go, { to: places[0] });
       await t.run(async (ctx) => { await ctx.db.patch(a.biz, { stripe: undefined }); });
       const run = me.action(ref, {}).then(() => { made++; }, () => {});

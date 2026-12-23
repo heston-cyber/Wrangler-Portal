@@ -5,12 +5,14 @@ import { NotificationsPage, useAlertsHere } from "./modules/bell/Bell";
 import { ConfirmPage } from "./modules/connector/Confirm";
 import { registerWorker } from "./lib/push";
 import { AskAgain, NotAllowedBoundary } from "./ErrorBoundary";
+import { PausedHome } from "./shell/Paused";
 import { canOpen, type Perms } from "./lib/teamAccess";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../convex/_generated/api";
 import { useLocation, Moved } from "./lib/router";
 import SignIn, { SystemPage } from "./shell/SignIn";
+import { SIGNUP_PATH } from "./lib/signupPath";
 import { Button } from "./ui/wp";
 import ClientHome from "./modules/clients/ClientHome";
 import ClientInbox from "./modules/clients/ClientInbox";
@@ -190,6 +192,7 @@ const CopyPage = lazy(() => import("./modules/docs/signer/CopyPage")); // D160: 
 const VerifyPage = lazy(() => import("./modules/docs/signer/VerifyPage"));
 // Dev only: the component page (never part of the live build).
 const KIT_ON = import.meta.env.DEV || import.meta.env.VITE_KIT === "1";
+const SignUpPage = lazy(() => import("./shell/SignUp")); // MT4
 const Kit = KIT_ON ? lazy(() => import("./dev/Kit")) : null;
 const KitApp = KIT_ON ? lazy(() => import("./dev/KitApp")) : null;
 // ?kit=owner or ?kit=client: the real pages with sample data (dev only); ?kit=off ends it.
@@ -255,6 +258,7 @@ function Links() {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
     if (guestKit && (kit === "guest" || kit === "guestout")) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><GuestApp key={guestKit[1] ?? "home"} token={guestKit[1] ?? null} /></Suspense></KitApp></Suspense>;
     const sh = /^\/s\/([^/]+)(?:\/v\/([^/]+))?\/?$/.exec(path);
+    if (SIGNUP_PATH.test(path)) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><SignUpPage /></Suspense></KitApp></Suspense>; // MT4: open with ?kit=guestout
     const jk = /^\/team\/join\/([A-Za-z0-9_-]{20,64})\/?$/.exec(path); // Phase 5e: the Join page
     if (jk) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><JoinTeam token={jk[1]} /></Suspense></KitApp></Suspense>;
     const qk = /^\/q\/([A-Za-z0-9_-]{16,64})\/?$/.exec(path); // D149: the no-account quote page
@@ -341,6 +345,8 @@ function Links() {
   // Phase 5b step 4: a call-sheet guest's link (email 41), signed in or out; the page decides.
   const guestLink = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
   if (guestLink) return <Suspense fallback={<Loading />}><GuestApp key={guestLink[1] ?? "home"} token={guestLink[1] ?? null} /></Suspense>;
+  // MT4: Request an invite and Create your account, open to anyone.
+  if (SIGNUP_PATH.test(path)) return <Suspense fallback={<Loading />}><SignUpPage /></Suspense>;
   // MK4: the page Meta gives someone who asked it to have their Instagram data deleted. Signed in or out; it asks nothing.
   if (/^\/connect\/deleted\/?$/.test(path)) return <SystemPage eyebrow="Wrangler Portal" title="Your Instagram connection was deleted." body="WP deleted the Instagram sign-in, the account's name and its number. Posts already on Instagram stay there until you delete them on Instagram." />;
   if (isLoading) return <Loading />;
@@ -393,6 +399,8 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   // MT1 (Heston, Dec 21; MT1-D1): the platform admin's own login sees the admin pages only (businesses, demos, Site watch,
   // deleted businesses), whatever address is opened. It belongs to no business, so nothing of one is there to show.
   if (me && me.role === "admin") return <Suspense fallback={<Loading />}><PlatformAdmin me={me} /></Suspense>;
+  // MT4: the business this device is in is paused by WranglerPortal, whatever address is opened.
+  if (me?.paused) return <PausedHome paused={me.paused} onSignOut={() => void signOut()} />;
   // First-time setup (Heston, Dec 22): the Mac app's own steps, once per person on each computer, before their pages.
   if (setup && me && !keepsPage(path, search)) return <DeviceSetup key={`${me.id}:${setup.again}`} me={me} run={setup} />;
   // Phase 3c step 4: vendors get the vendor side (their bookings, briefings and invoices), nothing else.

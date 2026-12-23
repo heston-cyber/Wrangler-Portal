@@ -1,4 +1,5 @@
 // Projects, videos and versions: what the home page and the video page read.
+import { noRoomFor } from "./lib/newLimits";
 import { dropLinksOf, dropLinksOn } from "./lib/links";
 import { dropAssets, dropDeliveries } from "./lib/deliveryDrop";
 import { dropBoardOf } from "./lib/board";
@@ -535,6 +536,8 @@ export const reportFrameCount = mutation({
 export const insertVersion = internalMutation({
   args: { videoId: v.id("videos"), bunnyGuid: v.string(), fileName: v.string(), fileSize: v.optional(v.number()), uploaderName: v.optional(v.string()) },
   handler: async (ctx, a) => {
+    const no = await noRoomFor(ctx, (await ctx.db.get(a.videoId))?.businessId, a.fileSize); // MT4-D5: again here, so uploads started together can't all pass
+    if (no) throw new ConvexError(no);
     const existing = await ctx.db.query("versions").withIndex("by_video", (q) => q.eq("videoId", a.videoId)).collect();
     const number = existing.reduce((m, x) => Math.max(m, x.number), 0) + 1;
     const id = await ctx.db.insert("versions", {
@@ -597,12 +600,14 @@ export const retryCopy = mutation({
 });
 
 export const patchVersion = internalMutation({
-  args: { versionId: v.id("versions"), patch: v.any() },
-  handler: async (ctx, { versionId, patch }) => {
-    const allowed = ["status", "fpsNum", "fpsDen", "width", "height", "lengthSeconds", "mp4Heights", "encodeProgress", "pollCount", "error", "readyAt", "frameCount", "frameCountFrom", "stages", "storageBytes", "storageCheckedAt", "fileUrl", "copyError", "scrubGuid", "scrubStatus", "scrubPolls", "scrubReadyAt", "scrubHeights"];
+  args: { versionId: v.id("versions"), patch: v.any(), only: v.optional(v.string()) }, // only: while it's in this state (what the browser says about its own upload)
+  handler: async (ctx, { versionId, patch, only }): Promise<boolean> => {
+    if (only && (await ctx.db.get(versionId))?.status !== only) return false;
+    const allowed = ["status", "takenOut", "fpsNum", "fpsDen", "width", "height", "lengthSeconds", "mp4Heights", "encodeProgress", "pollCount", "error", "readyAt", "frameCount", "frameCountFrom", "stages", "storageBytes", "storageCheckedAt", "fileUrl", "copyError", "scrubGuid", "scrubStatus", "scrubPolls", "scrubReadyAt", "scrubHeights"];
     const p: Record<string, unknown> = {};
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     await ctx.db.patch(versionId, p);
+    return true;
   },
 });
 

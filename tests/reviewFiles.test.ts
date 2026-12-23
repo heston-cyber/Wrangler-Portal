@@ -197,6 +197,7 @@ describe("a review export", () => {
 
     // Nov 28: the portal downloads the render's small copy itself and sends ElevenLabs the file, never a link (Bunny refuses
     // ElevenLabs' own downloader).
+    await t.finishInProgressScheduledFunctions(); // the run the copy scheduled ends first: two saving a file at once trips convex-test, not Convex
     const before = calls.length;
     expect((await t.action(internal.transcribe.run, { versionId: ver._id, attempt: 0 })).result).toBe("done: 1 words");
     const stt = calls.slice(before).filter((c) => c.url.includes("elevenlabs"));

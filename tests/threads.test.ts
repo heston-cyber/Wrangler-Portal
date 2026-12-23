@@ -11,6 +11,7 @@
 //   TH10 (the second review) nobody gets an email and its copy, whenever it was copied; the day's limit is given back;
 //       a long email's small groups are watched too; ten bad addresses at the front don't block the rest
 //   TH8 the preview emails only the allowed addresses; another business reaches nothing
+import { ALL_BLASTS_A_DAY, allBlastsKey } from "../convex/lib/newLimits";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
 import type { Id } from "../convex/_generated/dataModel";
@@ -83,8 +84,65 @@ async function signed(body: string, at = Math.floor(Date.now() / 1000), id = "ms
 }
 const back = async (w: W, type: string, sendId: string, bounce?: unknown) => { const body = JSON.stringify({ type, data: { tags: { send: sendId }, ...(bounce ? { bounce } : {}) } }); return w.t.fetch("/blast/events", { method: "POST", body, headers: await signed(body) }); };
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); vi.setSystemTime(new Date().setUTCHours(12, 0, 0, 0)); env(true); }); // noon: sending moves the clock on a few minutes, and just before midnight UTC the day's limit started again (seen Dec 22)
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); vi.setSystemTime(new Date().setUTCHours(12, 0, 0, 0)); env(true); }); // midday: a day's count starts again at midnight UTC, and the tests move the clock
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+describe("MT4: a paused business, and a new one", () => {
+  const pause = (w: W) => w.t.run((ctx) => ctx.db.insert("businessPauses", { businessId: w.A, at: 1, by: "a@b.example", reason: "Not paid" }));
+  test("pausing stops an email that's going out, and it carries on only when the owner says; unsubscribing works meanwhile", async () => {
+    const w = await world(), { inbox } = service();
+    await add(w, people(3));
+    const id = await blast(w);
+    await send(w, id, 3);
+    const p = await pause(w);
+    await run(w);
+    expect(inbox).toEqual([]);
+    expect(await row(w, id)).toMatchObject({ status: "stopped", note: expect.stringMatching(/paused/) });
+    const key = (await contact(w, "p0@list.example")).key;
+    expect((await w.t.fetch(`/blast/stop?k=${key}`, { method: "POST" })).status).toBe(200);
+    expect((await contact(w, "p0@list.example")).status).toBe("off");
+    await expect(w.heston.mutation(api.mktThreads.carryOn, { blastId: id })).rejects.toThrow(/paused/);
+    await w.t.run((ctx) => ctx.db.patch(p, { endedAt: 2 }));
+    await run(w);
+    expect((await row(w, id)).status).toBe("stopped");
+    await w.heston.mutation(api.mktThreads.carryOn, { blastId: id });
+    await run(w);
+    expect((await row(w, id)).status).toBe("sent");
+  });
+  test("on starting limits, each person counts as one of the day's 50 emails", async () => {
+    const w = await world();
+    service();
+    await w.t.run((ctx) => ctx.db.patch(w.A, { newLimits: true }));
+    await add(w, people(51));
+    const id = await blast(w);
+    await expect(send(w, id, 51)).rejects.toThrow(/50 emails a day/);
+    const c = await contact(w, "p0@list.example");
+    await w.heston.mutation(api.mktPeople.stop, { contactId: c._id });
+    await send(w, id, 50);
+    expect(await w.heston.query(api.limits.mine, {})).toMatchObject({ used: { emails: 50 } });
+    await run(w);
+    expect((await row(w, id)).status).toBe("sent");
+    const again = await blast(w);
+    await expect(send(w, again, 50)).rejects.toThrow(/0 left today/);
+    await expect(w.heston.action(api.mktThreads.test, { blastId: again })).rejects.toThrow(/0 left today/); // a test is an email too
+  });
+  test("new businesses have one day's ceiling between them for blasts, given back when one stops", async () => {
+    const w = await world();
+    service();
+    await w.t.run((ctx) => ctx.db.patch(w.A, { newLimits: true }));
+    await add(w, people(20));
+    const day = Math.floor(Date.now() / 86_400_000), all = () => w.t.run(async (ctx) => (await ctx.db.query("rateLimits").collect()).find((r) => r.key === allBlastsKey(day)));
+    await w.t.run((ctx) => ctx.db.insert("rateLimits", { key: allBlastsKey(day), count: ALL_BLASTS_A_DAY - 19, hour: 0 }));
+    const id = await blast(w);
+    await expect(send(w, id, 20)).rejects.toThrow(/all the email blasts/);
+    await w.t.run(async (ctx) => { await ctx.db.patch((await ctx.db.query("rateLimits").collect()).find((r) => r.key === allBlastsKey(day))!._id, { count: 5 }); });
+    await send(w, id, 20);
+    expect((await all())!.count).toBe(25);
+    await w.t.run((ctx) => ctx.db.patch(w.A, { newLimits: undefined })); // limits lifted while it's going: what it took still goes back
+    await w.heston.mutation(api.mktThreads.stop, { blastId: id });
+    expect((await all())!.count).toBe(5);
+  });
+});
 
 describe("Threads", () => {
   test("TH1 people are added with how they asked, and nobody can be turned back on", async () => {

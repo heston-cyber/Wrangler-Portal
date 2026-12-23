@@ -91,7 +91,6 @@ export function DemoBar() {
   const ready = useQuery(api.demo.ready, {});
   const { signIn } = useAuthActions();
   const startOver = useMutation(api.demo.startOver);
-  const ask = useMutation(api.demo.askInvite);
   const [confirm, setConfirm] = useState(false), [more, setMore] = useState(false), [msg, setMsg] = useState<string | null>(null);
   const [switching, setSwitching] = useState<Side | null>(null);
   // "Done. In the demo, nothing is sent. In your own portal, this would …" (1111-3063): each send's notice, newest first.
@@ -111,7 +110,8 @@ export function DemoBar() {
     try { await signIn("demo", { token: me.token, side }); navigate("/"); } catch { setMsg("That didn't work. Try again."); }
     setSwitching(null);
   };
-  const invite = async () => { setMore(false); await ask({}); setMsg("Thanks. Heston will be in touch about your own portal."); };
+  // MT4 (Dec 22): the same form as the product site's, on the live site, so every request lands in one place.
+  const invite = () => { setMore(false); window.open("https://app.wranglerportal.com/request-invite?from=demo", "_blank", "noopener"); };
   return (
     <>
       <div className="demo-bar glass" role="region" aria-label="Demo">
@@ -127,13 +127,13 @@ export function DemoBar() {
         </div>
         <span className="demo-wide demo-acts">
           <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>Start over</button>
-          <button type="button" className="linkbtn demo-ask" onClick={() => void invite()} disabled={me.asked}>{me.asked ? "Invite asked for" : "Want your own? Request an invite"}</button>
+          <button type="button" className="linkbtn demo-ask" onClick={invite}>Want your own? Request an invite</button>
         </span>
         <button type="button" className="icon-btn demo-narrow" aria-label="More" aria-expanded={more} onClick={() => setMore((m) => !m)}><Icon name="more" size={16} /></button>
         {more && (
           <div className="demo-more glass" role="menu">
             <button type="button" role="menuitem" onClick={() => { setMore(false); setConfirm(true); }}>Start over</button>
-            <button type="button" role="menuitem" onClick={() => void invite()} disabled={me.asked}>{me.asked ? "Invite asked for" : "Want your own? Request an invite"}</button>
+            <button type="button" role="menuitem" onClick={invite}>Want your own? Request an invite</button>
           </div>
         )}
       </div>

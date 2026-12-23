@@ -11,6 +11,7 @@
 // holds, so a run that was cut off is taken up again. Every step can be done twice without posting twice: Instagram is
 // asked whether a post is up before it's told to publish, and YouTube whether it has the whole file. When neither can
 // say, it's Failed with "look first", never tried again by itself.
+import { pauseOf, pausedNow } from "./lib/paused";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -76,9 +77,11 @@ async function drop(ctx: MutationCtx, s: Send) {
 export const due = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const now = Date.now();
-    const posts = await ctx.db.query("posts").withIndex("by_send", (q) => q.gt("sendAt", 0).lte("sendAt", now)).take(200);
-    const sends = (await ctx.db.query("postSends").withIndex("by_next", (q) => q.lte("nextAt", now)).take(200)).filter((s) => !s.leaseUntil || s.leaseUntil <= now);
+    const now = Date.now(), off = [...(await pausedNow(ctx))] as Id<"businesses">[];
+    // MT4: a paused business posts nothing. Its posts keep their time, so turned back on, one that's long past is left for
+    // a person (begin), and they don't fill this list meanwhile.
+    const posts = await ctx.db.query("posts").withIndex("by_send", (q) => q.gt("sendAt", 0).lte("sendAt", now)).filter((q) => q.and(...off.map((b) => q.neq(q.field("businessId"), b)))).take(200);
+    const sends = (await ctx.db.query("postSends").withIndex("by_next", (q) => q.lte("nextAt", now)).filter((q) => q.and(...off.map((b) => q.neq(q.field("businessId"), b)))).take(200)).filter((s) => !s.leaseUntil || s.leaseUntil <= now);
     const of = (x: { _id: string; businessId?: Id<"businesses"> }) => ({ id: x._id, biz: x.businessId ?? null });
     return { posts: posts.map(of), sends: sends.map(of) };
   },
@@ -124,6 +127,7 @@ export const claim = internalMutation({
   handler: async (ctx, { sendId }) => {
     const s = await ctx.db.get(sendId), now = Date.now();
     if (!s || s.nextAt > now + 1_000 || (s.leaseUntil && s.leaseUntil > now)) return null;
+    if (await pauseOf(ctx, s.businessId)) return null; // MT4: it waits where it is
     const p = await ctx.db.get(s.postId);
     if (!p || p.status !== "scheduled" || p.sends?.find((x) => x.platform === s.platform)?.state !== "sending") {
       await drop(ctx, s);

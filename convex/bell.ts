@@ -8,7 +8,7 @@ import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { viewerOf } from "./lib/access";
+import { viewerOf, whyNobody } from "./lib/access";
 import { demoFlag } from "./lib/demo";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { canPush, hasAppPhone } from "./lib/appPush";
@@ -24,7 +24,7 @@ type Ctx = QueryCtx | MutationCtx;
 async function me(ctx: Ctx) {
   const v = await viewerOf(ctx);
   if ((v.kind === "owner" || v.kind === "team") && v.businessId) return { ...v, businessId: v.businessId };
-  throw new ConvexError(v.kind === "nobody" && !(await getAuthUserId(ctx)) ? "Sign in first." : "Not allowed.");
+  throw v.kind === "nobody" ? await whyNobody(ctx, v) : new ConvexError("Not allowed.");
 }
 
 /** A person's switches in one business (MT3). Until they change one there, the switches they had before MT3 count. */

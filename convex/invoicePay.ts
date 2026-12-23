@@ -23,7 +23,7 @@ import { stripeCall, StripeError, type StripeResult } from "./lib/stripeApi";
 import { businessOf, clientOfEmail, hasAccess, postToInbox } from "./lib/inbox";
 import { mailBrandOf } from "./lib/mail";
 import { invoiceMail } from "./lib/mails";
-import { sendEmail } from "./lib/email";
+import { didntGo, sendEmail } from "./lib/email";
 import { afterPayments } from "./invoiceReminders";
 
 const label = (p: { name: string; jobNumber?: string }) => (p.jobNumber ? `${p.jobNumber} ${p.name}` : p.name);
@@ -46,7 +46,7 @@ async function signedInEmail(ctx: QueryCtx | MutationCtx): Promise<{ email: stri
 }
 
 /** Is this signed-in person one the invoice is for: the person billed, or one of the client's people with portal access? */
-async function isTheirs(ctx: QueryCtx | MutationCtx, i: Doc<"invoices">, email: string) {
+export async function isTheirs(ctx: QueryCtx | MutationCtx, i: Doc<"invoices">, email: string) {
   const biz = await businessOf(ctx, i);
   if (!biz || !(await hasAccess(ctx, biz, email))) return false;
   if (i.billTo.email.toLowerCase() === email) return true;
@@ -54,7 +54,7 @@ async function isTheirs(ctx: QueryCtx | MutationCtx, i: Doc<"invoices">, email: 
 }
 
 /** The invoice as the client sees it (no internal notes, no owner history). */
-async function clientView(ctx: QueryCtx, i: Doc<"invoices">) {
+export async function clientView(ctx: QueryCtx, i: Doc<"invoices">) {
   const biz = i.businessId ? await ctx.db.get(i.businessId) : null;
   const project = i.projectId ? await ctx.db.get(i.projectId) : null;
   const connected = biz?.stripe?.status === "connected" && biz.stripe.accountId === i.stripe?.accountId;
@@ -404,7 +404,8 @@ export const sendInvoiceEmail = internalAction({
     if (!(await ctx.runMutation(internal.invoicePay.claimEmail, { key, to: d.to }))) return { sent: false };
     const m = invoiceMail(d.brand, d);
     try {
-      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "invoice", replyTo: d.brand.replyTo }, ctx);
+      const id = await sendEmail({ from: m.from, to: d.to, subject: m.subject, text: m.text, html: m.html, tag: "invoice", replyTo: d.brand.replyTo, business: d.brand.businessId ?? null }, ctx);
+      if (didntGo(id)) { await ctx.runMutation(internal.emails.unclaim, { key, quiet: true }); return { sent: false }; } // MT4: they can send it again later
       await ctx.runMutation(internal.emails.sent, { key, resendId: id || "sent" });
       const held = id === "held"; // the preview only emails the addresses it's allowed to
       if (!held) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `invoice:${invoiceId}`, email: d.to });

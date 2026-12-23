@@ -1,5 +1,6 @@
 // Client accounts (client side C1, Oct 23). Owner only: invite an email, see and revoke invites. An invited email
 // can then make an account on the sign-in page; everyone else is refused by auth.ts. Shares (C2) call invite too.
+import { refuseOverEmails } from "./lib/newLimits";
 import { INVITE_MS, inviteFor } from "./lib/invites";
 import { type MutationCtx, type QueryCtx, query as rawQuery } from "./_generated/server";
 import { audit } from "./lib/audit";
@@ -205,6 +206,7 @@ export const invitePerson = mutation({
     await requireAll(ctx, "clients");
     const p = await ctx.db.get(personId);
     if (!p || p.removedAt) throw new ConvexError("That person isn't here.");
+    await refuseOverEmails(ctx, businessInScope(ctx)); // MT4
     const r = await ensureInvite(ctx, p.email, p.name);
     await audit(ctx, { kind: "sent", text: `sent a portal invite to ${p.name ?? p.email}`, where: "Clients", link: `/clients/${p.clientId}` });
     // Phase 1 step 5: the invite email (one per press; a second press within a minute doesn't send another).

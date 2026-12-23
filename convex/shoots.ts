@@ -19,7 +19,7 @@ import { todayCentral } from "./lib/bookings";
 import { businessContact } from "./lib/business";
 import { mailBrandOf } from "./lib/mail";
 import { clock, ownerShootConfirmedMail, shootDay, shootMail } from "./lib/mails";
-import { deliverOnce } from "./invoiceReminders";
+import { deliverOnce, gotIt } from "./invoiceReminders";
 import { SITE } from "./lib/site";
 import { queueCalendar } from "./calendar";
 import { passesOff } from "./lib/guests";
@@ -306,8 +306,9 @@ export const mail = internalAction({
     for (const email of emails) {
       const m = shootMail(d.brand, { name: await ctx.runQuery(internal.shoots.nameOf, { email }), project: d.project, date: d.s.date, call: d.s.call, location: d.s.location, moved, prepare: d.s.prepare.length > 0, link: `${SITE()}/shoots/${shootId}` });
       try {
-        if ((await deliverOnce(ctx, `shoot:${shootId}:${at}:${email.toLowerCase()}`, "shoot", email, m, d.brand.replyTo, d.biz)) === "sent") sent++;
-        await ctx.runMutation(internal.emails.markInboxEmailed, { key: `shoot:${shootId}:${at}`, email });
+        const r = await deliverOnce(ctx, `shoot:${shootId}:${at}:${email.toLowerCase()}`, "shoot", email, m, d.brand.replyTo, d.biz);
+        if (r === "sent") sent++;
+        if (gotIt(r)) await ctx.runMutation(internal.emails.markInboxEmailed, { key: `shoot:${shootId}:${at}`, email });
       } catch (e) { console.error("shoot email", String((e as Error).message).slice(0, 120)); }
     }
     return sent;

@@ -3,6 +3,7 @@
 // 5 connections, 6 the first client. Every step can be finished later (D111); the Home checklist shows what's left until
 // it's all done or hidden. Wrangler (the default business) never sees any of it (D114). The owner only: a team member
 // doesn't set up the business.
+import { refuseOverEmails } from "./lib/newLimits";
 import { nameKey } from "./lib/names";
 import { v, ConvexError } from "convex/values";
 import { inviteCap } from "./lib/rate";
@@ -136,6 +137,7 @@ export const firstClient = mutation({
     if (company.length < 2) throw new ConvexError("Type the company's name.");
     const named = (await ctx.db.query("clients").collect()).filter((c) => nameKey(c.name) === nameKey(company));
     if (named.length > 1) throw new ConvexError(`Two clients are called ${company}. Invite them from that client's page in Clients.`); // D56 re-review L-a
+    await refuseOverEmails(ctx, b._id); // MT4
     const existing = named[0];
     const clientId = existing?._id ?? await ctx.db.insert("clients", { name: company, createdAt: Date.now() });
     const r = await ensureInvite(ctx, a.email, name || undefined); // checks the address

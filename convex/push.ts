@@ -38,6 +38,7 @@ export const send = internalAction({
   args: { userId: v.id("users"), head: v.string(), body: v.string(), url: v.string(), tag: v.string(), badge: v.optional(v.number()), business: v.optional(v.id("businesses")), appOnly: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<number> => {
     if (demoFlag()) return 0;
+    if (a.business && (await ctx.runQuery(internal.business.paused, { businessId: a.business }))) return 0; // MT4
     let sent = 0;
     const keys = a.appOnly ? null : await ctx.runQuery(internal.bell.keyPair, {});
     const subs = keys ? await ctx.runQuery(internal.bell.subsOf, { userId: a.userId }) : [];

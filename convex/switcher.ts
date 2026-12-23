@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { MOVED, NOWHERE, internalQuery, stampFor } from "./lib/functions";
 import { stopBusinessKeys } from "./lib/businessKeys";
+import { pausedError } from "./lib/paused";
 import { goTo, holdDevices, placeOf, placesOf, type Place } from "./lib/place";
 import { join, waitingFor, waitingOne } from "./lib/joining";
 import { ROLE_NAMES, type TeamRole } from "./lib/perms";
@@ -72,7 +73,9 @@ export const mine = rawQuery({
       if (w.businessId && !b) continue;
       invites.push({ id: w.row._id as string, kind: w.kind, name: b?.name ?? (w.kind === "business" ? w.row.business : ""), role: w.kind === "team" ? ROLE_NAMES[w.row.teamRole] : w.kind === "business" ? "Owner" : w.kind === "client" ? "Client" : "Vendor", by: w.kind === "team" ? w.row.invitedBy : null, logo: await logo(b) });
     }
-    return { here: place?._id ?? null, places: out, invites };
+    // MT4 step 4: "Start a business" shows while anyone may sign up (signup.ts startMine checks it all again).
+    const canStart = !!(await ctx.db.query("signupMode").withIndex("by_key", (q) => q.eq("key", "signup")).unique())?.open;
+    return { here: place?._id ?? null, places: out, invites, canStart };
   },
 });
 
@@ -165,9 +168,10 @@ export const here = internalQuery({
   handler: async (ctx, { place, vendorOf }): Promise<Id<"businesses"> | typeof NOWHERE | null> => {
     const other = vendorOf && ctx.scope && !ctx.scope.client ? ctx.db.normalizeId("businesses", vendorOf) : null; // (members: only a vendor's or a client's place has any)
     const named = other && ctx.scope?.members.has(other) ? other : null;
+    if (ctx.scope?.paused && !named) throw pausedError(); // MT4
     if (place === undefined) return ctx.scope?.place ? named ?? stampFor(ctx.scope) : (await ctx.auth.getUserIdentity()) ? NOWHERE : null;
-    const biz = ctx.scope?.place === place ? stampFor(ctx.scope) : null;
+    const biz = ctx.scope?.place === place ? named ?? stampFor(ctx.scope) : null;
     if (!biz) throw new ConvexError(MOVED);
-    return named ?? biz;
+    return biz;
   },
 });
