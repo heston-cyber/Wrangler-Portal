@@ -1,20 +1,20 @@
 // MT4 (Heston, Dec 22: "looks good"): the page people see while their business is paused by WranglerPortal. Staff get
 // nothing of it; clients and vendors can still download what they signed and their receipts, unless everyone was shut out
 // (MT4-D2). No frame of its own: built from the kit's system page.
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { chunkSafe } from "../lib/chunkReload";
 import { errText } from "../lib/errText";
+import { lazy } from "../lib/lazy";
 import { Modal, useToast } from "../ui/kit";
 import { Button, DialogHeader } from "../ui/wp";
-import { chunkSafe } from "../lib/chunkReload";
 import { ResetNotice } from "../modules/security/TwoStep";
 import { InviteCards, PlaceSwitch } from "./Places";
 import { SystemPage } from "./SignIn";
 
-const SecuritySection = lazy(() => chunkSafe(import("../modules/security/Security")).then((m) => ({ default: m.SecuritySection })));
+const SecuritySection = lazy(() => import("../modules/security/Security").then((m) => ({ default: m.SecuritySection })));
 
 type Papers = NonNullable<FunctionReturnType<typeof api.pausedPapers.mine>>;
 export type PausedAs = { name: string; kind: "owner" | "team" | "client" | "vendor"; papers: boolean };
