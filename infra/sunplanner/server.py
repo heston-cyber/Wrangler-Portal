@@ -6,9 +6,11 @@ POST /data            makes a new data file (index.npz and scans.geojson, zipped
 import gzip
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +21,16 @@ import make_index
 
 FILES = ("index.npz", "scans.geojson")
 MOST = 50 << 20
+IDLE = 180
 one_at_a_time = threading.Lock()  # an area uses every processor and several gigabytes
+last = time.monotonic()
+
+
+def stop_when_idle():
+    """worker.js stops the container after each job. If it never gets to, this does: Cloudflare charges by the second."""
+    while time.monotonic() - last < IDLE or one_at_a_time.locked():
+        time.sleep(5)
+    os._exit(0)
 
 
 def new_data():
@@ -52,6 +63,8 @@ def spot_in(query):
 
 class Handler(BaseHTTPRequestHandler):
     def answer(self, code, body, kind="text/plain"):
+        global last
+        last = time.monotonic()
         self.send_response(code)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(body)))
@@ -87,4 +100,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=stop_when_idle, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8080), Handler).serve_forever()

@@ -2,26 +2,29 @@
 # for Heston's own yes. No workflow deploys this folder.
 #
 # To turn it on: make the R2 bucket, `npx wrangler secret put KEY` (Heston pastes it; the same value goes in Convex), then
-# `npm install && npx wrangler deploy` here.
+# `npx wrangler deploy` here, with Docker running.
 name = "wrangler-sunplanner"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = false
 routes = [{ pattern = "areas.wranglerportal.com", custom_domain = true }]
 
+# The size (4 processors and 12 GB) and the most that run at once are in handle.js: this way of starting containers has no
+# setting for them here.
 [[containers]]
+name = "wrangler-sunplanner-builder"
 class_name = "AreaBuilder"
-image = "./Dockerfile"
-instance_type = "standard-4" # 4 processors and 12 GB: an area takes about 20 seconds, then it sleeps
-max_instances = 5
+scheduling_policy = "durable_object"
+[containers.images.base]
+dockerfile = "./Dockerfile"
 
 [[durable_objects.bindings]]
 name = "BUILDER"
 class_name = "AreaBuilder"
 
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["AreaBuilder"]
+[exports.AreaBuilder]
+type = "durable-object"
+storage = "sqlite"
 
 [[r2_buckets]]
 binding = "STORE"

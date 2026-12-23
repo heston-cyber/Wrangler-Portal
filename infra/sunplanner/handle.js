@@ -42,3 +42,47 @@ export async function refresh(env, build) {
   if (!made.ok) throw new Error(`The map index wasn't made: ${made.status}`);
   await env.STORE.put(DATA, await made.arrayBuffer());
 }
+
+const BUILDERS = 5; // at most this many containers at once, so a rush can't run up a bill
+
+/** Which builder makes this area. Always the same one, so two people opening a new place together share one build. */
+export function builderFor(name) {
+  if (name === "data") return "data";
+  let n = 0;
+  for (const c of name) n = (n * 31 + c.charCodeAt(0)) % 1_000_003;
+  return `builder-${n % BUILDERS}`;
+}
+
+/** One container: awake only while it has something to make, because Cloudflare charges for every second. */
+export class Builder {
+  #making = new Map();
+  constructor(container, wait = (ms) => new Promise((r) => setTimeout(r, ms))) { this.container = container; this.wait = wait; }
+
+  make(path, body) {
+    let made = this.#making.get(path);
+    if (!made) {
+      made = this.#run(path, body).finally(async () => {
+        this.#making.delete(path);
+        if (!this.#making.size) await this.container.destroy().catch(() => {});
+      });
+      this.#making.set(path, made);
+    }
+    return made;
+  }
+
+  async #run(path, body) {
+    const port = await this.#ready();
+    const r = await port.fetch(`http://builder${path}`, { method: "POST", body: body ?? "" });
+    return [r.status, await r.arrayBuffer()];
+  }
+
+  async #ready() {
+    for (let tries = 0; tries < 120; tries++) { // a minute: a first start has to fetch the image
+      if (!this.container.running) this.container.start({ image: this.container.images.base, instance: "standard-4", enableInternet: true });
+      const port = this.container.getTcpPort(8080);
+      if (await port.fetch("http://builder/").then((r) => r.ok, () => false)) return port;
+      await this.wait(500);
+    }
+    throw new Error("The area builder didn't start.");
+  }
+}
