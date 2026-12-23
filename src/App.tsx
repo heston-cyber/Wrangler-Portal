@@ -223,7 +223,7 @@ export const Loading = () => <div className="signin"><span className="label">Loa
 export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv|pk)\/[A-Za-z0-9_-]{16,64})\/?$/;
 
 export default function App() {
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth(), setting = useSettingUp();
   useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); clearFinished(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
@@ -244,6 +244,7 @@ export default function App() {
     if (d) return <DemoWelcome token={d[1]} />;
     if (isLoading) return <Loading />;
     if (!isAuthenticated) return <DemoSignedOut />;
+    if (setting) return <><DemoBar /><SettingUp /></>; // as in Links. The demo itself never asks for a second step; the iPhone app's practice copy runs as one and does
     // Dec 16: a link inside the demo (a cut's Review, an invoice's View and pay, a quote or proposal, a briefing, a Delivery
     // link) opens its own page, as it does on the live site, with the demo bar over it. Before this, every address went
     // straight to the signed-in pages, so those buttons landed on Home. Signing links (/x/) were already handled by SignedIn.
