@@ -24,8 +24,15 @@ export type DesktopBridge = {
   /** Answers with what macOS really has afterwards. */
   setOpenAtLogin?(on: boolean): Promise<boolean>;
   /** 0.1.8 on: the app's own downloads (C-088), and stopping one. Read by lib/downloads.ts. */
-  onDownloads?(handler: (list: import("./downloads").DownloadRow[]) => void): void;
+  onDownloads?(handler: (list: import("./downloads").DownloadRow[]) => void, o?: { keep: boolean }): void;
   cancelDownload?(id: string): void;
+  // C-119 (Heston, Dec 22), read by lib/downloads.ts too. With `keep` above, finished ones stay listed until cleared.
+  /** Opens Finder with the file selected, after a real click. False: the file isn't there any more. */
+  revealDownload?(id: string): Promise<boolean>;
+  /** Takes finished ones off the list (all of them without ids). Never deletes a file. */
+  clearDownloads?(ids?: string[]): void;
+  /** A file saved through the save box. True: the app lists it itself from now on. */
+  savedDownload?(f: { name: string; received: number }): Promise<boolean>;
 };
 
 /** The desktop app's bridge, when this page is inside it (version 1 only). */

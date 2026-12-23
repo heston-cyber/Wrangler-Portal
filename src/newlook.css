@@ -1878,7 +1878,10 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 @keyframes dlsWait { from { left: 0; } to { left: 65%; } }
 .dls-row .x { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: var(--fill-chip-hover); color: var(--text-secondary); cursor: pointer; }
 .dls-row .x:hover { color: var(--text-primary); background: var(--border-strong); }
-.dls-row .x:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.dls-row .x:focus-visible, .dls-act:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.dls-act { flex: 0 0 auto; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--fill-chip-hover); color: var(--text-primary); font: 500 12px/26px var(--font-body); white-space: nowrap; cursor: pointer; }
+.dls-act:hover { background: var(--border-strong); }
+.dls-foot { display: flex; justify-content: flex-end; padding: 8px 0 10px; border-top: 1px solid var(--border-hairline); }
 @media (prefers-reduced-motion: reduce) { .dls-ring.spin, .dls-row .bar.wait i { animation: none; } .dls-pop { animation-duration: 1ms; } }
 
 /* ---------- C-093 (Heston, Dec 22): Apple's glass in the Mac app only (html[data-desk], main.tsx) ----------

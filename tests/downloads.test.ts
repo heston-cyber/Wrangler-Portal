@@ -43,4 +43,44 @@ describe("download status (C-088)", () => {
     expect(m.showsDownloads()).toBe(true);
     vi.stubGlobal("window", {}); expect(m.showsDownloads()).toBe(false);
   });
+  describe("Reveal in Finder (C-119)", () => {
+    let asked: unknown[][], shown: string[], cleared: unknown[], saved: unknown[], takes: boolean;
+    const app = () => ({
+      v: 1, onDownloads: (...a: unknown[]) => { tell = a[0] as typeof tell; asked.push(a.slice(1)); }, cancelDownload: () => {},
+      revealDownload: async (id: string) => { shown.push(id); if (id === "boom") throw new Error("gone"); return id === "d1"; },
+      clearDownloads: (ids?: string[]) => { cleared.push(ids); }, savedDownload: async (f: unknown) => { saved.push(f); return takes; },
+    });
+    beforeEach(() => { asked = []; shown = []; cleared = []; saved = []; takes = true; vi.stubGlobal("window", { wranglerDesktop: app() }); });
+
+    it("DL-T7 the button is only on a finished file the app saved", async () => {
+      m.hearApp(); m.hearApp(); expect(asked).toEqual([[{ keep: true }]]);
+      const done = row({ state: "done" }), going = row({ id: "d2" }), failed = row({ id: "d3", state: "failed" as const });
+      tell([done, going, failed]);
+      expect([done, going, failed, row({ id: "p1", state: "done" })].map((r) => m.canReveal(r))).toEqual([true, false, false, false]);
+      expect([await m.reveal("d1"), await m.reveal("d9"), await m.reveal("boom")]).toEqual([true, false, false]);
+      expect(shown).toEqual(["d1", "d9", "boom"]);
+    });
+    it("DL-T8 an older app isn't asked to keep files, and gets no button", () => {
+      vi.stubGlobal("window", { wranglerDesktop: { v: 1, onDownloads: (...a: unknown[]) => { tell = a[0] as typeof tell; asked.push(a.slice(1)); } } });
+      m.hearApp(); expect(asked).toEqual([[]]);
+      tell([row({ state: "done" })]); expect(m.canReveal(row({ state: "done" }))).toBe(false); expect(m.canReveal()).toBe(false);
+      expect(() => m.clearFinished()).not.toThrow();
+    });
+    it("DL-T9 Clear takes the finished ones off, never one that's still going", () => {
+      const a = m.trackDownload("A.mov", 10), b = m.trackDownload("B.mov", 10);
+      b.progress(4); a.end("failed"); m.clearFinished();
+      expect(m.downloads().map((r) => r.name)).toEqual(["B.mov"]); expect(cleared).toEqual([undefined]);
+    });
+    it("DL-T10 a file from the save box becomes the app's row when the app knows where it went", async () => {
+      const a = m.trackDownload("A.mov", 10); a.progress(10); a.end("done", undefined, "Renamed.mov");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(saved).toEqual([{ name: "Renamed.mov", received: 10 }]); expect(m.downloads()).toEqual([]);
+      takes = false;
+      const b = m.trackDownload("B.mov", 10); b.progress(10); b.end("done", undefined, "B.mov");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(m.downloads().map((r) => [r.name, r.state])).toEqual([["B.mov", "done"]]);
+      await vi.advanceTimersByTimeAsync(m.KEEP_MS); expect(m.downloads()).toEqual([]);
+      const c = m.trackDownload("C.mov", 10); c.end("cancelled"); await vi.advanceTimersByTimeAsync(500); expect(saved).toHaveLength(2);
+    });
+  });
 });
