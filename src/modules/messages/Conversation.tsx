@@ -18,7 +18,7 @@ import { Bar, Start } from "./Top";
 import { FileMark, LinkCard, Look, Sent, kindOf, type SentFile } from "./media";
 import { EmojiButton, QuickRow, Reactions, Tools } from "./Reactions";
 import { smallOf } from "./small";
-import { URL_IN, addFiles, channelTitle, dayOf, dayWord, firstName, hm, mb, mentionDone, mentionMatches, mentionName, mentionPieces, mentionTyped, mentionedIn, nameList, openPath, roleWord, type Person, type Side } from "./lib";
+import { URL_IN, addFiles, channelTitle, dayOf, dayWord, firstName, hm, mb, mentionDone, mentionMatches, mentionName, mentionPieces, mentionTyped, mentionedIn, nameList, openPath, roleWord, styled, type Person, type Side } from "./lib";
 
 type Channel = NonNullable<FunctionReturnType<typeof api.channels.get>>;
 type Msg = Channel["messages"][number];
@@ -55,8 +55,9 @@ function useSeen() {
 
 function Words({ m, people }: { m: Msg; people: Person[] }) {
   const named = people.filter((p) => m.mentions.includes(p.id as Id<"memberships">));
-  return <p>{mentionPieces(m.text, people).map((x, i) => (x.id && named.some((p) => p.id === x.id) ? <b key={i} className="ch-at">{x.text}</b>
-    : x.text.split(URL_IN).map((s, j) => (j % 2 ? <a key={`${i}.${j}`} href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s))))}</p>;
+  const words = (text: string) => mentionPieces(text, people).map((x, i) => (x.id && named.some((p) => p.id === x.id) ? <b key={i} className="ch-at">{x.text}</b>
+    : x.text.split(URL_IN).map((s, j) => (j % 2 ? <a key={`${i}.${j}`} href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s))));
+  return <p>{styled(m.text).map((x, i) => (x.b || x.i || x.s ? <span key={i} className={[x.b && "b", x.i && "i", x.s && "s"].filter(Boolean).join(" ")}>{words(x.text)}</span> : <Fragment key={i}>{words(x.text)}</Fragment>))}</p>;
 }
 /** What can be done to a message; the same object for as long as the channel is open. */
 type Acts = { react: (seq: number, emoji: string, on: boolean) => void; pin: (seq: number, on: boolean) => void; look: (files: SentFile[], f: SentFile) => void; say: (s: string) => void };

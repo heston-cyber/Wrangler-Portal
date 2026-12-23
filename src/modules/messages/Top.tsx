@@ -10,13 +10,14 @@ import { linkProps, navigate } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { ChannelIcon, channelAt, channelLine } from "./Conversation";
 import { AddPeople, Describe } from "./StartChannel";
+import { unstyled } from "./lib";
 
 type Channel = NonNullable<FunctionReturnType<typeof api.channels.get>>;
 type Info = FunctionReturnType<typeof api.channels.info> | undefined;
 export type TopOf = NonNullable<FunctionReturnType<typeof api.channelTools.top>>;
 export type Pin = TopOf["pins"][number];
 
-export const pinLabel = (p: Pin) => (p.kind === "link" ? p.label : p.kind === "file" ? p.file.name : p.text || "Message");
+export const pinLabel = (p: Pin) => (p.kind === "link" ? p.label : p.kind === "file" ? p.file.name : unstyled(p.text) || "Message");
 export const pinIcon = (p: Pin): IconName => (p.kind === "link" ? "link" : p.kind === "file" ? (p.file.type.startsWith("image/") ? "image" : "document") : "pin");
 export const ALERTS = [["usual", "The usual", "Usual"], ["all", "Every message", "All"], ["mentions", "Only when I'm named", "Named"], ["none", "Nothing", "Off"]] as const;
 /** Where a pin leads: its message, or the address. */

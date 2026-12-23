@@ -15,7 +15,7 @@ import { errText } from "../docs/pages/common";
 import { ChannelIcon, Conversation, channelAt } from "./Conversation";
 import { ChannelInfo, PANELS, type Panel } from "./ChannelInfo";
 import { Find, NewDirect, NewProjectChannel, NewTeam } from "./StartChannel";
-import { channelTitle, firstName, listTime, type Side } from "./lib";
+import { channelTitle, firstName, listTime, unstyled, type Side } from "./lib";
 import "./channels.css";
 
 type Row = FunctionReturnType<typeof api.channels.list>["channels"][number];
@@ -29,7 +29,7 @@ function ChannelRow({ c, side, on }: { c: Row; side: Side; on: boolean }) {
   return (
     <a className={`ch-row${on ? " on" : ""}${c.unread && !muted ? " new" : ""}`} aria-current={on ? "page" : undefined} {...linkProps(channelAt(c._id))}>
       <ChannelIcon kind={c.kind} name={title} archived={c.archived} />
-      <span className="txt"><b>{title}</b><small>{c.lastText ? `${who}${c.lastText}` : c.archived ? "Archived" : "No messages yet"}</small></span>
+      <span className="txt"><b>{title}</b><small>{c.lastText ? `${who}${unstyled(c.lastText)}` : c.archived ? "Archived" : "No messages yet"}</small></span>
       <span className="meta">{c.lastAt && c.lastText ? <time>{listTime(c.lastAt)}</time> : null}
         {c.mention ? <span className="wp-badge" aria-label="You were mentioned">@</span> : muted ? <Icon name="volume-off" size={16} label="Muted" /> : <Badge n={c.unread} />}</span>
     </a>
