@@ -1,8 +1,7 @@
-# Sun Planner's area service (C-168). NOT DEPLOYED: Containers need Cloudflare's $5 a month Workers Paid plan, which waits
-# for Heston's own yes. No workflow deploys this folder.
+# Sun Planner's area service (C-168). Containers need Cloudflare's $5 a month Workers Paid plan. Heston said yes to it on
+# Dec 23, 2026. .github/workflows/sunplanner.yml deploys this folder.
 #
-# To turn it on: make the R2 bucket, `npx wrangler secret put KEY` (Heston pastes it; the same value goes in Convex), then
-# `npx wrangler deploy` here, with Docker running.
+# Its key: `npx wrangler secret put KEY` (Heston pastes it; the same value goes in Convex). Without one it refuses everyone.
 name = "wrangler-sunplanner"
 main = "worker.js"
 compatibility_date = "2026-12-01"

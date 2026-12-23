@@ -1,0 +1,60 @@
+name: Sun Planner map maker
+
+# Puts infra/sunplanner on Cloudflare (C-168): the Worker, its container image and its store. Heston said yes to the $5 a month
+# plan and to this deploy on Dec 23. It touches nothing else on Cloudflare. After each deploy it makes three areas with a key made
+# for this run alone, which is deleted at the end unless the real one is already there.
+# Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit.
+on:
+  push:
+    branches: [claude/project-thread-xg5nw5]
+    paths: [".github/workflows/sunplanner.yml"]
+
+permissions:
+  contents: read
+
+concurrency: sunplanner
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    defaults:
+      run:
+        working-directory: infra/sunplanner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Make the store, if it isn't there
+        run: npx --yes wrangler@4 r2 bucket info wrangler-sunplanner >/dev/null 2>&1 || npx --yes wrangler@4 r2 bucket create wrangler-sunplanner
+      - name: Deploy
+        run: npx --yes wrangler@4 deploy
+      - name: Refuses without a key
+        run: |
+          for i in $(seq 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' 'https://areas.wranglerportal.com/area?lat=35.4676&lng=-97.5164' || true)
+            [ "$code" = 401 ] && echo "refused, as it should be" && exit 0
+            sleep 10
+          done
+          echo "::error::expected 401, got $code"; exit 1
+      - name: Makes areas, with a key for this run only
+        run: |
+          if npx --yes wrangler@4 secret list | grep -q '"KEY"'; then echo "The real key is there, so there is nothing to test with."; exit 0; fi
+          key=$(openssl rand -hex 32); echo "::add-mask::$key"
+          trap 'npx --yes wrangler@4 secret delete KEY <<< y' EXIT
+          printf %s "$key" | npx --yes wrangler@4 secret put KEY
+          sleep 15
+          ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -t area.gz; }
+          ask "first ever, makes the index too" "lat=35.4676&lng=-97.5164"
+          ask "same place again" "lat=35.4676&lng=-97.5164"
+          ask "new US place" "lat=39.9526&lng=-75.1652"
+          ask "largest test place" "lat=29.9584&lng=-90.0644"
+          ask "Paris" "lat=48.8556&lng=2.3655"
+          ask "Paris again" "lat=48.8556&lng=2.3655"
+          ! grep -v ': 200,' said
