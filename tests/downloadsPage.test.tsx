@@ -4,6 +4,7 @@
 //   DP2 on a Mac's browser it hands over the file; somebody who may not sees no button and asks for nothing
 //   DP3 on a phone and inside the Mac app it never hands over the file, it emails the link
 //   DP5 it keeps track: what was downloaded and opened, when and which version, and the button says Download again
+//   DP7 the Mac app's own updates switch, only where the app has one
 //   DP6 the iPhone app: coming soon with no link until there's one for this person; then a link on the phone, only a square to scan
 //       on a computer, and neither inside the app itself
 //   DP4 the one-row version (client, vendor, team account) is nothing at all for someone who may not, and in the Mac app
@@ -37,7 +38,7 @@ const have = (mac: object = {}, iphone: object = {}) => ({ mac: { may: true, dow
 describe("DP Settings › Downloads", () => {
   let root: Root, el: HTMLElement, said: string[];
   const agent = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
-  const inApp = () => { (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop = { v: 1, platform: "mac", appVersion: "0.1.18", setUnread() {}, alert() {}, onNavigate() {} }; };
+  const inApp = (more: object = {}) => { (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop = { v: 1, platform: "mac", appVersion: "0.1.18", setUnread() {}, alert() {}, onNavigate() {}, ...more }; };
   const show = (m: string) => { said.push(m); };
   const draw = (node: React.ReactNode) => act(async () => { root.render(node); });
   const press = (name: string) => act(async () => { [...el.querySelectorAll("button")].find((b) => b.textContent === name)!.click(); });
@@ -89,6 +90,28 @@ describe("DP Settings › Downloads", () => {
     await draw(<DownloadsSection show={show} />);
     expect(el.textContent).toContain("WP for Mac 0.1.18");
     expect(names()).toEqual(["Email me the link"]);
+  });
+  it("DP7 the Mac app's own updates switch: shown where the app has one, and it says what the app answered", async () => {
+    const box = () => el.querySelector<HTMLInputElement>('input[role="switch"]'), click = () => act(async () => { box()!.click(); });
+    await draw(<DownloadsSection show={show} />); expect(box()).toBeNull(); // a browser
+    inApp(); await draw(<DownloadsSection show={show} />); expect(box()).toBeNull(); // an older copy
+    await draw(null);
+    inApp({ autoUpdate: async () => null, setAutoUpdate: async () => null });
+    await draw(<DownloadsSection show={show} />); expect(box()).toBeNull(); // a copy that never updates itself
+    await draw(null);
+    let on = true, stuck = false;
+    inApp({ autoUpdate: async () => on, setAutoUpdate: async (want: boolean) => (stuck ? on : (on = want)) });
+    await draw(<DownloadsSection show={show} />);
+    expect(box()!.checked).toBe(true);
+    expect(el.textContent).toContain("and it updates itself");
+    await click();
+    expect([on, box()!.checked]).toEqual([false, false]);
+    expect(el.textContent).not.toContain("updates itself");
+    stuck = true; await click();
+    expect([on, box()!.checked]).toEqual([false, false]);
+    expect(said).toEqual(["That didn't change. Try Update Automatically in the WP menu."]);
+    on = true; await act(async () => { window.dispatchEvent(new Event("focus")); }); // changed in the WP menu
+    expect(box()!.checked).toBe(true);
   });
   it("DP4 the row: the file on a Mac, the email on a phone, nothing in the Mac app or while it isn't known", async () => {
     await draw(<AppRows plain show={show} />);
