@@ -53,16 +53,22 @@ export async function readPicture(file: File): Promise<{ full: Blob; small: Blob
   } finally { b.close(); }
 }
 
-/** Sends one picked file and saves it; returns its id. `error` from the server becomes a thrown message. */
-export async function sendPicture(file: File, calls: {
+type Tool = Shown["tool"];
+type Calls<T extends Tool> = {
   url: () => Promise<string>; put: (url: string, b: Blob) => Promise<Id<"_storage">>;
-  save: (a: { storageId: Id<"_storage">; thumbId: Id<"_storage">; key: string; tool: "upload"; name: string; facts: string[]; at: number; w: number; h: number }) => Promise<{ id: string } | { error: string }>;
-}): Promise<string> {
-  const p = await readPicture(file);
+  save: (a: { storageId: Id<"_storage">; thumbId: Id<"_storage">; key: string; tool: T; name: string; facts: string[]; at: number; w: number; h: number }) => Promise<{ id: string } | { error: string }>;
+};
+/** Sends a picture and its small copy, and saves it; returns its id. `error` from the server becomes a thrown message. */
+export async function savePictureTo<T extends Tool>(p: { full: Blob; small: Blob; w: number; h: number }, about: { tool: T; name: string; facts: string[]; at: number }, calls: Calls<T>): Promise<string> {
   const storageId = await calls.put(await calls.url(), p.full), thumbId = await calls.put(await calls.url(), p.small);
-  const r = await calls.save({ storageId, thumbId, key: crypto.randomUUID(), tool: "upload", name: p.name, facts: [], at: p.at, w: p.w, h: p.h });
+  const r = await calls.save({ storageId, thumbId, key: crypto.randomUUID(), ...about, w: p.w, h: p.h });
   if ("error" in r) throw new Error(r.error);
   return r.id;
+}
+/** The same for one picked file. */
+export async function sendPicture(file: File, calls: Calls<"upload">): Promise<string> {
+  const p = await readPicture(file);
+  return savePictureTo(p, { tool: "upload", name: p.name, facts: [], at: p.at }, calls);
 }
 
 // ---------- downloading (C-184) ----------

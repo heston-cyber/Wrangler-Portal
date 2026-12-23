@@ -8,6 +8,7 @@ import { DEFAULT_TOOLS, REQUIRED_TOOLS, TAB_MAX, TOOLS, TOOL_LABEL, WIDGET_LABEL
 import { CREATE_ITEMS } from "../home/CreateMenu";
 import { SkeletonRows, Toggle } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
+import { usePerms } from "../../lib/teamAccess";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "./Frame";
 
@@ -15,7 +16,7 @@ const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mai
 const TOOL_SUB: Record<ToolKey, string> = {
   dashboard: "Today, clients and activity", messages: "Conversations, Inbox notes and what you sent", work: "To-do lists, tasks and projects", calendar: "Shoots, edits and calls",
   creative: "Canvas, docs, brand kits and locations", prepro: "Docs, shot lists, call sheets, crew, bookings, briefings and gear",
-  shoots: "Every shoot", prodtools: "Pictures, LUTs, recipes and Sun Planner", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
+  shoots: "Every shoot", prodtools: "Gallery, LUTs, recipes and Sun Planner", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
   clients: "Companies and testimonials", sales: "Pipeline, follow-ups, proposals, quotes and contracts", finances: "Payments, vendor payments, reports and budget",
   marketing: "Planner, calendar, flow and more (coming soon)",
 };
@@ -92,6 +93,24 @@ function PhoneTabs({ t, put, show }: { t: Tools; put: (next: Tools) => void; sho
   );
 }
 
+/** C-184 (Heston, Dec 23): the phone's Scout tools send what they save to the Gallery by themselves, unless this is off. */
+function GallerySwitch({ show }: { show: (m: string) => void }) {
+  const prefs = useQuery(api.prefs.mine) as Record<string, { auto?: boolean }> | undefined, set = useMutation(api.prefs.set), { perms } = usePerms();
+  const [now, setNow] = useState<boolean | null>(null);
+  if (!perms.shoots) return null;
+  return (
+    <div className="panel pay-card tl-card">
+      <span className="wp-eyebrow">Gallery</span>
+      <div className="tl-row tl-fixed">
+        <Icon name="image" size={20} />
+        <span className="tl-txt"><b>Send pictures by themselves</b><span className="secondary">What you save in the phone&apos;s Scout tools goes to the Gallery, where your team can see it. Off: only the ones you send yourself.</span></span>
+        <Toggle label="Send pictures to the Gallery by themselves" checked={now ?? prefs?.gallery?.auto !== false} disabled={prefs === undefined}
+          onChange={(auto) => { setNow(auto); set({ key: "gallery", value: { auto } }).then(() => show("Saved."), (e) => { setNow(null); show(errText(e)); }); }} />
+      </div>
+    </div>
+  );
+}
+
 export function ToolsSettings({ show }: { show: (m: string) => void }) {
   const me = useQuery(api.users.me);
   const save = useMutation(api.users.setTools);
@@ -124,6 +143,7 @@ export function ToolsSettings({ show }: { show: (m: string) => void }) {
         <p className="wp-small secondary tl-note">The Dashboard always stays on. A tool off the menu still opens from links and search. Tools stay in their group (Every day, Making the work, Running the business); the order counts inside each.</p>
       </div>
       <PhoneTabs t={t} put={put} show={show} />
+      <GallerySwitch show={show} />
       <div className="panel pay-card tl-card">
         <span className="wp-eyebrow">Dashboard widgets</span>
         <Reorder ids={t.widgets.map((w) => w.id)} label="Dashboard widgets" onMove={(a, b) => put({ ...t, widgets: moved(t.widgets, a, b) })} row={(id: WidgetKey) => {
