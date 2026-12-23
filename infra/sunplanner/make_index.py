@@ -1,9 +1,12 @@
 """Makes index.npz: where in Overture's world files each part of the map is. Run once for each Overture release.
 
 Without it a new area has to open the end of every file first, which takes about a minute; with it, only the parts that touch
-the area are read. Usage: python make_index.py RELEASE OUT.npz (for example 2026-12-16.0 index.npz)
+the area are read. Overture keeps only its last two releases online, so this has to run every month (worker.js does).
+Usage: python make_index.py OUT_DIR writes index.npz and scans.geojson, the outlines of USGS's public scans.
 """
+import os
 import sys
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -11,6 +14,7 @@ import pyarrow.fs as fs
 import pyarrow.parquet as pq
 
 KINDS = {"building": "buildings", "segment": "transportation", "land_use": "base", "water": "base"}
+SCANS = "https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson"
 EDGES = ("xmin", "xmax", "ymin", "ymax")
 
 
@@ -25,8 +29,9 @@ def look(store, path):
     return rows
 
 
-def main(release, out):
+def main(out):
     store = fs.S3FileSystem(anonymous=True, region="us-west-2", endpoint_override="s3.us-west-2.amazonaws.com")
+    release = max(i.base_name for i in store.get_file_info(fs.FileSelector("overturemaps-us-west-2/release")) if i.base_name[:2] == "20")
     keep = {"release": np.array(release)}
     for kind, theme in KINDS.items():
         folder = f"overturemaps-us-west-2/release/{release}/theme={theme}/type={kind}/"
@@ -37,8 +42,10 @@ def main(release, out):
         keep[f"{kind}_at"] = np.array([(f, r[0]) for f, rows in enumerate(found) for r in rows], "i4")
         keep[f"{kind}_box"] = np.array([r[1:] for rows in found for r in rows], "f4")
         print(kind, len(files), "files", len(keep[f"{kind}_at"]), "parts", flush=True)
-    np.savez_compressed(out, **keep)
+    np.savez_compressed(os.path.join(out, "index.npz"), **keep)
+    urllib.request.urlretrieve(SCANS, os.path.join(out, "scans.geojson"))
+    return release
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(sys.argv[1])

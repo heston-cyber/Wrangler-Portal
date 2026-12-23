@@ -1,0 +1,31 @@
+# Sun Planner's area service (C-168). NOT DEPLOYED: Containers need Cloudflare's $5 a month Workers Paid plan, which waits
+# for Heston's own yes. No workflow deploys this folder.
+#
+# To turn it on: make the R2 bucket, `npx wrangler secret put KEY` (Heston pastes it; the same value goes in Convex), then
+# `npm install && npx wrangler deploy` here.
+name = "wrangler-sunplanner"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "areas.wranglerportal.com", custom_domain = true }]
+
+[[containers]]
+class_name = "AreaBuilder"
+image = "./Dockerfile"
+instance_type = "standard-4" # 4 processors and 12 GB: an area takes about 20 seconds, then it sleeps
+max_instances = 5
+
+[[durable_objects.bindings]]
+name = "BUILDER"
+class_name = "AreaBuilder"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AreaBuilder"]
+
+[[r2_buckets]]
+binding = "STORE"
+bucket_name = "wrangler-sunplanner"
+
+[triggers]
+crons = ["17 9 * * 1"]

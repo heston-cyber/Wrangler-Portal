@@ -122,13 +122,13 @@ def roofed(job):
 _scan = None
 
 
-def make(lat, lng, half=400, say=lambda *_: None):
+def make(lat, lng, half=400, say=lambda *_: None, data=DATA):
     global _scan
     began = time.time()
     said = lambda what: say(f"{time.time() - began:5.1f}s  {what}")
     area = Area(lat, lng, half)
-    index = np.load(os.path.join(DATA, "index.npz"))
-    with open(os.path.join(DATA, "scans.geojson")) as f:
+    index = np.load(os.path.join(data, "index.npz"))
+    with open(os.path.join(data, "scans.geojson")) as f:
         scans = json.load(f)
     found = maps.read(index, area)
     outlines = [(q.simplify(0.15), h, n) for q, h, n in maps.buildings(found["building"], area)]
