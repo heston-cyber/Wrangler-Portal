@@ -6,7 +6,7 @@
 // Public sign-up stays off (D106): there is no other way to make a business.
 import { v, ConvexError } from "convex/values";
 import { internalAction, internalQuery, mutation, query } from "./lib/functions";
-import { query as rawQuery } from "./_generated/server";
+import { mutation as rawMutation, query as rawQuery } from "./_generated/server";
 import { clientLive, vendorLive } from "./lib/inviteLive";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -23,6 +23,7 @@ import { SITE } from "./lib/site";
 import { bump } from "./lib/rate";
 import { deletionAgain } from "./yourData";
 import { usedOf } from "./lib/newLimits";
+import { MAX_CENTS, MAX_DEVICES, MAX_SEATS, seatsOf, termsOf } from "./lib/wpPlans";
 import { pauseOf } from "./lib/paused";
 import { whyClosed } from "./lib/signupOpen";
 import { turnstileKeys } from "./lib/turnstile";
@@ -263,6 +264,40 @@ export const limitsUsed = rawQuery({
     const out: Record<string, Awaited<ReturnType<typeof usedOf>>> = {};
     for (const b of await ctx.db.query("businesses").collect()) if (b.newLimits) out[b._id] = await usedOf(ctx, b._id);
     return out;
+  },
+});
+
+/** MT5 step 2: each business's plan and seats: counts only, never who (D110). Plain access, as above. */
+export const plans = rawQuery({
+  args: {},
+  handler: async (ctx) => {
+    await platformAdmin(ctx);
+    const out: Record<string, { plan: ReturnType<typeof termsOf>; used: number; waiting: number }> = {};
+    for (const b of await ctx.db.query("businesses").collect()) out[b._id] = { plan: termsOf(b), ...(await seatsOf(ctx, b._id)) };
+    return out;
+  },
+});
+const whole = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+/** Put a business on a plan, change it, or (null) take it off: no limits then. Refused while it has more people than the
+ *  plan has seats; nobody is ever taken off a team here. Nobody is charged or emailed. */
+export const setPlan = rawMutation({
+  args: { businessId: v.string(), plan: v.union(v.null(), v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi")) }),
+    v.object({ kind: v.literal("agency"), seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.optional(v.number()) })) },
+  handler: async (ctx, a) => {
+    await platformAdmin(ctx);
+    const b = await theBusiness(ctx, a.businessId), p = a.plan;
+    if (!p) { await ctx.db.patch(b._id, { plan: undefined }); return null; }
+    if (p.kind === "agency") {
+      if (!whole(p.seats, 1, MAX_SEATS)) throw new ConvexError(`Seats: a whole number from 1 to ${MAX_SEATS}.`);
+      if (![p.mobile, p.desktop, p.web].every((n) => whole(n, 1, MAX_DEVICES))) throw new ConvexError(`Devices: whole numbers from 1 to ${MAX_DEVICES}.`);
+      if (p.cents !== undefined && !whole(p.cents, 0, MAX_CENTS)) throw new ConvexError("Type a price a month, or leave it empty.");
+    }
+    const plan: NonNullable<Doc<"businesses">["plan"]> = { kind: p.kind, at: Date.now(),
+      ...(p.kind === "agency" ? { agreed: { seats: p.seats, mobile: p.mobile, desktop: p.desktop, web: p.web, ...(p.cents !== undefined ? { cents: p.cents } : {}) } } : {}) };
+    const max = termsOf({ plan })!.seats, { used, waiting } = await seatsOf(ctx, b._id);
+    if (used > max) throw new ConvexError(`${b.name} has ${used} people${waiting ? ` (${waiting} still invited)` : ""} and this plan has ${max} ${max === 1 ? "seat" : "seats"}. It has to make room first.`);
+    await ctx.db.patch(b._id, { plan });
+    return null;
   },
 });
 

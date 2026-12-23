@@ -972,6 +972,10 @@ export default defineSchema({
     terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms its owner agreed to when they made it
     sentSeconds: v.optional(v.number()), // MT4: how much a business on the starting limits has had transcribed, all told
     newLimits: v.optional(v.boolean()), // MT4-D5: on a new business's starting limits (lib/newLimits.ts) until the platform admin lifts them
+    // MT5 step 2 (Heston, Dec 23): WP's own plan it's on (lib/wpPlans.ts); none: no limits. Only the platform admin sets it.
+    // agreed: an Agency's own numbers (seats, and devices for each person) and its price a month, if there is one yet.
+    plan: v.optional(v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi"), v.literal("agency")), at: v.number(),
+      agreed: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.optional(v.number()) })) })),
     setupDoneAt: v.optional(v.number()),               // Phase 7 step 2: when its setup was finished (or skipped through)
     // Phase 7 step 2 (D109): where its owner is in setup, and when each part was done. Wrangler never has it (D114).
     setup: v.optional(v.object({ step: v.number(), business: v.optional(v.number()), email: v.optional(v.number()), pricing: v.optional(v.number()),
