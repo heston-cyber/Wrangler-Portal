@@ -399,9 +399,9 @@ describe("what the review found (Dec 22)", { timeout: 60_000 }, () => {
     await t.run(async (ctx) => { for (const x of await ctx.db.query("versions").collect()) await ctx.db.patch(x._id, { status: "ready" }); });
     await expect(make(VIDEO_BYTES)).rejects.toThrow(/20 GB/);
     const v = await t.run(async (ctx) => { const x = (await ctx.db.query("versions").first())!; await ctx.db.patch(x._id, { storageBytes: VIDEO_BYTES + 1 }); return x._id; });
-    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(true);
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toMatch(/20 GB/);
     await t.run((ctx) => ctx.db.patch(b.biz, { newLimits: undefined }));
-    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBe(false);
+    expect(await t.query(internal.limits.tooMuch, { versionId: v })).toBeNull();
   });
 
   test("the 20 GB can't be talked down: what a browser says about an upload never takes a finished video out of the count", async () => {
