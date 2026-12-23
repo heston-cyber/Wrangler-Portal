@@ -151,6 +151,7 @@ const SharedCanvas = lazy(() => import("./modules/creative/Canvas").then((m) => 
 const Pictures = lazy(() => import("./modules/pictures/Pictures")); // C-153
 const Looks = lazy(() => import("./modules/looks/Looks")); // C-166
 const RecipeEditor = lazy(() => import("./modules/looks/RecipeEditor"));
+const SunPage = lazy(() => import("./modules/sunplanner/SunPage")); // C-168
 const PlacePage = lazy(() => import("./modules/production/Places").then((m) => ({ default: m.PlacePage })));
 const NotAttached = lazy(() => import("./modules/projects/Homes").then((m) => ({ default: m.NotAttached })));
 const GearPage = lazy(() => import("./modules/production/Gear")); // Phase 5d step 3
@@ -223,7 +224,7 @@ export const Loading = () => <div className="signin"><span className="label">Loa
 export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit|cv|pk)\/[A-Za-z0-9_-]{16,64})\/?$/;
 
 export default function App() {
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth(), setting = useSettingUp();
   useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); clearFinished(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
@@ -244,6 +245,7 @@ export default function App() {
     if (d) return <DemoWelcome token={d[1]} />;
     if (isLoading) return <Loading />;
     if (!isAuthenticated) return <DemoSignedOut />;
+    if (setting) return <><DemoBar /><SettingUp /></>; // as in Links. The demo itself never asks for a second step; the iPhone app's practice copy runs as one and does
     // Dec 16: a link inside the demo (a cut's Review, an invoice's View and pay, a quote or proposal, a briefing, a Delivery
     // link) opens its own page, as it does on the live site, with the demo bar over it. Before this, every address went
     // straight to the signed-in pages, so those buttons landed on Home. Signing links (/x/) were already handled by SignedIn.
@@ -488,6 +490,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   else if (/^\/production\/(pre-pro|prin-pro|post-pro)\/?$/.test(path)) { const k = path.split("/")[2] as "pre-pro" | "prin-pro" | "post-pro"; page = <Suspense fallback={<Loading />}><ProductionStage key={k} stage={k} /></Suspense>; }
   else if (/^\/production\/delivery\/?$/.test(path)) page = <Moved to="/delivery" />; // the old "Coming soon" page (D150): old links and bookmarks open Delivery (5n)
   else if (/^\/production\/tools\/?$/.test(path)) page = <Suspense fallback={<Loading />}><ProductionTools /></Suspense>;
+  else if (/^\/production\/sun\/?$/.test(path)) page = <Suspense fallback={<Loading />}><SunPage /></Suspense>;
   else if (/^\/production\/looks(\/[^/]+)?\/?$/.test(path)) { const id = path.split("/")[3]; page = <Suspense fallback={<Loading />}>{id ? <RecipeEditor key={id} id={id} lut={params.get("lut")} /> : <Looks />}</Suspense>; }
   else if (/^\/production\/pictures(\/[^/]+)?\/?$/.test(path)) { const id = path.split("/")[3] || undefined; page = <Suspense fallback={<Loading />}><Pictures key={id ?? ""} folderId={id} /></Suspense>; }
   else if (/^\/production\/shoots\/[^/]+\/?$/.test(path)) { const id = path.split("/")[3]; const t = params.get("tab"); page = <Suspense fallback={<Loading />}><ShootPage key={id} shootId={id} tab={(["callsheet", "shotlist", "gear", "releases", "locations", "pictures"].includes(t ?? "") ? t : "overview") as ShootTab} /></Suspense>; } // 5i (D203)

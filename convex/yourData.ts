@@ -632,15 +632,15 @@ export const deleteStep = internalMutation({
 
     if (step === "finish") { // the logins that belonged only to this business (never an admin's), then the business itself
       const list = d.users ?? [], from = d.tableIndex ?? 0;
-      for (const u of list.slice(from, from + 50)) {
+      for (const u of list.slice(from, from + 15)) { // 15 a go: each has 90 days of sign-ins (MT5)
         if (await stillBelongs(ctx as unknown as MutationCtx, u)) continue;
         await endSessions(ctx as unknown as MutationCtx, u);
         for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(a._id);
-        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "appHandoffs", "appDevices", "myApps"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
+        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "signInLog", "appHandoffs", "appDevices", "myApps"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         await ctx.db.delete(u);
       }
-      if (from + 50 < list.length) return next({ tableIndex: from + 50 });
+      if (from + 15 < list.length) return next({ tableIndex: from + 15 });
       // 5e review (Nov 6): every other file the business owns (an upload no record points at any more) goes the same way.
       const owned = await ctx.db.query("fileOwners").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).take(BATCH);
       if (owned.length) {

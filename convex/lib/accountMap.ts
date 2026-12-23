@@ -19,6 +19,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   calendarAccounts: { action: "delete", why: "calendar accounts they added (their Google or Apple sign-in) and the copies of those events (C-058)" },
   sessionDevices: { action: "delete", why: "the signed-in devices list" },
   silentSignins: { action: "delete", why: "when each recent sign-in happened, until its two-minute check (kept minutes)" },
+  signInLog: { action: "delete", why: "their history of sign-ins, wrong passwords and sign-outs (kept 90 days)" },
   emailChanges: { action: "delete", why: "an email change waiting for its code" },
   twoStep: { action: "delete", why: "two-step sign-in: their authenticator's locked key and what's left of their recovery codes" },
   stepDoors: { action: "delete", why: "which of their devices passed two-step sign-in" },
@@ -174,6 +175,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   pictureFolders: { action: "unlink", why: "a picture folder they made stays; their login id goes" },
   recipes: { action: "rename", why: "a look recipe they saved is the business's and stays; their name, login id and star go" },
   luts: { action: "rename", why: "a LUT they added is the business's and stays; their name and login id go" },
+  sunViews: { action: "rename", why: "a Sun Planner view they saved is the business's and stays; their name and login id go" },
   // ---- an email field that isn't a person's login ----
   dropbox: { action: "keep", why: "the business's Dropbox account" },
   wsDropbox: { action: "keep", why: "the business's Dropbox account" },
@@ -187,4 +189,4 @@ export const FORMER = { client: "Former client", vendor: "Former vendor", team: 
 export type FormerKind = keyof typeof FORMER;
 
 /** Tables the run walks a page at a time (no index on the person), in order. */
-export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings", "channelMembers", "channelReads", "channelMessages", "pictures", "pictureFolders", "recipes", "luts"] as const;
+export const SCAN_TABLES = ["notes", "replies", "messages", "taskComments", "boardEvents", "tasks", "msgReads", "opens", "auditLog", "fileOwners", "shots", "downloads", "shareActivity", "views", "emailLog", "briefs", "deliveryLinks", "fileRequests", "workNotes", "meetings", "channelMembers", "channelReads", "channelMessages", "pictures", "pictureFolders", "recipes", "luts", "sunViews"] as const;

@@ -13,7 +13,7 @@ export const SECTION_PATHS: Record<SectionKey, { root: string; under: string[] }
   creative: { root: "/creative", under: ["/creative"] },
   prepro: { root: "/pre-pro", under: ["/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors", "/production/pre-pro"] },
   shoots: { root: "/production/shoots", under: ["/production/shoots", "/production/calendar", "/production"] },
-  prodtools: { root: "/production/tools", under: ["/production/tools", "/production/pictures", "/production/looks"] },
+  prodtools: { root: "/production/tools", under: ["/production/tools", "/production/pictures", "/production/looks", "/production/sun"] },
   review: { root: "/review", under: ["/review", "/register", "/activity", "/v", "/cut"] },
   delivery: { root: "/delivery", under: ["/delivery", "/production/delivery"] },
   clients: { root: "/clients/overview", under: ["/clients"] },

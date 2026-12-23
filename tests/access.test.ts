@@ -159,7 +159,7 @@ const SIGNED_IN = new Set(["help.list", "help.guide", "messages.mine", "messages
   // Step 9 (Dec 14): the page saying Download was pressed on a file they can already reach (the same check as its link; downloadTracking.test.ts)
   "delivery.downloaded",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
-  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice",
+  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice", "signInLog.mine", "signInLog.signOutOthers", // MT5: and their own sign-in history (signInLog.test.ts)
   // Dec 22: a second step on their own sign-in (secondStep.test.ts)
   "secondStep.state", "secondStep.sendCode", "secondStep.checkCode", "passkeys.stepOptions", "passkeys.step",
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
@@ -183,6 +183,8 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   "vendorPortal.tickShot",
   // C-153 (Dec 23): their own pictures, on a shoot they're booked on (pictures.test.ts)
   "vendorPictures.shoots", "vendorPictures.list", "vendorPictures.uploadUrl", "vendorPictures.save", "vendorPictures.rename", "vendorPictures.remove",
+  // C-168 (Dec 23): the Sun Planner views saved to a shoot they're booked on, and those views' maps (sunPlanner.test.ts)
+  "vendorSun.views", "vendorSun.area",
   // 5m (D199): tasks given to them on purpose (For a vendor), with Done (work.test.ts)
   "work.forVendor", "work.vendorDone",
   // Phase 7 step 4: their own onboarding for a business they work for (vendorOnboard.test.ts)
@@ -192,7 +194,7 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   // Dec 22: two-step sign-in on their own login (twoStep.test.ts)
   "twoStep.mine", "twoStep.startApp", "twoStep.confirmApp", "twoStep.stopMine", "twoStep.newCodes","twoStep.keptCodes","twoStep.enter", "twoStep.removeApp", "twoStep.removeKey", "twoStep.turnOff",
   // Phase 5e step 2: their own password, email and devices (security.test.ts)
-  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice"]);
+  "security.state", "security.changePassword", "security.startEmailChange", "security.confirmEmailChange", "security.cancelEmailChange", "security.seenDevice", "security.signOutDevice", "signInLog.mine", "signInLog.signOutOthers"]);
 
 // Phase 5e step 1: what each team role may call with its suggested switches (lib/perms.ts SUGGESTED). A function names
 // the switch that opens it (requireMe(ctx, "review"), requireAll for the whole business, requireFor for particular
@@ -518,7 +520,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "signInLog.mine": ACCOUNT, "signInLog.signOutOthers": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "shares.create": SHARES,
     "shares.update": SHARES,
     "shares.setOff": SHARES,
@@ -590,7 +592,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "signInLog.mine": ACCOUNT, "signInLog.signOutOthers": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "users.setName": ACCOUNT,
   },
   bookkeeper: {
@@ -646,7 +648,7 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "security.confirmEmailChange": ACCOUNT,
     "security.cancelEmailChange": ACCOUNT,
     "security.seenDevice": ACCOUNT,
-    "security.signOutDevice": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
+    "security.signOutDevice": ACCOUNT, "signInLog.mine": ACCOUNT, "signInLog.signOutOthers": ACCOUNT, "secondStep.state": ACCOUNT, "secondStep.sendCode": ACCOUNT, "secondStep.checkCode": ACCOUNT, "passkeys.stepOptions": ACCOUNT, "passkeys.step": ACCOUNT, "twoStep.mine": ACCOUNT, "twoStep.startApp": ACCOUNT, "twoStep.confirmApp": ACCOUNT, "twoStep.stopMine": ACCOUNT, "twoStep.newCodes": ACCOUNT,"twoStep.keptCodes": ACCOUNT,"twoStep.enter": ACCOUNT, "twoStep.removeApp": ACCOUNT, "twoStep.removeKey": ACCOUNT, "twoStep.turnOff": ACCOUNT,
     "subscriptions.start": PAYMENTS,
     "subscriptions.list": PAYMENTS,
     "subscriptions.get": PAYMENTS,
@@ -744,10 +746,15 @@ for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["myApps.o
 // C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.
 for (const f of ["list", "saveRecipe", "starRecipe", "removeRecipe", "uploadUrl", "saveLut", "changeLut", "removeLut"]) TEAM.producer[`looks.${f}`] = "Shoots: the team's look recipes and LUTs; deleting only their own (lookLibrary.test.ts L5)";
 
+// C-168 (Dec 23): Sun Planner is the owner's and the Producer's (the Shoots switch); booked crew open a shoot's views (vendorSun).
+for (const f of ["area", "find", "shoot", "shoots", "views", "saveView", "renameView", "deleteView"]) TEAM.producer[`sunPlanner.${f}`] = "Shoots: the sun on a place, and its saved views; deleting only their own (sunPlanner.test.ts)";
+
 // MT4 (Dec 22): signup.startMine (another business of their own) is refused here: the matrix's logins never confirmed their
 // email, and sign-up is closed. Someone who did, while it's open, is tested in signup.test.ts.
 
-import { argsFor, call, publicFunctions, setup } from "./matrix";
+import { argsFor as matrixArgs, call, publicFunctions, setup } from "./matrix";
+/** MT5 (Dec 23): these take nothing but the caller. They're called with no arguments wherever the matrix is. */
+const argsFor = (ids: Parameters<typeof matrixArgs>[0]): ReturnType<typeof matrixArgs> => ({ ...matrixArgs(ids), "signInLog.mine": {}, "signInLog.team": {}, "signInLog.signOutOthers": {} });
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));
 
 describe("access matrix", () => {

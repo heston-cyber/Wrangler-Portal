@@ -178,6 +178,8 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   // Phase 5e step 2: Settings › Security, and a client's and vendor's account page (their own account)
   "security.state": { pages: ["owner", "clientHome"], args: () => ({}) },
   "accountDeletion.preview": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 16: Account › Delete my account
+  "signInLog.mine": { pages: ["owner", "clientHome"], args: () => ({}) }, // MT5 step 1: Settings › Security, and a client's account
+  "signInLog.team": { pages: ["owner"], args: () => ({}) },
   "auditLog.list": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 3: Settings › Activity
   "yourData.state": { pages: ["owner"], args: () => ({}) }, // Phase 5e step 6: Settings › Your data
   "platform.limitsUsed": { pages: [], args: () => ({}) }, "platform.requests": { pages: [], args: () => ({}) }, "platform.signupState": { pages: [], args: () => ({}) }, // MT4: the platform admin only (signup.test.ts)
@@ -284,6 +286,10 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "pictureLinks.of": { pages: ["owner"], args: () => "skip" },
   "pictureLinks.on": { pages: ["owner"], args: () => "skip" },
   "looks.list": { pages: ["owner"], args: () => ({}) }, // C-166: LUTs and recipes
+  "sunPlanner.shoot": { pages: ["owner"], args: () => "skip" }, // C-168: Sun Planner, opened from a shoot (tests/sunPlanner.test.ts fires it)
+  "sunPlanner.views": { pages: ["owner"], args: () => ({}) },
+  "sunPlanner.shoots": { pages: ["owner"], args: () => ({}) }, // the shoots a view can be saved to
+  "vendorSun.views": { pages: ["vendor"], args: () => "skip" }, // the crew's views, for one business
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
   "mktFiles.homes": { pages: ["owner"], args: () => "skip" },

@@ -15,7 +15,7 @@ const TOOL_ICON: Record<ToolKey, IconName> = { dashboard: "home", messages: "mai
 const TOOL_SUB: Record<ToolKey, string> = {
   dashboard: "Today, clients and activity", messages: "Conversations, Inbox notes and what you sent", work: "To-do lists, tasks and projects", calendar: "Shoots, edits and calls",
   creative: "Canvas, docs, brand kits and locations", prepro: "Docs, shot lists, call sheets, crew, bookings, briefings and gear",
-  shoots: "Every shoot", prodtools: "Pictures, LUTs and recipes", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
+  shoots: "Every shoot", prodtools: "Pictures, LUTs, recipes and Sun Planner", review: "Cuts, the register and activity", delivery: "What you hand over to clients",
   clients: "Companies and testimonials", sales: "Pipeline, follow-ups, proposals, quotes and contracts", finances: "Payments, vendor payments, reports and budget",
   marketing: "Planner, calendar, flow and more (coming soon)",
 };

@@ -11,6 +11,7 @@ import { Tile } from "../overviews/Tile";
 import { usePerms } from "../../lib/teamAccess";
 import { errText } from "../docs/pages/common";
 import { DeleteAccountRow } from "../account/DeleteAccount";
+import { ActivityCard } from "../security/Activity";
 import { DevicesCard, SignInRows } from "../security/Security";
 import { TwoStepCard } from "../security/TwoStep";
 import { AppRows } from "../settings/Downloads";
@@ -105,6 +106,7 @@ export function TeamAccount({ me }: { me: { name: string | null; email: string }
         <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={(m) => setMsg(m)} /><AppRows show={(m) => setMsg(m)} /></Card>
         <TwoStepCard show={(m) => setMsg(m)} />
         <DevicesCard show={(m) => setMsg(m)} />
+        <ActivityCard show={(m) => setMsg(m)} />
         <div className="team-acts"><Button variant="secondary" onClick={signOut}>Sign out</Button></div>
         {signOutDialog}
         <DeleteAccountRow />

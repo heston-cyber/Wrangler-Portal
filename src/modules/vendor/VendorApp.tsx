@@ -28,6 +28,7 @@ import { VendorCallSheetPage } from "../production/CallSheetRead";
 import { ChannelsPage } from "../messages/Channels";
 import { ResetNotice } from "../security/TwoStep";
 import { VendorTasksCard } from "../work/portalTasks";
+import CrewSun, { CrewSunCard } from "../sunplanner/CrewSun";
 import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
 import VendorOnboard, { VendorTour } from "../onboard/VendorOnboard";
@@ -96,6 +97,8 @@ function Routes({ path, me }: { path: string; me: { name: string | null; email: 
   const brief = /^\/vendor\/briefings\/([^/]+)\/?$/.exec(path);
   const sheet = /^\/vendor\/call-sheets\/([^/]+)\/?$/.exec(path); // Phase 5b step 3: a call sheet sent to them
   if (sheet) return <VendorCallSheetPage key={sheet[1]} callSheetId={sheet[1]} />;
+  const sun = /^\/vendor\/sun\/([^/]+)\/?$/.exec(path); // C-168: a Sun Planner view saved to a shoot they're booked on
+  if (sun) return <CrewSun key={sun[1]} viewId={sun[1]} />;
   if (booking) return <VendorBooking key={booking[1]} bookingId={booking[1]} />;
   if (/^\/vendor\/bookings\/?$/.test(path)) return <VendorBookings />;
   if (brief) return <VendorBriefing key={brief[1]} briefingId={brief[1]} />;
@@ -169,6 +172,7 @@ function VendorHome() {
               {sheets.map((c, i) => <div key={c._id} className="wp-rowwrap">{i > 0 && <Divider />}
                 <ListRow className="ilead" lead={{ icon: "document" }} to={`/vendor/call-sheets/${c._id}`} title={c.project} meta={`${new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })} · sent ${when(c.sentAt)}`} chip={c.opened ? undefined : <StatusChip tone="danger">New</StatusChip>} chevron /></div>)}
             </Card>}
+            <CrewSunCard />
             <Card label="Upcoming" head={<SectionHead label="Upcoming" count={h.upcoming.length} />}>
               {h.upcoming.length === 0 ? <ListRow className="ilead quiet" lead={{ icon: "calendar" }} title="Nothing booked yet." />
                 : h.upcoming.map((x, i) => <div key={x._id} className="wp-rowwrap">{i > 0 && <Divider />}

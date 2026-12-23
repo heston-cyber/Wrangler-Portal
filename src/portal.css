@@ -3089,6 +3089,8 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .team-form { display: grid; gap: 14px; padding: 4px 20px 20px; }
 .team-acts { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .team-pad { padding: 4px 20px 16px; margin: 0; }
+/* MT5: Sign-in activity. When, on what and how are all worth reading, so its lines wrap on a phone. */
+.sia-row .ttl > span, .sia-row .meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .team-row { padding: 12px 20px; border-top: 1px solid var(--border-faint); }
 .team-row:first-of-type { border-top: 0; }
 .team-roles { gap: 8px; }
