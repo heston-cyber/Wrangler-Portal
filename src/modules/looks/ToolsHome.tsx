@@ -52,8 +52,9 @@ export default function ToolsHome() {
           </section>
         </div>
         <div className="nl-stackcol">
-          <SideList label="Folders" to="/production/pictures" action="See all" rows={(folders ?? []).slice(0, FEW).map((f) => [f.name, <a key={f._id} {...linkProps(`/production/pictures/${f._id}`)}>{f.count}</a>])} />
-          <SideList label="LUTs" to="/production/looks" action="See all" rows={(looks?.luts ?? []).slice(0, FEW).map((l) => [l.name, `${l.points} points`])} />
+          {/* with none yet, the page's own words already say how to start */}
+          {!!folders?.length && <SideList label="Folders" to="/production/pictures" action="See all" rows={folders.slice(0, FEW).map((f) => [f.name, <a key={f._id} {...linkProps(`/production/pictures/${f._id}`)}>{f.count}</a>])} />}
+          {!!looks?.luts.length && <SideList label="LUTs" to="/production/looks" action="See all" rows={looks.luts.slice(0, FEW).map((l) => [l.name, `${l.points} points`])} />}
           <div className="nl-side"><Head label="On the phone" /><p className="secondary tools-phone">The Viewfinder, Light Meter and Sun Tracker use the camera, so they&apos;re in WP on the iPhone. What they save shows up here.</p></div>
         </div>
       </div>

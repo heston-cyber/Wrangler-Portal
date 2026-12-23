@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // C-166: the parts of the LUTs and recipes page that aren't the server's: the menu item, who may open it, a picked file's
 // checks, what a save keeps, a LUT that's gone, and the curve.
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => async () => undefined, useAction: () => async () => undefined }));
 import { PERMS, type Perms } from "../convex/lib/perms";
 import { MAX_LUT_BYTES, goodLookKey } from "../convex/lib/looks";
-import { MAX_FILE, cubesFrom, madeFor, newId, readCube, readRecipe, writeRecipe, type LutRow } from "../src/lib/look/library";
+import { MAX_FILE, PORTRAIT, cubesFrom, madeFor, newId, readCube, readRecipe, writeRecipe, type LutRow } from "../src/lib/look/library";
 import { PLAIN, missing, sameRecipe } from "../src/lib/look/recipe";
 import { canOpen, pathNeeds } from "../src/lib/teamAccess";
 import { Curve } from "../src/modules/looks/RecipeEditor";
@@ -36,6 +37,16 @@ describe("LUTs and recipes page", () => {
     await expect(readCube(file("cut.cube", CUBE.slice(0, 40)))).rejects.toThrow(/^cut\.cube: .+/);
     await expect(readCube(file("empty.cube", ""))).rejects.toThrow(/^empty\.cube: .+/);
     expect(MAX_FILE).toBe(MAX_LUT_BYTES);
+  });
+  it("ships the test portrait in full 4K, with a small one for the start", () => {
+    const size = (url: string) => { // width and height from the JPEG's frame header
+      const b = readFileSync(`public${url}`);
+      for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i] === 0xff && (b[i + 1] === 0xc0 || b[i + 1] === 0xc2)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+      return null;
+    };
+    expect(size(PORTRAIT.url)).toEqual([3840, 2560]);
+    expect(size(PORTRAIT.small)).toEqual([480, 320]);
+    expect(readFileSync(`public${PORTRAIT.url}`).includes("Exif")).toBe(false); // no camera or place data goes out with it
   });
   it("makes ids the server takes", () => { for (const k of ["rx-", "lut-"] as const) expect(goodLookKey(newId(k))).toBe(true); });
   it("keeps what a newer phone wrote, and the name of a LUT that's gone", () => {

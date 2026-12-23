@@ -79,6 +79,9 @@ export function useMade(r: Recipe, off: Off, luts: readonly LutRow[] | undefined
 // ---- the picture they're shown on
 
 export type Still = { id: string; name: string; url: string; small: string };
+/** The built-in test portrait (Heston, Dec 23): a face in even, neutral light, standard color bars at 75% on the left and
+ *  eleven even gray steps on the right. The bars go through the recipe with the rest of the picture. */
+export const PORTRAIT: Still = { id: "wp-portrait", name: "Test portrait", url: "/looks/portrait.jpg", small: "/looks/portrait-small.jpg" };
 const images = new Map<string, Promise<ImageBitmap>>();
 /** A picture ready for the graphics chip, no longer than `long`. */
 export function imageFor(url: string, long: number): Promise<ImageBitmap> {
