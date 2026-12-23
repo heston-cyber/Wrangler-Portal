@@ -209,7 +209,15 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "channels:read": { kind: "mutation", args: { channelId: { type: "id:channels" }, seq: { type: "number", optional: true } } },
   "channels:setAlerts": { kind: "mutation", args: { channelId: { type: "id:channels" }, alerts: { type: "oneOf:all,mentions,none,usual" } } },
   "channels:uploadUrl": { kind: "mutation", args: { channelId: { type: "id:channels" } } },
-  "channels:post": { kind: "mutation", args: { channelId: { type: "id:channels" }, text: { type: "string" }, files: { type: "objects", optional: true }, link: { type: "object", optional: true }, mentions: { type: "ids:memberships", optional: true } } },
+  "channels:post": { kind: "mutation", args: { channelId: { type: "id:channels" }, text: { type: "string" }, files: { type: "objects", optional: true }, link: { type: "object", optional: true }, mentions: { type: "ids:memberships", optional: true } } }, // its files and link: POSTED below
+  // C-179 to C-183, C-192 (Dec 23, Messages thread): Messages after Slack, from iPhone build 26: a channel's top, pins, reactions, search, Activity.
+  "channelTools:top": { kind: "query", args: { channelId: { type: "string" }, fresh: { type: "number", optional: true } } },
+  "channelTools:describe": { kind: "mutation", args: { channelId: { type: "id:channels" }, about: { type: "string" } } },
+  "channelTools:pin": { kind: "mutation", args: { channelId: { type: "id:channels" }, seq: { type: "number", optional: true }, file: { type: "number", optional: true }, link: { type: "object", optional: true } } },
+  "channelTools:unpin": { kind: "mutation", args: { channelId: { type: "id:channels" }, pinId: { type: "id:channelPins" } } },
+  "channelTools:react": { kind: "mutation", args: { channelId: { type: "id:channels" }, seq: { type: "number" }, emoji: { type: "string" }, on: { type: "boolean" } } },
+  "channelTools:search": { kind: "query", args: { text: { type: "string" }, channelId: { type: "string", optional: true } } },
+  "channelTools:activity": { kind: "query", args: {} },
   // MT3 (Dec 22, iPhone thread a0098fa): the app's own switcher, behind a flag until MT3 is live.
   "switcher:mine": { kind: "query", args: {} },
   "switcher:go": { kind: "mutation", args: { to: { type: "string" } } },
@@ -300,6 +308,13 @@ const VOICE: Record<string, [string, boolean]> = {
   words: ["array", true], pointers: ["array", true],
 };
 
+/** Dec 23 (Messages thread): what goes in a channel message's files and link, and in a pinned link: field, type, always sent. */
+const POSTED: Array<[string, string, Record<string, [string, boolean]>]> = [
+  ["channels:post", "files", { storageId: ["id", true], name: ["string", true], thumb: ["id", false], w: ["number", false], h: ["number", false], secs: ["number", false] }],
+  ["channels:post", "link", { label: ["string", true], path: ["string", true] }],
+  ["channelTools:pin", "link", { url: ["string", true], label: ["string", false] }],
+];
+
 /** C-061: what the app's Share sheet reads from each shares.forTarget row (publicShare). */
 export const SHARE_ROW_FIELDS = ["_id", "url", "who", "access", "allVersions", "downloads", "expiresAt", "hasPasscode", "createdAt", "state", "lastOpenedAt", "openCount", "people"];
 
@@ -322,6 +337,18 @@ describe("app contract", () => {
     }
   });
 
+
+  test("a channel's messages and pins still take what the app puts in them", async () => {
+    for (const [name, arg, sent] of POSTED) {
+      const spec = JSON.parse((await load(name))!.exportArgs()) as { value: Record<string, Field> };
+      const t = spec.value[arg].fieldType, fields = (t.type === "array" ? (t.value as FieldType) : t).value as Record<string, Field>;
+      for (const [k, [type, always]] of Object.entries(sent)) {
+        expect(fields[k]?.fieldType.type, `${name} ${arg}.${k}`).toBe(type);
+        if (!always) expect(fields[k].optional, `${name} ${arg}.${k} became required`).toBe(true);
+      }
+      for (const [k, x] of Object.entries(fields)) if (!x.optional) expect(sent[k]?.[1], `${name} ${arg} now requires "${k}"`).toBe(true);
+    }
+  });
 
   for (const [name, want] of Object.entries(APP_CONTRACT)) {
     test(`${name} is there for the apps, as they call it`, async () => {
