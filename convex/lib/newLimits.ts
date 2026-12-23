@@ -22,6 +22,8 @@ export const OVER_ALL = "New businesses have sent all the email they can today, 
 export const OVER_ALWAYS = "This business has sent all the email a new business can in one day, so this one wasn't sent. Try again tomorrow.";
 export const OVER_VIDEO = "Your videos have reached 20 GB, the limit for a new business. Delete some, or ask WranglerPortal support to lift the limit.";
 export const OVER_PLAN_VIDEO = (p: PlanTerms) => `Your videos have reached ${p.bytes! >= 1e12 ? `${p.bytes! / 1e12} TB` : `${p.bytes! / 1e9} GB`}, the most your ${p.name} plan holds. Delete some, or move to a bigger plan.`;
+/** Said for no room left: the starting limit or a plan's own. */
+export const isNoRoom = (x: unknown) => x === OVER_VIDEO || (typeof x === "string" && x.startsWith("Your videos have reached "));
 export const UPLOADS_GOING = "Let the uploads that are going finish first.";
 export const OVER_TRANSCRIPTS = "This business has used its 3 hours of transcripts, the limit for a new business. Ask WranglerPortal support to lift it.";
 export const OVER_PLAN_TRANSCRIPTS = "Your plan's transcripts for this month are used up. More come on the 1st, or move to a bigger plan.";

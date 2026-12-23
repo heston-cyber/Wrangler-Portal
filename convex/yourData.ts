@@ -16,7 +16,7 @@
 //   5. A reminder a week before, in email 49's layout.
 //   6. The download is the portal's own link, given only to the signed-in owner; its file is removed after 7 days.
 import { strToU8, zipSync } from "fflate";
-import { pauseOf } from "./lib/paused";
+import { BY_BILLING, pauseOf } from "./lib/paused";
 import { internalAction, internalMutation, internalQuery, query, mutation } from "./lib/functions";
 import { ownsFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
@@ -479,13 +479,16 @@ export const exportFailed = internalMutation({
 
 // ---------- deleting the business ----------
 
+/** MT4: paused by the platform admin, its owner can't get in to cancel, so a deletion waits. MT5: not when it's only that
+ *  their plan isn't paid: they asked for it, and choosing a plan (or asking us) lets them back in to change their mind. */
+const shutOut = async (ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">) => { const p = await pauseOf(ctx, businessId); return !!p && p.by !== BY_BILLING; };
 export const deletionFacts = internalQuery({
   args: { deletionId: v.id("businessDeletions") },
   handler: async (ctx, { deletionId }) => {
     const d = await ctx.db.get(deletionId);
     if (!d) return null;
     const owner = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", d.ownerEmail)).first();
-    return { d, ownerName: owner?.name ?? null, brand: await mailBrandOf(ctx, d.businessId), paused: !!(await pauseOf(ctx, d.businessId)) };
+    return { d, ownerName: owner?.name ?? null, brand: await mailBrandOf(ctx, d.businessId), paused: await shutOut(ctx, d.businessId) };
   },
 });
 
@@ -529,7 +532,7 @@ export const startDeletion = internalMutation({
       if (now < d.deleteAt) return null;
       // MT4: a paused business's owner can't get in to cancel, so it waits; turning the business back on sets a new day
       // (deletionAgain below). The platform admin sees it's waiting.
-      if (await pauseOf(ctx, d.businessId)) return null;
+      if (await shutOut(ctx, d.businessId)) return null;
       await ctx.db.patch(deletionId, { status: "running", startedAt: now, step: "export", heartbeat: now, attempts: 1 });
     } else if (resume && (d.status === "running" || d.status === "failed")) {
       // MT2: from the table's start again. What was deleted is gone, and a cursor kept from before an index change is refused.
@@ -649,7 +652,10 @@ export const deleteStep = internalMutation({
       }
       // MT5: its plan ends at Stripe, so nobody pays for a business that's gone.
       for (const w of await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).collect()) {
-        if (w.customerId) await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { customerId: w.customerId, live: !!w.live });
+        if (w.customerId) {
+          await ctx.db.patch(deletionId, { stripe: { customerId: w.customerId, live: !!w.live } });
+          await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { customerId: w.customerId, live: !!w.live, deletionId });
+        }
         await ctx.db.delete(w._id);
       }
       for (const x of await ctx.db.query("agencyAsks").withIndex("by_business", (q) => q.eq("businessId", d.businessId)).collect()) await ctx.db.delete(x._id);
@@ -725,6 +731,9 @@ export const purge = internalMutation({
       await ctx.db.patch(d._id, { finalExportId: undefined, purgeAt: undefined });
       n++;
     }
+    // MT5: a plan of theirs that Stripe hasn't said is over is asked about again each day, for as long as the row is dated.
+    for (const d of await ctx.db.query("businessDeletions").withIndex("by_purge", (q) => q.gt("purgeAt", now)).take(200))
+      if (d.stripe && d.status === "done" && (d.doneAt ?? now) < now - DAY) await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { ...d.stripe, deletionId: d._id, tries: 6 });
     for (const status of ["running", "failed"] as const) {
       for (const d of await ctx.db.query("businessDeletions").withIndex("by_status", (q) => q.eq("status", status)).take(20)) {
         if (now - (d.heartbeat ?? 0) < STALE) continue;

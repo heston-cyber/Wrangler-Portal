@@ -8,6 +8,7 @@ import { requireAll } from "./lib/access";
 //     fails and isn't followed by a payment within 15 minutes (so someone who retries on the page and pays isn't told).
 import { emailsLeft, refuseOverEmails } from "./lib/newLimits";
 import { internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
+import { isReadOnly } from "./lib/readOnly";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { eachBusiness } from "./lib/eachBusiness";
@@ -130,6 +131,7 @@ export const runOne = internalMutation({
     const live = keyMode(platformKey()) === "live";
     const b = ctx.asBusiness ? await ctx.db.get(ctx.asBusiness) : null;
     if (!b?.reminders?.on || b.stripe?.status !== "connected") return sent; // they couldn't pay otherwise
+    if (await isReadOnly(ctx, b._id)) return sent; // MT5-D9: it sends nothing now, so they stay due
     const open = (await ctx.db.query("invoices").collect()).filter((i) => i.status === "open" && i.payToken && !i.quiet && i.kind !== "subscription"); // 2b: Stripe charges those itself
     const left = await emailsLeft(ctx, b._id); // MT4: over a new business's daily limit, the rest stay due and go once there's room
     for (const i of open) {

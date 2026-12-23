@@ -2,6 +2,7 @@
 // someone outside see it. Owner functions make and manage shares; `open` and `touch` are what a share link
 // calls (anyone, gated by lib/shareAccess). Share links look like review.wranglerportal.com/s/<token>.
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { refuseReadOnly } from "./lib/readOnly";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -162,6 +163,7 @@ export const setOff = mutation({ whenReadOnly: true,
     await requireAll(ctx, "review");
     const s = await ctx.db.get(shareId);
     if (!s) throw new ConvexError("That share is gone.");
+    if (!off) await refuseReadOnly(ctx, s.businessId); // MT5: that gives access back
     await ctx.db.patch(shareId, { offAt: off ? Date.now() : undefined });
     if (!!s.offAt !== off) await audit(ctx, { kind: "settings", text: `turned the review link for ${(await labelOf(ctx, s)).label} ${off ? "off" : "back on"}`, where: "Review › Shares" });
   },

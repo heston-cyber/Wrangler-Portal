@@ -56,6 +56,9 @@ export const NO_SEAT = (p: PlanTerms) => p.kind === "freelancer"
 
 /** Is there a seat for one more? Asked in the same step that makes the invite, so two at once can't both take the last one. */
 export async function refuseNoSeat(ctx: MutationCtx, businessId: Id<"businesses">) {
-  const p = termsOf(await ctx.db.get(businessId));
-  if (p && (await seatsOf(ctx, businessId)).used >= p.seats) throw new ConvexError(NO_SEAT(p));
+  const p = termsOf(await ctx.db.get(businessId)), { used } = await seatsOf(ctx, businessId);
+  if (p && used >= p.seats) throw new ConvexError(NO_SEAT(p));
+  // A plan they're paying for on a page that's open now: nobody more than it has room for, until that's paid or given up.
+  const wants = (await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", businessId)).first())?.wants;
+  if (wants && wants.until > Date.now() && used >= wants.seats) throw new ConvexError(`The plan being paid for now is for ${people(wants.seats)}, so this invite wasn't sent. Try again once it's paid, or in an hour if you gave it up.`);
 }

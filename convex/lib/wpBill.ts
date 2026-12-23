@@ -5,21 +5,25 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { deletionAgain } from "../yourData";
 import { isDemoDeployment } from "./demo";
-import { pauseOf } from "./paused";
+import { BY_BILLING, pauseOf } from "./paused";
+import { keyMode, platformKey } from "./stripeApi";
 import { DAY, TRIAL_DAYS, standingOf, type Standing } from "./wpStage";
 
 /** Is WP charging for itself here? Off until WP_BILLING is "on": then no trial starts, nothing lapses and there's no Plan
  *  page. What's kept already still counts, so switching it off frees everyone at once (stageNow). */
 export const billingOn = () => process.env.WP_BILLING === "on" && !isDemoDeployment();
-/** `by` on a pause that the clock made, so paying ends that one and never one the platform admin made. */
-export const BY_BILLING = "billing";
 
 export const billOf = async (ctx: { db: Pick<QueryCtx["db"], "query"> }, businessId: Id<"businesses">) =>
   await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", businessId)).first();
 
+/** What was read in Stripe's test mode is nobody's plan once the live key is in. (Never the other way round: a test key put
+ *  in by mistake mustn't take away what everyone pays for.) */
+export const inMode = <T extends Doc<"wpBilling"> | null>(row: T): T =>
+  row?.customerId && !row.live && keyMode(platformKey()) === "live" ? { ...row, ok: undefined, failedAt: undefined, endedAt: undefined, sub: undefined, card: undefined } : row;
+
 /** Where it stands now. The platform's own business never lapses, and nobody does while billing is off. */
 export function stageNow(row: Doc<"wpBilling"> | null, b: Pick<Doc<"businesses">, "protected"> | null, now = Date.now()): Standing {
-  const s = standingOf(billingOn() ? row : null, now);
+  const s = standingOf(billingOn() ? inMode(row) : null, now);
   return b?.protected && (s.stage === "readonly" || s.stage === "lapsed") ? { ...s, stage: "grace" } : s;
 }
 
@@ -46,9 +50,10 @@ export async function settle(ctx: MutationCtx, billId: Id<"wpBilling">, change: 
   const open = await pauseOf(ctx, b._id);
   if (s.stage === "lapsed") {
     if (!open) await ctx.db.insert("businessPauses", { businessId: b._id, at: now, by: BY_BILLING, reason: s.why === "card" ? "Its card hasn't gone through for 74 days." : "It has had no plan for 60 days." });
-    // Paused means not charged either: its subscription ends at Stripe, and what's still unpaid there is let go.
-    const sub = change.sub ?? row.sub;
-    if (sub?.alive && row.customerId) await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { customerId: row.customerId, live: !!row.live });
+    // Paused means not charged either: its subscription ends at Stripe, and what's still unpaid there is let go. Stripe is
+    // asked again first (endAtStripe), and the clock asks again each hour until it's ended.
+    const sub = "sub" in change ? change.sub : row.sub;
+    if (sub?.alive && row.customerId) await ctx.scheduler.runAfter(0, internal.wpBilling.endAtStripe, { customerId: row.customerId, live: !!row.live, lapsed: { billId, subId: sub.id } });
   } else if (open?.by === BY_BILLING) {
     await ctx.db.patch(open._id, { endedAt: now, endedBy: BY_BILLING });
     await deletionAgain(ctx, b._id);

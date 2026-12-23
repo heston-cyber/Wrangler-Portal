@@ -34,7 +34,7 @@ export class StripeError extends Error {
 
 const UNREADABLE = Object.freeze({}) as StripeResult;
 
-export async function stripeCall(method: "GET" | "POST" | "DELETE", path: string, opts: { form?: Record<string, unknown>; account?: string; idem?: string; key?: string } = {}): Promise<StripeResult> {
+export async function stripeCall(method: "GET" | "POST" | "DELETE", path: string, opts: { form?: Record<string, unknown>; account?: string; idem?: string; key?: string; version?: string } = {}): Promise<StripeResult> {
   // D212/D218: the demo deployment answers the calls a send makes itself and refuses the rest (lib/demoStripe.ts).
   assertNoDemoConflict(); // review H1
   if (isDemoDeployment()) return demoStripe(method, path, opts.form);
@@ -49,7 +49,7 @@ export async function stripeCall(method: "GET" | "POST" | "DELETE", path: string
     headers: {
       Authorization: `Bearer ${key}`,
       // The same version the Connect webhook destination sends (Invoice Payments and confirmation_secret are basil's).
-      "Stripe-Version": STRIPE_VERSION,
+      "Stripe-Version": opts.version ?? STRIPE_VERSION,
       ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}),
       ...(opts.account ? { "Stripe-Account": opts.account } : {}),
       ...(opts.idem ? { "Idempotency-Key": opts.idem } : {}),

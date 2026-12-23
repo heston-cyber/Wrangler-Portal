@@ -84,7 +84,7 @@ function YourPlan({ p }: { p: Plan }) {
           action={app ? null : sub?.cancelAt ? <Button size="sm" loading={s.busy === "receipts"} onClick={() => s.manage("receipts")}>Keep plan</Button>
             : p.stage !== "none" && <Button size="sm" onClick={() => navigate("/settings/plan/choose")}>{sub ? "Change plan" : "Choose a plan"}</Button>} />
         {p.offer && sub && <Row title={`Agency, ${p.offer.seats} people`} line={`${money(p.offer.cents)} a month. Yours when you confirm it.`} action={!app && <Button size="sm" variant="primary" loading={s.busy === "agency"} onClick={() => s.choose("agency", "month")}>Move to Agency</Button>} />}
-        {p.card && <Row title={<><span className="brand">{p.card.brand}</span>{` ending ${p.card.last4}`}</>} line="Kept by Stripe. WP never sees the number." action={!app && <Button size="sm" loading={s.busy === "card"} onClick={() => s.manage("card")}>Update card</Button>} />}
+        {p.card && <Row title={<><span className="brand">{p.card.brand}</span>{` ending ${p.card.last4}`}</>} line="Kept by Stripe. WP never sees the number." action={!app && sub && <Button size="sm" loading={s.busy === "card"} onClick={() => s.manage("card")}>Update card</Button>} />}
         {p.customer && !app && <Row title="Receipts" line="Every payment to WP, to save or print." action={<Button size="sm" loading={s.busy === "receipts"} onClick={() => s.manage("receipts")}>See receipts</Button>} />}
         {s.err && <p className="error" role="alert">{s.err}</p>}
       </section>

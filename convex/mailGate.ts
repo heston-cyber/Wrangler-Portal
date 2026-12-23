@@ -7,7 +7,7 @@ import { internalMutation as rawInternalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { asBusinessArg } from "./lib/functions";
 import { pauseOf } from "./lib/paused";
-import { STILL_SENT, isReadOnly } from "./lib/readOnly";
+import { isReadOnly, stillSent } from "./lib/readOnly";
 import { ALL_MUST_A_DAY, ALL_NEW_A_DAY, ALWAYS_A_DAY, ALWAYS_SENT, EMAILS_A_DAY, PORTALS_OWN, allMustKey, allNewKey, alwaysKey, countOf, emailKey, onNewLimits } from "./lib/newLimits";
 
 export const ask = rawInternalMutation({
@@ -16,7 +16,7 @@ export const ask = rawInternalMutation({
     const id = ctx.db.normalizeId("businesses", business);
     if (!id || PORTALS_OWN.has(kind)) return "ok"; // (a business that's been deleted: its last emails are the platform's to send)
     if (await pauseOf(ctx, id)) return "paused";
-    if (!ALWAYS_SENT.has(kind) && !STILL_SENT.has(kind) && (await isReadOnly(ctx, id))) return "paused"; // MT5-D9: it sends nothing new
+    if (!ALWAYS_SENT.has(kind) && !stillSent(kind) && (await isReadOnly(ctx, id))) return "paused"; // MT5-D9: it sends nothing new
     if (!(await onNewLimits(ctx, id))) return "ok";
     const must = ALWAYS_SENT.has(kind), counts = [[must ? alwaysKey(id) : emailKey(id), must ? ALWAYS_A_DAY : EMAILS_A_DAY], [must ? allMustKey() : allNewKey(), must ? ALL_MUST_A_DAY : ALL_NEW_A_DAY]] as const;
     for (const [key, max] of counts) if ((await countOf(ctx, key)) >= max) return "limit";
