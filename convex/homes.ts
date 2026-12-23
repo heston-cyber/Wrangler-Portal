@@ -354,7 +354,7 @@ export async function moveProjectCore(ctx: MutationCtx, p: Doc<"projects">, to: 
   if (((await ctx.db.get(p._id))?.clientId ?? null) !== (to?._id ?? null)) throw new ConvexError("The project didn't take its new client. Nothing was moved.");
   await takeBackFromOthers(ctx, p, to?._id); // third review T-L1
   // Channels: what was said before was said to the old client (or to nobody's client): the new one's people start here.
-  if (!sameReaders) for (const ch of await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) await ctx.db.patch(ch._id, { clientFromSeq: ch.seq });
+  if (!sameReaders) for (const ch of await ctx.db.query("channels").withIndex("by_project", (q) => q.eq("projectId", p._id)).collect()) await ctx.db.patch(ch._id, { clientFromSeq: ch.seq, clientFromAt: Date.now() });
   // Dec 9 (Heston): its Dropbox folder moves with it (under the new client's folder, or to Projects/). A move that
   // came from Dropbox finds the folder already there and does nothing.
   if (p.dropboxMoveAsk) await ctx.db.patch(p._id, { dropboxMoveAsk: undefined });

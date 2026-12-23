@@ -44,6 +44,14 @@ export const route = httpAction(async (ctx, req) => {
   return new Response(blob, { status: 200, headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${t.name.replace(/"/g, "")}"` } });
 });
 
+/** One "bytes=from-to" range, or null for the whole file (none asked for, several, or one that makes no sense). */
+export function partOf(range: string | null, size: number): { from: number; to: number } | null {
+  const m = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(range?.trim() ?? "");
+  if (!m || (!m[1] && !m[2]) || !size) return null;
+  const from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), to = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return from <= to && from < size ? { from, to } : null;
+}
+
 const INLINE = /^(application\/pdf|image\/(png|jpeg|gif|webp|avif)|video\/(mp4|quicktime|webm)|audio\/(mpeg|mp4|wav))$/i;
 /** Phase 6 sweep M1: /fl/<file>/<expiry>/<signature>/<name>, a signed link made by lib/fileLinks.ts. Pictures, PDFs and
  *  media open in place; anything else downloads (never runs on this address). */
@@ -68,6 +76,9 @@ export const linkRoute = httpAction(async (ctx, req) => {
   // Review M3: an SVG logo shows in place, but sandboxed so any script in it never runs.
   if (type === "image/svg+xml") return new Response(blob, { status: 200, headers: { ...headers, ...cache, "Content-Type": type, "Content-Disposition": `inline; ${name}`, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" } });
   const inline = INLINE.test(type);
+  // Dec 23 (C-181): an iPhone and Safari play a video only from an address that answers for a part of it.
+  const part = inline && /^(video|audio)\//.test(type) ? partOf(req.headers.get("range"), blob.size) : null;
+  if (part) return new Response(blob.slice(part.from, part.to + 1), { status: 206, headers: { ...headers, ...cache, "Content-Type": type, "Accept-Ranges": "bytes", "Content-Range": `bytes ${part.from}-${part.to}/${blob.size}`, "Content-Disposition": `inline; ${name}` } });
   return new Response(blob, { status: 200, headers: { ...headers, ...cache, "Content-Type": inline ? type : "application/octet-stream", "Content-Disposition": `${inline ? "inline" : "attachment"}; ${name}` } });
 });
 

@@ -724,6 +724,12 @@ for (const f of ["list", "get", "info", "files", "people", "openProject", "openD
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
 }
 for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (const r of ["producer", "bookkeeper"] as const) TEAM[r][`channels.${f}`] = CHANNELS;
+// Dec 23 (C-181 to C-183, C-192): the same rule, asked the same way; who may change a channel's top is in channelTools.test.ts.
+const CHANNEL_TOOLS = "Channels: only the ones they can open, and only from where they start (channelTools.test.ts)";
+for (const f of ["top", "describe", "pin", "unpin", "react", "search", "activity"]) {
+  SIGNED_IN.add(`channelTools.${f}`); VENDOR.add(`channelTools.${f}`);
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channelTools.${f}`] = CHANNEL_TOOLS;
+}
 
 // Dec 22: WP for Mac's download. Anyone with a login may ask for it, on any side; the answer is the platform admin's setting
 // and list, and it's no in this matrix (nothing is open). Tested in macDownload.test.ts.

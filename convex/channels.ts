@@ -22,13 +22,16 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { projectsFor, viewerOf, whyNobody } from "./lib/access";
 import { placesOf, type Place } from "./lib/place";
 import { ROLE_NAMES, assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
-import { bump } from "./lib/rate";
+import { bump, bumpDay } from "./lib/rate";
 import { fileLink } from "./lib/fileLinks";
 import { hasAccess } from "./lib/inbox";
 import { coversProject, shareState } from "./lib/shareAccess";
 import { checkFiles, tidy } from "./messages";
 import { myProjects, portalPeople } from "./projects";
 import { asVendor } from "./vendorPortal";
+import { linkIn } from "./lib/linkTags";
+import { claimUpload, isClaimed } from "./lib/fileOwners";
+import { demoFlag } from "./lib/demo";
 import { internal } from "./_generated/api";
 import { quiet } from "./channelAlerts";
 
@@ -39,8 +42,8 @@ const PAGE = 40;
 const LISTED = 150; // of each kind in the list: the ones written in last
 const MAX_PEOPLE = 100;
 const GONE = "This channel isn't here any more.";
-const LEFT = "Someone who left";
-const biz = v.optional(v.id("businesses")); // which of the businesses they work for a vendor means, as in vendorPortal.ts
+export const LEFT = "Someone who left";
+export const biz = v.optional(v.id("businesses")); // which of the businesses they work for a vendor means, as in vendorPortal.ts
 
 // ---------- people ----------
 
@@ -49,7 +52,7 @@ export async function person(ctx: Ctx, m: Place): Promise<Person> {
   return { m, userId: u?._id ?? null, name: (u?.name as string | undefined)?.trim() || roleName(m) }; // never a piece of their email
 }
 /** Who is calling, as a member of the business they're in now (a vendor: of the one they name). */
-async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> {
+export async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> {
   const me = await viewerOf(ctx);
   if (me.kind === "nobody" && me.paused && businessId) { // MT4: the business they're in is paused; crew may name another
     const x = await asVendor(ctx, businessId), at = (await placesOf(ctx, x.email)).find((m) => m.businessId === x.biz && m.role === "vendor");
@@ -63,9 +66,9 @@ async function caller(ctx: Ctx, businessId?: Id<"businesses">): Promise<Person> 
 }
 /** A client's login that is in no business now (taken out of their only one, or an invite they haven't accepted): their
  *  menu still offers Messages, so what it asks is answered with nothing instead of refused. */
-const nowhere = async (ctx: Ctx) => { const me = await viewerOf(ctx); return me.kind === "client" && !me.businessId; };
+export const nowhere = async (ctx: Ctx) => { const me = await viewerOf(ctx); return me.kind === "client" && !me.businessId; };
 /** Someone else, by their member id: only a live member of the caller's own business. */
-async function memberIn(ctx: Ctx, me: Person, id: string): Promise<Person | null> {
+export async function memberIn(ctx: Ctx, me: Person, id: string): Promise<Person | null> {
   const mid = ctx.db.normalizeId("memberships", id);
   const m = mid ? await ctx.db.get(mid) : null;
   return m && live(m) && m.businessId === me.m.businessId ? await person(ctx, m) : null;
@@ -121,21 +124,22 @@ export const readOf = (ctx: Ctx, c: Channel, p: Person) => ctx.db.query("channel
  *  (null: all), or who is on this one channel's project. */
 type Known = { projects?: Set<string> | null; crew?: Map<string, number>; clients?: Set<string> };
 
-/** The one rule: whether this person may open this channel, and the message number they read from (0: all of it). */
-export async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}): Promise<{ from: number } | null> {
+/** The one rule: whether this person may open this channel, the message number they read from (0: all of it), and since
+ *  when (0: always): what isn't a message, a pinned address, is shown only to who was here when it was put there. */
+export async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}): Promise<{ from: number; since: number } | null> {
   if (c.businessId !== p.m.businessId || !live(p.m)) return null;
-  const all = { from: 0 };
+  const all = { from: 0, since: 0 };
   if (c.kind === "project") {
     const project = c.projectId ? await ctx.db.get(c.projectId) : null;
     if (!project) return null;
     if (isStaff(p)) { const only = known.projects !== undefined ? known.projects : await projectSet(ctx, p); return !only || only.has(project._id) ? all : null; }
     if (p.m.role === "client") {
       const theirs = known.projects ? known.projects.has(project._id) : known.clients ? known.clients.has(p.m.email) : await clientOpens(ctx, p, project);
-      return theirs ? { from: c.clientFromSeq ?? 0 } : null;
+      return theirs ? { from: c.clientFromSeq ?? 0, since: c.clientFromAt ?? 0 } : null;
     }
     // Booked since before they were added: someone cancelled and booked again has to be added again, and starts there.
     const row = await rowOf(ctx, c, p);
-    return row && ((known.crew ?? (await crewOn(ctx, project._id))).get(p.m.email) ?? Infinity) <= row.addedAt ? { from: row.fromSeq } : null;
+    return row && ((known.crew ?? (await crewOn(ctx, project._id))).get(p.m.email) ?? Infinity) <= row.addedAt ? { from: row.fromSeq, since: row.addedAt } : null;
   }
   if (c.kind === "client") return p.m.role === "client" ? (c.clientMemberId === p.m._id ? all : null) : servesClients(p) ? all : null;
   if (p.m.role === "client") return null;
@@ -143,15 +147,15 @@ export async function opens(ctx: Ctx, p: Person, c: Channel, known: Known = {}):
   return (await rowOf(ctx, c, p)) ? all : null;
 }
 /** The caller and a channel they may open, or null for the channel. */
-async function mine(ctx: Ctx, channelId: string) {
+export async function mine(ctx: Ctx, channelId: string) {
   const id = ctx.db.normalizeId("channels", channelId);
   const c = id ? await ctx.db.get(id) : null; // another business's is invisible here
   const who = await viewerOf(ctx), me = await caller(ctx, who.kind === "vendor" || (who.kind === "nobody" && who.paused) ? c?.businessId : undefined);
   const way = c ? await opens(ctx, me, c) : null;
-  return c && way ? { me, c, from: way.from } : { me, c: null, from: 0 };
+  return c && way ? { me, c, ...way } : { me, c: null, from: 0, since: 0 };
 }
 /** The same for a change: refused when there's no such channel for them. */
-async function must(ctx: MutationCtx, channelId: Id<"channels">) {
+export async function must(ctx: MutationCtx, channelId: Id<"channels">) {
   const x = await mine(ctx, channelId);
   if (!x.c) throw new ConvexError(GONE);
   return { me: x.me, c: x.c, from: x.from };
@@ -170,7 +174,7 @@ async function other(ctx: Ctx, c: Channel, me: Person) {
   return row ? await memberIn(ctx, me, row.memberId) : null;
 }
 /** Why nobody can write in it now, or null. */
-async function shut(ctx: Ctx, c: Channel, me: Person): Promise<"archived" | "left" | null> {
+export async function shut(ctx: Ctx, c: Channel, me: Person): Promise<"archived" | "left" | null> {
   if (c.archivedAt) return "archived";
   if (c.kind === "project") return c.projectId && (await ctx.db.get(c.projectId))?.doneAt ? "archived" : null;
   if (c.kind === "direct") return (await other(ctx, c, me)) ? null : "left";
@@ -216,7 +220,7 @@ function unreadOf(c: Channel, r: Doc<"channelReads"> | null, from: number) {
 }
 
 /** The channels this person can open, the ones written in last first. */
-async function openTo(ctx: Ctx, me: Person): Promise<Array<{ c: Channel; from: number }>> {
+export async function openTo(ctx: Ctx, me: Person): Promise<Array<{ c: Channel; from: number }>> {
   const found = new Map<string, Channel>();
   const keep = (c: Channel | null) => { if (c) found.set(c._id, c); };
   const latest = async (kind: Channel["kind"]) => { for (const c of await ctx.db.query("channels").withIndex("by_business_kind_last", (q) => q.eq("businessId", me.m.businessId).eq("kind", kind)).order("desc").take(LISTED)) keep(c); };
@@ -287,7 +291,11 @@ export const unread = query({
   },
 });
 
-const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({ name: f.name, size: f.size, type: f.type, url: await fileLink(f.storageId, f.name) }); // a 10 to 20 minute link: someone taken out keeps none that works
+// Each address is a 10 to 20 minute link: someone taken out keeps none that works.
+export const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({
+  name: f.name, size: f.size, type: f.type, url: await fileLink(f.storageId, f.name), thumb: f.thumb ? await fileLink(f.thumb, "preview") : null, w: f.w ?? null, h: f.h ?? null, secs: f.secs ?? null,
+});
+const previewView = async (p: NonNullable<Doc<"channelMessages">["previews"]>[number]) => ({ url: p.url, title: p.title, text: p.text ?? null, image: p.image ? await fileLink(p.image, "preview") : null });
 
 // Message numbers go out, and come back in, counted from where this person starts: crew aren't told how much was said before.
 /** One channel (CH2, CH4, CH7, CH12). `before`: earlier messages. `at`: the page around one message (an alert opens it
@@ -302,10 +310,13 @@ export const get = query({
     const top = Math.min(c.seq + 1, from + (a.at !== undefined ? a.at + PAGE / 2 : a.before ?? Infinity));
     const rows = await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", c._id).gt("seq", from).lt("seq", top)).order("desc").take(PAGE + 1);
     const page = rows.slice(0, PAGE).reverse();
-    const messages = [];
+    const messages = [], names = new Map<string, string>();
+    const nameOf = async (id: Id<"memberships">) => { if (!names.has(id)) names.set(id, (await memberIn(ctx, me, id))?.name ?? LEFT); return names.get(id)!; };
     for (const m of page) messages.push({
       _id: m._id, seq: m.seq - from, mine: m.memberId === me.m._id, by: { id: m.memberId, name: m.name, role: m.role }, text: m.text, at: m.createdAt,
       files: await Promise.all(m.files.map(fileView)), link: m.link ?? null, mentions: m.mentions ?? [], mentionsMe: !!m.mentions?.includes(me.m._id),
+      previews: await Promise.all((m.previews ?? []).map(previewView)),
+      reactions: await Promise.all((m.reactions ?? []).map(async (r) => ({ emoji: r.emoji, n: r.by.length, mine: r.by.includes(me.m._id), names: await Promise.all(r.by.slice(0, 12).map(nameOf)) }))),
     });
     // "Seen by": who else has read the channel's last message.
     const last = page.at(-1);
@@ -360,9 +371,12 @@ export const files = query({
 // ---------- who may change a channel, and who may be written to ----------
 
 /** A team channel is run by who made it and by the owners. */
-const runs = (me: Person, c: Channel) => c.kind === "team" && seesAll(me) && (me.m.role === "owner" || c.makerId === me.m._id);
+export const runs = (me: Person, c: Channel) => c.kind === "team" && seesAll(me) && (me.m.role === "owner" || c.makerId === me.m._id);
 /** Booked crew are added to a project's channel by someone who books crew. */
 const crewsIt = (me: Person, c: Channel) => c.kind === "project" && seesAll(me) && can(me, "production");
+/** Who may write a channel's description and pin things to its top: whoever runs a team channel; on a project's, an owner
+ *  or a team member on it who isn't an Editor; with a client, whoever serves clients; in a direct message, both. */
+export const tends = (me: Person, c: Channel) => (c.kind === "team" ? runs(me, c) : c.kind === "direct" || (c.kind === "client" ? servesClients(me) : seesAll(me)));
 const mayLeave = async (ctx: Ctx, me: Person, c: Channel) => c.kind !== "direct" && !(c.kind === "team" && me.m.role === "owner") && !!(await rowOf(ctx, c, me));
 /** Whether someone may be put in a team channel by this person: the team; crew only by someone who sees Production. */
 const addable = (me: Person, m: Place) => m._id !== me.m._id && (m.role === "team" || (m.role === "vendor" && can(me, "production")));
@@ -583,10 +597,32 @@ export const uploadUrl = mutation({
   },
 });
 
+const PICTURE = /^image\/(jpeg|png|webp)$/i, THUMB_BYTES = 600_000;
+const whole = (n: number | undefined, max: number) => (n !== undefined && Number.isFinite(n) && n >= 1 ? Math.min(Math.round(n), max) : undefined);
+/** A picture's or a video's small picture, its shape and its length, as the sender's device made them. Only ever for looks:
+ *  anything not right about it is left out and the message still goes. */
+async function smallPicture(ctx: MutationCtx, me: Person, type: string, x: { thumb?: Id<"_storage">; w?: number; h?: number; secs?: number }) {
+  if (!/^(image|video)\//i.test(type)) return {};
+  const w = whole(x.w, 20_000), h = whole(x.h, 20_000), secs = /^video\//i.test(type) ? whole(x.secs, 86_400) : undefined;
+  const meta = x.thumb ? await ctx.db.system.get(x.thumb) : null;
+  const good = !!meta && meta.size <= THUMB_BYTES && PICTURE.test(meta.contentType ?? "") && meta._creationTime > Date.now() - 30 * 60_000
+    && !(await isClaimed(ctx, meta._id)) && !(await ctx.db.query("msgUploads").withIndex("by_storage", (q) => q.eq("storageId", meta._id)).first());
+  if (good) { await claimUpload(ctx, meta._id, me.m.businessId, "message"); await ctx.db.insert("msgUploads", { storageId: meta._id, by: `user:${me.userId}`, at: Date.now() }); }
+  return { ...(good ? { thumb: meta._id } : {}), ...(w && h ? { w, h } : {}), ...(secs ? { secs } : {}) };
+}
+/** Has the server look at the first web address in a message, for its small card (linkPreview.ts). Past the hour's or the
+ *  day's count it isn't looked at: the message is sent all the same. */
+async function lookAt(ctx: MutationCtx, me: Person, messageId: Id<"channelMessages">, text: string) {
+  const url = demoFlag() ? null : linkIn(text);
+  if (!url) return;
+  try { await bump(ctx, "linkLook", String(me.userId)); await bumpDay(ctx, "linkLookDay", me.m.businessId); } catch { return; }
+  await ctx.scheduler.runAfter(0, internal.linkPreview.look, { messageId, url });
+}
+
 const PATH = /^\/(?![/\\])[^\s\\]{0,300}$/; // a page of the portal, never another site
 export const post = mutation({
   args: {
-    channelId: v.id("channels"), text: v.string(), files: v.optional(v.array(v.object({ storageId: v.id("_storage"), name: v.string() }))),
+    channelId: v.id("channels"), text: v.string(), files: v.optional(v.array(v.object({ storageId: v.id("_storage"), name: v.string(), thumb: v.optional(v.id("_storage")), w: v.optional(v.number()), h: v.optional(v.number()), secs: v.optional(v.number()) }))),
     link: v.optional(v.object({ label: v.string(), path: v.string() })), mentions: v.optional(v.array(v.id("memberships"))),
   },
   handler: async (ctx, a): Promise<{ error: string | null; seq: number | null }> => {
@@ -598,8 +634,10 @@ export const post = mutation({
     if (a.link && !isStaff(me)) throw new ConvexError("Not allowed."); // a card that opens a page of the portal is the business's to send
     if (a.link && !PATH.test(a.link.path)) throw new ConvexError("Only a page of the portal can be linked here. Paste other links in the message.");
     if ((a.mentions?.length ?? 0) > 20) throw new ConvexError("Up to 20 people can be mentioned in one message.");
-    const f = await checkFiles(ctx, a.files ?? [], `user:${me.userId}`, me.m.businessId);
+    const f = await checkFiles(ctx, (a.files ?? []).map(({ storageId, name }) => ({ storageId, name })), `user:${me.userId}`, me.m.businessId);
     if (f.error) return { error: f.error, seq: null };
+    const sent: Doc<"channelMessages">["files"] = [];
+    for (const [i, x] of f.files.entries()) sent.push({ ...x, ...(await smallPicture(ctx, me, x.type, a.files![i])) });
     await bump(ctx, "msgSend", String(me.userId));
     // Only people who can open the channel are mentioned: a mention never tells anyone else it's there.
     const named: Person[] = [];
@@ -607,7 +645,7 @@ export const post = mutation({
     const seq = c.seq + 1, now = Date.now();
     const link = a.link ? { label: tidy(a.link.label).replace(/\s+/g, " ").slice(0, 120) || "Link", path: a.link.path } : undefined;
     const id = await ctx.db.insert("channelMessages", {
-      channelId: c._id, seq, memberId: me.m._id, ...(me.userId ? { userId: me.userId } : {}), role: me.m.role, name: me.name, text, files: f.files,
+      channelId: c._id, seq, memberId: me.m._id, ...(me.userId ? { userId: me.userId } : {}), role: me.m.role, name: me.name, text, files: sent,
       ...(link ? { link } : {}), ...(named.length ? { mentions: named.map((p) => p.m._id) } : {}), shared: !!link || f.files.length > 0, createdAt: now,
     });
     const n = f.files.length;
@@ -616,6 +654,7 @@ export const post = mutation({
     for (const p of named) await mark(ctx, c, p, { mentionSeq: seq });
     await quiet(ctx, c, me);
     await ctx.scheduler.runAfter(0, internal.channelAlerts.hear, { messageId: id });
+    await lookAt(ctx, me, id, text);
     return { error: null, seq: seq - from };
   },
 });

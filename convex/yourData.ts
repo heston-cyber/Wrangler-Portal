@@ -295,7 +295,7 @@ async function linkedToPrivate(ctx: QueryCtx, table: string, d: { kind?: string;
 
 /** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
  *  channel is the business's. `known` keeps each channel's answer for the page. */
-const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads"]);
+const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads", "channelPins"]);
 async function directMessage(ctx: QueryCtx, table: string, d: { kind?: string; key?: string; channelId?: Id<"channels"> }, known: Map<string, boolean>) {
   const told = table === "bellItems" && d.kind === "channels" ? /^ch:([^:]+):/.exec(d.key ?? "")?.[1] : undefined; // "Pat sent you a message"
   if (!CHANNEL_TABLES.has(table) && !told) return false;
