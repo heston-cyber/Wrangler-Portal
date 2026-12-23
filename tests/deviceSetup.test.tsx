@@ -14,7 +14,7 @@ import { getFunctionName } from "convex/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[] }));
-vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; } }));
+vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; }, useMutation: () => async () => null }));
 
 import { dueSteps, keepsPage, setUpAgain, stepsFor, useDeviceSetup, type SetupMe } from "../src/lib/deviceSetup";
 import DeviceSetup, { ANSWER_MS, LOGIN_CHECK_MS, SetUpAgainRow } from "../src/shell/DeviceSetup";

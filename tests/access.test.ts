@@ -103,6 +103,7 @@ const OPEN: Record<string, string> = {
   "demo.notices": "D212: a demo copy's \"would have\" notices, for its own logins; [] for anyone else (demo.test.ts)",
   "platform.me": "Phase 7: only whether the caller is the platform admin (ALLOWED_EMAILS, Heston); nothing else, tested in platform.test.ts",
   "macDownload.state": "Dec 22: whether WP for Mac is open for downloads, and the caller's own answer; nobody else's email or place on the list (macDownload.test.ts)",
+  "myApps.mine": "Dec 23: which of WP's own apps the caller's own login has; null for anyone signed out (myApps.test.ts)",
   "macDownload.invited": "Dec 22: the emailed download link: answers only for that invite's own long random token (its hash is stored), with the invited email and whether it has a login; opens nothing by itself (macDownload.test.ts)",
   "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",
@@ -728,6 +729,10 @@ for (const f of ["newest", "start", "emailMe"]) {
   SIGNED_IN.add(`macDownload.${f}`); VENDOR.add(`macDownload.${f}`);
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`macDownload.${f}`] = MAC;
 }
+
+// Dec 23: Settings › Downloads keeps track of WP's own apps, per login; the Mac app says it's open (myApps.test.ts).
+SIGNED_IN.add("myApps.opened"); VENDOR.add("myApps.opened");
+for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["myApps.opened"] = "their own login's row only (myApps.test.ts)";
 
 // C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.
 for (const f of ["list", "saveRecipe", "starRecipe", "removeRecipe", "uploadUrl", "saveLut", "changeLut", "removeLut"]) TEAM.producer[`looks.${f}`] = "Shoots: the team's look recipes and LUTs; deleting only their own (lookLibrary.test.ts L5)";
