@@ -185,7 +185,7 @@ async function lockOut(ctx: MutationCtx, f: Facts, notify: boolean): Promise<Id<
     await ctx.db.delete(s._id);
   }
   // 2. The login's own settings.
-  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "signInLog", "projectTeam", "appHandoffs", "appDevices"] as const)
+  for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "signInLog", "projectTeam", "appHandoffs", "appDevices", "myApps"] as const)
     for (const r of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   for (const r of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", userId)).collect()) await ctx.db.delete(r._id);
   // C-058: calendar accounts they added (their own Google or Apple sign-in), and the copies of those events.

@@ -2,9 +2,9 @@
 // again before something risky (StepUp.tsx, and the bank's own dialog). Face ID, Touch ID or the device's passcode, an
 // authenticator app's code, or a recovery code. Someone with none of them yet sets one up here, after a code sent to their
 // email. The server decides whether it passed (convex/lib/secondStep.ts, twoStep.ts); this only asks.
-import { useMemo, useRef, useState } from "react";
+import { Square } from "./Square";
+import { useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { encode } from "uqr";
 import { api } from "../../convex/_generated/api";
 import { chunkSafe } from "../lib/chunkReload";
 import { errSaid, errText } from "../lib/errText";
@@ -137,7 +137,7 @@ export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other, guard }: 
     <form className="second-step" onSubmit={(e) => { e.preventDefault(); if (!busy) void go(); }}>
       {!made ? <p className="wp-small">An authenticator app shows a new 6-digit code every 30 seconds. Apple's Passwords app, Google Authenticator and 1Password all do. Have yours ready.</p> : <>
         <p className="wp-small">Scan this with your authenticator app, then enter the code it shows.{/iPhone|iPad|phone/.test(deviceName()) && <> Is the app on this {deviceName()}? <a className="wp-link" href={made.link}>Open it there</a>.</>}</p>
-        <Square text={made.link} />
+        <Square text={made.link} label="A square for your authenticator app to scan" />
         <p className="wp-small secondary ts-key">Can't scan it? Type this key: <code>{made.key.replace(/(.{4})(?=.)/g, "$1 ")}</code> <button type="button" className="wp-link" onClick={() => void navigator.clipboard?.writeText(made.key).then(() => setCopied(true), () => undefined)}>{copied ? "Copied" : "Copy"}</button></p>
         <CodeBoxes value={code} onChange={setCode} /></>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -145,12 +145,4 @@ export function AppSetUp({ onDone, onCancel, cancel = "Cancel", other, guard }: 
       <div className="dfoot"><Button variant="ghost" onClick={onCancel}>{cancel}</Button><Button type="submit" variant="primary" loading={busy} disabled={!!made && code.length !== 6}>{made ? "Continue" : "Show me the square"}</Button></div>
     </form>
   );
-}
-/** Dark on white in both looks: some cameras can't read it the other way round. */
-function Square({ text }: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const q = encode(text, { ecc: "M", border: 3 });
-    return { size: q.size, path: q.data.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("") };
-  }, [text]);
-  return <svg className="square" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="A square for your authenticator app to scan"><rect width={size} height={size} fill="#fff" /><path d={path} fill="#000" /></svg>;
 }

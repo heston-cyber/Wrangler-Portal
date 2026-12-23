@@ -3,13 +3,13 @@
 // date, hands it new bell items to show as the computer's own alerts, and follows its navigation; the website's "install on
 // your phone" prompt hides. Without the app nothing here does anything.
 import { useEffect } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { navigate } from "./router";
 import { safeAppPath } from "./inApp";
 
 export type DesktopBridge = {
-  v: 1; platform: string; appVersion: string;
+  v: 1; platform: "mac" | "windows" | "linux"; appVersion: string;
   setUnread(n: number): void;
   alert(a: { id: string; title: string; body?: string; link?: string }): void;
   onNavigate(handler: (path: string) => void): void;
@@ -63,6 +63,8 @@ function sinceFor(id: string) {
   return s;
 }
 
+const told = new Set<string>(); // logins this page load has said the app is open for
+
 /** Signed out: the app icon keeps no number for the next person at this computer (review, Dec 22). */
 export function clearUnread() { try { desktop()?.setUnread(0); } catch { /* the app went away */ } }
 
@@ -76,6 +78,15 @@ export function useDesktopBridge(me: Me) {
   const feed = useQuery(api.bell.feed, back ? { limit: 20 } : "skip");
   const inbox = useQuery(api.inbox.mine, client ? { limit: 20 } : "skip");
   const { at: loadedAt, shown } = sinceFor(me?.id ?? "");
+
+  // Settings › Downloads keeps track of the apps a person has (Dec 23): once a page load, this one is open.
+  const opened = useMutation(api.myApps.opened);
+  useEffect(() => {
+    // Only once they're in: with a second step still owed the server knows nobody yet, and this is said only once.
+    if (!d || d.platform !== "mac" || !me?.id || !me.role || told.has(me.id)) return;
+    told.add(me.id);
+    void opened({ version: d.appVersion }).catch(() => undefined);
+  }, [!!d, me?.id, me?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigation from the app (a tapped alert, the menu): this site's own pages only.
   useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps

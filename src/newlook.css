@@ -1744,6 +1744,8 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 .bgt-agree { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--surface-block-hover); } .bgt-agree p { margin: 0; } .bgt-agree .check { align-items: flex-start; } .bgt-agree a.wp-link { display: inline; }
 .second-step { display: grid; gap: 16px; } .second-step p { margin: 0; }
 .second-step .ways { display: flex; flex-wrap: wrap; gap: 8px 16px; } .second-step .dfoot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.wp-setbody .psub.had { display: flex; align-items: center; gap: 6px; color: var(--text-primary); }
+.get-iphone { display: grid; gap: 10px; justify-items: start; } .get-iphone .square { width: 148px; height: auto; border-radius: 12px; }
 .second-step .square { width: min(200px, 60vw); height: auto; border-radius: 12px; justify-self: center; } .second-step code { font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
 .second-step .codes { margin: 0; padding: 16px; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; border-radius: 12px; background: var(--surface-inset); font: 500 15px/1.4 ui-monospace, Menlo, monospace; user-select: all; }
 .second-step .kept { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; } .ts-help { justify-self: start; align-self: flex-start; } .ts-notice { margin: 0 0 16px; }

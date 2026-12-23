@@ -111,6 +111,8 @@ import type * as creative from "../creative.js";
 import type * as canvas from "../canvas.js";
 import type * as lists from "../lists.js";
 import type * as macDownload from "../macDownload.js";
+import type * as myApps from "../myApps.js";
+import type * as lib_myApps from "../lib/myApps.js";
 import type * as limits from "../limits.js";
 import type * as mailGate from "../mailGate.js";
 import type * as pausedPapers from "../pausedPapers.js";
@@ -375,6 +377,8 @@ declare const fullApi: ApiFromModules<{
   canvas: typeof canvas;
   lists: typeof lists;
   macDownload: typeof macDownload;
+  myApps: typeof myApps;
+  "lib/myApps": typeof lib_myApps;
   limits: typeof limits;
   mailGate: typeof mailGate;
   pausedPapers: typeof pausedPapers;

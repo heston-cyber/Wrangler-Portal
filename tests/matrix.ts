@@ -402,6 +402,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "security.state": {}, "security.changePassword": { current: "x", next: "yyyyyyyyyyyy" }, "security.signInLocked": { email: "x@example.com" },
     "security.startEmailChange": { newEmail: "brand.new@example.com", current: "x" }, "security.confirmEmailChange": { code: "000000" }, "security.cancelEmailChange": {},
     "security.seenDevice": { deviceKey: "matrixdevicekey0000000", label: "Test" }, "security.signOutDevice": { sessionId: ids.ownerSub.split("|")[1] },
+    // Dec 23: which of WP's own apps this login has.
+    "myApps.mine": {}, "myApps.opened": { version: "1.0.0" },
     // Channels (Dec 22): the team channel of the setup, its message, and the vendor who was added to it.
     "channels.list": { businessId: ids.businessId }, "channels.unread": {}, "channels.get": { channelId: ids.channelId }, "channels.info": { channelId: ids.channelId }, "channels.files": { channelId: ids.channelId }, "channels.people": {},
     "channels.openProject": { projectId: ids.projectId }, "channels.openDirect": { person: ids.teamMemberId }, "channels.createTeam": { name: "Edit room", people: [ids.vendorMemberId] },
