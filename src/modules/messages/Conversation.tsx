@@ -8,12 +8,17 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Avatar, Button, ButtonLink, EmptyState, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuItem } from "../../ui/kit";
+import { Menu, MenuItem, MenuSep, useToast } from "../../ui/kit";
+import { MenuSurface, copy, useHoldAt } from "../../ui/hold";
 import { linkProps, navigate } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
 import { errText } from "../docs/pages/common";
 import { PickLink } from "./StartChannel";
-import { URL_IN, addFiles, channelTitle, dayOf, dayWord, firstName, hm, mb, mentionDone, mentionMatches, mentionName, mentionPieces, mentionTyped, mentionedIn, nameList, openPath, roleWord, type Person, type Side } from "./lib";
+import { Bar, Start } from "./Top";
+import { FileMark, LinkCard, Look, Sent, kindOf, type SentFile } from "./media";
+import { EmojiButton, QuickRow, Reactions, Tools } from "./Reactions";
+import { smallOf } from "./small";
+import { URL_IN, addFiles, channelTitle, dayOf, dayWord, firstName, hm, mb, mentionDone, mentionMatches, mentionName, mentionPieces, mentionTyped, mentionedIn, nameList, openPath, roleWord, styled, type Person, type Side } from "./lib";
 
 type Channel = NonNullable<FunctionReturnType<typeof api.channels.get>>;
 type Msg = Channel["messages"][number];
@@ -50,28 +55,46 @@ function useSeen() {
 
 function Words({ m, people }: { m: Msg; people: Person[] }) {
   const named = people.filter((p) => m.mentions.includes(p.id as Id<"memberships">));
-  return <p>{mentionPieces(m.text, people).map((x, i) => (x.id && named.some((p) => p.id === x.id) ? <b key={i} className="ch-at">{x.text}</b>
-    : x.text.split(URL_IN).map((s, j) => (j % 2 ? <a key={`${i}.${j}`} href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s))))}</p>;
+  const words = (text: string) => mentionPieces(text, people).map((x, i) => (x.id && named.some((p) => p.id === x.id) ? <b key={i} className="ch-at">{x.text}</b>
+    : x.text.split(URL_IN).map((s, j) => (j % 2 ? <a key={`${i}.${j}`} href={s} target="_blank" rel="noopener noreferrer">{s}</a> : s))));
+  return <p>{styled(m.text).map((x, i) => (x.b || x.i || x.s ? <span key={i} className={[x.b && "b", x.i && "i", x.s && "s"].filter(Boolean).join(" ")}>{words(x.text)}</span> : <Fragment key={i}>{words(x.text)}</Fragment>))}</p>;
 }
-const Message = memo(function Message({ m, people, side, projectId, lit }: { m: Msg; people: Person[]; side: Side; projectId: string | null; lit: boolean }) {
+/** What can be done to a message; the same object for as long as the channel is open. */
+type Acts = { react: (seq: number, emoji: string, on: boolean) => void; pin: (seq: number, on: boolean) => void; look: (files: SentFile[], f: SentFile) => void; say: (s: string) => void };
+type Can = { react: boolean; pin: boolean };
+const Message = memo(function Message({ m, people, side, projectId, lit, acts, canReact, canPin, pinned }: { m: Msg; people: Person[]; side: Side; projectId: string | null; lit: boolean; acts: Acts; canReact: boolean; canPin: boolean; pinned: boolean }) {
+  const [held, setHeld] = useState<{ x: number; y: number; el?: HTMLElement | null; drag?: boolean } | null>(null);
+  const react = (e: string, on: boolean) => acts.react(m.seq, e, on), pin = () => acts.pin(m.seq, !pinned);
+  // A finger holds a message for what a mouse finds beside it; a right-click stays the browser's own (its words can be copied).
+  const { onContextMenu, ...hold } = useHoldAt((x, y, el, drag) => setHeld({ x, y, el, drag })), touch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
   const role = people.find((p) => p.id === m.by.id)?.role;
   const to = m.link && openPath(m.link.path, side, projectId);
   return (
     <div className={`ch-msg${m.mine ? " mine" : ""}${m.mentionsMe ? " forme" : ""}${lit ? " lit" : ""}`} data-seq={m.seq}>
       <div className="who"><b>{m.by.name}{role && !m.mine && !/^(Owner|Client)$/.test(role) ? ` · ${role}` : ""}</b><time>{hm(m.at)}</time></div>
-      <div className="bubble" {...(m.text ? { "data-hold-item": `${m.by.name}, ${hm(m.at)}`, "data-hold-copy": m.text } : {})}>
+      <div className="ch-body" {...(touch ? { ...hold, onContextMenu } : {})}>
+      <div className={`bubble${m.files.length || m.previews.length ? " wide" : ""}${!m.text && !m.link && m.files.length > 0 && m.files.every((f) => /picture|video/.test(kindOf(f))) ? " only" : ""}`}>
         {m.text && <Words m={m} people={people} />}
-        {m.files.map((f, i) => <a key={i} className="ch-file" href={f.url ?? undefined} target="_blank" rel="noopener noreferrer" download={f.name}><Icon name={f.type.startsWith("image/") ? "image" : "document"} size={16} /><span>{f.name} · {mb(f.size)}</span></a>)}
+        <Sent files={m.files} onLook={(f) => acts.look(m.files.filter((x) => /picture|video/.test(kindOf(x))), f)} />
+        {m.previews.map((p) => <LinkCard key={p.url} p={p} />)}
         {m.link && (to ? <a className="ch-file" {...linkProps(to)}><Icon name="link" size={16} /><span>{m.link.label}</span></a> : <span className="ch-file"><Icon name="link" size={16} /><span>{m.link.label}</span></span>)}
       </div>
+      {(canReact || canPin) && !touch && <Tools rs={m.reactions} onReact={canReact ? react : undefined} pinned={pinned} onPin={canPin ? pin : undefined} />}
+      </div>
+      <Reactions rs={m.reactions} onReact={canReact ? react : undefined} />
+      {held && <MenuSurface at={held} held={held.el} drag={held.drag} label={`${m.by.name}, ${hm(m.at)}`} title={`${m.by.name}, ${hm(m.at)}`} onClose={() => setHeld(null)}>
+        {canReact && <><QuickRow rs={m.reactions} onReact={react} /><MenuSep /></>}
+        {m.text && <MenuItem icon={<Icon name="copy" size={16} />} onSelect={() => void copy(m.text).then((ok) => acts.say(ok ? "Copied." : "Couldn't copy it."))}>Copy</MenuItem>}
+        {canPin && <MenuItem icon={<Icon name="pin" size={16} />} onSelect={pin}>{pinned ? "Unpin" : "Pin to the top"}</MenuItem>}
+      </MenuSurface>}
     </div>
   );
 });
-type Shown = { people: Person[]; side: Side; projectId: string | null; lit?: number };
+type Shown = { people: Person[]; side: Side; projectId: string | null; lit?: number; acts: Acts; can: Can; pinned: Set<number> };
 function Messages({ list, after, ...s }: Shown & { list: Msg[]; after?: number }) {
   return <>{list.map((m, i) => {
     const prev = i ? list[i - 1].at : after;
-    return <Fragment key={m._id}>{(prev === undefined || dayOf(prev) !== dayOf(m.at)) && <div className="ch-day">{dayWord(m.at)}</div>}<Message m={m} people={s.people} side={s.side} projectId={s.projectId} lit={s.lit === m.seq} /></Fragment>;
+    return <Fragment key={m._id}>{(prev === undefined || dayOf(prev) !== dayOf(m.at)) && <div className="ch-day">{dayWord(m.at)}</div>}<Message m={m} people={s.people} side={s.side} projectId={s.projectId} lit={s.lit === m.seq} acts={s.acts} canReact={s.can.react} canPin={s.can.pin} pinned={s.pinned.has(m.seq)} /></Fragment>;
   })}</>;
 }
 /** The messages before number `before`, and a way to the ones before those. What's on screen stays where it is. */
@@ -112,6 +135,20 @@ export function Conversation({ channelId, side, at, info, infoOpen }: { channelI
   const box = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), stuck = useRef(true), top = useRef(0);
   const [low, setLow] = useState<boolean | null>(null); // whether the newest message is on screen (not when scrolled up, nor under the info)
   const people = useMemo<Person[]>(() => info?.people ?? [], [info]);
+  const head = useKept(useQuery(api.channelTools.top, { channelId, fresh }), channelId);
+  const react = useMutation(api.channelTools.react), pin = useMutation(api.channelTools.pin), unpin = useMutation(api.channelTools.unpin);
+  const [toast, say] = useToast(), [looking, setLooking] = useState<{ files: SentFile[]; at: number } | null>(null);
+  const pins = useRef(head?.pins ?? []); pins.current = head?.pins ?? [];
+  const pinned = useMemo(() => new Set((head?.pins ?? []).flatMap((p) => (p.kind === "message" ? [p.seq] : []))), [head]);
+  const now = useRef({ react, pin, unpin, say }); now.current = { react, pin, unpin, say };
+  const acts = useMemo<Acts>(() => {
+    const id = channelId as Id<"channels">, run = (f: Promise<unknown>) => void f.catch((e) => now.current.say(errText(e)));
+    return {
+      react: (seq, emoji, on) => run(now.current.react({ channelId: id, seq, emoji, on })),
+      pin: (seq, on) => { const had = pins.current.find((p) => p.kind === "message" && p.seq === seq); if (on) run(now.current.pin({ channelId: id, seq })); else if (had) run(now.current.unpin({ channelId: id, pinId: had._id })); },
+      look: (files, f) => setLooking({ files, at: Math.max(0, files.indexOf(f)) }), say: (s) => now.current.say(s),
+    };
+  }, [channelId]);
   const loaded = !!c, last = c && !c.newer ? c.seq : undefined;
   const look = useCallback(() => {
     const b = box.current;
@@ -144,19 +181,15 @@ export function Conversation({ channelId, side, at, info, infoOpen }: { channelI
   if (c === undefined) return <section className="ch-talk" aria-label="Conversation"><Back /><SkeletonRows n={4} label="Loading messages" /></section>;
   if (c === null) return <section className="ch-talk ch-pick" aria-label="Conversation"><Back /><EmptyState icon="lock" title="This conversation isn't here." body="It may have been closed, or you were taken out of it." actions={<ButtonLink to="/messages">All messages</ButtonLink>} /></section>;
   const title = channelTitle(c, side === "owner"), group = c.kind === "project" || c.kind === "team";
-  const shown = { people, side, projectId: c.projectId };
+  const shown = { people, side, projectId: c.projectId, acts, can: { react: c.canWrite, pin: !!head?.canPin }, pinned };
   return (
     <section className="ch-talk" aria-label={`Conversation: ${title}`}>
-      <Back />
-      <header className="ch-top">
-        <ChannelIcon kind={c.kind} name={title} />
-        <span className="txt"><b>{title}</b><small>{channelLine(c, c.shut === "archived", info?.people.length)}</small></span>
-        {group && <a className="icon-btn touch bare" aria-label="Channel info" title="Channel info" aria-expanded={infoOpen} {...linkProps(channelAt(channelId, `${at ? `&at=${at}` : ""}${infoOpen ? "" : "&panel=info"}`))}><Icon name="info" size={20} /></a>}
-      </header>
-      <div className="ch-scroll" ref={box} tabIndex={0} role="log" aria-label="Messages" onScroll={look}>
-        <div className="ch-list" ref={inner}>
+      <div className="ch-scroll" ref={box} tabIndex={0} onScroll={look}>
+        <Bar c={c} info={info} top={head} title={title} at={at} infoOpen={infoOpen} say={say} />
+        <div className="ch-list" ref={inner} role="log" aria-label="Messages">
           {c.more && (earlier ? <Earlier {...shown} channelId={channelId} before={c.messages[0].seq} fresh={fresh} box={box} onEnd={setAfter} /> : <button type="button" className="ch-more" onClick={() => setEarlier(true)}>Show earlier messages</button>)}
-          {c.messages.length === 0 && <div className="ch-none"><b>No messages yet</b>{c.canWrite && <span>{c.kind === "project" ? side === "client" ? "Everyone working on this project with you sees what you write here." : "The client's people and your team on this project all see what's written here." : c.kind === "team" ? "Everyone in this channel sees what's written here. Clients never do." : "Write the first one below."}</span>}</div>}
+          {!c.more && group && <Start c={c} info={info} top={head} title={title} side={side} />}
+          {c.messages.length === 0 && <div className="ch-none"><b>No messages yet</b>{c.canWrite && <span>Write the first one below.</span>}</div>}
           <Messages {...shown} list={c.messages} after={earlier ? after : undefined} lit={at ?? undefined} />
           {c.seenBy.length > 0 && <div className="ch-seen">{group ? "Seen" : "Read"} by {nameList(c.seenBy)}{c.seenAt ? ` · ${hm(c.seenAt)}` : ""}</div>}
         </div>
@@ -165,6 +198,7 @@ export function Conversation({ channelId, side, at, info, infoOpen }: { channelI
         : low === false && c.seq > c.readSeq && <button type="button" className="ch-latest" onClick={bottom}>New messages<Icon name="arrow-down" size={16} /></button>}
       {c.canWrite ? <Composer c={c} people={people} ready={!!info} side={side} onSent={sent} />
         : <p className="ch-shut"><Icon name={c.shut === "archived" ? "archive" : "user-x"} size={20} /><span>{c.shut === "left" ? "They aren't here any more. You can read and download, but not send." : `This ${c.kind === "project" ? "project" : "channel"} is archived. You can read and download, but not send.`}</span></p>}
+      {looking && <Look {...looking} onClose={() => setLooking(null)} />}{toast}
     </section>
   );
 }
@@ -184,6 +218,13 @@ function change(key: string, d: Partial<Draft>) {
   const next = { ...draftOf(key), ...d };
   if (next.text || next.files.length || next.link || next.busy || next.err) drafts.set(key, next); else drafts.delete(key);
   for (const f of watching) f();
+}
+
+/** A picked picture as itself, any other file by its kind's mark. */
+function Waiting({ f }: { f: File }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => { if (kindOf(f) !== "picture" || typeof URL.createObjectURL !== "function") return; const u = URL.createObjectURL(f); setSrc(u); return () => { setSrc(null); URL.revokeObjectURL(u); }; }, [f]);
+  return src ? <img src={src} alt="" onError={() => setSrc(null)} /> : <FileMark name={f.name} />;
 }
 
 function Composer({ c, people, ready, side, onSent }: { c: Channel; people: Person[]; ready: boolean; side: Side; onSent: () => void }) {
@@ -212,10 +253,15 @@ function Composer({ c, people, ready, side, onSent }: { c: Channel; people: Pers
     change(mine, { busy: true, err: null });
     try {
       const up = [];
-      for (const f of files) {
-        const r = await fetch(await upUrl({ channelId: c._id }), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+      const put = async (body: Blob) => {
+        const r = await fetch(await upUrl({ channelId: c._id }), { method: "POST", headers: { "Content-Type": body.type || "application/octet-stream" }, body });
         if (!r.ok) throw new Error("A file didn't upload. Try again.");
-        up.push({ storageId: ((await r.json()) as { storageId: Id<"_storage"> }).storageId, name: f.name });
+        return ((await r.json()) as { storageId: Id<"_storage"> }).storageId;
+      };
+      for (const f of files) {
+        const { blob, ...looks } = await smallOf(f), storageId = await put(f);
+        const thumb = blob && await put(blob).catch(() => undefined); // only how it looks: the file goes either way
+        up.push({ storageId, name: f.name, ...(thumb ? { thumb } : {}), ...looks });
       }
       const mentions = mentionedIn(text, others).slice(0, 20) as Id<"memberships">[];
       const r = await post({ channelId: c._id, text, ...(up.length ? { files: up } : {}), ...(link ? { link } : {}), ...(mentions.length ? { mentions } : {}) });
@@ -225,6 +271,12 @@ function Composer({ c, people, ready, side, onSent }: { c: Channel; people: Pers
       change(mine, { busy: false, text: now.text.startsWith(text) ? now.text.slice(text.length) : now.text, files: now.files.filter((f) => !files.includes(f)), link: now.link === link ? null : now.link });
       setTyped(null); onSent();
     } catch (e) { change(mine, { busy: false, err: errText(e) }); } finally { box.current?.focus(); }
+  };
+  /** An emoji where they were writing. */
+  const put = (e: string) => {
+    const b = box.current, from = b?.selectionStart ?? text.length, to = from + e.length;
+    change(mine, { text: (text.slice(0, from) + e + text.slice(b?.selectionEnd ?? from)).slice(0, 5000) });
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(to, to); });
   };
   const key = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
@@ -248,22 +300,23 @@ function Composer({ c, people, ready, side, onSent }: { c: Channel; people: Pers
           <Avatar name={p.name} size={32} two /><span>{p.name}</span><small>{roleWord(p.role)}</small>
         </button>))}</div>}
       {(files.length > 0 || link) && <div className="ch-pending">
-        {files.map((f, i) => <span key={i} className="ch-file"><Icon name={f.type.startsWith("image/") ? "image" : "document"} size={16} /><span>{f.name} · {mb(f.size)}</span><button type="button" aria-label={`Remove ${f.name}`} disabled={busy} onClick={() => change(mine, { files: files.filter((_, j) => j !== i) })}><Icon name="close" size={14} /></button></span>)}
+        {files.map((f, i) => <span key={i} className="ch-file"><Waiting f={f} /><span>{f.name} · {mb(f.size)}</span><button type="button" aria-label={`Remove ${f.name}`} disabled={busy} onClick={() => change(mine, { files: files.filter((_, j) => j !== i) })}><Icon name="close" size={14} /></button></span>)}
         {link && <span className="ch-file"><Icon name="link" size={16} /><span>{link.label}</span><button type="button" aria-label={`Remove ${link.label}`} disabled={busy} onClick={() => change(mine, { link: null })}><Icon name="close" size={14} /></button></span>}
       </div>}
       {err && <p className="error" role="alert">{err}</p>}
       <div className="row">
         {input(any, { multiple: true })}{input(media, { multiple: true, accept: "image/*,video/*" })}{input(camera, { accept: "image/*", capture: "environment" })}
-        {canLink || touch ? <Menu label="Add to message" side="top" trigger={(p) => <button {...p} type="button" {...clip}><Icon name="upload" size={20} /></button>}>
+        {canLink || touch ? <Menu label="Add to message" side="top" trigger={(p) => <button {...p} type="button" {...clip}><Icon name="plus" size={20} /></button>}>
           <MenuItem icon={<Icon name="image" size={16} />} onSelect={() => media.current?.click()}>Photo or video</MenuItem>
           <MenuItem icon={<Icon name="document" size={16} />} onSelect={() => any.current?.click()}>File, up to 25 MB</MenuItem>
           {canLink && <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => setLinking(true)}>Link from Review or Delivery</MenuItem>}
           {touch && <MenuItem icon={<Icon name="camera" size={16} />} onSelect={() => camera.current?.click()}>Take a photo</MenuItem>}
-        </Menu> : <button type="button" {...clip} onClick={() => any.current?.click()}><Icon name="upload" size={20} /></button>}
+        </Menu> : <button type="button" {...clip} onClick={() => any.current?.click()}><Icon name="plus" size={20} /></button>}
         <textarea ref={box} className="input" rows={1} maxLength={5000} value={text} placeholder={`Message ${group ? "the channel" : c.kind === "direct" || side === "owner" ? firstName(c.title) : c.title}`} aria-label="Write a message"
           aria-autocomplete="list" aria-controls={found.length ? "ch-names" : undefined} aria-activedescendant={found.length ? `ch-n${on}` : undefined}
           onChange={(e) => { change(mine, { text: e.target.value }); look(e.target); }} onSelect={(e) => look(e.currentTarget)} onBlur={() => setTyped(null)} onKeyDown={key}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }} />
+        {!touch && <EmojiButton className="icon-btn touch bare" label="Add an emoji" onPick={put} />}
         <Button variant="primary" loading={busy} disabled={!some} onClick={() => void send()}>Send</Button>
       </div>
       {linking && <PickLink projectId={c.projectId} canReview={perms.review} canDeliver={perms.projects} onClose={() => setLinking(false)} onPick={(l) => { change(mine, { link: l }); setLinking(false); }} />}

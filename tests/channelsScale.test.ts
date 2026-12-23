@@ -48,20 +48,22 @@ test("every page and change fits, for each kind of login", async () => {
   }
   const mine = channel({ kind: "client", clientMemberId: client._id });
   for (const p of projects.slice(0, 500)) put("projectTeam", { projectId: p._id, userId: editor.userId, createdAt: 0 });
+  for (const c of [channels[0], mine]) for (let i = 0; i < 29; i++) put("channelPins", { channelId: c, ...(i % 2 ? { seq: i } : { link: { url: `https://x.example/${i}`, label: "Link" } }), memberId: producer._id, createdAt: 9 });
   for (const c of [channels[0], mine]) for (let seq = 1; seq <= 60; seq++) put("channelMessages", { channelId: c, seq, memberId: producer._id, role: "team", name: "P", text: "x".repeat(500), files: [], shared: seq % 2 === 0, createdAt: seq });
 
   const first = { channelId: channels[0] }, tooMuch: string[] = [], broke: string[] = [];
   const calls: Array<[string, object, string[]]> = [
     ["list", {}, ["owner", "producer", "editor", "client", "vendor"]], ["unread", {}, ["owner", "producer", "editor", "client", "vendor"]], ["people", {}, ["owner", "producer", "editor", "client", "vendor"]],
     ["get", first, ["owner", "producer", "editor", "client"]], ["info", first, ["owner", "producer", "editor", "client"]], ["files", first, ["owner", "client"]], ["people", first, ["owner", "producer"]],
+    ["Tools:top", first, ["owner", "producer", "editor", "client"]], ["Tools:activity", {}, ["owner", "producer", "editor", "client", "vendor"]], ["Tools:react", { ...first, seq: 5, emoji: "👍", on: true }, ["owner", "client"]], ["Tools:pin", { ...first, seq: 40 }, ["owner"]], ["Tools:describe", { ...first, about: "Gear" }, ["owner"]],
     ["post", { ...first, text: "Hello all", mentions: mateIds }, ["owner", "producer", "editor", "client"]], ["read", first, ["client"]], ["addPeople", { ...first, people: crew.slice(0, 60) }, ["owner"]], ["createTeam", { name: "Big", people: crew.slice(0, 100) }, ["owner"]],
   ];
   const most: Record<string, string> = {};
   for (const [name, args, who] of calls) for (const p of who) {
     const c = caller(db, subs[p]);
     let answer: unknown = null;
-    await db.trying(async () => { answer = await c.run(`channels:${name}`, { ...args }); }).catch((e) => broke.push(`${name} as ${p}: ${(e as Error).message}`));
-    if (answer === null && !["read", "addPeople"].includes(name)) broke.push(`${name} as ${p}: nothing came back`);
+    await db.trying(async () => { answer = await c.run(name.startsWith("Tools:") ? `channel${name}` : `channels:${name}`, { ...args }); }).catch((e) => broke.push(`${name} as ${p}: ${(e as Error).message}`));
+    if (answer === null && !["read", "addPeople", "Tools:react", "Tools:pin", "Tools:describe"].includes(name)) broke.push(`${name} as ${p}: nothing came back`);
     const r = c.notes[0].reads, ms = engineMs(r, answer);
     most[`${name} as ${p}`] = `${r.ranges} ranges, ${r.documentsRead} records, ${ms} ms`;
     if (over(r).length || ms > 950) tooMuch.push(`${name} as ${p}: ${over(r).join(", ")} ${ms} ms`);

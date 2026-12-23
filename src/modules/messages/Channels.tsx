@@ -13,9 +13,9 @@ import { TopBar } from "../../shell/Shell";
 import { linkProps, navigate, useLocation } from "../../lib/router";
 import { errText } from "../docs/pages/common";
 import { ChannelIcon, Conversation, channelAt } from "./Conversation";
-import { ChannelInfo } from "./ChannelInfo";
+import { ChannelInfo, PANELS, type Panel } from "./ChannelInfo";
 import { Find, NewDirect, NewProjectChannel, NewTeam } from "./StartChannel";
-import { channelTitle, firstName, listTime, type Side } from "./lib";
+import { channelTitle, firstName, listTime, unstyled, type Side } from "./lib";
 import "./channels.css";
 
 type Row = FunctionReturnType<typeof api.channels.list>["channels"][number];
@@ -29,7 +29,7 @@ function ChannelRow({ c, side, on }: { c: Row; side: Side; on: boolean }) {
   return (
     <a className={`ch-row${on ? " on" : ""}${c.unread && !muted ? " new" : ""}`} aria-current={on ? "page" : undefined} {...linkProps(channelAt(c._id))}>
       <ChannelIcon kind={c.kind} name={title} archived={c.archived} />
-      <span className="txt"><b>{title}</b><small>{c.lastText ? `${who}${c.lastText}` : c.archived ? "Archived" : "No messages yet"}</small></span>
+      <span className="txt"><b>{title}</b><small>{c.lastText ? `${who}${unstyled(c.lastText)}` : c.archived ? "Archived" : "No messages yet"}</small></span>
       <span className="meta">{c.lastAt && c.lastText ? <time>{listTime(c.lastAt)}</time> : null}
         {c.mention ? <span className="wp-badge" aria-label="You were mentioned">@</span> : muted ? <Icon name="volume-off" size={16} label="Muted" /> : <Badge n={c.unread} />}</span>
     </a>
@@ -68,7 +68,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
   const [toast, show] = useToast();
   const [find, setFind] = useState("");
   const page = useRef<HTMLDivElement>(null);
-  const isOpen = !!sel || !!thread, infoOpen = !!sel && (panel === "info" || panel === "files");
+  const isOpen = !!sel || !!thread, infoOpen = !!sel && !!panel && panel in PANELS;
   useScreenHeight(isOpen, page);
 
   const rows = d?.channels ?? [], of = (...kinds: string[]) => rows.filter((c) => kinds.includes(c.kind));
@@ -108,7 +108,7 @@ export function ChannelsPage({ side, businessId, business, old }: { side: Side; 
         </nav>
         {sel ? <>
           <Conversation key={sel} channelId={sel} side={side} at={at} info={info} infoOpen={infoOpen} />
-          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} files={panel === "files"} at={at} />}
+          {infoOpen && info !== null && <ChannelInfo info={info} side={side} businessId={businessId} panel={panel as Panel} at={at} />}
         </> : thread && old ? <div className="ch-talk ch-old">{old.pane(thread)}</div>
           : <section className="ch-talk ch-pick" aria-label="Conversation">{nothing
             ? <EmptyState icon="mail" title="No messages yet" body={side === "owner" ? addTeam ? "Each project can have its own channel. You can also start a team channel or message someone directly." : "You can message someone on the team directly." : `Write to ${business ?? "the business"}, or wait for them to write to you.`} actions={first} />

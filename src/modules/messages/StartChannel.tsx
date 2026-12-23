@@ -139,3 +139,20 @@ export function RenameChannel({ channelId, name: was, onClose }: { channelId: Id
     </Modal>
   );
 }
+
+/** What a channel is for, in the words of whoever runs it (C-182). Everyone in it sees it. */
+export function Describe({ channelId, about: was, onClose }: { channelId: Id<"channels">; about: string; onClose: () => void }) {
+  const save = useMutation(api.channelTools.describe);
+  const [about, setAbout] = useState(was);
+  const { busy, err, run } = useSave();
+  return (
+    <Modal onClose={onClose} label="Description" width={420}>
+      <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void run(async () => { await save({ channelId, about }); onClose(); }); }}>
+        <DialogHeader title="Description" body="Everyone in the channel sees it." onClose={onClose} />
+        <textarea className="input ch-about" rows={4} maxLength={500} autoFocus value={about} aria-label="Description" placeholder="What this channel is for" onChange={(e) => setAbout(e.target.value)} />
+        {err && <p className="error" role="alert">{err}</p>}
+        <div className="dfoot"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" loading={busy} disabled={about.trim() === was.trim()}>Save</Button></div>
+      </form>
+    </Modal>
+  );
+}

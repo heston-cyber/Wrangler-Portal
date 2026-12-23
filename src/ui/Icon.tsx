@@ -24,7 +24,9 @@ export type IconName =
   | "list" | "list-ordered" | "loader" | "location" | "lock-open" | "mic" | "outdent" | "paint-bucket" | "palette" | "pan"
   | "panel-right" | "paste" | "power" | "redo" | "refresh" | "reply" | "rows" | "select" | "shapes" | "share"
   | "sliders" | "strikethrough" | "swatch" | "table" | "text" | "trash" | "underline" | "undo" | "ungroup" | "user-plus"
-  | "user-x" | "volume" | "volume-off" | "range-in" | "range-out";
+  | "user-x" | "volume" | "volume-off" | "range-in" | "range-out"
+  // Dec 23 (Messages): drawn the set's way in the repo (scripts/icons/make-messages.py) until they are in Figma
+  | "smile" | "pin";
 
 export const ICON_NAMES = Object.keys(SVG).sort() as IconName[];
 
