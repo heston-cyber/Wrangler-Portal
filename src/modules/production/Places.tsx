@@ -12,6 +12,7 @@ import { Modal, useConfirm, useToast } from "../../ui/kit";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps, navigate } from "../../lib/router";
 import { errLine } from "../../ui/hold";
+import { PicturesOn } from "../pictures/shared";
 import { sunClock, sunTimes } from "../../lib/sun";
 import { uploadToStorage } from "../docs/pages/common";
 import { DateInput } from "../../ui/pickers";
@@ -212,6 +213,7 @@ export function PlacePage({ placeId }: { placeId: string }) {
               {info.every(([, v]) => !v) && <p className="secondary">No access notes yet. Edit to add parking, power, permits and contacts.</p>}
               {p.tags.length > 0 && <div className="pl-tags">{p.tags.map((t) => <span key={t} className="pk-chip">{t}</span>)}</div>}
             </Card>
+            <PicturesOn kind="place" id={p._id} where={p.name} show={show} />
           </div>
           <div className="sp-col">
             <Card className="sp-card" label="The light">

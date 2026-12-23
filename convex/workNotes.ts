@@ -16,6 +16,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireAll, type Me } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { audit } from "./lib/audit";
+import { dropPictureLinks } from "./lib/links";
 import { deleteFile } from "./lib/fileOwners";
 import { DAY, attachArgs, cans, fileTaken, filesKept, filesShown, filesWithout, filesWithoutGone, has, inlineIds, linksOf, namesOf, pickList, relink, who, type Can } from "./lib/noteShared";
 import { nextOrder } from "./work";
@@ -221,6 +222,7 @@ export async function clearNote(ctx: MutationCtx, n: Note) {
   for (const t of await ctx.db.query("tasks").withIndex("by_note", (q) => q.eq("noteId", n._id)).collect()) await ctx.db.patch(t._id, { noteId: undefined });
   for (const f of n.files ?? []) await deleteFile(ctx, f.storageId, n.businessId ?? null);
   for (const b of await ctx.db.query("workNoteBodies").withIndex("by_note", (q) => q.eq("noteId", n._id)).collect()) await ctx.db.delete(b._id);
+  await dropPictureLinks(ctx, "note", n._id); // C-153
   await ctx.db.delete(n._id);
 }
 

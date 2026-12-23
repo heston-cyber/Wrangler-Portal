@@ -18,6 +18,7 @@ import { errLine, type ItemSpec } from "../../ui/hold";
 import { DragScope, Holdable, dropZone, type DropAt } from "../../ui/holdDrag";
 import { assignedOnly, type TeamRole } from "../../../convex/lib/perms";
 import { AttachDialog } from "../projects/Homes";
+import { PicturesOn, useHasPictures } from "../pictures/shared";
 import { homeLink } from "../creative/parts";
 import { usePerms } from "../../lib/teamAccess";
 import { useColumns, type Col } from "../../ui/columns";
@@ -702,6 +703,7 @@ const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math
 export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: () => void; show: (t: string) => void }) {
   const t = useQuery(api.work.get, { taskId });
   const { perms, role } = usePerms();
+  const hasPictures = useHasPictures() && perms.projects; // C-153
   const people = useQuery(api.work.people, perms.projects ? { taskId } : "skip");
   // D248 step 5: the other projects this task also shows on (it still lives in one place).
   const canLink = perms.projects && role !== "editor";
@@ -820,6 +822,7 @@ export function TaskPanel({ taskId, onClose, show }: { taskId: string; onClose: 
             <input ref={file} type="file" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
             <button type="button" className="mg-addline" disabled={busy} onClick={() => file.current?.click()}><Icon name="plus" size={14} />{busy ? "Uploading…" : "Add a file"}</button>
           </div>
+          {hasPictures && <div className="mg-sec"><h3>Pictures</h3><PicturesOn kind="task" id={taskId} where={t.title} show={show} bare /></div>}
           <div className="mg-sec"><h3>Comments</h3>
             {t.comments.map((c) => <div key={c._id} className="mg-comment"><Avatar name={c.by} size={22} two /><div><p className="who"><b>{c.by}</b><span>{new Date(c.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>{(c.mine || canEdit) && <button type="button" className="x" aria-label="Delete the comment" onClick={() => void removeComment({ commentId: c._id }).catch((e) => show(errLine(e)))}><Icon name="close" size={14} /></button>}</p><p className="text">{c.text}</p></div></div>)}
             <form className="mg-say" onSubmit={(e) => { e.preventDefault(); if (say.trim()) void comment({ taskId, text: say }).then(() => setSay(""), (er) => show(errLine(er))); }}><input value={say} onChange={(e) => setSay(e.target.value)} placeholder="Comment" aria-label="Comment" maxLength={4000} /><button type="button" className="icon-btn sm" aria-label="Add a file" onClick={() => file.current?.click()}><Icon name="attach" size={14} /></button></form>

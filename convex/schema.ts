@@ -2139,6 +2139,38 @@ export default defineSchema({
     by: v.string(),
     createdAt: v.number(),
   }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]).index("by_business", ["businessId"]),
+  // C-153 (Dec 23): the team's pictures: stills from the phone's Production tools and ones added on the site, in folders,
+  // each shown on other things by links (lib/pictures.ts). The team's own: nothing a client or guest reads touches these;
+  // a crew vendor only reaches their own (vendorPictures.ts).
+  pictureFolders: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    name: v.string(),
+    byId: v.optional(v.id("users")), key: v.optional(v.string()), // the phone's own folder, so saving it twice makes one
+    count: v.number(),                           // pictures in it, kept as they come and go
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]),
+  pictures: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    folderId: v.optional(v.id("pictureFolders")),
+    vendorId: v.optional(v.id("vendors")),       // added by a crew vendor
+    byId: v.optional(v.id("users")),             // missing: they deleted their account
+    by: v.string(),
+    key: v.string(),                             // the phone's own id for it, so saving it twice makes one
+    tool: v.union(v.literal("viewfinder"), v.literal("meter"), v.literal("sun"), v.literal("upload")),
+    name: v.string(),
+    facts: v.array(v.string()),                  // the lines under it (lens, light, place), up to 8
+    at: v.number(),                              // when it was taken
+    storageId: v.id("_storage"), thumbId: v.optional(v.id("_storage")),
+    size: v.number(), w: v.number(), h: v.number(),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_business_at", ["businessId", "at"]).index("by_home", ["businessId", "folderId", "at"]).index("by_key", ["businessId", "byId", "key"]),
+  pictureLinks: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    pictureId: v.optional(v.id("pictures")), folderId: v.optional(v.id("pictureFolders")), // one of the two
+    kind: v.string(),                            // lib/pictures.ts TARGET_KINDS
+    itemId: v.string(),
+    createdAt: v.number(),
+  }).index("by_item", ["kind", "itemId"]).index("by_picture", ["pictureId", "kind", "itemId"]).index("by_folder", ["folderId", "kind", "itemId"]).index("by_business", ["businessId"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
   // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
   // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the

@@ -40,6 +40,7 @@ import { CALL_BLOCKS, bakeWeather, blockCard, callSheetProblems, isCallAtom, sho
 import { PeoplePicker, SendSheet, SendUpdate, type CallSheetInfo } from "../../production/callSheetParts";
 import { HomeTag, ShareCreativeDoc, StartBriefing } from "../../creative/parts";
 import { AttachDialog } from "../../projects/Homes";
+import { usePicturesWindow } from "../../pictures/shared";
 import { dropNotes } from "../../../../convex/lib/creativeTemplates";
 import { chunkSafe } from "../../../lib/chunkReload";
 // 5l (D187–D191): creative docs too: never signed, no signature boxes; the home chip with Move to…, Share link (a
@@ -133,6 +134,7 @@ export default function Builder({ mode }: { mode: Mode }) {
   const dismissDrafted = useMutation(api.proposals.dismissDrafted);
   const copyBriefing = useMutation(api.briefings.copy);
   const [toast, show] = useToast();
+  const pictures = usePicturesWindow(cr ? { kind: "creativeDoc", id: cr._id, where: "this doc", show } : null); // C-153
   const [sending, setSending] = useState(false);
   const [askBrief, setAskBrief] = useState(false); // D147: the Share dialog (Send, Copy link, Download PDF)
   const [updatingBrief, setUpdatingBrief] = useState(false); // D161: Update the link
@@ -519,6 +521,7 @@ export default function Builder({ mode }: { mode: Mode }) {
         {!isGuide && <Button variant="ghost" size="sm" className="hide-sm" loading={busy === "preview"} onClick={() => void onPreview()} iconEnd="external">{isCall ? "Preview" : "Preview PDF"}</Button>}
         {cr ? <>
           <span className="hide-sm"><HomeTag home={cr.home} onMove={() => setCrDialog("move")} /></span>
+          {pictures.has && <Button variant="ghost" size="sm" className="hide-sm" icon="image" onClick={pictures.open}>Pictures</Button>}
           {perms.production && <Button variant="ghost" size="sm" className="hide-sm" onClick={() => setCrDialog("briefing")}>Start a briefing from this</Button>}
           <Button variant="primary" size="sm" onClick={() => setCrDialog("share")}>{cr.share ? "Share link" : "Share link"}</Button>
         </> : call ? <>
@@ -666,6 +669,7 @@ export default function Builder({ mode }: { mode: Mode }) {
       {csDialog === "update" && call && <SendUpdate cs={call} before={saveNow} onClose={() => setCsDialog(null)} show={show} />}
       {updatingBrief && brief && <UpdateBriefing b={brief} makePdf={briefPdf} onClose={() => setUpdatingBrief(false)} show={show} />}
       {crDialog === "share" && cr && <ShareCreativeDoc info={cr} makePdf={crPdf} onClose={() => setCrDialog(null)} show={show} />}
+      {pictures.node}
       {crDialog === "move" && cr && <AttachDialog kind="creativeDoc" id={cr._id} name={doc.title} hasHome={!!cr.home} onClose={() => setCrDialog(null)} show={show} />}
       {crDialog === "briefing" && cr && <StartBriefing docId={cr._id} onClose={() => setCrDialog(null)} show={show} />}
       {askBrief && brief && <ShareBriefing b={brief} initial={brief.sendTo} makePdf={briefPdf} onClose={() => setAskBrief(false)} show={show} />}
