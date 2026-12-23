@@ -12,7 +12,7 @@ import { PERMS, type Perms } from "../convex/lib/perms";
 import { canOpen, pathNeeds } from "../src/lib/teamAccess";
 import { readPlace } from "../src/modules/sunplanner/engine/place";
 import type { Area } from "../src/modules/sunplanner/area";
-import { photoUrl } from "../src/modules/sunplanner/photo";
+import { photosOf, photoUrl } from "../src/modules/sunplanner/photo";
 import { startOf, useOpening, type View } from "../src/modules/sunplanner/opening";
 import { ShootSun } from "../src/modules/sunplanner/ShootSun";
 import { clockAt } from "../src/modules/sunplanner/words";
@@ -78,6 +78,29 @@ describe("Sun Planner's page", () => {
     expect(u.origin).toBe("https://imagery.nationalmap.gov");
     expect((w! + e!) / 2).toBeCloseTo(-97.5164, 5); expect((s! + n!) / 2).toBeCloseTo(35.4676, 5); expect((n! - s!) * 111_195).toBeCloseTo(800, 0);
     expect((e! - w!) * 111_320 * Math.cos((35.4676 * Math.PI) / 180)).toBeCloseTo(800, 0);
+  });
+
+  it("shows the quick photo first, the sharp one over it, and says it failed only when neither came", async () => {
+    const w = { lat: 35.4676, lng: -97.5164, half: 400 }, quick = photoUrl(w, "quick");
+    expect(new URL(quick).origin).toBe("https://basemap.nationalmap.gov"); expect(new URL(quick).search).toBe(new URL(photoUrl(w)).search);
+    const wait: Record<string, (r: Response | Error) => void> = {}, sent: RequestInit[] = [];
+    vi.stubGlobal("fetch", (u: string, o: RequestInit) => new Promise((ok, no) => { sent.push(o); wait[u === quick ? "quick" : "sharp"] = (r) => (r instanceof Error ? no(r) : ok(r)); }));
+    vi.stubGlobal("createImageBitmap", async (b: Blob) => b.text());
+    const pic = (t: string) => new Response(t, { headers: { "content-type": "image/jpeg" } }), json = () => new Response("{}", { headers: { "content-type": "application/json" } });
+    const run = async (steps: Array<["quick" | "sharp", Response | Error]>, stopAfter = 9) => {
+      const got: unknown[] = [], stop = new AbortController(), all = photosOf(w, stop.signal, (p) => got.push(p));
+      for (const [i, [k, r]] of steps.entries()) { if (i === stopAfter) stop.abort(); wait[k]!(r); await new Promise((f) => setTimeout(f, 5)); }
+      await all; return got;
+    };
+    try {
+      expect(await run([["quick", pic("q")], ["sharp", pic("s")]])).toEqual(["q", "s"]);
+      expect(await run([["sharp", pic("s")], ["quick", pic("q")]])).toEqual(["s"]); // never back to the softer one
+      expect(await run([["quick", pic("q")], ["sharp", new Error("timed out")]])).toEqual(["q"]);
+      expect(await run([["quick", json()], ["sharp", pic("s")]])).toEqual(["s"]);
+      expect(await run([["quick", json()], ["sharp", new Error("timed out")]])).toEqual(["failed"]);
+      expect(await run([["quick", pic("q")], ["sharp", pic("s")]], 1)).toEqual(["q"]); // another ground was picked, or the page was left
+      expect(sent.every((o) => o.credentials === "omit" && o.referrerPolicy === "no-referrer")).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("says a time the way WP does", () => expect(["07:05", "00:30", "12:00", "23:59", 0, 750, 989.6].map(clockAt)).toEqual(["7:05 AM", "12:30 AM", "12:00 PM", "11:59 PM", "12:00 AM", "12:30 PM", "4:29 PM"]));

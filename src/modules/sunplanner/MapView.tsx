@@ -13,7 +13,7 @@ import { lightThrough, type Spot, type Stretch } from "./engine/light";
 import { groundAt } from "./engine/place";
 import type { Shown, SunMap } from "./engine/scene";
 import { placeOnMap } from "./find";
-import { photoOf } from "./photo";
+import { photosOf } from "./photo";
 import { addDays, clock, compassLong, dateAt, daylightWords, minutesAt, momentOf, sunAt, turn, zoneName, type Point } from "./sun";
 
 const MIN = 60_000, WIDE = 860, WHOLE_DAY = 12_000, PERSON = 6;
@@ -117,12 +117,12 @@ export function MapView({ area, start, marks = null, lead, search, title, onTouc
   useEffect(() => { map.current?.setMoment(at); }, [at]);
   useEffect(() => { map.current?.show(shown); }, [shown]);
   useEffect(() => { map.current?.setSpot(spot); }, [spot]);
-  // The aerial photo is asked for only when someone picks it: USGS takes 5 to 30 seconds. The streets stay until it's here.
+  // The aerial photo is asked for only when someone picks it: a quick one comes in about 2 seconds and a sharper one after it. The streets stay until then.
   const aerial = shown.look === "aerial" && !!source.scan;
   useEffect(() => {
     if (!aerial) return;
     const stop = new AbortController(); setPhoto("loading");
-    photoOf(w, stop.signal).then((p) => { if (!stop.signal.aborted) setPhoto(p); }, () => { if (!stop.signal.aborted) setPhoto("failed"); });
+    void photosOf(w, stop.signal, setPhoto);
     return () => { stop.abort(); setPhoto(null); };
   }, [w, aerial]);
   useEffect(() => { if (ready) map.current?.setPhoto(typeof photo === "string" ? null : photo); }, [photo, ready]);
@@ -224,7 +224,7 @@ export function MapView({ area, start, marks = null, lead, search, title, onTouc
           {source.scan && <><h3>Buildings</h3><Segmented label="Buildings" value={shown.detailed ? "real" : "plain"} onChange={(k) => set({ detailed: k === "real" })} items={[{ key: "real", label: "Detailed" }, { key: "plain", label: "Standard" }]} />
             <p>{shown.detailed ? "Real roofs from the laser scan." : "Plain blocks at each building's height."}</p></>}
           <h3>Ground</h3><Segmented label="Ground" value={shown.look === "aerial" && !source.scan ? "streets" : shown.look} onChange={(look) => set({ look })} items={[{ key: "streets" as const, label: "Streets" }, { key: "outdoor" as const, label: "Outdoor" }, ...(source.scan ? [{ key: "aerial" as const, label: "Aerial" }] : [])]} />
-          {aerial && <p role="status">{photo === "failed" ? "The aerial photo didn't come. Pick Streets, then Aerial to try again." : photo === "loading" ? "Getting the aerial photo from USGS. It can take half a minute." : "USGS's newest aerial photo. It can be older than the buildings."}</p>}
+          {aerial && <p role="status">{photo === "failed" ? "The aerial photo didn't come. Pick Streets, then Aerial to try again." : photo === "loading" ? "Getting the aerial photo from USGS." : "USGS's aerial photo. It can be older than the buildings, and it can get sharper after a minute."}</p>}
           <h3>On the map</h3>
           <div className="sun-switches">{SWITCHES.map((s) => <div key={s.key}><span>{s.label}</span><Toggle checked={shown[s.key]} onChange={(on) => set({ [s.key]: on })} label={s.label} /></div>)}</div>
           <h3>About this map</h3>
