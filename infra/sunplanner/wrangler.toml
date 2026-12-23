@@ -1,0 +1,37 @@
+# Sun Planner's area service (C-168). Containers need Cloudflare's $5 a month Workers Paid plan. Heston said yes to it on
+# Dec 23, 2026. .github/workflows/sunplanner.yml deploys this folder.
+#
+# Its key: `npx wrangler secret put KEY` (Heston pastes it; the same value goes in Convex). Without one it refuses everyone.
+name = "wrangler-sunplanner"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "areas.wranglerportal.com", custom_domain = true }]
+
+# The size (4 processors and 12 GB) and the most that run at once are in handle.js: this way of starting containers has no
+# setting for them here.
+[[containers]]
+name = "wrangler-sunplanner-builder"
+class_name = "AreaBuilder"
+scheduling_policy = "durable_object"
+[containers.images.base]
+dockerfile = "./Dockerfile"
+
+[[durable_objects.bindings]]
+name = "BUILDER"
+class_name = "AreaBuilder"
+
+[exports.AreaBuilder]
+type = "durable-object"
+storage = "sqlite"
+
+[[r2_buckets]]
+binding = "STORE"
+bucket_name = "wrangler-sunplanner"
+
+# The spots people look at aren't written down, so Cloudflare keeps no request log for it either.
+[observability]
+enabled = false
+
+[triggers]
+crons = ["17 9 * * 1"]

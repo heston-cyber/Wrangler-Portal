@@ -11,6 +11,7 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "demo.askInvite", "demo.pretendPaid", "demo.startOver", "demoAdmin.create", "demoAdmin.end", "demoAdmin.extend", "demoAdmin.list", // the demo copy; the platform's admin
   "guests.sendCode", // a call-sheet guest's link
   "macDownload.emailMe", "macDownload.invite", "macDownload.newest", "macDownload.remove", "macDownload.resend", "macDownload.setMode", "macDownload.start", // the platform's list for WP for Mac, and the person's own email
+  "myApps.opened", // the Mac app is open on this login
   "security.changePassword", "security.confirmEmailChange", "security.signInLocked", "security.startEmailChange", // their login
   "signup.request", "signup.start", "signup.startMine", // asking for an invite, making an account, starting another business
   "twoStep.adminReset", "twoStep.adminStop", "twoStep.confirmApp", "twoStep.enter", "twoStep.keptCodes", "twoStep.newCodes", "twoStep.removeApp", "twoStep.removeKey", "twoStep.startApp", "twoStep.stopMine", "twoStep.stopReset", "twoStep.turnOff", // two-step sign-in: their login; the admin

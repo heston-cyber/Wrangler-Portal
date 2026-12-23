@@ -18,6 +18,7 @@ import { ROLE_NAMES } from "./lib/perms";
 import { placesOf } from "./lib/place";
 import { open, seal } from "./lib/secretBox";
 import { requireSecondStep, stepLogin, stepPassed } from "./lib/secondStep";
+import { waitingIsIn, wrongTry } from "./lib/signInLog";
 import { SITE } from "./lib/site";
 import { RECOVERY_CODES, cleanRecovery, newRecoveryCode, newTotpKey, otpauth, totpMatch } from "./lib/totp";
 import { closeDoors, freshStep, hasStrong, isStaff, loginRow, mustStep, keyTag, recoveryHash, owedStep, requireChange, requiredFrom, siteKey, siteKeys, stepOff, strongKeys } from "./lib/twoStep";
@@ -150,6 +151,7 @@ async function takeOff(ctx: MutationCtx, me: { userId: Id<"users">; root: Id<"au
     const user = (await ctx.db.get(me.userId))!, from = requiredFrom();
     if (from !== null && from <= now && (await isStaff(ctx, user))) throw new ConvexError("You need at least one. Add another first, then take this one off.");
     if (r) await ctx.db.patch(r._id, { onAt: undefined, app: undefined, pending: undefined, codes: undefined, codesAt: undefined, codesKey: undefined, codesKept: undefined, updatedAt: now });
+    await waitingIsIn(ctx, me.userId);
   }
   await closeDoors(ctx, me.userId, me.root);
   await tell(ctx, me.userId, left || !r?.onAt ? did : "turned off two-step sign-in");
@@ -226,6 +228,7 @@ export const enter = rawMutation({
         return { ok: true, left: codes.length };
       }
     }
+    await wrongTry(ctx, me.userId, "stepWrong"); // Settings › Security's history
     const fails = r.fails + 1;
     if (fails % TRIES) { await ctx.db.patch(r._id, { fails, updatedAt: now }); return { ok: false, left: TRIES - (fails % TRIES) }; }
     const until = now + (fails >= MANY ? LONG_WAIT_MS : WAIT_MS);

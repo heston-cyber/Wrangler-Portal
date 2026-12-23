@@ -32,7 +32,7 @@ describe("TB1 what each tab holds", () => {
     expect(holdEntries(tab("/messages"), "/sent").map((e) => [e.label, e.to, !!e.current])).toEqual([["Inbox", "/messages", false], ["Sent", "/sent", true]]);
     expect(holdEntries({ ...tab("/messages"), plain: true }, "/")).toEqual([]); // a team member who can't open Sent isn't offered it
     expect(holdEntries(tab("/sales"), "/").length).toBeGreaterThan(2);
-    expect(holdEntries(tab("/production/tools"), "/production/pictures").map((e) => [e.label, e.current])).toEqual([["Pictures", true], ["LUTs and recipes", false]]); // Heston, Dec 23
+    expect(holdEntries(tab("/production/tools"), "/production/pictures").map((e) => [e.label, e.current])).toEqual([["Pictures", true], ["LUTs and recipes", false], ["Sun Planner", false]]); // Heston, Dec 23
     for (const to of ["/production/shoots", "/delivery", "/clients/overview"]) expect(holdEntries(tab(to), "/"), to).toEqual([]);
   });
   it("Dashboard is a plain tab; Create is its own tab, last, for the owner and team only", () => {

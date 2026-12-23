@@ -17,6 +17,7 @@ import { errLine } from "../../ui/hold";
 import { clock } from "./shotTime";
 import { AttachDialog } from "../projects/Homes";
 import { PicturesOn, useHasPictures } from "../pictures/shared";
+import { ShootSun } from "../sunplanner/ShootSun";
 import { GearTab } from "./Packing";
 import { LocationsTab } from "./Places";
 import { uploadToStorage } from "../docs/pages/common";
@@ -118,6 +119,7 @@ function Overview({ d, go }: { d: Page; go: (t: ShootTab) => void }) {
           {d.parking && <Row k="Parking" v={d.parking} />}
           <Row k="Project" v={d.project ? <a {...linkProps(`/projects/${d.project._id}`)}>{d.project.label}</a> : "On its own"} />
         </Card>
+        <ShootSun shootId={d._id} />
         <Card className="sp-card" label="Crew and client">
           <span className="wp-label">Crew and client</span>
           {d.crew.length === 0 && <p className="secondary">Nobody's on the crew yet.</p>}

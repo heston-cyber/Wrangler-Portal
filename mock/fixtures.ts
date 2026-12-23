@@ -1,4 +1,5 @@
 import { looksMutation, looksQuery } from "./looksFixtures";
+import { sunAction, sunMutation, sunQuery, crewQuery } from "./sunFixtures";
 import { picturesQuery } from "./picturesFixtures";
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
@@ -275,12 +276,20 @@ export const store = {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
     if (name.startsWith("looks:")) return looksQuery(name);
+    if (name.startsWith("sunPlanner:") || name === "vendorSun:views" || name === "shootPage:get") return sunQuery(name, args);
+    if (new URLSearchParams(location.search).has("ascrew")) { const crew = crewQuery(name); if (crew !== undefined) return crew; }
     if (name.startsWith("pictures:") || name.startsWith("pictureLinks:")) return picturesQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
     if (name.startsWith("social:")) return socialQuery(name);
     { const home = homesQuery(name, args); if (home !== undefined) return home; }
     switch (name) {
+      case "macDownload:state": return { open: true, anyone: false, me: { email: "someone@example.com", name: null, may: new URLSearchParams(location.search).has("nodownload") ? "notInvited" : "yes" } };
+      case "myApps:mine": {
+        const none = new URLSearchParams(location.search).has("noapps"), at = Date.now();
+        return { mac: { may: true, downloadedAt: none ? null : at - 3 * 3_600_000, version: none ? null : "0.1.18", openedAt: none ? null : at - 3_600_000, openedVersion: none ? null : "0.1.18" },
+          iphone: { url: none ? null : "https://beta.itunes.apple.com/v1/app/6849289675", openedAt: none ? null : at - 86_400_000 } };
+      }
       case "users:me": return new URLSearchParams(location.search).has("asclient")
         ? { id: "u2", email: "maya@harborcoffee.example", name: "Maya Chen", allowed: false, role: "client" }
         : { id: "u1", email: "heston@wranglerproductions.com", name: "Heston", allowed: true, role: "owner" };
@@ -397,6 +406,7 @@ export const store = {
   async mutation(name: string, args: any): Promise<any> {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
     if (name.startsWith("looks:")) { const out = looksMutation(name, args); bump(); return out; }
+    if (name.startsWith("sunPlanner:")) { const out = sunMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
     if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
     if (name.startsWith("posts:") || name.startsWith("publish:")) { const out = postsMutation(name, args); bump(); return out; }
@@ -490,8 +500,10 @@ export const store = {
     bump();
   },
   async action(name: string, args: any): Promise<any> {
+    if (name === "macDownload:newest") return { version: "0.1.18", size: 220e6 };
     if (name.startsWith("social:") || name === "publish:saveLink") { const out = await socialAction(name, args); bump(); return out; }
     { const out = postsAction(name); if (out !== undefined) return out; }
+    if (name.startsWith("sunPlanner:") || name.startsWith("vendorSun:")) return sunAction(name, args);
     if (name === "stills:upload") return `data:${args.contentType};base64,${args.dataBase64}`;
     if (name === "uploads:startUpload") throw new Error("Uploads are off in this demo.");
     if (name === "dropbox:authUrl") throw new Error("Connecting Dropbox is off in this demo.");

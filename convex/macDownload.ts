@@ -29,6 +29,7 @@ import { newestBuild, signedDownload } from "./lib/macLink";
 import { deliverOnce } from "./invoiceReminders";
 import { openBusinessInvite } from "./platform";
 import { bump, bumpDay } from "./lib/rate";
+import { noteDownload } from "./lib/myApps";
 
 const EMAIL = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']{2,}$/;
 const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f<>{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -57,7 +58,7 @@ async function ownInvite(ctx: Ctx, p: Person) {
 
 /** Who is asking: a real account on a sign-in that's still good, whatever their side or business (a client or vendor may
  *  have the app too). Signing in at all takes a confirmed email (auth.ts). Never a call-sheet guest or a handed-over phone. */
-async function callerOf(ctx: Ctx): Promise<{ email: string; name: string | null } | null> {
+export async function callerOf(ctx: Ctx): Promise<{ userId: Id<"users">; email: string; name: string | null } | null> {
   const userId = await getAuthUserId(ctx);
   const user = userId ? await ctx.db.get(userId) : null;
   const email = (user?.email ?? "").toLowerCase();
@@ -68,11 +69,11 @@ async function callerOf(ctx: Ctx): Promise<{ email: string; name: string | null 
   // Review, Dec 22: the product site's sign-in is a session of its own, so a phone handed over for a release is asked about
   // by person here, not only by session.
   if ((await ctx.db.query("sessionLocks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect()).some((l) => !l.signedOut)) return null;
-  return { email, name: user.name ?? null };
+  return { userId: user._id, email, name: user.name ?? null };
 }
 
 /** The one check: the page, the version note, the email to yourself and the link all ask it. */
-async function mayDownload(ctx: Ctx, email: string, now = Date.now()): Promise<"yes" | "closed" | "notInvited" | "expired"> {
+export async function mayDownload(ctx: Ctx, email: string, now = Date.now()): Promise<"yes" | "closed" | "notInvited" | "expired"> {
   const mode = await modeOf(ctx);
   if (mode === "closed") return "closed";
   if (isPlatformAdmin(email)) return "yes"; // their own setting
@@ -128,11 +129,11 @@ export const newest = action({
 export const start = action({
   args: {},
   handler: async (ctx): Promise<{ url: string; version: string }> => {
-    const { email } = await ctx.runMutation(internal.macDownload.check, { what: "file" });
+    await ctx.runMutation(internal.macDownload.check, { what: "file" });
     const b = await newestBuild();
     if (!b) throw new ConvexError("There's nothing to download yet. Try again a little later.");
     // Checked again as it's written down, so a link is never made for someone taken off the list in between.
-    await ctx.runMutation(internal.macDownload.started, { email, version: b.version });
+    await ctx.runMutation(internal.macDownload.started, { version: b.version });
     return { url: await signedDownload(b.file), version: b.version };
   },
 });
@@ -153,21 +154,24 @@ export const emailMe = mutation({
 
 export const check = internalMutation({
   args: { ...asBusinessArg, what: v.union(v.literal("page"), v.literal("file")) },
-  handler: async (ctx, { what }): Promise<{ email: string }> => {
+  handler: async (ctx, { what }): Promise<null> => {
     const me = await callerOf(ctx);
     if (!me) throw new ConvexError("Sign in first.");
     const may = await mayDownload(ctx, me.email);
     if (may !== "yes") throw new ConvexError(NO[may]);
     await bump(ctx, what === "file" ? "macDownload" : "macDownloadPage", me.email);
-    return { email: me.email };
+    return null;
   },
 });
 export const started = internalMutation({
-  args: { ...asBusinessArg, email: v.string(), version: v.string() },
-  handler: async (ctx, { email, version }) => {
-    const now = Date.now(), may = await mayDownload(ctx, email, now);
+  args: { ...asBusinessArg, version: v.string() },
+  handler: async (ctx, { version }) => {
+    const me = await callerOf(ctx), now = Date.now();
+    if (!me) throw new ConvexError("Sign in first."); // signed out, or the account deleted, in between
+    const may = await mayDownload(ctx, me.email, now);
     if (may !== "yes") throw new ConvexError(NO[may]);
-    for (const p of await rowsOf(ctx, email)) if (live(p, now)) await ctx.db.patch(p._id, { firstAt: p.firstAt ?? now, lastAt: now, lastVersion: version });
+    for (const p of await rowsOf(ctx, me.email)) if (live(p, now)) await ctx.db.patch(p._id, { firstAt: p.firstAt ?? now, lastAt: now, lastVersion: version });
+    await noteDownload(ctx, me.userId, version, now); // their own Settings › Downloads
     return null;
   },
 });

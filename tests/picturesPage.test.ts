@@ -15,8 +15,8 @@ describe("Pictures page", () => {
     const main = ownerItems().main, tools = main.find((i) => i.label === "Production tools")!, shoots = main.find((i) => i.label === "Shoots")!;
     expect(main.indexOf(tools)).toBe(main.indexOf(shoots) + 1);
     expect(tools.to).toBe("/production/tools"); // its own dashboard
-    expect(tools.layer!.map((x) => [x.label, x.to])).toEqual([["Pictures", "/production/pictures"], ["LUTs and recipes", "/production/looks"]]);
-    for (const p of ["/production/tools", "/production/pictures", "/production/pictures/abc", "/production/looks/rx-1"]) { expect(tools.layerHas!(p), p).toBe(true); expect(shoots.match(p), p).toBe(false); expect(sectionOfPath(p), p).toBe("prodtools"); }
+    expect(tools.layer!.map((x) => [x.label, x.to])).toEqual([["Pictures", "/production/pictures"], ["LUTs and recipes", "/production/looks"], ["Sun Planner", "/production/sun"]]);
+    for (const p of ["/production/tools", "/production/pictures", "/production/pictures/abc", "/production/looks/rx-1", "/production/sun"]) { expect(tools.layerHas!(p), p).toBe(true); expect(shoots.match(p), p).toBe(false); expect(sectionOfPath(p), p).toBe("prodtools"); }
     expect(shoots.layer).toBeUndefined(); expect(shoots.match("/production/shoots/abc")).toBe(true);
     expect(tools.layer!.filter((x) => x.match("/production/pictures/abc")).map((x) => x.label)).toEqual(["Pictures"]);
     expect(subIcon("/production/pictures")).toBe("image");

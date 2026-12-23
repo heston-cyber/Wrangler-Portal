@@ -122,6 +122,7 @@ describe("DM3 demo links", () => {
     // End now: signed out, the copy cleared, the logins gone; the link says it has ended
     const biz = (await one.l()).businessId!;
     const users = (await one.l()).users!;
+    await t.run(async (ctx) => { await ctx.db.insert("myApps", { userId: users.owner, app: "mac", openedAt: 1 }); });
     const ended = await t.mutation(internal.demo.adminEnd, { id: rows[0].id });
     expect(ended).toMatchObject({ ended: true });
     await settle(t);
@@ -129,6 +130,7 @@ describe("DM3 demo links", () => {
     expect(count(await rowsOf(t, biz))).toBe(0);
     expect(await t.run((ctx) => ctx.db.get(biz))).toBeNull();
     for (const u of Object.values(users)) expect(await t.run((ctx) => ctx.db.get(u as Id<"users">))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("myApps").collect())).toEqual([]);
     expect(await owner.query(api.users.me, {})).toBeNull();
     expect(await t.mutation(internal.demo.signInAs, { token: one.token, side: "owner" })).toEqual({ error: "This demo has ended." });
     await expect(t.mutation(internal.demo.adminExtend, { id: rows[0].id })).rejects.toThrow(/has ended/);

@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server";
 import { v } from "convex/values";
+import { camera, layers, point } from "./lib/sunShape";
 
 // Frames are always stored as integers counted from the first frame of the version (frame 0).
 // Timecode is derived from frames + the version's start timecode, never from seconds.
@@ -2195,6 +2196,17 @@ export default defineSchema({
     lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()),
     at: v.number(), createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
+  // C-168 (Dec 23): Sun Planner's saved views (sunPlanner.ts; the crew's side, vendorSun.ts). What was on the map: the spot, the
+  // area it's on (`middle`), the day and the time there, the camera and the layers. Crew booked on `shootId` can open it.
+  sunViews: defineTable({
+    businessId: v.optional(v.id("businesses")),
+    name: v.string(), shootId: v.optional(v.id("shoots")),
+    lat: v.number(), lng: v.number(), up: v.number(), about: v.optional(v.string()), // the spot, its height over the area's ground, and what it's called
+    middle: point, zone: v.string(), date: v.string(), minute: v.number(), camera, layers,
+    byId: v.optional(v.id("users")), by: v.string(), // missing: they deleted their account
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()), // who changed it last, when that isn't who saved it
+    at: v.number(), createdAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_shoot", ["shootId"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'
   // columns and the sub-items' own columns (each a kind: status, people, date, text, number, timeline, tags, checkbox,
   // files, dropdown). A column may be tied to the task's own field (bind): Person = who it's given to, Status = the
@@ -3034,6 +3046,19 @@ export default defineSchema({
     // Set by the first check-in of that sign-in's session (it said which device it is), or once it was told.
     cleared: v.optional(v.boolean()), told: v.optional(v.number()), sessionId: v.optional(v.id("authSessions")),
   }).index("by_user", ["userId"]),
+  // MT5 step 1 (Dec 23): Settings › Security's history of sign-ins (lib/signInLog.ts), a login's own, kept 90 days.
+  signInLog: defineTable({
+    userId: v.id("users"),
+    kind: v.union(v.literal("in"), v.literal("wrong"), v.literal("stepWrong"), v.literal("password"), v.literal("email"), v.literal("out")),
+    at: v.number(), since: v.number(), // the last and the first of a line's tries (the same for everything else)
+    count: v.optional(v.number()),     // wrong tries on this line, or devices signed out at once
+    sessionId: v.optional(v.id("authSessions")),
+    device: v.optional(v.string()),    // "Mac · Chrome". None: it never said
+    isNew: v.optional(v.boolean()),
+    step: v.optional(v.union(v.literal("waiting"), v.literal("app"), v.literal("passkey"), v.literal("recovery"))), // its second step, if it owed one
+    by: v.optional(v.union(v.literal("you"), v.literal("device"), v.literal("others"), v.literal("pins"), v.literal("reset"))),
+    opened: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))), // the businesses it opened as staff, and when
+  }).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),
@@ -3112,6 +3137,12 @@ export default defineSchema({
     userId: v.id("users"), sessionId: v.id("authSessions"), platform: v.union(v.literal("ios"), v.literal("mac")), token: v.string(), appVersion: v.string(),
     lastSeenAt: v.number(), fails: v.optional(v.number()),
   }).index("by_user", ["userId"]).index("by_token", ["token"]).index("by_session", ["sessionId"]),
+  // Dec 23 (Heston: Settings › Downloads keeps track of what you have downloaded): one row per login and app (lib/myApps.ts).
+  myApps: defineTable({
+    userId: v.id("users"), app: v.union(v.literal("mac"), v.literal("iphone")),
+    downloadedAt: v.optional(v.number()), version: v.optional(v.string()), // the last download started (the Mac app)
+    openedAt: v.optional(v.number()), openedVersion: v.optional(v.string()), // last seen open, signed in
+  }).index("by_user", ["userId"]),
   // Apple's push sign-in token, kept for its hour (Apple refuses a new one more often than every 20 minutes).
   apnsTokens: defineTable({ keyId: v.string(), jwt: v.string(), issuedAt: v.number() }).index("by_key", ["keyId"]),
   accountDeletions: defineTable({

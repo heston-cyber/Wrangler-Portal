@@ -34,6 +34,7 @@ export const BUSINESS_TABLES = [
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
   "pictureFolders", "pictures", "pictureLinks", // C-153 (Dec 23)
   "recipes", "luts", "looksGone", // C-166 (Dec 23)
+  "sunViews", // C-168 (Dec 23)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [
@@ -44,6 +45,7 @@ export const GLOBAL_TABLES = [
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",
   "sessionDevices", "emailChanges", "secondSteps", "twoStep", "stepDoors", // Phase 5e step 2: a login's own, not a business's
+  "signInLog", // MT5 step 1 (Dec 23): a login's own history of sign-ins
   "silentSignins", // Dec 17: a login's own (Fable review M-C)
   "sessionPlaces", // MT3 (Dec 22): which business each signed-in device is in
   "sessionLocks", "handBack", // Q2 (Nov 17): handing a phone over for a release, and the owner's ways to unlock it
@@ -51,6 +53,7 @@ export const GLOBAL_TABLES = [
   "businessDeletions", "deletionFiles", "fileOwners", // Phase 5e step 6: outlive the business they delete
   "accountDeletions", // Dec 16: Delete my account (a login is global)
   "appHandoffs", // App build N2 (Dec 17): a login's own app sessions
+  "myApps", // Dec 23: which of WP's own apps a login has downloaded or opened
   "appDevices", "apnsTokens", // App build N2: a login's own app devices; the portal's Apple push token
 ] as readonly string[];
 

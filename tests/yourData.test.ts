@@ -170,9 +170,11 @@ describe("Phase 5e · Your data", () => {
       const only = await ctx.db.insert("users", { email: "only@other.example", name: "Only", role: "client" });
       await ctx.db.insert("memberships", { businessId: b, email: "only@other.example", userId: only, role: "client", createdAt: 0 });
       await ctx.db.insert("authSessions", { userId: only, expirationTime: Date.now() + 3_600_000 });
+      await ctx.db.insert("myApps", { userId: only, app: "mac", openedAt: 1 });
       const maya = (await ctx.db.query("users").withIndex("email", (q) => q.eq("email", "maya@harbor.example")).first())!._id;
       await ctx.db.insert("memberships", { businessId: b, email: "maya@harbor.example", userId: maya, role: "client", createdAt: 0 });
       await ctx.db.insert("authSessions", { userId: maya, expirationTime: Date.now() + 3_600_000 }); // signed in at Wrangler
+      await ctx.db.insert("myApps", { userId: maya, app: "mac", openedAt: 1 });
       // Review fix: Wrangler's file id pasted into this business's text is not this business's file.
       const ours = await ctx.storage.store(new Blob(["wrangler's"]));
       await ctx.db.insert("vendors", { businessId: b, name: "Paster", email: "p@x.example", roles: [], rates: [], portfolio: String(ours), createdAt: 0, updatedAt: 0 } as never);
@@ -214,6 +216,7 @@ describe("Phase 5e · Your data", () => {
     expect(after.oursFile).toBe(true);
     expect(after.mayaSessions).toBe(mayaSessions); // still Wrangler's client, so still signed in there
     expect(after.only).toBeNull();
+    expect((await w.t.run((ctx) => ctx.db.query("myApps").collect())).map((r) => r.userId)).toEqual([seeded.maya]);
     expect(after.onlySessions).toBe(0);
     expect(after.maya).not.toBeNull();
     expect(after.mayaMembers).toEqual([w.A]);

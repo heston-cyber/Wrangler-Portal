@@ -15,7 +15,7 @@ const MAX_CREW = 100;
 const NOT_BOOKED = "You can add pictures to a shoot once you're booked on it.";
 
 /** The shoots an accepted booking of theirs is for, the newest first. */
-async function booked(ctx: Ctx, vendorId: Id<"vendors">): Promise<Doc<"shoots">[]> {
+export async function booked(ctx: Ctx, vendorId: Id<"vendors">): Promise<Doc<"shoots">[]> {
   const out = new Map<string, Doc<"shoots">>();
   for (const k of await ctx.db.query("vendorBookings").withIndex("by_vendor", (q) => q.eq("vendorId", vendorId)).collect()) {
     if (k.status !== "accepted") continue;

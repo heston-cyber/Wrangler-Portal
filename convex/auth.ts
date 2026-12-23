@@ -7,13 +7,15 @@ import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { internal } from "./_generated/api";
 import { silentStart } from "./lib/silent";
+import { quietly, signedIn } from "./lib/signInLog";
+import { loginRow, mustStep } from "./lib/twoStep";
 import { clearDay } from "./lib/rate";
 import type { Id } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { platformBrand, type MailBrand } from "./lib/mail";
 import { resetMail, signInCodeMail } from "./lib/mails";
 import { SUPPORT, sendEmail, sixDigits } from "./lib/email";
-import type { ActionCtx, MutationCtx } from "./_generated/server";
+import { action, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { SITE_HOST } from "./lib/site";
 import { TOO_LONG, passwordCrypto, saysNo, tooLong } from "./lib/passwordKey";
 import { isDemoDeployment } from "./lib/demo";
@@ -84,14 +86,19 @@ const WranglerPassword = ConvexCredentials({
         if ((account as { emailVerified?: string }).emailVerified) return { userId: user._id as Id<"users"> };
         await take();
       }
-      return await library.authorize(params, ctx);
+      const done = await library.authorize(params, ctx);
+      if (params.flow === "reset-verification" && done) await quietly("a reset", () => run.runMutation(internal.signInLog.passwordReset, { userId: done.userId as Id<"users"> }));
+      return done;
     }
     catch (e) {
+      // The sign-up form checks the password of an email that has a login, too: a wrong one is a wrong one.
+      if (params.flow === "signUp" && /already exists|TooManyFailedAttempts/.test(String((e as Error)?.message))) await quietly("a wrong password", () => run.runMutation(internal.signInLog.wrongPassword, { email }));
       const no = params.flow === "signIn" ? saysNo(e) : null;
       if (!no) throw e;
       // The library checks no password for an email with no login, or one that's resting: do the same work, so the answer
       // comes no sooner (and a slow server says the same thing for both).
       if (no !== "InvalidSecret") await passwordCrypto.hashSecret(String(params.password ?? "") || "x");
+      await quietly("a wrong password", () => run.runMutation(internal.signInLog.wrongPassword, { email })); // the same work whether the email has a login or not
       throw new ConvexError(NO_MATCH);
     }
   },
@@ -170,14 +177,16 @@ async function endSessions(ctx: MutationCtx, userId: Id<"users">) {
 export const SIGN_IN_TRIES = 5;
 /** Phase 7 (D134): the sign-up page shows "Invite expired" for this. */
 export const EXPIRED_INVITE = "This invite has expired. Ask whoever invited you to send it again.";
-export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
+export const { auth, signIn, store, isAuthenticated } = convexAuth({
   providers: [WranglerPassword, GuestCode, NewAccount, DemoLink, AppHandoff],
   signIn: { maxFailedAttempsPerHour: SIGN_IN_TRIES },
   callbacks: {
     // Fable review M-C (Dec 17): every sign-in is noted, so one that never says which device it is is still told
     // (lib/silent.ts).
     async beforeSessionCreation(genericCtx, { userId }) {
-      await silentStart(genericCtx as unknown as MutationCtx, userId as Id<"users">);
+      const ctx = genericCtx as unknown as MutationCtx, id = userId as Id<"users">;
+      await silentStart(ctx, id);
+      await signedIn(ctx, id, async () => { const u = await ctx.db.get(id); return !!u && (await mustStep(ctx, u, await loginRow(ctx, id))); });
     },
     // Who may have an account: owners (the allow list) and invited clients. Decided here, on the server, for every
     // sign-up; the page can't get around it.
@@ -279,5 +288,14 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       else { if (vendor) await syncVendorMemberships(ctx, email, userId); if (invite) await syncClientMemberships(ctx, email, userId); }
       return userId;
     },
+  },
+});
+
+/** Sign out: the library's own (its action does only this), after a line in Settings › Security's history. */
+export const signOut = action({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    await quietly("a sign-out", () => ctx.runMutation(internal.signInLog.leaving, {}));
+    await ctx.runMutation(internal.auth.store, { args: { type: "signOut" } });
   },
 });
