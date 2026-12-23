@@ -257,6 +257,34 @@ describe("booking calls", () => {
     expect((await w.t.query(api.calls.manage, { token })).status).toBe("booked");
   });
 
+  test("Settings, a teammate with that switch: a calendar the owner hid isn't listed or named, and can't be the one checked; their other changes still save", async () => {
+    const w = await world();
+    const prefs = { lengthMin: 30, bufferMin: 15, aheadDays: 14, noticeHours: 24, hours: DEFAULT_PREFS.hours };
+    const pat = await w.t.run(async (ctx) => {
+      const c = (await ctx.db.query("calendars").first())!;
+      const cal = (id: string, name: string, on: boolean) => ({ id, name, color: 1, on, writable: true, primary: false });
+      await ctx.db.patch(c._id, { list: [cal("cal@x", "Shoots", true), cal("team@x", "Team", true), cal("private@x", "Private", false)] } as any);
+      const u = await ctx.db.insert("users", { email: "pat@team.example", name: "Pat", role: "team", emailVerificationTime: 0 });
+      await ctx.db.insert("memberships", { businessId: c.businessId!, email: "pat@team.example", userId: u, role: "team", teamRole: "producer", perms: { settings: true }, createdAt: 0 } as any);
+      return `${u}|${await ctx.db.insert("authSessions", { userId: u, expirationTime: Date.now() + 3_600_000 })}`;
+    });
+    const p = w.t.withIdentity({ subject: pat });
+    const cal = async (who: any) => (await who.query(api.calls.settings, {})).calendar;
+    const checked = () => w.t.run(async (ctx) => (await ctx.db.query("callSettings").first())!.calendarId);
+    expect((await cal(w.owner)).list.map((c: any) => c.id)).toEqual(["cal@x", "team@x", "private@x"]);
+    expect((await cal(p)).list.map((c: any) => c.id)).toEqual(["cal@x", "team@x"]);
+    await expect(p.mutation(api.calls.saveSettings, { ...prefs, calendarId: "private@x" })).rejects.toThrow(/your calendars/);
+    await p.mutation(api.calls.saveSettings, { ...prefs, calendarId: "team@x" });
+    expect(await checked()).toBe("team@x");
+    // The owner has the hidden one checked: Pat sees that there is one, not which, and saving the hours leaves it.
+    await w.owner.mutation(api.calls.saveSettings, { ...prefs, calendarId: "private@x" });
+    expect(await cal(w.owner)).toMatchObject({ checkId: "private@x", checkName: "Private" });
+    expect(await cal(p)).toMatchObject({ checkId: null, checkName: "A calendar only the owner sees" });
+    expect(JSON.stringify(await cal(p))).not.toMatch(/private/i);
+    await p.mutation(api.calls.saveSettings, { ...prefs, lengthMin: 45 });
+    expect([await checked(), (await p.query(api.calls.settings, {})).prefs.lengthMin]).toEqual(["private@x", 45]);
+  });
+
   test("Settings: saved and checked; the calendar must be one of theirs; another business's owner sees nothing", async () => {
     const w = await world();
     const s = await w.owner.query(api.calls.settings, {});

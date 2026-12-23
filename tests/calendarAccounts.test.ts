@@ -510,6 +510,10 @@ describe("C-058 calendars manager", () => {
     // The one shoots go on is everyone's to show and hide, as before.
     await set(w.heston, false, MAIN); await set(pat, true, MAIN); await settle(w);
     expect((await pat.query(api.calendarSync.range, { from: day(-2), to: day(20) })).conn.calendars.find((c: any) => c.id === MAIN).on).toBe(true);
+    // Pat hides that one, and the owner moves shoots elsewhere: it's the owner's to show from then on.
+    await set(w.heston, false, MAIN); await set(pat, true, MAIN); await set(pat, false, MAIN); await settle(w);
+    await w.heston.mutation(api.calendar.save, { calendarId: ICG, calendarName: "ICG", inviteVendors: false, inviteClient: false }); await settle(w);
+    await expect(set(pat, true, MAIN)).rejects.toThrow(/Only the owner can show/);
   });
 
   test("C-174 (review) an event made in a part of WP doesn't show the hidden calendar to the team; what's hidden can't be changed or exported", async () => {

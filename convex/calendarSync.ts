@@ -37,7 +37,7 @@ import { requireMe, requireAll, type Me } from "./lib/access";
 import { Disconnected, google, hasKeys, queueCalendar, scoped, scopedAction, type Google } from "./calendar";
 import { ZoomGone, meetingTime, zoom, type ZoomCall } from "./zoom";
 import { calendarFor, extraCalendars, queueExtraPush, readExtraForPart, rowAccount } from "./calendarAccounts";
-import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { ID_OK, NO_TITLE, addDays, dateEventId, fromGoogle, hasDetails, heldBack, isDay, isTime, listItem, mayShow, newEventId, spanError, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { todayCentral } from "./lib/bookings";
 import { label } from "./lib/bookingRows";
 import { portalPeople, portalPeopleOf } from "./projects";
@@ -94,9 +94,8 @@ const HIDDEN = "That calendar is hidden on the main calendar. Show it there firs
 const partMay = (me: Me, c: Doc<"calendars">, calendarId: string) => !me.team || calendarId === c.calendarId;
 /** Dec 23: who may show a hidden calendar of the main account on the main calendar, which everyone sees: the owner. A
  *  teammate only the one shoots go on and those a teammate hid (`teamHid`), so nobody is stuck after hiding one by mistake.
- *  The others aren't on a teammate's lists at all (listFor). */
+ *  The others aren't on a teammate's lists at all (listFor; the rule itself is lib/gcal.ts mayShow). */
 const OWNERS = "Only the owner can show that calendar.";
-const mayShow = (me: Me, c: Doc<"calendars">, x: { id: string; on: boolean; teamHid?: boolean }) => !me.team || x.on || !!x.teamHid || x.id === c.calendarId;
 export const listFor = (me: Me, c: Doc<"calendars">) => listedOf(c).filter((x) => mayShow(me, c, x));
 /** Whether its events are kept here: the main calendar shows it, or a part of WP does (readForPart). */
 export const isRead = (x: { on: boolean; parts?: boolean }) => x.on || !!x.parts;

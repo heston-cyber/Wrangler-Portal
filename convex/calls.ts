@@ -22,7 +22,7 @@ import { requireMe, requireAll } from "./lib/access";
 import { bump, bumpDay } from "./lib/rate";
 import { randomToken, sha256Hex } from "./lib/hash";
 import { SITE } from "./lib/site";
-import { TZ, momentOf } from "./lib/gcal";
+import { TZ, mayShow, momentOf } from "./lib/gcal";
 import { DEFAULT_PREFS, busyFrom, checkPrefs, openSlots, window, type CallPrefs, type Span } from "./lib/callSlots";
 import { Disconnected, google, hasKeys, scopedAction } from "./calendar";
 import { businessContact } from "./lib/business";
@@ -647,14 +647,16 @@ export const mail = internalAction({
 export const settings = query({
   args: {},
   handler: async (ctx) => {
-    await requireAll(ctx, "settings");
+    const me = await requireAll(ctx, "settings");
     const { row, conn, open, checkId } = await openState(ctx);
     const mine = (ctx as { scope?: Scope | null }).scope?.owner ?? null;
     const slug = (mine ? await ctx.db.get(mine) : null)?.slug ?? "";
-    const list = (conn?.list ?? []).filter((c) => !c.removed).map((c) => ({ id: c.id, name: c.name, primary: c.primary }));
+    // A calendar the owner hid isn't listed for a teammate; when it's the one checked, they see only that there is one.
+    const list = (conn?.list ?? []).filter((c) => !c.removed && mayShow(me, conn!, c)).map((c) => ({ id: c.id, name: c.name, primary: c.primary }));
+    const hidden = !!me.team && checkId !== conn?.calendarId && !list.some((c) => c.id === checkId);
     return {
       prefs: prefsOf(row), saved: !!row, open, paused: !!row?.paused, link: `${SITE()}/book/${slug}`,
-      calendar: conn && !conn.disconnectedAt && hasKeys() ? { email: conn.email, checkId, checkName: list.find((c) => c.id === checkId)?.name ?? conn.calendarName ?? checkId, writeName: conn.calendarName ?? null, list } : null,
+      calendar: conn && !conn.disconnectedAt && hasKeys() ? { email: conn.email, checkId: hidden ? null : checkId, checkName: hidden ? "A calendar only the owner sees" : list.find((c) => c.id === checkId)?.name ?? conn.calendarName ?? checkId, writeName: conn.calendarName ?? null, list } : null,
       readError: row?.busy?.error ?? null,
     };
   },
@@ -663,17 +665,17 @@ export const settings = query({
 export const saveSettings = mutation({
   args: { lengthMin: v.number(), bufferMin: v.number(), aheadDays: v.number(), noticeHours: v.number(), hours: v.array(v.object({ on: v.boolean(), start: v.string(), end: v.string() })), calendarId: v.optional(v.string()) },
   handler: async (ctx, a) => {
-    await requireAll(ctx, "settings");
+    const me = await requireAll(ctx, "settings");
     await audit(ctx, { kind: "settings", text: "changed the booking-call settings", where: "Settings › Booking calls", link: "/settings/calls" });
     let p: CallPrefs;
     try { p = checkPrefs(a); } catch (e) { throw new ConvexError((e as Error).message); }
     const conn = await connection(ctx);
     if (!conn || conn.disconnectedAt) throw new ConvexError("Connect Google Calendar first (Settings › Calendar).");
-    const ids = new Set([...(conn.list ?? []).filter((c) => !c.removed).map((c) => c.id), ...(conn.calendarId ? [conn.calendarId] : [])]);
-    if (a.calendarId && !ids.has(a.calendarId)) throw new ConvexError("Pick one of your calendars.");
     const row = await settingsRow(ctx);
+    const ids = new Set([...(conn.list ?? []).filter((c) => !c.removed && (mayShow(me, conn, c) || c.id === row?.calendarId)).map((c) => c.id), ...(conn.calendarId ? [conn.calendarId] : [])]);
+    if (a.calendarId && !ids.has(a.calendarId)) throw new ConvexError("Pick one of your calendars.");
     const now = Date.now();
-    const changedCal = (a.calendarId ?? conn.calendarId) !== (row?.calendarId ?? conn.calendarId);
+    const changedCal = !!a.calendarId && a.calendarId !== (row?.calendarId ?? conn.calendarId);
     const fields = { ...p, ...(a.calendarId ? { calendarId: a.calendarId } : {}), updatedAt: now };
     if (row) await ctx.db.patch(row._id, { ...fields, ...(changedCal ? { busy: undefined } : {}) });
     else await ctx.db.insert("callSettings", fields);
