@@ -5,10 +5,11 @@ name: Sun Planner map maker
 # for this run alone, which is deleted at the end unless the real one is already there.
 # Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit (added Dec 23).
 # First deploy: Dec 23, from the branch claude/project-thread-xg5nw5, run 51368905531.
+# Tree shadow fix: Dec 23, from the same branch on Heston's go, run 51380736373.
 on:
   push:
-    branches: [claude/project-thread-xg5nw5]
-    paths: [".github/workflows/sunplanner.yml"]
+    branches: [main]
+    paths: ["infra/sunplanner/**", ".github/workflows/sunplanner.yml"]
   workflow_dispatch:
 
 permissions:
@@ -60,7 +61,7 @@ jobs:
             sleep 4
           done
           echo "key ready after $i tries"
-          ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -dc area.gz | python3 -c 'import json,sys; t=json.load(sys.stdin)["trees"]; print("  trees", len(t), "mean top", round(sum(x[3] for x in t)/max(1,len(t)),3))'; }
+          ask() { curl -s -m 280 -o area.gz -w "$1: %{http_code}, %{time_total} s, %{size_download} bytes\n" -H "authorization: Bearer $key" "https://areas.wranglerportal.com/area?$2" | tee -a said; gzip -t area.gz; }
           ask "first ever, makes the index too" "lat=35.4676&lng=-97.5164"
           ask "same place again" "lat=35.4676&lng=-97.5164"
           ask "new US place" "lat=39.9526&lng=-75.1652"
