@@ -320,7 +320,7 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
       {!part && <TopBar><span className="here">Calendar</span></TopBar>}
       <div ref={fill} className={`${part ? "cdk in" : "wp-page cdk"}${panelOn ? " p-on" : ""}${side ? " s-on" : ""}${small ? " small" : ""}`}>
         {small && (panelOn || side) && <div className="cdk-shade" onClick={() => { setOver(false); if (side) void goSide(null); }} aria-hidden />}
-        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={upDown ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onCal={flipCal} mayShow={src ? (id) => src.extra.some((a) => a.calendars.some((c) => c.id === id && (a.mine || c.on))) : undefined} only={mayMain ? undefined : part}
+        {panelOn && <CalPanel d={d} anchor={anchor} today={today} shown={upDown ? null : { from, to }} layers={layers} setLayers={setLayers} social={perms.marketing} onCal={flipCal} mayShow={src ? (id) => src.conn.calendars.some((c) => c.id === id && (!team || c.on || id === src.conn.picked)) || src.extra.some((a) => a.calendars.some((c) => c.id === id && (a.mine || c.on))) : undefined} only={mayMain ? undefined : part}
           platforms={platforms && mine ? { on: platforms, set: (p) => setMine({ ...mine, platforms: p, layers: { ...layers, social: Object.values(p).some(Boolean) } }) } : undefined} onPick={(x) => { setAnchor(x); if (small) setOver(false); }} onFold={() => setPanel(false)} foot={d && mayMain && <SyncLine d={d} />} />}
         <section className="cdk-main" aria-label="Calendar">
           <header className="cdk-bar">

@@ -88,6 +88,10 @@ export function calendarsOf(c: Doc<"calendars">) {
   if (c.calendarId && !list.some((x) => x.id === c.calendarId)) return [{ id: c.calendarId, name: c.calendarName ?? "Your calendar", color: 0, on: true, writable: true, primary: false, busyOnly: false, removed: false }, ...list];
   return list;
 }
+/** C-174: who may show a main-account calendar in a part of WP while the main calendar hides it: the owner, and for the one
+ *  shoots go on everyone who may open the calendar. For the rest it stays hidden: showing it for everyone (setShown) is
+ *  seen by everyone, this wouldn't be. */
+const partMay = (me: Me, c: Doc<"calendars">, calendarId: string) => !me.team || calendarId === c.calendarId;
 /** Whether its events are kept here: the main calendar shows it, or a part of WP does (readForPart). */
 export const isRead = (x: { on: boolean; parts?: boolean }) => x.on || !!x.parts;
 /** The ones not removed (calendarAccounts.setRemoved): all anyone is shown or can use. */
@@ -117,8 +121,8 @@ const dateSig = (calendarId: string, title: string, date: string) => `${calendar
 
 /** Production › Calendar: one stretch of days (a month, a week, the agenda's next days). */
 /** `also` (C-174, Dec 23): calendars whose events come too though the main calendar hides them, for a part of WP that shows
- *  them there (Tasks, Marketing, Shoots). The main account's, and this person's own added ones: a calendar someone else
- *  hid on an account they share stays hidden. The `on` in the answer is always the main calendar's own. */
+ *  them there (Tasks, Marketing, Shoots). The main account's for the owner, and this person's own added ones; the calendar
+ *  shoots go on for anyone here. Any other calendar someone else hid stays hidden (partMay). The `on` in the answer is always the main calendar's own. */
 export const range = query({
   args: { from: v.string(), to: v.string(), also: v.optional(v.array(v.string())) },
   handler: async (ctx, { from, to, also: more }) => {
@@ -130,7 +134,7 @@ export const range = query({
     const ok = !!c && !c.disconnectedAt;
     const cals = c ? listedOf(c) : [];
     const also = new Set((more ?? []).slice(0, 200));
-    const on = new Set(cals.filter((x) => x.on || also.has(x.id)).map((x) => x.id));
+    const on = new Set(cals.filter((x) => x.on || (also.has(x.id) && partMay(me, c!, x.id))).map((x) => x.id));
     const busyOnly = new Set(cals.filter((x) => x.busyOnly).map((x) => x.id)); // C-083
     const now = Date.now();
     const events = [];
@@ -277,6 +281,7 @@ export const readForPart = mutation({
     if (calendarId.startsWith("acct:")) return await readExtraForPart(ctx, me, calendarId);
     const c = await conn(ctx), x = c && listedOf(c).find((y) => y.id === calendarId);
     if (!c || !x) throw new ConvexError("That calendar isn't on your Google account any more.");
+    if (!partMay(me, c, calendarId)) { if (x.on) return null; throw new ConvexError("That calendar is hidden. The owner can show it on the main calendar."); }
     if (x.parts) return null;
     await ctx.db.patch(c._id, { list: calendarsOf(c).map((y) => (y.id === calendarId ? { ...y, parts: true, ...(isRead(y) ? {} : { shownAt: Date.now() }) } : y)) });
     if (!isRead(x) && calendarId !== c.calendarId) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});

@@ -332,7 +332,7 @@ function ZoneMenu({ zone, day, prefs }: { zone: string | null; day: string; pref
 export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, onCal, mayShow, only, platforms, onPick, onFold, foot }: {
   d: Data | undefined; anchor: string; shown: { from: string; to: string } | null; today: string; layers: Layers; setLayers: (l: Layers) => void; social?: boolean; onPick: (day: string) => void; onFold: () => void; foot?: React.ReactNode;
   /** In a part of WP (C-174): shows or hides a calendar there, leaving the main calendar's own choice alone. */ onCal?: (id: string, on: boolean) => void;
-  /** With onCal: whether this added account's calendar can be shown there (one a teammate hid can't). */ mayShow?: (id: string) => boolean;
+  /** With onCal: whether this person can show a calendar there (one someone else hid can't be). */ mayShow?: (id: string) => boolean;
   /** They can't open the main calendar: only this part's own things. */ only?: Part;
   /** Marketing: a switch for each place posts go. */ platforms?: { on: Record<Platform, boolean>; set: (p: Record<Platform, boolean>) => void };
 }) {
@@ -359,7 +359,7 @@ export function CalPanel({ d, anchor, shown, today, layers, setLayers, social, o
         {!only && <>{layer("shoots", "Shoots", "var(--cal-shoot)")}{layer("dates", "Edit dates", "var(--cal-date)")}{layer("projects", "Projects", "var(--tag-orange-fg)")}</>}{layer("tasks", "Tasks", "var(--border-heavy)")}{social && !platforms && layer("social", "Social posts", "var(--tag-blue-fg)")}
       </div>}
       {!!d?.conn.calendars.length && <div className="cdp-group"><h3 title={d.conn.email ?? undefined}>{d.conn.email ?? "Google Calendar"}</h3>
-        {d.conn.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={off} onChange={(on) => (onCal ? onCal(c.id, on) : void run(() => setShown({ calendarId: c.id, on })))} />)}
+        {d.conn.calendars.map((c) => <CalRow key={c.id} name={c.name} color={colorVar(c.color)} on={c.on} first={c.id === def} disabled={off || (!!onCal && !mayShow?.(c.id))} onChange={(on) => (onCal ? onCal(c.id, on) : void run(() => setShown({ calendarId: c.id, on })))} />)}
       </div>}
       {d?.extra.filter((a) => a.calendars.length).map((a) => (
         <div key={a.id} className="cdp-group"><h3 title={a.email}>{a.email}{a.provider === "apple" ? " · Apple" : ""}</h3>

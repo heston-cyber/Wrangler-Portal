@@ -230,6 +230,43 @@ describe("C-058 calendars manager", () => {
     expect((await range(w.heston)).events.map((e: any) => e.title)).toEqual(["Dentist"]);
   });
 
+  test("C-174 (Dec 23): a part of WP shows a hidden calendar to the person who connected it, never to a teammate", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    await mainGoogle(w);
+    f.appleSet("e1", icsOf("e1", "Dentist", day(2)));
+    await apple(w);
+    const acct = (await list(w.heston)).accounts[0], id = acct.calendars[0].id;
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const part = async (who: any, also: string[]) => (await who.query(api.calendarSync.range, { from: day(-2), to: day(20), also })).events.map((e: any) => e.title);
+    await w.heston.mutation(api.calendarAccounts.setCalendar, { calendarId: id, on: false });
+    await settle(w);
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: id });
+    await settle(w);
+    expect(await part(w.heston, [id])).toEqual(["Dentist"]);
+    expect((await range(w.heston)).events).toEqual([]);
+    expect((await list(w.heston)).accounts[0].calendars[0].on).toBe(false);
+    // Its events are kept now, and a teammate still can't get at them.
+    expect(await part(pat, [id])).toEqual([]);
+    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: id })).rejects.toThrow(/Only the person who connected/);
+    await w.heston.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: false });
+    expect(await part(pat, [id])).toEqual([]);
+    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: id })).rejects.toThrow(/isn't here/);
+    // The main account's: one the owner hid stays hidden from the team too, except the one shoots go on.
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: MAIN, on: false });
+    f.google.main.set("m1", { id: "m1", cal: MAIN, summary: "Rental", status: "confirmed", updated: new Date().toISOString(), start: { date: day(3) }, end: { date: day(4) } });
+    await w.heston.action(api.calendarSync.syncNow, {}); await settle(w);
+    expect([(await range(pat)).events.length, await part(pat, [MAIN])]).toEqual([0, ["Rental"]]);
+    await w.t.run(async (ctx: any) => { const c = await ctx.db.query("calendars").first(); await ctx.db.patch(c._id, { calendarId: "other@x" }); });
+    expect(await part(pat, [MAIN])).toEqual([]);
+    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: MAIN })).rejects.toThrow(/The owner can show it/);
+    // Hiding or removing it for good clears what was kept.
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: id, removed: true });
+    await settle(w);
+    expect((await rows(w)).filter((r) => r.accountId)).toHaveLength(0);
+  });
+
   test("MC-T3 events made, changed and deleted on each kind of account reach it; changes made there come back", async () => {
     const w = await world();
     const f = fake();

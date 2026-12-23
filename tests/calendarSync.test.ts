@@ -208,6 +208,44 @@ describe("T5b.4 calendar sync", () => {
     expect((await range(w)).conn.calendars.find((c: any) => c.id === PERSONAL).on).toBe(false);
   });
 
+  // C-174 (Dec 23): Tasks, Marketing and Shoots show the main calendar in place, with their own calendars on.
+  test("C-174 a part of WP shows a calendar the main calendar hides, and the main calendar's own choice stays", async () => {
+    const w = await world();
+    const g = fakeGoogle();
+    g.inGoogle.add(PERSONAL, { id: "p1", summary: "Dinner", ...toGoogle({ date: day(1), endDate: day(1), start: "17:00", end: "18:00" }) });
+    g.inGoogle.add(PICKED, { id: "g1", summary: "Team call", ...toGoogle({ date: day(1), endDate: day(1), start: "10:00", end: "10:30" }) });
+    await connect(w);
+    const part = async (also: string[], as = w.heston) => (await as.query(api.calendarSync.range, { from: day(-3), to: day(30), also })).events.map((e: any) => e.title).sort();
+    const main = async () => { const r = await range(w); return { on: r.conn.calendars.filter((c: any) => c.on).map((c: any) => c.id), events: r.events.map((e: any) => e.title) }; };
+    expect(await part([PERSONAL])).toEqual(["Team call"]); // hidden everywhere: not read yet
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL });
+    await settle(w);
+    expect(await part([PERSONAL])).toEqual(["Dinner", "Team call"]);
+    expect(await main()).toEqual({ on: [PICKED], events: ["Team call"] }); // the main calendar is as it was
+    // It keeps up with Google while the main calendar hides it.
+    g.inGoogle.add(PERSONAL, { id: "p2", summary: "Movie", ...toGoogle({ date: day(2), endDate: day(2) }) });
+    await pull(w);
+    expect(await part([PERSONAL])).toEqual(["Dinner", "Movie", "Team call"]);
+    // Shown and hidden again on the main calendar: the part still has it.
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: true });
+    await settle(w);
+    expect((await main()).events.sort()).toEqual(["Dinner", "Movie", "Team call"]);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: false });
+    await settle(w);
+    expect(await main()).toEqual({ on: [PICKED], events: ["Team call"] });
+    expect(await part([PERSONAL])).toEqual(["Dinner", "Movie", "Team call"]);
+    // The calendar shoots go on, hidden on the main calendar, still comes for a part.
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: PICKED, on: false });
+    await settle(w);
+    expect([(await main()).events, await part([PICKED])]).toEqual([[], ["Team call"]]);
+    // One that isn't on the account, or was removed from WP, can't be asked for.
+    await expect(w.heston.mutation(api.calendarSync.readForPart, { calendarId: "someone@else.example" })).rejects.toThrow(/isn't on your Google account/);
+    await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: PERSONAL, removed: true });
+    await settle(w);
+    expect(await part([PERSONAL])).toEqual([]);
+    await expect(w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL })).rejects.toThrow(/isn't on your Google account/);
+  });
+
   test("2 an event made in the portal lands in Google on the picked calendar (guests invited by Google); edit and delete go too", async () => {
     const w = await world();
     const g = fakeGoogle();
