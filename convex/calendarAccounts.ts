@@ -24,7 +24,7 @@ import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKe
 import { startedHere } from "./lib/business";
 import { pausedNow } from "./lib/paused";
 import { placesOf } from "./lib/place";
-import { calendarsOf, inSteps, isRead, listedOf, meetOf, slim, type Slim } from "./calendarSync";
+import { calendarsOf, inSteps, isRead, listFor, meetOf, slim, type Slim } from "./calendarSync";
 import { NO_TITLE, addDays, calKey, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
@@ -102,7 +102,7 @@ export const list = query({
     const c = await ctx.db.query("calendars").first();
     const main = c ? {
       provider: "google" as const, email: c.email, mine: !me.team, disconnected: !!c.disconnectedAt, lastError: c.lastError ?? null, lastSyncedAt: c.lastSyncedAt ?? null,
-      calendars: listedOf(c).map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })),
+      calendars: listFor(me, c).map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })),
     } : null;
     const rows = (await ctx.db.query("calendarAccounts").collect()).filter((a) => sees(a, me)).sort((a, b) => a.connectedAt - b.connectedAt);
     const accounts = rows.map((a) => shape(a, me));
@@ -374,7 +374,7 @@ export const setRemoved = mutation({ whenReadOnly: true,
     if (removed && (await ctx.db.query("callSettings").first())?.calendarId === calendarId) throw new ConvexError("Booking calls checks this calendar for free times. Pick another one in Settings › Booking calls, then remove it.");
     if (!!cal.removed === removed) return null;
     if (removed) await waiting();
-    await ctx.db.patch(c._id, { list: change(calendarsOf(c), calendarId).map((x) => (x.id === calendarId ? { ...x, page: undefined } : x)) });
+    await ctx.db.patch(c._id, { list: change(calendarsOf(c), calendarId).map((x) => (x.id === calendarId ? { ...x, page: undefined, teamHid: undefined } : x)) });
     if (removed) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
     else await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
     await audit(ctx, { kind: "settings", text: `${removed ? "removed" : "put back"} the calendar ${cal.name}`, where: "Settings › Calendar", link: "/settings/calendar" });
