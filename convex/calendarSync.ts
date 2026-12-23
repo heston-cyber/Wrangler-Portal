@@ -89,10 +89,15 @@ export function calendarsOf(c: Doc<"calendars">) {
   return list;
 }
 /** C-174: who may show a main-account calendar in a part of WP while the main calendar hides it: the owner, and for the one
- *  shoots go on everyone who may open the calendar. For the rest it stays hidden: showing it for everyone (setShown) is
- *  seen by everyone, this wouldn't be. */
+ *  shoots go on everyone who may open the calendar. For the rest it stays hidden. */
 const HIDDEN = "That calendar is hidden on the main calendar. Show it there first.";
 const partMay = (me: Me, c: Doc<"calendars">, calendarId: string) => !me.team || calendarId === c.calendarId;
+/** Dec 23: who may show a hidden calendar of the main account on the main calendar, which everyone sees: the owner. A
+ *  teammate only the one shoots go on and those a teammate hid (`teamHid`), so nobody is stuck after hiding one by mistake.
+ *  The others aren't on a teammate's lists at all (listFor). */
+const OWNERS = "Only the owner can show that calendar.";
+const mayShow = (me: Me, c: Doc<"calendars">, x: { id: string; on: boolean; teamHid?: boolean }) => !me.team || x.on || !!x.teamHid || x.id === c.calendarId;
+export const listFor = (me: Me, c: Doc<"calendars">) => listedOf(c).filter((x) => mayShow(me, c, x));
 /** Whether its events are kept here: the main calendar shows it, or a part of WP does (readForPart). */
 export const isRead = (x: { on: boolean; parts?: boolean }) => x.on || !!x.parts;
 /** The ones not removed (calendarAccounts.setRemoved): all anyone is shown or can use. */
@@ -229,7 +234,7 @@ export const range = query({
       // Whether an event here can have a Zoom call. zoom.settings is the owner's alone; everyone who makes events needs only this.
       zoomOn: await (async () => { const z = await ctx.db.query("zoomConnections").first(); return !!z && !z.disconnectedAt; })(),
       conn: c ? { state: state(c), email: c.email, lastSyncedAt: c.lastSyncedAt ?? null, disconnectedAt: c.disconnectedAt ?? null, picked: c.calendarId ?? null, keys: hasKeys(), lastError: c.lastError ?? null,
-        calendars: cals.map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })) }
+        calendars: listFor(me, c).map((x) => ({ id: x.id, name: x.name, color: x.color, on: x.on, writable: x.writable, busyOnly: !!x.busyOnly, picked: x.id === c.calendarId })) }
         : { state: "none" as const, email: null, lastSyncedAt: null, disconnectedAt: null, picked: null, keys: hasKeys(), lastError: null, calendars: [] },
       extra, events, shoots: shoots.sort((a, b) => a.date.localeCompare(b.date) || a.call.localeCompare(b.call)), dates,
     };
@@ -258,13 +263,15 @@ export const linkOptions = query({
 export const setShown = mutation({
   args: { calendarId: v.string(), on: v.boolean() },
   handler: async (ctx, { calendarId, on }) => {
-    await requireAll(ctx, ["shoots", "production"]);
+    const me = await requireAll(ctx, ["shoots", "production"]);
     const c = await conn(ctx);
     if (!c) throw new ConvexError("Connect Google Calendar first.");
-    const list = calendarsOf(c);
-    if (!list.some((x) => x.id === calendarId && !x.removed)) throw new ConvexError("That calendar isn't on your Google account any more.");
+    const list = calendarsOf(c), was = list.find((x) => x.id === calendarId && !x.removed);
+    if (!was) throw new ConvexError("That calendar isn't on your Google account any more.");
+    if (!mayShow(me, c, was)) throw new ConvexError(OWNERS);
     const picked = calendarId === c.calendarId;
-    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked ? UNREAD : {}) } : x)) });
+    const teamHid = !on && !!me.team && (was.on || !!was.teamHid) ? true : undefined;
+    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, teamHid, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked ? UNREAD : {}) } : x)) });
     if (on) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
     // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it). Deleted in batches.
     // A part of WP that shows it asks for it again when it's next open (readForPart).
@@ -453,6 +460,7 @@ export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { ca
     const cal = listedOf(c).find((x) => x.id === calendarId);
     if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
     if (a.part && !cal.on && !partMay(me, c, calendarId)) throw new ConvexError(HIDDEN);
+    if (!mayShow(me, c, cal)) throw new ConvexError(OWNERS); // made on the main calendar, it would show it for everyone
     const e = await cleanEvent(ctx, a);
     const x = defined(await cleanExtras(ctx, a));
     if (x.conf === "zoom" && x.rrule) throw new ConvexError(NO_ZOOM_REPEAT);
@@ -464,7 +472,7 @@ export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { ca
       ...(e.shootId ? { shootId: e.shootId } : {}), ...(e.projectId ? { projectId: e.projectId } : {}), syncedAt: 0, createdAt: now,
     });
     // So it shows: on the main calendar, or only in the part of WP it was made in.
-    if (!cal.on && !(a.part && (cal.parts || calendarId === c.calendarId))) await ctx.db.patch(c._id, { list: calendarsOf(c).map((x) => (x.id === calendarId ? { ...x, ...(a.part ? { parts: true, shownAt: now } : { on: true }) } : x)) });
+    if (!cal.on && !(a.part && (cal.parts || calendarId === c.calendarId))) await ctx.db.patch(c._id, { list: calendarsOf(c).map((x) => (x.id === calendarId ? { ...x, ...(a.part ? { parts: true, shownAt: now } : { on: true, teamHid: undefined }) } : x)) });
     await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: id });
     return id;
 }
@@ -887,7 +895,7 @@ export const setList = internalMutation({
       // in Google, so a sync token would bring nothing).
       // C-123: and once more for events read before the portal noted unanswered invites.
       if (o && (!!o.busyOnly !== !!x.busyOnly || !o.answers)) { delete o.syncToken; delete o.page; }
-      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, answers: true, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), ...(o?.parts ? { parts: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
+      return { id: x.id, name: x.name, primary: x.primary, writable: x.writable, answers: true, ...(x.busyOnly ? { busyOnly: true } : {}), ...(o?.removed ? { removed: true } : {}), ...(o?.parts ? { parts: true } : {}), ...(o?.teamHid ? { teamHid: true } : {}), color: color(x.id), on: o ? o.on : x.id === c.calendarId, ...(o?.syncToken ? { syncToken: o.syncToken } : {}), ...(o?.syncedAt ? { syncedAt: o.syncedAt } : {}), ...(o?.page ? { page: o.page } : {}), ...(o?.shownAt ? { shownAt: o.shownAt } : {}) };
     });
     // Dec 22: a removed one stays removed even while Google leaves it off the list (it would come back as a new calendar).
     for (const o of c.list ?? []) if (o.removed && !list.some((x) => x.id === o.id)) list.push(o as (typeof list)[number]);

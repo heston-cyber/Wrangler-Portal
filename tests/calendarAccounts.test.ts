@@ -479,6 +479,39 @@ describe("C-058 calendars manager", () => {
     expect(textOf(one(doc, "href"))).toBe("/a&b");
     expect(textOf(one(doc, "calendar-data"))).toBe("BEGIN:X");
   });
+  test("a calendar the owner hid on the main account is the owner's to show: a teammate can't, and doesn't see it listed; one a teammate hid, the team can show again", async () => {
+    const w = await world();
+    const f = fake(); f.icg = "owner"; // a second calendar on the main account
+    const pat = await withTeam(w);
+    await mainGoogle(w);
+    const shown = async () => w.t.run(async (ctx: any) => (await ctx.db.query("calendars").first()).list.find((y: any) => y.id === ICG).on);
+    const set = (who: any, on: boolean, calendarId = ICG) => who.mutation(api.calendarSync.setShown, { calendarId, on });
+    const listed = async (who: any) => [(await who.query(api.calendarSync.range, { from: day(-2), to: day(20) })).conn.calendars, ((await list(who)).main as any).calendars].map((l: any[]) => l.some((c) => c.id === ICG));
+    // Hidden (here since it was first read): the owner sees it on both lists, Pat on neither, and Pat has no way to show it.
+    expect([await listed(w.heston), await listed(pat)]).toEqual([[true, true], [false, false]]);
+    await expect(set(pat, true)).rejects.toThrow(/Only the owner can show/);
+    await expect(set(pat, false)).rejects.toThrow(/Only the owner can show/); // nor leave a mark on it
+    await expect(set(pat, true)).rejects.toThrow(/Only the owner can show/);
+    await expect(pat.mutation(api.calendarSync.create, { title: "In", date: day(2), endDate: day(2), guests: [], calendarId: ICG })).rejects.toThrow(/Only the owner can show/);
+    expect(await shown()).toBe(false);
+    // Shown by the owner, the team sees it. A teammate who hides it can show it again.
+    await set(w.heston, true); await settle(w);
+    expect(await listed(pat)).toEqual([true, true]);
+    await set(pat, false); await settle(w);
+    expect([await shown(), await listed(pat)]).toEqual([false, [true, true]]);
+    await set(pat, true); await settle(w);
+    expect(await shown()).toBe(true);
+    // The owner's own hiding ends that, also of one a teammate had already hidden.
+    await set(pat, false); await settle(w);
+    await set(w.heston, false); await settle(w);
+    await expect(set(pat, true)).rejects.toThrow(/Only the owner can show/);
+    await set(w.heston, true); await set(w.heston, false); await settle(w);
+    expect(await listed(pat)).toEqual([false, false]);
+    // The one shoots go on is everyone's to show and hide, as before.
+    await set(w.heston, false, MAIN); await set(pat, true, MAIN); await settle(w);
+    expect((await pat.query(api.calendarSync.range, { from: day(-2), to: day(20) })).conn.calendars.find((c: any) => c.id === MAIN).on).toBe(true);
+  });
+
   test("C-174 (review) an event made in a part of WP doesn't show the hidden calendar to the team; what's hidden can't be changed or exported", async () => {
     const w = await world();
     const f = fake();
