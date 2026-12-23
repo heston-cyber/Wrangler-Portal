@@ -1,5 +1,5 @@
 import { looksMutation, looksQuery } from "./looksFixtures";
-import { sunAction, sunMutation, sunQuery } from "./sunFixtures";
+import { sunAction, sunMutation, sunQuery, crewQuery } from "./sunFixtures";
 import { picturesQuery } from "./picturesFixtures";
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
@@ -276,7 +276,8 @@ export const store = {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
     if (name.startsWith("looks:")) return looksQuery(name);
-    if (name.startsWith("sunPlanner:") || name === "vendorSun:views") return sunQuery(name, args);
+    if (name.startsWith("sunPlanner:") || name === "vendorSun:views" || name === "shootPage:get") return sunQuery(name, args);
+    if (new URLSearchParams(location.search).has("ascrew")) { const crew = crewQuery(name); if (crew !== undefined) return crew; }
     if (name.startsWith("pictures:") || name.startsWith("pictureLinks:")) return picturesQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);

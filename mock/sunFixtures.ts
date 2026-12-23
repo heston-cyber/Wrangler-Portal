@@ -22,7 +22,15 @@ const layers = { look: "streets", detailed: true, trees: true, seasons: true, pa
 const view = (id: string, name: string, minute: number, on: typeof shoot | null) => ({ id, name, lat: LAT + 0.0002, lng: LNG + 0.0004, up: 0, about: "Harbor Coffee", middle: { lat: LAT, lng: LNG }, zone: "America/Chicago", date: day, minute, camera: { x: 36, y: 22, dist: 300, az: 320, tilt: 54 }, layers, shoot: on, by: "Heston", changedBy: "Heston", at: 1_766_400_000_000, mine: true });
 let views = [view("sv1", "Patio at call time", 450, shoot), view("sv2", "Storefront, last light", 985, shoot), view("sv3", "Rooftop idea", 900, null)];
 
+/** The crew's side of the site (add ?ascrew to the address). */
+export function crewQuery(name: string) {
+  if (name === "users:me") return { id: "u3", email: "gaffer@crew.example", name: "Sam Ortiz", allowed: false, role: "vendor" };
+  if (name === "vendorPortal:businesses") return { name: "Sam Ortiz", email: "gaffer@crew.example", list: [{ businessId: "b1", name: "Wrangler Productions", accent: null, background: null, logoUrl: null }] };
+  if (name === "vendorPortal:counts") return { offered: 0, toRead: 0, total: 0 };
+  return undefined;
+}
 export function sunQuery(name: string, a: { shootId?: string }) {
+  if (name === "shootPage:get") return { _id: "s1", project: { _id: "p1", name: shoot.name, label: shoot.name }, client: null, day: 1, days: 1, date: shoot.date, call: shoot.call, wrap: shoot.wrap, location: "412 Main St", parking: null, crew: [], prepare: [], confirmed: null, askConfirm: null, sheet: null, shotList: null, gear: null, releases: null, canGear: false, places: 1 };
   if (name === "sunPlanner:shoots") return [shoot, { ...shoot, id: "s2", name: "Bakery test shoot" }];
   if (name === "sunPlanner:shoot") return { ...shoot, location: "412 Main St", places: [{ id: "pl1", name: "Harbor Coffee patio", address: "412 Main St", lat: LAT + 0.0002, lng: LNG + 0.0004, main: true }] };
   return views.filter((v) => (name === "vendorSun:views" ? !!v.shoot : a.shootId === undefined || v.shoot?.id === a.shootId));

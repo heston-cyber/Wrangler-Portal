@@ -52,9 +52,9 @@
 .wide .sun-panel { top: 66px; bottom: 12px; left: 12px; width: var(--panel); } .wide:not(:has(.sun-find)) .sun-panel { top: 12px; } .wide .sun-deck { left: calc(var(--panel) + 24px); max-width: 860px; margin: 0 auto; padding: 10px 18px 10px; }
 .wide .sun-credit { left: calc(var(--panel) + 24px); top: 12px; max-width: calc(100% - var(--panel) - 90px); } .wide .sun-over { padding-left: calc(var(--panel) + 36px); padding-bottom: 180px; }
 /* a phone or a narrow window: the details slide up over the sliders */
-.sun-box:not(.wide) .sun-panel { left: 12px; right: 12px; bottom: 12px; max-height: 46%; } .sun-box:not(.wide) .sun-credit { top: 62px; max-width: calc(100% - 84px); font-size: 10px; line-height: 13px; } .sun-box:not(.wide) .dp-box { flex-basis: 132px; }
+.sun-box:not(.wide) .sun-panel { left: 12px; right: 12px; bottom: 12px; max-height: 46%; } .sun-box:not(.wide) .sun-credit { top: 62px; max-width: calc(100% - 84px); font-size: 10px; line-height: 13px; } .sun-box:not(.wide) .dp-box { flex-basis: 108px; } .sun-box:not(.wide) .dp-box > input { padding: 0 6px; font-size: 14px; text-align: center; } .sun-box:not(.wide) .dp-box > .wp-icon { display: none; }
 @media (max-width: 820px) {
   .sun-wrap { position: fixed; inset: var(--page-top, 0px) 0 calc(84px + env(safe-area-inset-bottom, 0px)); } html.in-app .sun-wrap { bottom: var(--wr-app-bottom, 94px); }
   .sun-wrap { --top: 12px; } .sun-wrap[data-bare] { --top: calc(12px + max(env(safe-area-inset-top, 0px), var(--wr-app-top, 0px))); } .sun-find, .sun-side { top: var(--top); } .sun-box:not(.wide) .sun-credit { top: calc(var(--top) + 50px); } .sun-wrap > .sun-over { top: var(--top); } .sun-search input { font-size: 16px; }
 }
-@media (max-width: 440px) { .sun-when { gap: 7px; } .sun-clock b { font-size: 22px; } .sun-clock small { display: none; } .sun-box:not(.wide) .dp-box { flex-basis: 118px; } }
+@media (max-width: 440px) { .sun-when { gap: 7px; } .sun-clock b { font-size: 22px; } .sun-clock small { display: none; } }
