@@ -179,6 +179,8 @@ const VENDOR = new Set(["help.list", "help.guide", "users.switchSide", "accountD
   "vendorPortal.callSheet", "vendorPortal.callSheets", "vendorPortal.openCallSheet",
   // Nov 16 (D180): the crew ticks a shot on a call sheet sent to them (shotLists.test.ts)
   "vendorPortal.tickShot",
+  // C-153 (Dec 23): their own pictures, on a shoot they're booked on (pictures.test.ts)
+  "vendorPictures.shoots", "vendorPictures.list", "vendorPictures.uploadUrl", "vendorPictures.save", "vendorPictures.rename", "vendorPictures.remove",
   // 5m (D199): tasks given to them on purpose (For a vendor), with Done (work.test.ts)
   "work.forVendor", "work.vendorDone",
   // Phase 7 step 4: their own onboarding for a business they work for (vendorOnboard.test.ts)
@@ -396,6 +398,9 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     ...Object.fromEntries(["lists", "get", "gearChoices", "create", "rename", "duplicate", "remove", "addGear", "addLine", "editLine", "removeLine", "moveLine", "forShoot", "useOnShoot", "tick", "flag"].map((f) => [`packing.${f}`, PRODUCTION])),
     ...Object.fromEntries(["list", "get", "create", "update", "remove", "uploadUrl", "addPhoto", "removePhoto", "coverPhoto", "forShoot", "useForShoot", "unlink"].map((f) => [`places.${f}`, SHOOTS])),
     "shootPage.get": SHOOTS,
+    // C-153 (Dec 23): the team's pictures and what they're linked to; each thing's own switch is asked too (pictures.test.ts).
+    ...Object.fromEntries(["have", "folders", "library", "addFolder", "renameFolder", "removeFolder", "uploadUrl", "save", "rename", "move", "remove"].map((f) => [`pictures.${f}`, SHOOTS])),
+    ...Object.fromEntries(["targets", "link", "unlink", "of", "on"].map((f) => [`pictureLinks.${f}`, SHOOTS])),
     "gear.addToShoot": PRODUCTION,
     "gear.removeFromShoot": PRODUCTION,
     "inbox.forClient": CLIENTS,

@@ -16,6 +16,7 @@ import { linkProps, navigate } from "../../lib/router";
 import { errLine } from "../../ui/hold";
 import { clock } from "./shotTime";
 import { AttachDialog } from "../projects/Homes";
+import { PicturesOn, useHasPictures } from "../pictures/shared";
 import { GearTab } from "./Packing";
 import { LocationsTab } from "./Places";
 import { uploadToStorage } from "../docs/pages/common";
@@ -24,7 +25,7 @@ import SignerApp from "../docs/signer/SignerApp";
 import { UnlockSetup, canPasskey, deviceName } from "./HandBackSetup";
 import { chunkSafe } from "../../lib/chunkReload";
 
-export type ShootTab = "overview" | "callsheet" | "shotlist" | "gear" | "releases" | "locations";
+export type ShootTab = "overview" | "callsheet" | "shotlist" | "gear" | "releases" | "locations" | "pictures";
 type Page = NonNullable<ReturnType<typeof useQuery<typeof api.shootPage.get>>>;
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "numeric", day: "numeric" });
 const when = (t: number) => new Date(t).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -37,6 +38,7 @@ export default function ShootPage({ shootId, tab }: { shootId: string; tab: Shoo
   const d = useQuery(api.shootPage.get, { shootId });
   const [toast, show] = useToast();
   const [moving, setMoving] = useState(false);
+  const hasPictures = useHasPictures(); // C-153
   const askConfirm = useMutation(api.shoots.askClientConfirm);
   if (d === undefined) return <><Crumbs /><div className="wp-page prod"><Card label="Loading"><SkeletonRows n={5} /></Card></div></>;
   if (d === null) return <><Crumbs /><div className="wp-page prod"><EmptyState icon="clapper" title="This shoot isn't here any more" actions={<ButtonLink to="/production/shoots">All shoots</ButtonLink>} /></div></>;
@@ -50,6 +52,7 @@ export default function ShootPage({ shootId, tab }: { shootId: string; tab: Shoo
     ...(d.canGear ? [{ key: "gear" as ShootTab, label: "Gear", count: d.gear ? `${d.gear.back || d.gear.loaded}/${d.gear.total}${d.gear.back ? " back" : d.gear.loaded ? " loaded" : ""}` : undefined }] : []),
     ...(d.releases ? [{ key: "releases" as ShootTab, label: "Releases", count: d.releases.missing ? `${d.releases.missing} missing` : d.releases.signed ? `${d.releases.signed} signed` : undefined, warn: !!d.releases.missing }] : []),
     { key: "locations", label: "Locations", count: d.places ? String(d.places) : undefined },
+    ...(hasPictures ? [{ key: "pictures" as ShootTab, label: "Pictures" }] : []), // C-153
   ];
   return (
     <>
@@ -84,6 +87,7 @@ export default function ShootPage({ shootId, tab }: { shootId: string; tab: Shoo
         {tab === "gear" && d.canGear && <GearTab shootId={d._id} show={show} />}
         {tab === "releases" && d.releases && <ReleasesTab shootId={d._id} show={show} />}
         {tab === "locations" && <LocationsTab shootId={d._id} show={show} />}
+        {tab === "pictures" && <PicturesOn kind="shoot" id={d._id} where="this shoot" show={show} />}
       </div>
       {moving && <AttachDialog kind="shoot" id={d._id} name={title} hasHome={!!d.project} onClose={() => setMoving(false)} show={show} />}
       {toast}
