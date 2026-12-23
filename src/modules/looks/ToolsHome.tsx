@@ -13,7 +13,7 @@ import { Head, Landing, SideList } from "../landing/Landing";
 import { PictureView, Tile, UploadButton, useUpload } from "../pictures/shared";
 import { LookThumb, useStill } from "./shared";
 
-const NEWEST = 8, SOME = 4, FEW = 6;
+const NEWEST = 8, SOME = 3, FEW = 6;
 
 export default function ToolsHome() {
   const [toast, show] = useToast();
