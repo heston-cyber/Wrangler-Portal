@@ -9,8 +9,9 @@ import { requireAll } from "./lib/access";
 import { audit } from "./lib/audit";
 import { businessInScope } from "./lib/business";
 import { bump } from "./lib/rate";
+import { dropPictureLinks } from "./lib/links";
 import { tidyName } from "./lib/noteBody";
-import { FOLDER_GONE, GONE, MAX_FOLDERS, MAX_IN_FOLDER, PAGE, STEP, byKey, clearPicture, folderOf, goodKey, kindArg, linkOn, pictureName, pictureOf, recount, saveArgs, showAll, takePicture, target, type Ctx, type Picture, type Saved } from "./lib/pictures";
+import { FOLDER_GONE, GONE, MAX_FOLDERS, MAX_IN_FOLDER, PAGE, STEP, STEP_REMOVE, byKey, clearPicture, folderOf, goodKey, kindArg, linkOn, mayCount, noRoomOn, pictureName, pictureOf, recount, saveArgs, showAll, takePicture, target, type Ctx, type Picture, type Saved } from "./lib/pictures";
 
 async function team(ctx: Ctx) {
   const me = await requireAll(ctx, "shoots"), biz = businessInScope(ctx);
@@ -18,8 +19,8 @@ async function team(ctx: Ctx) {
   return { me, biz };
 }
 /** The pictures named, each once; ones that are gone are left out. */
-async function picked(ctx: Ctx, ids: string[]): Promise<Picture[]> {
-  if (ids.length > STEP) throw new ConvexError(`Up to ${STEP} pictures at a time.`);
+async function picked(ctx: Ctx, ids: string[], max = STEP): Promise<Picture[]> {
+  if (ids.length > max) throw new ConvexError(`Up to ${max} pictures at a time.`);
   const out: Picture[] = [];
   for (const id of new Set(ids)) { const p = await pictureOf(ctx, id); if (p) out.push(p); }
   return out;
@@ -45,7 +46,7 @@ export const folders = query({
     const out = [];
     for (const f of await ctx.db.query("pictureFolders").withIndex("by_business", (q) => q.eq("businessId", biz)).take(MAX_FOLDERS)) {
       const p = f.count ? await inFolder(ctx, biz, f._id).first() : null;
-      const links = (await ctx.db.query("pictureLinks").withIndex("by_folder", (q) => q.eq("folderId", f._id)).take(50)).length;
+      const links = (await ctx.db.query("pictureLinks").withIndex("by_folder", (q) => q.eq("folderId", f._id)).take(50)).filter((l) => mayCount(me, l.kind)).length;
       out.push({ _id: f._id, name: f.name, count: f.count, cover: p ? await ctx.storage.getUrl(p.thumbId ?? p.storageId) : null, key: f.byId === me.userId ? f.key ?? null : null, links });
     }
     return out.sort((x, y) => x.name.localeCompare(y.name));
@@ -116,6 +117,12 @@ export const emptied = internalMutation({
   },
 });
 
+/** The rest of a deleted thing's links (lib/links.ts took the first ones). The pictures stay. */
+export const unlinked = internalMutation({
+  args: { kind: v.string(), itemId: v.string(), businessId: v.id("businesses") },
+  handler: async (ctx, a) => { await dropPictureLinks(ctx, a.kind, a.itemId); return null; },
+});
+
 export const uploadUrl = mutation({
   args: {},
   handler: async (ctx) => { const { me } = await team(ctx); await bump(ctx, "pictureUpload", me.userId); return await ctx.storage.generateUploadUrl(); },
@@ -127,7 +134,7 @@ export const save = mutation({
   handler: async (ctx, { folderId, to, ...a }): Promise<Saved> => {
     const { me, biz } = await team(ctx);
     const f = folderId ? await folderOf(ctx, folderId) : null, on = to ? await target(ctx, me, to.kind, to.id) : null;
-    const r = await takePicture(ctx, { biz, userId: me.userId, name: me.name?.trim() || me.email }, a, f, folderId && !f ? FOLDER_GONE : to && !on ? "What it goes on isn't here any more." : null);
+    const r = await takePicture(ctx, { biz, userId: me.userId, name: me.name?.trim() || me.email }, a, f, folderId && !f ? FOLDER_GONE : to && !on ? "What it goes on isn't here any more." : to && on ? await noRoomOn(ctx, to.kind, on.id) : null);
     if (!("error" in r) && to && on && !(await linkOn(ctx, { pictureId: r.id }, to.kind, on.id))) await ctx.db.insert("pictureLinks", { businessId: biz, pictureId: r.id, kind: to.kind, itemId: on.id, createdAt: Date.now() });
     return r;
   },
@@ -168,7 +175,7 @@ export const remove = mutation({
   args: { ids: v.array(v.string()) },
   handler: async (ctx, a) => {
     const { me } = await team(ctx);
-    const go = await picked(ctx, a.ids), counts = new Map<Id<"pictureFolders">, number>();
+    const go = await picked(ctx, a.ids, STEP_REMOVE), counts = new Map<Id<"pictureFolders">, number>();
     if (me.team && go.some((p) => p.byId !== me.userId)) throw new ConvexError("You can delete the pictures you saved. The owner can delete the others.");
     for (const p of go) { if (p.folderId) counts.set(p.folderId, (counts.get(p.folderId) ?? 0) - 1); await clearPicture(ctx, p); }
     await recount(ctx, counts);

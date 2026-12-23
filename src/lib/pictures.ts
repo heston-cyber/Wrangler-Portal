@@ -9,7 +9,7 @@ export type Shown = NonNullable<FunctionReturnType<typeof api.pictures.library>>
 export type Folder = FunctionReturnType<typeof api.pictures.folders>[number];
 export type Kind = FunctionReturnType<typeof api.pictureLinks.targets>["kinds"][number]["kind"];
 
-export const AT_ONCE = 20;
+export const AT_ONCE = 20, DELETE_AT_ONCE = 5;
 export const KIND_ICON: Record<Kind, IconName> = {
   project: "folder", shoot: "camera", task: "flag", canvas: "canvas", client: "building", lead: "funnel", place: "map-pin",
   shotList: "shot-list", creativeDoc: "document", todoList: "check", note: "note", meeting: "users",
@@ -17,12 +17,9 @@ export const KIND_ICON: Record<Kind, IconName> = {
 export const TOOL_NAME: Record<Shown["tool"], string> = { viewfinder: "Viewfinder", meter: "Light Meter", sun: "Sun Tracker", upload: "Added on the website" };
 export const pics = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "picture" : "pictures"}`;
 
-/** Runs `go` on the ids a few at a time, in order. One that fails stops the rest and says how many were done. */
-export async function inSteps(ids: string[], go: (some: string[]) => Promise<unknown>): Promise<void> {
-  for (let i = 0; i < ids.length; i += AT_ONCE) {
-    try { await go(ids.slice(i, i + AT_ONCE)); }
-    catch (e) { if (!i) throw e; const why = e instanceof Error ? e : new Error(String(e)); throw Object.assign(why, { done: i }); }
-  }
+/** Runs `go` on the ids a few at a time, in order. One that fails stops the rest. */
+export async function inSteps(ids: string[], go: (some: string[]) => Promise<unknown>, step = AT_ONCE): Promise<void> {
+  for (let i = 0; i < ids.length; i += step) await go(ids.slice(i, i + step));
 }
 
 const KEPT = /^image\/(jpeg|png|webp)$/;

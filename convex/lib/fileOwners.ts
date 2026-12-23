@@ -64,7 +64,7 @@ export async function deleteFile(ctx: W, id: Id<"_storage"> | null | undefined, 
   const row = await rowOf(ctx, id);
   if (!row || row.businessId !== businessId) return false;
   try { await ctx.storage.delete(id); } catch { /* gone already */ }
-  await ctx.db.delete(row._id);
+  await ctx.db.delete("fileOwners", row._id); // the table is named: without it the business guard tries every table
   return true;
 }
 

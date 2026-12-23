@@ -31,7 +31,8 @@ export async function makeSeed() {
 }
 
 /** An answer as text, whatever order its fields came in and whenever its records were made. */
-export const plain = (v: unknown) => JSON.stringify(v ?? null, (k, x) => (k === "_creationTime" ? undefined : x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+// convex-test's file addresses and the big world's stand-in for one read the same (C-153: the first record here with a picture to show).
+export const plain = (v: unknown) => JSON.stringify(v ?? null, (k, x) => (k === "_creationTime" ? undefined : typeof x === "string" && x.startsWith("https://some-deployment.convex.cloud/api/storage/") ? "https://files.example/x" : x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 export const said = (e: unknown) => `threw ${(e as Error).message}`.slice(0, 120);
 /** Where two answers part. */
 export const apart = (a: string, b: string) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return `${a.slice(Math.max(0, i - 60), i + 80)} | ${b.slice(Math.max(0, i - 60), i + 80)}`; };

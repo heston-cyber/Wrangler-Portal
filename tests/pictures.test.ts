@@ -297,6 +297,17 @@ describe("Pictures (C-153): who can't", () => {
     for (const go of [() => kai.query(api.pictures.library, {}), () => on(kai, "shoot", w.shoot), () => kai.mutation(api.pictures.save, a)]) await expect(go()).rejects.toThrow(denied);
   });
 
+  test("V3 once they're off the job their pictures are the team's: no renaming or deleting; and a crew delete is in Activity", async () => {
+    const w = await world(), kai = await crew(w, "kai@crew.example", "accepted");
+    const one = (await kai.mutation(api.vendorPictures.save, { ...(await still(w)), shootId: w.shoot })).id, two = (await kai.mutation(api.vendorPictures.save, { ...(await still(w, { name: "Mistake" })), shootId: w.shoot })).id;
+    await kai.mutation(api.vendorPictures.remove, { id: two });
+    expect(await w.t.run(async (ctx) => (await ctx.db.query("auditLog").collect()).map((x: any) => `${x.who}: ${x.text} ${x.businessId}`))).toContain(`kai: Deleted their own picture "Mistake" ${w.A}`);
+    await w.t.run(async (ctx) => { await ctx.db.patch(kai.bookingId!, { status: "cancelled" }); });
+    await expect(kai.mutation(api.vendorPictures.rename, { id: one, name: "x" })).rejects.toThrow(/once you're booked/);
+    await expect(kai.mutation(api.vendorPictures.remove, { id: one })).rejects.toThrow(/once you're booked/);
+    expect(await rows(w, "pictures")).toHaveLength(1);
+  });
+
   test("V2 not booked, only offered, cancelled, another day, a cancelled shoot or another business: refused", async () => {
     const w = await world(), a = { ...(await still(w)), shootId: w.shoot }, no = /once you're booked/;
     for (const [i, status] of ([undefined, "offered", "cancelled"] as const).entries()) { const v = await crew(w, `v${i}@crew.example`, status); await expect(v.mutation(api.vendorPictures.save, a)).rejects.toThrow(no); await expect(v.mutation(api.vendorPictures.uploadUrl, { shootId: w.shoot })).rejects.toThrow(no); await expect(v.query(api.vendorPictures.list, { shootId: w.shoot })).rejects.toThrow(no); }
@@ -307,6 +318,50 @@ describe("Pictures (C-153): who can't", () => {
     await w.t.run(async (ctx) => { await ctx.db.patch(w.shoot, { status: "cancelled" }); });
     await expect(kai.mutation(api.vendorPictures.save, a)).rejects.toThrow(no); expect(await kai.query(api.vendorPictures.shoots, {})).toEqual([]);
     expect(await alive(w, a.storageId)).toBe(true); expect(await rows(w, "pictures")).toEqual([]);
+  });
+
+  // The independent review (Dec 23).
+  test("R1 nothing says a teammate's private note exists: not a folder's count, not the business's export", async () => {
+    const w = await world(), mate = await teamUser(w, "mate@team.example", ["shoots", "notes"]);
+    const f = await w.heston.mutation(api.pictures.addFolder, { name: "Lobby" }), note = await w.heston.mutation(api.workNotes.create, {});
+    await w.heston.mutation(api.workNotes.update, { noteId: note, private: true });
+    await w.heston.mutation(api.pictureLinks.link, { folderId: f, kind: "note", itemId: note });
+    await w.heston.mutation(api.pictureLinks.link, { folderId: f, kind: "client", itemId: w.harbor });
+    await w.heston.mutation(api.pictureLinks.link, { folderId: f, kind: "shoot", itemId: w.shoot });
+    expect((await mate.query(api.pictures.folders, {}))[0].links).toBe(1); // the shoot: they have no Clients
+    expect((await w.heston.query(api.pictures.folders, {}))[0].links).toBe(2);
+    const out = async () => ((await w.t.query(api.yourData.exportPage as any, { asBusiness: w.A, table: "pictureLinks", cursor: null })) as any).docs.map((d: any) => d.kind).sort();
+    expect(await out()).toEqual(["client", "shoot"]);
+    await w.heston.mutation(api.workNotes.update, { noteId: note, private: false });
+    expect(await out()).toEqual(["client", "note", "shoot"]);
+  });
+
+  test("R2 a note's project is named, and searched by, only for someone with Projects; a lead needs what its own page needs", async () => {
+    const w = await world(), note = await w.heston.mutation(api.workNotes.create, { projectId: w.p });
+    await w.heston.mutation(api.workNotes.update, { noteId: note, private: false });
+    const deal = await w.t.run((ctx) => ctx.db.insert("deals", { businessId: w.A, title: "Harbor film", stage: "lead", source: "hand", history: [], createdAt: 0, updatedAt: 0 } as never));
+    const find = async (who: any, kind: string, q?: string) => (await who.query(api.pictureLinks.targets, { kind, ...(q ? { q } : {}) })).items;
+    const mine = await find(w.heston, "note"); expect(mine[0].sub).toBeTruthy();
+    const mate = await teamUser(w, "mate@team.example", ["shoots", "notes", "clients"]);
+    expect((await find(mate, "note"))[0]).toMatchObject({ id: note, sub: null });
+    expect(await find(mate, "note", mine[0].sub)).toEqual([]);
+    expect(await find(mate, "lead")).toEqual([]);
+    await expect(mate.mutation(api.pictureLinks.link, { ids: [await save(w, mate)], kind: "lead", itemId: deal })).rejects.toThrow(/isn't here/);
+    expect((await find(await teamUser(w, "pro@team.example", ["shoots", "clients", "value"]), "lead")).map((x: any) => x.id)).toEqual([deal]);
+  });
+
+  test("R3 the limits hold: 300 on a thing however it's added, 50 things for a picture, 5 deleted at a time; a thing with hundreds is still deletable", async () => {
+    const w = await world(); vi.useFakeTimers();
+    const task = await w.t.run((ctx) => ctx.db.insert("tasks", { businessId: w.A, title: "Big", status: "todo", priority: "normal", audience: "team", order: 1, createdAt: 0, updatedAt: 0 } as never)) as string, p = await save(w, w.heston);
+    await w.t.run(async (ctx) => { for (let i = 0; i < 300; i++) await ctx.db.insert("pictureLinks", { businessId: w.A, pictureId: p, kind: "task", itemId: task, createdAt: i }); });
+    const a = await still(w);
+    expect(await w.heston.mutation(api.pictures.save, { ...a, to: { kind: "task", id: task } })).toEqual({ error: expect.stringMatching(/Up to 300/) });
+    expect(await alive(w, a.storageId)).toBe(false);
+    await expect(w.heston.mutation(api.pictureLinks.link, { ids: [p], kind: "shoot", itemId: w.shoot })).rejects.toThrow(/up to 50 things/);
+    await expect(w.heston.mutation(api.pictures.remove, { ids: ["a", "b", "c", "d", "e", "f"] })).rejects.toThrow(/Up to 5/);
+    await w.heston.mutation(api.work.remove, { taskId: task });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await rows(w, "pictureLinks")).toEqual([]); expect(await rows(w, "pictures")).toHaveLength(1);
   });
 
   test("D1 someone who deletes their account leaves the pictures, without their name", async () => {

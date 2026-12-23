@@ -6,7 +6,7 @@ import { mutation, query } from "./lib/functions";
 import { requireAll } from "./lib/access";
 import { audit } from "./lib/audit";
 import { businessInScope } from "./lib/business";
-import { FOLDER_GONE, MAX_ON, STEP, STRIP, TARGETS, TARGET_KINDS, canKind, findTargets, folderOf, kindArg, linkOn, pictureOf, showAll, target, type Picture, type TargetKind } from "./lib/pictures";
+import { FOLDER_GONE, MAX_LINKS, MAX_ON, STEP, STRIP, TARGETS, TARGET_KINDS, canKind, findTargets, folderOf, kindArg, linkOn, pictureOf, showAll, target, type Picture, type TargetKind } from "./lib/pictures";
 
 const NOT_HERE = "That isn't here any more.";
 
@@ -32,6 +32,8 @@ export const link = mutation({
     let n = 0;
     const add = async (what: Parameters<typeof linkOn>[1]) => {
       if (await linkOn(ctx, what, a.kind, on.id)) return;
+      const links = await ("pictureId" in what ? ctx.db.query("pictureLinks").withIndex("by_picture", (q) => q.eq("pictureId", what.pictureId)) : ctx.db.query("pictureLinks").withIndex("by_folder", (q) => q.eq("folderId", what.folderId))).take(MAX_LINKS);
+      if (links.length >= MAX_LINKS) throw new ConvexError(`A picture or a folder can be linked to up to ${MAX_LINKS} things.`);
       if (n >= room) throw new ConvexError(`Up to ${MAX_ON} linked pictures and folders here. Link a folder instead.`);
       await ctx.db.insert("pictureLinks", { businessId: biz, ...what, kind: a.kind, itemId: on.id, createdAt: now }); n++;
     };

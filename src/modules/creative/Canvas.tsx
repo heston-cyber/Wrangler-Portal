@@ -738,7 +738,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
     else add({ type: "file", x: c.x - 160, y: c.y - 50, w: 320, h: 92, fileId: r.fileId, name, mime: type, bytes: r.size });
   };
   const uploadMany = async (list: FileList | File[], at?: { x: number; y: number }, onRow?: (name: string, s: string) => void) => {
-    if (!uploads) return;
+    if (!uploads) return 0;
     let k = 0;
     for (const f of Array.from(list)) {
       if (f.size > uploads.bytes) { onRow?.(f.name, "Too big: files can be up to 25 MB"); if (!onRow) show(`${f.name}: too big. Files can be up to 25 MB.`); continue; }
@@ -752,8 +752,10 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
         onRow?.(f.name, "Done");
       } catch (e) { onRow?.(f.name, errLine(e)); if (!onRow) show(errLine(e)); }
     }
+    return k;
   };
-  if (bring) bring.current = (list) => uploadMany(list);
+  // The reason comes back to whoever asked, instead of a message here.
+  if (bring) bring.current = async (list) => { let why = ""; if (!(await uploadMany(list, undefined, (_, s) => { why = s; }))) throw new Error(why || "That didn't go on the board. Try again."); };
   const onDrop = (e: React.DragEvent) => { e.preventDefault(); if (!canEdit || !uploads || !e.dataTransfer.files.length) return; void uploadMany(e.dataTransfer.files, toBoard(e.clientX, e.clientY)); };
   const addLink = (raw: string, at?: { x: number; y: number }) => {
     let u = raw.trim(); if (!u) return;
@@ -929,7 +931,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
       <input ref={imageInput} type="file" accept="image/*" hidden multiple onChange={(e) => { if (e.target.files) void uploadMany(e.target.files); e.target.value = ""; }} />
       {docAsk && docTools && <DocPicker home={docTools.home} onClose={() => setDocAsk(null)} onPick={(docId) => { add({ type: "doc", docId, x: docAsk.x - 280, y: docAsk.y - 60, w: 560, h: 724 } as CanvasItem); setDocAsk(null); }} onError={show} />}
       {linkAsk && <LinkDialog onClose={() => setLinkAsk(null)} onAdd={(u) => { addLink(u, linkAsk); setLinkAsk(null); }} />}
-      {importing && uploads && <ImportDialog onClose={() => setImporting(false)} onFiles={(fl, row) => uploadMany(fl, undefined, row)} onLink={(u) => { addLink(u); setImporting(false); }} />}
+      {importing && uploads && <ImportDialog onClose={() => setImporting(false)} onFiles={async (fl, row) => { await uploadMany(fl, undefined, row); }} onLink={(u) => { addLink(u); setImporting(false); }} />}
       {pop === "help" && <Shortcuts onClose={() => setPop(null)} />}
       <span className="sr-only" aria-live="polite">{title}</span>
     </div>

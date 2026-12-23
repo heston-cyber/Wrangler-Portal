@@ -21,8 +21,12 @@ export type Picture = Doc<"pictures">;
 export const TOOLS = ["viewfinder", "meter", "sun", "upload"] as const;
 /** The most pictures one call changes (each is a few reads and writes). */
 export const STEP = 20;
+/** Fewer when they're deleted: each is two files, their owner rows, its links and itself. */
+export const STEP_REMOVE = 5;
 export const PAGE = 60;
 export const MAX_FOLDERS = 200, MAX_IN_FOLDER = 1000, MAX_ON = 300, STRIP = 12;
+/** How many things one picture, or one folder, can be linked to. */
+export const MAX_LINKS = 50;
 const MAX_BYTES = 10 * 1024 * 1024, MAX_THUMB = 500 * 1024;
 export const GONE = "That picture isn't here any more.", FOLDER_GONE = "That folder isn't here any more.";
 
@@ -94,7 +98,7 @@ export async function recount(ctx: MutationCtx, by: Map<Id<"pictureFolders">, nu
 }
 /** The picture, its files and its links. The caller has checked whose it is. */
 export async function clearPicture(ctx: MutationCtx, p: Picture) {
-  for (const l of await ctx.db.query("pictureLinks").withIndex("by_picture", (q) => q.eq("pictureId", p._id)).take(200)) await ctx.db.delete("pictureLinks", l._id);
+  for (const l of await ctx.db.query("pictureLinks").withIndex("by_picture", (q) => q.eq("pictureId", p._id)).collect()) await ctx.db.delete("pictureLinks", l._id);
   await deleteFile(ctx, p.storageId, p.businessId ?? null);
   if (p.thumbId) await deleteFile(ctx, p.thumbId, p.businessId ?? null);
   await ctx.db.delete("pictures", p._id);
@@ -130,14 +134,18 @@ export const TARGETS: Record<TargetKind, Def> = {
   meeting: { label: "Meetings", perm: "meetings", table: "meetings", private: true, path: (id) => `/work/meetings?meeting=${id}` },
 };
 /** `me` has passed requireAll(ctx, "shoots"), so an Editor never gets here. */
-export const canKind = (me: Me, k: TargetKind) => !me.team || me.team.perms[TARGETS[k].perm] === true;
+export const canKind = (me: Me, k: TargetKind) => !me.team || (me.team.perms[TARGETS[k].perm] === true && (k !== "lead" || me.team.perms.value === true)); // a lead's own page asks for both
+/** May this person be told that something is linked to a thing of this kind, without looking at the thing? */
+export const mayCount = (me: Me, k: string) => (TARGET_KINDS as readonly string[]).includes(k) && !TARGETS[k as TargetKind].private && canKind(me, k as TargetKind);
 
 async function describe(ctx: Ctx, me: Me, k: TargetKind, d: Row, memo: Map<string, unknown>): Promise<Target | null> {
   const def = TARGETS[k];
   if (def.private && d.private !== false && d.authorId !== me.userId) return null;
   const once = async <T,>(id: unknown, read: () => Promise<T>): Promise<T | null> => { if (!id) return null; const key = String(id); if (!memo.has(key)) memo.set(key, await read()); return memo.get(key) as T; };
   const shoot = await once(d.shootId, () => ctx.db.get("shoots", d.shootId as Id<"shoots">));
-  const pid = k === "project" ? null : ((d.projectId ?? shoot?.projectId ?? null) as Id<"projects"> | null);
+  // A project's name is for whoever has Projects, or the shoot it's on (as those things' own pages have it).
+  const named = TARGETS[k].perm === "projects" || TARGETS[k].perm === "shoots" || canKind(me, "project");
+  const pid = k === "project" || !named ? null : ((d.projectId ?? shoot?.projectId ?? null) as Id<"projects"> | null);
   const project = await once(pid, () => ctx.db.get("projects", pid!));
   const title =
     k === "project" ? label(d as unknown as Doc<"projects">)
@@ -163,7 +171,7 @@ export async function findTargets(ctx: Ctx, me: Me, q: string, only: TargetKind 
   for (const k of TARGET_KINDS) {
     if (!canKind(me, k) || (only && only !== k)) continue;
     const { table, heavy } = TARGETS[k], show = only ? 40 : words ? 6 : 3;
-    const rows = (await ctx.db.query(table).order("desc").take(words ? (heavy ? 40 : 200) : heavy ? 15 : only ? 80 : 30)) as Row[];
+    const rows = (await ctx.db.query(table).order("desc").take(words ? (heavy ? (only ? 40 : 15) : 200) : heavy ? 15 : only ? 80 : 30)) as Row[];
     let n = 0;
     for (const d of rows) {
       if (n >= show) break;
@@ -181,3 +189,8 @@ export async function findTargets(ctx: Ctx, me: Me, q: string, only: TargetKind 
 export const linkOn = (ctx: Ctx, w: { pictureId: Id<"pictures"> } | { folderId: Id<"pictureFolders"> }, k: TargetKind, itemId: string) => ("pictureId" in w
   ? ctx.db.query("pictureLinks").withIndex("by_picture", (q) => q.eq("pictureId", w.pictureId).eq("kind", k).eq("itemId", itemId)).first()
   : ctx.db.query("pictureLinks").withIndex("by_folder", (q) => q.eq("folderId", w.folderId).eq("kind", k).eq("itemId", itemId)).first());
+/** Why one more link can't be made on a thing, or null. */
+export async function noRoomOn(ctx: Ctx, k: TargetKind, itemId: string, max = MAX_ON): Promise<string | null> {
+  const n = (await ctx.db.query("pictureLinks").withIndex("by_item", (q) => q.eq("kind", k).eq("itemId", itemId)).take(max)).length;
+  return n >= max ? `Up to ${MAX_ON} linked pictures and folders here. Link a folder instead.` : null;
+}

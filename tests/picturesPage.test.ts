@@ -37,4 +37,10 @@ describe("Pictures page", () => {
     expect(fitWithin(300, 200, 480)).toEqual({ w: 300, h: 200 });
   });
   it("has an icon for everything a picture links to", () => { for (const k of TARGET_KINDS) expect(KIND_ICON[k]).toBeTruthy(); });
+  it("draws the window everywhere a menu opens it", () => {
+    const all = import.meta.glob("../src/modules/**/*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const uses = Object.entries(all).filter(([f, code]) => !f.includes("/pictures/") && code.includes("usePicturesWindow("));
+    expect(uses.length).toBe(6);
+    for (const [f, code] of uses) { expect(code, f).toContain("pictures.node}"); expect(code, f).toContain("pictures.open"); }
+  });
 });

@@ -172,6 +172,7 @@ export function TodoLists() {
       {renaming !== null && open && <Modal onClose={() => setRenaming(null)} label="Rename" width={440}><form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void save({ listId: open._id, name: renaming }).then(() => setRenaming(null), (er) => show(errLine(er))); }}>
         <DialogHeader title="Rename the list" onClose={() => setRenaming(null)} /><TextField label="Name" value={renaming} onChange={(e) => setRenaming(e.target.value)} autoFocus />
         <div className="dfoot"><button type="button" className="btn ghost" onClick={() => setRenaming(null)}>Cancel</button><Button variant="primary" type="submit" disabled={!renaming.trim()}>Save</Button></div></form></Modal>}
+      {pictures.node}
       {moving && open && <AttachDialog kind="todoList" id={open._id} name={open.name} hasHome={!!open.home} onClose={() => setMoving(false)} show={show} />}
       {confirmNode}{toast}
     </>

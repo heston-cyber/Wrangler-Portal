@@ -286,6 +286,13 @@ async function hidePrivate(ctx: QueryCtx, table: string, d: Record<string, unkno
   return out;
 }
 
+/** C-153: a picture linked to someone's own private note or meeting: the link says it exists, so it stays out too. */
+async function linkedToPrivate(ctx: QueryCtx, table: string, d: { kind?: string; itemId?: string }) {
+  if (table !== "pictureLinks" || (d.kind !== "note" && d.kind !== "meeting")) return false;
+  const t = d.kind === "note" ? "workNotes" as const : "meetings" as const, id = ctx.db.normalizeId(t, d.itemId ?? "");
+  return (id ? await ctx.db.get(t, id) : null)?.private !== false;
+}
+
 /** Channels: a direct message between two people of the team or crew is theirs alone, like a private note; every other
  *  channel is the business's. `known` keeps each channel's answer for the page. */
 const CHANNEL_TABLES = new Set(["channels", "channelMembers", "channelMessages", "channelReads"]);
@@ -312,6 +319,7 @@ export const exportPage = internalQuery({
       if (d.businessId !== biz) continue; // belt and braces: the row rules already keep other businesses out
       if (await privateCalendar(ctx, table, d as never, team)) continue; // C-058 review M1
       if (privateNote(table, d as never)) continue;
+      if (await linkedToPrivate(ctx, table, d as never)) continue;
       if (await directMessage(ctx, table, d as never, direct)) continue;
       docs.push(clean(table, await hidePrivate(ctx, table, d, team), secrets));
       // C-096 (Dec 22): a delivered file's small pictures are made from it, so they aren't put in the export.

@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { linkProps } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
-import { inSteps, KIND_ICON, pics, sendPicture, TOOL_NAME, type Folder, type Kind, type Shown } from "../../lib/pictures";
+import { DELETE_AT_ONCE, inSteps, KIND_ICON, pics, sendPicture, TOOL_NAME, type Folder, type Kind, type Shown } from "../../lib/pictures";
 import { Modal, useConfirm } from "../../ui/kit";
 import { Button, ButtonLink, Card, DialogHeader, EmptyState, IconButton, SectionHead, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
@@ -165,7 +165,7 @@ export function NameDialog({ title, value = "", yes, onSave, onClose }: { title:
   );
 }
 
-export function MoveTo({ ids, label, from, onClose, onMoved, show }: { ids: string[]; label: string; from?: string | null; onClose: () => void; onMoved?: () => void; show: Show }) {
+export function MoveTo({ ids, label, from, onClose, onMoved, show }: { ids: string[]; label: string; /** The folder they're in; "" when they're in different ones. */ from?: string | null; onClose: () => void; onMoved?: () => void; show: Show }) {
   const folders = useQuery(api.pictures.folders, {});
   const move = useMutation(api.pictures.move), add = useMutation(api.pictures.addFolder);
   const [busy, setBusy] = useState<string | null>(null), [name, setName] = useState("");
@@ -185,7 +185,7 @@ export function MoveTo({ ids, label, from, onClose, onMoved, show }: { ids: stri
         <form className="pic-new" onSubmit={(e) => { e.preventDefault(); void make(); }}><input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New folder" aria-label="New folder's name" /><Button type="submit" variant="primary" icon="folder-plus" disabled={!name.trim() || !!busy} loading={busy === "new"}>Make and move</Button></form>
         <div className="lkp-list pic-short">
           {folders === undefined ? <SkeletonRows n={4} /> : <>
-            {from && <div className="lk-row"><Icon name="image" size={16} /><span className="main"><span className="ttl">No folder</span></span><Button size="sm" disabled={!!busy} loading={busy === "none"} onClick={() => void go(null, "Taken out of the folder.", "none")}>Move</Button></div>}
+            {from != null && <div className="lk-row"><Icon name="image" size={16} /><span className="main"><span className="ttl">No folder</span></span><Button size="sm" disabled={!!busy} loading={busy === "none"} onClick={() => void go(null, "Taken out of the folder.", "none")}>Move</Button></div>}
             {folders.filter((f) => f._id !== from).map((f) => <div key={f._id} className="lk-row"><Icon name="folder" size={16} /><span className="main"><span className="ttl">{f.name}</span><span className="sub">{pics(f.count)}</span></span><Button size="sm" aria-label={`Move to ${f.name}`} disabled={!!busy} loading={busy === f._id} onClick={() => void go(f._id, `Moved to ${f.name}.`, f._id)}>Move</Button></div>)}
           </>}
         </div>
@@ -202,7 +202,7 @@ export function useDelete(show: Show) {
   const may = (all: Shown[]) => !team || all.every((p) => p.mine);
   const go = async (all: Shown[]): Promise<boolean> => {
     if (!all.length || !(await ask({ title: all.length === 1 ? `Delete ${all[0]!.name}?` : `Delete ${pics(all.length)}?`, body: "Deleted from WP for good, and from everything linked to it. A copy still on the phone stays there.", yes: "Delete", danger: true }))) return false;
-    try { await inSteps(all.map((p) => p._id), (ids) => remove({ ids })); show(all.length === 1 ? "Deleted." : `Deleted ${pics(all.length)}.`); return true; } catch (e) { show(errLine(e)); return false; }
+    try { await inSteps(all.map((p) => p._id), (ids) => remove({ ids }), DELETE_AT_ONCE); show(all.length === 1 ? "Deleted." : `Deleted ${pics(all.length)}.`); return true; } catch (e) { show(errLine(e)); return false; }
   };
   return { may, go, node };
 }
