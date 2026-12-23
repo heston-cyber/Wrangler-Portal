@@ -1,4 +1,6 @@
 // Budget (D241): reading bank files (TB.4, TB.5), finding recurring bills, pairing and mileage, without a database.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { accountantZip, type AccountantData } from "../src/lib/budgetCsv";
 import { describe, expect, test } from "vitest";
@@ -184,4 +186,11 @@ describe("the accountant's file", () => {
     expect(files["2026-schedule-c-summary.csv"]).toContain(",Profit,,4975");
     expect(files["2026-mileage.csv"]).toContain("2026-08-01,100,'+shoot,,OKC,0.76");
   });
+});
+
+test("Budget names the table in every read, change and delete by id: without it one line costs about 20 ms of the 1 second a step has", () => {
+  for (const f of ["budget.ts", "budgetBank.ts", "budgetImport.ts", "budgetTax.ts"]) {
+    const code = readFileSync(join(__dirname, "..", "convex", f), "utf8");
+    expect([f, code.match(/\bdb\.(get|patch|replace|delete)\((?!")[^,)]*/g)]).toEqual([f, null]);
+  }
 });
