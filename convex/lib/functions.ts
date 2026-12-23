@@ -356,13 +356,13 @@ export const mutation = customMutation(rawMutation, {
     const stamp = stampOf(scope);
     const own = { db: stampingDb(guarded, stamp), scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)) };
     const held = !whenReadOnly && (scope.isOwner || scope.isTeam) && (await isReadOnly(ctx, scope.owner));
-    return { ctx: { scope, ...(held ? changingNothing(own, () => scope.isOwner || !!scope.isTeam) : own) }, args: {} };
+    return { ctx: { scope, ...(held ? changingNothing(own, ctx.storage, () => scope.isOwner || !!scope.isTeam) : own) }, args: {} };
   },
 });
 /** MT5-D9: staff of a read-only business change nothing: the first write, job or inner call of a save is refused, and all of
  *  it with that. `staff` is asked each time, because a private link of another business moves the call there (`visit`), where
  *  they're a client like any other. Counting how often something is tried is let through. */
-function changingNothing<T extends { db: MutationCtx["db"]; scheduler: Scheduler } & Runs>(own: T, staff: () => boolean): T {
+function changingNothing<T extends { db: MutationCtx["db"]; scheduler: Scheduler } & Runs>(own: T, storage: MutationCtx["storage"], staff: () => boolean) {
   const stop = () => { if (staff()) throw readOnlyError(); };
   const refusing = <O extends object>(o: O, names: readonly string[], fine: (args: unknown[]) => boolean = () => false): O => new Proxy(o, {
     get(target, prop, receiver) {
@@ -373,7 +373,7 @@ function changingNothing<T extends { db: MutationCtx["db"]; scheduler: Scheduler
   });
   const tries = ([a]: unknown[]) => a === "rateLimits" || (typeof a === "string" && !!own.db.normalizeId("rateLimits", a));
   const run = refusing({ runMutation: own.runMutation }, ["runMutation"]);
-  return { ...own, db: refusing(own.db, ["insert", "patch", "replace", "delete"], tries), scheduler: refusing(own.scheduler, ["runAfter", "runAt"]), runMutation: run.runMutation };
+  return { ...own, db: refusing(own.db, ["insert", "patch", "replace", "delete"], tries), scheduler: refusing(own.scheduler, ["runAfter", "runAt"]), runMutation: run.runMutation, storage: refusing(storage, ["generateUploadUrl", "delete"]) };
 }
 
 // (by name, not through _generated/api, whose types are made from every file that imports this one)

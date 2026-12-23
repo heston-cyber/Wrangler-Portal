@@ -414,7 +414,9 @@ export const assertCanComment = internalMutation({
     const { access } = await accessToVersion(ctx, versionId, share, "comment");
     if (count && access.kind !== "owner") await bump(ctx, count, limitKey(access));
     // Step 6: the version's business, so the calling action acts for it (asBusiness) from here on.
-    return (await ctx.db.get(versionId))?.businessId ?? null;
+    const biz = (await ctx.db.get(versionId))?.businessId ?? null;
+    if (access.kind === "owner") await refuseReadOnly(ctx, biz); // MT5: its own staff, through one of its links (lib/functions.ts lets those by)
+    return biz;
   },
 });
 

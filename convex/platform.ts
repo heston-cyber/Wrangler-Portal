@@ -234,14 +234,14 @@ export const pause = mutation({
     // (MT5: one the clock made for not paying becomes the admin's own, so it can't be paid away)
     if (open) await ctx.db.patch(open._id, { reason, hard: a.hard || undefined, ...(open.by === BY_BILLING ? { by: me.email } : {}) });
     else await ctx.db.insert("businessPauses", { businessId: b._id, at: now, by: me.email, reason, ...(a.hard ? { hard: true } : {}) });
-    await tellStripe(ctx, b._id);
+    await tellStripe(ctx, b._id, true); // a payment page left open could still be paid on
     return null;
   },
 });
 /** MT5: nobody pays for WP while the platform admin has them paused, so Stripe stops charging, and goes on after. */
-const tellStripe = async (ctx: MutationCtx, businessId: Id<"businesses">) => {
+const tellStripe = async (ctx: MutationCtx, businessId: Id<"businesses">, close = false) => {
   const bill = await billOf(ctx, businessId);
-  if (bill?.customerId) await ctx.scheduler.runAfter(0, internal.wpBilling.sync, { billId: bill._id });
+  if (bill?.customerId) await ctx.scheduler.runAfter(0, close ? internal.wpBilling.closePage : internal.wpBilling.sync, { billId: bill._id });
 };
 /** Turn it back on: everything is as it was. Email held back while it was paused isn't sent. */
 export const unpause = mutation({
@@ -286,10 +286,10 @@ export const plans = rawQuery({
   args: {},
   handler: async (ctx) => {
     await platformAdmin(ctx);
-    const out: Record<string, { plan: ReturnType<typeof termsOf>; used: number; waiting: number; pays: Pays | null; asks: { people: number; times: number } }> = {};
+    const out: Record<string, { plan: ReturnType<typeof termsOf>; used: number; waiting: number; pays: Pays | null; asks: { people: number; times: number }; open: boolean; free: boolean }> = {};
     for (const b of await ctx.db.query("businesses").collect()) {
       const row = billingOn() ? inMode(await billOf(ctx, b._id)) : null, s = stageNow(row, b), sub = row?.sub?.alive ? row.sub : null;
-      out[b._id] = { plan: termsOf(b), ...(await seatsOf(ctx, b._id)), asks: await wouldAsk(ctx, b._id), pays: row && s.stage !== "none"
+      out[b._id] = { plan: termsOf(b), ...(await seatsOf(ctx, b._id)), asks: await wouldAsk(ctx, b._id), open: billingOn(), free: !!row?.free, pays: row && s.stage !== "none"
         ? { stage: s.stage, why: s.why, until: s.stage === "trial" || s.stage === "grace" ? s.readOnlyAt : s.pausedAt, cents: sub?.cents ?? null, every: sub?.every ?? null, offer: row.offer?.cents ?? null, twice: !!sub?.more } : null };
     }
     return out;
@@ -298,20 +298,29 @@ export const plans = rawQuery({
 type Pays = { stage: string; why: string | null; until: number | null; cents: number | null; every: "month" | "year" | null; offer: number | null; twice: boolean };
 const whole = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
 /** Put a business on a plan, change it, or (null) take it off: no limits then. Refused while it has more people than the
- *  plan has seats; nobody is ever taken off a team here. Nobody is charged or emailed. Once plans are open (step 4): a plan
- *  set here with no price is free; an Agency with one has two weeks for its owner to start paying it; and a business that
- *  already pays keeps its plan until its owner confirms the new price at Stripe. */
+ *  plan has seats; nobody is ever taken off a team here. Nobody is charged or emailed. Once plans are open (step 4): `free`
+ *  keeps it free for good, until this says otherwise; without it a business put on a plan has two weeks for its owner to
+ *  start paying (and one with no plan that was free, or whose time ran out, has two weeks to choose); a business that already
+ *  pays keeps its plan until its owner confirms the new price at Stripe. */
 export const setPlan = rawMutation({
-  args: { businessId: v.string(), plan: v.union(v.null(), v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi")) }),
+  args: { businessId: v.string(), free: v.optional(v.boolean()), plan: v.union(v.null(), v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi")) }),
     v.object({ kind: v.literal("agency"), seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.optional(v.number()) })) },
   handler: async (ctx, a) => {
     await platformAdmin(ctx);
     const b = await theBusiness(ctx, a.businessId), p = a.plan;
     const row = billingOn() ? inMode(await billOf(ctx, b._id)) : null, sub = row?.sub?.alive ? row.sub : null, cents = p?.kind === "agency" ? p.cents ?? 0 : 0;
     if (sub && !cents) throw new ConvexError(`${b.name} pays for its plan at Stripe. Its owner cancels that first, or give it an Agency plan with a price.`);
-    const done = async () => { if (row?.checkoutId) await ctx.scheduler.runAfter(0, internal.wpBilling.closePage, { billId: row._id, checkoutId: row.checkoutId }); return null; }; // a page open at the old price is closed
-    const free = async () => { if (billingOn()) await settle(ctx, (await ensureBill(ctx, b._id))._id, { free: true, offer: undefined }); };
-    if (!p) { await ctx.db.patch(b._id, { plan: undefined }); await free(); return await done(); }
+    const done = async () => { if (row?.checkoutId) await ctx.scheduler.runAfter(0, internal.wpBilling.closePage, { billId: row._id }); return null; }; // a page open at the old price is closed
+    if (a.free && cents) throw new ConvexError("Free, or a price? Not both.");
+    if (billingOn() && p?.kind === "agency" && !cents && !a.free) throw new ConvexError("Type a price a month, or tick Free.");
+    const now = Date.now(), change = async (set: Partial<Doc<"wpBilling">>) => { await settle(ctx, (await ensureBill(ctx, b._id))._id, set, now); };
+    const twoWeeks = { free: undefined, failedAt: undefined, endedAt: undefined, resetAt: now, trialEndsAt: Math.max(row?.trialEndsAt ?? 0, now + TRIAL_DAYS * DAY) };
+    if (!p) {
+      await ctx.db.patch(b._id, { plan: undefined });
+      if (billingOn() && a.free) await change({ free: true, offer: undefined });
+      else if (row) await change({ offer: undefined, ...(row.free || !["none", "trial"].includes(stageNow(row, b).stage) ? twoWeeks : {}) }); // (one from before plans stays as it was)
+      return await done();
+    }
     if (p.kind === "agency") {
       if (!whole(p.seats, 1, MAX_SEATS)) throw new ConvexError(`Seats: a whole number from 1 to ${MAX_SEATS}.`);
       if (![p.mobile, p.desktop, p.web].every((n) => whole(n, 1, MAX_DEVICES))) throw new ConvexError(`Devices: whole numbers from 1 to ${MAX_DEVICES}.`);
@@ -322,13 +331,19 @@ export const setPlan = rawMutation({
     const max = termsOf({ plan })!.seats, { used, waiting } = await seatsOf(ctx, b._id);
     if (used > max) throw new ConvexError(`${b.name} has ${used} people${waiting ? ` (${waiting} still invited)` : ""} and this plan has ${max} ${max === 1 ? "seat" : "seats"}. It has to make room first.`);
     if (p.kind === "agency") for (const x of await ctx.db.query("agencyAsks").withIndex("by_business", (q) => q.eq("businessId", b._id)).collect()) if (x.status === "new") await ctx.db.patch(x._id, { status: "done", answeredAt: Date.now() });
-    if (!billingOn() || p.kind !== "agency" || !cents) { await ctx.db.patch(b._id, { plan }); await free(); return await done(); }
+    if (!billingOn() || a.free || p.kind !== "agency" || !cents) {
+      const same = b.plan?.kind === p.kind && !!row && ["trial", "grace"].includes(stageNow(row, b).stage); // saved again as it was: its time runs on
+      if (!same || a.free || p.kind === "agency") await ctx.db.patch(b._id, { plan });
+      if (billingOn() && a.free) await change({ free: true, offer: undefined });
+      else if (billingOn() && !same) await change({ offer: undefined, ...twoWeeks });
+      return await done();
+    }
     const offer = { seats: p.seats, mobile: p.mobile, desktop: p.desktop, web: p.web, cents };
     if (sub?.kind === "agency" && sub.cents === cents) { await ctx.db.patch(b._id, { plan }); await ctx.db.patch(row!._id, { offer: undefined }); } // the same price: it has them now, and an offer at another is off
     else if (sub) await ctx.db.patch(row!._id, { offer }); // on its owner's Plan page until they confirm it
     else {
       await ctx.db.patch(b._id, { plan });
-      await settle(ctx, (await ensureBill(ctx, b._id))._id, { offer, free: undefined, failedAt: undefined, endedAt: undefined, resetAt: Date.now(), trialEndsAt: Math.max(row?.trialEndsAt ?? 0, Date.now() + TRIAL_DAYS * DAY) });
+      await change({ offer, ...twoWeeks });
     }
     return await done();
   },

@@ -85,7 +85,7 @@ const ALIVE = ["trialing", "active", "past_due", "unpaid", "paused"];
 const RANK: Record<string, number> = { active: 0, trialing: 1, past_due: 2, unpaid: 3, paused: 4 };
 
 /** The subscription that counts, from everything a customer has: a live one before an ended one, then the newest. */
-export function read(subs: StripeResult[], customer: StripeResult, seen?: string): Read | null {
+export function read(subs: StripeResult[], customer: StripeResult, seen?: string | null): Read | null {
   const real = subs.filter((s) => s.status !== "incomplete" && s.status !== "incomplete_expired"); // never paid: as if it wasn't there
   const s = [...real].sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) || (b.created ?? 0) - (a.created ?? 0))[0];
   if (!s) return null;
