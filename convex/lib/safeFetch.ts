@@ -1,6 +1,6 @@
 "use node";
 // C-181: opening an address someone put in a message, from the server, without it ever reaching anything private.
-//   - https only, on its usual port, to a name on the public internet (linkTags.ts okUrl);
+//   - https only, on its usual port, to a name on the public internet (linkTags.ts okUrl), and not a one-time or keyed link (mayLook);
 //   - the name is looked up here and every address it has must be a public one; the connection is then made to the address
 //     that was checked (the check is the connection's own lookup), so a name that changes its answer in between gains nothing;
 //   - a redirect is followed by hand, at most three times, each one checked the same way from the start;
@@ -8,7 +8,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request } from "node:https";
 import { BlockList, isIPv4, isIPv6, type LookupFunction } from "node:net";
-import { okUrl } from "./linkTags";
+import { mayLook } from "./linkTags";
 
 const no4 = new BlockList(), yes6 = new BlockList(), no6 = new BlockList();
 for (const [a, n] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.31.196.0", 24], ["192.52.193.0", 24],
@@ -54,6 +54,9 @@ function once(u: URL, a: Ask): Promise<Answer> {
       res.on("error", () => end(null));
     });
     req.on("error", () => done(null)); // refused by the lookup, out of time, or it just didn't answer
+    // However else it ends (a site that answers "switching protocols" gives neither an answer nor an error), it ends here.
+    req.on("close", () => done(null));
+    a.until.addEventListener("abort", () => done(null), { once: true });
     req.end();
   });
 }
@@ -61,7 +64,7 @@ function once(u: URL, a: Ask): Promise<Answer> {
 export async function safeGet(from: string, a: Ask): Promise<Got | null> {
   let next = from;
   for (let hop = 0; hop <= 3; hop++) {
-    const u = okUrl(next);
+    const u = mayLook(next);
     if (!u || a.until.aborted) return null;
     const r = await once(u, a);
     if (!r) return null;

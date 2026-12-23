@@ -727,7 +727,8 @@ for (const f of ["createTeam", "update", "addPeople", "removePerson"]) for (cons
 // Dec 23 (C-181 to C-183, C-192): the same rule, asked the same way; who may change a channel's top is in channelTools.test.ts.
 const CHANNEL_TOOLS = "Channels: only the ones they can open, and only from where they start (channelTools.test.ts)";
 for (const f of ["top", "describe", "pin", "unpin", "react", "search", "activity"]) {
-  SIGNED_IN.add(`channelTools.${f}`); VENDOR.add(`channelTools.${f}`);
+  SIGNED_IN.add(`channelTools.${f}`);
+  if (!/^(describe|pin|unpin)$/.test(f)) VENDOR.add(`channelTools.${f}`); // crew don't change a channel's top
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`channelTools.${f}`] = CHANNEL_TOOLS;
 }
 

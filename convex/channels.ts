@@ -295,7 +295,7 @@ export const unread = query({
 export const fileView = async (f: Doc<"channelMessages">["files"][number]) => ({
   name: f.name, size: f.size, type: f.type, url: await fileLink(f.storageId, f.name), thumb: f.thumb ? await fileLink(f.thumb, "preview") : null, w: f.w ?? null, h: f.h ?? null, secs: f.secs ?? null,
 });
-const previewView = async (p: NonNullable<Doc<"channelMessages">["previews"]>[number]) => ({ url: p.url, title: p.title, text: p.text ?? null, image: p.image ? await fileLink(p.image, "preview") : null });
+const previewView = async (p: NonNullable<Doc<"channelMessages">["previews"]>[number]) => ({ url: p.url, site: p.site, title: p.title, text: p.text ?? null, image: p.image ? await fileLink(p.image, "preview") : null });
 
 // Message numbers go out, and come back in, counted from where this person starts: crew aren't told how much was said before.
 /** One channel (CH2, CH4, CH7, CH12). `before`: earlier messages. `at`: the page around one message (an alert opens it
@@ -608,14 +608,15 @@ async function smallPicture(ctx: MutationCtx, me: Person, type: string, x: { thu
   const good = !!meta && meta.size <= THUMB_BYTES && PICTURE.test(meta.contentType ?? "") && meta._creationTime > Date.now() - 30 * 60_000
     && !(await isClaimed(ctx, meta._id)) && !(await ctx.db.query("msgUploads").withIndex("by_storage", (q) => q.eq("storageId", meta._id)).first());
   if (good) { await claimUpload(ctx, meta._id, me.m.businessId, "message"); await ctx.db.insert("msgUploads", { storageId: meta._id, by: `user:${me.userId}`, at: Date.now() }); }
-  return { ...(good ? { thumb: meta._id } : {}), ...(w && h ? { w, h } : {}), ...(secs ? { secs } : {}) };
+  return { ...(good ? { held: meta._id } : {}), // shown once the server has seen that it is a small picture (linkPreview.ts small)
+    ...(w && h ? { w, h } : {}), ...(secs ? { secs } : {}) };
 }
 /** Has the server look at the first web address in a message, for its small card (linkPreview.ts). Past the hour's or the
  *  day's count it isn't looked at: the message is sent all the same. */
 async function lookAt(ctx: MutationCtx, me: Person, messageId: Id<"channelMessages">, text: string) {
   const url = demoFlag() ? null : linkIn(text);
   if (!url) return;
-  try { await bump(ctx, "linkLook", String(me.userId)); await bumpDay(ctx, "linkLookDay", me.m.businessId); } catch { return; }
+  try { await bump(ctx, "linkLookMinute", `${me.userId}:${Math.floor(Date.now() / 60_000)}`); await bump(ctx, "linkLook", String(me.userId)); await bumpDay(ctx, "linkLookDay", me.m.businessId); } catch { return; }
   await ctx.scheduler.runAfter(0, internal.linkPreview.look, { messageId, url });
 }
 
@@ -655,6 +656,7 @@ export const post = mutation({
     await quiet(ctx, c, me);
     await ctx.scheduler.runAfter(0, internal.channelAlerts.hear, { messageId: id });
     await lookAt(ctx, me, id, text);
+    if (sent.some((x) => x.held)) await ctx.scheduler.runAfter(0, internal.linkPreview.small, { messageId: id });
     return { error: null, seq: seq - from };
   },
 });

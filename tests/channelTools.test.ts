@@ -8,6 +8,7 @@
 //   CT7  small pictures on files: taken only when they're right, and never someone else's file
 //   CT8  link previews: asked for once, kept on the message, its picture the business's own
 //   CT9  the export leaves a direct message's pins out; one business never reaches the other's
+//   CT10 an archived channel is read and not changed; crew for two businesses; a deleted account's reactions
 import { beforeEach, describe, expect, test, vi, afterEach } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -76,7 +77,7 @@ describe("the top of a channel", () => {
     await boss.as.mutation(api.channelTools.describe, { channelId: c, about: "  Spring film.\nShoot is May 4.  " });
     await pin(producer, c, { seq: 1 });
     await pin(producer, c, { link: { url: "vimeo.com/123", label: "Rough cut" } });
-    await pin(producer, c, { link: { url: "https://vimeo.com/123" } }); // the same one again
+    await pin(producer, c, { link: { url: "https://vimeo.com/123" } }); await pin(producer, c, { seq: 1 }); // the same ones again
     for (const p of [boss, producer, editor, client]) {
       const x = (await top(p, c))!;
       expect(x.about).toBe("Spring film.\nShoot is May 4.");
@@ -126,7 +127,7 @@ describe("the top of a channel", () => {
     await pin(boss, c, { seq: 1 }); await pin(boss, c, { seq: 1, file: 0 }); await pin(boss, c, { link: { url: "https://bank.example.com/statement", label: "Money" } });
     vi.advanceTimersByTime(1000);
     await addCrew(c);
-    expect(await top(crew, c)).toEqual({ about: "", pins: [], canPin: false, canDescribe: false });
+    expect(await top(crew, c)).toEqual({ about: "", aboutOld: false, pins: [], canPin: false, canDescribe: false });
     vi.advanceTimersByTime(1000);
     await pin(boss, c, { link: { url: "https://maps.example.com/set", label: "Set" } });
     await say(boss, c, "Call time 7", { files: [{ storageId: await store("application/pdf"), name: "Call sheet.pdf" }] });
@@ -141,8 +142,25 @@ describe("the top of a channel", () => {
     const c = await open(boss, north.project);
     await say(client, c, "Our secret plan");
     await pin(boss, c, { seq: 1 }); await pin(boss, c, { link: { url: "https://old.example.com/", label: "Old client's folder" } });
-    await t.run(async (ctx) => { await ctx.db.patch(c, { clientFromSeq: 1, clientFromAt: Date.now() + 1000 }); });
-    expect((await top(client, c))!.pins).toEqual([]);
+    await boss.as.mutation(api.channelTools.describe, { channelId: c, about: "Cass Co launch, budget 40k" });
+    // Moved the way the site moves it, to Dana's company; Dana is then invited to the project.
+    const danaCo = await t.run(async (ctx) => {
+      const co = async (name: string) => await ctx.db.insert("clients", { ...(await ctx.db.query("clients").collect()).find((x) => x.businessId === north.biz)!, _id: undefined, _creationTime: undefined, name } as never) as Id<"clients">;
+      const cassCo = await co("Cass Co"), to = await co("Dana Co");
+      for (const x of await ctx.db.query("clientPeople").collect()) if (x.email === client2.email) await ctx.db.patch(x._id, { clientId: to }); else if (x.email === client.email) await ctx.db.patch(x._id, { clientId: cassCo });
+      await ctx.db.patch(north.project, { client: "Cass Co", clientId: cassCo });
+      return to;
+    });
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.advanceTimersByTime(1000);
+    await boss.as.mutation(api.homes.moveProject, { projectId: north.project, clientId: danaCo });
+    await t.run(async (ctx) => { for (const s of await ctx.db.query("shareMembers").collect()) await ctx.db.delete(s._id); const s = (await ctx.db.query("shares").collect()).find((x) => x.token === "northshare")!; await ctx.db.patch(s._id, { offAt: undefined }); await ctx.db.insert("shareMembers", { businessId: north.biz, shareId: s._id, email: client2.email, addedAt: 0 }); });
+    expect(await top(client2, c)).toMatchObject({ about: "", aboutOld: false, pins: [] });
+    expect(await top(boss, c)).toMatchObject({ about: "Cass Co launch, budget 40k", aboutOld: true });
+    expect((await top(boss, c))!.pins).toHaveLength(2);
+    // Pinned again, and written again, for the people who are here now.
+    vi.advanceTimersByTime(1000);
+    await pin(boss, c, { link: { url: "https://old.example.com/", label: "The folder" } }); await boss.as.mutation(api.channelTools.describe, { channelId: c, about: "Dana Co launch" });
+    expect(await top(client2, c)).toMatchObject({ about: "Dana Co launch", pins: [{ kind: "link", label: "The folder" }] });
     expect((await top(boss, c))!.pins).toHaveLength(2);
   });
 });
@@ -191,6 +209,9 @@ test("CT4: nothing reaches a message from before someone joined", async () => {
   expect(await find(crew, "budget", c)).toEqual(["Budget call sheet for Vic"]);
   expect(await find(crew, "budget")).toEqual(["Budget call sheet for Vic"]);
   expect(await find(crew, "forty")).toEqual([]);
+  // However many earlier messages say it, their own is found: what's missing from an answer says nothing about the rest.
+  await t.run(async (ctx) => { for (let i = 1; i <= 250; i++) await ctx.db.insert("channelMessages", { businessId: north.biz, channelId: c, seq: -i, memberId: boss.id, role: "owner", name: "x", text: "budget budget", files: [], shared: false, createdAt: 0 }); });
+  expect(await find(crew, "budget", c)).toEqual(["Budget call sheet for Vic"]); expect(await find(crew, "budg")).toEqual(["Budget call sheet for Vic"]);
 });
 
 test("CT5: search finds only what they can read", async () => {
@@ -219,23 +240,38 @@ test("CT6: Activity is what names me, and reactions to what I wrote, in what I c
   expect(await act(boss)).toMatchObject([{ kind: "reaction", name: "pat", text: "Thanks" }]);
   await t.run(async (ctx) => { for (const r of await ctx.db.query("channelMembers").collect()) if (r.memberId === producer.id) await ctx.db.delete(r._id); });
   expect((await act(producer)).map((x) => x.kind)).toEqual(["named"]); // taken out of Plans
+  // Crew named before they were taken out and added again: only what's been said since.
+  await addCrew(c); await say(boss, c, "@vic bring lights", { mentions: [crew.id] });
+  expect(await act(crew)).toMatchObject([{ kind: "named", text: "@vic bring lights", seq: 1 }]);
+  await boss.as.mutation(api.channels.removePerson, { channelId: c, person: crew.id }); await boss.as.mutation(api.channels.addPeople, { channelId: c, people: [crew.id] });
+  expect(await act(crew)).toEqual([]);
 });
 
 test("CT7: a file's small picture is taken only when it's right, and never someone else's file", async () => {
   const c = await open(boss, north.project);
-  const photo = () => store("image/jpeg"), small = await photo();
+  const png = (w: number, h: number) => { const b = new Uint8Array(33); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return b; };
+  const photo = (w = 960, h = 720) => store("image/jpeg", png(w, h)), small = await photo();
+  const look = async () => { const m = (await t.run(async (ctx) => await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", c)).order("desc").first()))!; await t.action(internal.linkPreview.small, { messageId: m._id }); };
   await say(boss, c, "", { files: [{ storageId: await photo(), name: "a.jpg", thumb: small, w: 4032, h: 3024, secs: 9 }] });
   let f = (await see(client, c)).messages[0].files[0];
-  expect(f).toMatchObject({ w: 4032, h: 3024, secs: null }); expect(f.thumb).toMatch(/\/fl\//); expect(f.thumb).not.toBe(f.url);
+  expect(f).toMatchObject({ w: 4032, h: 3024, secs: null, thumb: null }); // not until the server has looked at it
+  await look(); f = (await see(client, c)).messages[0].files[0];
+  expect(f).toMatchObject({ w: 4032, h: 3024 }); expect(f.thumb).toMatch(/\/fl\//); expect(f.thumb).not.toBe(f.url);
   const taken = await store("image/png"), big = await store("image/jpeg", "x".repeat(600_001)), page = await store("text/html"), mine = await photo();
   await t.run(async (ctx) => { await ctx.db.insert("fileOwners", { storageId: taken, businessId: south.biz, purpose: "logo", at: 0 }); });
   for (const thumb of [taken, big, page, small, mine]) {
     const file = thumb === mine ? mine : await photo();
     await say(boss, c, "", { files: [{ storageId: file, name: "b.jpg", thumb, w: -3, h: 10 }] });
+    await look();
     f = (await see(client, c)).messages.at(-1)!.files[0];
     expect(f).toMatchObject({ thumb: null, w: null, h: null });
   }
   expect(await t.run(async (ctx) => (await ctx.db.query("fileOwners").collect()).filter((x) => x.storageId === taken))).toHaveLength(1);
+  for (const bad of [await photo(30_000, 30_000), await store("image/jpeg", "<svg onload=1>")]) { // says it's small and isn't, or isn't a picture
+    await say(boss, c, "", { files: [{ storageId: await photo(), name: "e.jpg", thumb: bad }] }); await look();
+    expect((await see(client, c)).messages.at(-1)!.files[0]).toMatchObject({ name: "e.jpg", thumb: null });
+    expect(await t.run(async (ctx) => await ctx.db.system.get(bad))).toBeNull();
+  }
   await say(boss, c, "", { files: [{ storageId: await store("application/pdf"), name: "c.pdf", thumb: await photo(), w: 1, h: 1 }] }); // only pictures and videos have one
   expect((await see(client, c)).messages.at(-1)!.files[0]).toMatchObject({ thumb: null, w: null });
   await say(boss, c, "", { files: [{ storageId: await store("video/mp4"), name: "d.mp4", thumb: await photo(), w: 1920, h: 1080, secs: 61.4 }] });
@@ -252,12 +288,14 @@ test("CT8: an address in a message is looked at once, and what's found stays wit
   await say(client, c, "Look: https://vimeo.com/76979871, and https://example.org/b"); await say(client, c, "No address here");
   await say(client, c, "https://app.wranglerportal.com/s/abc https://x.y/z"); await say(client, c, "https://shop.example.org/reset?token=abc123");
   expect(await asked()).toEqual(["https://vimeo.com/76979871"]); // the portal's own, and one with a key in it, are left alone
+  for (let i = 0; i < 8; i++) await say(boss, c, `https://example.org/${i}`); // a burst: the messages go, the looking waits
+  expect(await asked()).toHaveLength(7);
   const m = (await see(boss, c)).messages[0], image = await store("image/jpeg");
-  const keep = (preview: object) => t.mutation(internal.channelTools.keepPreview, { messageId: m._id, preview: { url: "https://vimeo.com/76979871", title: "The film", ...preview } as never });
+  const keep = (preview: object) => t.mutation(internal.channelTools.keepPreview, { messageId: m._id, preview: { url: "https://vimeo.com/76979871", site: "vimeo.com", title: "The film", ...preview } as never });
   await keep({ text: "By someone", image });
   const extra = await store("image/jpeg"); await keep({ title: "Again", image: extra });
   const got = (await see(client, c)).messages[0].previews;
-  expect(got).toMatchObject([{ url: "https://vimeo.com/76979871", title: "The film", text: "By someone" }]); expect(got[0].image).toMatch(/\/fl\//);
+  expect(got).toMatchObject([{ url: "https://vimeo.com/76979871", site: "vimeo.com", title: "The film", text: "By someone" }]); expect(got[0].image).toMatch(/\/fl\//);
   expect(await t.run(async (ctx) => ({ owner: (await ctx.db.query("fileOwners").collect()).find((x) => x.storageId === image)?.businessId, extra: await ctx.db.system.get(extra) }))).toEqual({ owner: north.biz, extra: null });
 });
 
@@ -271,4 +309,27 @@ test("CT9: an export has the channels' pins without the direct messages'; South 
   const pinId = (await top(boss, c))!.pins[0]._id;
   await expect(southBoss.as.mutation(api.channelTools.unpin, { channelId: c, pinId })).rejects.toThrow(GONE);
   expect((await top(boss, c))!.pins).toHaveLength(1);
+});
+
+test("CT10: closed channels, two businesses, and a deleted account", async () => {
+  const c = await open(boss, north.project), team = await boss.as.mutation(api.channels.createTeam, { name: "All", people: [producer.id, editor.id] });
+  await say(producer, c, "Sunset at the lake"); await say(boss, team, "Lunch?"); await react(editor, team, 1, "👍");
+  // Archived: read as before, changed by nobody.
+  await boss.as.mutation(api.channels.update, { channelId: team, archived: true });
+  for (const go of [react(editor, team, 1, "🎉"), react(editor, team, 1, "👍", false), pin(boss, team, { seq: 1 }), boss.as.mutation(api.channelTools.describe, { channelId: team, about: "x" })]) await expect(go).rejects.toThrow(/Nobody can write/);
+  expect(await top(boss, team)).toMatchObject({ canPin: false, canDescribe: false }); expect((await see(boss, team)).messages[0].reactions).toHaveLength(1);
+  // Crew for both businesses: what they ask one is never answered with the other's; naming a business that isn't theirs is refused.
+  const both = await person(t, "robin@x.example", [[north.biz, "vendor"], [south.biz, "vendor"]]), robin = t.withIdentity({ subject: both.subs[0] });
+  const s = await southBoss.as.mutation(api.channels.createTeam, { name: "South", people: [both.ids[1]] });
+  await southBoss.as.mutation(api.channels.post, { channelId: s, text: "Sunset in the south", mentions: [both.ids[1]] });
+  expect((await robin.query(api.channelTools.search, { text: "sunset", businessId: south.biz })).found).toHaveLength(1);
+  expect((await robin.query(api.channelTools.search, { text: "sunset", businessId: north.biz })).found).toEqual([]);
+  expect(await robin.query(api.channelTools.activity, { businessId: north.biz })).toEqual([]); expect(await robin.query(api.channelTools.activity, { businessId: south.biz })).toHaveLength(1);
+  for (const f of [crew.as.query(api.channelTools.search, { text: "sunset", businessId: south.biz }), crew.as.query(api.channelTools.activity, { businessId: south.biz })]) await expect(f).rejects.toThrow(NO);
+  // An account that's deleted: the reaction is still counted, with no name to it.
+  await react(producer, c, 1, "🔥"); await react(boss, c, 1, "🔥");
+  vi.useFakeTimers(); vi.advanceTimersByTime(1000); vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
+  await producer.as.mutation(api.accountDeletion.deleteMine, { typed: "DELETE" }); await t.finishAllScheduledFunctions(vi.runAllTimers, 500);
+  const m = (await see(boss, c)).messages[0]; expect(m.reactions).toMatchObject([{ emoji: "🔥", n: 2, mine: true }]);
+  expect(JSON.stringify(m)).not.toMatch(/"pat"/);
 });

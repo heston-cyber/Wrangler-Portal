@@ -5,8 +5,8 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { LEFT, biz, caller, fileView, headOf, memberIn, mine, must, nowhere, openTo, shut, tends, type Channel } from "./channels";
-import { internalMutation, mutation, query } from "./lib/functions";
-import { recordFile } from "./lib/fileOwners";
+import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { deleteFile, recordFile } from "./lib/fileOwners";
 import { okUrl, plain } from "./lib/linkTags";
 import { bump } from "./lib/rate";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -45,7 +45,9 @@ export const top = query({
       else pins.push({ ...one, kind: "message" as const, seq: m.seq - from, name: m.name, text: snippet(m) || m.link?.label || (m.files.length ? m.files.map((x) => x.name).join(", ").slice(0, 160) : "") });
     }
     const open = !(await shut(ctx, c, me)), may = open && tends(me, c);
-    return { about: c.about ?? "", pins, canPin: may, canDescribe: may && (c.kind === "project" || c.kind === "team") };
+    // Written for the client the project had before: not for the new one's people, and whoever may change it is told so.
+    const old = !!c.about && (c.aboutAt ?? 0) < (c.clientFromAt ?? 0);
+    return { about: old && me.m.role === "client" ? "" : c.about ?? "", aboutOld: old && may, pins, canPin: may, canDescribe: may && (c.kind === "project" || c.kind === "team") };
   },
 });
 
@@ -61,11 +63,12 @@ export const describe = mutation({
   handler: async (ctx, a) => {
     const { c } = await toTend(ctx, a.channelId);
     if (c.kind !== "project" && c.kind !== "team") throw new ConvexError("Only a channel has a description.");
-    await ctx.db.patch(c._id, { about: tidy(a.about).slice(0, 500).trim() || undefined });
+    await ctx.db.patch(c._id, { about: tidy(a.about).slice(0, 500).trim() || undefined, aboutAt: Date.now() });
   },
 });
 
-/** Pins a message, one of its files, or a web address. Pinning the same thing again changes nothing. */
+/** Pins a message, one of its files, or a web address. Pinning the same thing again changes nothing, but for an address,
+ *  which counts as pinned from now: so people who have joined since see it. */
 export const pin = mutation({
   args: { channelId: v.id("channels"), seq: v.optional(v.number()), file: v.optional(v.number()), link: v.optional(v.object({ url: v.string(), label: v.optional(v.string()) })) },
   handler: async (ctx, a) => {
@@ -81,9 +84,11 @@ export const pin = mutation({
       what = { seq: m.seq, ...(a.file !== undefined ? { file: a.file } : {}) };
     }
     const have = await ctx.db.query("channelPins").withIndex("by_channel", (q) => q.eq("channelId", c._id)).collect();
-    if (have.some((p) => (what.link ? p.link?.url === what.link.url : p.seq === what.seq && p.file === what.file))) return;
+    const now = Date.now(), same = have.find((p) => (what.link ? p.link?.url === what.link.url : !p.link && p.seq === what.seq && p.file === what.file));
+    if (what.link) await ctx.db.patch(c._id, { pinnedAt: now });
+    if (same) { if (what.link) await ctx.db.patch(same._id, { createdAt: now, ...(a.link?.label?.trim() ? { link: what.link } : {}) }); return; }
     if (have.length >= MAX_PINS) throw new ConvexError(`Up to ${MAX_PINS} things can be pinned. Take one off first.`);
-    await ctx.db.insert("channelPins", { channelId: c._id, ...what, memberId: me.m._id, createdAt: Date.now() });
+    await ctx.db.insert("channelPins", { channelId: c._id, ...what, memberId: me.m._id, createdAt: now });
   },
 });
 export const unpin = mutation({
@@ -129,21 +134,30 @@ export const search = query({
     const none = { found: [] as Array<ReturnType<typeof hit>>, some: false };
     const text = a.text.trim().slice(0, 100);
     if (text.length < 2 || (await nowhere(ctx))) return none;
-    const look = (c: Channel, n: number) => ctx.db.query("channelMessages").withSearchIndex("words", (q) => q.search("text", text).eq("channelId", c._id)).take(n);
+    // Someone who reads from partway on: only what they can read is ever looked at, so not even what's left out of the answer
+    // says anything about the rest. (The search index can't be asked for a part of a channel.)
+    const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const look = async (c: Channel, from: number, n: number, back: number) => {
+      if (!from) return await ctx.db.query("channelMessages").withSearchIndex("words", (q) => q.search("text", text).eq("businessId", c.businessId).eq("channelId", c._id)).take(n);
+      const rows = await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", c._id).gt("seq", from)).order("desc").take(back);
+      return rows.filter((m) => { const has = m.text.toLowerCase().split(/[^\p{L}\p{N}]+/u); return words.some((w) => has.some((x) => x.startsWith(w))); }).slice(0, n);
+    };
     const hit = (c: Channel, from: number, title: string, me: Id<"memberships">, m: Message) => ({ channelId: c._id, kind: c.kind, title, seq: m.seq - from, name: m.name, mine: m.memberId === me, at: m.createdAt, text: snippet(m, 200), files: m.files.map((f) => f.name) });
     if (a.channelId !== undefined) {
       const { me, c, from } = await mine(ctx, a.channelId);
       if (!c) return none;
       const { title } = await headOf(ctx, c, me), low = text.toLowerCase(), got = new Map<string, Message>();
-      for (const m of await look(c, 200)) if (m.seq > from) got.set(m._id, m);
+      for (const m of await look(c, from, 200, 1000)) got.set(m._id, m);
       for (const m of await ctx.db.query("channelMessages").withIndex("by_channel_shared", (q) => q.eq("channelId", c._id).eq("shared", true).gt("seq", from)).order("desc").take(200))
         if (m.files.some((f) => f.name.toLowerCase().includes(low)) || m.link?.label.toLowerCase().includes(low)) got.set(m._id, m);
       return { found: [...got.values()].sort((x, y) => y.seq - x.seq).slice(0, FOUND).map((m) => hit(c, from, title, me.m._id, m)), some: false };
     }
     const me = await caller(ctx, a.businessId), open = await openTo(ctx, me);
     const found = [];
+    let back = 2000; // read one by one, across every channel they joined partway
     for (const { c, from } of open.filter(({ c, from }) => c.seq > from).slice(0, LOOKED_IN)) {
-      const ms = (await look(c, 30)).filter((m) => m.seq > from).slice(0, 8);
+      const ms = await look(c, from, 8, Math.min(150, back));
+      if (from) back = Math.max(1, back - Math.min(150, c.seq - from));
       if (ms.length) { const { title } = await headOf(ctx, c, me); found.push(...ms.map((m) => hit(c, from, title, me.m._id, m))); }
     }
     return { found: found.sort((x, y) => y.at - x.at).slice(0, FOUND), some: open.length > LOOKED_IN }; // some: older channels weren't looked in
@@ -156,8 +170,7 @@ export const activity = query({
   handler: async (ctx, { businessId }) => {
     if (await nowhere(ctx)) return [];
     const me = await caller(ctx, businessId), out = [];
-    for (const { c, from } of (await openTo(ctx, me)).slice(0, 25)) {
-      if (c.seq <= from) continue;
+    for (const { c, from } of (await openTo(ctx, me)).filter(({ c, from }) => c.seq > from).slice(0, 25)) {
       const rows = await ctx.db.query("channelMessages").withIndex("by_channel", (q) => q.eq("channelId", c._id).gt("seq", from)).order("desc").take(40);
       const about = rows.map((m) => ({ m, named: !!m.mentions?.includes(me.m._id), got: m.memberId === me.m._id ? (m.reactions ?? []).map((r) => ({ emoji: r.emoji, by: r.by.filter((x) => x !== me.m._id) })).filter((r) => r.by.length) : [] })).filter((x) => x.named || x.got.length);
       if (!about.length) continue;
@@ -175,11 +188,26 @@ export const activity = query({
 
 /** What the server found at an address in a message (linkPreview.ts), kept on the message itself: it shows to exactly who can read it. */
 export const keepPreview = internalMutation({
-  args: { messageId: v.id("channelMessages"), preview: v.object({ url: v.string(), title: v.string(), text: v.optional(v.string()), image: v.optional(v.id("_storage")) }) },
+  args: { messageId: v.id("channelMessages"), preview: v.object({ url: v.string(), site: v.string(), title: v.string(), text: v.optional(v.string()), image: v.optional(v.id("_storage")) }) },
   handler: async (ctx, { messageId, preview }) => {
     const m = await ctx.db.get(messageId);
     if (!m?.businessId || m.previews?.length) { if (preview.image) await ctx.storage.delete(preview.image); return; }
     if (preview.image) await recordFile(ctx, preview.image, m.businessId, "message");
     await ctx.db.patch(m._id, { previews: [preview] });
+  },
+});
+
+/** The small pictures on a message that nobody has looked at yet, and what's done with them (linkPreview.ts small). */
+export const heldOf = internalQuery({
+  args: { messageId: v.id("channelMessages") },
+  handler: async (ctx, { messageId }) => ((await ctx.db.get(messageId))?.files ?? []).flatMap((f) => (f.held ? [f.held] : [])),
+});
+export const keepSmall = internalMutation({
+  args: { messageId: v.id("channelMessages"), good: v.array(v.id("_storage")) },
+  handler: async (ctx, { messageId, good }) => {
+    const m = await ctx.db.get(messageId);
+    if (!m) return;
+    for (const f of m.files) if (f.held && !good.includes(f.held)) await deleteFile(ctx, f.held, m.businessId ?? null);
+    await ctx.db.patch(m._id, { files: m.files.map(({ held, ...f }) => (held && good.includes(held) ? { ...f, thumb: held } : f)) });
   },
 });

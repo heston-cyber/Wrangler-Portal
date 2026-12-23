@@ -12,8 +12,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { createServer as tlsServer, type Server as TlsServer } from "node:tls";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { cardOf, cardOfOembed, linkIn, oembedOf, okUrl, pictureType, plain } from "../convex/lib/linkTags";
+import { cardOf, cardOfOembed, linkIn, mayLook, oembedOf, okUrl, pictureSize, pictureType, plain, showable } from "../convex/lib/linkTags";
 import { guarded, isPublic, safeGet } from "../convex/lib/safeFetch";
 
 describe("LP1: which addresses", () => {
@@ -22,12 +23,16 @@ describe("LP1: which addresses", () => {
     for (const u of ["http://vimeo.com/1", "ftp://vimeo.com", "javascript:alert(1)", "file:///etc/passwd", "https://vimeo.com:8443/", "https://a:b@vimeo.com/", "https://a@vimeo.com/", "https://localhost/", "https://localhost./",
       "https://127.0.0.1/", "https://127.1/", "https://2130706433/", "https://0x7f.0.0.1/", "https://0177.0.0.1/", "https://169.254.169.254/latest/meta-data/", "https://[::1]/", "https://[::ffff:10.0.0.1]/", "https://[fd00::1]/",
       "https://router/", "https://db.internal/", "https://nas.local/", "https://x.localhost/", "https://1.0.0.10.in-addr.arpa/", "https://metadata.google.internal/", "https://１２７.0.0.1/", "https://", "nope", `https://a.com/${"x".repeat(2100)}`]) expect(okUrl(u), u).toBeNull();
-    expect(okUrl("https://a.com/x#secret")!.href).toBe("https://a.com/x");
+    expect(okUrl("https://a.com/x#secret")!.href).toBe("https://a.com/x"); expect(okUrl("https://a.com./x")!.href).toBe("https://a.com/x"); expect(mayLook("https://a.com/x")).toBeTruthy();
   });
   test("the first one in a message, without what ends the sentence; never the portal's own, nor one with a key in it", () => {
     expect(linkIn("See (https://vimeo.com/123), ok?")).toBe("https://vimeo.com/123");
     expect(linkIn("https://youtu.be/abc?t=30 and https://b.com")).toBe("https://youtu.be/abc?t=30");
     for (const s of ["", "no links", "http://a.com/x", "https://app.wranglerportal.com/v/1", "https://wranglerportal.com", "https://brave-cat-1.convex.site/fl/x/1/y/z", "https://a.com/reset?token=1", "https://a.com/magic/xyz", "https://a.com/?sig=1", "https://a.com/unsubscribe/9", "https://a.com/x#access_token=1"]) expect(linkIn(s), s).toBeNull();
+    for (const s of ["https://a.com/unsubscribe?id=9", "https://a.com/verify?t=abc", "https://a.com/confirm-email/abc", "https://a.com/reset-password/abc", "https://a.com/magic-link/abc", "https://a.com/activate/abc", "https://a.com/?api_key=1", "https://a.com/?id_token=1",
+      "https://a.com/?session_id=1", "https://a.com/?X-Amz-Signature=1", "https://a.com/?%74oken=1", "https://a.com/invites/abc", "https://a.com/invitation/abc", "https://pwpush.com/p/abc", "https://u1.ct.sendgrid.net/ls/x", "https://app.wranglerportal.com./s/abc", "https://x.convex.site./fl/1"]) expect(linkIn(s), s).toBeNull();
+    for (const s of ["https://a.com/keynote/2026", "https://a.com/passengers", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://a.com/clicks-and-mortar", "https://a.com/authors/9"]) expect(linkIn(s), s).toBe(s);
+    expect(linkIn("https://site.org/app#/page/2")).toBe("https://site.org/app#/page/2"); // the card leads where they meant
     const t0 = Date.now(); linkIn(`https://${"a.".repeat(50_000)}`); linkIn("https://".repeat(20_000)); expect(Date.now() - t0).toBeLessThan(500);
   });
 });
@@ -56,6 +61,8 @@ beforeAll(async () => {
     else if (req.url === "/inside2") go("https://secret.test.org/ok");
     else if (req.url === "/plain") go("http://site.test.org/ok");
     else if (req.url === "/file") go("file:///etc/passwd");
+    else if (req.url === "/keyed") go("/reset?token=one-time");
+    else if (req.url === "/ours") go("https://app.wranglerportal.com/s/abc");
     else if (req.url === "/gzip") html(gzipSync("x".repeat(9_000_000)), { "content-encoding": "gzip" });
     else if (req.url === "/endless") { res.writeHead(200, { "content-type": "text/html" }); const h = setInterval(() => res.write("y".repeat(65_536)), 1); res.on("close", () => clearInterval(h)); }
     else if (req.url === "/slow") { res.writeHead(200, { "content-type": "text/html" }); res.write("<title>S"); }
@@ -96,8 +103,8 @@ describe("LP2, LP3: opening one", () => {
     expect(text(await get("https://site.test.org/hop"))).toMatch(/<title>Hi/); expect(text(await get("https://site.test.org/hop"))).not.toMatch(/a=1/);
     asked.length = 0; expect(await get("https://site.test.org/loop")).toBeNull(); expect(asked).toHaveLength(4);
     asked.length = 0;
-    for (const p of ["inside", "inside2", "plain", "file"]) expect(await get(`https://site.test.org/${p}`), p).toBeNull();
-    expect(asked).toEqual(["inside", "inside2", "plain", "file"].map((p) => `site.test.org /${p}`));
+    for (const p of ["inside", "inside2", "plain", "file", "keyed", "ours"]) expect(await get(`https://site.test.org/${p}`), p).toBeNull();
+    expect(asked).toEqual(["inside", "inside2", "plain", "file", "keyed", "ours"].map((p) => `site.test.org /${p}`));
   });
   test("limits: size, time, kind, packed", async () => {
     expect((await get("https://site.test.org/endless"))!.body).toHaveLength(200_000); // a page: its first part
@@ -110,6 +117,17 @@ describe("LP2, LP3: opening one", () => {
   });
 });
 
+test("LP3: a site that answers in a way that is no answer doesn't keep the server waiting", async () => {
+  let s: TlsServer | null = null;
+  for (const said of ["HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 99\r\n\r\nshort", "garbage\r\n\r\n", ""]) {
+    s = tlsServer({ key: readFileSync(join(dir, "k.pem")), cert: ca }, (c) => { c.on("error", () => undefined); c.once("data", () => c.end(said)); });
+    await new Promise<void>((r) => s!.listen(0, "127.0.0.1", r));
+    const t0 = Date.now(), r = await safeGet("https://site.test.org/x", { types: /./, max: 1000, until: AbortSignal.timeout(1500), via: { ...via(), port: (s.address() as AddressInfo).port } });
+    expect(r, said).toBeNull(); expect(Date.now() - t0).toBeLessThan(2500);
+    s.close();
+  }
+});
+
 describe("LP4: what's kept", () => {
   test("a page's title, line and picture, as plain text", () => {
     const at = "https://site.org/a/b";
@@ -118,13 +136,24 @@ describe("LP4: what's kept", () => {
     expect(cardOf("<p>nothing</p>", at)).toBeNull();
     expect(cardOf(`<title>x</title><meta property="og:image" content="http://169.254.169.254/x.png">`, at)!.image).toBeNull();
     for (const src of ["javascript:alert(1)", "data:image/svg+xml,<svg/>", "https://127.0.0.1/a.png", "//localhost/a.png"]) expect(cardOf(`<title>x</title><meta property="og:image" content="${src}">`, at)!.image, src).toBeNull();
-    expect(plain("a\u202eb\u200bc\u0000d\n\ne", 50)).toBe("a b c d e"); expect(plain("x".repeat(500), 20)).toHaveLength(20); expect(plain(7, 5)).toBe("");
+    expect(plain("a\u202eb\u200bc\u0000d\n\ne", 50)).toBe("a b c d e"); expect(plain("x".repeat(500), 20)).toHaveLength(20); expect(plain("a\u3164\u061c\u{E0041}b", 9)).toBe("a b"); expect(plain(`${"a".repeat(7)}🎬`, 1).isWellFormed()).toBe(true); expect(plain(7, 5)).toBe("");
     expect(plain("&lt;script&gt;", 50)).toBe("<script>"); // shown as text by the pages
   });
   test("a page made to be slow to read isn't", () => {
     const t0 = Date.now();
     for (const s of ["<meta ".repeat(200_000), `<meta ${"a=".repeat(400_000)}>`, `<meta ${"a = ".repeat(1000)}>`.repeat(250), "<title".repeat(200_000), `<title>${"&#".repeat(500_000)}`]) cardOf(s, "https://a.org/");
     expect(Date.now() - t0).toBeLessThan(3000);
+  });
+  test("a picture that says it's enormous, or nothing at all, isn't kept", () => {
+    const png = (w: number, h: number) => { const b = Buffer.alloc(33); PNG.copy(b, 0, 0, 8); b.writeUInt32BE(13, 8); b.write("IHDR", 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return new Uint8Array(b); };
+    const jpg = (w: number, h: number) => { const b = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc4, 0, 3, 9, 0xff, 0xc2, 0, 17, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0]); b.writeUInt16BE(h, 18); b.writeUInt16BE(w, 20); return new Uint8Array(b); };
+    const gif = Buffer.from("GIF89a\0\0\0\0\0\0"); gif.writeUInt16LE(320, 6); gif.writeUInt16LE(200, 8);
+    const x = Buffer.alloc(34); x.write("RIFF", 0); x.write("WEBPVP8X", 8); x.writeUIntLE(1199, 24, 3); x.writeUIntLE(629, 27, 3);
+    const l = Buffer.alloc(34); l.write("RIFF", 0); l.write("WEBPVP8L", 8); l.writeUInt32LE((99 | (49 << 14)) >>> 0, 21);
+    const o = Buffer.alloc(34); o.write("RIFF", 0); o.write("WEBPVP8 ", 8); o.writeUInt16LE(640, 26); o.writeUInt16LE(360, 28);
+    expect([png(1200, 630), jpg(4000, 3000), gif, x, l, o].map((b) => pictureSize(new Uint8Array(b)))).toEqual([{ w: 1200, h: 630 }, { w: 4000, h: 3000 }, { w: 320, h: 200 }, { w: 1200, h: 630 }, { w: 100, h: 50 }, { w: 640, h: 360 }]);
+    expect([png(1200, 630), jpg(960, 720)].every((b) => showable(b, 2000))).toBe(true);
+    for (const b of [png(30_000, 30_000), png(0, 5), png(5999, 5999), jpg(65_000, 10), png(1, 1).subarray(0, 18), new Uint8Array(), new Uint8Array(Buffer.from("<svg/>")), jpg(9, 9).subarray(0, 12)]) expect(showable(b, 6000)).toBe(false);
   });
   test("YouTube and Vimeo; what a picture really is", () => {
     expect(oembedOf("https://www.youtube.com/watch?v=1&t=2")).toBe("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D1%26t%3D2");

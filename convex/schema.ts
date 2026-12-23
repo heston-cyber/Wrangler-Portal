@@ -3208,6 +3208,8 @@ export default defineSchema({
     clientFromSeq: v.optional(v.number()),                  // project: its client's people read on from here (set when it moves to another client)
     clientFromAt: v.optional(v.number()),                   // the same moment as a time: a link pinned before it isn't shown to them
     about: v.optional(v.string()),                          // project, team: what it's for, in the words of whoever runs it; everyone in it sees it
+    aboutAt: v.optional(v.number()),                        // when that was written: a new client's people don't see one written for the last client
+    pinnedAt: v.optional(v.number()),                       // the last address pinned: written here so that pinning and someone joining can't pass each other
     seq: v.number(),                                        // its last message's number; what's unread is counted from it
     lastAt: v.number(), lastText: v.string(), lastName: v.optional(v.string()), lastBy: v.optional(v.id("memberships")), // who wrote it: the list says "You"
     createdAt: v.number(),
@@ -3231,15 +3233,15 @@ export default defineSchema({
     name: v.string(),
     text: v.string(),
     files: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), type: v.string(),
-      thumb: v.optional(v.id("_storage")), w: v.optional(v.number()), h: v.optional(v.number()), secs: v.optional(v.number()) })), // a picture's or video's small picture, made by the sender's device (C-181)
+      thumb: v.optional(v.id("_storage")), held: v.optional(v.id("_storage")), w: v.optional(v.number()), h: v.optional(v.number()), secs: v.optional(v.number()) })), // a picture's or video's small picture, made by the sender's device (C-181); held: not looked at yet, so not shown
     link: v.optional(v.object({ label: v.string(), path: v.string() })), // a page of the portal; it opens only for who may open that page
-    previews: v.optional(v.array(v.object({ url: v.string(), title: v.string(), text: v.optional(v.string()), image: v.optional(v.id("_storage")) }))), // what a web address in it leads to (linkPreview.ts)
+    previews: v.optional(v.array(v.object({ url: v.string(), site: v.string(), title: v.string(), text: v.optional(v.string()), image: v.optional(v.id("_storage")) }))), // what a web address in it leads to (linkPreview.ts)
     reactions: v.optional(v.array(v.object({ emoji: v.string(), by: v.array(v.id("memberships")) }))), // C-192: in the order they were first used
     mentions: v.optional(v.array(v.id("memberships"))),
     shared: v.boolean(),                                    // carries a file or a link (the channel's Files list)
     createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_channel", ["channelId", "seq"]).index("by_channel_shared", ["channelId", "shared", "seq"])
-    .searchIndex("words", { searchField: "text", filterFields: ["channelId"] }),
+    .searchIndex("words", { searchField: "text", filterFields: ["businessId", "channelId"] }),
   // C-182: what's pinned to the top of a channel: a message, one of its files, or a web address. A message's pin is only a
   // pointer, so it shows to exactly who can read that message; an address shows to who was here when it was pinned.
   channelPins: defineTable({

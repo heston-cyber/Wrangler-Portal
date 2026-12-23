@@ -4,7 +4,9 @@
 
 const URLS = /https:\/\/[^\s<>"'`]{4,1000}/i;
 /** Words in an address that mark it as someone's own key, a one-time link or a signed file: opening one could use it up. */
-const KEYED = /[?&#;/](token|key|sig|signature|code|password|passcode|pass|pwd|auth|secret|otp|invite|session|jwt|access_token|ticket|reset|unsubscribe|verify|confirm|magic)([=/]|$)/i;
+const KEYED = /[?&#;/_-](tokens?|key|sig|signature|code|password|passcode|pass|pwd|pw|auth|secret|otp|invites?|invitation|join|accept|session|jwt|ticket|reset|unsubscribe|unsub|optout|verify|verification|confirm|confirmation|magic|activate|activation|login|signin|sso|oauth|callback|redeem|claim|click|upn|once|onetime|expires)(?![a-z])/i;
+/** Sites whose links are for one person or one opening: secrets that show once, and the counters email senders put in front of a link. */
+const ONCE = /(^|\.)(pwpush\.com|onetimesecret\.com|privnote\.com|1ty\.me|sendgrid\.net|mailgun\.org|list-manage\.com|mandrillapp\.com|hubspotlinks\.com|rs6\.net|mailchi\.mp|safelinks\.protection\.outlook\.com|urldefense\.com|docusign\.net|hellosign\.com)$/i;
 /** The portal's own pages and files, which open only for who may open them. */
 const OURS = /(^|\.)(wranglerportal\.com|convex\.(site|cloud))$/i;
 
@@ -17,14 +19,23 @@ export function okUrl(raw: string): URL | null {
   if (host.includes(":") || host.startsWith("[") || /^[\d.]+$/.test(host)) return null; // a number, not a name (URL has already turned 0x7f.1 and 2130706433 into one)
   if (!/^([a-z0-9_]([a-z0-9_-]{0,62})\.)+[a-z][a-z0-9-]{1,62}$/.test(host)) return null;
   if (/\.(local|localhost|localdomain|internal|intranet|lan|home|corp|private|arpa|test|invalid|example|onion)$/.test(host)) return null;
-  u.hash = "";
+  u.hostname = host; u.hash = "";
   return u;
+}
+/** The same, and one the server may open by itself: not the portal's own, and none that looks like someone's own key or a
+ *  one-time link, since opening that could use it up. Asked of the address in the message, of everywhere it redirects to,
+ *  and of its picture. It can't know every such link: the ones that say nothing about themselves are still opened. */
+export function mayLook(raw: string): URL | null {
+  const u = okUrl(raw);
+  if (!u || OURS.test(u.hostname) || ONCE.test(u.hostname)) return null;
+  let said = raw.replace(/^[a-z]+:\/\/[^/?#]*/i, "");
+  try { said = decodeURIComponent(said); } catch { /* as it's written */ }
+  return KEYED.test(said) ? null : u;
 }
 /** The first address in a message worth a card, or null. */
 export function linkIn(text: string): string | null {
   const raw = URLS.exec(text)?.[0].replace(/[.,;:!?)\]}'"…]+$/, "");
-  const u = raw ? okUrl(raw) : null;
-  return u && !KEYED.test(raw!.slice("https://".length)) && !OURS.test(u.hostname) ? u.href : null;
+  return raw && mayLook(raw) ? raw : null;
 }
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", middot: "·", bull: "•", copy: "©", reg: "®", trade: "™" };
@@ -36,7 +47,7 @@ const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]
 /** One line of plain text: no control characters, and none that turn the writing round or hide in it. */
 export const plain = (s: unknown, max: number) => {
   if (typeof s !== "string") return "";
-  const t = decode(s.slice(0, max * 8)).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  const t = decode(s.slice(0, max * 8)).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\u034f\u115f\u1160\u180b-\u180f\u2800\u3164\uffa0]/gu, " ").replace(/\s+/g, " ").trim();
   return t.length > max ? `${[...t].slice(0, max - 1).join("").trim()}…` : t;
 };
 
@@ -59,7 +70,7 @@ export function cardOf(html: string, at: string): Card | null {
   const pic = first("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src");
   return { title, text: plain(first("og:description", "twitter:description", "description"), 240), image: pic ? pictureAt(decode(pic.trim()), at) : null };
 }
-export const pictureAt = (src: string, at: string) => { try { return okUrl(new URL(src, at).href)?.href ?? null; } catch { return null; } };
+export const pictureAt = (src: string, at: string) => { try { return mayLook(new URL(src, at).href)?.href ?? null; } catch { return null; } };
 
 /** YouTube and Vimeo say what a video is at an address made for that, much smaller than the page. */
 export function oembedOf(url: string): string | null {
@@ -85,3 +96,32 @@ export function pictureType(b: Uint8Array): "image/jpeg" | "image/png" | "image/
   if (is(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
   return null;
 }
+
+/** How many pixels a picture says it has, from its header, so one that would fill a phone's memory is never kept. */
+export function pictureSize(b: Uint8Array): { w: number; h: number } | null {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), type = pictureType(b);
+  try {
+    if (type === "image/png") return { w: v.getUint32(16), h: v.getUint32(20) };
+    if (type === "image/gif") return { w: v.getUint16(6, true), h: v.getUint16(8, true) };
+    if (type === "image/webp") {
+      const kind = String.fromCharCode(...b.subarray(12, 16)), three = (i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+      if (kind === "VP8X" && b.length > 29) return { w: three(24) + 1, h: three(27) + 1 };
+      if (kind === "VP8 ") return { w: v.getUint16(26, true) & 0x3fff, h: v.getUint16(28, true) & 0x3fff };
+      if (kind === "VP8L") { const n = v.getUint32(21, true); return { w: (n & 0x3fff) + 1, h: ((n >>> 14) & 0x3fff) + 1 }; }
+      return null;
+    }
+    if (type !== "image/jpeg") return null;
+    for (let i = 2; i + 9 < b.length;) { // from part to part, up to the one that says its size
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: v.getUint16(i + 7), h: v.getUint16(i + 5) };
+      const n = v.getUint16(i + 2);
+      if (n < 2) return null;
+      i += 2 + n;
+    }
+  } catch { /* cut short */ }
+  return null;
+}
+/** Whether a picture is really one, and small enough to show in a list. */
+export const showable = (b: Uint8Array, side: number) => { const s = pictureSize(b); return !!s && s.w > 0 && s.h > 0 && s.w <= side && s.h <= side && s.w * s.h <= 20_000_000; };
