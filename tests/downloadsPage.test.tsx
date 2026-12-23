@@ -37,7 +37,7 @@ const have = (mac: object = {}, iphone: object = {}) => ({ mac: { may: true, dow
 describe("DP Settings › Downloads", () => {
   let root: Root, el: HTMLElement, said: string[];
   const agent = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
-  const inApp = () => { (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop = { v: 1, platform: "darwin", appVersion: "0.1.18", setUnread() {}, alert() {}, onNavigate() {} }; };
+  const inApp = () => { (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop = { v: 1, platform: "mac", appVersion: "0.1.18", setUnread() {}, alert() {}, onNavigate() {} }; };
   const show = (m: string) => { said.push(m); };
   const draw = (node: React.ReactNode) => act(async () => { root.render(node); });
   const press = (name: string) => act(async () => { [...el.querySelectorAll("button")].find((b) => b.textContent === name)!.click(); });

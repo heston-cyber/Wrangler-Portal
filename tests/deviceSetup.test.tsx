@@ -6,6 +6,7 @@
 //   F3 the alerts step says what the Mac answered: on, off (System Settings, then Check again), no answer (Try again), late
 //   F4 open at login: already on is skipped and shown; a Mac that refuses says so; a call that never answers is left out
 //   F5 a client's new Inbox items alert on the Mac, once each, opening the item in the Inbox and never its own link
+//   F7 the app says it's open (Settings › Downloads), once, and only after a second step that was owed is passed
 //   F6 pages the steps never cover
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -13,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[] }));
-vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; }, useMutation: () => async () => null }));
+const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[], sent: [] as unknown[] }));
+vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; }, useMutation: (f: never) => async (a: unknown) => { q.sent.push([getFunctionName(f), a]); return null; } }));
 
 import { dueSteps, keepsPage, setUpAgain, stepsFor, useDeviceSetup, type SetupMe } from "../src/lib/deviceSetup";
 import DeviceSetup, { ANSWER_MS, LOGIN_CHECK_MS, SetUpAgainRow } from "../src/shell/DeviceSetup";
@@ -32,7 +33,7 @@ function mac(over: Record<string, unknown> = {}) {
 const bridge = () => (window as unknown as { wranglerDesktop: never }).wranglerDesktop;
 
 let host: HTMLElement, root: Root;
-beforeEach(() => { localStorage.clear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); q.data = {}; q.asked = []; });
+beforeEach(() => { localStorage.clear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); q.data = {}; q.asked = []; q.sent = []; });
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; delete (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop; vi.useRealTimers(); });
 function Page({ me }: { me: SetupMe }) {
   const run = useDeviceSetup(me);
@@ -198,5 +199,24 @@ describe("F6 pages the steps never cover", () => {
     expect(keepsPage("/confirm/abc", "")).toBe(true);
     expect(keepsPage("/settings/calendar", "?gcode=1&gstate=2")).toBe(true);
     expect(keepsPage("/", "")).toBe(false);
+  });
+});
+
+describe("F7 the Mac app says it's open", () => {
+  function Bridge({ me }: { me: SetupMe }) { useDesktopBridge(me); return null; }
+  const draw = (me: SetupMe) => act(async () => { root.render(<Bridge me={me} />); });
+  const said = () => q.sent.filter((x) => (x as [string])[0] === "myApps:opened");
+  it("once they're in, not while the second step is owed, and once a page load", async () => {
+    mac({ platform: "mac", appVersion: "0.1.19" }); const me = person("owner");
+    await draw({ ...me, role: null } as SetupMe);
+    expect(said()).toEqual([]);
+    await draw(me); await draw({ ...me });
+    expect(said()).toEqual([["myApps:opened", { version: "0.1.19" }]]);
+  });
+  it("a browser and the Windows app say nothing", async () => {
+    await draw(person("owner"));
+    mac({ platform: "windows", appVersion: "0.1.19" });
+    await draw(person("owner"));
+    expect(said()).toEqual([]);
   });
 });

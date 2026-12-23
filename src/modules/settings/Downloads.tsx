@@ -22,7 +22,7 @@ export function useMayDownloadMac(): boolean {
 
 /** Where this page is open: only a Mac's own browser gets the file; anywhere else can email itself the link. */
 export function macPlace(): "app" | "mac" | "elsewhere" {
-  if (desktop()?.platform === "darwin") return "app";
+  if (desktop()?.platform === "mac") return "app";
   return !desktop() && !inIphoneApp() && /Macintosh/.test(navigator.userAgent) && !isHandheld() ? "mac" : "elsewhere";
 }
 

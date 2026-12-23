@@ -29,7 +29,8 @@ export async function noteOpened(ctx: MutationCtx, userId: Id<"users">, app: App
   await save(ctx, userId, app, row, { openedAt: now, ...(version ? { openedVersion: version } : {}) });
 }
 
-/** WP in Apple's TestFlight: opens only for people already in its test group; anyone else is told it isn't available. */
+/** WP in Apple's TestFlight. Not a secret: Apple opens it only for people in its test group and tells anyone else it isn't
+ *  available. The check in appsOf is there so nobody is shown a link that won't work for them, not to keep them out. */
 const TESTFLIGHT = "https://beta.itunes.apple.com/v1/app/6849289675";
 /** Where everyone gets the iPhone app, once Heston opens it: an App Store or public TestFlight address in Convex's settings. */
 function openToAll(): string | null {
