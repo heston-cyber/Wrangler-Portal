@@ -3,7 +3,7 @@
 // One row per sitting. The owner sees, per video, how many views, by how many people, who got how far; the share
 // activity list reads "watched v2 to the end". Anyone who may view a version may report on it; the owner's own
 // sittings are stored (so the page stays simple) but never counted or listed.
-import { query, mutationAlways } from "./lib/functions";
+import { query, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireFor, requireMe } from "./lib/access";
@@ -12,7 +12,7 @@ import { bump } from "./lib/rate";
 
 const END_SLACK = 3; // within this many seconds of the end counts as watched to the end
 
-export const beat = mutationAlways({
+export const beat = mutation({ whenReadOnly: true,
   args: { versionId: v.id("versions"), session: v.string(), watchedSec: v.number(), posSec: v.number(), lengthSec: v.number(), share: shareArg },
   handler: async (ctx, a) => {
     if (!/^[A-Za-z0-9_-]{8,40}$/.test(a.session)) throw new ConvexError("Bad session.");

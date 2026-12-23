@@ -13,7 +13,7 @@ import { internal } from "./_generated/api";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { httpAction } from "./_generated/server";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, query, actionAlways } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { ownerStep, requireOwner } from "./lib/access";
 import { audit } from "./lib/audit";
 import { businessContact, businessInScope, startedHere } from "./lib/business";
@@ -228,7 +228,7 @@ export const connected = internalMutation({
 });
 
 /** Signs the account out here, and at Google too. With `keys`, the app's keys go as well. What's already posted stays up. */
-export const disconnect = actionAlways({
+export const disconnect = action({ whenReadOnly: true,
   args: { platform, keys: v.optional(v.boolean()) },
   handler: async (raw, a): Promise<null> => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

@@ -8,7 +8,7 @@ import { dropLinksOf } from "./lib/links";
 import { keepItem, itemV } from "./lib/libraryItems";
 import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, mutationAlways } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -258,7 +258,7 @@ export const send = action({
 });
 
 /** "Stop this person's link" (Nov 4). */
-export const stopLink = mutationAlways({
+export const stopLink = mutation({ whenReadOnly: true,
   args: { quoteId: v.id("quotes"), personId: v.id("offerRecipients") },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -444,7 +444,7 @@ export const page = query({
   },
 });
 
-export const markViewed = mutationAlways({
+export const markViewed = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await resolve(ctx, "quote", token);

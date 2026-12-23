@@ -121,6 +121,9 @@ const OPEN: Record<string, string> = {
   "signup.request": "Request an invite: saves a request for the platform admin only, after the bot check; always the same answer; capped per email and for the site",
   "signup.start": "Create account: emails a code, after the bot check; the same answer whether the email has a login or not; refused while sign-up is closed",
   "limits.mine": "a new business's starting limits and what it has used, for its own owner and team; null for anyone else (limits.test.ts)",
+  // MT5 step 4 (Dec 23): paying for WP. The rest of wpBilling refuses everyone but the owner (wpBilling.test.ts T5.11).
+  "wpBilling.mine": "Settings › Plan: the business's own plan and card (last four), for its owner only; null for anyone else",
+  "wpBilling.notice": "what's wrong with paying for WP, for the business's own owner and team; null for anyone else",
   "pausedPapers.mine": "a paused business's client or vendor: the papers they signed and receipts for what they paid, by their own email; null for anyone else and while it isn't paused (paused.test.ts)",
   // App build N2 (Dec 17): the apps ask which versions still work before anyone signs in (appContract.test.ts).
   "appConfig.versions": "the minimum and latest app version numbers only; no data of any business or person",
@@ -747,7 +750,8 @@ for (const f of ["area", "find", "shoot", "shoots", "views", "saveView", "rename
 
 import { argsFor as matrixArgs, call, publicFunctions, setup } from "./matrix";
 /** MT5 (Dec 23): these take nothing but the caller. They're called with no arguments wherever the matrix is. */
-const argsFor = (ids: Parameters<typeof matrixArgs>[0]): ReturnType<typeof matrixArgs> => ({ ...matrixArgs(ids), "signInLog.mine": {}, "signInLog.team": {}, "signInLog.signOutOthers": {}, "platform.plans": {}, "platform.setPlan": { businessId: ids.businessId, plan: { kind: "multi" } } });
+const argsFor = (ids: Parameters<typeof matrixArgs>[0]): ReturnType<typeof matrixArgs> => ({ ...matrixArgs(ids), "signInLog.mine": {}, "signInLog.team": {}, "signInLog.signOutOthers": {}, "platform.plans": {}, "platform.setPlan": { businessId: ids.businessId, plan: { kind: "multi" } },
+  "wpBilling.mine": {}, "wpBilling.notice": {}, "wpBilling.askAgency": { people: 5 }, "wpBilling.choose": { kind: "multi", every: "month" }, "wpBilling.manage": { what: "card" }, "wpBilling.refresh": {}, "wpBilling.asks": {}, "wpBilling.closeAsk": { askId: "x" } });
 const denied = (e: unknown) => /Sign in first|Not allowed/.test(String((e as Error).message ?? e));
 
 describe("access matrix", () => {

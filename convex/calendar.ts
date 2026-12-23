@@ -5,7 +5,7 @@
 // redirect address below added to it. Until then the section says so and shoots save without a calendar event.
 import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, type Scope, actionAlways } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, type Scope } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -230,7 +230,7 @@ export async function google(ctx: Runner): Promise<Google> {
 }
 
 /** The calendars to pick from (ones the account can add events to). */
-export const calendars = actionAlways({
+export const calendars = action({ whenReadOnly: true,
   args: {},
   handler: async (raw): Promise<Array<{ id: string; name: string; primary: boolean }>> => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
@@ -263,7 +263,7 @@ export const save = mutation({
 // Review fix M7: in three steps, so a cleanup that fails can be run again (press Disconnect again): the connection is
 // marked disconnected first (nothing syncs from then on, the shoots stop pointing at its events), then Google's access
 // is revoked, then the connection and the copies of its events are removed (the events in batches).
-export const disconnect = actionAlways({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

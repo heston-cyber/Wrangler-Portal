@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import { mutation as rawMutation } from "./_generated/server";
 import { deliverOnce } from "./invoiceReminders";
 import { sixDigits } from "./lib/email";
-import { internalAction, internalMutation, internalQuery, placeArg, query, mutationAlways } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, placeArg, query, mutation } from "./lib/functions";
 import { sha256Hex } from "./lib/hash";
 import { secondStepMail } from "./lib/mails";
 import { bumpDay } from "./lib/rate";
@@ -65,7 +65,7 @@ export const codeMail = internalAction({
     await deliverOnce(ctx, `second-step:${rowId}:${at}`, "code", to, secondStepMail(brand, { code, minutes: CODE_MIN }), brand.replyTo, null);
   },
 });
-export const checkCode = mutationAlways({
+export const checkCode = mutation({ whenReadOnly: true,
   args: { code: v.string() },
   handler: async (ctx, { code }): Promise<{ ok: true } | { error: "expired" | "wrong" | "tooMany" }> => {
     const me = await stepLogin(ctx), r = await stepRow(ctx, me);

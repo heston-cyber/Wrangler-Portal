@@ -9,7 +9,7 @@
 //     business"); a lead gets email 44 with their link. When a client or lead writes: the owner gets email 45 (switch).
 //     Each is sent a couple of minutes later, once per unread stretch, and only if it still hasn't been read.
 //   - Vendors have no Messages (booked vendors keep their briefings).
-import { focusBusiness, visit, internalAction, internalMutation, internalQuery, mutation, query, mutationAlways } from "./lib/functions";
+import { focusBusiness, visit, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -363,7 +363,7 @@ export const leadUploadUrl = mutation({
 });
 
 /** Opening a thread marks it read (the owner's or a client's). */
-export const read = mutationAlways({
+export const read = mutation({ whenReadOnly: true,
   args: { threadId: v.id("msgThreads") },
   handler: async (ctx, { threadId }) => {
     const v0 = await viewerOf(ctx);

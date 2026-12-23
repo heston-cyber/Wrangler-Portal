@@ -4,7 +4,7 @@
 // Owner functions use requireMe; the database guard (lib/functions) keeps them to the owner's business.
 // Clients see a project only when one of their live share invites covers it (the same rule as Review), and the
 // final files only once the owner (or, in Part B, a paid final invoice) unlocks them, until the links expire.
-import { action, internalQuery, mutation, query, actionAlways } from "./lib/functions";
+import { action, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -357,7 +357,7 @@ export async function openDelivery(ctx: MutationCtx, p: Doc<"projects">): Promis
 }
 
 /** Files in the project's Dropbox folder, to pick final files from. */
-export const dropboxFiles = actionAlways({
+export const dropboxFiles = action({ whenReadOnly: true,
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }): Promise<{ path: string; name: string; size: number }[]> => {
     const me: { businessId: Id<"businesses"> | null } = await ctx.runQuery(internal.users.assertAllowed, { perm: ["projects"] });

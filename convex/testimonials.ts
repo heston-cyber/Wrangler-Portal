@@ -7,7 +7,7 @@
 //   - Only someone who received the request (an Inbox item for that note) can open the form, once per person.
 //   - "You can use my words and name on your website" is kept with the answer; private ones are saved too, marked so.
 //   - The owner hears by email and a Dashboard alert, until they mark it read.
-import { focusBusiness, internalAction, internalMutation, internalQuery, mutation, query, mutationAlways } from "./lib/functions";
+import { focusBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -130,7 +130,7 @@ export const list = query({
   },
 });
 
-export const markRead = mutationAlways({
+export const markRead = mutation({ whenReadOnly: true,
   args: { testimonialId: v.id("testimonials") },
   handler: async (ctx, { testimonialId }) => {
     await requireAll(ctx, "clients");

@@ -4,7 +4,7 @@ import { refuseOverEmails } from "./lib/newLimits";
 import { INVITE_MS, inviteFor } from "./lib/invites";
 import { type MutationCtx, type QueryCtx, query as rawQuery } from "./_generated/server";
 import { audit } from "./lib/audit";
-import { mutation, query, mutationAlways } from "./lib/functions";
+import { mutation, query } from "./lib/functions";
 import { clampRounds } from "./lib/rounds";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -64,7 +64,7 @@ export const invite = mutation({
   },
 });
 
-export const revokeInvite = mutationAlways({
+export const revokeInvite = mutation({ whenReadOnly: true,
   args: { inviteId: v.id("invites") },
   handler: async (ctx, { inviteId }) => {
     await requireAll(ctx, "clients");
@@ -188,7 +188,7 @@ export const updatePerson = mutation({
 });
 
 /** Takes the person off this client. Their portal access is separate (revoke the invite in Settings › Clients). */
-export const removePerson = mutationAlways({
+export const removePerson = mutation({ whenReadOnly: true,
   args: { personId: v.id("clientPeople") },
   handler: async (ctx, { personId }) => {
     await requireAll(ctx, "clients");

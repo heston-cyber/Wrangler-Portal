@@ -17,7 +17,7 @@
 //   6. The download is the portal's own link, given only to the signed-in owner; its file is removed after 7 days.
 import { strToU8, zipSync } from "fflate";
 import { pauseOf } from "./lib/paused";
-import { internalAction, internalMutation, internalQuery, query, mutationAlways } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, query, mutation } from "./lib/functions";
 import { ownsFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -172,7 +172,7 @@ export const safetyExports = query({
   },
 });
 
-export const requestExport = mutationAlways({
+export const requestExport = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const { me } = await ownBiz(ctx);
@@ -186,7 +186,7 @@ export const requestExport = mutationAlways({
   },
 });
 
-export const cancelExport = mutationAlways({
+export const cancelExport = mutation({ whenReadOnly: true,
   args: { exportId: v.id("dataExports") },
   handler: async (ctx, { exportId }) => {
     await ownBiz(ctx);
@@ -196,7 +196,7 @@ export const cancelExport = mutationAlways({
 });
 
 /** The download link: only for the signed-in owner, only while the export is good. */
-export const exportLink = mutationAlways({
+export const exportLink = mutation({ whenReadOnly: true,
   args: { exportId: v.id("dataExports") },
   handler: async (ctx, { exportId }) => {
     await ownBiz(ctx);
@@ -208,7 +208,7 @@ export const exportLink = mutationAlways({
   },
 });
 
-export const scheduleDeletion = mutationAlways({
+export const scheduleDeletion = mutation({ whenReadOnly: true,
   args: { typedName: v.string() },
   handler: async (ctx, { typedName }) => {
     const { me, b, isProtected } = await ownBiz(ctx);
@@ -228,7 +228,7 @@ export const scheduleDeletion = mutationAlways({
   },
 });
 
-export const cancelDeletion = mutationAlways({
+export const cancelDeletion = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const { b } = await ownBiz(ctx);
@@ -244,7 +244,7 @@ export const cancelDeletion = mutationAlways({
 });
 
 /** The platform admin (MT1: its own login): the final export of a deleted business, while it's kept (30 days). */
-export const finalExportLink = mutationAlways({
+export const finalExportLink = mutation({ whenReadOnly: true,
   args: { deletionId: v.id("businessDeletions") },
   handler: async (ctx, { deletionId }) => {
     await requirePlatformAdmin(ctx);

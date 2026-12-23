@@ -6,7 +6,7 @@ import { refuseOverEmails } from "./lib/newLimits";
 import { INVITE_MS } from "./lib/invites";
 import { inviteCap } from "./lib/rate";
 import { isPlatformAdmin } from "./lib/owners";
-import { internalAction, internalQuery, mutation, query, mutationAlways } from "./lib/functions";
+import { internalAction, internalQuery, mutation, query } from "./lib/functions";
 import { holdDevices, placesOf } from "./lib/place";
 import { internal } from "./_generated/api";
 import { ensureMembership, syncVendorMemberships } from "./lib/business";
@@ -200,7 +200,7 @@ export const w9Link = mutation({
 });
 
 /** Take a vendor off the list (their bookings, invoices and 1099 totals stay). */
-export const archive = mutationAlways({
+export const archive = mutation({ whenReadOnly: true,
   args: { vendorId: v.id("vendors"), archived: v.boolean() },
   handler: async (ctx, { vendorId, archived }) => {
     const b = await ownerBiz(ctx);

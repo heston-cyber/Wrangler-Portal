@@ -342,15 +342,20 @@ const stampOf = (scope: Scope) => async () => {
 export const placeArg = { place: v.optional(v.string()) };
 export const MOVED = "You're in another business now. Reload this page, then try again.";
 
-const saves = (always: boolean) => customMutation(rawMutation, {
+/** MT5-D9. `whenReadOnly: true` on a save or action: staff can still use it while their business is read-only. For their own
+ *  settings and what they've read, taking someone's access or a link away, disconnecting a service, exporting, and deleting
+ *  the business. An option, not a builder of its own, so everything that finds public functions by `mutation(` still finds
+ *  these. tests/readOnly.test.ts holds the list. */
+type Held = { whenReadOnly?: true };
+export const mutation = customMutation(rawMutation, {
   args: placeArg,
-  input: async (ctx: MutationCtx, { place }: { place?: string }) => {
+  input: async (ctx: MutationCtx, { place }: { place?: string }, { whenReadOnly }: Held) => {
     const scope = await scopeFor(ctx);
     if (place !== undefined && scope.place !== place) throw new ConvexError(MOVED);
     const guarded = guardedWriter(ctx, scope);
     const stamp = stampOf(scope);
     const own = { db: stampingDb(guarded, stamp), scheduler: carryingScheduler(ctx.scheduler, () => jobBusiness(scope)), ...carryingRuns(ctx, () => jobBusiness(scope)) };
-    const held = !always && (scope.isOwner || scope.isTeam) && (await isReadOnly(ctx, scope.owner));
+    const held = !whenReadOnly && (scope.isOwner || scope.isTeam) && (await isReadOnly(ctx, scope.owner));
     return { ctx: { scope, ...(held ? changingNothing(own, () => scope.isOwner || !!scope.isTeam) : own) }, args: {} };
   },
 });
@@ -370,10 +375,6 @@ function changingNothing<T extends { db: MutationCtx["db"]; scheduler: Scheduler
   const run = refusing({ runMutation: own.runMutation }, ["runMutation"]);
   return { ...own, db: refusing(own.db, ["insert", "patch", "replace", "delete"], tries), scheduler: refusing(own.scheduler, ["runAfter", "runAt"]), runMutation: run.runMutation };
 }
-export const mutation = saves(false);
-/** A save that staff can still make while their business is read-only: their own settings and what they've read, taking
- *  someone's access or a link away, exporting, and deleting the business. tests/readOnly.test.ts holds the list. */
-export const mutationAlways = saves(true);
 
 // (by name, not through _generated/api, whose types are made from every file that imports this one)
 const hereRef = makeFunctionReference<"query", { place?: string; vendorOf?: string; always?: boolean }, Id<"businesses"> | typeof NOWHERE | null>("switcher:here");
@@ -391,7 +392,7 @@ function staying(ctx: ActionCtx, biz: Id<"businesses"> | typeof NOWHERE): Action
     },
   });
 }
-const placedAction = customAction(rawAction, { args: placeArg, input: async () => ({ ctx: {}, args: {} }) });
+const placedAction = customAction(rawAction, { args: placeArg, input: async (_ctx: ActionCtx, _args: { place?: string }, _held: Held) => ({ ctx: {}, args: {} }) });
 type PlacedAction = typeof placedAction;
 /** A public action. An action runs in steps, and each step asks afresh who is calling: someone who switches business while
  *  it runs would have it check their rights in one and work in the other (security check, Dec 22, H1). So the business is
@@ -399,21 +400,18 @@ type PlacedAction = typeof placedAction;
  *  link (`token`, `share`) works for the link's business instead, which its own check finds; `tokenAction` below is for one
  *  whose `token` is something else. Someone signed out has none to hold; someone in no business stays in none (NOWHERE). A
  *  vendor's call may name another business they work for (`businessId`, the apps' "Working for"): then it's held there. */
-const heldAction = (links: boolean, always = false) => ((def: { args?: PropertyValidators; handler: (ctx: ActionCtx, args: Record<string, unknown>) => unknown }) => rawAction({
+const heldAction = (links: boolean) => ((def: Held & { args?: PropertyValidators; handler: (ctx: ActionCtx, args: Record<string, unknown>) => unknown }) => rawAction({
   args: { ...def.args, ...placeArg },
   handler: async (ctx, { place, ...args }: Record<string, unknown>) => {
     const linked = links && !!(args.token || args.share);
     if (linked && place === undefined) return await def.handler(ctx, args);
-    const biz = await ctx.runQuery(hereRef, { ...(place === undefined ? {} : { place: place as string }), ...(typeof args.businessId === "string" ? { vendorOf: args.businessId } : {}), ...(always || linked ? { always: true } : {}) });
+    const biz = await ctx.runQuery(hereRef, { ...(place === undefined ? {} : { place: place as string }), ...(typeof args.businessId === "string" ? { vendorOf: args.businessId } : {}), ...(def.whenReadOnly || linked ? { always: true } : {}) });
     return await def.handler(linked || !biz ? ctx : staying(ctx, biz), args);
   },
 })) as unknown as PlacedAction;
 export const action = heldAction(true);
 /** The same for an action whose `token` isn't a link of ours (Todoist's key). */
 export const tokenAction = heldAction(false);
-/** One that staff can still run while their business is read-only (as mutationAlways): looking things up, downloading,
- *  disconnecting a service, stopping a client's subscription. */
-export const actionAlways = heldAction(true, true);
 
 // Internal functions. Called from an action on behalf of a signed-in person (Convex passes their sign-in along), they
 // get the same guard as a public function. Called with `asBusiness` (trusted server code acting for a business),

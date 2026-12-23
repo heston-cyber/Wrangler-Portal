@@ -536,11 +536,11 @@ describe("T4.7 a new business's starting limits", { timeout: 60_000 }, () => {
     await t.run((c) => c.db.patch(b.biz, { sentSeconds: 7200 }));
     const next = (s?: number) => t.run((c) => c.db.insert("versions", { businessId: b.biz, videoId, number: 2, status: "ready", bunnyGuid: "g2", fileName: "c.mp4", ...(s ? { lengthSeconds: s } : {}), startTimecode: "01:00:00:00", createdAt: 0 } as never));
     const take = (id: unknown) => t.mutation(internal.limits.takeHours, { versionId: id as Id<"versions">, asBusiness: b.biz } as never), hour = await next(3600);
-    expect(await take(await next(3601))).toBe(false);
-    expect(await take(hour)).toBe(true);
-    for (const id of [hour, versionId, await next()]) expect(await take(id)).toBe(false); // again counts again; an unknown length is half an hour
+    expect(await take(await next(3601))).toMatch(/3 hours/);
+    expect(await take(hour)).toBeNull();
+    for (const id of [hour, versionId, await next()]) expect(await take(id)).toMatch(/3 hours/); // again counts again; an unknown length is half an hour
     await t.mutation(internal.limits.giveHours, { versionId: hour as Id<"versions">, asBusiness: b.biz } as never);
-    expect(await take(await next())).toBe(true);
+    expect(await take(await next())).toBeNull();
     expect(await boss.query(api.limits.mine, {})).toMatchObject({ used: { seconds: 9000 } });
     expect((await admin.query(api.platform.limitsUsed, {}))[b.biz]).toMatchObject({ emails: 50 });
     await expect(boss.mutation(api.platform.trust, { businessId: b.biz })).rejects.toThrow(/Not allowed/);

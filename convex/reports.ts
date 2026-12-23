@@ -14,7 +14,7 @@
 //   5. Jobs finished: deals that reached Delivered (or Paid) in the range; average job: what they billed / how many.
 //   6. Several reports download as one .zip (the page builds the files from this query's rows).
 //   7. Days and months follow the viewer's time zone (the portal has no business time zone yet).
-import { query, mutationAlways } from "./lib/functions";
+import { query, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -273,7 +273,7 @@ export const widgets = query({
 });
 
 /** Export for accountant: the page builds the CSVs from `page`'s rows; this records the export in Settings › Activity. */
-export const logExport = mutationAlways({
+export const logExport = mutation({ whenReadOnly: true,
   args: { from: v.string(), to: v.string(), reports: v.array(v.string()) },
   handler: async (ctx, a) => {
     await requireAll(ctx, "reports");

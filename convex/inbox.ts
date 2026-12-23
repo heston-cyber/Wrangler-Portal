@@ -9,7 +9,7 @@ import { clientHere } from "./lib/roles";
 import { audit } from "./lib/audit";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation, internalQuery, mutation, query, mutationAlways } from "./lib/functions";
+import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { requireMe, requireSignedIn, requireAll } from "./lib/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -54,7 +54,7 @@ export const unreadCount = query({
   },
 });
 
-export const markRead = mutationAlways({
+export const markRead = mutation({ whenReadOnly: true,
   args: { itemId: v.id("inboxItems") },
   handler: async (ctx, { itemId }) => {
     const me = await requireSignedIn(ctx);
@@ -65,7 +65,7 @@ export const markRead = mutationAlways({
   },
 });
 
-export const markAllRead = mutationAlways({
+export const markAllRead = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const me = await requireSignedIn(ctx);

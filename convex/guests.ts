@@ -9,7 +9,7 @@
 //      then signs in the guest login for that email (a users row with role "guest", made the first time).
 //   Both steps refuse an email that has a login of its own, and a sheet that isn't active for that guest.
 // Once in, `home`, `sheet` and `opened` are the only functions a guest login passes; each re-checks the sheet.
-import { focusBusiness, visit, forBusiness, internalMutation, query, mutationAlways } from "./lib/functions";
+import { focusBusiness, visit, forBusiness, internalMutation, query, mutation } from "./lib/functions";
 import { action, internalMutation as trustedMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { pausedNow } from "./lib/paused";
@@ -245,7 +245,7 @@ export const sheet = query({
 });
 
 /** Opening it records "opened" for the guest (the owner's Detail page shows who has). */
-export const opened = mutationAlways({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const me = await requireGuest(ctx);

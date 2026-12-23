@@ -6,7 +6,7 @@
 // web pages refused. A mood board is a canvas that starts from the Mood board layout. Owner and team with Projects.
 import { dropLinksOf } from "./lib/links";
 import { fileLink } from "./lib/fileLinks";
-import { mutation, query, focusBusiness, visit, mutationAlways } from "./lib/functions";
+import { mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -272,7 +272,7 @@ export const setRole = mutation({
   },
 });
 
-export const removePerson = mutationAlways({
+export const removePerson = mutation({ whenReadOnly: true,
   args: { personId: v.id("canvasPeople") },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
@@ -294,7 +294,7 @@ export const setLink = mutation({
 });
 
 /** Stop sharing: everyone's links and the view-only link stop working. */
-export const stopSharing = mutationAlways({
+export const stopSharing = mutation({ whenReadOnly: true,
   args: { canvasId: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "projects");
@@ -337,7 +337,7 @@ export const sharedSave = mutation({
   },
 });
 
-export const opened = mutationAlways({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, a) => {
     const f = await byToken(ctx, a.token);

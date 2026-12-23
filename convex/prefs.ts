@@ -1,6 +1,6 @@
 // Settings that follow Heston's account to every device (R2b): which details show next to videos, and in what
 // order; and whether the Approve final button is on. Kept per user.
-import { query, mutationAlways } from "./lib/functions";
+import { query, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { requireMe, viewerOf } from "./lib/access";
 import { CREATE_TAPS } from "./lib/tools";
@@ -31,7 +31,7 @@ export const mine = query({
   },
 });
 
-export const set = mutationAlways({
+export const set = mutation({ whenReadOnly: true,
   args: { key: v.string(), value: v.any() },
   handler: async (ctx, { key, value: given }) => {
     let value = given;

@@ -4,7 +4,7 @@
 //   <year>/WS-00002 Title (signed).pdf   and   <year>/WS-00002 Title (audit).json
 // Each upload is read back and hashed, so "archived" means the copy in Dropbox matches the signed copy byte for byte.
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, query, actionAlways } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -106,7 +106,7 @@ export const patchConnection = internalMutation({
   },
 });
 
-export const disconnect = actionAlways({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

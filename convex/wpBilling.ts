@@ -43,7 +43,7 @@ async function staffOf(ctx: QueryCtx | MutationCtx) {
 async function ownerOf(ctx: MutationCtx, place: string | undefined) {
   const me = await staffOf(ctx);
   if (me && place !== undefined && me.place._id !== place) throw new ConvexError(MOVED);
-  if (!me?.owner) throw new ConvexError("Only the owner can do that.");
+  if (!me?.owner) throw new ConvexError("Not allowed. Only the owner can do this.");
   if (!billingOn()) throw new ConvexError("Plans aren't open yet.");
   const pause = await pauseOf(ctx, me.place.businessId);
   if (pause && pause.by !== BY_BILLING) throw pausedError();

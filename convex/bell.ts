@@ -2,7 +2,7 @@
 // bell and phone switches). D146: the bell shows every kind; phone alerts start on for payments, signed contracts,
 // accepted quotes and proposals and client messages; the feed is kept 90 days; alerts reach every device a person turns on.
 // Who gets an item: the business owner, and each team member whose switches cover its kind (lib/bell.ts BELL_PERM).
-import { internalMutation, internalQuery, query, mutationAlways } from "./lib/functions";
+import { internalMutation, internalQuery, query, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
@@ -118,7 +118,7 @@ export const unread = query({
   },
 });
 
-export const markRead = mutationAlways({
+export const markRead = mutation({ whenReadOnly: true,
   args: { itemId: v.id("bellItems") },
   handler: async (ctx, { itemId }) => {
     const m = await me(ctx);
@@ -128,7 +128,7 @@ export const markRead = mutationAlways({
   },
 });
 
-export const markAllRead = mutationAlways({
+export const markAllRead = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const m = await me(ctx);
@@ -155,7 +155,7 @@ export const prefs = query({
   },
 });
 
-export const setPref = mutationAlways({
+export const setPref = mutation({ whenReadOnly: true,
   args: { kind: kindArg, bell: v.optional(v.boolean()), phone: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const m = await me(ctx);
@@ -167,7 +167,7 @@ export const setPref = mutationAlways({
 });
 
 /** "Turn all off": every phone switch off (the bell keeps showing them). */
-export const phoneAllOff = mutationAlways({
+export const phoneAllOff = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const m = await me(ctx);
@@ -179,7 +179,7 @@ export const phoneAllOff = mutationAlways({
 
 const ENDPOINT = /^https:\/\/[^\s]{10,500}$/;
 /** This phone turned alerts on: keep its Web Push address (one row per address; a new person on the same phone takes it over). */
-export const subscribe = mutationAlways({
+export const subscribe = mutation({ whenReadOnly: true,
   args: { endpoint: v.string(), p256dh: v.string(), auth: v.string(), label: v.string() },
   handler: async (ctx, a) => {
     if (demoFlag()) throw new ConvexError("Phone alerts are off in the demo. In your own portal, they go to the phones you turn on."); // review M3
@@ -193,7 +193,7 @@ export const subscribe = mutationAlways({
   },
 });
 /** This browser's alerts belong to this sign-in now (it signed in again since). Only its own person's; nothing to do for others. */
-export const here = mutationAlways({
+export const here = mutation({ whenReadOnly: true,
   args: { endpoint: v.string() },
   handler: async (ctx, { endpoint }) => {
     const m = await me(ctx), sessionId = await getAuthSessionId(ctx);
@@ -202,7 +202,7 @@ export const here = mutationAlways({
   },
 });
 
-export const unsubscribe = mutationAlways({
+export const unsubscribe = mutation({ whenReadOnly: true,
   args: { endpoint: v.string() },
   handler: async (ctx, { endpoint }) => {
     const m = await me(ctx);

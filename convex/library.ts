@@ -5,7 +5,7 @@ import { dropAssets, dropDeliveries } from "./lib/deliveryDrop";
 import { dropBoardOf } from "./lib/board";
 import { dropboxOn, folderNameProblem, pushFolder } from "./dropboxOut";
 import { folderNameError, projectFolderName } from "./lib/dropboxPath";
-import { forBusiness, internalMutation, internalQuery, mutation, query, actionAlways, mutationAlways } from "./lib/functions";
+import { forBusiness, internalMutation, internalQuery, mutation, query, action } from "./lib/functions";
 import { audit } from "./lib/audit";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -163,7 +163,7 @@ export const createClient = mutation({
 });
 
 // Remembers that I opened a video (for "Last opened").
-export const markOpened = mutationAlways({
+export const markOpened = mutation({ whenReadOnly: true,
   args: { videoId: v.id("videos") },
   handler: async (ctx, { videoId }) => {
     const me = await requireFor(ctx, "review", videoId);
@@ -521,7 +521,7 @@ export const setStartTimecode = mutation({
 
 // Fallback only: the player's estimate from the video's length. It can be one high when the audio runs
 // past the last picture, so it never replaces a count read from the file itself.
-export const reportFrameCount = mutationAlways({
+export const reportFrameCount = mutation({ whenReadOnly: true,
   args: { versionId: v.id("versions"), frameCount: v.number(), share: shareArg },
   handler: async (ctx, a) => {
     const { version: ver, access } = await accessToVersion(ctx, a.versionId, a.share);
@@ -882,7 +882,7 @@ export const downloadSource = internalQuery({
 // Firefox, older Android Chrome) used to hold the whole file in memory, which a phone can't do for a 1 GB cut. Such a
 // browser now asks with `attach`: the link is marked as a download, and the answer says whether the file really comes
 // back as one (`attachment`), so the page can hand it to the browser's own download manager.
-export const downloadLink = actionAlways({
+export const downloadLink = action({ whenReadOnly: true,
   args: { versionId: v.id("versions"), share: shareArg, quality: qualityArg, attach: v.optional(v.boolean()), note: v.optional(v.union(v.literal("later"), v.literal("original"))) },
   handler: async (raw, { attach, note, ...a }): Promise<{ url: string; name: string; fallback: boolean; attachment?: boolean }> => {
     const c: { from: string; ext: string; name: string; businessId: Id<"businesses"> | null } = await raw.runQuery(internal.library.downloadGate, a);

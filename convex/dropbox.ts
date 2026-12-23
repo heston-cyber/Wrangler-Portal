@@ -3,7 +3,7 @@
 // file has stopped changing and is complete, Bunny pulls it through a share link → the link is deleted as soon as
 // Bunny has the file. Tokens stay in the backend; the Settings page only ever sees names, dates and statuses.
 import { httpAction } from "./_generated/server";
-import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query, actionAlways } from "./lib/functions";
+import { action, forBusiness, internalAction, internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
@@ -347,7 +347,7 @@ export const patchConnection = internalMutation({
   },
 });
 
-export const disconnect = actionAlways({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

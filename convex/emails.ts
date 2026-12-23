@@ -5,7 +5,7 @@
 // Every client email carries an unsubscribe link for that kind; each email is logged by key so it goes out once.
 // Bodies name the video and its project only, never other clients; links carry the share token, never a key.
 import { clientHere } from "./lib/roles";
-import { asBusinessArg, internalAction, internalMutation, internalQuery, query, mutationAlways } from "./lib/functions";
+import { asBusinessArg, internalAction, internalMutation, internalQuery, query, mutation } from "./lib/functions";
 import { requireSignedIn } from "./lib/access";
 import { httpAction, internalMutation as rawInternalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -352,7 +352,7 @@ export const myPrefs = query({
   },
 });
 
-export const setMine = mutationAlways({
+export const setMine = mutation({ whenReadOnly: true,
   args: { on: v.boolean() },
   handler: async (ctx, { on }) => {
     const me = await requireSignedIn(ctx);

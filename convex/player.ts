@@ -1,11 +1,11 @@
 // Playback problems reported by the browser (Oct 21). Logged so problems on phones and other machines can be read
 // later; and a version whose 1080p file failed anywhere is marked so every device opens it on the stream.
-import { internalQuery, mutationAlways } from "./lib/functions";
+import { internalQuery, mutation } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { accessToVersion, shareArg } from "./lib/viewer";
 
-export const log = mutationAlways({
+export const log = mutation({ whenReadOnly: true,
   args: {
     versionId: v.id("versions"), kind: v.string(), code: v.optional(v.number()), msg: v.optional(v.string()),
     t: v.optional(v.number()), src: v.optional(v.string()), ua: v.optional(v.string()), share: shareArg,
@@ -24,7 +24,7 @@ export const log = mutationAlways({
 
 // Oct 26: only a decode error (code 3) marks a version stream-only. Code 4 (no source / not supported) with nothing
 // loaded usually means the MP4 copy wasn't there yet, so the copies are re-checked instead and the list corrected.
-export const fileFailed = mutationAlways({
+export const fileFailed = mutation({ whenReadOnly: true,
   args: { versionId: v.id("versions"), share: shareArg, code: v.optional(v.number()) },
   handler: async (ctx, { versionId, share, code }) => {
     const { version: ver, access } = await accessToVersion(ctx, versionId, share);

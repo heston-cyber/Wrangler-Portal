@@ -3,7 +3,7 @@
 // comment, see details, see older versions. What a link shows is delivery.ts's `shared` (published files only); this
 // file makes and changes links, checks a password, and keeps the comments left through them.
 import { v, ConvexError } from "convex/values";
-import { focusBusiness, mutation, query, mutationAlways } from "./lib/functions";
+import { focusBusiness, mutation, query } from "./lib/functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -94,7 +94,7 @@ export const update = mutation({
 });
 
 /** Deletes a link with the comments left through it. */
-export const remove = mutationAlways({
+export const remove = mutation({ whenReadOnly: true,
   args: { linkId: v.id("deliveryLinks") },
   handler: async (ctx, a) => {
     const l = await mine(ctx, a.linkId);
@@ -129,7 +129,7 @@ export const unlock = mutation({
 });
 
 /** The page opened: how often and when, for the panel. The owner's side isn't counted, nor a reload within ten minutes. */
-export const opened = mutationAlways({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string(), proof: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const l = await linkByToken(ctx, a.token, a.proof);

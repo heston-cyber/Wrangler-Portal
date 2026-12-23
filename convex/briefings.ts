@@ -15,7 +15,7 @@
 import { httpAction } from "./_generated/server";
 import { audit } from "./lib/audit";
 import { claimUpload, deleteFile } from "./lib/fileOwners";
-import { action, internalMutation, internalQuery, mutation, query, focusBusiness, visit, mutationAlways } from "./lib/functions";
+import { action, internalMutation, internalQuery, mutation, query, focusBusiness, visit } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -289,7 +289,7 @@ export const copy = mutation({
 });
 
 /** Turn the link off (every link, emailed ones too) or back on (Q91 a, b). */
-export const setLinkOff = mutationAlways({
+export const setLinkOff = mutation({ whenReadOnly: true,
   args: { briefingId: v.id("briefings"), off: v.boolean() },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -531,7 +531,7 @@ export const page = query({
 });
 
 /** The page opened: counted for its person (named) or for the copied link (not named). The owner looking isn't counted. */
-export const opened = mutationAlways({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);
@@ -548,7 +548,7 @@ export const opened = mutationAlways({
 });
 
 /** "I've read it": named on a person's own link (and the owner is emailed), counted on a copied link. */
-export const markRead = mutationAlways({
+export const markRead = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);

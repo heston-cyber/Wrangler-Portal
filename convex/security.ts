@@ -3,7 +3,7 @@
 // Sign-in › Too many tries 819:14019, emails 47, 50, 51; D145 (email and password, the code only at sign-up and reset),
 // D146 (5 wrong tries), D158 (an email change moves the login and the person's contact rows, never signed documents),
 // D159 (the owner may change theirs; MT1: the platform admin's email, PLATFORM_ADMINS, is Heston's to update).
-import { action, internalAction, internalMutation, internalQuery, placeArg, query, mutationAlways } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, placeArg, query, mutation } from "./lib/functions";
 import { endPage, endSessionFamily, familyOf } from "./lib/sessionLock";
 import { action as rawAction, internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -345,7 +345,7 @@ export const nameOf = internalQuery({ args: { userId: v.id("users") }, handler: 
 // ---------- devices ----------
 
 /** The page tells the server which browser this session is (once per session). A browser not seen before for an owner or a team member sends email 47. */
-export const seenDevice = mutationAlways({
+export const seenDevice = mutation({ whenReadOnly: true,
   // `app`: the iPhone or Mac app checking in from its own session (not a page it opened). Optional: older apps and the
   // website don't send it.
   args: { deviceKey: v.string(), label: v.string(), app: v.optional(v.boolean()) },
