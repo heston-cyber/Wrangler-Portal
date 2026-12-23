@@ -74,6 +74,9 @@ export class SunMap {
   /** Lets go of the graphics memory. The map can't be used after. */
   dispose() { this.gone = true; this.stopHands(); this.watch.disconnect(); this.clear(); this.gl.dispose(); }
 
+  /** The aerial photo of the place's whole square, once it's here. Until then its ground is drawn as streets. */
+  setPhoto(photo: CanvasImageSource | null) { this.photo = photo; if (this.shown.look === "aerial") this.repaint(); }
+
   setPlace(w: Place, view: Cam, photo: CanvasImageSource | null = null) {
     this.clear(); this.place = w; this.photo = photo; this.cam = { ...view }; this.flight = null; this.dressed = this.covered = "";
     const solids = (this.solids = { real: solidOf(w.buildings, true), plain: solidOf(w.buildings, false) });

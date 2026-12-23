@@ -82,6 +82,16 @@ export const shoot = query({
   },
 });
 
+/** The shoots a view can be saved to: what's scheduled from yesterday on, the next one first. */
+export const shoots = query({
+  args: {},
+  handler: async (ctx) => {
+    const { biz } = await team(ctx), since = new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10), out = [];
+    for (const s of await ctx.db.query("shoots").withIndex("by_business_date", (q) => q.eq("businessId", biz).gte("date", since)).take(200)) if (s.status === "scheduled") out.push(await shootLine(ctx, s));
+    return out;
+  },
+});
+
 /** The saved views, the last changed first: all of them, or one shoot's. `mine`: I saved it. */
 export const views = query({
   args: { shootId: v.optional(v.string()) },
