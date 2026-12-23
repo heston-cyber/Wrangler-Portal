@@ -1,7 +1,8 @@
 # Sun Planner's area service (C-168)
 
 Turns a spot into a map the Sun Planner can draw: buildings, roofs, trees, ground, roads and water for about 800 m around it.
-**Not deployed.** It needs Cloudflare's $5 a month Workers Paid plan, which waits for Heston's own yes.
+Live at areas.wranglerportal.com since Dec 23, 2026, on Cloudflare's $5 a month Workers Paid plan (Heston's yes). It refuses
+everyone until its `KEY` is set; WP's server gets the same key in step 3. `.github/workflows/sunplanner.yml` deploys it.
 
 - `area.py` makes one area. In the US it uses the newest good USGS laser scan and says its date; without one it draws plain
   blocks. `maps.py`, `scan.py`, `roofs.py`, `trees.py` and `elsewhere.py` are its parts. On its own:

@@ -3,11 +3,13 @@ name: Sun Planner map maker
 # Puts infra/sunplanner on Cloudflare (C-168): the Worker, its container image and its store. Heston said yes to the $5 a month
 # plan and to this deploy on Dec 23. It touches nothing else on Cloudflare. After each deploy it makes three areas with a key made
 # for this run alone, which is deleted at the end unless the real one is already there.
-# Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit.
+# Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit (added Dec 23).
+# First deploy: Dec 23, from the branch claude/project-thread-xg5nw5, run 51368905531.
 on:
   push:
-    branches: [claude/project-thread-xg5nw5]
-    paths: [".github/workflows/sunplanner.yml"]
+    branches: [main]
+    paths: ["infra/sunplanner/**", ".github/workflows/sunplanner.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
