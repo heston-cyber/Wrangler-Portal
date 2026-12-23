@@ -208,6 +208,8 @@ describe("MT1 re-review: the iPhone alert, run for a business", () => {
       "signup.takeCode", "signup.redeem", // MT4: auth.ts (codes and Create account)
       "signup.begin", "signup.purge", "signup.requestRow", "signup.saveRequest", "signup.tellAdmin", // MT4: signup.ts's own plain actions, crons
       "twoStep.setReset", "twoStep.runReset", "twoStep.emergencyReset", // about a login, no business: twoStep.adminReset (plain), its jobs, and the Convex dashboard
+      "signInLog.leaving", "signInLog.passwordReset", "signInLog.wrongPassword", "signInLog.wrongPasskey", // MT5: about a login: auth.ts, security.ts's and passkeys.ts's plain actions
+      "signInLog.clearEnded", "signInLog.moreOthers", "signInLog.purge", "signInLog.wrongNoted", // signInLog.ts's own plain functions, crons
     ]);
     const plain: string[] = [], missing: string[] = [];
     for (const f of (readdirSync("convex", { recursive: true }) as string[]).filter((x) => x.endsWith(".ts") && !x.startsWith("_generated"))) {
