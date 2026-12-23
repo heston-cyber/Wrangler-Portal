@@ -269,7 +269,7 @@ export const sort = mutation({
   args: { items: v.array(v.object({ id: v.string(), category: v.union(v.string(), v.null()) })) },
   handler: async (ctx, { items }) => {
     await requireAll(ctx, "budget");
-    if (items.length > 500) throw new ConvexError("That's more than 500 at once. Do them in two goes.");
+    if (items.length > 100) throw new ConvexError("That's more than 100 at once. Do them in a few goes.");
     const { map } = await catsOf(ctx), now = Date.now();
     let n = 0;
     for (const x of items) {
@@ -375,7 +375,7 @@ export const merge = mutation({
     await ctx.db.patch(keep._id, {
       pair, ...filed(category, keep.day, keep.taxYear ?? drop.taxYear), projectId: project, tagged: project ? "yes" : undefined, note: keep.note ?? drop.note, files: files.length ? files : undefined, updatedAt: now,
       twin: keep.twin === drop._id ? undefined : keep.twin, absorbed: absorbed.length ? absorbed : undefined, apart: keep.apart || drop.apart ? apartWith(keep, drop.apart ?? []) : undefined,
-      ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, bankDay: drop.bankDay ?? drop.day, importId: drop.importId, importKey: drop.importKey } : {}),
+      ...(typed ? { accountId: drop.accountId, wasLoose: typed.accountId ? undefined : true, bankText: drop.bankText, bankDay: drop.bankDay ?? drop.day, importId: drop.importId, importKey: drop.importKey, bankKey: drop.bankKey } : {}),
     });
     return keep._id;
   },
@@ -439,6 +439,22 @@ export const saveAccount = mutation({
     if (cur) { await ctx.db.patch(cur._id, p); return cur._id; }
     if (all.length >= 50) throw new ConvexError("That's the most accounts a business can have.");
     return await ctx.db.insert("moneyAccounts", { ...p, createdAt: Date.now() });
+  },
+});
+
+/** An account added by mistake. Only an empty one: anything ever on it, or a bank connected to it, and it can only be closed. */
+export const removeAccount = mutation({
+  args: { id: v.string() },
+  handler: async (ctx, a) => {
+    await requireAll(ctx, "budget");
+    const id = ctx.db.normalizeId("moneyAccounts", a.id), cur = id ? await ctx.db.get(id) : null;
+    if (!id || !cur) return null;
+    const used = (await ctx.db.query("moneyEntries").withIndex("by_account", (q) => q.eq("accountId", id)).first()) || (await ctx.db.query("moneyImports").collect()).some((i) => i.accountId === id)
+      || (await ctx.db.query("moneyBanks").collect()).some((b) => b.accounts.some((x) => x.accountId === id));
+    if (used) throw new ConvexError("Only an empty account can be removed. Mark this one closed instead, and its transactions stay.");
+    await ctx.db.delete(id);
+    await audit(ctx, { kind: "deleted", text: `removed the empty account ${cur.name}`, where: "Budget", link: "/budget/setup" });
+    return null;
   },
 });
 

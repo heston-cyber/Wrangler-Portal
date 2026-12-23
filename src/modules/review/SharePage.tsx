@@ -19,6 +19,7 @@ import { Button, ButtonLink, EmptyState } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import VideoPage from "./VideoPage";
 import { errText } from "../../lib/errText";
+import { AtDoor } from "../security/TwoStep";
 
 type OpenResult = NonNullable<ReturnType<typeof useQuery<typeof api.shares.open>>>;
 
@@ -81,7 +82,7 @@ export default function SharePage({ token, videoId, versionNumber, noteId, inShe
   if (res.state === "expired") return <Frame eyebrow={res.label ?? "WranglerPortal"} title="This link has expired." text={`Ask ${res.from ?? "whoever sent it"} for a new one if you still need it.`} />;
   if (res.state === "signin") {
     return (
-      <SignIn invitedEmail={null} note={<>{res.label ? <>“{res.label}” was shared with specific people. </> : null}Sign in with the email it was shared with, or create your account with that email.</>} />
+      <AtDoor><SignIn invitedEmail={null} note={<>{res.label ? <>“{res.label}” was shared with specific people. </> : null}Sign in with the email it was shared with, or create your account with that email.</>} /></AtDoor>
     );
   }
   // MT3 (D3): their login has other businesses. Joining adds this one to it, then the link opens.

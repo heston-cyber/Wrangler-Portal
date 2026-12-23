@@ -1,6 +1,6 @@
 import { setSentryUser } from "./lib/sentry";
 import { useDeviceCheckIn } from "./modules/security/Security";
-import { NotificationsPage } from "./modules/bell/Bell";
+import { NotificationsPage, useAlertsHere } from "./modules/bell/Bell";
 import { ConfirmPage } from "./modules/connector/Confirm";
 import { registerWorker } from "./lib/push";
 import { AskAgain, NotAllowedBoundary } from "./ErrorBoundary";
@@ -47,6 +47,8 @@ import { AppHandoff } from "./modules/app/AppHandoff";
 import { clearUnread, useDesktopBridge } from "./lib/desktop";
 import { keepsPage, useDeviceSetup } from "./lib/deviceSetup";
 import DeviceSetup from "./shell/DeviceSetup";
+import { ResetNotice, SettingUp, StepPage, StopReset, TwoStepNotice, useSettingUp } from "./modules/security/TwoStep";
+import { StepUpHost } from "./ui/StepUp";
 import { MARKETING_LIVE, marketingLive } from "./modules/marketing/live";
 
 // Payments (Phase 2 Part B): its own chunk.
@@ -224,6 +226,8 @@ export default function App() {
   // Nov 22 (Heston): the will walkthrough at a hidden address, in no menu and with no sign-in, so he and Emily-Rose can
   // each make their own on their own computer. It calls nothing on the server (WillPage.WILL_PATH says the same).
   if (/^\/will\/r8vq2n5w\/?$/.test(path)) return <Suspense fallback={<Loading />}><WillPage /></Suspense>;
+  const keep = /^[0-9a-f]{64}$/.exec(new URLSearchParams(search).get("keep") ?? ""); // two-step sign-in: the emailed "Stop the reset"
+  if (keep) return <StopReset token={keep[0]} />;
   // App build N2 (Dec 17): a page opened inside the iPhone or Mac app signs in with the app's one-time code first.
   if (/^\/app-handoff\/?$/.test(path)) return <AppHandoff />;
   // Dec 16: Delete my account's done page stands on its own, signed in or out (it signs this browser out itself).
@@ -248,7 +252,7 @@ export default function App() {
 function Links() {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const { path, search } = useLocation();
-  const kit = kitSide();
+  const kit = kitSide(), setting = useSettingUp();
   if (KitApp && kit) {
     const guestKit = /^\/guest(?:\/([A-Za-z0-9_-]{16,64}))?\/?$/.exec(path);
     if (guestKit && (kit === "guest" || kit === "guestout")) return <Suspense fallback={<Loading />}><KitApp side={kit}><Suspense fallback={<Loading />}><GuestApp key={guestKit[1] ?? "home"} token={guestKit[1] ?? null} /></Suspense></KitApp></Suspense>;
@@ -284,6 +288,7 @@ function Links() {
   if ((isSignHost() && /^\/verify\/?$/.test(path)) || /^\/x\/verify\/?$/.test(path)) return <Suspense fallback={<Loading />}><VerifyPage /></Suspense>;
   if (signer) return <Suspense fallback={<Loading />}><SignerApp key={signer[1]} token={signer[1]} /></Suspense>;
   if (isSignHost()) return <SignHostHome />;
+  if (setting && isAuthenticated) return <SettingUp />; // two-step sign-in, being set up at the door: nothing else until its codes are kept
   // A share link (C3) works signed in or out; the page decides what the link shows.
   const share = /^\/s\/([^/]+)(?:\/v\/([^/]+))?\/?$/.exec(path);
   if (share) {
@@ -359,13 +364,14 @@ function LockedOut({ onSignOut, ended }: { onSignOut: () => void; ended?: boolea
 
 function SignedIn() {
   const gate = usePlaceGate(useQuery(api.users.me)); // MT3: the business this tab is showing
-  return <>{gate.cover}<UnderCover moved={gate.moved}><SignedInPages me={gate.me} wait={gate.wait} /></UnderCover></>;
+  return <>{gate.cover}<UnderCover moved={gate.moved}><SignedInPages me={gate.me} wait={gate.wait} /></UnderCover><StepUpHost /></>;
 }
 
 function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api.users.me>>; wait: boolean }) {
   useEffect(() => { setSentryUser(me ? String(me.id) : null); }, [me?.id]); // H3: the error reports carry the account id only
   useDeviceCheckIn(!!me && me.role !== "guest" && me.role !== null); // Phase 5e step 2: Settings › Security's devices, email 47
   useEffect(() => { if (me) registerWorker(); }, [!!me]); // Phase 5e step 4: phone alerts open the portal when tapped
+  useAlertsHere(!!me && (me.allowed || me.role === "team")); // Dec 22: this browser's alerts belong to the sign-in open in it
   useDesktopBridge(me && me.role !== "guest" && !me.locked ? me : null); // App build N2: the Mac and Windows app's unread number, alerts and navigation
   const setup = useDeviceSetup(me && !wait && !me.locked && me.role && me.role !== "guest" && me.role !== "admin" ? me : null); // first-time setup in the Mac app
   const { signOut } = useAuthActions();
@@ -382,6 +388,9 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   // Review H1: after five wrong PINs the session was ended on the server; this browser signs out too.
   if (me?.locked?.signedOut) return <LockedOut onSignOut={() => void signOut()} />;
   if (me && "ended" in me && me.ended) return <LockedOut ended onSignOut={() => void signOut()} />; // second review L1
+  // Two-step sign-in (Dec 22): only the password so far. The server answers nothing else until it's passed.
+  const step = me && "step" in me ? me.step : null;
+  if (step) return <StepPage key={`${String(me!.id)}:${step}`} ask={step === "ask"} />;
   if (wait && !me?.locked) return <Loading />; // MT3: which business first, then its pages
   if (me?.locked) return <Suspense fallback={<Loading />}><ReleaseSigning key={me.locked.releaseId} releaseId={me.locked.releaseId} /></Suspense>;
   // Phase 5b step 4 (D127): a call-sheet guest sees their call sheets and nothing else, whatever address they open.
@@ -565,7 +574,7 @@ function SignedInPages({ me, wait }: { me: ReturnType<typeof useQuery<typeof api
   const workSurface = Boolean(video) || /^\/sign\/(b|d)\//.test(path) || /^\/sign\/templates\/[^/]+/.test(path) || /^\/production\/call-sheets\/([^/]+\/edit|templates\/[^/]+)/.test(path) || /^\/settings\/help\/edit\//.test(path);
   return (
     <UploadProvider>
-      <Shell me={me} overlay={Boolean(video)} light={!workSurface}><AskAgain waiting={<Loading />}>{page}</AskAgain></Shell>
+      <Shell me={me} overlay={Boolean(video)} light={!workSurface}>{!video && <TwoStepNotice />}<AskAgain waiting={<Loading />}>{page}</AskAgain></Shell>
     </UploadProvider>
   );
 }
@@ -580,7 +589,7 @@ function ClientShell({ me, overlay = false, children }: { me: MeRow; overlay?: b
 function ClientShellIn({ me, overlay, children }: { me: MeRow; overlay: boolean; children?: React.ReactNode }) {
   const mine = useQuery(api.shares.mine, {});
   const client = (mine ?? []).find((s) => s.client)?.client ?? null;
-  return <Shell me={me} side="client" overlay={overlay} subtitle={client}>{children ?? <ClientRoutes me={me} />}</Shell>;
+  return <Shell me={me} side="client" overlay={overlay} subtitle={client}>{!overlay && <ResetNotice />}{children ?? <ClientRoutes me={me} />}</Shell>;
 }
 
 // A share link opened by a signed-in client: inside their portal (P1 / Client / Review › project); the video page

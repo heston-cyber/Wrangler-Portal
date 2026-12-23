@@ -163,8 +163,8 @@ export function cleanPayee(raw: string): string {
   s = s.replace(/\b(?:x{2,}\d+|\*{2,}\d+)\b.*$/i, "").replace(/[#*]\s?[\w-]*\d[\w-]*.*$/, "").replace(/\b\d{3}-?\d{3}-?\d{4}\b.*$/, "").replace(/\s\d{4,}\b.*$/, "").replace(/\s\d{2}\/\d{2}\b.*$/, "");
   s = s.replace(/\s+(?:[A-Za-z.]+\s+)?(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?:\s+(?:US|USA))?$/, "");
   s = s.replace(/[\s*#,;:.-]+$/, "").trim();
-  if (s.length < 2) s = whole;
-  s = s.replace(/([A-Za-z])\s?\*\s?(?=[A-Za-z])/g, "$1 ");
+  if (!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(s)) s = whole.replace(/[\s*#,;:./-]+$/, "") || whole; // nothing but marks left ("CREDIT CARD 3333 PAYMENT *//")
+  s = s.replace(/([A-Za-z])\s?\*+\s?(?=[A-Za-z])/g, "$1 ");
   if (s === s.toUpperCase() || s === s.toLowerCase()) s = s.toLowerCase().replace(/(^|[\s/&*-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(INITIALS, (w) => w.toUpperCase());
   return Array.from(s).slice(0, 80).join("");
 }
@@ -179,10 +179,10 @@ const GUESS: Array<[RegExp, string]> = [
   [/\b(artlist|musicbed|epidemic sound|soundstripe|motion array|envato|storyblocks|shutterstock|getty|splice|filmsupply|pond5)\b/, "music"],
   [/\b(b h photo|bhphoto|adorama|kessler|sweetwater|moment inc|dji|best buy|apple store|small ?rig|aputure|sigma|mpb)\b/, "gear"],
   [/\b(lensrentals|sharegrid|kitsplit|borrowlenses|bedford camera|rental house)\b/, "gear_rental"],
-  [/\b(delta air|american air|southwest|united air|expedia|airbnb|vrbo|marriott|hilton|hyatt|holiday inn|hampton|booking com|hertz|enterprise rent|avis|budget rent|uber|lyft|frontier air|allegiant)\b/, "travel"],
+  [/\b((?:delta|american|united) air(?:lines?)?|southwest|expedia|airbnb|vrbo|marriott|hilton|hyatt|holiday inn|hampton|booking com|hertz|enterprise rent|avis|budget rent|uber|lyft|frontier air(?:lines?)?|allegiant)\b/, "travel"],
   [/\b(shell|exxon|chevron|conoco|phillips|quiktrip|qt|oncue|loves|valero|bp|circle k|7 eleven|jiffy lube|autozone|oreilly|discount tire|car wash)\b/, "car"],
   [/\b(parking|parkmobile|paybyphone|pikepass|ez ?pass|toll|turnpike)\b/, "parking"],
-  [/\b(starbucks|coffee|cafe|restaurant|grill|pizza|chipotle|chick fil|mcdonald|taco|bbq|sushi|diner|bistro|bakery|panera|whataburger|braums)\b/, "meals"],
+  [/\b(starbucks|coffee|cafe|restaurant|grill|pizza|chipotle|chick fil|mcdonalds?|taco|bbq|sushi|diner|bistro|bakery|panera|whataburger|braums)\b/, "meals"],
   [/\b(facebk|facebook ads|meta ads|google ads|linkedin|instagram|tiktok ads|vistaprint|moo print)\b/, "advertising"],
   [/\b(state farm|hiscox|next insur|the hartford|insurance|allstate|thimble)\b/, "insurance"],
   [/\b(verizon|t mobile|tmobile|cox comm|spectrum|comcast|xfinity|at t|att|psoklahoma|electric|utility|natural gas|internet)\b/, "utilities"],

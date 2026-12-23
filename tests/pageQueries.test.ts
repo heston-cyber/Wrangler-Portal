@@ -31,7 +31,7 @@ function queriesInSource(): Map<string, Set<string>> {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) { walk(p); continue; }
       if (!/\.tsx?$/.test(name)) continue;
-      for (const m of readFileSync(p, "utf8").matchAll(/useQuery\(api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
+      for (const m of readFileSync(p, "utf8").matchAll(/(?:useQuery\(|\bquery: )api\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)/g)) {
         const key = `${m[1]}.${m[2]}`;
         if (!out.has(key)) out.set(key, new Set());
         out.get(key)!.add(p.replace(/^.*\/src\//, "src/"));
@@ -306,6 +306,10 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "budget.transactions": { pages: ["owner"], args: () => ({ from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago", show: "all", limit: 200 }) },
   "budget.entry": { pages: ["owner"], args: () => "skip" },
   "budget.budgets": { pages: ["owner"], args: () => ({ month: "2026-06", tz: "America/Chicago" }) },
+  "budgetBank.banks": { pages: ["owner"], args: () => ({}) },
+  "twoStep.mine": { pages: ["owner"], args: () => ({}) },
+  "twoStep.adminLook": { pages: ["admin"], args: () => ({ email: "x@example.com" }) },
+  "secondStep.state": { pages: ["owner"], args: () => ({}) },
   "budgetImport.preview": { pages: ["owner"], args: () => "skip" },
   "budgetImport.imports": { pages: ["owner"], args: () => ({}) },
   "budgetImport.rules": { pages: ["owner"], args: () => ({}) },

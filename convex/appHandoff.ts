@@ -18,7 +18,7 @@ import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./lib/hash";
 import { bump } from "./lib/rate";
-import { endSessionFamily, sessionBlocked } from "./lib/sessionLock";
+import { endSessionFamily, sessionBlocked, sessionDead } from "./lib/sessionLock";
 import { silentStart } from "./lib/silent";
 
 export const CODE_SECONDS = 60;
@@ -41,13 +41,13 @@ async function endSession(ctx: MutationCtx, sessionId: Id<"authSessions">) {
 }
 
 /** The signed-in caller in the app's own session: a real login (not a call-sheet guest, not one being deleted), not a page
- *  the app opened, not handed over. */
-export async function appCaller(ctx: MutationCtx) {
+ *  the app opened, not handed over. `owing`: one that still owes its second step may ask too (two-step sign-in). */
+export async function appCaller(ctx: MutationCtx, owing = false) {
   const userId = await getAuthUserId(ctx), sessionId = await getAuthSessionId(ctx);
   if (!userId || !sessionId) throw new ConvexError("Sign in first.");
   const user = await ctx.db.get(userId), session = await ctx.db.get(sessionId);
   if (!user || !session || session.userId !== userId) throw new ConvexError("Sign in first.");
-  if (!user.email || user.role === "guest" || (await sessionBlocked(ctx))) throw new ConvexError("Not allowed.");
+  if (!user.email || user.role === "guest" || (await (owing ? sessionDead : sessionBlocked)(ctx))) throw new ConvexError("Not allowed.");
   if (await ctx.db.query("appHandoffs").withIndex("by_child", (q) => q.eq("childSessionId", sessionId)).first()) throw new ConvexError("Not allowed.");
   return { userId, sessionId };
 }
@@ -56,7 +56,9 @@ export async function appCaller(ctx: MutationCtx) {
 export const start = mutation({
   args: {},
   handler: async (ctx): Promise<{ code: string }> => {
-    const { userId, sessionId } = await appCaller(ctx);
+    // Owing its second step: the page it opens is where that's passed, for the app and its pages at once (lib/twoStep.ts).
+    // Until then that page is nobody too.
+    const { userId, sessionId } = await appCaller(ctx, true);
     await bump(ctx, "appHandoff", String(userId));
     const now = Date.now();
     const mine = await ctx.db.query("appHandoffs").withIndex("by_parent", (q) => q.eq("parentSessionId", sessionId)).collect();

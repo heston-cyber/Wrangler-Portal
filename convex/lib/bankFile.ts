@@ -1,11 +1,14 @@
 // Budget (B2): reading a file downloaded from a bank. Runs in the browser, so the file itself never leaves it: only the
 // lines picked to bring in are sent, and the server checks each of those again (convex/budgetImport.ts).
 // Kept from an account: its kind and last four digits. Never the full number.
-import { addDays, cleanPayee, daysBetween, isDay } from "./money";
+import { NEAR_DAYS, addDays, cleanPayee, daysBetween, isDay } from "./money";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-export const MAX_IMPORT = 1500; // lines in one go: one step on the server, all of them or none
-export type FileRow = { day: string; cents: number; text: string; fit?: string };
+export const MAX_IMPORT = 1500; // lines in one go
+/** Convex stops a step after one second, and writing a line takes about 5 ms of it (measured Dec 22: 200 lines, 1.0 s). So
+ *  lines are written this many at a time, and a file is looked at a stretch of days at a time. */
+export const WRITES = 40, STRETCH = 300;
+export type FileRow = { day: string; cents: number; text: string; fit?: string; key?: string }; // key: the bank connection's own (lib/plaid.ts)
 export type FileAccount = { kind: "checking" | "savings" | "card" | "other"; last4: string | null; rows: FileRow[]; bad: Array<{ line: number; why: string }> };
 export type CsvLayout = { header: string[] | null; rows: string[][]; firstLine: number; date: number; amount: number; debit: number; credit: number; text: number[]; type: number; status: number; dayFirst: boolean };
 export type Parsed = { ok: true; format: "ofx"; accounts: FileAccount[] } | { ok: true; format: "csv"; layout: CsvLayout } | { ok: false; error: string };
@@ -183,6 +186,7 @@ export const importKeys = (rows: readonly FileRow[]): string[] => {
   // the file counts them the same way, so neither comes in again.
   const n = new Map<string, number>();
   return rows.map((r) => {
+    if (r.key) return r.key;
     if (r.fit) return `fit:${r.fit}`;
     const k = `csv:${r.day}|${r.cents}|${r.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`, i = (n.get(k) ?? 0) + 1;
     n.set(k, i);
@@ -190,8 +194,8 @@ export const importKeys = (rows: readonly FileRow[]): string[] => {
   });
 };
 export type Have = { id: string; day: string; cents: number; key?: string; hand: boolean; text?: string };
-/** ask: lines that are new, but could be the same money as one already here. A person says which. */
-export type Plan = { add: number[]; dup: number[]; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
+/** had: the lines already here, and which each one is (dup is the same, without which). ask: lines that are new, but could be the same money as one already here. A person says which. */
+export type Plan = { add: number[]; dup: number[]; had: Array<{ row: number; id: string }>; fill: Array<{ row: number; id: string }>; ask: Array<{ row: number; id: string }> };
 const kindOf = (key: string) => key.slice(0, 4);
 const FEW = new Set(["the", "and", "for", "from", "with", "payment", "paid", "card", "purchase", "check", "cash", "zelle", "venmo", "paypal", "debit", "credit", "online", "transfer", "deposit", "mobile", "bank", "ach", "wire", "inc", "llc", "company"]);
 const wordsOf = (s: string) => new Set(s.toLowerCase().normalize("NFKD").split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !FEW.has(w)));
@@ -211,28 +215,49 @@ export const typedOff = (typed: string, bank: string) => { const n = daysBetween
  *      file covers. On a day it doesn't, the file can't say, so it comes in and WP asks;
  *   4. one typed in by hand, the same amount within five days and a word in common: the bank's line fills it in. With no
  *      word in common, or further apart, it comes in and WP asks: $20 cash and $20 of gas are two things.
+ *  since: the bank connection reads a few days at a time, and covers every day from its first one on.
  *  The last two go to the closest pair first, whatever order the file is in: June's rent isn't July's.
  */
-export function planImport(rows: readonly FileRow[], have: readonly Have[]): Plan {
+export function planImport(rows: readonly FileRow[], have: readonly Have[], since?: string): Plan {
   const keys = importKeys(rows), free = new Map(have.map((h) => [h.id, h])), byKey = new Map<string, Have>(), byCents = new Map<number, Have[]>();
   for (const h of have) { if (h.key) byKey.set(h.key, h); (byCents.get(h.cents) ?? byCents.set(h.cents, []).get(h.cents)!).push(h); }
-  const plan: Plan = { add: [], dup: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = days[0], last = days[days.length - 1];
+  const plan: Plan = { add: [], dup: [], had: [], fill: [], ask: [] }, days = rows.map((r) => r.day).sort(), first = since && since < days[0] ? since : days[0], last = days[days.length - 1];
   let left: number[] = [];
-  keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); plan.dup.push(i); } else left.push(i); });
+  const isDup = (i: number, h: Have) => { plan.dup.push(i); plan.had.push({ row: i, id: h.id }); };
+  keys.forEach((k, i) => { const h = byKey.get(k); if (h && free.has(h.id)) { free.delete(h.id); isDup(i, h); } else left.push(i); });
   const off = (a: string, b: string) => Math.abs(daysBetween(a, b)), other = (h: Have, k: string) => !!h.key && kindOf(h.key) !== kindOf(k);
   const take = (ok: (h: Have, r: FileRow, key: string) => boolean, cost: (h: Have, r: FileRow) => number, then: (i: number, h: Have) => void) => {
     const fits = left.flatMap((i) => (byCents.get(rows[i].cents) ?? []).filter((h) => free.has(h.id) && ok(h, rows[i], keys[i])).map((h) => ({ i, h, off: cost(h, rows[i]) }))).sort((a, b) => a.off - b.off), used = new Set<number>();
     for (const { i, h } of fits) if (!used.has(i) && free.has(h.id)) { used.add(i); free.delete(h.id); then(i, h); }
     return used;
   };
-  const drop = (used: Set<number>) => { left = left.filter((i) => !used.has(i)); }, apart = (h: Have, r: FileRow) => off(h.day, r.day), isDup = (i: number) => { plan.dup.push(i); };
-  left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i); } return !h; });
+  const drop = (used: Set<number>) => { left = left.filter((i) => !used.has(i)); }, apart = (h: Have, r: FileRow) => off(h.day, r.day);
+  left = left.filter((i) => { const h = (byCents.get(rows[i].cents) ?? []).find((x) => !!x.key && x.day === rows[i].day && free.has(x.id)); if (h) { free.delete(h.id); isDup(i, h); } return !h; });
   drop(take((h, r, k) => other(h, k) && h.day >= first && h.day <= last && off(h.day, r.day) <= 3, apart, isDup));
   drop(take((h, r) => h.hand && !h.key && off(h.day, r.day) <= 5 && shareWord(h.text ?? "", r.text), (h, r) => typedOff(h.day, r.day), (i, h) => { plan.fill.push({ row: i, id: h.id }); }));
   take((h, r, k) => (other(h, k) && off(h.day, r.day) <= 3) || (h.hand && !h.key && typedNear(h.day, r.day)), (h, r) => (h.key ? off(h.day, r.day) : typedOff(h.day, r.day)), (i, h) => { plan.ask.push({ row: i, id: h.id }); });
   plan.add = left;
   plan.dup.sort((a, b) => a - b); plan.fill.sort((a, b) => a.row - b.row); plan.ask.sort((a, b) => a.row - b.row);
   return plan;
+}
+/** What's wrong with a line, if one is. The page looks at the whole file first, so one bad line keeps all of it out. */
+export function notRight(rows: ReadonlyArray<{ day: string; cents: number }>, most = 1_000_000_000): string | null {
+  const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  if (rows.some((r) => !isDay(r.day) || r.day > soon)) return "One of the dates in that file isn't right, so nothing was brought in.";
+  return rows.some((r) => !Number.isInteger(r.cents) || !r.cents || Math.abs(r.cents) > most) ? "One of the amounts in that file isn't right, so nothing was brought in." : null;
+}
+/** A file in stretches of days, in day order. A day is never cut in two: same-day lines are told apart by counting them.
+ *  others: lines outside a stretch for an amount in it, close enough that one payment could be either. */
+export function stretches(rows: readonly FileRow[], size = STRETCH): Array<{ rows: FileRow[]; others: Array<{ day: string; cents: number }> }> {
+  const all = [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), out: FileRow[][] = [];
+  for (const r of all) { const l = out[out.length - 1]; if (!l || (l.length >= size && l[l.length - 1].day !== r.day)) out.push([r]); else l.push(r); }
+  return out.map((s) => ({ rows: s, others: rivalsOf(s, all) }));
+}
+/** The lines of `all` outside `some` that a payment for one of `some` could be too. */
+export function rivalsOf(some: ReadonlyArray<{ day: string; cents: number }>, all: ReadonlyArray<{ day: string; cents: number }>): Array<{ day: string; cents: number }> {
+  if (!some.length || some.length === all.length) return [];
+  const mine = new Set(some), cents = new Set(some.map((r) => r.cents)), days = some.map((r) => r.day).sort(), from = addDays(days[0], -2 * NEAR_DAYS), to = addDays(days[days.length - 1], 2 * NEAR_DAYS);
+  return all.filter((r) => !mine.has(r) && cents.has(r.cents) && r.day >= from && r.day <= to).slice(0, 300).map((r) => ({ day: r.day, cents: r.cents }));
 }
 /** The days an import has to look at: a line it filled in or WP asked about keeps the day it was typed with. */
 export const windowOf = (rows: readonly FileRow[]) => { const d = rows.map((r) => r.day).sort(); return { from: addDays(d[0], -TYPED_LATE - 7), to: addDays(d[d.length - 1], TYPED_EARLY + 7) }; };

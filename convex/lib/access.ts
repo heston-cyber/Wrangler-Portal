@@ -25,7 +25,7 @@ export type Viewer = { kind: "owner" | "client" | "vendor"; userId: Id<"users">;
   | { kind: "team"; userId: Id<"users">; name: string; email: string; businessId: Id<"businesses">; team: TeamInfo }
   | { kind: "nobody"; paused?: true }; // paused (MT4): the business they're in is; they're told so rather than "Not allowed."
 
-const fallbackName = (email: string) => { const local = email.split("@")[0] ?? ""; return local ? local[0].toUpperCase() + local.slice(1) : "Someone"; };
+export const fallbackName = (email: string) => { const local = email.split("@")[0] ?? ""; return local ? local[0].toUpperCase() + local.slice(1) : "Someone"; };
 
 export async function viewerOf(ctx: QueryCtx | MutationCtx): Promise<Viewer> {
   const userId = await getAuthUserId(ctx);
@@ -194,7 +194,7 @@ export async function staffHere(ctx: QueryCtx | MutationCtx): Promise<{ name: st
   const uid = await getAuthUserId(ctx);
   const u = uid ? await ctx.db.get(uid) : null;
   const email = (u?.email ?? "").toLowerCase();
-  if (!u || (s.visit && !(await placesOf(ctx, email)).some((m) => m.businessId === s.only && (m.role === "owner" || m.role === "team")))) return null;
+  if (!u || (await sessionBlocked(ctx)) || (s.visit && !(await placesOf(ctx, email)).some((m) => m.businessId === s.only && (m.role === "owner" || m.role === "team")))) return null;
   return { name: (u.name as string | undefined) || fallbackName(email), email };
 }
 

@@ -18,9 +18,10 @@ function material(own?: string): string {
 }
 export const canSeal = () => { try { material(); return true; } catch { return false; } };
 
-export type BoxUse = "calendar" | "social" | "bank";
+export type BoxUse = "calendar" | "social" | "bank" | "step";
 const USES: Record<BoxUse, { salt: string; info: string }> = {
   calendar: { salt: "wrangler-portal/calendar-accounts", info: "apple-app-password/v1" },
+  step: { salt: "wrangler-portal/two-step", info: "authenticator-key/v1" },
   bank: { salt: "wrangler-portal/bank-accounts", info: "bank-access-key/v1" },
   social: { salt: "wrangler-portal/social-accounts", info: "app-secret-and-sign-in/v1" },
 };

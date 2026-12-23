@@ -10,6 +10,8 @@ import { refuseOverEmails } from "./lib/newLimits";
 import { dropAccountsOf } from "./calendarAccounts";
 import { internalAction, internalQuery, mutation, query, visit } from "./lib/functions";
 import { audit } from "./lib/audit";
+import { sessionBlocked } from "./lib/sessionLock";
+import { freshStep, hasStrong, loginRow } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -107,7 +109,8 @@ export const member = query({
     const projects = (await Promise.all(rows.map(async (r) => { const pr = await ctx.db.get(r.projectId); return pr ? { projectId: pr._id, name: pr.name } : null; }))).filter((x) => !!x);
     const role = rolePerms(b?.teamRoles, m.teamRole);
     const perms = cleanPerms(m.teamRole, m.perms);
-    return { membershipId: m._id, email: m.email, name: p.name, role: m.teamRole, perms, rolePerms: role, matchesRole: PERMS.every((k) => perms[k] === role[k]), locked: LOCKED_OFF[m.teamRole], lastSignedIn: p.lastSignedIn, joinedAt: m.createdAt, invitedBy: m.invitedBy ?? null, projects };
+    const two = m.userId ? await loginRow(ctx, m.userId) : null;
+    return { twoStep: !!m.userId && (!!two?.onAt || (await hasStrong(ctx, m.userId, two))), membershipId: m._id, email: m.email, name: p.name, role: m.teamRole, perms, rolePerms: role, matchesRole: PERMS.every((k) => perms[k] === role[k]), locked: LOCKED_OFF[m.teamRole], lastSignedIn: p.lastSignedIn, joinedAt: m.createdAt, invitedBy: m.invitedBy ?? null, projects };
   },
 });
 
@@ -116,6 +119,7 @@ export const invite = mutation({
   args: { email: v.string(), name: v.optional(v.string()), role: roleArg },
   handler: async (ctx, { email, name, role }) => {
     const me = await requireOwner(ctx);
+    await freshStep(ctx);
     const biz = myBusiness(ctx);
     const e = email.trim().toLowerCase();
     if (!EMAIL.test(e) || e.length > 200) throw new ConvexError("Enter a valid email.");
@@ -144,6 +148,7 @@ export const resendInvite = mutation({
   args: { inviteId: v.id("teamInvites") },
   handler: async (ctx, { inviteId }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const i = await ctx.db.get(inviteId);
     if (!i || i.revokedAt || i.acceptedAt) throw new ConvexError("That invite isn't open any more.");
     await bumpDay(ctx, "teamInvite", myBusiness(ctx));
@@ -193,6 +198,7 @@ export const setRole = mutation({
   args: { membershipId: v.id("memberships"), role: roleArg },
   handler: async (ctx, { membershipId, role }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     const b = await ctx.db.get(m.businessId);
     await ctx.db.patch(m._id, { teamRole: role, perms: rolePerms(b?.teamRoles, role) });
@@ -207,6 +213,7 @@ export const setPerm = mutation({
   args: { membershipId: v.id("memberships"), perm: permArg, on: v.boolean() },
   handler: async (ctx, { membershipId, perm, on }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     if (on && LOCKED_OFF[m.teamRole].includes(perm)) throw new ConvexError(lockedText(m.teamRole));
     await ctx.db.patch(m._id, { perms: { ...cleanPerms(m.teamRole, m.perms), [perm]: on } });
@@ -220,6 +227,7 @@ export const resetToRole = mutation({
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const m = await mine(ctx, membershipId);
     const b = await ctx.db.get(m.businessId);
     await ctx.db.patch(m._id, { perms: rolePerms(b?.teamRoles, m.teamRole) });
@@ -239,6 +247,7 @@ export const setRolePerm = mutation({
   args: { role: roleArg, perm: permArg, on: v.boolean() },
   handler: async (ctx, { role, perm, on }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     if (on && LOCKED_OFF[role].includes(perm)) throw new ConvexError(lockedText(role));
     const biz = myBusiness(ctx);
     const b = await ctx.db.get(biz);
@@ -255,6 +264,7 @@ export const resetRoles = mutation({
   args: {},
   handler: async (ctx) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     await audit(ctx, { kind: "team", text: "reset every role to the suggested switches", where: "Settings › Team", link: "/settings/team" });
     await saveRoles(ctx, myBusiness(ctx), { producer: { ...SUGGESTED.producer }, editor: { ...SUGGESTED.editor }, bookkeeper: { ...SUGGESTED.bookkeeper } });
     return { ok: true as const };
@@ -293,6 +303,7 @@ export const assign = mutation({
   args: { projectId: v.id("projects"), userIds: v.array(v.id("users")) },
   handler: async (ctx, { projectId, userIds }) => {
     await requireOwner(ctx);
+    await freshStep(ctx);
     const p = await ctx.db.get(projectId);
     if (!p) throw new ConvexError("That project isn't there any more.");
     const team = await teamRows(ctx, myBusiness(ctx));
@@ -322,7 +333,7 @@ export const joinPage = query({
     if (inv.acceptedAt) return { state: "joined" as const, ...base };
     if (inv.expiresAt <= Date.now()) return { state: "expired" as const, ...base };
     // MT3 (D3): someone with a login already signs in and says yes, instead of making one.
-    const userId = await getAuthUserId(ctx);
+    const userId = (await sessionBlocked(ctx)) ? null : await getAuthUserId(ctx); // one that owes its second step is nobody yet
     const you = userId ? (await ctx.db.get(userId))?.email?.toLowerCase() === inv.email : false;
     return { state: "open" as const, ...base, email: inv.email, name: inv.name ?? "", have: await hasLogin(ctx, inv.email), invite: you ? inv._id : null };
   },

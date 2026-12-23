@@ -27,6 +27,7 @@ import { requireOwner } from "./lib/access";
 import { businessInScope } from "./lib/business";
 import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
+import { freshStep } from "./lib/twoStep";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
 import { SITE } from "./lib/email";
@@ -51,7 +52,7 @@ export const SECRET_FIELDS = new Set(["token", "linkToken", "payToken", "passcod
 /** Secret fields whose names mean something else in other tables (review fix, Nov 6). */
 export const SECRET_PATHS: Record<string, string[]> = { calls: ["code"],
   // C-058 review M1: an added Apple account's locked password and its sync bookkeeping stay out.
-  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], emailPrefs: ["key"], mktContacts: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
+  calendarAccounts: ["sealed", "pullRun", "home", "pullingSince"], moneyBanks: ["sealed", "cursor", "run", "itemId", "accounts.id", "waiting.id"], emailPrefs: ["key"], mktContacts: ["key"], fileUploads: ["sessionId"], deliveryUploads: ["sessionId"], wsDocuments: ["invoice.url"],
   // Second 5e review (W-9 check, Nov 10): a vendor's Stripe recipient and bank method, and a payout's request and
   // receipt link, stay out of the export (the vendor page shows only that direct deposit is set up).
   vendors: ["payout.recipientId", "payout.payoutMethodId", "w9.fileId"], // Phase 6 review: a W-9's file id isn't in the export
@@ -174,6 +175,7 @@ export const requestExport = mutation({
   args: {},
   handler: async (ctx) => {
     const { me } = await ownBiz(ctx);
+    await freshStep(ctx);
     const making = await ctx.db.query("dataExports").withIndex("by_requested").order("desc").take(5);
     if (making.some((e) => e.status === "making" && Date.now() - e.requestedAt < 30 * 60_000)) throw new ConvexError("An export is already being made.");
     const exportId = await ctx.db.insert("dataExports", { status: "making", requestedAt: Date.now(), requestedBy: me.userId });
@@ -197,6 +199,7 @@ export const exportLink = mutation({
   args: { exportId: v.id("dataExports") },
   handler: async (ctx, { exportId }) => {
     await ownBiz(ctx);
+    await freshStep(ctx);
     const e = await ctx.db.get(exportId);
     if (!e || e.status !== "ready" || !e.fileId || (e.expiresAt ?? 0) <= Date.now()) throw new ConvexError("That export has expired. Ask for a new one.");
     await audit(ctx, { kind: "export", text: "downloaded the export of everything", where: "Settings › Your data", link: "/settings/data" });
@@ -208,6 +211,7 @@ export const scheduleDeletion = mutation({
   args: { typedName: v.string() },
   handler: async (ctx, { typedName }) => {
     const { me, b, isProtected } = await ownBiz(ctx);
+    await freshStep(ctx);
     if (isProtected) throw new ConvexError(`${b.name} is the portal's own business, so it can't be deleted from here.`);
     if (typedName.trim() !== b.name.trim()) throw new ConvexError("Type the business name exactly as it is to confirm.");
     const open = await ctx.db.query("businessDeletions").withIndex("by_business", (q) => q.eq("businessId", b._id)).collect();
@@ -243,6 +247,7 @@ export const finalExportLink = mutation({
   args: { deletionId: v.id("businessDeletions") },
   handler: async (ctx, { deletionId }) => {
     await requirePlatformAdmin(ctx);
+    await freshStep(ctx);
     const d = await ctx.db.get(deletionId);
     if (!d?.finalExportId || (d.purgeAt ?? 0) <= Date.now()) throw new ConvexError("That export is no longer kept.");
     return await ctx.storage.getUrl(d.finalExportId);
@@ -621,7 +626,7 @@ export const deleteStep = internalMutation({
         if (await stillBelongs(ctx as unknown as MutationCtx, u)) continue;
         await endSessions(ctx as unknown as MutationCtx, u);
         for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(a._id);
-        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
+        for (const t of ["sessionDevices", "silentSignins", "emailChanges", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "appHandoffs", "appDevices"] as const) for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
         await ctx.db.delete(u);
       }

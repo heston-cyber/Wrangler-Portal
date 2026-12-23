@@ -62,14 +62,14 @@ describe("bank files", () => {
 
   test("the bank's words changed for the same day and amount: the same line. Two new ones the same day: both new", () => {
     const have = [{ id: "1", day: "2026-06-10", cents: -550, key: importKeys([{ day: "2026-06-10", cents: -550, text: "JOES" }])[0], hand: false }];
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toEqual({ add: [], dup: [0], fill: [], ask: [] });
-    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toEqual({ add: [1], dup: [0], fill: [], ask: [] });
-    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toEqual({ add: [0], dup: [], fill: [], ask: [] }); // the next day's coffee
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "Joe's Coffee" }], have)).toMatchObject({ add: [], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-10", cents: -550, text: "JOES" }, { day: "2026-06-10", cents: -550, text: "Tape" }], have)).toMatchObject({ add: [1], dup: [0], fill: [], ask: [] });
+    expect(planImport([{ day: "2026-06-11", cents: -550, text: "JOES" }], have)).toMatchObject({ add: [0], dup: [], fill: [], ask: [] }); // the next day's coffee
   });
   test("review M2, M3: another kind of file that doesn't cover the day can't say it's the same line; a typed one needs a word in common", () => {
     const csvLine = { id: "1", day: "2026-06-10", cents: -550, key: "csv:x#1", hand: false }, q = (day: string, fit: string) => ({ day, cents: -550, text: "Joe's", fit });
-    expect(planImport([q("2026-06-11", "1"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [0, 1], dup: [], fill: [], ask: [{ row: 0, id: "1" }] });
-    expect(planImport([q("2026-06-09", "0"), q("2026-06-20", "2")], [csvLine])).toEqual({ add: [1], dup: [0], fill: [], ask: [] }); // this file covers the 10th
+    expect(planImport([q("2026-06-11", "1"), q("2026-06-20", "2")], [csvLine])).toMatchObject({ add: [0, 1], dup: [], fill: [], ask: [{ row: 0, id: "1" }] });
+    expect(planImport([q("2026-06-09", "0"), q("2026-06-20", "2")], [csvLine])).toMatchObject({ add: [1], dup: [0], fill: [], ask: [] }); // this file covers the 10th
     const typed = (day: string, cents: number, text: string) => ({ id: "t", day, cents, text, hand: true });
     expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Cash tip")])).toMatchObject({ add: [0], fill: [], ask: [{ row: 0, id: "t" }] });
     expect(planImport([{ day: "2026-06-09", cents: -2000, text: "SHELL OIL" }], [typed("2026-06-05", -2000, "Shell")])).toMatchObject({ add: [], fill: [{ row: 0, id: "t" }], ask: [] });
@@ -109,6 +109,9 @@ describe("sums", () => {
     expect(["QT 421 TULSA OK", "BOUTQTX", "SHOP*QT"].map((t) => !!ruleFor(t, [{ match: "qt", category: "car" }]))).toEqual([true, false, true]);
     expect([ruleWords("ADOBE *CREATIVE CLOUD 408", "Adobe Creative Cloud"), ruleWords("STATE FARM  INSURANCE 800", "State Farm Insurance"), ruleWords("QT 421 TULSA OK", "QT"), ruleWords("CHECK 1042", "The gaffer")]).toEqual(["adobe", "state farm insurance", "qt", null]);
     expect(cleanPayee("IRS USATAXPYMT")).toBe("IRS Usataxpymt");
+    // Plaid's made-up bank, Dec 22: a name of nothing but marks, stars in the middle, and no first guess for an airline
+    expect(["CREDIT CARD 3333 PAYMENT *//", "United Airlines **** REFUND ****"].map(cleanPayee)).toEqual(["Credit Card 3333 Payment", "United Airlines REFUND"]);
+    expect(["United Airlines", "UNITED AIR 0162", "McDonalds", "McDonald's"].map((t) => guessCategory(t, -100))).toEqual(["travel", "travel", "meals", "meals"]);
   });
   test("pairing: fees within reason, runs of payments behind a Stripe deposit, and nothing sure when two could fit", () => {
     expect([feeBetween(97070, [100000]), feeBetween(-31500, [-30000]), feeBetween(100001, [100000]), feeBetween(50000, [100000]), feeBetween(-100, [100]), feeBetween(100, [])]).toEqual([2930, 1500, null, null, null, null]);

@@ -183,6 +183,10 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "handBack.mine": {}, "handBack.setPin": { pin: "1234" }, "handBack.removePasskey": { id: "x" }, "handBack.unlockWithPin": { pin: "1234" }, "handBack.signOutHere": {},
     "passkeys.registerOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.register": { origin: "https://app.wranglerportal.com", response: {}, device: "iPhone" },
     "passkeys.unlockOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.unlock": { origin: "https://app.wranglerportal.com", response: {} },
+    // Dec 22: a second step, each login's own (secondStep.test.ts).
+    "twoStep.mine": {}, "twoStep.startApp": {}, "twoStep.confirmApp": { code: "000000" }, "twoStep.newCodes": {}, "twoStep.keptCodes": {},"twoStep.enter": { code: "000000" }, "twoStep.removeApp": {}, "twoStep.removeKey": { id: "nope" }, "twoStep.turnOff": {},
+    "twoStep.resetMember": { membershipId: ids.teamMemberId }, "twoStep.adminLook": { email: "x@example.com" }, "twoStep.adminReset": { email: "x@example.com" }, "twoStep.adminStop": { email: "x@example.com" }, "twoStep.stopMine": {}, "twoStep.stopReset": { token: "0".repeat(64) },
+    "secondStep.state": {}, "secondStep.sendCode": {}, "secondStep.checkCode": { code: "000000" }, "passkeys.stepOptions": { origin: "https://app.wranglerportal.com" }, "passkeys.step": { origin: "https://app.wranglerportal.com", response: {} },
     "releases.markShot": { shotId: ids.shotId, needed: true }, "releases.remove": { releaseId: ids.releaseId },
     "packing.lists": {}, "packing.get": { listId: ids.packListId }, "packing.gearChoices": { listId: ids.packListId }, "packing.create": { name: "Kit 2" }, "packing.rename": { listId: ids.packListId, name: "Kit" },
     "packing.duplicate": { listId: ids.packListId }, "packing.remove": { listId: "nope" }, "packing.addGear": { listId: ids.packListId, gearIds: [ids.gearId] }, "packing.addLine": { listId: ids.packListId, text: "Tape" },
@@ -270,10 +274,12 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "budget.setup": {}, "budget.projectChoices": {}, "budget.overview": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.transactions": { from: "2026-01-01", to: "2026-12-31", tz: "America/Chicago" }, "budget.entry": { id: ids.moneyEntryId, tz: "America/Chicago" },
     "budget.budgets": { month: "2026-03", tz: "America/Chicago" }, "budget.save": { id: ids.moneyEntryId, day: "2026-06-10", cents: -5999, payee: "Adobe" }, "budget.sort": { items: [{ id: ids.moneyEntryId, category: "software" }] }, "budget.remove": { id: "nope" },
     "budget.pair": { id: ids.moneyEntryId, keys: ["inv:nope:x"], tz: "America/Chicago" }, "budget.unpair": { id: ids.moneyEntryId }, "budget.notSame": { id: ids.moneyEntryId, what: "payments", tz: "America/Chicago" }, "budget.merge": { id: ids.moneyEntryId }, "budget.attachUrl": { id: ids.moneyEntryId }, "budget.attach": { id: ids.moneyEntryId, storageId: ids.storageId, name: "r.pdf" }, "budget.detach": { id: ids.moneyEntryId, fileId: "nope" },
-    "budget.saveAccount": { id: ids.moneyAccountId, name: "Checking", kind: "checking" }, "budget.saveCategory": { key: "software", name: "Software" }, "budget.saveSettings": { setAsidePct: 25 }, "budget.saveBudget": { category: "software", month: "2026-06", cents: 10000 },
+    "budget.saveAccount": { id: ids.moneyAccountId, name: "Checking", kind: "checking" }, "budget.removeAccount": { id: "nope" }, "budget.saveCategory": { key: "software", name: "Software" }, "budget.saveSettings": { setAsidePct: 25 }, "budget.saveBudget": { category: "software", month: "2026-06", cents: 10000 },
     "budgetImport.preview": { accountId: ids.moneyAccountId, rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }] }, "budgetImport.bringIn": { accountId: ids.moneyAccountId, fileName: "june.csv", rows: [{ day: "2026-06-11", cents: -100, text: "TAPE" }], tz: "America/Chicago" },
     "budgetImport.imports": {}, "budgetImport.undo": { id: "nope" }, "budgetImport.rules": {}, "budgetImport.saveRule": { id: ids.moneyRuleId, match: "adobe", category: "software", tz: "America/Chicago" }, "budgetImport.removeRule": { id: "nope" },
     "budgetTax.taxes": { year: 2026, tz: "America/Chicago" }, "budgetTax.saveTrip": { id: ids.moneyTripId, day: "2026-06-12", miles: 12, purpose: "Scout" }, "budgetTax.removeTrip": { id: "nope" }, "budgetTax.forAccountant": { year: 2026, tz: "America/Chicago" }, "budgetTax.logExport": { year: 2026 },
+    // B4: a real connection's id, tried by every kind of login, is budgetBank.test.ts's.
+    "budgetBank.banks": {}, "budgetBank.connect": { tz: "America/Chicago" }, "budgetBank.finish": { bankId: "nope" }, "budgetBank.check": { id: "nope" }, "budgetBank.choose": { id: "nope", picks: [] },"budgetBank.disconnect": { id: "nope", lines: "keep" },
     "budgetTax.recurring": { tz: "America/Chicago" }, "budgetTax.setBill": { key: "nobody", bill: true },
     // WP Meetings (M2, Dec 22): the same, on a TEAM meeting with no event; private ones and the calendar are meetings.test.ts's.
     "meetings.list": {}, "meetings.search": { text: "Kickoff" }, "meetings.linked": { projectId: ids.projectId }, "meetings.get": { meetingId: ids.meetingId }, "meetings.choices": {},
@@ -385,7 +391,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "yourData.scheduleDeletion": { typedName: "Matrix" }, "yourData.cancelDeletion": {}, "yourData.finalExportLink": { deletionId: ids.deletionId }, "yourData.safetyExports": {}, // MT1: the platform admin's page
     "bell.feed": {}, "bell.unread": {}, "bell.markRead": { itemId: ids.bellItemId }, "bell.markAllRead": {}, "bell.prefs": {}, "bell.setPref": { kind: "notes", bell: false },
     "bell.phoneAllOff": {}, "bell.subscribe": { endpoint: "https://push.example/matrixmatrix", p256dh: "p", auth: "a", label: "Test" }, "bell.unsubscribe": { endpoint: "https://push.example/matrixmatrix" },
-    "bell.pushKey": {}, "push.ensureKey": {},
+    "bell.pushKey": {}, "push.ensureKey": {}, "bell.here": { endpoint: "https://push.example/matrixmatrix" },
     // Phase 5e step 2: Security (one's own account)
     "security.state": {}, "security.changePassword": { current: "x", next: "yyyyyyyyyyyy" }, "security.signInLocked": { email: "x@example.com" },
     "security.startEmailChange": { newEmail: "brand.new@example.com", current: "x" }, "security.confirmEmailChange": { code: "000000" }, "security.cancelEmailChange": {},
@@ -409,7 +415,7 @@ export function publicFunctions(): Array<{ key: string; ref: any }> {
     const src = readFileSync(join(dir, file), "utf8");
     // Phase 7b reviews (M2, Nov 18): a function made with an aliased wrapper (`import { query as rawQuery }`: platform.otherInvites,
     // clients.canSignUp) was never found, so the tests never called it. Every alias of query/mutation/action counts too.
-    const wrappers = ["query", "mutation", "action", ...[...src.matchAll(/\b(?:query|mutation|action) as (\w+)/g)].map((a) => a[1]), ...[...src.matchAll(/\b(raw(?:Query|Mutation|Action))\b/g)].map((a) => a[1])];
+    const wrappers = ["query", "mutation", "action", "tokenAction", ...[...src.matchAll(/\b(?:query|mutation|action) as (\w+)/g)].map((a) => a[1]), ...[...src.matchAll(/\b(raw(?:Query|Mutation|Action))\b/g)].map((a) => a[1])];
     const made = new RegExp(`^export const (\\w+) = (${[...new Set(wrappers)].join("|")})\\(`, "gm");
     for (const m of src.matchAll(made)) out.push({ key: `${mod}.${m[1]}`, ref: (anyApi as any)[mod][m[1]] });
   }

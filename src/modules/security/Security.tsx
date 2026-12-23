@@ -9,6 +9,8 @@ import { Modal, useConfirm } from "../../ui/kit";
 import { CodeBoxes } from "../../shell/SignIn";
 import { errText } from "../docs/pages/common";
 import { ago } from "../../lib/format";
+import { useStepUp } from "../../ui/StepUp";
+import { TwoStepCard } from "./TwoStep";
 
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -34,7 +36,7 @@ export function SignInRows({ show, rows }: { show: (m: string) => void; rows?: b
 }
 
 function PasswordDialog({ onClose, show }: { onClose: () => void; show: (m: string) => void }) {
-  const change = useAction(api.security.changePassword);
+  const change = useStepUp(useAction(api.security.changePassword));
   const [cur, setCur] = useState(""), [next, setNext] = useState(""), [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   const save = async () => {
@@ -66,8 +68,8 @@ function PasswordDialog({ onClose, show }: { onClose: () => void; show: (m: stri
 }
 
 function EmailDialog({ pending, onClose, show }: { pending: string | null; onClose: () => void; show: (m: string) => void }) {
-  const start = useAction(api.security.startEmailChange);
-  const confirm = useMutation(api.security.confirmEmailChange);
+  const start = useStepUp(useAction(api.security.startEmailChange));
+  const confirm = useStepUp(useMutation(api.security.confirmEmailChange));
   const cancel = useMutation(api.security.cancelEmailChange);
   const [step, setStep] = useState<"address" | "code">(pending ? "code" : "address");
   const [email, setEmail] = useState(pending ?? ""), [code, setCode] = useState(""), [pw, setPw] = useState("");
@@ -150,6 +152,7 @@ export function SecuritySection({ show, head }: { show: (m: string) => void; hea
     <>
       {head}
       <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={show} /></Card>
+      <TwoStepCard show={show} />
       <DevicesCard show={show} />
     </>
   );

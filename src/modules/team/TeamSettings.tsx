@@ -15,6 +15,8 @@ import { ago } from "../../lib/format";
 import { errText } from "../docs/pages/common";
 import { SetHead } from "../settings/Frame";
 import { PERMS, PERM_NAMES, ROLE_NAMES, TEAM_ROLES, type Perm, type TeamRole } from "../../../convex/lib/perms";
+import { useStepUp } from "../../ui/StepUp";
+import { MemberTwoStep } from "../security/TwoStep";
 
 export const ROLE_TEXT: Record<TeamRole, string> = {
   producer: "Producer: projects, shoots, Production, clients, Review, Docs and budgets. No payments, reports or Settings.",
@@ -44,7 +46,7 @@ function RolePills({ value, onChange, disabled }: { value: TeamRole; onChange: (
 function TeamList({ show }: { show: (m: string) => void }) {
   const page = useQuery(api.team.page);
   const me = useQuery(api.users.me);
-  const resend = useMutation(api.team.resendInvite);
+  const resend = useStepUp(useMutation(api.team.resendInvite));
   const cancel = useMutation(api.team.cancelInvite);
   const [ask, confirmNode] = useConfirm();
   const [inviting, setInviting] = useState(false);
@@ -88,8 +90,8 @@ function TeamList({ show }: { show: (m: string) => void }) {
 }
 
 function InviteDialog({ onClose, show }: { onClose: () => void; show: (m: string) => void }) {
-  const invite = useMutation(api.team.invite);
-  const resend = useMutation(api.team.resendInvite);
+  const invite = useStepUp(useMutation(api.team.invite));
+  const resend = useStepUp(useMutation(api.team.resendInvite));
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TeamRole>("producer");
   const [busy, setBusy] = useState(false);
@@ -133,9 +135,9 @@ function InviteDialog({ onClose, show }: { onClose: () => void; show: (m: string
 
 function MemberPage({ membershipId, show }: { membershipId: Id<"memberships">; show: (m: string) => void }) {
   const m = useQuery(api.team.member, { membershipId });
-  const setRole = useMutation(api.team.setRole);
-  const setPerm = useMutation(api.team.setPerm);
-  const reset = useMutation(api.team.resetToRole);
+  const setRole = useStepUp(useMutation(api.team.setRole));
+  const setPerm = useStepUp(useMutation(api.team.setPerm));
+  const reset = useStepUp(useMutation(api.team.resetToRole));
   const remove = useMutation(api.team.remove);
   const [ask, confirmNode] = useConfirm();
   if (m === undefined) return <Card label="Member"><SkeletonRows n={4} label="Loading" /></Card>;
@@ -180,6 +182,7 @@ function MemberPage({ membershipId, show }: { membershipId: Id<"memberships">; s
       )}
       <Card label="Sign-in" head={<SectionHead label="Sign-in" />}>
         <ListRow lead={{ icon: "clock" }} title="Last signed in" meta={m.lastSignedIn ? new Date(m.lastSignedIn).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not yet"} />
+        <MemberTwoStep membershipId={membershipId} name={m.name} on={m.twoStep} show={show} />
       </Card>
       <Card label="Remove" head={<SectionHead label="Remove" />}>
         <ListRow lead={{ icon: "sign-out" }} title="Remove from the team" meta="Their sign-in stops working. What they made stays in the portal." action={<Button size="sm" onClick={() => void doRemove()}>Remove</Button>} />
@@ -193,8 +196,8 @@ function MemberPage({ membershipId, show }: { membershipId: Id<"memberships">; s
 
 function RolesPage({ show }: { show: (m: string) => void }) {
   const page = useQuery(api.team.page);
-  const setRolePerm = useMutation(api.team.setRolePerm);
-  const resetRoles = useMutation(api.team.resetRoles);
+  const setRolePerm = useStepUp(useMutation(api.team.setRolePerm));
+  const resetRoles = useStepUp(useMutation(api.team.resetRoles));
   const [ask, confirmNode] = useConfirm();
   const run = async (f: () => Promise<unknown>, done?: string) => { try { await f(); if (done) show(done); } catch (e) { show(errText(e)); } };
   const doReset = async () => {

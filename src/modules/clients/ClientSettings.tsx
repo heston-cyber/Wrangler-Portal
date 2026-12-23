@@ -1,6 +1,7 @@
 // The client's Settings (P1 / Client / Settings): their name, email, password, Sign out, and (Nov 2) Notifications.
 import { useState } from "react";
 import { SignInRows } from "../security/Security";
+import { TwoStepRow } from "../security/TwoStep";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "../../ui/wp";
@@ -37,6 +38,7 @@ export default function ClientSettings({ me }: { me: { name: string | null; emai
           </div>
           {/* Phase 5e step 2 (842:11010): Password and Email, with the same dialogs as Settings › Security */}
           <SignInRows rows show={show} />
+          <TwoStepRow rows show={show} />
           <SetUpAgainRow plain />
           <div className="r"><span className="l"><b>Help</b><span>Short guides: signing, paying, uploading and more.</span></span><span className="v"><a className="btn sm" {...linkProps("/help")}>Open Help</a></span></div>
           <div className="r"><span className="l"><b>Sign out</b></span><span className="v"><Button size="sm" onClick={signOut}>Sign out</Button></span></div>{signOutDialog}

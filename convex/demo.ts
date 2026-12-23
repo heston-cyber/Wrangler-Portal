@@ -283,7 +283,7 @@ async function endLink(ctx: MutationCtx, l: Doc<"demoLinks">) {
   await retireCopy(ctx, l, true);
   if (l.users) for (const u of Object.values(l.users)) {
     for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(a._id);
-    for (const t of ["sessionDevices", "silentSignins", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "emailChanges", "appHandoffs", "appDevices"] as const)
+    for (const t of ["sessionDevices", "silentSignins", "alertPrefs", "pushSubs", "handBack", "sessionLocks", "sessionPlaces", "secondSteps", "twoStep", "stepDoors", "emailChanges", "appHandoffs", "appDevices"] as const)
       for (const row of await ctx.db.query(t).withIndex("by_user", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("userPrefs").withIndex("by_user_key", (q) => q.eq("userId", u)).collect()) await ctx.db.delete(row._id);
     if (await ctx.db.get(u)) await ctx.db.delete(u); // review L6: a login already gone doesn't stop the link ending

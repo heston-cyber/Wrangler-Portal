@@ -4,7 +4,7 @@
 // Who gets an item: the business owner, and each team member whose switches cover its kind (lib/bell.ts BELL_PERM).
 import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -12,6 +12,8 @@ import { viewerOf, whyNobody } from "./lib/access";
 import { demoFlag } from "./lib/demo";
 import { assignedOnly, cleanPerms, isTeamRole, type Perm } from "./lib/perms";
 import { canPush, hasAppPhone } from "./lib/appPush";
+import { familyLock } from "./lib/sessionLock";
+import { loginRow, mustStep, owedBy } from "./lib/twoStep";
 import { BELL_KINDS, BELL_NAMES, BELL_PERM, PHONE_DEFAULT, type BellKind } from "./lib/bell";
 
 export const KEEP_DAYS = 90;
@@ -187,7 +189,16 @@ export const subscribe = mutation({
     for (const s of await ctx.db.query("pushSubs").withIndex("by_endpoint", (q) => q.eq("endpoint", a.endpoint)).collect()) await ctx.db.delete(s._id);
     const mine = await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", m.userId)).collect();
     if (mine.length >= 10) await ctx.db.delete(mine.sort((x, y) => x.createdAt - y.createdAt)[0]._id);
-    await ctx.db.insert("pushSubs", { userId: m.userId, endpoint: a.endpoint, p256dh: a.p256dh, auth: a.auth, label, createdAt: Date.now() });
+    await ctx.db.insert("pushSubs", { userId: m.userId, endpoint: a.endpoint, p256dh: a.p256dh, auth: a.auth, label, createdAt: Date.now(), ...((await getAuthSessionId(ctx)) ? { sessionId: (await getAuthSessionId(ctx))! } : {}) });
+  },
+});
+/** This browser's alerts belong to this sign-in now (it signed in again since). Only its own person's; nothing to do for others. */
+export const here = mutation({
+  args: { endpoint: v.string() },
+  handler: async (ctx, { endpoint }) => {
+    const m = await me(ctx), sessionId = await getAuthSessionId(ctx);
+    if (sessionId) for (const s of await ctx.db.query("pushSubs").withIndex("by_endpoint", (q) => q.eq("endpoint", endpoint)).collect()) if (s.userId === m.userId && s.sessionId !== sessionId) await ctx.db.patch(s._id, { sessionId });
+    return null;
   },
 });
 
@@ -211,7 +222,19 @@ export const saveKeyPair = internalMutation({
   args: { publicKey: v.string(), privateKey: v.string() },
   handler: async (ctx, a) => { if (await ctx.db.query("pushKeys").first()) return; await ctx.db.insert("pushKeys", { ...a, createdAt: Date.now() }); },
 });
-export const subsOf = internalQuery({ args: { userId: v.id("users") }, handler: async (ctx, { userId }) => (await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).collect()).map((s) => ({ _id: s._id, endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth })) });
+export const subsOf = internalQuery({ args: { userId: v.id("users") }, handler: async (ctx, { userId }) => {
+  const u = await ctx.db.get(userId), held = !!u && (await mustStep(ctx, u, await loginRow(ctx, userId))), out = [];
+  for (const s of await ctx.db.query("pushSubs").withIndex("by_user", (q) => q.eq("userId", userId)).collect()) {
+    // A browser that's signed out, handed over or (for a login held to two-step sign-in) back at the door hears nothing, as
+    // the iPhone app (lib/appPush.ts). One from before this was kept is heard until it opens the site again.
+    if (s.sessionId) {
+      const on = await ctx.db.get(s.sessionId);
+      if (!on || on.userId !== userId || on.expirationTime < Date.now() || (await familyLock(ctx, s.sessionId)) || (held && (await owedBy(ctx, userId, s.sessionId)))) continue;
+    }
+    out.push({ _id: s._id, endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth });
+  }
+  return out;
+} });
 export const pushResult = internalMutation({
   args: { subId: v.id("pushSubs"), gone: v.boolean(), ok: v.boolean() },
   handler: async (ctx, { subId, gone, ok }) => {

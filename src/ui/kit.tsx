@@ -368,6 +368,7 @@ export const MenuLabel = ({ children }: { children: React.ReactNode }) => <div c
 // ---------- Modal ----------
 // Phase 5f: on a phone a dialog is a glass sheet at the bottom (portal.css); its content scrolls inside .dbody (so the
 // glass's rim stays put), and a sheet that would fill the screen fills it (data-full: radius 0, ink 92 %, D167).
+const OPEN: object[] = []; // the dialogs open now, the newest last
 export function Modal({ onClose, children, label, width, slideOut }: { onClose: () => void; children: React.ReactNode; label: string; width?: number; slideOut?: boolean }) {
   // D174: on a phone the options sheet slides back down when it's dismissed (Escape, a tap outside) instead of vanishing;
   // `onClose` runs when the slide ends. A pick inside the sheet still closes it at once (the parent unmounts it).
@@ -380,8 +381,10 @@ export function Modal({ onClose, children, label, width, slideOut }: { onClose: 
     setClosing(true);
     timer.current = window.setTimeout(onClose, 170);
   }, [slideOut, onClose]);
+  const me = useRef({});
+  useEffect(() => { const m = me.current; OPEN.push(m); return () => { OPEN.splice(OPEN.indexOf(m), 1); }; }, []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".menu")) { e.stopPropagation(); dismiss(); } }; // a menu or picker open in it closes first
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && OPEN.at(-1) === me.current && !document.querySelector(".menu")) { e.stopImmediatePropagation(); dismiss(); } }; // only the one on top, and a menu or picker open in it closes first
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [dismiss]);

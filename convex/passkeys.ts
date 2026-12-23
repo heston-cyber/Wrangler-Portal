@@ -18,14 +18,28 @@ function site(origin: string) {
   const host = new URL(origin).hostname;
   return { origin, rpID: host === "localhost" ? "localhost" : process.env.RP_ID || host.split(".").slice(-2).join(".") };
 }
+type Key = { id: string; publicKey: string; counter: number; transports?: string[] };
+/** The answer a device gave to a challenge, checked against the person's keys: which key, and its new counter. Else null. */
+async function checked(keys: Key[], response: any, challenge: string, at: { origin: string; rpID: string }) {
+  const key = keys.find((k) => k.id === response?.id);
+  if (!key) return null;
+  try {
+    const out = await verifyAuthenticationResponse({
+      response, expectedChallenge: challenge, expectedOrigin: at.origin, expectedRPID: at.rpID, requireUserVerification: true,
+      credential: { id: key.id, publicKey: isoBase64URL.toBuffer(key.publicKey), counter: key.counter, transports: key.transports },
+    });
+    return out.verified ? { id: key.id, counter: out.authenticationInfo.newCounter } : null;
+  } catch { return null; }
+}
 /** The kinds of key a new passkey may use (EdDSA, ES256, RS256), as they were before version 14: its own default also
  *  offers post-quantum keys wherever the server can check them, and a later server that can't would refuse them. */
 const ALGORITHMS = [-8, -7, -257];
 
 export const registerOptions = action({
-  args: { origin: v.string() },
+  args: { origin: v.string(), step: v.optional(v.boolean()) }, // step: it's to be a second step, not only to hand a phone back
   handler: async (ctx, a) => {
-    const me = await ctx.runQuery(internal.handBack.forRegister, {}); // who's asking first, then where from
+    const forStep = a.step ? { step: true } : {};
+    const me = await ctx.runQuery(internal.handBack.forRegister, forStep); // who's asking first, then where from
     const { rpID } = site(a.origin);
     const opts = await generateRegistrationOptions({
       rpName: "Wrangler Portal", rpID, userID: isoUint8Array.fromUTF8String(me.userId), userName: me.email, userDisplayName: me.name,
@@ -33,7 +47,7 @@ export const registerOptions = action({
       excludeCredentials: me.have.map((k) => ({ id: k.id, transports: k.transports })),
       authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "preferred", userVerification: "required" },
     });
-    await ctx.runMutation(internal.handBack.saveChallenge, { value: opts.challenge });
+    await ctx.runMutation(internal.handBack.saveChallenge, { value: opts.challenge, ...forStep });
     return opts;
   },
 });
@@ -70,6 +84,30 @@ export const unlockOptions = action({
   },
 });
 
+/** A second step with a passkey (secondStep.ts): the challenge, then the answer. */
+export const stepOptions = action({
+  args: { origin: v.string() },
+  handler: async (ctx, a) => {
+    const keys = await ctx.runQuery(internal.secondStep.keys, {});
+    const { rpID } = site(a.origin);
+    if (!keys.length) throw new ConvexError("Face ID isn't set up for this yet.");
+    const opts = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: keys.map((k) => ({ id: k.id, transports: k.transports })) });
+    await ctx.runMutation(internal.secondStep.saveChallenge, { value: opts.challenge });
+    return opts;
+  },
+});
+export const step = action({
+  args: { origin: v.string(), response: v.any() },
+  handler: async (ctx, a): Promise<{ ok: boolean }> => {
+    const keys = await ctx.runQuery(internal.secondStep.keys, {}), challenge = await ctx.runMutation(internal.secondStep.takeChallenge, {});
+    const at = site(a.origin);
+    if (!challenge) throw new ConvexError("That took too long. Try again.");
+    const ok = await checked(keys, a.response, challenge, at);
+    if (ok) await ctx.runMutation(internal.secondStep.byPasskey, ok);
+    return { ok: !!ok };
+  },
+});
+
 export const unlock = action({
   args: { origin: v.string(), response: v.any() },
   handler: async (ctx, a): Promise<{ ok: boolean }> => {
@@ -77,17 +115,8 @@ export const unlock = action({
     const { origin, rpID } = site(a.origin);
     const challenge = await ctx.runMutation(internal.handBack.takeLockChallenge, {});
     if (!challenge) throw new ConvexError("That took too long. Try again.");
-    const key = keys.find((k) => k.id === a.response?.id);
-    if (!key) return { ok: false };
-    let out;
-    try {
-      out = await verifyAuthenticationResponse({
-        response: a.response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
-        credential: { id: key.id, publicKey: isoBase64URL.toBuffer(key.publicKey), counter: key.counter, transports: key.transports },
-      });
-    } catch { return { ok: false }; }
-    if (!out.verified) return { ok: false };
-    await ctx.runMutation(internal.handBack.unlockedByPasskey, { id: key.id, counter: out.authenticationInfo.newCounter });
-    return { ok: true };
+    const ok = await checked(keys, a.response, challenge, { origin, rpID });
+    if (ok) await ctx.runMutation(internal.handBack.unlockedByPasskey, ok);
+    return { ok: !!ok };
   },
 });

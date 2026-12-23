@@ -9,8 +9,12 @@ import { internalMutation, internalQuery, mutation, query } from "./lib/function
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { requireOwner } from "./lib/access";
+import { internal } from "./_generated/api";
+import { requireOwner, viewerOf } from "./lib/access";
 import { endSessionFamily, familyOf, lockOf } from "./lib/sessionLock";
+import { STEP_NEEDED, stepLogin, stepPassed } from "./lib/secondStep";
+import { freshStep, hasStrong, mayChange } from "./lib/twoStep";
+import { audit } from "./lib/audit";
 import { randomToken, sha256Hex } from "./lib/hash";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -38,6 +42,7 @@ export const setPin = mutation({
   args: { pin: v.string() },
   handler: async (ctx, { pin }) => {
     const me = await requireOwner(ctx);
+    await freshStep(ctx); // whoever sets it can later take back a phone handed to them
     if (!/^\d{4}$/.test(pin)) throw new ConvexError("The PIN is 4 digits.");
     const salt = randomToken(16);
     const hash = await pinHash(salt, pin);
@@ -55,6 +60,7 @@ export const removePasskey = mutation({
   handler: async (ctx, { id }) => {
     const me = await requireOwner(ctx);
     const r = await rowOf(ctx, me.userId);
+    if (r?.passkeys.some((k) => k.id === id && k.proved)) throw new ConvexError("That one also confirms it's you. Take it off in Settings › Security."); // twoStep.removeKey asks for a second step first
     if (r) await ctx.db.patch(r._id, { passkeys: r.passkeys.filter((k) => k.id !== id), updatedAt: Date.now() });
     return null;
   },
@@ -70,6 +76,8 @@ export async function lockForRelease(ctx: MutationCtx, userId: Id<"users">, rele
   const r = await rowOf(ctx, userId);
   if (!(await pinUsable(r))) throw new ConvexError("Set your hand-back PIN first.");
   for (const old of await ctx.db.query("sessionLocks").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(old._id);
+  // Dec 22: a second step passed on this sign-in doesn't wait behind the PIN.
+  for (const s of await ctx.db.query("secondSteps").withIndex("by_session", (q) => q.eq("sessionId", sessionId)).collect()) await ctx.db.delete(s._id);
   await ctx.db.insert("sessionLocks", { sessionId, userId, releaseId, tries: 0, at: Date.now() });
 }
 
@@ -108,22 +116,33 @@ async function signOutLocked(ctx: MutationCtx, lock: Doc<"sessionLocks">) {
 
 // ---------- for passkeys.ts (its Node actions run these with the caller's sign-in) ----------
 
-/** Adding a passkey: the owner (unlocked), their name for the device prompt, and the keys they already have. */
+/** Who may add a passkey: the owner (it hands a phone back), and any login that just proved who they are (Dec 22: it's their
+ *  second step, lib/secondStep.ts). `step`: it's being set up to be one, so without that proof it isn't added at all, rather
+ *  than added as one that only hands a phone back. */
+async function mayAdd(ctx: Ctx, step?: boolean) {
+  const me = await stepLogin(ctx), proved = await mayChange(ctx, me);
+  if (step && !proved) throw new ConvexError(STEP_NEEDED);
+  if (!proved) { await requireOwner(ctx); await freshStep(ctx); } // it hands a phone back, as the PIN does (setPin)
+  return { ...me, proved };
+}
+/** Adding a passkey: the person (unlocked), their name for the device prompt, and the keys this device mustn't add again. One
+ *  that only hands the phone back isn't among those when this one will count: the device swaps it for the new one, which
+ *  does both. */
 export const forRegister = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const me = await requireOwner(ctx);
+  args: { step: v.optional(v.boolean()) },
+  handler: async (ctx, { step }) => {
+    const me = await mayAdd(ctx, step);
     const r = await rowOf(ctx, me.userId);
-    return { userId: me.userId, email: me.email, name: me.name, have: (r?.passkeys ?? []).map((k) => ({ id: k.id, transports: k.transports })) };
+    return { userId: me.userId, email: me.email, name: me.name, have: (r?.passkeys ?? []).filter((k) => !me.proved || k.proved).map((k) => ({ id: k.id, transports: k.transports })) };
   },
 });
 export const saveChallenge = internalMutation({
-  args: { value: v.string() },
-  handler: async (ctx, { value }) => {
-    const me = await requireOwner(ctx);
+  args: { value: v.string(), step: v.optional(v.boolean()) },
+  handler: async (ctx, { value, step }) => {
+    const me = await mayAdd(ctx, step), challenge = { value, at: Date.now(), ...(step ? { step } : {}) };
     const r = await rowOf(ctx, me.userId);
-    if (r) await ctx.db.patch(r._id, { challenge: { value, at: Date.now() }, updatedAt: Date.now() });
-    else await ctx.db.insert("handBack", { userId: me.userId, passkeys: [], challenge: { value, at: Date.now() }, updatedAt: Date.now() });
+    if (r) await ctx.db.patch(r._id, { challenge, updatedAt: Date.now() });
+    else await ctx.db.insert("handBack", { userId: me.userId, passkeys: [], challenge, updatedAt: Date.now() });
     return null;
   },
 });
@@ -131,9 +150,9 @@ export const saveChallenge = internalMutation({
 export const takeChallenge = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const me = await requireOwner(ctx);
+    const c = (await rowOf(ctx, (await stepLogin(ctx)).userId))?.challenge;
+    const me = await mayAdd(ctx, c?.step); // step: says so when the proof ran out while the device was asking
     const r = await rowOf(ctx, me.userId);
-    const c = r?.challenge;
     if (r) await ctx.db.patch(r._id, { challenge: undefined });
     return c && Date.now() - c.at < CHALLENGE_MS ? c.value : null;
   },
@@ -141,11 +160,23 @@ export const takeChallenge = internalMutation({
 export const addPasskey = internalMutation({
   args: { id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string() },
   handler: async (ctx, a) => {
-    const me = await requireOwner(ctx);
+    const me = await mayAdd(ctx);
     const r = await rowOf(ctx, me.userId);
-    const key = { id: a.id, publicKey: a.publicKey, counter: a.counter, ...(a.transports ? { transports: a.transports.slice(0, 8) } : {}), device: a.device.slice(0, 40), at: Date.now() };
+    // Dec 22: added right after an emailed code (or a passkey that counts), it counts as a second step from now on, and this
+    // was one if it's their first. A later one isn't: it needed a pass already, and mustn't make that last longer. Any other
+    // only hands a phone back, as before: whoever is at an open computer could have added it, so it can't take the place of
+    // one already here either.
+    if (r?.passkeys.some((k) => k.id === a.id)) throw new ConvexError("That passkey is set up already.");
+    const first = !(await hasStrong(ctx, me.userId));
+    const key = { ...(me.proved ? { proved: true } : {}), id: a.id, publicKey: a.publicKey, counter: a.counter, ...(a.transports ? { transports: a.transports.slice(0, 8) } : {}), device: a.device.slice(0, 40), at: Date.now() };
     if (!r) await ctx.db.insert("handBack", { userId: me.userId, passkeys: [key], updatedAt: Date.now() });
-    else { if (r.passkeys.length >= 10) throw new ConvexError("Up to 10 passkeys."); await ctx.db.patch(r._id, { passkeys: [...r.passkeys.filter((k) => k.id !== a.id), key], updatedAt: Date.now() }); }
+    else { if (r.passkeys.length >= 10) throw new ConvexError("Up to 10 passkeys."); await ctx.db.patch(r._id, { passkeys: [...r.passkeys, key], updatedAt: Date.now() }); }
+    if (me.proved) {
+      if (first) await stepPassed(ctx, me, "passkey");
+      await ctx.scheduler.runAfter(0, internal.twoStep.changedMail, { userId: me.userId, did: `added a passkey (${key.device})`, at: key.at });
+      const v = await viewerOf(ctx);
+      if (v.kind === "owner" || v.kind === "team") await audit(ctx, { kind: "signin", text: `set up Face ID or a passkey on their ${key.device}`, where: "Settings › Security" });
+    }
     return null;
   },
 });

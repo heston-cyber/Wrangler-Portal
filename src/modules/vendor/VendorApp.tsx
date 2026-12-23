@@ -26,6 +26,7 @@ import { Ctx, type Biz } from "./ctx";
 import { HelpScreen } from "../help/Help";
 import { VendorCallSheetPage } from "../production/CallSheetRead";
 import { ChannelsPage } from "../messages/Channels";
+import { ResetNotice } from "../security/TwoStep";
 import { VendorTasksCard } from "../work/portalTasks";
 import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
@@ -83,7 +84,7 @@ export default function VendorApp({ me }: { me: { name: string | null; email: st
     <Ctx.Provider value={ctx}>
       <ShellFrame me={me} side="vendor" overlay={false} light logo={current?.logoUrl ?? wpLogo} bizName={current?.name ?? "WranglerPortal"} shared={[]} unread={0} recent={[]} search={false}
         nav={nav} top={<PlaceSwitch name={current?.name} />}>
-        <Routes path={path} me={me} />
+        <ResetNotice /><Routes path={path} me={me} />
       </ShellFrame>
     </Ctx.Provider>
   );
