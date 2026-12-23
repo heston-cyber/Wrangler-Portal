@@ -28,6 +28,7 @@ import { businessInScope } from "./lib/business";
 import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { freshStep } from "./lib/twoStep";
+import { endBanks } from "./budgetBank";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
 import { SITE } from "./lib/email";
@@ -587,6 +588,7 @@ export const deleteStep = internalMutation({
     if (step === "signout") { // signed out only where they have nothing else: a client of two businesses stays in the other
       const list = d.users ?? [], from = d.tableIndex ?? 0;
       for (const u of list.slice(from, from + 50)) if (!(await stillBelongs(ctx as unknown as MutationCtx, u))) await endSessions(ctx as unknown as MutationCtx, u);
+      if (from + 50 >= list.length) await endBanks(ctx as unknown as MutationCtx); // Budget B4: its banks' access ends at Plaid, while their locked keys are still here
       return next(from + 50 >= list.length ? { step: "tables", tableIndex: 0, cursor: null } : { tableIndex: from + 50 });
     }
 

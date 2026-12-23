@@ -27,6 +27,7 @@ import { BANK_AGREE } from "./lib/bankAgree";
 import { requireSecondStep, stepLogin } from "./lib/secondStep";
 import { businessInScope } from "./lib/business";
 import { eachBusiness } from "./lib/eachBusiness";
+import { pauseOf } from "./lib/paused";
 import { SITE } from "./lib/site";
 import { open, seal } from "./lib/secretBox";
 import { MAX_CENTS, one } from "./budget";
@@ -434,6 +435,7 @@ export const start = internalMutation({
     scoped(ctx);
     const b = await ctx.db.get("moneyBanks", bankId), now = Date.now();
     if (!plaidReady() || !b || !b.sealed || b.status === "linking" || b.status === "gone" || b.waiting?.length || (ifAsked && b.status !== "login")) return null; // ifAsked: only while it still waits to be signed in to
+    if (await pauseOf(ctx, b.businessId)) return null; // MT4: paused since this look was set off; the 6-hourly one starts it again
     if (b.run && now - (b.runAt ?? 0) < BUSY) return null;
     // A test bank is over once WP is on real ones. The other way round is a setting gone wrong: real banks wait for it.
     if (b.env !== plaidEnv()) { if (b.env === "sandbox") await ctx.db.patch("moneyBanks", b._id, { status: "gone" }); return null; }
