@@ -1,17 +1,19 @@
 // Phase 7 step 3 (D107, D111, D112, D114): a new client's onboarding, frames 747:333 (2 About you), 747:489 (3 Your
-// company), 747:681 (4 Preferences), 748:169 (5 the tour) and the Home card (748:384 Getting started). Step 1 is the
+// company), 747:681 (4 Preferences) and 748:169 (5 the tour). Step 1 is the
 // sign-in (the invite's sign-up, with the code). The pages wear the business's look. People a client asks to add wait for
-// the business owner (D112). Clients who were here before Phase 7 see only the tour (D114).
+// the business owner (D112). Clients who were here before Phase 7 see only the tour (D114). Dec 23 (Heston): the setup
+// tracker replaced the Home card (748:384 Getting started) and opens these pages after sign-in (lib/setupTrack.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { api } from "../../../convex/_generated/api";
-import { Button, Card, ListRow, SectionHead, StatusChip, TextArea, TextField, Toggle } from "../../ui/wp";
+import { Button, ListRow, StatusChip, TextArea, TextField, Toggle } from "../../ui/wp";
 import { errLine } from "../../ui/hold";
 import { Icon } from "../../ui/Icon";
-import { navigate, linkProps } from "../../lib/router";
-import { placeKey } from "../../lib/place";
+import { navigate, linkProps, useLocation } from "../../lib/router";
+import { nextPage, useTrack } from "../../lib/setupTrack";
+import { SetupHead, SkipStep } from "../setup/SetupHead";
 import { Frame } from "../payments/ClientInvoice";
 import { useBrand, type Brand } from "../../lib/brand";
 import wpLogo from "../../assets/d1/wp-logo.svg";
@@ -19,11 +21,13 @@ import wpLogo from "../../assets/d1/wp-logo.svg";
 type St = NonNullable<ReturnType<typeof useQuery<typeof api.clientOnboard.state>>>;
 type Step = 2 | 3 | 4;
 const LABEL: Record<Step, string> = { 2: "About you", 3: "Your company", 4: "Preferences" };
+const KEY: Record<Step, string> = { 2: "about", 3: "company", 4: "prefs" };
+const PAGES: { page: Step | "tour"; keys: string[] }[] = [{ page: 2, keys: ["about"] }, { page: 3, keys: ["company"] }, { page: 4, keys: ["prefs"] }, { page: "tour", keys: ["tour"] }];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** /welcome: steps 2–4; the tour (step 5) starts on Home. */
 export default function ClientOnboard({ start }: { start: number | null }) {
-  const st = useQuery(api.clientOnboard.state, {});
+  const st = useQuery(api.clientOnboard.state, {}), track = useTrack();
   const mark = useMutation(api.clientOnboard.step);
   const [step, setStep] = useState<Step>(() => (start && start >= 2 && start <= 4 ? start : 2) as Step);
   const placed = useRef(false);
@@ -32,21 +36,22 @@ export default function ClientOnboard({ start }: { start: number | null }) {
   if (st === null) return <div className="ob ob-client"><p className="wp-body">Nothing to set up here. <a {...linkProps("/")}>Home</a></p></div>;
   if (!st) return <div className="ob ob-client"><p className="wp-small secondary">Loading…</p></div>;
   const later = async () => { await mark({ at: step - 2 }).catch(() => undefined); navigate("/"); };
+  const on = () => { const n = nextPage(track, PAGES, step); if (n === null) navigate("/"); else if (n === "tour") navigate("/?tour=1"); else { setErr(null); setStep(n); window.scrollTo(0, 0); } };
   const go = async (save: () => Promise<unknown>, done: "about" | "company" | "prefs") => {
     setBusy(true); setErr(null);
-    try { await save(); await mark({ done, at: step - 1 }); if (step === 4) navigate("/?tour=1"); else setStep((step + 1) as Step); }
+    try { await save(); await mark({ done, at: step - 1 }); on(); }
     catch (e) { setErr(errLine(e)); } finally { setBusy(false); }
   };
   const foot = (next = "Continue", disabled = false) => (
     <>{err && <p className="error" role="alert">{err}</p>}
       <div className="ob-foot"><button type="button" className="linkbtn" onClick={() => void later()}>Finish later</button><span className="sp" />
+        <SkipStep t={track} k={KEY[step]} onSkip={on} />
         {step > 2 && <Button variant="ghost" onClick={() => setStep((step - 1) as Step)}>Back</Button>}
         <Button type="submit" variant="primary" loading={busy} disabled={disabled}>{next}</Button></div></>
   );
   return (
     <div className="ob ob-client">
-      <span className="ob-prog" style={{ gridTemplateColumns: "repeat(5, 1fr)" }} aria-label={`Step ${step} of 5`}>{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n <= step ? "on" : ""} />)}</span>
-      <span className="wp-small secondary">Step {step} of 5 · {LABEL[step]}</span>
+      <SetupHead t={track} label={LABEL[step]} />
       {step === 2 && <About st={st} foot={foot} onSave={(f) => go(f, "about")} />}
       {step === 3 && <Company st={st} foot={foot} onSave={(f) => go(f, "company")} />}
       {step === 4 && <Prefs st={st} foot={foot} onSave={(f) => go(f, "prefs")} />}
@@ -140,42 +145,25 @@ function Prefs({ st, foot, onSave }: Part) {
   );
 }
 
-/** 748:384: Getting started on the client's Home, until everything is done; and the tour (748:169) when asked. */
-export function GettingStarted() {
+/** The tour (748:169) on the client's Home: when the setup tracker or the last setup page asks for it (/?tour=1), and once
+ *  for a client who was here before setup existed (D114). */
+export function ClientTour() {
   const st = useQuery(api.clientOnboard.state, {});
   const tourDone = useMutation(api.clientOnboard.tour);
-  const [touring, setTouring] = useState(() => new URLSearchParams(location.search).get("tour") === "1");
-  const opened = useRef(false);
-  useEffect(() => { // a new client's first visit opens their onboarding (once per browser session)
-    if (!st || opened.current || st.existing || st.step > 0 || Object.values(st.done).some(Boolean)) return;
-    opened.current = true;
-    try { const k = placeKey("wp.welcomeOpened"); if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* ignore */ }
-    navigate("/welcome");
-  }, [st]);
-  useEffect(() => { // D114: a client who was here before sees only the tour, once
-    if (st && st.existing && !st.done.tour && !st.tourSkipped) setTouring(true);
-  }, [st]);
-  if (!st) return null;
-  const tour = touring ? <Tour stops={STOPS} onEnd={(skipped) => { setTouring(false); void tourDone({ skipped }); }} /> : null;
-  if (st.existing) return tour;
-  const rows = [
-    { t: "Sign in", done: true, sub: "Done" },
-    { t: "About you", done: st.done.about, sub: st.done.about ? "Done" : "Your name, title and phone", go: () => navigate("/welcome?step=2") },
-    { t: "Your company", done: st.done.company, sub: st.done.company ? (st.billing.address && st.brand.logoUrl ? "Done" : `Done · ${[!st.billing.address && "billing address", !st.brand.logoUrl && "logo"].filter(Boolean).join(" and ")} still empty`) : "Billing details and your brand", go: () => navigate("/welcome?step=3") },
-    { t: "Preferences", done: st.done.prefs, sub: st.done.prefs ? "Done" : "Which emails you get, and who else has access", go: () => navigate("/welcome?step=4") },
-    { t: "Tour", done: st.done.tour, sub: st.done.tour ? "Done" : st.tourSkipped ? "Skipped · take it any time" : "A minute around your portal", go: () => setTouring(true), verb: "Start" },
-  ];
-  const left = rows.filter((x) => !x.done).length;
-  if (!left) return tour;
-  return (
-    <>
-      <Card label="Getting started" head={<SectionHead label="Getting started" count={`${left} left`} />}>
-        {rows.map((x) => <ListRow key={x.t} lead={{ icon: x.done ? "check-circle" : "clock" }} title={x.t} meta={x.sub}
-          action={x.done || !x.go ? undefined : <Button size="sm" onClick={x.go}>{x.verb ?? "Finish"}</Button>} />)}
-      </Card>
-      {tour}
-    </>
-  );
+  const [touring, setTouring] = useTour(!!st && st.existing && !st.done.tour && !st.tourSkipped);
+  if (!st || !touring) return null;
+  return <Tour stops={STOPS} onEnd={(skipped) => { setTouring(false); void tourDone({ skipped }); }} />;
+}
+/** Whether the tour is on. Asked for by the address, which goes back to plain Home when it ends, so it can be asked for again. */
+export function useTour(byItself: boolean): [boolean, (on: boolean) => void] {
+  const { search } = useLocation(), asked = new URLSearchParams(search).get("tour") === "1";
+  const [on, setOn] = useState(asked);
+  useEffect(() => { if (asked || byItself) setOn(true); }, [asked, byItself]);
+  const set = (next: boolean) => {
+    setOn(next);
+    if (!next && asked) { history.replaceState(null, "", location.pathname); window.dispatchEvent(new Event("wr:navigate")); }
+  };
+  return [on, set];
 }
 
 // ---------- the tour (748:169): a coachmark on each part of the portal the business uses ----------

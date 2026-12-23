@@ -3142,7 +3142,17 @@ export default defineSchema({
     userId: v.id("users"), app: v.union(v.literal("mac"), v.literal("iphone")),
     downloadedAt: v.optional(v.number()), version: v.optional(v.string()), // the last download started (the Mac app)
     openedAt: v.optional(v.number()), openedVersion: v.optional(v.string()), // last seen open, signed in
+    alertsAt: v.optional(v.number()), loginAt: v.optional(v.number()), // the Mac app: alerts turned on, WP opens at login (setupTrack.ts)
   }).index("by_user", ["userId"]),
+  // Dec 23 (Heston: the setup tracker): one person's setup in one business. What's done is read from the business's own
+  // records (setupTrack.ts); here is only what they skipped, when it was all done, and
+  // the sign-ins it already opened by itself in (the last ten). `as`: owner, team, client, or the vendor record's id, so a
+  // client who becomes a vendor there starts that list fresh.
+  setupTracks: defineTable({
+    businessId: v.optional(v.id("businesses")), // always set
+    userId: v.id("users"), as: v.string(), skipped: v.array(v.string()),
+    finishedAt: v.optional(v.number()), walked: v.optional(v.array(v.id("authSessions"))),
+  }).index("by_business", ["businessId"]).index("by_user", ["userId", "businessId", "as"]),
   // Apple's push sign-in token, kept for its hour (Apple refuses a new one more often than every 20 minutes).
   apnsTokens: defineTable({ keyId: v.string(), jwt: v.string(), issuedAt: v.number() }).index("by_key", ["keyId"]),
   accountDeletions: defineTable({

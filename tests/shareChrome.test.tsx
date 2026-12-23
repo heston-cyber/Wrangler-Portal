@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("convex/react", async (orig) => ({
   ...(await orig<typeof import("convex/react")>()),
   useQuery: () => ({}), // the owner's profile: every Create item allowed
+  useQueries: () => ({ t: null }), // the setup tracker: no steps left
   useMutation: () => async () => null,
   useAction: () => async () => null,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),

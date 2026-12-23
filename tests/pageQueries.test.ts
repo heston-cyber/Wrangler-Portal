@@ -154,10 +154,11 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "overviews.docs": { pages: ["owner"], args: () => ({}) }, // Docs › Overview
   "overviews.proposals": { pages: ["owner"], args: () => ({}) }, // Proposals › Overview
   "overviews.vendors": { pages: ["owner"], args: () => ({}) }, // Vendors › Overview
-  "clientOnboard.state": { pages: ["clientHome"], args: () => ({}) }, // Phase 7 step 3: Getting started, /welcome and the tour (null for anyone but a client person)
+  "clientOnboard.state": { pages: ["clientHome"], args: () => ({}) }, // Phase 7 step 3: /welcome and the tour (null for anyone but a client person)
   "clientOnboard.requests": { pages: [], args: () => ({}) }, // Phase 7 step 3: the company page's Asked to add card (clientOnboard.test.ts)
   "vendorOnboard.state": { pages: ["owner"], args: () => "skip" }, // Phase 7 step 4: the vendor side (vendors only; tests/vendorOnboard.test.ts fires it)
-  "setup.state": { pages: ["owner"], args: () => ({}) }, // Phase 7 step 2: the Dashboard's setup checklist and /setup (null for Wrangler)
+  "setup.state": { pages: ["owner"], args: () => ({}) }, // Phase 7 step 2: /setup
+  "setupTrack.progress": { pages: ["clientHome"], args: () => ({}) }, // Dec 23: the setup tracker in every shell, and the setup pages (null when there's nothing to show)
   // D212/D218: the demo site's welcome page and demo bar, only on the demo deployment (tested as each demo side in demo.test.ts).
   "demo.welcome": { pages: [], args: () => "skip" },
   "demo.me": { pages: [], args: () => "skip" },

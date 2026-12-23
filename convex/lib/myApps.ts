@@ -51,3 +51,14 @@ export async function appsOf(ctx: Ctx, user: Pick<Doc<"users">, "_id" | "email">
     iphone: { url: openToAll() ?? (openedAt ? TESTFLIGHT : null), openedAt },
   };
 }
+
+/** The Mac app's own setup steps, done on any of their Macs (setupTrack.ts). */
+export async function noteMacSetup(ctx: MutationCtx, userId: Id<"users">, step: "alerts" | "login", now = Date.now()) {
+  const row = (await rowsOf(ctx, userId)).find((r) => r.app === "mac"), key = step === "alerts" ? "alertsAt" : "loginAt";
+  if (row?.[key]) return;
+  if (row) await ctx.db.patch(row._id, { [key]: now }); else await ctx.db.insert("myApps", { userId, app: "mac", [key]: now });
+}
+export async function macSetupOf(ctx: Ctx, userId: Id<"users">) {
+  const row = (await rowsOf(ctx, userId)).find((r) => r.app === "mac");
+  return { alerts: !!row?.alertsAt, login: !!row?.loginAt };
+}
