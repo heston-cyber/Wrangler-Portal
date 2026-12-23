@@ -33,7 +33,7 @@ export const BUSINESS_TABLES = [
   "socialAccounts", "postSends", // Marketing: its own Instagram and YouTube, and posts on their way (MK4, Dec 22)
   "channels", "channelMembers", "channelMessages", "channelReads", // Channels (Dec 22)
   "pictureFolders", "pictures", "pictureLinks", // C-153 (Dec 23)
-  "recipes", "luts", // C-166 (Dec 23)
+  "recipes", "luts", "looksGone", // C-166 (Dec 23)
 ] as readonly string[];
 
 export const GLOBAL_TABLES = [

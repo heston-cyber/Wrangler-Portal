@@ -2179,9 +2179,12 @@ export default defineSchema({
     key: v.string(), name: v.string(), recipe: v.string(),
     starBy: v.array(v.id("users")),              // who marked it a favorite
     byId: v.optional(v.id("users")), by: v.string(), // missing: they deleted their account
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()), // who changed it last, when that isn't who made it
     at: v.number(),                              // when it was last changed: the later change wins
     createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
+  // What was deleted, kept a year: a phone that was offline can't bring it back by sending its old copy.
+  looksGone: defineTable({ businessId: v.optional(v.id("businesses")), key: v.string(), at: v.number() }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
   luts: defineTable({
     businessId: v.optional(v.id("businesses")),
     key: v.string(), name: v.string(),
@@ -2189,6 +2192,7 @@ export default defineSchema({
     points: v.number(),                          // a side, as the file says
     storageId: v.id("_storage"), size: v.number(),
     byId: v.optional(v.id("users")), by: v.string(),
+    lastById: v.optional(v.id("users")), lastBy: v.optional(v.string()),
     at: v.number(), createdAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_key", ["businessId", "key"]),
   // C-057 (Dec 19, Heston's project board recordings): a project's board. Groups (sections with a colour), the items'

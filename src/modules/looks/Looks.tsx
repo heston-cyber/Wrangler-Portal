@@ -51,7 +51,7 @@ export default function Looks() {
                     <button type="button" className={`icon-btn sm bare${r.star ? " on" : ""}`} aria-pressed={r.star} aria-label={r.star ? `${r.name} is a favorite` : `Make ${r.name} a favorite`} title={r.star ? "Not a favorite" : "Favorite"} onClick={() => say(star({ id: r.id, on: !r.star }))}><Icon name="star" size={16} /></button>
                     <Menu label={`${r.name} options`} align="end" trigger={(p) => <button {...p} type="button" className="icon-btn sm bare" aria-label={`${r.name} options`}><Icon name="more" size={16} /></button>}>
                       <MenuItem icon={<Icon name="edit" size={16} />} onSelect={() => setNaming({ r })}>Rename</MenuItem>
-                      <MenuItem icon={<Icon name="duplicate" size={16} />} onSelect={() => say(save({ id: newId("rx-"), name: `${r.name.slice(0, 55)} copy`, recipe: r.recipe, at: Date.now() }), "Copied.")}>Make a copy</MenuItem>
+                      <MenuItem icon={<Icon name="duplicate" size={16} />} onSelect={() => say(save({ id: newId("rx-"), name: `${r.name.slice(0, 55)} copy`, recipe: r.recipe }), "Copied.")}>Make a copy</MenuItem>
                       {(owner || r.mine) && <MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={async () => { if (await ask({ title: `Delete ${r.name}?`, body: "It goes from the phones it's on too. The LUTs in it stay." })) say(removeRecipe({ id: r.id }), "Deleted."); }}>Delete</MenuItem>}
                     </Menu>
                   </div>
@@ -67,7 +67,7 @@ export default function Looks() {
                 <div key={l.id} className="lut-lut">
                   <span className="lut-shot">{still ? <LookThumb still={still} recipe={{ ...PLAIN, lut: l.id, log: l.made }} luts={all.luts} /> : <Icon name="swatch" size={20} />}</span>
                   <span className="t"><b>{l.name}</b><span>{`${l.points} points · ${large(l.size)} · ${by.length ? `in ${by.length} recipe${by.length === 1 ? "" : "s"}` : "not in a recipe"}`}</span></span>
-                  <label className="lut-made"><span>Made for</span><select className="input" value={l.made ?? ""} onChange={(e) => say(changeLut({ id: l.id, made: e.target.value || null, at: Date.now() }))}>
+                  <label className="lut-made"><span>Made for</span><select className="input" value={l.made ?? ""} onChange={(e) => say(changeLut({ id: l.id, made: e.target.value || null }))}>
                     <option value="">Not set</option>{TARGETS.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
                   </select></label>
                   <Button size="sm" onClick={() => navigate(`/production/looks/new?lut=${l.id}`)}>Use in a recipe</Button>
@@ -83,7 +83,7 @@ export default function Looks() {
       </div>
       {picking && <PickStill now={still?.id ?? null} onPick={pick} onClose={() => setPicking(false)} show={show} />}
       {naming && <NameDialog title={"r" in naming ? "Rename the recipe" : "Rename the LUT"} value={"r" in naming ? naming.r.name : naming.l.name} yes="Save" onClose={() => setNaming(null)} onSave={async (name) => {
-        try { if ("r" in naming) await save({ id: naming.r.id, name, recipe: naming.r.recipe, at: Date.now() }); else await changeLut({ id: naming.l.id, name, at: Date.now() }); setNaming(null); } catch (e) { show(errLine(e)); }
+        try { if ("r" in naming) await save({ id: naming.r.id, name }); else await changeLut({ id: naming.l.id, name }); setNaming(null); } catch (e) { show(errLine(e)); }
       }} />}
       {asking}{toast}
     </>

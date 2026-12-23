@@ -36,10 +36,13 @@ async function twoBusinesses() {
     const bSub = `${bOwner}|${await ctx.db.insert("authSessions", { userId: bOwner, expirationTime: Date.now() + 3_600_000 })}`;
     // 5e review (Nov 6): A's uploaded file is recorded as A's (as attaching it does), so B can neither use nor delete it.
     if (!(await ctx.db.query("fileOwners").withIndex("by_storage", (q) => q.eq("storageId", ids.storageId)).first())) await ctx.db.insert("fileOwners", { storageId: ids.storageId, businessId: a, purpose: "test", at: Date.now() });
+    // C-166: recipes and LUTs go by their maker's id, which B may use too, so A's are told apart by name.
+    for (const table of ["recipes", "luts"] as const) for (const r of await ctx.db.query(table).collect()) await ctx.db.patch(table, r._id, { name: ONLY_A[table] });
     return { a, b, bSub };
   });
-  return { t, ids, ...extra };
+  return { t, ids: { ...ids, aRecipeName: ONLY_A.recipes, aLutName: ONLY_A.luts }, ...extra };
 }
+const ONLY_A = { recipes: "A's own recipe name", luts: "A's own LUT name" };
 
 /** Is the file still there, and whose is it? */
 const aFile = (t: Awaited<ReturnType<typeof setup>>["t"], id: Id<"_storage">) => t.run(async (ctx) => ({

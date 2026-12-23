@@ -73,6 +73,8 @@ function Editor({ all, row, lut }: { all: Library; row: RecipeRow | null; lut: s
   const [mine, setMine] = useState<Recipe | null>(() => (lut ? null : draftOf(draft) ?? null)), [off, setOff] = useState<Off>({});
   const r = mine ?? kept, dirty = !!mine && !sameRecipe(mine, kept);
   useEffect(() => { keepDraft(draft, dirty ? mine : null); }, [draft, dirty, mine]);
+  const began = useRef<{ at: number; id: string } | null>(null); // the recipe as it was when the changing started
+  if (!dirty) began.current = row && { at: row.at, id: row.id };
   const change = (part: Partial<Recipe>, e?: Effect) => { setMine((m) => ({ ...(m ?? kept), ...part })); if (e) setOff((o) => wake(o, e)); };
 
   const [still, pick] = useStill(), [picking, setPicking] = useState(false), [what, setWhat] = useState<"picture" | "chart" | "skin">("picture"), [problem, setProblem] = useState<"picture" | "chip" | null>(null);
@@ -87,12 +89,13 @@ function Editor({ all, row, lut }: { all: Library; row: RecipeRow | null; lut: s
   const step = (e: Effect) => ({ on: works(off, e), onSwitch: () => setOff(flip(off, e, now)) });
   const setCube = (which: "lut" | "second", to: string | null) => { const c = all.luts.find((l) => l.id === to); change({ [which]: to, own: null, ...(c?.made && which === "lut" ? { log: c.made } : {}) }, "lut"); };
   // As on the phone: the profile is remembered for the LUT that's on it.
-  const setLog = (v: string) => { const log = v || null; change({ log }); if (r.lut && log !== "709" && cubes.some((c) => c.id === r.lut)) void changeLut({ id: r.lut, made: log, at: Date.now() }).catch((e) => show(errLine(e))); };
+  const setLog = (v: string) => { const log = v || null; change({ log }); if (r.lut && log !== "709" && cubes.some((c) => c.id === r.lut)) void changeLut({ id: r.lut, made: log }).catch((e) => show(errLine(e))); };
   const save = async (id: string, name: string) => {
+    if (row && id === row.id && began.current && row.at > began.current.at && !(await ask({ title: "Save over the other change?", body: `${row.changedBy} changed this recipe while you were working on it. Saving puts yours in its place. To keep both, use Save as new.`, yes: "Save mine" }))) return;
     setSaving(true);
     try {
-      const at = Date.now(), said = await saveRecipe({ id, name, recipe: writeRecipe(r, row?.recipe), at });
-      if (!said.kept) { show("Someone saved this recipe just now. Yours is still here: save it again to use yours."); return; }
+      const said = await saveRecipe({ id, ...(id === row?.id ? {} : { name }), recipe: writeRecipe(r, row?.recipe) });
+      if (!said.kept) { show("This recipe was deleted just now. Use Save as new to keep yours."); return; }
       keepDraft(draft, null); setMine(null); setNaming(false); show("Saved.");
       if (id !== row?.id) { history.replaceState(null, "", `/production/looks/${id}`); window.dispatchEvent(new Event("wr:navigate")); }
     } catch (e) { show(errLine(e)); } finally { setSaving(false); }

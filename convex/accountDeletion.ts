@@ -462,8 +462,8 @@ async function scanPage(ctx: MutationCtx, d: Run, table: (typeof SCAN_TABLES)[nu
     } else if (table === "pictures" || table === "pictureFolders") { // C-153: the business's; matched by login
       if (row.byId === uid) { await ctx.db.patch(id, { byId: undefined, ...(table === "pictures" ? { by: former(row) } : {}) } as never); n++; }
     } else if (table === "recipes" || table === "luts") { // C-166: the business's too
-      const star = (row.starBy as string[] | undefined)?.includes(uid);
-      if (row.byId === uid || star) { await ctx.db.patch(id, { ...(row.byId === uid ? { byId: undefined, by: former(row) } : {}), ...(star ? { starBy: (row.starBy as string[]).filter((x) => x !== uid) } : {}) } as never); n++; }
+      const star = (row.starBy as string[] | undefined)?.includes(uid), last = row.lastById === uid;
+      if (row.byId === uid || star || last) { await ctx.db.patch(id, { ...(row.byId === uid ? { byId: undefined, by: former(row) } : {}), ...(last ? { lastById: undefined, lastBy: former(row) } : {}), ...(star ? { starBy: (row.starBy as string[]).filter((x) => x !== uid) } : {}) } as never); n++; }
     } else if (table === "emailLog") {
       // Re-check M4: the address is also inside some keys ("msg44:<thread>:<email>:<time>"). A past address nobody else has
       // now counts up to the deletion (the "email changed" notice went to it just after the change).

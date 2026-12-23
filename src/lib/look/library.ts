@@ -121,10 +121,10 @@ export async function readCube(f: File): Promise<{ name: string; points: number 
 }
 export async function sendCube(f: File, calls: {
   url: () => Promise<string>; put: (url: string, b: Blob) => Promise<Id<"_storage">>;
-  save: (a: { id: string; name: string; points: number; storageId: Id<"_storage">; at: number }) => Promise<{ id: string } | { error: string }>;
+  save: (a: { id: string; name: string; points: number; storageId: Id<"_storage"> }) => Promise<{ id: string } | { error: string }>;
 }): Promise<string> {
   const { name, points } = await readCube(f), storageId = await calls.put(await calls.url(), new Blob([f], { type: "text/plain" }));
-  const r = await calls.save({ id: newId("lut-"), name, points, storageId, at: Date.now() });
+  const r = await calls.save({ id: newId("lut-"), name, points, storageId });
   if ("error" in r) throw new LutError(r.error);
   return r.id;
 }

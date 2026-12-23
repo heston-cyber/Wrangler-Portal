@@ -25,11 +25,21 @@ export function cleanRecipe(text: string): string | null {
   const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
   const ok = all.length > 0 && all.length <= 60 && all.every(([k, x]) => /^[A-Za-z][A-Za-z0-9]{0,30}$/.test(k)
     && (x === null || typeof x === "boolean" || num(x) || (typeof x === "string" && x.length <= 60) || (Array.isArray(x) && x.length <= 32 && x.every(num))));
-  return ok ? JSON.stringify(o) : null;
+  const kept = ok ? JSON.stringify(o) : null;
+  return kept && kept.length <= MAX_RECIPE ? kept : null; // written out again a number can take more room (1e20)
 }
-/** When something was changed, never later than now: a phone whose clock runs ahead can't win for good. */
-export const changedAt = (at: number) => (at > 0 ? Math.min(at, Date.now()) : Date.now());
+/** When something was changed, never later than now: a phone whose clock runs ahead can't win for good. Left out: now (the
+ *  site). A time that isn't one is the oldest there is, so an old record without one never beats a real change. */
+export const changedAt = (at: number | undefined) => (at === undefined ? Date.now() : at > 0 ? Math.min(at, Date.now()) : 1);
 
 type Ctx = QueryCtx | MutationCtx;
 export const recipeBy = (ctx: Ctx, biz: Id<"businesses">, key: string): Promise<Doc<"recipes"> | null> => ctx.db.query("recipes").withIndex("by_key", (q) => q.eq("businessId", biz).eq("key", key)).first();
+const goneBy = (ctx: Ctx, biz: Id<"businesses">, key: string) => ctx.db.query("looksGone").withIndex("by_key", (q) => q.eq("businessId", biz).eq("key", key)).first();
+/** Deleted here before: it stays deleted, whatever a phone still sends. */
+export const isGone = async (ctx: Ctx, biz: Id<"businesses">, key: string) => !!(await goneBy(ctx, biz, key));
+const YEAR = 366 * 86_400_000;
+export async function markGone(ctx: MutationCtx, biz: Id<"businesses">, key: string) {
+  if (!(await goneBy(ctx, biz, key))) await ctx.db.insert("looksGone", { businessId: biz, key, at: Date.now() });
+  for (const old of await ctx.db.query("looksGone").withIndex("by_business", (q) => q.eq("businessId", biz)).take(5)) if (old.at < Date.now() - YEAR) await ctx.db.delete("looksGone", old._id); // the oldest first, a few at a time
+}
 export const lutBy = (ctx: Ctx, biz: Id<"businesses">, key: string): Promise<Doc<"luts"> | null> => ctx.db.query("luts").withIndex("by_key", (q) => q.eq("businessId", biz).eq("key", key)).first();
