@@ -112,6 +112,17 @@ function fakeServices(file: Uint8Array) {
 }
 
 const scheduled = (t: ReturnType<typeof convexTest>) => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((s) => s.name));
+/** Waits until everything already due has started and ended. finishInProgressScheduledFunctions alone misses what's due but
+ *  hasn't started yet: on a busy machine the waveform's or the transcript's own run then saves a file in the middle of the
+ *  test's, which trips convex-test ("Write outside of transaction"), not Convex. */
+async function settled(t: ReturnType<typeof convexTest>) {
+  for (;;) {
+    await t.finishInProgressScheduledFunctions();
+    const due = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).some((s) => s.state.kind === "inProgress" || (s.state.kind === "pending" && s.scheduledTime <= Date.now())));
+    if (!due) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 
 describe("what a review export is", () => {
   test("H.264 + AAC with the index at the front passes, with its exact frame count; anything else says why", async () => {
@@ -197,7 +208,7 @@ describe("a review export", () => {
 
     // Nov 28: the portal downloads the render's small copy itself and sends ElevenLabs the file, never a link (Bunny refuses
     // ElevenLabs' own downloader).
-    await t.finishInProgressScheduledFunctions(); // the run the copy scheduled ends first: two saving a file at once trips convex-test, not Convex
+    await settled(t); // the runs the copy scheduled end first
     const before = calls.length;
     expect((await t.action(internal.transcribe.run, { versionId: ver._id, attempt: 0 })).result).toBe("done: 1 words");
     const stt = calls.slice(before).filter((c) => c.url.includes("elevenlabs"));
