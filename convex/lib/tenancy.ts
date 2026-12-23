@@ -42,6 +42,7 @@ export const GLOBAL_TABLES = [
   "businessInvites", // Phase 7 (Nov 18): the platform's own invites
   "accessRequests", "signupStarts", "signupMode", // MT4 (Dec 22): people asking for an invite or making an account: no business yet
   "businessPauses", // MT4 (Dec 22): which businesses the platform admin has paused
+  "wpBilling", "agencyAsks", // MT5 (Dec 23): what each business pays for WP, and who asked about the Agency plan
   "macDownload", "macDownloadPeople", // Dec 22: who may download WP for Mac, set by the platform admin
   "demoLinks", "demoAssets", // D212 (Dec 4): the demo deployment's links and shared sample cuts
   "users", "businesses", "memberships", "guestPasses", "rateLimits", "fileTickets", "oauthStates", "emailLog", "stripeEvents", "userPrefs", "playerLogs", "phase0Runs", "r1Results", "siteWatchFindings", "siteWatchRuns", "siteWatchSettings",

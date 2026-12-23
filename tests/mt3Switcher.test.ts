@@ -125,7 +125,7 @@ describe("MT3: one login, many businesses", { timeout: 60_000 }, () => {
     const b = await business(t, "Beta Films");
     const { ids: places, subs } = await person(t, "robin@reyes.example", [[ids.businessId, "owner"], [b.biz, "owner"]]);
     const me = t.withIdentity({ subject: subs[0] });
-    const table = argsFor(ids), wrong: string[] = [];
+    const table: Record<string, unknown> = { ...argsFor(ids), "wpBilling.choose": { kind: "multi", every: "month" }, "wpBilling.manage": { what: "card" } }, wrong: string[] = [];
     let ran = 0;
     for (const [path, load] of Object.entries(modules)) {
       const file = path.replace("../convex/", "").replace(/\.ts$/, "");

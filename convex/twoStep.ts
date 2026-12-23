@@ -253,7 +253,7 @@ async function clearLogin(ctx: MutationCtx, userId: Id<"users">) {
 
 /** The owner, for someone on their team who lost everything. Only when this business is the only place they have: a login that
  *  opens somewhere else too isn't one owner's to reset (the admin's, below); the answer doesn't say that's why. */
-export const resetMember = mutation({
+export const resetMember = mutation({ whenReadOnly: true,
   args: { membershipId: v.id("memberships") },
   handler: async (ctx, { membershipId }) => {
     const me = await requireOwner(ctx);

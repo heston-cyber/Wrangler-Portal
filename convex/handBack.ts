@@ -5,7 +5,7 @@
 // a session whose row is gone answers nothing (lib/sessionLock.ts), so the phone can't come back as the owner on its
 // still-valid token. Review L5: the PIN's hash is keyed with a server secret that isn't in exports.
 import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
-import { internalMutation, internalQuery, mutation, query } from "./lib/functions";
+import { internalMutation, internalQuery, query, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -39,7 +39,7 @@ export const mine = query({
 });
 
 /** Set (or change) the 4-digit PIN. */
-export const setPin = mutation({
+export const setPin = mutation({ whenReadOnly: true,
   args: { pin: v.string() },
   handler: async (ctx, { pin }) => {
     const me = await requireOwner(ctx);
@@ -56,7 +56,7 @@ export const setPin = mutation({
 });
 
 /** Take a passkey off (a lost phone). */
-export const removePasskey = mutation({
+export const removePasskey = mutation({ whenReadOnly: true,
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const me = await requireOwner(ctx);
@@ -83,7 +83,7 @@ export async function lockForRelease(ctx: MutationCtx, userId: Id<"users">, rele
 }
 
 /** Hand back with the PIN. Wrong: tries left; the fifth wrong one signs this session out. */
-export const unlockWithPin = mutation({
+export const unlockWithPin = mutation({ whenReadOnly: true,
   args: { pin: v.string() },
   handler: async (ctx, { pin }): Promise<{ ok: true } | { ok: false; left: number } | { ok: false; signedOut: true } | { ok: false; reset: true }> => {
     const lock = await liveLock(ctx);
@@ -224,7 +224,7 @@ export const unlockedByPasskey = internalMutation({
 
 /** Sign this handed-over phone out instead of unlocking it (the owner signs in again with their password). Nothing of
  *  the business is shown or changed, so the signer gains nothing by it. */
-export const signOutHere = mutation({
+export const signOutHere = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => { await signOutLocked(ctx, await liveLock(ctx)); return null; },
 });

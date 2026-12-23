@@ -200,7 +200,7 @@ export const w9Link = mutation({
 });
 
 /** Take a vendor off the list (their bookings, invoices and 1099 totals stay). */
-export const archive = mutation({
+export const archive = mutation({ whenReadOnly: true,
   args: { vendorId: v.id("vendors"), archived: v.boolean() },
   handler: async (ctx, { vendorId, archived }) => {
     const b = await ownerBiz(ctx);

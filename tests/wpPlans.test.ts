@@ -37,8 +37,8 @@ async function start() {
 
 describe("MT5 step 2 · plans and seats", () => {
   test("what each plan includes (MT5-D1, D3, D7)", () => {
-    expect(termsOf({ plan: { kind: "freelancer", at: 1 } })).toEqual({ kind: "freelancer", name: "Freelancer", seats: 1, mobile: 1, desktop: 1, web: 1, cents: 3900 });
-    expect(termsOf({ plan: { kind: "multi", at: 1 } })).toEqual({ kind: "multi", name: "Multi-user", seats: 3, mobile: 1, desktop: 1, web: 1, cents: 9900 });
+    expect(termsOf({ plan: { kind: "freelancer", at: 1 } })).toEqual({ kind: "freelancer", name: "Freelancer", seats: 1, mobile: 1, desktop: 1, web: 1, cents: 3900, bytes: 500e9, seconds: 72000 });
+    expect(termsOf({ plan: { kind: "multi", at: 1 } })).toEqual({ kind: "multi", name: "Multi-user", seats: 3, mobile: 1, desktop: 1, web: 1, cents: 9900, bytes: 1500e9, seconds: 216000 });
     expect(termsOf({})).toBeNull();
   });
 
@@ -97,7 +97,7 @@ describe("MT5 step 2 · plans and seats", () => {
     await agency(5, { cents: 24900 });
     for (const e of ["a", "b", "c", "d"]) await invite(`${e}@team.example`);
     await expect(invite("e@team.example")).rejects.toThrow(/Every seat on your Agency plan/);
-    expect((await admin.query(api.platform.plans, {}))[biz]).toEqual({ plan: { kind: "agency", name: "Agency", seats: 5, mobile: 2, desktop: 3, web: 3, cents: 24900 }, used: 5, waiting: 4 });
+    expect((await admin.query(api.platform.plans, {}))[biz]).toEqual({ plan: { kind: "agency", name: "Agency", seats: 5, mobile: 2, desktop: 3, web: 3, cents: 24900, bytes: null, seconds: null }, used: 5, waiting: 4, pays: null });
     await expect(set({ kind: "multi" })).rejects.toThrow(/has 5 people \(4 still invited\) and this plan has 3 seats/);
     await expect(agency(4)).rejects.toThrow(/make room first/);
     for (const [n, more] of [[0, {}], [2.5, {}], [501, {}], [9, { web: 0 }], [9, { mobile: 21 }], [9, { cents: -1 }], [9, { cents: 1.5 }]] as const) await expect(agency(n, more)).rejects.toThrow(/whole number|price/);

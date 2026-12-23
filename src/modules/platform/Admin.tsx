@@ -37,8 +37,9 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
   const requests = useQuery(api.platform.requests, admin?.admin ? {} : "skip");
   const used = useQuery(api.platform.limitsUsed, admin?.admin ? {} : "skip");
   const plans = useQuery(api.platform.plans, admin?.admin ? {} : "skip");
+  const asks = useQuery(api.wpBilling.asks, admin?.admin ? {} : "skip"), waiting = (requests?.waiting ?? 0) + (asks?.filter((x) => x.status === "new").length ?? 0); // MT5: Agency requests wait here too
   const unpause = useMutation(api.platform.unpause), trust = useMutation(api.platform.trust);
-  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null), [planning, setPlanning] = useState<Row | null>(null);
+  const [inviting, setInviting] = useState<Request | true | null>(null), [pausing, setPausing] = useState<Row | null>(null), [planning, setPlanning] = useState<{ _id: string; name: string } | null>(null);
   const [ask, dialog] = useConfirm();
   const { signOut } = useAuthActions();
   const { path, search } = useLocation();
@@ -76,10 +77,10 @@ export default function PlatformAdmin({ me }: { me: { name: string | null; email
         <div className="actions">{out}
           {shownTab === "demos" ? <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>Make a demo link</Button> : shownTab === "mac" ? <Button variant="primary" onClick={() => setAsking(true)}>Invite someone</Button> : shownTab === "businesses" ? <Button variant="primary" onClick={() => setInviting(true)}>Invite a business</Button> : null}</div>
       </header>
-      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "requests", label: requests?.waiting ? `Requests ${requests.waiting}` : "Requests" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
+      <Tabs label="Platform" value={shownTab} onChange={pick} items={[{ key: "businesses", label: "Businesses" }, { key: "requests", label: waiting ? `Requests ${waiting}` : "Requests" }, { key: "demos", label: "Demos" }, { key: "mac", label: "Mac download" }, { key: "sitewatch", label: "Site watch" }, { key: "deleted", label: "Deleted businesses" }, { key: "security", label: "Security" }]} />
       {/* Dec 22: no tab asks for its list until it's known this is the admin. Asked sooner, anyone else who opened /admin?tab=… got the error page instead of "Not available." */}
       {!admin ? <SkeletonRows n={3} />
-        : shownTab === "requests" ? <RequestsTab show={show} onInvite={setInviting} />
+        : shownTab === "requests" ? <RequestsTab show={show} onInvite={setInviting} onPlan={(_id, name) => setPlanning({ _id, name })} />
         : shownTab === "demos" ? <DemosTab show={show} making={making} setMaking={setMaking} />
         : shownTab === "mac" ? <MacDownloadTab show={show} asking={asking} setAsking={setAsking} />
         : shownTab === "sitewatch" ? <SiteWatchSettings show={show} />

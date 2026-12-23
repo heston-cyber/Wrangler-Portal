@@ -228,7 +228,7 @@ export const connected = internalMutation({
 });
 
 /** Signs the account out here, and at Google too. With `keys`, the app's keys go as well. What's already posted stays up. */
-export const disconnect = action({
+export const disconnect = action({ whenReadOnly: true,
   args: { platform, keys: v.optional(v.boolean()) },
   handler: async (raw, a): Promise<null> => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

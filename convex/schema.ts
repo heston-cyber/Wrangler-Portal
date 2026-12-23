@@ -961,6 +961,29 @@ export default defineSchema({
     businessId: v.id("businesses"), at: v.number(), by: v.string(), reason: v.string(), hard: v.optional(v.boolean()),
     endedAt: v.optional(v.number()), endedBy: v.optional(v.string()),
   }).index("by_business_ended", ["businessId", "endedAt"]).index("by_ended", ["endedAt"]),
+  // MT5 step 4 (Heston, Dec 23): what a business pays for WP: one row each, only once it has a trial, a plan it buys or one
+  // the platform admin priced (none: nothing to pay, no limits in time). Stripe holds the money; this is WP's copy, always
+  // read back from Stripe (wpBilling.ts). `stage` is lib/wpStage.ts's answer, kept so the guard and open pages see it move.
+  // seq, applied: readings of Stripe in the order they were started, so an older answer never replaces a newer one.
+  wpBilling: defineTable({
+    businessId: v.id("businesses"),
+    stage: v.union(v.literal("none"), v.literal("trial"), v.literal("paid"), v.literal("grace"), v.literal("readonly"), v.literal("lapsed")),
+    free: v.optional(v.boolean()), ok: v.optional(v.boolean()), failedAt: v.optional(v.number()), endedAt: v.optional(v.number()), trialEndsAt: v.optional(v.number()),
+    customerId: v.optional(v.string()), live: v.optional(v.boolean()), // live: the customer is in Stripe's live mode
+    sub: v.optional(v.object({ id: v.string(), itemId: v.optional(v.string()), status: v.string(), alive: v.boolean(), kind: v.optional(v.union(v.literal("freelancer"), v.literal("multi"), v.literal("agency"))),
+      every: v.union(v.literal("month"), v.literal("year")), cents: v.number(), periodEnd: v.optional(v.number()), cancelAt: v.optional(v.number()), more: v.optional(v.boolean()) })),
+    card: v.optional(v.object({ brand: v.string(), last4: v.string() })),
+    // The Agency terms the platform admin set, until they're paid for at that price (then they're the business's plan).
+    offer: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.number() })),
+    checkoutId: v.optional(v.string()), busyAt: v.optional(v.number()), // the last payment page opened; one is being opened now
+    seq: v.number(), applied: v.number(), syncedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_business", ["businessId"]).index("by_customer", ["customerId"]).index("by_stage", ["stage"]),
+  // MT5 step 4: an owner asked about the Agency plan (frame 7, "Tell us about your agency"). The platform admin answers it on
+  // the Requests tab by setting the plan, or closes it.
+  agencyAsks: defineTable({
+    businessId: v.id("businesses"), email: v.string(), people: v.number(), about: v.optional(v.string()), at: v.number(),
+    status: v.union(v.literal("new"), v.literal("done")), answeredAt: v.optional(v.number()),
+  }).index("by_business", ["businessId"]).index("by_status", ["status", "at"]),
   businesses: defineTable({
     slug: v.string(),               // short, unique, lower-case ("wrangler")
     // D212: a demo copy (only on the demo deployment): the link it belongs to. retiredAt: Start over or the link's end
@@ -972,7 +995,8 @@ export default defineSchema({
     terms: v.optional(v.object({ version: v.string(), at: v.number() })), // MT4: the terms its owner agreed to when they made it
     sentSeconds: v.optional(v.number()), // MT4: how much a business on the starting limits has had transcribed, all told
     newLimits: v.optional(v.boolean()), // MT4-D5: on a new business's starting limits (lib/newLimits.ts) until the platform admin lifts them
-    // MT5 step 2 (Heston, Dec 23): WP's own plan it's on (lib/wpPlans.ts); none: no limits. Only the platform admin sets it.
+    monthSeconds: v.optional(v.object({ month: v.string(), n: v.number() })), // MT5: transcripts sent this month, on a plan with a limit
+    // MT5 step 2 (Heston, Dec 23): WP's own plan it's on (lib/wpPlans.ts); none: no limits. The platform admin sets it, or Stripe's word that it's bought (wpBilling.ts).
     // agreed: an Agency's own numbers (seats, and devices for each person) and its price a month, if there is one yet.
     plan: v.optional(v.object({ kind: v.union(v.literal("freelancer"), v.literal("multi"), v.literal("agency")), at: v.number(),
       agreed: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.optional(v.number()) })) })),

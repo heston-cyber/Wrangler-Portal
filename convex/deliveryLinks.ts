@@ -94,7 +94,7 @@ export const update = mutation({
 });
 
 /** Deletes a link with the comments left through it. */
-export const remove = mutation({
+export const remove = mutation({ whenReadOnly: true,
   args: { linkId: v.id("deliveryLinks") },
   handler: async (ctx, a) => {
     const l = await mine(ctx, a.linkId);
@@ -129,7 +129,7 @@ export const unlock = mutation({
 });
 
 /** The page opened: how often and when, for the panel. The owner's side isn't counted, nor a reload within ten minutes. */
-export const opened = mutation({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string(), proof: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const l = await linkByToken(ctx, a.token, a.proof);

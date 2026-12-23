@@ -258,7 +258,7 @@ export const send = action({
 });
 
 /** "Stop this person's link" (Nov 4). */
-export const stopLink = mutation({
+export const stopLink = mutation({ whenReadOnly: true,
   args: { quoteId: v.id("quotes"), personId: v.id("offerRecipients") },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -444,7 +444,7 @@ export const page = query({
   },
 });
 
-export const markViewed = mutation({
+export const markViewed = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await resolve(ctx, "quote", token);

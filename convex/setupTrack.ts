@@ -155,7 +155,7 @@ async function save(ctx: MutationCtx, t: Track, set: Partial<Pick<Doc<"setupTrac
 }
 
 /** Skip: an optional step counts as finished. It can still be done later. */
-export const skip = mutation({
+export const skip = mutation({ whenReadOnly: true,
   args: { ...bizArg, key: v.string() },
   handler: async (ctx, { businessId, key }): Promise<null> => {
     const t = await mustTrack(ctx, businessId), s = t.steps.find((x) => x.key === key);
@@ -167,7 +167,7 @@ export const skip = mutation({
 });
 
 /** The walk-through opened by itself, or they landed on another page: not again until the next sign-in. */
-export const walked = mutation({
+export const walked = mutation({ whenReadOnly: true,
   args: bizArg,
   handler: async (ctx, { businessId }): Promise<null> => {
     await signedIn(ctx);
@@ -178,7 +178,7 @@ export const walked = mutation({
 });
 
 /** Every step is done or skipped: the tracker goes away for good. Checked here, not taken from the page. */
-export const finish = mutation({
+export const finish = mutation({ whenReadOnly: true,
   args: bizArg,
   handler: async (ctx, { businessId }): Promise<null> => {
     await signedIn(ctx);
@@ -189,7 +189,7 @@ export const finish = mutation({
 });
 
 /** The Mac app: alerts are on, or WP opens at login. The person's own, in every business. */
-export const macDone = mutation({
+export const macDone = mutation({ whenReadOnly: true,
   args: { step: v.union(v.literal("alerts"), v.literal("login")) },
   handler: async (ctx, { step }): Promise<null> => {
     await noteMacSetup(ctx, (await signedIn(ctx)).userId, step);

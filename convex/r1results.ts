@@ -10,7 +10,7 @@ async function sha256(s: string) {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export const report = mutation({
+export const report = mutation({ whenReadOnly: true,
   args: { k: v.string(), device: v.string(), rows: v.string() },
   handler: async (ctx, { k, device, rows }) => {
     if ((await sha256(k)) !== (process.env.R1_KEY_SHA256_TEST ?? KEY_SHA256)) throw new ConvexError("Not allowed.");

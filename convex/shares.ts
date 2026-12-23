@@ -156,7 +156,7 @@ export const update = mutation({
   },
 });
 
-export const setOff = mutation({
+export const setOff = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares"), off: v.boolean() },
   handler: async (ctx, { shareId, off }) => {
     await requireAll(ctx, "review");
@@ -167,7 +167,7 @@ export const setOff = mutation({
   },
 });
 
-export const remove = mutation({
+export const remove = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares") },
   handler: async (ctx, { shareId }) => {
     await requireAll(ctx, "review");
@@ -208,7 +208,7 @@ export const resendInvite = mutation({
   },
 });
 
-export const removeMember = mutation({
+export const removeMember = mutation({ whenReadOnly: true,
   args: { shareId: v.id("shares"), email: v.string() },
   handler: async (ctx, a) => {
     await requireAll(ctx, "review");
@@ -324,7 +324,7 @@ export const open = query({
 
 // The passcode box on a link share. Five wrong tries lock the share for a minute, doubling each time (an hour at
 // most); the page keeps the proof it gets back, never the passcode (security review, Oct 23).
-export const unlock = mutation({
+export const unlock = mutation({ whenReadOnly: true,
   args: { token: v.string(), passcode: v.string() },
   handler: async (ctx, { token, passcode }) => {
     const s = await shareByToken(ctx, token);
@@ -345,7 +345,7 @@ export const unlock = mutation({
 
 // Records an open or a view on a share (the link page calls it). Same gate as `open`; one row per person, kind and
 // video per half hour, so a page that refreshes doesn't pile up rows.
-export const touch = mutation({
+export const touch = mutation({ whenReadOnly: true,
   args: { token: v.string(), passcode: v.optional(v.string()), kind: v.union(v.literal("opened"), v.literal("viewed")), videoId: v.optional(v.id("videos")), guestName: v.optional(v.string()), guestKey: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const g = await gateShare(ctx, a.token, a.passcode);

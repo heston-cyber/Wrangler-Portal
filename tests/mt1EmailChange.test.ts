@@ -210,6 +210,8 @@ describe("MT1 re-review: the iPhone alert, run for a business", () => {
       "twoStep.setReset", "twoStep.runReset", "twoStep.emergencyReset", // about a login, no business: twoStep.adminReset (plain), its jobs, and the Convex dashboard
       "signInLog.leaving", "signInLog.passwordReset", "signInLog.wrongPassword", "signInLog.wrongPasskey", // MT5: about a login: auth.ts, security.ts's and passkeys.ts's plain actions
       "signInLog.clearEnded", "signInLog.moreOthers", "signInLog.purge", "signInLog.wrongNoted", // signInLog.ts's own plain functions, crons
+      "wpBilling.apply", "wpBilling.billOfCustomer", "wpBilling.door", "wpBilling.note", "wpBilling.row", "wpBilling.startRead", "wpBilling.tick", // MT5 step 4: wpBilling.ts's own plain actions and webhook, crons
+      "wpBilling.sync", "wpBilling.endAtStripe", // MT5: they read or end one customer at Stripe; yourData.ts and lib/wpBill.ts start them
     ]);
     const plain: string[] = [], missing: string[] = [];
     for (const f of (readdirSync("convex", { recursive: true }) as string[]).filter((x) => x.endsWith(".ts") && !x.startsWith("_generated"))) {

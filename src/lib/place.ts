@@ -1,6 +1,8 @@
 // MT3 (Heston, Dec 22): one login, many businesses. For someone in more than one, every save names the business its page
 // is showing (its "place": their membership there), so if another tab has moved this browser to another business since,
 // the server refuses it instead of saving to the wrong one (convex/lib/functions.ts `placeArg`).
+import { READ_ONLY } from "../../convex/lib/readOnlyText";
+import { errSaid } from "./errText";
 import type { ConvexReactClient } from "convex/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 
@@ -12,7 +14,7 @@ export const NO_PLACE: ReadonlySet<string> = new Set([
   "guests.sendCode", // a call-sheet guest's link
   "macDownload.emailMe", "macDownload.invite", "macDownload.newest", "macDownload.remove", "macDownload.resend", "macDownload.setMode", "macDownload.start", // the platform's list for WP for Mac, and the person's own email
   "myApps.opened", // the Mac app is open on this login
-  "platform.setPlan", // MT5: the platform admin, for the business it names
+  "platform.setPlan", "wpBilling.closeAsk", // MT5: the platform admin, for the business it names
   "security.changePassword", "security.confirmEmailChange", "security.signInLocked", "security.startEmailChange", // their login
   "signup.request", "signup.start", "signup.startMine", // asking for an invite, making an account, starting another business
   "twoStep.adminReset", "twoStep.adminStop", "twoStep.confirmApp", "twoStep.enter", "twoStep.keptCodes", "twoStep.newCodes", "twoStep.removeApp", "twoStep.removeKey", "twoStep.startApp", "twoStep.stopMine", "twoStep.stopReset", "twoStep.turnOff", // two-step sign-in: their login; the admin
@@ -37,8 +39,17 @@ export function withPlace(fn: unknown, args: unknown): unknown {
  *  business for someone in one, too: they may join another in a second tab while it's still on its way. */
 export function carryPlace(client: ConvexReactClient) {
   const mutation = client.mutation.bind(client), action = client.action.bind(client);
-  client.mutation = ((fn: never, args: never, options: never) => mutation(fn, withPlace(fn, args) as never, options)) as typeof client.mutation;
-  client.action = ((fn: never, args: never) => action(fn, (many ? withPlace(fn, args) : args) as never)) as typeof client.action;
+  client.mutation = ((fn: never, args: never, options: never) => heard(mutation(fn, withPlace(fn, args) as never, options))) as typeof client.mutation;
+  client.action = ((fn: never, args: never) => heard(action(fn, (many ? withPlace(fn, args) : args) as never))) as typeof client.action;
+}
+
+// ---------- a save refused because WP is read-only (MT5-D9) ----------
+
+const refusals = new Set<() => void>();
+/** Called when any save or action is refused for that. The page that made it still gets the refusal, as it always did. */
+export const onReadOnly = (f: () => void) => { refusals.add(f); return () => { refusals.delete(f); }; };
+function heard<T>(run: Promise<T>): Promise<T> {
+  return run.catch((e) => { if (errSaid(e).includes(READ_ONLY)) refusals.forEach((f) => f()); throw e; });
 }
 
 // ---------- moving this device ----------

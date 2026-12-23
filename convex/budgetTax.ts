@@ -98,7 +98,7 @@ export const forAccountant = query({
     };
   },
 });
-export const logExport = mutation({
+export const logExport = mutation({ whenReadOnly: true,
   args: { year: v.number() },
   handler: async (ctx, a) => { await requireAll(ctx, "budget"); yearOk(a.year); await audit(ctx, { kind: "export", text: `downloaded the accountant's file for ${a.year}`, where: "Budget", link: "/budget/taxes" }); return null; },
 });

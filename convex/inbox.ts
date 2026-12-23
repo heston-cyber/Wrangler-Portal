@@ -54,7 +54,7 @@ export const unreadCount = query({
   },
 });
 
-export const markRead = mutation({
+export const markRead = mutation({ whenReadOnly: true,
   args: { itemId: v.id("inboxItems") },
   handler: async (ctx, { itemId }) => {
     const me = await requireSignedIn(ctx);
@@ -65,7 +65,7 @@ export const markRead = mutation({
   },
 });
 
-export const markAllRead = mutation({
+export const markAllRead = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     const me = await requireSignedIn(ctx);

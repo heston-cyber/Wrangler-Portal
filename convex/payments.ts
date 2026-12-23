@@ -98,7 +98,7 @@ export const connect = action({
 });
 
 /** "Check again" (and the return from Stripe): reads the account from Stripe and updates the mirror. */
-export const refresh = action({
+export const refresh = action({ whenReadOnly: true,
   args: {},
   handler: async (ctx): Promise<{ status: string } | null> => {
     await ctx.runQuery(internal.payments.ownerEmail, {});
@@ -203,7 +203,7 @@ export const reconnect = internalMutation({
 
 /** Disconnect: the portal stops taking payments for this business. Nothing changes in its Stripe account; invoices and
  *  payment history stay. Connecting again picks the same account up. */
-export const disconnect = mutation({
+export const disconnect = mutation({ whenReadOnly: true,
   args: {},
   handler: async (ctx) => {
     await requireMe(ctx);

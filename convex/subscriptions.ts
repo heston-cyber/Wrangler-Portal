@@ -818,7 +818,7 @@ export const changePlan = action({
 });
 
 /** Pause…: invoices made while paused are voided (build answer 15), so the client never sees a bill for a paused period. */
-export const pause = action({
+export const pause = action({ whenReadOnly: true,
   args: { subscriptionId: v.id("subscriptions"), resumeOn: v.optional(v.string()) },
   handler: async (ctx, { subscriptionId, resumeOn }): Promise<null> => {
     const t = await ctx.runQuery(internal.subscriptions.changeTarget, { subscriptionId });
@@ -852,7 +852,7 @@ export const resume = action({
 });
 
 /** Cancel subscription…: at the end of the period (no more charges), or now. Email 16 tells the client. */
-export const cancel = action({
+export const cancel = action({ whenReadOnly: true,
   args: { subscriptionId: v.id("subscriptions"), when: v.union(v.literal("period_end"), v.literal("now")) },
   handler: async (ctx, { subscriptionId, when }): Promise<null> => {
     const t = await ctx.runQuery(internal.subscriptions.changeTarget, { subscriptionId });

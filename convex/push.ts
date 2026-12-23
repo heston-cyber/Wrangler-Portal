@@ -6,7 +6,7 @@ import webpush from "web-push";
 import http2 from "node:http2";
 import { createPrivateKey, sign } from "node:crypto";
 import { v, ConvexError } from "convex/values";
-import { action, internalAction } from "./lib/functions";
+import { internalAction, action } from "./lib/functions";
 import { type ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -19,7 +19,7 @@ import { pathIn } from "./lib/linkIn";
 const NO_DEMO = "Phone alerts are off in the demo. In your own portal, they go to the phones you turn on.";
 
 /** The public key a phone needs to turn alerts on (made once, on the first ask). Owner and team only. */
-export const ensureKey = action({
+export const ensureKey = action({ whenReadOnly: true,
   args: {},
   handler: async (ctx): Promise<string> => {
     if (demoFlag()) throw new ConvexError(NO_DEMO);

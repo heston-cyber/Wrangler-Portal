@@ -38,6 +38,7 @@ import { ClientsSettings } from "../clients/Clients";
 import { SharesSettings } from "../review/Share";
 import { NotificationList } from "./Notifications";
 import { errText } from "../docs/pages/common";
+import { PlanSection } from "../plan/Plan";
 import { TeamSection } from "../team/TeamSettings";
 import { BellSettings } from "../bell/Bell";
 import { usePerms } from "../../lib/teamAccess";
@@ -121,6 +122,7 @@ export default function Settings({ me }: { me: { name: string | null; email: str
   return (
     <SettingsFrame section={key}>
       {key === "business" && <BusinessSection show={show} />}
+      {key === "plan" && <PlanSection path={path} show={show} />}
       {key === "team" && <TeamSection path={path} show={show} />}
       {key === "activity" && <ActivityLog />}
       {key === "security" && <><SecuritySection show={show} head={<SetHead title="Security." sub="Your email is your username. Sign in with your email and a password." />} /><HandBackCard /></>}

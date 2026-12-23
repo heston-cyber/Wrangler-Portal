@@ -1,4 +1,4 @@
-import { internalQuery, mutation, query } from "./lib/functions";
+import { internalQuery, query, mutation } from "./lib/functions";
 import { lockOf, sessionDead } from "./lib/sessionLock";
 import { owedStep } from "./lib/twoStep";
 import { v, ConvexError } from "convex/values";
@@ -56,7 +56,7 @@ export const me = query({
 
 /** Moves a client-and-vendor login to its other side (only to a side it has a live membership on). MT3: the website uses
  *  places.go; this stays for the iPhone app and for tabs opened before it. */
-export const switchSide = mutation({
+export const switchSide = mutation({ whenReadOnly: true,
   args: { side: v.union(v.literal("client"), v.literal("vendor")) },
   handler: async (ctx, { side }) => {
     const userId = await getAuthUserId(ctx);
@@ -102,7 +102,7 @@ export const assertAllowed = internalQuery({
 
 // The name shown on notes and replies.
 /** Settings › Tools (owner): saves the menu order, the tools off the menu and the Dashboard's widgets. */
-export const setTools = mutation({
+export const setTools = mutation({ whenReadOnly: true,
   args: { tools: v.any() },
   handler: async (ctx, { tools }) => {
     const me = await requireMe(ctx);
@@ -115,7 +115,7 @@ export const setTools = mutation({
   },
 });
 
-export const setName = mutation({
+export const setName = mutation({ whenReadOnly: true,
   args: { name: v.string() },
   handler: async (ctx, { name }) => {
     // Phase 5e: a team member names themselves too (Settings › Account).

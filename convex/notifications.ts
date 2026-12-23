@@ -35,7 +35,7 @@ export const owner = query({
   },
 });
 
-export const setOwner = mutation({
+export const setOwner = mutation({ whenReadOnly: true,
   args: { key: v.string(), on: v.boolean() },
   handler: async (ctx, { key, on }) => {
     const { biz, to, team } = await ownerScope(ctx);

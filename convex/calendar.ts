@@ -230,7 +230,7 @@ export async function google(ctx: Runner): Promise<Google> {
 }
 
 /** The calendars to pick from (ones the account can add events to). */
-export const calendars = action({
+export const calendars = action({ whenReadOnly: true,
   args: {},
   handler: async (raw): Promise<Array<{ id: string; name: string; primary: boolean }>> => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});
@@ -263,7 +263,7 @@ export const save = mutation({
 // Review fix M7: in three steps, so a cleanup that fails can be run again (press Disconnect again): the connection is
 // marked disconnected first (nothing syncs from then on, the shoots stop pointing at its events), then Google's access
 // is revoked, then the connection and the copies of its events are removed (the events in batches).
-export const disconnect = action({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

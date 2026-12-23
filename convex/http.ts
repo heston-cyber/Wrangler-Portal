@@ -1,3 +1,4 @@
+import { billingWebhook } from "./wpBilling";
 import { httpRouter } from "convex/server";
 import { metaHook } from "./social";
 import { auth } from "./auth";
@@ -61,6 +62,7 @@ http.route({ path: "/ws-dropbox/callback", method: "GET", handler: wsDropboxCall
 
 // Phase 2 Part B: Stripe Connect events (account changes now; invoices and payments next).
 http.route({ path: "/stripe/connect", method: "POST", handler: connectWebhook });
+http.route({ path: "/stripe/billing", method: "POST", handler: billingWebhook }); // MT5 step 4: WP's own plans
 // Phase 3: leads from the website's quote form (off until WEBFLOW_WEBHOOK_SECRET is set).
 http.route({ path: "/leads/webflow", method: "POST", handler: webflowLeads });
 // Phase 3b: accepting or declining a quote on /q/<token> (no account; recorded with name, time, IP and device).

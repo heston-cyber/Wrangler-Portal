@@ -33,7 +33,7 @@ export function SectionMenu({ active, list }: { active: SectionKey | null; list?
   const [signOut, signOutDialog] = useSignOutAsk();
   const admin = useQuery(api.siteWatch.summary); // null for anyone who isn't one of the portal's admins: Site watch stays out of their menu
   const { team, perms } = usePerms();
-  const groups = menuFor({ team: !!team, settings: !!perms.settings, admin: !!admin, downloads: useMayDownloadMac() });
+  const groups = menuFor({ team: !!team, settings: !!perms.settings, admin: !!admin, downloads: useMayDownloadMac(), plan: !!useQuery(api.wpBilling.mine, team ? "skip" : {}) });
   const on = SECTIONS.find((s) => s.key === active)?.under ?? active; // Payments, Calendar…: Integrations is lit
   return (
     <nav className={`wp-setmenu glass${list ? " list" : ""}`} aria-label="Settings">

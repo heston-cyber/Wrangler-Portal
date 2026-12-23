@@ -106,7 +106,7 @@ export const patchConnection = internalMutation({
   },
 });
 
-export const disconnect = action({
+export const disconnect = action({ whenReadOnly: true,
   args: {},
   handler: async (raw) => {
     const me: { businessId: Id<"businesses"> | null } = await raw.runQuery(internal.users.assertAllowed, {});

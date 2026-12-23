@@ -10,7 +10,7 @@
 // Plus the public check: sign.wranglerportal.com/verify hashes a PDF in the browser and asks here whether that hash is
 // a completed Wrangler Sign document (the file itself never leaves the person's computer).
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { action, internalAction, internalMutation, internalQuery, mutation } from "./lib/functions";
+import { internalAction, internalMutation, internalQuery, mutation, action } from "./lib/functions";
 import { internal } from "./_generated/api";
 import { recordFile } from "./lib/fileOwners";
 import { v, ConvexError } from "convex/values";
@@ -318,7 +318,7 @@ export async function auditJson(ctx: ActionCtx, documentId: Id<"wsDocuments">): 
   return { json: JSON.stringify(out, null, 2), name: `${docLabel(d.doc.number)} ${safeFileName(d.doc.title)} (audit).json`, year: Number(year) };
 }
 
-export const downloadAudit = action({
+export const downloadAudit = action({ whenReadOnly: true,
   args: { documentId: v.id("wsDocuments") },
   handler: async (ctx, { documentId }): Promise<{ json: string; name: string }> => {
     await ctx.runQuery(internal.users.assertAllowed, { perm: ["docs"], ids: [documentId] });

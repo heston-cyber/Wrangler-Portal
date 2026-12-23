@@ -14,12 +14,28 @@ export const day = (t: number) => new Date(t).toLocaleDateString("en-US", { mont
 /** Only a web address opens; whatever else someone typed stays words. */
 const webAddress = (s: string) => { try { const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); return u.hostname.includes(".") ? u.href : null; } catch { return null; } };
 
-export function RequestsTab({ show, onInvite }: { show: (m: string) => void; onInvite: (r: Request) => void }) {
+export function RequestsTab({ show, onInvite, onPlan }: { show: (m: string) => void; onInvite: (r: Request) => void; onPlan: (businessId: string, name: string) => void }) {
   const data = useQuery(api.platform.requests, {});
   const answer = useMutation(api.platform.answerRequest);
+  const asks = useQuery(api.wpBilling.asks, {}), close = useMutation(api.wpBilling.closeAsk);
   if (!data) return <section className="wp-card glass pa-list" aria-label="Requests"><SkeletonRows n={3} /></section>;
   return (
     <>
+      {!!asks?.length && <section className="wp-card glass pa-list" aria-label="Agency requests">
+        {/* MT5 step 4: owners who asked about the Agency plan. Setting it (Businesses › Plan) answers one. */}
+        {asks.map((x) => (
+          <div key={x._id} className="pa-req">
+            <Avatar name={x.business} two />
+            <div className="who">
+              <b>{x.business}{x.status === "new" && <StatusChip tone="warning">Agency plan</StatusChip>}</b>
+              <span className="wp-small secondary">{`${x.people} ${x.people === 1 ? "person" : "people"} · ${x.email} · ${day(x.at)}`}</span>
+              {x.about && <p className="wp-small">“{x.about}”</p>}
+            </div>
+            <div className="acts">{x.status === "new" ? <><Button size="sm" variant="primary" onClick={() => onPlan(x.businessId, x.business)}>Set the plan</Button>
+              <Button size="sm" variant="ghost" onClick={() => void close({ askId: x._id }).then(() => show("Closed. They aren't told."), (e) => show(errLine(e)))}>Close</Button></> : <StatusChip tone="neutral">Answered</StatusChip>}</div>
+          </div>
+        ))}
+      </section>}
       <section className="wp-card glass pa-list" aria-label="Requests">
         {!data.rows.length ? <EmptyState icon="mail" title="No requests yet" body="When someone asks for an invite on the website, it shows up here and an email comes to you." />
           : data.rows.map((r) => {

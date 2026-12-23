@@ -54,7 +54,7 @@ export const status = query({
 });
 
 /** The Stripe balance available to pay vendors (asked live). */
-export const balance = action({
+export const balance = action({ whenReadOnly: true,
   args: {},
   handler: async (ctx): Promise<{ availableCents: number } | { error: string }> => {
     const s = await ctx.runQuery(internal.vendorPayouts.ownerCheck, {});
@@ -366,7 +366,7 @@ function following(x: Doc<"vendorInvoices">) {
   return false;
 }
 /** "Check with Stripe now" on the invoice page. */
-export const checkNow = action({
+export const checkNow = action({ whenReadOnly: true,
   args: { invoiceId: v.id("vendorInvoices") },
   handler: async (ctx, { invoiceId }): Promise<string> => {
     await ctx.runQuery(internal.vendorPayouts.ownerCheck, {});

@@ -8,7 +8,7 @@
 //   - Send (the owner's confirm) emails the invoice (email 08) and posts "Invoice to pay" to the person's Inbox.
 import { viewerOf, requireAll, ownerSideLooking } from "./lib/access";
 import { sessionBlocked } from "./lib/sessionLock";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, focusBusiness, visit, forBusiness } from "./lib/functions";
+import { action, internalAction, internalMutation, internalQuery, query, focusBusiness, visit, forBusiness, mutation } from "./lib/functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -125,7 +125,7 @@ export const mine = query({
 });
 
 /** "Viewed {date}" in the owner's history: the first time someone other than the owner opens the invoice page. */
-export const markViewed = mutation({
+export const markViewed = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const i = await byToken(ctx, token);
@@ -184,7 +184,7 @@ export const start = action({
 });
 
 /** After the Payment Element returns (or the bank redirect comes back): read the invoice and its payments from Stripe. */
-export const refresh = action({
+export const refresh = action({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }): Promise<null> => {
     const t = await ctx.runQuery(internal.invoicePay.payTarget, { token });
@@ -337,7 +337,7 @@ export const applyPayments = internalMutation({
 // ---------- the owner's side ----------
 
 /** The owner's "Client's page" link: the invoice page as the client sees it (made now for an invoice sent before step 3). */
-export const ownerLink = mutation({
+export const ownerLink = mutation({ whenReadOnly: true,
   args: { invoiceId: v.id("invoices") },
   handler: async (ctx, { invoiceId }) => {
     await requireAll(ctx, "payments"); // Phase 5e: the owner, or Payments on

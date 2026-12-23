@@ -289,7 +289,7 @@ export const copy = mutation({
 });
 
 /** Turn the link off (every link, emailed ones too) or back on (Q91 a, b). */
-export const setLinkOff = mutation({
+export const setLinkOff = mutation({ whenReadOnly: true,
   args: { briefingId: v.id("briefings"), off: v.boolean() },
   handler: async (ctx, a) => {
     const { me } = await ownerBiz(ctx);
@@ -531,7 +531,7 @@ export const page = query({
 });
 
 /** The page opened: counted for its person (named) or for the copied link (not named). The owner looking isn't counted. */
-export const opened = mutation({
+export const opened = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);
@@ -548,7 +548,7 @@ export const opened = mutation({
 });
 
 /** "I've read it": named on a person's own link (and the owner is emailed), counted on a copied link. */
-export const markRead = mutation({
+export const markRead = mutation({ whenReadOnly: true,
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const f = await byToken(ctx, token);
