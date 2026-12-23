@@ -1,7 +1,7 @@
 // C-168, Sun Planner's map and everything on it: the spot's sun, the day's times, what's drawn, and the hour and the day
 // to slide. The team's page and the crew's page both show this. It keeps nothing itself: what's on it now is asked for
 // through `handle` when a view is saved. Design: the approved preview (Heston, Dec 23), in WP's own colors and parts.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chunkSafe } from "../../lib/chunkReload";
 import { DateInput } from "../../ui/pickers";
 import { Segmented, Toggle } from "../../ui/wp";
@@ -33,6 +33,20 @@ const LIGHT = { sun: "In the sun", branches: "Sun through bare branches", shade:
 
 function Rows({ rows }: { rows: Array<{ label: string; value: string; now?: boolean }> }) {
   return <dl className="sun-rows">{rows.map((r, i) => <div key={r.label + i} className={r.now ? "now" : undefined}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}</dl>;
+}
+
+/** The room the map fills. On a phone it's fixed under the page's own top row, however tall that is; inside the iPhone app
+ *  there's no such row, and it runs up behind the app's bar. */
+export function MapRoom({ children }: { children: ReactNode }) {
+  const room = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = room.current, bar = el?.previousElementSibling;
+    if (!el || !bar) return;
+    const fit = () => { const r = bar.getBoundingClientRect(); el.style.setProperty("--page-top", `${r.height ? Math.max(0, Math.round(r.bottom)) : 0}px`); el.toggleAttribute("data-bare", !r.height); };
+    const seen = new ResizeObserver(fit); seen.observe(bar); fit(); window.addEventListener("resize", fit);
+    return () => { seen.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
+  return <div className="sun-wrap" ref={room}>{children}</div>;
 }
 
 export function MapView({ area, start, marks = null, lead, search, title, onTouch, handle, show }: {

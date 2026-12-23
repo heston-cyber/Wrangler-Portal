@@ -9,7 +9,7 @@ import { useToast } from "../../ui/kit";
 import { Button, ButtonLink, Card, Divider, EmptyState, ListRow, SectionHead, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { Ctx } from "../vendor/ctx";
-import { MapView } from "./MapView";
+import { MapRoom, MapView } from "./MapView";
 import { dayWords } from "./day";
 import { startOf, useOpening } from "./opening";
 import { clockAt } from "./words";
@@ -39,10 +39,10 @@ export default function CrewSun({ viewId }: { viewId: string }) {
     <>
       <TopBar><a {...linkProps("/")}>Home</a><Sep /><span className="here">{v?.name ?? "Sun and shadows"}</span></TopBar>
       {now && v ? (
-        <div className="sun-wrap">
+        <MapRoom>
           <MapView key={now.n} area={now.area} start={now.start} marks={v.shoot} title="The spot" show={show}
             lead={<div className="sun-view"><div className="sun-name"><b>{v.name}</b></div>{v.shoot && <span className="sun-for"><Icon name="clapper" size={14} />{v.shoot.name} · {dayWords(v.shoot.date)}</span>}</div>} />
-        </div>
+        </MapRoom>
       ) : (
         <div className="wp-page sun-start">
           {gone ? <EmptyState icon="cloud-sun" title="This view isn't here." body="It was deleted, or you're not booked on its shoot." actions={<ButtonLink to="/">Home</ButtonLink>} />

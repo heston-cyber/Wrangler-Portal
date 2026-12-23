@@ -12,7 +12,7 @@ import { Sep, TopBar } from "../../shell/Shell";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, Modal, useConfirm, useToast } from "../../ui/kit";
 import { Button, DialogHeader, ListRow, PageHeader, SectionHead, SkeletonRows } from "../../ui/wp";
-import { MapView, type Handle, type Start } from "./MapView";
+import { MapRoom, MapView, type Handle, type Start } from "./MapView";
 import { dayWords } from "./day";
 import type { Point } from "./find";
 import { startOf, useOpening } from "./opening";
@@ -111,7 +111,7 @@ export default function SunPage() {
     <>
       <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep />{now ? <><a {...linkProps(PAGE)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (location.search) navigate(PAGE); else close(); }}>Sun Planner</a>{view && <><Sep /><span className="here">{view.name}</span></>}</> : <span className="here">Sun Planner</span>}</TopBar>
       {now ? (
-        <div className="sun-wrap">
+        <MapRoom>
           <MapView key={now.n} area={now.area} start={now.start} marks={shoot} title="Your spot" handle={handle} onTouch={() => setChanged(true)} show={show} search={finder(false)}
             lead={<div className="sun-view">
               {view ? <div className="sun-name"><b>{view.name}</b>{more(view)}</div> : null}
@@ -123,7 +123,7 @@ export default function SunPage() {
               </div>
             </div>} />
           {waiting && <div className="sun-over">{waiting}</div>}
-        </div>
+        </MapRoom>
       ) : (
         <div className="wp-page prod sun-start">
           <PageHeader title="Sun Planner" sub="See where the shadows fall at a place, on any day and at any hour. Save a view to a shoot and its booked crew can open it." />
