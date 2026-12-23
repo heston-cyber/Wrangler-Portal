@@ -18,6 +18,8 @@ const price = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { min
 const paysLine = (p: NonNullable<PlanInfo["pays"]>) => (p.stage === "paid" && p.cents !== null ? `Pays ${money(p.cents)} a ${p.every}` : p.stage === "trial" ? `${p.offer ? "Hasn't started paying: read-only" : "Free trial"} ${p.offer ? "from" : "until"} ${dayOf(p.until!)}`
   : p.stage === "grace" ? `Its card didn't go through: read-only from ${dayOf(p.until!)}` : p.stage === "readonly" ? `Read-only (${p.why === "card" ? "card" : p.why === "trial" ? "trial over" : "plan ended"}): paused from ${dayOf(p.until!)}` : "Paused for not paying")
   + (p.stage !== "trial" && p.offer ? `, ${money(p.offer)} a month waits for its owner's yes` : "") + (p.twice ? ". Two plans at Stripe: end one there" : "");
+/** MT5 step 5, counting only: how the device limits would have gone in the last two weeks. */
+export const asksLine = ({ plan, asks }: PlanInfo) => (!plan ? null : asks.times ? `Devices, last 14 days: ${asks.people} ${asks.people === 1 ? "person" : "people"} would have been asked to sign one out (${asks.times} ${asks.times === 1 ? "time" : "times"}). Nobody was.` : "Devices, last 14 days: nobody would have gone over.");
 /** "Multi-user plan · 2 of 3 seats used (1 still invited)" */
 export const planLine = ({ plan, used, waiting, pays }: PlanInfo) => {
   const inv = waiting ? ` (${waiting} still invited)` : "";
@@ -50,13 +52,14 @@ export function PlanDialog({ business, info, onClose, show }: { business: { _id:
     <Modal onClose={onClose} label={`Plan for ${business.name}`} width={560}>
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <div className="dhead"><div><h2 className="headline">{`Plan for ${business.name}.`}</h2>
-          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is emailed. With a price on an Agency plan, its owner is asked to start paying in Settings; nothing is charged until they do. The device numbers aren't counted yet.</p></div></div>
+          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is emailed. With a price on an Agency plan, its owner is asked to start paying in Settings; nothing is charged until they do. The device numbers are only counted for now: nobody is asked to sign out.</p></div></div>
         <Field label="Plan" className="pa-seg">{() => <Segmented label="Plan" value={kind} onChange={(k) => { setKind(k); setErr(null); }} items={[{ key: "none", label: "No plan" }, { key: "freelancer", label: "Freelancer" }, { key: "multi", label: "Multi-user" }, { key: "agency", label: "Agency" }]} />}</Field>
         {kind !== "agency" ? <p className="wp-small">{SAYS[kind]}</p> : <>
           <div className="pa-plan">{box("seats", "Seats")}{box("dollars", "Price a month", agreed?.cents != null ? `Now ${price(agreed.cents)}` : "Optional, in dollars")}</div>
           <div className="pa-plan three">{box("mobile", "Mobile apps each")}{box("desktop", "Desktop apps each")}{box("web", "Browsers each")}</div>
         </>}
         <p className="wp-small secondary">{planLine(info)}</p>
+        {asksLine(info) && <p className="wp-small secondary">{asksLine(info)}</p>}
         {err && <p className="error" role="alert">{err}</p>}
         <div className="dfoot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><Button type="submit" variant="primary" loading={busy}>Save</Button></div>
       </form>

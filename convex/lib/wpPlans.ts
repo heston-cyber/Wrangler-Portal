@@ -1,6 +1,6 @@
 // MT5 step 2 (Heston, Dec 23): WP's own plans, what each one includes, and who takes a seat. The platform admin puts a
 // business on a plan (platform.ts setPlan), or its owner buys one (wpBilling.ts); a business without one has no limits, as
-// before. The device numbers aren't used yet (device limits go on last, on Heston's own go).
+// before. The device numbers are only counted so far (lib/deviceLimit.ts): the limits go on last, on Heston's own go.
 // (The `plans` table is something else: a business's own service plans for its clients.)
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";

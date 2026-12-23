@@ -23,6 +23,7 @@ import { SITE } from "./lib/site";
 import { bump } from "./lib/rate";
 import { deletionAgain } from "./yourData";
 import { usedOf } from "./lib/newLimits";
+import { wouldAsk } from "./lib/deviceLimit";
 import { MAX_CENTS, MAX_DEVICES, MAX_SEATS, seatsOf, termsOf } from "./lib/wpPlans";
 import { pauseOf } from "./lib/paused";
 import { BY_BILLING, billOf, billingOn, ensureBill, settle, stageNow } from "./lib/wpBill";
@@ -277,10 +278,10 @@ export const plans = rawQuery({
   args: {},
   handler: async (ctx) => {
     await platformAdmin(ctx);
-    const out: Record<string, { plan: ReturnType<typeof termsOf>; used: number; waiting: number; pays: Pays | null }> = {};
+    const out: Record<string, { plan: ReturnType<typeof termsOf>; used: number; waiting: number; pays: Pays | null; asks: { people: number; times: number } }> = {};
     for (const b of await ctx.db.query("businesses").collect()) {
       const row = billingOn() ? await billOf(ctx, b._id) : null, s = stageNow(row, b), sub = row?.sub?.alive ? row.sub : null;
-      out[b._id] = { plan: termsOf(b), ...(await seatsOf(ctx, b._id)), pays: row && s.stage !== "none"
+      out[b._id] = { plan: termsOf(b), ...(await seatsOf(ctx, b._id)), asks: await wouldAsk(ctx, b._id), pays: row && s.stage !== "none"
         ? { stage: s.stage, why: s.why, until: s.stage === "trial" || s.stage === "grace" ? s.readOnlyAt : s.pausedAt, cents: sub?.cents ?? null, every: sub?.every ?? null, offer: row.offer?.cents ?? null, twice: !!sub?.more } : null };
     }
     return out;
