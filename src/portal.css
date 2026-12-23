@@ -3092,7 +3092,7 @@ button.inv-pdf { border: 0; background: none; cursor: pointer; font: inherit; fo
 .team-row { padding: 12px 20px; border-top: 1px solid var(--border-faint); }
 .team-row:first-of-type { border-top: 0; }
 .team-roles { gap: 8px; }
-.team-dialog { display: grid; gap: 14px; }
+.team-dialog { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .team-picks { display: grid; gap: 10px; max-height: 320px; overflow: auto; }
 .team-matrix .team-mrow { display: grid; grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(70px, 1fr)); align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-faint); }
 .team-matrix .team-mrow.head { border-top: 0; padding-top: 4px; }
