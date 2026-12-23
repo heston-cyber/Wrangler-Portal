@@ -1,6 +1,6 @@
 // What the Sun Planner's area Worker does with a request, apart from Cloudflare's own container class (worker.js), so it
 // can be tested. Areas are made once, kept in R2 and shared: they are public map data and say nothing about who looked.
-const VERSION = "v1"; // a new number makes every area again
+const VERSION = "v2"; // a new number makes every area again
 const DATA = "data/index.zip";
 const YEAR = 365 * 86_400_000;
 
